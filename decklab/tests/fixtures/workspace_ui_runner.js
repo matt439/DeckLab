@@ -60,6 +60,12 @@ class Node {
   contains(node) { return node === this || this.children.some((c) => c.contains(node)); }
   get isConnected() { return document.body.contains(this); }
   get nextSibling() { const nodes = this.parentNode?.children; return nodes ? nodes[nodes.indexOf(this) + 1] || null : null; }
+  get nextElementSibling() {
+    let node = this.nextSibling;
+    while (node instanceof Text) node = node.nextSibling;
+    return node;
+  }
+  after(node) { this.parentNode?.insertBefore(node, this.nextSibling); }
   matches(selector) {
     const attr = /\[([^=\]]+)(?:=["']?([^\]"']+)["']?)?\]/g;
     for (const match of selector.matchAll(attr)) {

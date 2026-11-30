@@ -18,6 +18,9 @@
 .wr-inline .wr-value, .wr-tile .wr-value { font-size: var(--fs-fig-sm); }
 .wr-range { font-family: var(--font-mono); font-size: var(--fs-fig-range); font-weight: var(--fw-medium); color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .wr-caption { font-size: var(--fs-wr-caption); color: var(--ink-2); }
+.wr-labelled-range { display: inline-grid; gap: 0; white-space: normal; }
+.wr-range-label { font-size: var(--fs-meta); color: var(--ink-2); }
+.wr-range-label .sim-num { white-space: nowrap; }
 .wr-hero { display: flex; align-items: center; gap: var(--s-3); white-space: normal; }
 .wr-hero .wr-value { flex: none; white-space: nowrap; font-size: var(--fs-fig); line-height: 1; letter-spacing: var(--ls-fig); }
 .wr-unit { font-size: var(--fs-fig-unit); }

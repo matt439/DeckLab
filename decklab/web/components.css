@@ -126,7 +126,7 @@
 .field-hint { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-regular); }
 .field-problem { color: var(--crit-ink); font-weight: var(--fw-semibold); }
 /* Why a Forge Play or Start can't be used now (version.js syncRunControls): beside it, never page-wide. */
-.run-blocked { margin: var(--s-2) 0 0; color: var(--ink-2); font-size: var(--fs-sm); }
+.run-blocked { margin: var(--s-2) 0 0; color: var(--ink); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 
 /* A tick box or a radio with its words: the whole row is the target, at least 44 px. */
 .choice, .col-choice, .acc-choice, .tok-choice, .tok-check, .vt-choice {
@@ -995,12 +995,7 @@ table.data tr.group-row .group-count { font-family: var(--font-mono); font-weigh
 
 
 .page-head-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
-.chip.simulations-chip { background: var(--surface-chip); color: var(--ink-2); }
-.chip.simulations-chip::before {
-  display: block; border-radius: 0; background: currentColor;
-  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.5'/%3E%3Cpath d='M5 7V5a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E") center / contain no-repeat;
-  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23000' stroke-width='1.5'%3E%3Crect x='3' y='7' width='10' height='7' rx='1.5'/%3E%3Cpath d='M5 7V5a3 3 0 0 1 6 0v2'/%3E%3C/svg%3E") center / contain no-repeat;
-}
+.simulation-policy { font-size: var(--fs-meta); color: var(--ink-3); }
 
 /* Keyboard help keeps its keys readable at every width; decorative .kbd hints keep their mouse-only rule. */
 .keyboard-character-choice { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; font-weight: var(--fw-semibold); }

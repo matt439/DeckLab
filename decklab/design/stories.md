@@ -4484,7 +4484,9 @@ As a beginner bringing a Commander deck to a social night, I want my deck's brac
 - Given the card checks are incomplete (no tag data, cards without data), when I read the sentence, then it never gives an all-clear.
 - Given things Deck Lab can't judge (combos, speed, intent), when I read the section, then a short note says they aren't checked and that the card checks alone don't establish a bracket.
 
-This story covers the one-line sentence; E9-S06 covers the per-effect list.
+The printable play sheet keeps the one-line sentence. On the Overview, rule problems lead,
+followed by the labelled bracket aim and detected minimum. E9-S06's **What opponents will face**
+holds the card-level evidence, including the tutors from E9-S29. [November 30 review](information-hierarchy-2026-11-30.md)
 
 Now: Built on the page 2026-10-15 ([HISTORY.md, Commander pregame summary and card-data dates](../HISTORY.md#commander-pregame-summary-and-card-data-dates-2026-10-15)). Whether it shows without scrolling on a real iPhone is checked with E2-S22.
 
@@ -6162,6 +6164,8 @@ Awaiting: phone, ipad, screen reader
 2026-11-07: the [visual-polish implementation and Chromium review](visual-polish-completion-2026-11-07.md) are complete, including remaining page/state families, receipt pointer/footer recovery, local reload persistence and actual 200% page zoom. This supersedes older component styling, not household acceptance: Safari/touch, software keyboards, screen readers, varied real art and production durability remain. The story stays partial.
 
 The November 30 walkthrough covers the revised Deck Cards, Shopping, packing, real play and simulation screens at phone widths. Household Safari and VoiceOver acceptance is still open. [Implemented screens and fixture measurements](phone-visual-review-2026-11-30.md#implementation-and-fixture-results)
+
+Popular decks now separates the average, its range and the coverage behind it. Shopping distinguishes incoming copies from queued purchases. The editor, delivery and Commander checks put blockers first. The review tracks the related changes in Collection, the library, rankings, pods, kit and maintenance. Household iPhone and VoiceOver acceptance remains open. [Information hierarchy and acceptance](information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 As Matt, I want Deck Lab to look like one app with two densities, casual on the phone and a "lab" on the desktop, so that User1 and the members find it friendly on their phones while I get a dense tool for building, buying and testing decks, and the Forge results that set it apart from collection apps are visible where we already look.
 

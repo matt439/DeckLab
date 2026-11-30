@@ -143,6 +143,24 @@ class MatchupDeckPickerUiTests(unittest.TestCase):
           assert(!list().textContent.includes('Secret'));assert.equal(options().length,4);
         """)
 
+    def test_phone_and_lab_name_the_rate_range(self):
+        self.run_js(r"""
+          stored.set(HOME_DECK_KEY,'casual/alpha');open();
+          const row=main.querySelector('.mu-opponent-row');
+          assert.equal(row.querySelector('.wr-value').textContent,'60%');
+          assert.equal(row.querySelector('.wr-range-label').textContent,'95% range 50–70%');
+          assert(row.getAttribute('aria-label').includes('win rate 60 percent, 95% range 50 to 70'));
+          const table=main.querySelector('.mu-opponent-table');
+          assert(table.querySelectorAll('th').some(th=>th.textContent==='95% range'));
+          assert(table.textContent.includes('50–70%'));
+          const item=answer().results[0];item.winrate={value:0,low:null,high:null};
+          const entry={item,side:fromSide(item,'casual/alpha')};
+          const zero=matchupOpponentLinks([entry]);
+          assert.equal(zero.querySelector('.wr-value').textContent,'0%');
+          assert.equal(zero.querySelector('.wr-range-label').textContent,'95% range unavailable');
+          assert(zero.querySelector('a').getAttribute('aria-label').includes('win rate 0 percent, 95% range unavailable'));
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

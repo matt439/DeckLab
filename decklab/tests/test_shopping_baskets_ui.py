@@ -53,12 +53,27 @@ class ShoppingBasketsTests(unittest.TestCase):
           assert(mtg.textContent.includes('2 × Sol Ring'));
           assert(mtg.textContent.includes('A$2.50 each'));
           assert(mtg.textContent.includes('4 in stock'));
-          assert(mtg.querySelector('.shop-basket-total').textContent.includes('Total A$5.00 for 1 priced row'));
+          assert.equal(mtg.querySelector('.shop-basket-total').textContent, 'Card subtotal A$5.00');
           assert(mtg.querySelector('time'));
           assert(gp.textContent.includes('price not shown'));
           assert(gp.textContent.includes('in stock (count not shown)'));
-          assert.equal(gp.querySelector('.shop-basket-total').textContent, 'Total A$0.50 for 1 priced row; 1 row without a price');
+          assert.equal(gp.querySelector('.shop-basket-total').textContent, 'Known card subtotal A$0.50 Some copies unpriced');
           assert(main.querySelector('.shop-jumps').querySelectorAll('a').some(link => link.getAttribute('href') === '#shop-baskets'));
+        """)
+
+    def test_partially_priced_row_still_contributes_to_the_known_subtotal_before_postage(self):
+        self.run_baskets_js(r"""
+          const partial = basket('mtgmate', 'MTGMate', {rows: [line('Elves', 1, {copies: 2, quantity: '2',
+            known_aud: '3.25', line_aud: null, unpriced_copies: 1})], priced: 0, unpriced: 1, total_aud: '3.25',
+            postage: {known: true, postage_aud: '4.00', charged_aud: '4.00'}});
+          drawShopping(answer({shops: [partial]}));
+          const text = shopNode('mtgmate').textContent;
+          const subtotal = 'Known card subtotal A$3.25 Some copies unpriced';
+          assert(text.includes(subtotal) && text.indexOf(subtotal) < text.indexOf('Postage A$4.00'));
+          assert.equal(shopBasketTotal({total_aud: null, priced: 0, unpriced: 1}).textContent,
+            'Card subtotal No prices known');
+          assert.equal(shopBasketTotal({total_aud: '0.00', priced: 1, unpriced: 0}).textContent,
+            'Card subtotal A$0.00');
         """)
 
     def test_optional_art_requires_one_matching_current_queue_row_and_never_adds_a_viewer(self):

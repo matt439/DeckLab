@@ -338,8 +338,8 @@ class DeckMatchupTests(unittest.TestCase):
         s = {"id": "casual/a", "kind": "casual", "title": "A"}
         text, = _run_page(["globalThis.fitWidth = () => {}; globalThis.mayStartRuns = () => true; "
                            f"deckResultParts({json.dumps(m)}, {json.dumps(s)}, 'list', {json.dumps(library)})"])
-        self.assertIn("vs C70%Favourite · 400 games", text)
-        self.assertIn("vs B60%Favourite · 400 games", text)
+        self.assertIn("vs C70%95% range unavailableFavourite · 400 games", text)
+        self.assertIn("vs B60%95% range unavailableFavourite · 400 games", text)
         self.assertLess(text.index("vs C"), text.index("vs B60%"))       # best first
         self.assertIn("Earlier results (1)The opponent's list has changed since. vs B30%", text)
         # Each row's figure says whose win rate it is (its role="img" words), as "A won" did before slice 6.
@@ -347,7 +347,7 @@ class DeckMatchupTests(unittest.TestCase):
                              "globalThis.walk = (n) => [n, ...(n.children || []).flatMap(walk)]; "
                              f"[deckResultParts({json.dumps(m)}, {json.dumps(s)}, 'list', {json.dumps(library)})].flat(Infinity)"
                              ".filter(Boolean).flatMap(walk).filter((n) => (n.getAttribute && n.getAttribute('class')) === "
-                             "'wr wr-inline').map((n) => n.getAttribute('aria-label')).join('|')"])
+                             "'wr wr-inline wr-labelled-range').map((n) => n.getAttribute('aria-label')).join('|')"])
         self.assertIn("A's win rate 70 percent", labels)
         self.assertIn("Not played yet against: D.", text)
         self.assertNotIn("No games yet", text)
@@ -462,7 +462,7 @@ class ReviewFixTests(unittest.TestCase):
         # Opened from the Commander opponent view, it starts with a Commander deck; and the times are the lists' own.
         self.assertIn("playableDecks(library).find((d) => deckFormat(d) === format)", sheet)
         self.assertIn('games.setEstimates(answer.estimates || null, answer.format === "Commander")', sheet)
-        self.assertIn("openPlaySheet(library, () => data, token, {}, view.format)", _function(script, "drawMatchups"))
+        self.assertIn("openPlaySheet(library, () => data, token, preset, view.format)", _function(script, "drawMatchups"))
 
     def test_the_run_choice_retimes_for_commander(self):
         data = {"choices": [200, 400, 800], "default_games": 400, "format": "Constructed", "workers": 16}

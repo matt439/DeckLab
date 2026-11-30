@@ -17,7 +17,7 @@ class PartialReceiptTests(unittest.TestCase):
           await previewDelivery(view);assert.equal(calls.length,0);
           assert(body().includes('tick at least one card that arrived'));closeReceiptSheets();
           rcptTick(view,comp,comp.rows[1],true);
-          assert.equal(view.primary.textContent,'Record arrival');assert.equal(view.primary.getAttribute('aria-disabled'),'false');
+          assert.equal(view.primary.textContent,'Review arrival');assert.equal(view.primary.getAttribute('aria-disabled'),'false');
           assert.equal(rcptProgress(view).blanks,0);assert(view.blanks.hidden);
           await previewDelivery(view);assert.equal(calls.length,1);
           const sent=calls[0][1].components[0];same(sent.take,[{row:2}]);
@@ -142,7 +142,7 @@ class PartialReceiptTests(unittest.TestCase):
           const comp=view.comps[0];comp.checks=[true];rcptTick(view,comp,comp.rows[1],true);
           apiWrite=async()=>ready;await previewDelivery(view);
           apiWrite=async()=>{throw new ApiError(409,'Delivery changed');};await applyDelivery(view);
-          assert.equal(view.preview,null);assert(view.reloadRequired);assert(view.primary.disabled);
+          assert.equal(view.preview,null);assert(view.reloadRequired);assert.equal(view.primary.textContent,'Reload the delivery');
           assert(window.localStorage.getItem('decklab.receipt:matt:test:'+'a'.repeat(64)));
           let writes=0,reloads=0;apiWrite=async()=>{writes++;};route=()=>{reloads++;};
           await previewDelivery(view);await applyDelivery(view);assert.equal(writes,0);

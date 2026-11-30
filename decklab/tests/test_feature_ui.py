@@ -41,7 +41,7 @@ class FeatureUiTests(unittest.TestCase):
           assert(main.querySelector('.col-find-count').textContent.includes('3 owned'));
           assert(main.querySelector('.col-find-meta').textContent.includes('2 free now'));
           assert(main.textContent.includes('1 on the way'));
-          assert(main.textContent.includes('×3'));
+          assert.equal(card.querySelector('.col-find-count').textContent, '3 owned');
         """)
 
     def test_card_list_rows_fold_only_the_unusual_facts_on_a_phone(self):

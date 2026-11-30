@@ -12,9 +12,10 @@
 .fp-results > p { margin-block: 0; }
 .fp-results .fp-shares { display: grid; list-style: none; padding: 0; margin: 0; max-width: 44rem; }
 .fp-share { min-width: 0; padding-block: var(--s-2); border-top: 1px solid var(--border); }
-.fp-share-head, .fp-share-stats { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); }
-.fp-share h3 { flex: 1 1 10rem; margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
-.fp-share-stats { align-items: center; margin-top: var(--s-1); }
+.fp-share-head { display: grid; grid-template-columns: minmax(0, 1fr) fit-content(45%); align-items: baseline; gap: var(--s-3); }
+.fp-share h3 { margin: 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
+.fp-share-value { text-align: end; font-size: var(--fs-lg); overflow-wrap: anywhere; }
+.fp-share-stats { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin-top: var(--s-1); }
 .fp-share-plot { position: relative; flex: 1 1 6rem; height: var(--range-h-compact); background: var(--range-track); border-radius: var(--r-pill); }
 .fp-share-plot::after { content: ""; position: absolute; left: 25%; top: -3px; bottom: -3px; border-left: 1px dashed var(--ink-3); }
 .fp-share-stats .sub { flex: 0 1 16ch; font-size: var(--fs-sm); color: var(--ink-2); font-variant-numeric: tabular-nums; }

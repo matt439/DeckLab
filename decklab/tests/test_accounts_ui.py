@@ -268,15 +268,15 @@ class AccountsUiTests(unittest.TestCase):
             status: "pending", checks: ["Check finish"], fields: ["name", "quantity"], rows: [{ name: "Alpha", quantity: "2" }] }] };
           as("user2", MAY.user2);
           drawReceipt(delivery, routeToken);
-          // The Receipts board read only: the tile, no ticks and no Record arrival.
+          // The Receipts board read only: the tile, no ticks and no Review arrival.
           assert(main.textContent.includes("Alpha"));
           assert(main.textContent.includes("read only"));
           assert.equal(main.querySelector(".rcpt-tick"), null);
-          assert.equal(button(main, "Record arrival"), null);
+          assert.equal(button(main, "Review arrival"), null);
           as("matt", MAY.admin);
           drawReceipt(delivery, routeToken);
           assert(main.querySelector(".rcpt-tick"));
-          assert(button(main, "Record arrival"));
+          assert(button(main, "Review arrival"));
         """)
 
     def test_every_profile_has_its_own_accessories(self):

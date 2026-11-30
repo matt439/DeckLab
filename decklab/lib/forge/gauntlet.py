@@ -43,7 +43,7 @@ wrappers below, which the tests replace."""
 import json
 from pathlib import Path
 
-from decklab.lib.gauntlet import without
+from decklab.lib.gauntlet import result_figure, without
 
 from . import common, engine, field, lists, saved, seqstats, reliability, views
 from .common import ForgeError
@@ -638,7 +638,7 @@ def older(deck_entry, chosen, keep=None, cat=None, today_keys=(), space="home", 
     run notes in the space (at most limit keys): None when there are none; {"reason": "unknown",
     ...} when today's engine can't be confirmed; else {"reason", "opponents", "of", "updated",
     "overall"} of the newest group of one engine (the newest result per opponent; "overall" its
-    equal-weight figure {"rate", "low", "high"}, None without a rate). Several engines are never
+    equal-weight figure, saved game count and any exclusion evidence, None without games). Several engines are never
     mixed into one figure. keep as view's; today_keys the view's keys, left out; played the
     opponents' ids today's keys already have games against, whose older results are replaced and
     so left out too (None once every one is)."""
@@ -680,7 +680,7 @@ def older(deck_entry, chosen, keep=None, cat=None, today_keys=(), space="home", 
     group = _group("all", "", members)
     dates = [_when(r) for r, _ in picked.values() if r.get("updated")]
     return {"reason": reason, "opponents": len(picked), "of": len(pairs), "updated": max(dates) if dates else None,
-            "overall": _figure(group) if group["rate"] is not None else None}
+            "overall": result_figure(group, "games") if group["games"] else None}
 
 
 def verdict(lead):

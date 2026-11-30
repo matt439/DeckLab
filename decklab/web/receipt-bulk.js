@@ -43,7 +43,7 @@ function rcptEverythingLeft(view) {
   return { parts, rows };
 }
 
-/** Shows each shortcut only while it has something to do (Record arrival stays the bar's one primary). */
+/** Shows each shortcut only while it has something to do (Review arrival stays the bar's one primary). */
 function rcptSyncBulk(view) {
   const editable = receiptEditable(view);
   if (view.everythingBar) {
@@ -94,7 +94,7 @@ async function rcptEverythingArrived(view) {
 }
 
 /** A shortcut hides itself once it's done, so the closing dialog would hand focus back to a hidden button: move
- * it to the next shortcut still showing (this part's first), else to Record arrival. */
+ * it to the next shortcut still showing (this part's first), else to Review arrival. */
 function rcptFocusAfterBulk(view, comp) {
   const parts = comp ? [comp, ...view.comps.filter((c) => c !== comp)] : view.comps;
   const next = [...parts.flatMap((c) => [c.checksDone, c.backsBlank]), view.everything]

@@ -68,6 +68,24 @@ class QuickEditorUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
+    def test_checks_lead_with_the_first_fix_before_advisories_or_physical_shortages(self):
+        self.run_js(r"""
+          const ed=begin(), panel=ed.dom.check;
+          ed.check={blocks:[{field:'title',problem:'Choose a valid title.'}],warnings:['This list needs another land.'],
+            owned:{totals:{missing:2,aud_missing:1.5},rows:[{name:elves.name,missing:2,in_use_elsewhere:[]}]}};
+          drawCheck();
+          same(panel.querySelectorAll('h3').map(node=>node.textContent),
+            ['1 problem blocks saving','1 advisory about the list','Physical copies for this list']);
+          assert(panel.textContent.indexOf('Choose a valid title.')<panel.textContent.indexOf('This list needs another land.'));
+          assert(panel.textContent.includes('2 copies still to get'));assert(panel.textContent.includes('1.50'));
+          ed.check.blocks=[];drawCheck();assert(panel.textContent.includes('No blocking list problems.'));
+          assert(!panel.querySelector('.box-crit'));assert(panel.querySelector('.warn-list'));
+          ed.check.file_changed=true;drawCheck();assert.equal(panel.querySelector('h3').textContent,'1 problem blocks saving');
+          assert(panel.querySelector('.box-crit').textContent.includes('load the latest version'));
+          ed.check={blocks:[],warnings:[]};drawCheck();
+          assert(panel.textContent.includes('follows the deck-building rules'));assert(!panel.textContent.includes('copies'));
+        """)
+
     def test_details_edit_the_same_fields_and_preserve_member_choices(self):
         self.run_js(r"""
           begin();

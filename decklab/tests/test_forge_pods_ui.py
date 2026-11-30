@@ -166,12 +166,13 @@ class ForgePodsUiTests(unittest.TestCase):
           clear(main);main.append(fpResultPart(packet({key,result,sides:result.sides,status:'done'})));
           for(const deck of result.sides)assert(main.textContent.includes(deck.title));
           assert(main.textContent.includes('40%'));assert(main.textContent.includes('17–69%'));
-          assert(main.textContent.includes('95%'));
-          assert(main.textContent.includes('25%'));
+          assert.equal(main.textContent.split('95% Wilson intervals').length-1,1);
+          assert.equal(main.textContent.split('25% equal share').length-1,1);
           assert(main.textContent.includes('10 counted pod games'));
           assert(main.textContent.includes('4 wins in 10 counted pods'));
-          assert(/draw/i.test(main.textContent));assert(/clock/i.test(main.textContent));assert(/failed/i.test(main.textContent));
-          assert(/statistics only/i.test(main.textContent));assert(/do not replay exactly|don't replay exactly/i.test(main.textContent));
+          assert(main.textContent.includes('2 draws included'));assert(main.textContent.includes('3 clock stops excluded'));
+          assert(main.textContent.includes('1 failed batch'));
+          assert(/statistics only/i.test(main.textContent));assert(/cannot be replayed exactly/i.test(main.textContent));
           assert.equal(writes.length,0);assert.equal(calls.length,0);
         """)
 
@@ -186,8 +187,10 @@ class ForgePodsUiTests(unittest.TestCase):
           const section=fpResultPart(packet({key,result:saved}));
           const rows=section.querySelectorAll('.fp-share');
           same(rows.map(row=>row.querySelector('h3').textContent),sides.map(side=>side.title));
-          assert(rows[0].textContent.includes('0%'));assert(rows[0].textContent.includes('95% range 0–27%'));
-          assert(rows[1].textContent.includes('20%'));assert(rows[1].textContent.includes('95% range unavailable'));
+          assert.equal(rows[0].querySelector('.fp-share-value').textContent,'0%');
+          assert(rows[0].textContent.includes('Range 0–27%'));
+          assert.equal(rows[1].querySelector('.fp-share-value').textContent,'20%');
+          assert(rows[1].textContent.includes('Range unavailable'));
           assert(rows[2].textContent.includes('Share unavailable'));assert(!rows[2].querySelector('.fp-share-plot'));
           assert(!section.querySelector('.fp-shares').textContent.includes('List ID'));
           assert(section.querySelector('details').textContent.includes('List ID aaaaaaaa'));
@@ -344,7 +347,7 @@ class ForgePodsUiTests(unittest.TestCase):
             clear(main);main.append(fpResultPart(packet({key,result:{...result,state},sides:result.sides,status:'done'})));
             assert(main.textContent.includes('13 of 16 planned pod games completed; 3 remain'));
             assert(main.textContent.includes('Completed games are kept'));
-            assert(main.textContent.includes('10 counted pod games'));assert(main.textContent.includes('2 draws recorded'));
+            assert(main.textContent.includes('10 counted pod games'));assert(main.textContent.includes('2 draws included'));
             assert(main.textContent.includes('4 wins in 10 counted pods'));assert(main.textContent.includes('3 clock stops excluded'));
             assert(!main.textContent.includes('16 counted pod games'));
           }

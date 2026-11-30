@@ -81,6 +81,9 @@ python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
 python scripts/ui_review.py --suite small-swaps --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
+python scripts/ui_review.py --suite hierarchy-shopping-sim --strict-console
+python scripts/ui_review.py --suite hierarchy-forms-cards --strict-console
+python scripts/ui_review.py --suite hierarchy-secondary --strict-console
 python scripts/ui_review.py --smoke --suite capture --strict-console
 python scripts/ui_review.py --output C:/Temp/decklab-ui-review-01
 python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
@@ -94,6 +97,8 @@ two printings in different sections and separate viewer and substitute targets.
 The packing walkthrough opens and changes a selection, then visits a fixture with
 no eligible decks. The board retains row measurements and native estimate review.
 Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
+
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Overview and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, pod, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.

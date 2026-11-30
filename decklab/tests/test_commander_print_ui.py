@@ -48,13 +48,14 @@ class CommanderPrintUiTests(unittest.TestCase):
           const part = tablePart(sheet);
           const headings = sheet.querySelectorAll('h2').map((h) => h.textContent);
           assert(headings.includes('At the table'));
-          // The page's own sentence, word for word, with the names as plain text.
-          const page = showReadiness(data).querySelector('.commander-table-summary').textContent;
+          // The spoken sentence stays available on paper, from the same list as the labelled screen summary.
+          const page = showReadiness(data);
+          assert(summaryText(page).includes('Detected minimumBracket 4 or higher'));
           fetched = 0;                     // drawing the deck page fetches; printing again mustn't
           printSheet(data);
           sheet = document.querySelector('.print-sheet');
-          assert.equal(sheet.querySelector('.commander-table-summary').textContent, page);
-          assert(page.startsWith('Aims for Bracket 2; the cards found require at least Bracket 3, and the two-card combos'));
+          assert(sheet.querySelector('.commander-table-summary').textContent.startsWith(
+            'Aims for Bracket 2; the cards found require at least Bracket 3, and the two-card combos'));
           assert(part.includes('Game Changers: Elf.'));
           assert(part.includes('Mass land denial: none found in the checked cards.'));
           assert(part.includes('Extra turns: Wurm.'));

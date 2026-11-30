@@ -61,10 +61,11 @@ function simNumbers(text) {
 
 /** A figure's or a bar's spoken words: "Forge field win rate 61 percent, range 59 to 63, tested 3 days ago". what
  * names the rate; more: further facts, in order (null ones are left out). */
-function winRateWords(rate, what = "Win rate", more = []) {
+function winRateWords(rate, what = "Win rate", more = [], rangeLabel = null) {
   const known = rate && rate.value != null;
   const parts = [known ? `${what} ${simPoints(rate.value)} percent` : `${what} not known yet`];
-  if (known && rate.low != null && rate.high != null) parts.push(`range ${simPoints(rate.low)} to ${simPoints(rate.high)}`);
+  if (known && rate.low != null && rate.high != null) parts.push(`${rangeLabel || "range"} ${simPoints(rate.low)} to ${simPoints(rate.high)}`);
+  else if (rangeLabel) parts.push(`${rangeLabel} unavailable`);
   return [...parts, ...more.filter(Boolean)].join(", ");
 }
 
@@ -78,14 +79,14 @@ function winRateWords(rate, what = "Win rate", more = []) {
  * beside a decorative range bar, so its words also say when that bar clamps the rate (rangeBeyond). role="img", so
  * its words are what's read. */
 function winRateFigure(rate, { size = "inline", what = "Win rate", games = null, rank = null, tested = null,
-  caption = "Forge field", label = null, barred = false } = {}) {
+  caption = "Forge field", label = null, barred = false, rangeLabel = null } = {}) {
   const known = rate && rate.value != null;
   const value = known ? simPoints(rate.value) : "?";
   const range = simRange(rate);
   const facts = [games != null ? `${thousands(games)} game${games === 1 ? "" : "s"}` : null,
     rank && rank.rank != null && rank.of != null ? `rank ${rank.rank} of ${rank.of}` : null].filter(Boolean);
   const props = { class: `wr wr-${size}`, role: "img",
-    "aria-label": label || winRateWords(rate, what, [...facts, tested, barred ? rangeBeyond(rate) : null]) };
+    "aria-label": label || winRateWords(rate, what, [...facts, tested, barred ? rangeBeyond(rate) : null], rangeLabel) };
   if (size === "hero") {
     return el("div", props,
       el("span", { class: "wr-value" }, value, known ? el("span", { class: "wr-unit", text: "%" }) : null),
@@ -96,6 +97,12 @@ function winRateFigure(rate, { size = "inline", what = "Win rate", games = null,
   if (size === "tile") {
     return el("span", props, el("span", { class: "wr-value", text: known ? `${value}%` : value }),
       caption ? el("span", { class: "wr-caption", text: caption }) : null);
+  }
+  if (rangeLabel) {
+    return el("span", { ...props, class: "wr wr-inline wr-labelled-range" },
+      el("span", { class: "wr-value", text: known ? `${value}%` : value }),
+      el("span", { class: "wr-range-label" }, `${rangeLabel} `, known && range
+        ? el("span", { class: "sim-num", text: `${range}%` }) : "unavailable"));
   }
   return el("span", props, el("span", { class: "wr-value", text: known ? `${value}%` : value }),
     range ? el("span", { class: "wr-range", text: range }) : null);

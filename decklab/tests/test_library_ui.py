@@ -412,6 +412,47 @@ class LibraryShelfTests(_Shelf):
           assert.equal(libDetailGauntlet(extra[2]), null);
         """)
 
+    def test_ready_and_strength_sort_prioritize_their_own_evidence(self):
+        self.run_js("""
+          as("matt", MAY.admin);
+          const d = { ...DECKS[0], assembled: { changed: true, version: "target", intended_version: "target",
+            main_count: 58, sideboard_count: 0, remaining_count: 2 } };
+          const summary = { format: "constructed", state: "partial", overall: { rate: 0 },
+            played: 3, of: 20, games: 120 };
+          state.libraryGauntlet = { profile: "matt", formats: { constructed: { state: "ok" } },
+            decks: { [d.id]: summary } };
+          const views = sort => [deckCard(d, null, false, false, { sort }), deckRow(d, { sort }), libDetail(d, { sort })];
+          const before = (node, a, b) => {
+            const text = node.textContent;
+            assert(text.includes(a) && text.includes(b) && text.indexOf(a) < text.indexOf(b), text);
+          };
+          const mismatch = "Recorded box differs from the planned list.";
+          for (const node of views("ready")) {
+            before(node, "Gruul", mismatch);
+            before(node, node.querySelector(".deck-owned") ? "60 covered now" : "All counted cards here", mismatch);
+          }
+          for (const node of views("popular")) {
+            before(node, "Gruul", "Partly tested"); before(node, "Partly tested", "0%");
+            before(node, "0%", mismatch); assert(node.textContent.includes("Forge 1v1 vs popular decks"));
+            assert(node.textContent.includes("3 of")); assert.equal(node.querySelectorAll(".wr-value").length, 1);
+          }
+          Object.assign(summary, { state: "stale_list", overall: null, played: 0, games: 0,
+            before: { rate: 0.67, played: 2, of: 20 } });
+          for (const node of views("popular").slice(0,2)) {
+            before(node, "Earlier list", "67%"); assert(node.textContent.includes("2 of 20 opponents"));
+          }
+          summary.before.rate = null;
+          for (const node of views("popular")) {
+            assert(node.textContent.includes("Earlier list · No usable win rate")); assert(!node.textContent.includes("Untested"));
+          }
+          state.libraryGauntlet.profile = "user2";
+          delete d.missing;
+          for (const node of views("popular")) {
+            assert(!node.textContent.includes("Earlier list")); assert(!node.textContent.includes("Recorded box"));
+            assert(!node.textContent.includes("58 main-deck cards")); assert(!node.textContent.includes("Untested"));
+          }
+        """)
+
     def test_late_numbers_keep_the_focused_tile_or_row(self):
         # E3-S36 review: the popular-decks answer (and the Forge one) redraws the shelf after it was drawn; the
         # tile, row or link that had keyboard focus keeps it rather than dropping to the page.

@@ -221,9 +221,16 @@ function shopCombinedRow(item, queue = []) {
   const competing = item.missing - (item.missing_alone || 0);
   const incoming = (item.on_the_way || []).reduce((sum, source) => sum + source.copies, 0);
   const freeNow = Math.max(0, item.need - item.missing - incoming);
-  const row = cardRow(item.card || null, {name: item.name, aside: null,
-    meta: `${plural(item.missing, "copy", "copies")} to buy · ${item.need} wanted · ${freeNow} available now`,
-    chips: [shopQueuedChip(queued)], viewerGroup: "shopping-combined"});
+  const inputs = [`${item.need} wanted`, `${freeNow} available now`];
+  if (incoming) inputs.push(`${incoming} incoming`);
+  const row = cardRow(item.card || null, {name: item.name, meta: null, aside: null, viewerGroup: "shopping-combined"});
+  row.querySelector(".name").append(
+    el("strong", {class: "shop-combined-shortage"}, el("span", {text: item.missing}),
+      item.missing === 1 ? " copy to buy" : " copies to buy"),
+    el("small", {class: "shop-combined-inputs"}, inputs.map((value, i) =>
+      el("span", {}, i ? " · " : "", value))),
+    el("small", {text: queued.length
+      ? `${plural(shopQueuedCopies(queued), "copy", "copies")} in purchase queue` : "Not queued"}));
   const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
     (item.decks || []).map(deck => el("li", {},
       el("a", {href: shopCombinedDeckHref(deck)}, el("span", {class: "shop-missing-deck-label"}, deck.title,

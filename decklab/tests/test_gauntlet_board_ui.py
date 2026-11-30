@@ -92,18 +92,22 @@ class GauntletBoardUiTests(unittest.TestCase):
               updated:'2026-10-30T00:00:00Z',earlier:false,opponents:20,of:20}})]);
           open();await settle();
           const pairing=button(main,'Simulate a 1v1 matchup');
-          assert(pairing.hidden);
+          assert(pairing.closest('.mu-run-control').hidden);
           assert(main.querySelector('.gb-scope').textContent.includes('Commander · 1v1 · 20 sampled opponents'));
-          assert(main.querySelector('.gb-help').querySelector('summary').textContent.includes('20 sampled opponents'));
+          const help=main.querySelector('.gb-help');
+          assert(!help.contains(main.querySelector('.gb-scope')));
+          assert.equal(help.querySelector('summary').textContent,'How to read results');
+          assert(help.textContent.includes('95% confidence interval'));
+          assert.equal(main.textContent.match(/95%/g).length,1);
           const rows=main.querySelectorAll('.gb-row');
-          assert(rows[0].querySelector('.gb-score').querySelector('.wr'));
-          assert(rows[1].querySelector('.gb-score-historical').textContent.includes('Before: 41%'));
+          assert.equal(rows[0].querySelector('.gb-average').textContent,'61% Average win rate');
+          assert(rows[1].querySelector('.gb-score-historical').textContent.startsWith('Earlier list41% Average win rate'));
           assert(rows[2].querySelector('.gb-score-historical').textContent.includes('older Forge'));
           assert(!rows[1].querySelector('.wr'));assert(!rows[2].querySelector('.wr'));
           button(main,'Deck vs deck').click();
-          assert(!pairing.hidden);
+          assert(!pairing.closest('.mu-run-control').hidden);
           button(main,'Rankings').click();
-          assert(pairing.hidden);
+          assert(pairing.closest('.mu-run-control').hidden);
           assert.equal(writes.length,0);
         """)
 
@@ -122,21 +126,21 @@ class GauntletBoardUiTests(unittest.TestCase):
           const items=main.querySelectorAll('.gb-row');
           same(items.map(n=>n.dataset.deck),['commander/c','commander/p','commander/s','commander/o','commander/u','commander/x']);
           const first=items[0];
-          assert(first.querySelector('.wr'));assert(!first.querySelector('.range-bar'));assert(first.querySelector('.fresh'));
+          assert(!first.querySelector('.range-bar'));assert(first.querySelector('time').getAttribute('datetime'));
+          assert(!first.querySelector('.fresh'));assert(!first.querySelector('.gb-score').querySelector('[aria-label]'));
           assert(first.textContent.includes('61%'));
           assert(first.textContent.includes('20 of 20 opponents'));assert(first.textContent.includes('2,000 games'));
-          assert(first.textContent.includes('Average win rate'));assert(first.textContent.includes('95% interval 53–69%'));
+          assert.equal(first.querySelector('.gb-range').textContent,'Estimated range 53–69%');
           assert(!first.textContent.includes('Hardest:'));
           const details=first.querySelectorAll('a').find(a=>a.textContent==='Details');
           assert.equal(details.getAttribute('href'),'#/deck?id=commander%2Fc&v=target&tab=matchups&part=gauntlet');
           assert(button(first,'Review run estimate'));
           assert(items[1].textContent.includes('Partly tested'));assert(items[1].textContent.includes('3 of 20 opponents'));
-          assert(items[2].textContent.includes('The list changed since its last test'));
+          assert(items[2].textContent.includes('Earlier list'));
           assert(items[3].textContent.includes('older Forge'));
           assert(items[4].textContent.includes('Untested'));assert(button(items[4],'Test deck'));
           assert(items[5].textContent.includes("Forge can't read this list."));assert(!items[5].querySelector('[data-focus="play:commander/x"]'));
-          assert(main.textContent.includes('not a rating. Rankings are separate.'));
-          assert(main.textContent.includes('the same 20 popular Commander decks'));
+          assert(main.textContent.includes('each eligible distinct matchup equal weight'));
           assert(main.textContent.includes("Some lists' earlier results are still being looked at."));
           assert(!/play all/i.test(main.textContent));
           assert(!main.textContent.includes('null'));assert(!main.textContent.includes('undefined'));
@@ -162,10 +166,29 @@ class GauntletBoardUiTests(unittest.TestCase):
             assert(!played.querySelector('.wr'));
             assert(!played.textContent.includes('Untested'));
           }
-          assert(mixed.textContent.includes('3 of 20 opponents · 300 games'));
-          assert(mixed.textContent.includes('Win rate uses games from 1 of 3 played matchups.'));
-          assert(mixed.querySelector('.wr').getAttribute('aria-label').includes('100 games'));
+          assert(mixed.textContent.includes('Partly tested · 3 of 20 opponents'));
+          assert(mixed.textContent.includes('300 games'));
+          assert(mixed.textContent.includes('Win rate uses 100 games from 1 of 3 played matchups.'));
+          assert.equal(mixed.textContent.match(/3 of 20/g).length,1);
           assert(untested.textContent.includes('Untested'));
+        """)
+
+    def test_zero_missing_intervals_and_earlier_incomplete_samples(self):
+        self.run_js("""
+          const zero=gbScore(row('a','Zero',{state:'done',overall:{rate:0,low:null,high:.1},played:20,games:201}));
+          assert.equal(zero.querySelector('.gb-average').textContent,'0% Average win rate');
+          assert.equal(zero.querySelector('.gb-range').textContent,'Estimated range unavailable');
+          const before={rate:.5,low:.4,high:.6,played:6,of:20,games:200,matchups:16,played_matchups:2,
+            rated_matchups:1,rated_games:100,entry_games:600};
+          const stale=gbScore(row('b','Changed',{state:'stale_list',before}));
+          assert(stale.textContent.startsWith('Earlier listPartly tested · 6 of 20 catalogue entries'));
+          assert(stale.textContent.includes('2 of 16 distinct matchups'));
+          assert(stale.textContent.includes('200 distinct games · 600 games across catalogue entries'));
+          assert(stale.textContent.includes('Win rate uses 100 games from 1 of 2 played matchups.'));
+          const noRate=gbScore(row('b','Changed',{state:'stale_list',before:{...before,rate:null,rate_unavailable:'both_seats'}}));
+          assert(noRate.textContent.startsWith('Earlier listNo usable win rate'));
+          assert(noRate.textContent.includes('games on the play and on the draw'));
+          assert(!noRate.querySelector('.gb-value')); assert(!noRate.textContent.includes('Untested'));
         """)
 
     def test_covers_come_from_the_visible_library_and_missing_art_keeps_the_icon(self):
@@ -181,7 +204,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert.equal(image.getAttribute('src'),cover);
           image.fire('error');assert(!thumb.querySelector('img'));assert(thumb.querySelector('.icon-decks'));
           assert(!other.querySelector('img'));assert(other.querySelector('.icon-decks'));
-          assert(testedRow.textContent.includes('81%'));assert(testedRow.textContent.includes('95% interval 73–89%'));
+          assert(testedRow.textContent.includes('81%'));assert(testedRow.textContent.includes('Estimated range 73–89%'));
           assert(!testedRow.querySelector('.range-bar'));
         """)
 
@@ -246,12 +269,14 @@ class GauntletBoardUiTests(unittest.TestCase):
 
     def test_no_play_when_the_gate_refuses_or_a_run_already_waits_or_plays(self):
         self.run_js("""
-          runGate=()=>({may:false,why:'Only an admin can start Forge runs.'});
+          state.simulations={may_start:false,why_not:'Only an admin can start Forge runs.'};
+          runGate=simulationsGate;
           api=async()=>board('commander',[tested('commander/c','Commander C',.6)]);
           open();await settle();
-          assert(!button(main.querySelector('.gb-row'),'Review run estimate'));
-          assert(main.textContent.includes('Only an admin can start Forge runs.'));
-          runGate=()=>({may:true,why:null});
+          const controls=main.querySelector('.gb-controls'), play=button(controls,'Review run estimate');
+          assert(play.disabled);assert(controls.textContent.includes('Only an admin can start Forge runs.'));
+          play.click();assert(!document.querySelector('dialog'));
+          state.simulations={may_start:true};syncRunControls(controls);assert(!play.disabled);
           const host=el('div');main.append(host);const view={mode:'popular',token:routeToken,profile:'matt'};
           const playing=gbRow(view,tested('commander/c','C',.6,{playing:{status:'running',done:40,total:2000,standard:true}}));
           assert(playing.textContent.includes('Playing: 40 of 2,000 games'));assert(!playing.querySelector('[data-focus="play:commander/c"]'));

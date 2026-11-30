@@ -141,8 +141,15 @@ run('forge-pods', async review => {
       if(spec.mode!=='blocked') {
         const shares=target.locator('.fp-share'),details=target.locator('.fp-result-details');
         assert.deepEqual(await shares.locator('h3').allTextContents(),SIDES.map(side=>side.title));
-        assert((await shares.allInnerTexts()).every(text=>text.includes('95% range')));
-        assert((await target.innerText()).includes('Equal share 25%'));
+        assert((await shares.allInnerTexts()).every(text=>text.includes('Range ')));
+        assert.equal((await target.innerText()).split('95% Wilson intervals').length-1,1);
+        assert.equal((await target.innerText()).split('25% equal share').length-1,1);
+        const edges=await shares.evaluateAll(nodes=>nodes.map(row=>({
+          name:row.querySelector('h3').getBoundingClientRect().left,
+          share:row.querySelector('.fp-share-value').getBoundingClientRect().right,
+        })));
+        assert(edges.every(edge=>Math.abs(edge.name-edges[0].name)<1 && Math.abs(edge.share-edges[0].share)<1),
+          'Deck names and win shares must align down the four rows');
         assert(!(await target.innerText()).includes('List ID'),'A closed result exposes revision details');
         await details.locator('summary').focus();await page.keyboard.press('Enter');
         for(const side of SIDES) assert((await details.innerText()).includes('List ID '+side.card_sha.slice(0,8)));

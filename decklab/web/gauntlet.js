@@ -232,11 +232,15 @@ function gtGamesCoverage(games, entryGames) {
     : gamesWords(games);
 }
 
-function gtCoverage(a) {
+function gtOpponentCoverage(a) {
   const o = a.overall;
   const entries = o?.matchups ? "catalogue entries" : "opponents";
   const matchups = o?.matchups ? ` · ${o.played_matchups} of ${o.matchups} distinct matchups` : "";
-  return `${a.played} of ${a.of} ${entries}${matchups} · ${gtGamesCoverage(a.games, o?.entry_games)}`;
+  return `${a.played} of ${a.of} ${entries}${matchups}`;
+}
+
+function gtCoverage(a) {
+  return `${gtOpponentCoverage(a)} · ${gtGamesCoverage(a.games, a.overall?.entry_games)}`;
 }
 
 /** Why saved games could not produce a strength figure. */
@@ -351,11 +355,10 @@ const GT_OLDER = { forge: "Results from an older Forge aren't shown.",
 const GT_OLDER_WITH = { forge: "With the older Forge", settings: "With the other settings", pilot: "With the other pilot" };
 
 /** {rate, low, high} -> "41% (33–49)", or null without a rate. */
-function gtFigureWords(f, labelInterval = false) {
+function gtFigureWords(f) {
   if (!f || f.rate == null) return null;
   const range = simRange(f);
-  const interval = labelInterval ? `95% interval ${range}%` : range;
-  return range ? `${simPoints(f.rate)}% (${interval})` : `${simPoints(f.rate)}%`;
+  return range ? `${simPoints(f.rate)}% (${range})` : `${simPoints(f.rate)}%`;
 }
 
 /** A result's time as "2 Nov", or null. */
@@ -373,7 +376,7 @@ function gtBeforeBar(f, badge = null) {
 /** The list's figure before its last change (E3-S34), muted and in words: after a re-test "Before this change 41%
  * (33–49) · Now 47% (39–55), same 20 opponents." (and how many moved: ranges that don't overlap); with no games
  * for the new list yet "The list changed since its last test (2 Nov). Before: 41% (33–49)." Null without a before. */
-function gtBeforeLine(a, { compact = false } = {}) {
+function gtBeforeLine(a) {
   const c = a.compare, b = a.before;
   const then = c && gtFigureWords(c.before), now = c && gtFigureWords(c.now);
   if (c && c.same && then && now) {
@@ -383,7 +386,7 @@ function gtBeforeLine(a, { compact = false } = {}) {
         "don't overlap.")) : null);
   }
   if (!b) return null;
-  const figure = gtFigureWords(b, compact), when = gtWhen(b.updated);
+  const figure = gtFigureWords(b), when = gtWhen(b.updated);
   if ((a.games || 0) > 0 || a.played) {
     return figure ? el("div", { class: "gt-before" },
       el("p", {}, simNumbers(`Before this change ${figure}${when ? ` (${when})` : ""}.`))) : null;
@@ -391,33 +394,36 @@ function gtBeforeLine(a, { compact = false } = {}) {
   return el("div", { class: "gt-before" },
     el("p", {}, simNumbers(`The list changed since its last test${when ? ` (${when})` : ""}.` +
       (figure ? ` Before: ${figure}.` : ""))),
-    figure && !compact ? gtBeforeBar(b, freshnessBadge(b.updated, { changed: true })) : null);
+    figure ? gtBeforeBar(b, freshnessBadge(b.updated, { changed: true })) : null);
+}
+
+function gtOlderReason(o) {
+  if (o?.reason !== "catalogue") return GT_OLDER[o?.reason];
+  const n = Number(o.opponents) || 0;
+  return `${n ? (n === 1 ? "1 opponent's list" : `${thousands(n)} opponents' lists`) : "Some opponents' lists"} changed ` +
+    "when popular decks were rebuilt, so their results aren't shown.";
 }
 
 /** The list's saved results today's keys don't find (an older Forge, other settings, another pilot, opponents
  * rebuilt), said plainly, with the newest single-engine group's figure muted when there is one; an earlier list's
  * (older.earlier: the list changed too) says the list changed first. note: only the sentence, small, under a
  * headline. Null without any. */
-function gtOlderLine(a, { note = false, compact = false } = {}) {
+function gtOlderLine(a, { note = false } = {}) {
   const o = a.older;
-  if (!o || !o.reason) return null;
-  const n = Number(o.opponents) || 0;
-  const text = o.reason === "catalogue"
-    ? `${n ? (n === 1 ? "1 opponent's list" : `${thousands(n)} opponents' lists`) : "Some opponents' lists"} changed ` +
-      "when popular decks were rebuilt, so their results aren't shown."
-    : GT_OLDER[o.reason];
+  const text = gtOlderReason(o);
   if (!text) return null;
+  const n = Number(o.opponents) || 0;
   // earlier: an earlier list's results, which today's list has none of yet (the list and Forge both changed).
   const said = o.earlier ? `The list changed since its last test. ${text}` : text;
   if (note) return el("p", { class: "gt-small gt-older" }, simNumbers(said));
-  const figure = GT_OLDER_WITH[o.reason] ? gtFigureWords(o.overall, compact) : null, when = gtWhen(o.updated);
+  const figure = GT_OLDER_WITH[o.reason] ? gtFigureWords(o.overall) : null, when = gtWhen(o.updated);
   const label = o.earlier && GT_OLDER_WITH[o.reason]
     ? `Before the change, ${GT_OLDER_WITH[o.reason].charAt(0).toLowerCase()}${GT_OLDER_WITH[o.reason].slice(1)}`
     : GT_OLDER_WITH[o.reason];
   return el("div", { class: "gt-before gt-older" }, el("p", {}, simNumbers(said)),
     figure ? el("p", {}, simNumbers(`${label}: ${figure}, ${n} of ${o.of || n} opponents` +
       `${when ? ` (${when})` : ""}.`)) : null,
-    figure && !compact ? gtBeforeBar(o.overall) : null);
+    figure ? gtBeforeBar(o.overall) : null);
 }
 
 // ------------------------------------------------------------------ E3-S50: the figure across saved lists

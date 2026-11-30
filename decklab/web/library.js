@@ -790,12 +790,18 @@ function deckPlayed(d, showEmpty = true) {
     : showEmpty ? el("span", { class: "deck-played", text: "No 1v1 games recorded yet" }) : null;
 }
 
+function libBoxMismatch(d) {
+  const words = "missing" in d && !d.error && assembledMismatch(d.assembled);
+  return words ? el("span", { class: "deck-box-mismatch", text: words }) : null;
+}
+
 /** A deck's tile in the library: the whole tile is one link (or, while choosing pictures, a button for a deck
  * the visitor may change). product: its product's name (left out of the title); compact: the Beginner Box's
  * smaller tiles; kitShown: its product's kit is already on the group's heading. */
 function deckCard(d, product, compact, kitShown = false, ctx = {}) {
   const title = product ? d.title.replace(` (${product})`, "") : d.title;
   const ready = deckReadiness(d);
+  const strength = ctx.sort === "popular";
   const colours = libColours(d);
   const banner = deckCover(d, colours);
   // The tile is one link named by everything in it: the title is said first, then its colours, rather than
@@ -808,14 +814,16 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
     el("span", { class: "deck-body" },
       el("span", { class: "deck-title-row" }, el("span", { class: "deck-title", text: title }),
         pips ? el("span", { class: "sr-only", text: ` (${colours.label})` }) : null),
-      compact ? null : deckMeta(d, ctx.person),
-      deckStatusPill(d),
+      strength ? libStrengthResult(d) : null,
       d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
         : ready.chip ? el("span", { class: "deck-missing" }, ready.chip) : null,
+      libBoxMismatch(d),
+      compact ? null : deckMeta(d, ctx.person),
+      deckStatusPill(d),
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
       compact && ctx.sort !== "played" ? null : deckPlayed(d, ctx.sort === "played"),
-      d.error ? null : deckForgeLine(d) || libGauntletLine(d),
+      strength || d.error ? null : deckForgeLine(d) || libGauntletLine(d),
       deckTokens(d.tokens),
       kitShown ? null : deckSleeve(d.kit))];
   if (ctx.picking) {
@@ -865,13 +873,15 @@ function deckRow(d, ctx) {
   const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d, true);
   const chip = d.error ? el("span", { class: "deck-error", text: "Can't be read" }) : owned ? null : ready.chip;
+  const strength = ctx.sort === "popular";
   const body = [thumb,
     el("span", { class: "deck-row-main" },
       el("span", { class: "deck-row-title" }, el("span", { class: "deck-title", text: d.title }),
         colours ? colours.pips(16, { cls: "deck-pips" }) : null),
       deckMeta(d, ctx.person)),
-    el("span", { class: "deck-row-end" }, owned, chip),
-    deckRowForge(d)];
+    strength ? el("span", { class: "lib-row-strength" }, libStrengthResult(d)) : null,
+    el("span", { class: "deck-row-end" }, owned, chip, libBoxMismatch(d)),
+    strength ? null : deckRowForge(d)];
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
   return el("a", { class: "deck-row", href: ready.href,
@@ -904,14 +914,16 @@ function libDetail(d, ctx) {
         el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d, ctx.person)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
-        deckPlayed(d, ctx.sort === "played"),
+        !d.error && ctx.sort === "popular" ? libDetailGauntlet(d, true) : null,
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
           : chip ? el("div", { class: "deck-missing" }, chip) : null,
+        libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
+        deckPlayed(d, ctx.sort === "played"),
         d.error ? null : libDetailForge(d),
-        d.error ? null : libDetailGauntlet(d),
+        d.error || ctx.sort === "popular" ? null : libDetailGauntlet(d),
         deckTokens(d.tokens),
         deckSleeve(d.kit),
         libBoxSelectedNote(d)),

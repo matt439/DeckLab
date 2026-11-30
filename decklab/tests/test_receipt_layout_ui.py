@@ -49,7 +49,7 @@ class ReceiptLayoutTests(unittest.TestCase):
             product:{name:'Fixture deck'},items:[{name:'Alpha',set:'tst',collector_number:'1',finish:'nonfoil',quantity:'60',section:'deck'}],
             pictures:[],decks:[]});
           const v=drawReceipt(d,routeToken),cards=v.comps[0],tokens=v.comps[1],product=v.comps[2];
-          assert(v.headProgress.textContent.includes('Select the parts'));
+          assert(v.headProgress.textContent.includes('No parts selected'));
           assert(main.querySelector('.rcpt-order-meta').textContent.includes('Order test'));
           const date=main.querySelector('.rcpt-order-meta').querySelector('time');
           assert.equal(date.getAttribute('datetime'),'2026-10-01');assert(date.textContent.includes('1 Oct 2026'));
@@ -179,7 +179,7 @@ class ReceiptLayoutTests(unittest.TestCase):
           tickAll(view);let finish;apiWrite=()=>new Promise(resolve=>{finish=resolve;});const preparing=previewDelivery(view);
           state.profile={id:'user2',name:'User2'};routeToken++;clear(main).append(el('p',{text:'Another profile page'}));
           finish(ready);await preparing;assert.equal(main.textContent,'Another profile page');assert.equal(view.preview,null);
-          assert(!main.querySelector('.rcpt-guidance'));assert(!body().includes('Record arrival'));
+          assert(!main.querySelector('.rcpt-guidance'));assert(!body().includes('Review arrival'));
         """)
 
     def test_conflict_removes_stale_destination_guidance_until_authoritative_reload(self):
@@ -187,7 +187,7 @@ class ReceiptLayoutTests(unittest.TestCase):
           tickAll(view);assert(view.guidance.textContent.includes('Alpha Deck'));
           apiWrite=async()=>ready;await previewDelivery(view);
           apiWrite=async()=>{throw new ApiError(409,'Fixture changed');};await applyDelivery(view);
-          assert(view.reloadRequired);assert.equal(view.preview,null);assert(view.primary.disabled);
+          assert(view.reloadRequired);assert.equal(view.preview,null);assert.equal(view.primary.textContent,'Reload the delivery');
           assert(view.guidance.textContent.includes('Reload it before using destination guidance'));
           assert(!view.guidance.textContent.includes('Alpha Deck'));assert(!view.guidance.querySelector('a'));
           let writes=0;apiWrite=async()=>{writes++;return ready;};await previewDelivery(view);await applyDelivery(view);assert.equal(writes,0);

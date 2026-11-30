@@ -322,7 +322,7 @@ function cardTextParts(card, face, caption) {
   const many = faces.length > 1;
   const flips = hasBackPicture(card);         // a face of its own on each side: say which one the picture is
   return [
-    caption ? el("p", { class: "viewer-caption" }, caption) : null,
+    caption ? el("div", { class: "viewer-caption" }, caption) : null,
     faces.map((f, i) => {
       const numbers = [];
       if (f.power != null && f.toughness != null) numbers.push(`Power / toughness: ${f.power} / ${f.toughness}`);

@@ -101,7 +101,7 @@ function shopBasketLine(row, basket, view = null) {
   });
   return el("li", {class: "shop-basket-row", "data-basket-row": row.name, "data-basket-status": row.status},
     shopBasketItemHead(row, view), row.add_on ? status("outline", "Add-on") : null,
-    row.lifts ? status("good", "Reaches free postage") : null,
+    row.lifts ? status("good", basket.reach?.rows?.length > 1 ? "Part of free-postage group" : "Reaches free postage") : null,
     el("span", {class: "shop-basket-facts"},
       el("span", {class: "shop-basket-listing"},
         el("span", {class: "shop-basket-printing"}, more.length && Number.isInteger(listing.copies) ? `${listing.copies} × ` : null,
@@ -117,15 +117,17 @@ function shopBasketLine(row, basket, view = null) {
     shopSnapshotWhen(row.fetched_at));
 }
 
-/** "A$12.50 for 5 cards; 1 without a price", or the words for none priced. */
-function shopBasketTotal(totals, what) {
+/** A positive or zero subtotal can include priced copies from an otherwise unpriced row. */
+function shopBasketTotal(totals, addOns = false) {
   const total = shopBasketAud(totals.total_aud);
+  const partial = total !== null && totals.unpriced > 0;
+  const label = addOns ? (partial ? "Known add-on subtotal" : "Add-on subtotal")
+    : (partial ? "Known card subtotal" : "Card subtotal");
   return el("p", {class: "shop-basket-total", "data-basket-total": totals.total_aud || ""},
-    el("span", {class: "shop-basket-total-label", text: `${what} `}),
-    total ? [el("strong", {class: "shop-basket-amount", text: total}),
-      el("span", {class: "shop-basket-total-note", text: ` for ${plural(totals.priced, "priced row")}`
-        + (totals.unpriced ? `; ${plural(totals.unpriced, "row")} without a price` : "")})]
-      : el("span", {class: "shop-basket-total-note", text: "not known: no row has a price"}));
+    el("span", {class: "shop-basket-total-label", text: label + " "}),
+    total === null ? el("span", {text: "No prices known"})
+      : el("strong", {class: "shop-basket-amount", text: total}),
+    partial ? el("span", {class: "shop-basket-total-note", text: " Some copies unpriced"}) : null);
 }
 
 /** The rows a shop couldn't speak for, named so nothing is claimed. */
@@ -142,11 +144,13 @@ function shopBasketGaps(basket) {
 function shopBasketPostageWords(postage) {
   if (!postage) return null;
   const flat = shopBasketAud(postage.postage_aud), over = shopBasketAud(postage.free_over_aud);
-  const short = shopBasketAud(postage.short_by_aud), least = postage.at_least ? " (some rows have no price)" : "";
+  const short = shopBasketAud(postage.short_by_aud);
   if (postage.conditional) return `Postage is ${flat} below ${over} and free from ${over}. Some copies have no price, so the charge is unknown.`;
-  if (postage.free) return over && postage.postage_aud !== "0.00" ? `Free postage: over ${over}${least}.` : "Posts free.";
+  if (postage.free) return over && postage.postage_aud !== "0.00" ? `Free postage from ${over}.` : "Free postage.";
   const charged = flat ? `Postage ${flat}` : "Postage not known";
-  return short ? `${charged}; free over ${over}, ${short} more${least}.` : `${charged}.`;
+  if (!short) return `${charged}.`;
+  return postage.at_least ? `${charged}. Known card prices are ${short} below the ${over} free-postage threshold.`
+    : `${charged}. Free from ${over}, ${short} more.`;
 }
 
 function shopBasketPostage(postage) {
@@ -162,11 +166,14 @@ function shopBasketPostage(postage) {
 function shopBasketReach(basket) {
   const reach = basket.reach, postage = basket.postage;
   if (!reach || !postage) return null;
-  const total = shopBasketAud(reach.total_aud), flat = shopBasketAud(postage.postage_aud);
+  const total = shopBasketAud(reach.total_aud);
   if (!reach.reaches) return el("p", {class: "sub", "data-basket-reach": "short",
-    text: `Even every add-on here (${total}) doesn't reach free postage.`});
+    text: `With the fully priced add-ons checked (${total}), the known card subtotal is still below the free-postage threshold.`});
+  const charged = postage.known && !postage.conditional ? shopBasketAud(postage.charged_aud) : null;
+  const saving = charged ? `, saving ${charged} in postage` : "";
+  const unknown = postage.at_least ? " The basket may already qualify once all copies are priced." : "";
   return el("p", {class: "shop-basket-reach", "data-basket-reach": reach.total_aud,
-    text: `Adding the add-ons marked Reaches free postage (${total}) gets this order free postage${flat ? `, saving ${flat}` : ""}. They're on the queue already, so only bring them forward if you want them now.`});
+    text: `Adding the marked add-ons (${total}) reaches free postage${saving}.${unknown}`});
 }
 
 /** The token add-ons (E5-S38): GET /api/shopping's "token_addons", checked, or [] (left out, or a viewer outside home's records). */
@@ -238,13 +245,13 @@ function shopBasket(view, basket) {
       note: "in this basket's ready rows (add-ons not included)", selector: ".shop-basket-copy"})}) : null;
   if (copy && !shopBasketsCurrent(view)) copy.disabled = true;
   return el("article", {class: "shop-basket", "data-basket": basket.key, "data-basket-read": "true"}, head,
-    rows.length ? shopBasketPostage(basket.postage) : null,
-    rows.length ? [shopBasketTotal(basket, "Total"), el("ul", {class: "shop-basket-rows"}, rows.map(row => shopBasketLine(row, basket, view)))]
+    rows.length ? [shopBasketTotal(basket), shopBasketPostage(basket.postage),
+      el("ul", {class: "shop-basket-rows"}, rows.map(row => shopBasketLine(row, basket, view)))]
       : el("p", {class: "sub", text: "No ready rows in stock here."}),
     shopBasketGaps(basket), shopBasketActions(copy, shopReferenceBulkButton(view, basket), shopBasketOrderButton(view, basket)),
     addOns.length ? el("div", {class: "shop-basket-addons"}, el("h4", {text: "Add-ons in stock here"}),
       el("p", {class: "sub", text: "Long-term and waiting rows this shop has, to add to the same order if you choose."}),
-      shopBasketTotal(basket.add_ons_totals || {}, "Add-ons"), rows.length ? shopBasketReach(basket) : null,
+      shopBasketTotal(basket.add_ons_totals || {}, true), rows.length ? shopBasketReach(basket) : null,
       el("ul", {class: "shop-basket-rows"}, addOns.map(row => shopBasketLine(row, basket, view)))) : null,
     shopBasketTokenAddons(view, basket));
 }
