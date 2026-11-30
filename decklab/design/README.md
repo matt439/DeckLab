@@ -12,6 +12,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 | File | What's in it |
 |---|---|
 | README.md | This page: the method, the index, how to keep it up to date |
+| [Feature inventory](feature-inventory.md) | What people can do in Deck Lab, where to find each feature, who sees it, and which tools run only on the server PC. |
 | [personas.md](personas.md) | Who Deck Lab is for (and isn't), each with goals, facts, assumptions and a critique |
 | [journeys.md](journeys.md) | Scenarios and a journey map for each epic, step by step, with the pain points |
 | [Building decks with a partially recorded collection](playing-with-a-partial-collection.md) | Adoption hypothesis, the private upgrade checklist (E5-S43), and other ideas for reducing physical collection upkeep |

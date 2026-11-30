@@ -15,6 +15,7 @@ It runs on a Windows or Linux server PC and is used from phones, tablets and bro
 
 - [SELF-HOSTING.md](SELF-HOSTING.md): setting up your own Deck Lab.
 - [decklab/README.md](decklab/README.md): how to run it, set it up and use every part.
+- [Feature inventory](decklab/design/feature-inventory.md) lists the app's features by task, with a map of the menus and pages.
 - [decklab/PLAN.md](decklab/PLAN.md) and [TODO.md](TODO.md): what's still to do.
 - [decklab/HISTORY.md](decklab/HISTORY.md): what was built, and why.
 - [decklab/design/](decklab/design/): personas, journeys, user stories and the gap analysis.
