@@ -299,7 +299,12 @@ class ShoppingCombinedTests(unittest.TestCase):
           tick("casual/alpha"); tick("casual/beta"); primary().click();
           await null; await null; await null;
           const card = section().querySelector(".shop-combined-card");
-          assert(card.textContent.includes("3 queued"), card.textContent);
+          const rowText = card.querySelector(".card-row").textContent;
+          assert(rowText.includes("3 copies in purchase queue"), rowText);
+          assert.equal(card.querySelector(".shop-combined-shortage").textContent, "7 copies to buy");
+          assert.equal(card.querySelector(".shop-combined-inputs").textContent, "8 wanted · 0 available now · 1 incoming");
+          assert(rowText.indexOf("7 copies to buy") < rowText.indexOf("8 wanted"));
+          assert(rowText.indexOf("1 incoming") < rowText.indexOf("3 copies in purchase queue"));
           same(card.querySelector(".shop-missing-queue").querySelectorAll("li").map(li => li.textContent),
                ["2 queued · Long-term plan · Alpha · Any printing", "1 queued · Ready to buy · Beta + Gamma · Any printing"]);
         """)

@@ -31,6 +31,7 @@ import time
 import traceback
 
 from decklab.lib import decks, inventory, permissions
+from decklab.lib.gauntlet import result_figure
 
 from . import common
 
@@ -199,7 +200,7 @@ def _moved(before, now):
 
 def _before(seen):
     overall = seen.get("overall") or {}
-    return {"rate": overall.get("rate"), "low": overall.get("low"), "high": overall.get("high"),
+    return {**result_figure(overall),
             "played": int(seen.get("played") or 0), "of": int(seen.get("of") or 0),
             "games": int(seen.get("games") or 0), "updated": seen.get("updated")}
 

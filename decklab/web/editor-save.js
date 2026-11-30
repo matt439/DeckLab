@@ -203,39 +203,30 @@ function drawCheck() {
   }
   const title = typedTitleProblem();
   const blocks = [...(title ? [{ field: "title", problem: title }] : []), ...a.blocks];
+  if (a.file_changed) blocks.unshift({ problem: "This deck changed after you opened it. Use the notice above to load the latest version and re-apply your changes." });
   const version = ed.mode === "new" ? "target" : ed.version;
   const availability = currentAvailability();
-  host.append(checkSummary(availability, blocks.length, emptyList() ? 0 : a.warnings.length));
-  if (blocks.length) host.append(blocksBox(blocks, () => { editor.confirmEmpty = true; runCheck(); }));
-  if (emptyList()) {
-    // Nothing to say until there are cards (the summary says so).
-  } else if (a.warnings.length) {
-    host.append(el("div", { class: "box box-warn" },
-      el("h3", { text: `${plural(a.warnings.length, "thing")} worth a look` }),
+  const empty = emptyList();
+  if (blocks.length) {
+    host.append(blocksBox(blocks, () => { editor.confirmEmpty = true; runCheck(); }));
+  } else {
+    const summary = empty ? "Nothing to check yet." : a.warnings.length || availability?.totals.missing
+      ? "No blocking list problems." : availability
+        ? "Every card is here or on the way, and the list follows the deck-building rules."
+        : "The list follows the deck-building rules.";
+    host.append(el("p", { class: "check-summary", text: summary }));
+  }
+  if (!empty && a.warnings.length) {
+    host.append(el("div", { class: "box" },
+      el("h3", { text: `${plural(a.warnings.length, "advisory", "advisories")} about the list` }),
       warningList(a)));
-  } else if (noOwnedList()) {
+  } else if (!empty && noOwnedList()) {
     host.append(el("p", { class: "sub", text: `There's no ${listName("owned", true)} to check yet.` }));
   }
+  if (!empty && availability?.totals.missing) host.append(ownedPreview(availability, version));
   if (a.bracket) host.append(bracketBox(a.bracket));
-  // The missing cards and what they cost; nothing when every card is here (the summary says so).
-  if (availability && !emptyList() && availability.totals.missing) host.append(ownedPreview(availability, version));
   showRowAvailability(availability);
   drawSideTabs();
-}
-
-/** The Checks tab's first line: "3 missing · ~A$4.20", "1 problem", "2 warnings", or that it's all here. */
-function checkSummary(o, blocks, warnings) {
-  const t = o && o.totals;
-  const bits = [];
-  if (t && t.missing) bits.push(`${t.missing} missing` + (o.price_error || t.aud_missing == null ? "" : ` · ~${ansMoney(t.aud_missing, o)}`));
-  if (blocks) bits.push(plural(blocks, "problem"));
-  if (warnings) bits.push(plural(warnings, "warning"));
-  if (!bits.length) {
-    return el("p", { class: "check-summary" }, emptyList() ? "Nothing to check yet."
-      : t ? "Every card is here or on the way, and the list follows the deck-building rules."
-        : "The list follows the deck-building rules.");
-  }
-  return el("p", { class: "check-summary" }, el("b", { text: bits.join(" · ") }));
 }
 
 /** Each row's one badge, when its card isn't simply owned and free: "2 missing" (and, in its tooltip, the decks
@@ -342,7 +333,7 @@ function jumpToCard(name) {
 function blocksBox(blocks, confirmEmpty) {
   const asks = confirmEmpty && blocks.some((b) => b.confirm === "confirm_empty");
   return el("div", { class: "box box-crit" },
-    el("h3", { text: "This can't be saved yet" }),
+    el("h3", { class: "box-head", text: `${plural(blocks.length, "problem")} ${blocks.length === 1 ? "blocks" : "block"} saving` }),
     el("ul", {}, blocks.map((b) => el("li", {},
       b.field ? `${FIELD_WORDS[b.field] || b.field}: ` : b.list === "considering" ? "Considering: " : b.section ? `${b.section}: ` : "", b.problem))),
     asks ? el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-danger",
@@ -406,7 +397,7 @@ function ownedPreview(o, version = "target") {
       el("p", { class: "sub", text: "Only basic lands so far: they aren't counted." }));
   }
   return el("div", { class: "box" },
-    el("h3", { text: "Owned vs needed" }),
+    el("h3", { text: "Physical copies for this list" }),
     el("p", {}, t.missing
       ? [status("warn", `${t.missing} missing`), ` ${plural(t.missing, "copy", "copies")} still to get` +
         (o.price_error || t.aud_missing == null ? "." : `, about ${ansMoney(t.aud_missing, o)} at the cheapest printings (estimate).`)]

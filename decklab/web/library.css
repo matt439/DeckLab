@@ -165,6 +165,13 @@ button.deck-card { cursor: pointer; }
 .deck-meta { color: var(--ink-2); font-size: var(--fs-meta); }
 /* When it was last played at home and its games (library.js deckPlayed, E1-S27). */
 .deck-played, .deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
+.deck-box-mismatch, .lib-strength-qualifier { color: var(--ink); font-weight: var(--fw-semibold); }
+.deck-box-mismatch { margin: 0; font-size: var(--fs-sm); }
+.lib-strength { display: grid; gap: var(--s-1); min-width: 0; font-size: var(--fs-meta); }
+.lib-strength > .wr, .deck-forge > .wr { flex-wrap: wrap; white-space: normal; max-width: 100%; }
+.deck-forge > .fresh, .deck-row-forge > .fresh { min-width: 0; max-width: 100%; white-space: normal; }
+.deck-forge .fresh-words, .deck-row-forge .fresh-words { min-width: 0; overflow-wrap: anywhere; }
+.lib-strength-scope { color: var(--ink-2); }
 .deck-missing, .deck-tokens { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); min-width: 0; }
 .deck-missing .status, .deck-tokens .status { white-space: normal; }
 .deck-error { color: var(--crit-ink); font-size: var(--fs-sm); }
@@ -257,10 +264,8 @@ button.deck-row { cursor: pointer; }
 .deck-row-art > .deck-stripe { position: absolute; inset: auto 0 0; }
 .deck-row-main { display: grid; gap: 2px; min-width: 0; }
 .deck-row-title { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--s-2); min-width: 0; }
-/* A name that leaves no room for its pips (four or five colours, in the iPad's narrow landscape list) keeps its
-   line, cut short, and the pips go under it rather than over the owned column. */
+/* Names and pips wrap inside their column at either lab width. */
 .deck-row-title > .deck-title { flex: 0 1 auto; min-width: 0; }
-.deck-row .deck-title { display: block; white-space: nowrap; text-overflow: ellipsis; }
 .deck-row .deck-meta { color: var(--ink-3); }
 .deck-row-end { display: grid; gap: var(--s-1); justify-items: stretch; min-width: 0; }
 .deck-row-end .deck-owned-words { text-align: right; }
@@ -286,11 +291,12 @@ button.deck-row { cursor: pointer; }
   .deck-row { grid-template-columns: 56px minmax(0, 1fr) minmax(0, 112px); row-gap: var(--s-2); padding-block: var(--s-2); }
   .deck-row-art { grid-row: 1 / span 2; }
   .deck-row-main { grid-column: 2 / -1; }
-  .deck-row .deck-title { white-space: normal; }
   .deck-row-end { grid-column: 2; grid-row: 2; }
   .deck-row-end .deck-owned-words { text-align: left; }
   .deck-row-end .deck-owned-words > .fact-line-in, .deck-row-end .deck-missing { justify-content: flex-start; }
   .deck-row-forge { grid-column: 3; grid-row: 2; }
+  .lib-row-strength { grid-column: 2; grid-row: 2; }
+  .lib-row-strength + .deck-row-end { grid-column: 3; }
 }
 @media (min-width: 2200px) {
   .deck-row { grid-template-columns: 64px minmax(0, 1fr) minmax(0, 180px) minmax(0, 160px); }

@@ -11,12 +11,15 @@ class ReceiptBarTests(unittest.TestCase):
     def test_blocked_primary_is_focusable_described_and_reveals_the_first_row(self):
         self.run_js("""
           let writes=0;apiWrite=async()=>{writes++;throw new Error('no write');};
-          const comp=view.comps[0];assert.equal(view.primary.textContent,'Record arrival');
+          const comp=view.comps[0];assert.equal(view.primary.textContent,'Review arrival');
           assert.equal(view.primary.disabled,false);assert.equal(view.primary.getAttribute('aria-disabled'),'true');
           assert.equal(view.primary.getAttribute('aria-describedby'),view.recordReason.id);
           assert.equal(document.getElementById(view.recordReason.id),view.recordReason);
           assert(view.recordReason.textContent.includes('tick at least one card that arrived'));
           assert(view.recordReason.textContent.includes('2 things to check'));
+          assert.equal(view.recordReason.tag,'strong');
+          assert.equal(view.recordReason.parentNode.children[0],view.recordReason);
+          assert(view.progress.textContent.includes('0 of 3 copies checked'));
           rcptSetFilter(view,'ticked');assert(comp.rows.every(r=>r.tile.hidden));
           view.primary.focus();assert.equal(document.activeElement,view.primary);view.primary.click();
           assert.equal(view.filter,'all');assert(comp.rows.every(r=>!r.tile.hidden));
@@ -31,6 +34,8 @@ class ReceiptBarTests(unittest.TestCase):
           assert(v.comps.every(c=>!c.selected));assert.equal(v.primary.disabled,false);
           assert.equal(v.primary.getAttribute('aria-disabled'),'true');
           assert(v.recordReason.textContent.includes('This arrived'));
+          assert.equal(v.progress.textContent,'');assert(v.progressRow.hidden);
+          assert.equal(v.root.textContent.split('Tick "This arrived" on what came.').length,2);
           const checkbox=v.comps[0].section.querySelector('.rcpt-arrived').querySelector('input');
           v.primary.click();assert.equal(document.activeElement,checkbox);assert.equal(writes,0);
           assert(v.comps.every(c=>!c.selected));same(rcptRequest(v).components,[]);
@@ -54,6 +59,8 @@ class ReceiptBarTests(unittest.TestCase):
           comp.checks=[true];rcptChanged(view);assert.equal(rcptClientBlockers(view).length,0);
           assert.equal(view.primary.getAttribute('aria-disabled'),'false');assert.equal(view.primary.disabled,false);
           assert(!view.blanks.hidden);assert(!comp.rows[1].ticked);
+          assert.equal(view.recordReason.textContent,'2 of 3 copies checked');
+          assert.equal(view.progress.textContent,'1 unticked copy stays pending.');
           const request=rcptRequest(view),calls=[];apiWrite=async(path,data)=>{calls.push([path,data]);return ready;};
           await rcptRecord(view);assert.equal(calls.length,1);assert.equal(calls[0][0],'/api/receipt/preview');
           same(calls[0][1],{profile:'matt',order:'test',fingerprint:'a'.repeat(64),...request});
@@ -84,6 +91,7 @@ class ReceiptBarTests(unittest.TestCase):
           }
           comp.choice.querySelectorAll('button')[1].click();assert.equal(comp.intact,'no');
           assert.equal(v.primary.getAttribute('aria-disabled'),'false');assert.equal(rcptClientBlockers(v).length,0);
+          assert.equal(v.recordReason.textContent,'1 whole product selected');assert(v.progressRow.hidden);
           const request=rcptRequest(v);same(request.components,[{id:'kit',verified:false,intact:'no'}]);
           await rcptRecord(v);assert.equal(writes,1);assert(v.previewSheet);
           assert.equal(rcptRequestKey(v),JSON.stringify(request));assert.equal(rcptProgress(v).copies,0);
@@ -155,7 +163,8 @@ class ReceiptBarTests(unittest.TestCase):
           const focus=document.activeElement;
           receiptBusy(view,true);rcptSync(view);await rcptRecord(view);assert(view.primary.disabled);
           receiptBusy(view,false);view.reloadRequired=true;rcptSync(view);await rcptRecord(view);
-          assert(view.primary.disabled);assert(view.recordReason.textContent.includes('Reload'));
+          assert(!view.primary.disabled);assert(view.recordReason.textContent.startsWith('Reload'));
+          assert.equal(view.primary.textContent,'Reload the delivery');
           view.reloadRequired=false;view.done=true;rcptSync(view);await rcptRecord(view);assert(view.primary.disabled);
           view.done=false;state.profile={id:'user1'};rcptSync(view);await rcptRecord(view);assert(view.primary.disabled);
           state.profile={id:'matt'};routeToken++;rcptSync(view);await rcptRecord(view);assert(view.primary.disabled);routeToken--;
@@ -163,6 +172,22 @@ class ReceiptBarTests(unittest.TestCase):
           state.may=null;rcptSync(view);assert.equal(view.primary.disabled,false);
           assert.equal(writes,0);assert.equal(document.activeElement,focus);assert(!view.previewSheet);
         """)
+
+    def test_preview_conflict_requires_reload_from_the_board_after_either_request(self):
+        self.run_js("""
+          let reloads=0;route=()=>{reloads++;};
+          for(const stage of ['preview','apply']){
+            clear(main);const v=drawReceipt(delivery(),routeToken);tickAll(v);const calls=[];
+            apiWrite=async path=>{calls.push(path);if(path.endsWith(stage))throw Object.assign(new Error('stale'),{status:409});return ready;};
+            await rcptRecord(v);
+            if(stage==='apply'){await applyDelivery(v);v.previewSheet.close();}
+            assert(v.reloadRequired);assert(v.recordReason.textContent.startsWith('Reload'));
+            assert.equal(v.primary.textContent,'Reload the delivery');assert(!v.primary.disabled);
+            const n=calls.length;await rcptRecord(v);assert.equal(calls.length,n);
+            const count=reloads;v.primary.click();assert.equal(reloads,count+1);
+            state.profile={id:'user1'};v.primary.click();assert.equal(reloads,count+1);state.profile={id:'matt'};
+          }
+        """, draw=False)
 
     def test_primary_preview_freezes_controls_and_drops_late_route_and_profile_responses(self):
         self.run_js("""

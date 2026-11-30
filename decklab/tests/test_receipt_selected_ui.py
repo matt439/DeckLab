@@ -86,7 +86,7 @@ class ReceiptSelectedTests(unittest.TestCase):
           assert.equal(view.filter,'all');assert(!row.tile.hidden);assert(view.sheet.row===row);
           assert.equal(rcptRequestKey(view),request);closeReceiptSheets();assert(document.activeElement===row.open);
           rcptSetFilter(view,'ticked');view.selectedRow=null;rcptSyncSelected(view);
-          assert(view.selectedInspect.hidden);assert(view.selectedFacts.textContent.includes('pick a visible card'));
+          assert(view.selectedInspect.hidden);assert(view.selectedFacts.textContent.includes('Pick a visible card'));
           assert(!view.selectedFacts.textContent.includes('Alpha'));rcptSetFilter(view,'all');
           same(view.selectedRow,{comp:'cards',key:row.key});assert(!view.selectedInspect.hidden);
           rcptTick(view,comp,comp.rows[1],true);rcptSetFilter(view,'ticked');view.selectedRow=null;rcptSyncSelected(view);

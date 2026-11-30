@@ -439,14 +439,14 @@ function fpShareRow(title, row, counted) {
     range[0] >= 0 && range[0] <= range[1] && range[1] <= 1;
   return el("li", { class: "fp-share" },
     el("div", { class: "fp-share-head" }, el("h3", { text: title }),
-      el("strong", { class: "sim-num", text: known ? `${simPoints(rate)}%` : "Share unavailable" })),
+      el("strong", { class: "fp-share-value" }, known ? simNumbers(`${simPoints(rate)}%`) : "Share unavailable")),
     known ? el("div", { class: "fp-share-stats" },
       el("span", { class: "fp-share-plot", "aria-hidden": "true" },
         interval ? el("span", { class: "range-band",
           style: `left: ${rangePct(range[0])}; width: ${rangePct(range[1] - range[0])}` }) : null,
         el("span", { class: "range-point", style: `left: ${rangePct(rate)}` })),
       el("span", { class: "sub" }, interval
-        ? simNumbers(`95% range ${simPoints(range[0])}–${simPoints(range[1])}%`) : "95% range unavailable")) : null);
+        ? simNumbers(`Range ${simPoints(range[0])}–${simPoints(range[1])}%`) : "Range unavailable")) : null);
 }
 
 function fpResultPart(answer) {
@@ -474,7 +474,7 @@ function fpResultPart(answer) {
     section.append(el("p", { text: "This saved result does not have complete win-share statistics." }));
     return section;
   }
-  const shares = el("ul", { class: "fp-shares", role: "list", "aria-label": "Win shares and 95% ranges" });
+  const shares = el("ul", { class: "fp-shares", role: "list", "aria-label": "Win share by deck" });
   const lists = el("ul");
   for (const [index, row] of rows.entries()) {
     const side = sides.find(deck => deck.id === row.id) || sides[index] || row;
@@ -487,15 +487,15 @@ function fpResultPart(answer) {
     lists.append(el("li", {}, el("strong", { text: title }), " · ", fpPreconSource(side) || list,
       ` · ${metaWords(reference, wins)}`));
   }
-  section.append(el("p", { text: `${thousands(counted)} counted pod games · Equal share 25%` }), shares,
+  section.append(el("p", { text: plural(counted, "counted pod game") }),
+    el("p", { class: "sub", text: "The dashed mark shows a 25% equal share. Bands show 95% Wilson intervals on a 0–100% scale." }), shares,
     el("p", { class: "sub", text: metaWords(
-      Number.isInteger(summary.draws) ? `${plural(summary.draws, "draw")} recorded` : null,
+      Number.isInteger(summary.draws) ? `${plural(summary.draws, "draw")} included` : null,
       Number.isInteger(summary.clock_stops) ? `${plural(summary.clock_stops, "clock stop")} excluded` : null,
       Number.isInteger(summary.failed_batches) ? `${plural(summary.failed_batches, "failed batch", "failed batches")}` : null) }));
   section.append(el("details", { class: "more fp-result-details" }, el("summary", { text: "Details" }), lists,
     answer.lineup || result.lineup ? fpSeatBreakdown(sides[0], byDeck?.[sides[0]?.id]?.by_seat) : null,
-    el("p", { class: "sub", text: "The bands show 95% Wilson ranges on a 0–100% scale. The dashed mark is an equal share. Individual games cannot be replayed exactly." }),
-    result.note ? el("p", { class: "sub", text: result.note }) : null));
+    el("p", { class: "sub", text: "These are statistics only. After a Forge AI decision times out, individual games cannot be replayed exactly." })));
   return section;
 }
 

@@ -216,6 +216,11 @@ class ShoppingPlanTests(unittest.TestCase):
           assert.equal(lineTotal.textContent, 'Known row subtotalA$0.75plus 1 copy without a price');
           assert(main.querySelector('.shop-plan-caveats').textContent.includes('plus 1 copy without a price'));
           assert(main.querySelector('[data-plan-reach]').textContent.includes('1 × Later (A$1.00)'));
+          assert.equal(main.querySelector('.shop-plan-shop').querySelector('.shop-basket-total').textContent,
+            'Known card subtotal A$0.75 Some copies unpriced');
+          const unknownShop = {...shop, subtotal_aud: '0.00', unpriced_copies: 2};
+          assert.equal(shopPlanShop({data: {baskets: {}}}, unknownShop).querySelector('.shop-basket-total').textContent,
+            'Card subtotal No prices known');
           assert.equal(main.querySelector('.shop-basket-addons'), null);
         """)
 
@@ -229,20 +234,36 @@ class ShoppingPlanTests(unittest.TestCase):
               line('Swords', 3, {state: 'long_term', add_on: true, lifts: false})],
             add_ons_totals: {total_aud: '12.00', priced: 2, unpriced: 0, cards: 2}})]}));
           const mtg = shopNode('mtgmate');
-          assert.equal(mtg.querySelector('.shop-basket-postage').textContent, 'Postage A$8.50; free over A$50.00, A$10.00 more.');
+          assert.equal(mtg.querySelector('.shop-basket-postage').textContent, 'Postage A$8.50. Free from A$50.00, A$10.00 more.');
           const lifted = mtg.querySelectorAll('[data-basket-row]').filter(node => node.textContent.includes('Reaches free postage'));
           assert.equal(lifted.length, 1); assert(lifted[0].textContent.includes('Arcane Signet'));
-          assert(mtg.querySelector('[data-basket-reach]').textContent.includes('(A$11.00) gets this order free postage, saving A$8.50'));
+          assert(mtg.querySelector('[data-basket-reach]').textContent.includes('(A$11.00) reaches free postage, saving A$8.50 in postage'));
           assert(!main.querySelector('#shop-baskets').closest('section').textContent.includes("Postage isn't counted"));
+        """)
+
+    def test_add_ons_use_known_prices_without_claiming_an_unknown_charge_or_all_possible_add_ons(self):
+        self.run_baskets_js(r"""
+          const postage = {postage_aud: '8.50', free_over_aud: '50.00', charged_aud: null,
+            at_least: true, known: false, conditional: true};
+          const reach = {rows: [2], total_aud: '11.00', reaches: true};
+          const summary = (rate, addOns) => shopBasketReach({postage: rate, reach: addOns}).textContent;
+          assert.equal(summary(postage, reach),
+            'Adding the marked add-ons (A$11.00) reaches free postage. The basket may already qualify once all copies are priced.');
+          assert.equal(summary({...postage, postage_aud: null, conditional: false, at_least: false}, reach),
+            'Adding the marked add-ons (A$11.00) reaches free postage.');
+          const short = summary(postage, {...reach, reaches: false});
+          assert(short.includes('With the fully priced add-ons checked (A$11.00), the known card subtotal is still below'));
+          const group = basket('mtgmate', 'MTGMate', {reach: {...reach, rows: [2, 3]}});
+          assert(shopBasketLine(line('Opt', 2, {lifts: true, add_on: true}), group).textContent.includes('Part of free-postage group'));
         """)
 
     def test_free_and_unset_postage_words(self):
         self.run_baskets_js(r"""
           const words = postage => shopBasketPostageWords(postage);
-          assert.equal(words({postage_aud: '8.50', free_over_aud: '50.00', charged_aud: '0.00', free: true}), 'Free postage: over A$50.00.');
-          assert.equal(words({postage_aud: '0.00', free_over_aud: null, charged_aud: '0.00', free: true}), 'Posts free.');
+          assert.equal(words({postage_aud: '8.50', free_over_aud: '50.00', charged_aud: '0.00', free: true}), 'Free postage from A$50.00.');
+          assert.equal(words({postage_aud: '0.00', free_over_aud: null, charged_aud: '0.00', free: true}), 'Free postage.');
           assert.equal(words({postage_aud: null, free_over_aud: '50.00', charged_aud: null, free: false, short_by_aud: '5.00', at_least: true}),
-            'Postage not known; free over A$50.00, A$5.00 more (some rows have no price).');
+            'Postage not known. Known card prices are A$5.00 below the A$50.00 free-postage threshold.');
           assert.equal(words(null), null);
         """)
 

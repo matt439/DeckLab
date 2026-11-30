@@ -125,9 +125,12 @@ function podResultsPart(summary) {
       || ![summary.fair_share, summary.range?.low, summary.range?.high].every(value => Number.isFinite(value) && value >= 0 && value <= 1)
       || summary.range.low > summary.range.high) return null;
   const part = el("div", { class: "play-pod-summary" },
-    el("p", { class: "sub", text: "Recorded Commander pods (3 or 4 players) across this deck’s recorded list versions." }), el("p", { text:
-    `Won ${summary.wins} of ${summary.decided} decided pods · ${plural(summary.draws, "draw")} counted separately. `
-    + `Fair share across those table sizes: ${pct(summary.fair_share)}. 95% Wilson range: ${pct(summary.range.low)}–${pct(summary.range.high)}.` }));
+    el("p", { class: "play-pod-outcome" },
+      el("strong", { text: `Won ${summary.wins} of ${summary.decided} decided pods` }), " ",
+      el("span", { class: "sub", text: `${plural(summary.draws, "draw")} counted separately` })),
+    el("p", { class: "sub", text: `Estimated win rate range ${pct(summary.range.low)}–${pct(summary.range.high)} (95% Wilson interval)` }),
+    el("p", { class: "sub", text: `Equal share for these table sizes ${pct(summary.fair_share)}` }),
+    el("p", { class: "sub", text: "Recorded 3- and 4-player Commander pods across this deck’s recorded list versions." }));
   const winners = (Array.isArray(summary.outside_winners) ? summary.outside_winners : []).filter(row => row && typeof row.commander === "string" && row.commander.trim()
     && Number.isSafeInteger(row.wins) && row.wins > 0).slice(0, 3);
   if (winners.length) part.append(el("p", { class: "sub", text: "Most frequent outside winners against this deck: "

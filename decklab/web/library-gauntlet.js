@@ -19,6 +19,7 @@ Loaded after library.js (deckRowForge, deckCard, libDetail and sortDecks call th
 const LIB_GT_CAPTION = "vs popular decks";
 const LIB_GT_WHAT = "Win rate against popular decks";
 const LIB_GT_STALE = "before the last change";
+const LIB_GT_SCOPE = "Forge 1v1 vs popular decks";
 
 /** Fetch the popular-decks numbers once for this draw (only when some deck could have them). */
 function libLoadGauntlet(data, refresh) {
@@ -54,6 +55,7 @@ function libFocusKey(node) {
 
 /** The gauntlet format of a deck kind: "commander", "constructed" (a 60-card deck) or null. */
 function libGauntletFormat(d) {
+  if (d.id.startsWith(BOX_PREFIX) || (d.versions && !d.versions.includes("target"))) return null;
   return d.kind === "commander" ? "commander" : d.kind === "casual" ? "constructed" : null;
 }
 
@@ -90,6 +92,37 @@ function libGauntletFresh(f, opts) {
 
 function libGauntletWords(f) { return f.stale ? `${LIB_GT_WHAT} ${LIB_GT_STALE}` : LIB_GT_WHAT; }
 
+function libEarlierCoverage(n) {
+  const b = n?.state === "stale_list" && n.before;
+  return b && b.played != null && b.of != null ? gtOpponentCoverage({ ...b, overall: b }) : null;
+}
+
+/** Summary of the Planned-list sample actually used by the strength sort, for both deck kinds. */
+function libStrengthResult(d) {
+  const n = libGauntlet(d);
+  if (n === undefined) return null;
+  const f = libGauntletFigure(n);
+  const scope = el("span", { class: "lib-strength-scope", text: LIB_GT_SCOPE });
+  const earlier = libEarlierCoverage(n);
+  if (!f) {
+    const words = n?.state === "unreadable" ? "Forge can't read this list"
+      : n?.state === "stale_list" ? "Earlier list · No usable win rate"
+      : n?.state === "stale_older" ? "Earlier testing only"
+      : n?.games ? "No usable win rate" : "Untested";
+    return el("span", { class: "lib-strength" }, el("strong", { text: words }), scope,
+      earlier ? el("span", { class: "lib-strength-scope", text: earlier }) : null);
+  }
+  const partial = n.state === "partial";
+  const overall = f.stale ? n.before : n.overall;
+  const limited = overall.rated_matchups != null && overall.rated_matchups < overall.played_matchups;
+  return el("span", { class: "lib-strength" },
+    f.stale || partial ? el("strong", { class: "lib-strength-qualifier", text: f.stale ? "Earlier list" : "Partly tested" }) : null,
+    winRateFigure(f.rate, { size: "tile", what: "Average win rate", caption: "Average win rate" }), scope,
+    partial ? el("span", { class: "lib-strength-scope", text: gtOpponentCoverage(n) }) : null,
+    earlier ? el("span", { class: "lib-strength-scope", text: earlier }) : null,
+    limited ? el("span", { class: "lib-strength-scope", text: gtRateEvidence({ overall }) }) : null);
+}
+
 /** A Commander tile's Forge line (4.1): the figure, "vs popular decks" and its freshness; nothing without one. */
 function libGauntletLine(d) {
   if (d.kind !== "commander") return null;
@@ -109,6 +142,7 @@ function libGauntletRowCell(d) {
   if (n === undefined) return cell;
   if (!f) {
     const words = n && n.state === "unreadable" ? "Forge can't read this list"
+      : n?.state === "stale_list" ? "Earlier list · No usable win rate"
       : n && n.state === "stale_older" ? "No up-to-date result against popular decks"
       : n?.games ? `${gtCoverage(n)}. ${gtRateUnavailable(n)}` : "Not tested against popular decks";
     cell.append(el("span", { class: "deck-row-untested", role: "img", "aria-label": words, text: "—" }));
@@ -122,13 +156,15 @@ function libGauntletRowCell(d) {
 
 /** The detail pane's popular-decks part (5, Library): a Commander deck's hero figure, a 60-card deck's second line
  * under its field figure; the out-of-date and untested words otherwise; and the way to its Testing tab. */
-function libDetailGauntlet(d) {
+function libDetailGauntlet(d, leading = false) {
   const n = libGauntlet(d);
   if (n === undefined) return null;
-  const hero = d.kind === "commander", f = libGauntletFigure(n);
+  const hero = leading || d.kind === "commander", f = libGauntletFigure(n);
   const link = el("a", { class: "btn btn-quiet btn-inline", text: "Popular decks view",
     href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet` });
-  const parts = [el("p", { class: "lib-detail-label", text: LIB_GT_CAPTION })];
+  const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : leading ? LIB_GT_SCOPE : LIB_GT_CAPTION;
+  const parts = [el("p", { class: "lib-detail-label", text: caption })];
+  if (leading && n?.state === "partial" && f) parts.push(el("strong", { class: "lib-strength-qualifier", text: "Partly tested" }));
   if (f && hero && !f.stale) {
     parts.push(el("div", { class: "lib-detail-forge-figure" },
       winRateFigure(f.rate, { size: "hero", what: LIB_GT_WHAT, games: gtRateGames(n), barred: true }),
@@ -140,6 +176,8 @@ function libDetailGauntlet(d) {
     parts.push(el("div", { class: "lib-detail-forge-figure" + (f.stale ? " is-stale" : "") },
       winRateFigure(f.rate, { what: libGauntletWords(f), games: f.stale ? null : gtRateGames(n) }),
       libGauntletFresh(f, { size: "panel" })));
+  } else if (n?.state === "stale_list") {
+    parts.push(el("p", { class: "lib-detail-forge-note", text: "Earlier list · No usable win rate" }));
   } else if (n && n.state === "stale_older") {
     parts.push(gtOlderLine(n, { note: !hero }));
   } else if (n?.games) {
@@ -150,6 +188,8 @@ function libDetailGauntlet(d) {
       ? "Forge can't read this list." : "Not tested against popular decks yet." }));
   }
   const evidence = f && !f.stale ? gtRateEvidence(n) : null;
+  const earlier = libEarlierCoverage(n);
+  if (earlier) parts.push(el("p", { class: "lib-detail-forge-note", text: earlier }));
   if (f && !f.stale && (n.overall?.matchups || evidence)) {
     parts.push(el("p", { class: "lib-detail-forge-note", text: gtCoverage(n) }));
   } else if (f && !f.stale && n.state === "partial" && n.of) {

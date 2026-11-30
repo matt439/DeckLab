@@ -981,20 +981,21 @@ function setUpPeek() {
  * key goes from one named card to the next. inline: a link in running text (a dotted underline, not a
  * pill), drawn as a span with the button role so a long name wraps like the words around it; its viewer
  * group has each card once (openDistinct), however often the text names it. */
-function cardLink(entry, group = "names", { inline = false } = {}) {
+function cardLink(entry, group = "names", { inline = false, distinct = inline } = {}) {
   const name = entry.name;
   // A face is named like "Fire // Ice (Fire)": look the card up without the face.
   const card = entry.card || state.cards.get(name) || state.cards.get(name.replace(/ \([^()]+\)$/, ""));
   const qty = entry.qty && entry.qty !== 1 ? el("span", { class: "x", text: `×${entry.qty}` }) : null;
   const cls = inline ? "card-link card-link-text" : "card-link";
   if (!card) return el("span", { class: cls }, name, qty);
+  const showCard = distinct ? openDistinct : openCard;
   if (inline) {
-    const open = (e) => { e.preventDefault(); openDistinct(card, e.currentTarget); };
+    const open = (e) => { e.preventDefault(); showCard(card, e.currentTarget); };
     return peekable(viewerItem(el("span", { class: cls, role: "button", tabindex: "0", "aria-haspopup": "dialog",
       onclick: open, onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") open(e); } }, name, qty), card, group), card);
   }
   return peekable(viewerItem(el("button", { type: "button", class: cls, "aria-haspopup": "dialog",
-    onclick: (e) => openCard(card, e.currentTarget) }, name, qty), card, group), card);
+    onclick: (e) => showCard(card, e.currentTarget) }, name, qty), card, group), card);
 }
 
 /** Open the viewer on card over node's viewer group with each card in it once (the first time it's named),
@@ -1011,9 +1012,9 @@ function openDistinct(card, node) {
   return openCardViewer(items, at.get(card.name) || 0, { trigger: node });
 }
 
-function cardNames(entries, group = "names") {
+function cardNames(entries, group = "names", options) {
   if (!entries || !entries.length) return null;
-  return el("ul", { class: "card-names" }, entries.map((entry) => el("li", {}, cardLink(entry, group))));
+  return el("ul", { class: "card-names" }, entries.map((entry) => el("li", {}, cardLink(entry, group, options))));
 }
 
 

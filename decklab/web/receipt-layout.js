@@ -38,7 +38,7 @@ function rcptHeadProgress(view, progress = null) {
   const p = progress || rcptProgress(view), selected = view.comps.filter((comp) => comp.selected);
   const products = selected.filter((comp) => comp.kind === "product").length;
   add(clear(view.headProgress), [el("span", { class: "rcpt-head-count", text: !pending.length ? "No pending parts"
-    : !selected.length ? "Select the parts that arrived" : p.copies ? `${p.ticked} of ${p.copies} card copies checked`
+    : !selected.length ? "No parts selected" : p.copies ? `${p.ticked} of ${p.copies} card copies checked`
       : "Whole products are checked separately" }),
     p.copies ? ownedBar(p.ticked, 0, p.copies) : null,
     products ? el("span", { class: "sub", text: `${plural(products, "whole product")} selected separately` }) : null]);
@@ -111,7 +111,7 @@ function rcptSyncSelected(view) {
   const facts = clear(view.selectedFacts);
   if (!allowed) return;
   if (!current) {
-    facts.append(noneSelected("Tick “This arrived” on a part, then pick a visible card to see its details."));
+    facts.append(noneSelected("Pick a visible card from a selected part to see its details."));
     return;
   }
   const { comp, row } = current, v = row.values;
@@ -229,12 +229,15 @@ function rcptSyncLayout(view, progress) {
     clear(view.guidanceBody).append(el("p", { class: "note note-warn", text: "The delivery changed. Reload it before using destination guidance." }));
     return;
   }
+  if (!view.comps.some((comp) => comp.selected)) {
+    clear(view.guidanceBody).append(noneSelected("Checks and destinations appear for the selected parts."));
+    return;
+  }
   const blockers = rcptClientBlockers(view), destinations = rcptGuidanceDestinations(view);
   add(clear(view.guidanceBody), [el("section", { class: "rcpt-guidance-checks" }, el("h3", { text: "To check" }),
     blockers.length ? el("ul", {}, blockers.map((item) => el("li", {}, el("button", { type: "button", class: "rcpt-blocker",
       text: item.text, onclick: () => { if (receiptEditable(view)) rcptGoTo(view, item); } }))))
-      : view.comps.some((comp) => comp.selected) ? el("p", { class: "sub", text: "Nothing left to check: Record arrival when ready." })
-        : noneSelected("Tick “This arrived” on the parts that came."),
+      : el("p", { class: "sub", text: "Ready to review this arrival." }),
     progress.blanks ? el("p", { class: "sub", text: `${plural(progress.blanks, "checked card copy", "checked card copies")} ${progress.blanks === 1 ? "still lacks" : "still lack"} condition or language; the preview states what stays blank.` }) : null),
     el("section", { class: "rcpt-guidance-where" }, el("h3", { text: "Where these go" }),
       destinations.length ? el("ul", { class: "rcpt-guidance-destinations" }, destinations)

@@ -597,14 +597,14 @@ def gauntlet_summary(deck_id, version="target", profile=None):
          "notes": the view's notes, "build_command": the catalogue's build command for an admin
                   (None for anyone else),
          E3-S34 (gauntlet_before):
-         "before": None | {"rate", "low", "high", "played", "of", "games", "updated"}: the previous
+         "before": None | {"rate", "low", "high", "played", "of", "games", "updated", optional evidence}: the previous
                    saved list's figure with today's engine (its most recent earlier revision whose
                    playable list has standard games),
          "compare": None | {"same": N, "before": {"rate", "low", "high"}, "now": {...}, "moved"}:
                     both lists over the N opponents both have rates against ("moved": how many of
                     them have ranges that don't overlap); only when N >= 1,
          "older": None | {"reason": "forge" | "settings" | "pilot" | "catalogue" | "unknown",
-                  "opponents", "of", "updated", "overall": {"rate", "low", "high"} | None}: the
+                  "opponents", "of", "updated", "overall": {"rate", "low", "high", "games", optional evidence} | None}: the
                   list's results today's keys don't find, the newest single-engine group}
 
     No revision number, who saved a revision, message, run starter or other house deck is in it.

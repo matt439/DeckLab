@@ -104,6 +104,31 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           ]);
         """)
 
+    def test_each_availability_filter_leads_both_layouts_and_their_accessible_names(self):
+        self.run_js(r"""
+          const card = record('Alpha', {owned:6, held:4, lent:1, free_now:1});
+          for (const [filter, lead] of Object.entries({
+            all:'6 owned', free:'1 free now', incoming:'2 on the way', held:'4 held', lent:'1 lent out', spare:'1 spare'
+          })) {
+            const spares = filter === 'spare' ? {spare:1, reason:'One copy exceeds the saved plans', printing_uncertain:true} : null;
+            drawFind({cards:[{...card, spares}]}, 'availability=' + filter);
+            const tile = main.querySelector('.col-find-lab').querySelector('.card-tile-open');
+            for (const node of [opener(0), tile]) {
+              assert.equal(node.querySelector('.col-find-count').textContent, lead);
+              const evidence = node.querySelector('.col-find-meta').textContent;
+              assert(!evidence.includes(lead));
+              if (filter !== 'all') assert(evidence.startsWith('6 owned'), evidence);
+              assert(node.getAttribute('aria-label').startsWith('Alpha, ' + lead));
+              if (spares) assert(evidence.includes('Printing assignment unconfirmed'));
+            }
+          }
+          drawFind({cards:[{...found[3], incoming:2}]}, 'availability=incoming');
+          for (const node of [opener(0), main.querySelector('.card-tile-open')]) {
+            assert.equal(node.querySelector('.col-find-count').textContent, '2 on the way');
+            assert.equal(node.querySelector('.col-find-meta').textContent, '3 owned · Deck allocation not tracked');
+          }
+        """)
+
     def test_loan_counts_in_find_cards_viewer_and_global_search(self):
         self.run_js(r"""
           const loan = record('Lent copy', {owned: 2, incoming: 0, held: 0, lent: 1, free_now: 1, holders: []});
@@ -111,15 +136,15 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           const allLent = record('All lent', {owned: 1, incoming: 0, held: 0, lent: 1, free_now: 0, holders: []});
           drawFind({cards: [loan, mixed, allLent]}, 'availability=lent');
           same(casualRows().map(node => node.querySelector('.col-find-meta').textContent), [
-            '1 free now \u00b7 1 lent out',
-            '2 free now \u00b7 1 held \u00b7 1 lent out',
-            '1 lent out'
+            '2 owned \u00b7 1 free now',
+            '4 owned \u00b7 2 free now \u00b7 1 held',
+            '1 owned'
           ]);
           assert.equal(main.querySelector('[data-value=lent]').getAttribute('aria-pressed'), 'true');
           assert(captionFor(opener(0)).textContent.includes('1 lent out'));
           assert.equal(captionFor(opener(0)).querySelector('.col-viewer-decks'), null);
           const lab = main.querySelector('.col-find-lab').querySelectorAll('.card-tile');
-          assert(lab[1].textContent.includes('2 free now \u00b7 1 held \u00b7 1 lent out'));
+          assert.equal(lab[1].querySelector('.col-find-count').textContent, '1 lent out');
           assert.equal(viewerUseWords({owned: 2, lent: 1, free: 1, decks_complete: true}), 'In no decks \u00b7 1 lent out \u00b7 1 free now');
           assert.equal(gsCounts({owned: 2, decks: 0, lent: 1, free: 1, decks_complete: true}),
             '1 free now \u00b7 1 lent out \u00b7 in no decks');
@@ -180,10 +205,22 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           caption.querySelector('.col-viewer-edit').click();
           assert.equal(opened.length, 1); assert.equal(opened[0][0], cv); assert.equal(opened[0][1], 'Alpha');
           assert.equal(captionFor(opener(1)).querySelector('.col-viewer-edit'), null);
-          assert(/which deck uses it isn't tracked/.test(captionFor(opener(3)).textContent));
+          assert(captionFor(opener(3)).textContent.includes('Deck allocation not tracked'));
           assert.equal(opener(4).tag, 'button'); opener(4).click();
           assert.equal(opened.length, 2); assert.equal(opened[1][1], 'Unmatched name');
           assert.equal(changes, 0);
+        """)
+
+    def test_hidden_deck_holder_is_plain_text_in_each_viewer(self):
+        self.run_js(r"""
+          const card = record('Alpha', {holders:[{id:null,title:'one of the home decks',quantity:2},
+                                                {id:'casual/a',title:'Visible deck',quantity:1}]});
+          drawFind({cards:[card],editable:false});
+          for (const open of [opener(0), main.querySelector('.card-tile-open')]) {
+            const holders = captionFor(open).querySelector('.col-viewer-decks');
+            assert(holders.textContent.includes('2 in one of the home decks'));
+            same(holders.querySelectorAll('a').map(link => link.getAttribute('href')), [deckHref('casual/a')]);
+          }
         """)
 
     def test_matched_card_without_type_keeps_its_viewer_and_does_not_warn_about_its_name(self):
@@ -446,14 +483,14 @@ class CollectionFindDensityTests(unittest.TestCase):
 
     def test_row_geometry_keeps_56px_art_count_and_wrappable_names(self):
         row = self.style(".col-find-open", 393)
-        self.assertEqual(row["grid-template-columns"], "56px minmax(0, 1fr) auto")
+        self.assertEqual(row["grid-template-columns"], "56px minmax(0, 1fr) fit-content(40%)")
         self.assertEqual(row["min-height"], "var(--tap)")
         art = self.style(".col-find-picture", 393)
         self.assertEqual((art["width"], art["height"]), ("56px", "78px"))
         self.assertEqual(self.style(".col-find-name", 393)["overflow-wrap"], "anywhere")
         count = self.style(".col-find-count", 393)
         self.assertEqual(count["grid-column"], "3")
-        self.assertEqual(count["white-space"], "nowrap")
+        self.assertEqual(count["overflow-wrap"], "anywhere")
         self.assertEqual(count["font-variant-numeric"], "tabular-nums")
 
     def test_availability_stays_horizontal_with_nonshrinking_choices(self):

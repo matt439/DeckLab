@@ -17,7 +17,8 @@ Imported when first asked for, by feature_routes.dispatch.
                                     or None, "played", "of", "games", "updated",
                          "hardest": {"title", "tier", "style", "rate", "low", "high", "verdict",
                                      "source"} or None (a gauntlet deck: public data),
-                         "before": {"rate", "low", "high", "updated"} or None,
+                         "before": {"rate", "low", "high", "played", "of", "games", "updated",
+                                    optional evidence counts and rate_unavailable} or None,
                          "older": {"reason", "opponents", "of", "overall", "updated", "earlier"} or None,
                          "notes": [why the list's earlier versions weren't (all) looked at, ...],
                          "playing": None or {"status", "done", "total", "standard"},
@@ -59,7 +60,7 @@ import traceback
 from collections import OrderedDict
 
 from decklab.lib import decks, inventory, permissions
-from decklab.lib.gauntlet import trial_excluded, without
+from decklab.lib.gauntlet import result_figure, trial_excluded, without
 
 from . import common, forge_runs, gauntlet_page, guard
 from .common import ApiError
@@ -108,24 +109,16 @@ def _blank(summary, entry, state="untested", problem=None):
             "playing": None}
 
 
-def _figure(found, *extra):
-    if not isinstance(found, dict):
-        return None
-    return {k: found.get(k) for k in ("rate", "low", "high", *extra)}
-
-
 def _row_of(summary, entry, fields):
     """A board row from _summary_of's fields."""
     older = fields.get("older")
-    overall = fields.get("overall")
-    evidence = ("rate_unavailable", "matchups", "played_matchups", "entry_games", "rated_matchups", "rated_games")
-    figure = _figure(overall, *(key for key in evidence if key in (overall or {})))
     notes = [n for n in fields.get("notes") or () if n in HISTORY_NOTES]
-    return dict(_blank(summary, entry), state=fields["state"], overall=figure,
+    return dict(_blank(summary, entry), state=fields["state"], overall=result_figure(fields.get("overall")),
                 played=fields["played"], of=fields["of"], games=fields["games"], updated=fields.get("updated"),
-                hardest=(fields.get("hardest") or [None])[0], before=_figure(fields.get("before"), "updated"),
+                hardest=(fields.get("hardest") or [None])[0],
+                before=result_figure(fields.get("before"), "updated", "played", "of", "games"),
                 older=None if not older else {"reason": older.get("reason"), "opponents": older.get("opponents"),
-                                              "of": older.get("of"), "overall": _figure(older.get("overall")),
+                                              "of": older.get("of"), "overall": result_figure(older.get("overall"), "games"),
                                               "updated": older.get("updated"), "earlier": bool(older.get("earlier"))},
                 notes=notes)
 

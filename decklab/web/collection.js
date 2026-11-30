@@ -704,30 +704,44 @@ function colFindEmpty(cv, filtered, total = 0) {
     ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }), cv.emptyTools);
 }
 
-/** Name-level availability is shared by the casual list, lab grid and card viewer. */
-function colAvailabilityWords(row, incoming = true) {
+/** Use the selected availability as the answer; keep ownership and the other counts as evidence. */
+function colFindCounts(cv, row) {
   const { owned, free_now: free, held, lent = 0 } = row;
   const short = held + lent > owned;
-  return [!row.basic && free > 0 ? `${free} free now` : null,
-    incoming && row.incoming > 0 ? `${row.incoming} on the way` : null,
-    !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
-    lent > 0 ? `${lent} lent out` : null,
-    !row.basic && owned > 0 && (free == null || short) ? "Availability to check" : null].filter(Boolean);
+  const counts = {
+    all: `${owned} owned`,
+    free: !row.basic && free > 0 ? `${free} free now` : null,
+    incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
+    held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
+    lent: lent > 0 ? `${lent} lent out` : null,
+    spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
+  };
+  const filter = cv.query.get("availability") || "all";
+  const lead = counts[filter] || counts.all;
+  const facts = Object.values(counts).filter(words => words && words !== lead);
+  if (!row.basic && owned > 0 && (free == null || short)) facts.push("Availability to check");
+  if (row.basic) facts.push("Deck allocation not tracked");
+  if (row.spares?.printing_uncertain) facts.push("Printing assignment unconfirmed");
+  return { lead, facts, label: [row.name, lead, ...facts, row.card ? null : "Name not matched"].filter(Boolean).join(", ") };
 }
 
-/** One card of Find cards: its picture with ×N for the copies owned, one line of counts, and chips only for
- * what's worth noticing (on the way, a name the card data doesn't know). Its viewer words have the decks
- * that hold it and, where the visitor may change the collection, Edit copies. */
-/** The same server-supplied count, basic-land and holder facts at both densities. */
+/** A spare count is by card name. Let the reader inspect the server's full calculation on demand. */
+function colSpareCalculation(row) {
+  if (!row.spares) return null;
+  return el("details", {class: "col-spare-reason"},
+    el("summary", {text: "Spare calculation", "aria-label": `Spare calculation for ${row.name}`}),
+    el("p", {text: row.spares.reason + (row.spares.printing_uncertain ? " Check the deck boxes." : "")}));
+}
+
+/** The viewer adds holder links, the spare calculation and the permitted edit action. */
 function colFindCaption(cv, row) {
-  return el("span", { class: "col-viewer-words" },
-    el("span", { class: "col-viewer-counts", text: [row.owned ? `${row.owned} owned` : "None owned yet",
-      ...colAvailabilityWords(row)].join(" · ") }),
-    row.spares ? el("span", {class: "col-viewer-note", text: row.spares.reason
-      + (row.spares.printing_uncertain ? " Printing assignment is unconfirmed; check the deck boxes." : "")}) : null,
-    row.basic ? el("span", { class: "col-viewer-note", text: "Special basic land: which deck uses it isn't tracked." }) : null,
+  const { lead, facts } = colFindCounts(cv, row);
+  return el("div", { class: "col-viewer-words" },
+    el("span", { class: "col-viewer-counts", text: lead }),
+    facts.length ? el("span", { class: "col-viewer-note", text: facts.join(" · ") }) : null,
+    colSpareCalculation(row),
     row.holders && row.holders.length ? el("span", { class: "col-viewer-decks" }, "Reserved copies: ",
-      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, colViewerLink(deckHref(h.id), h.title)])) : null,
+      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null,
     cv.editable && row.owned ? el("button", { type: "button", class: "btn col-viewer-edit", text: "Edit copies",
       onclick: () => colAfterViewer(() => openCopiesSheet(cv, row.name)) }) : null);
 }
@@ -739,42 +753,35 @@ function colFindIdentity(card, size = 16) {
 }
 
 function colTile(cv, row) {
-  const chips = [];
-  if (row.incoming && row.owned) chips.push(status("info", `${row.incoming} on the way`));
-  if (!row.card) chips.push(status("warn", "Name not matched"));
-  const facts = colAvailabilityWords(row, !row.owned);
-  if (row.spares?.spare > 0) facts.unshift(`${row.spares.spare} spare`);
-  const tile = cardTile(row.card || null, { qty: row.owned, name: row.name, meta: facts.join(" · ") || null, chips,
-    viewerGroup: "collection", caption: colFindCaption(cv, row),
-    label: [row.name, row.owned ? `${row.owned} owned` : "none owned", ...colAvailabilityWords(row)].join(", "),
+  const { lead, facts, label } = colFindCounts(cv, row);
+  const tile = cardTile(row.card || null, { name: row.name, chips: row.card ? [] : [status("warn", "Name not matched")],
+    viewerGroup: "collection", caption: colFindCaption(cv, row), label,
     onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
-  add(tile, [colFindIdentity(row.card)]);
-  if (row.spares) add(tile, [el("p", {class: "sub col-spare-reason", text: row.spares.reason})]);
+  add(tile.querySelector(".card-tile-open"), [
+    el("span", {class: "col-find-count", text: lead}),
+    facts.length ? el("span", {class: "col-find-meta", text: facts.join(" · ")}) : null]);
+  add(tile, [colFindIdentity(row.card), colSpareCalculation(row)]);
   return tile;
 }
 
 /** Casual Find cards is a name-level list, not a printing-level price or an allocation calculation. */
 function colFindRows(cv, cards) {
   return el("ul", { class: "col-find-rows" }, cards.map((row) => {
-    const caption = colFindCaption(cv, row), owned = `${row.owned || 0} owned`;
-    const facts = colAvailabilityWords(row);
-    if (row.spares?.spare > 0) facts.unshift(`${row.spares.spare} spare`);
-    if (row.basic) facts.push("Deck allocation not tracked");
+    const caption = colFindCaption(cv, row);
+    const { lead, facts, label } = colFindCounts(cv, row);
     const open = row.card ? (event) => { if (colActive(cv)) openCard(row.card, event.currentTarget); }
       : cv.editable ? () => openCopiesSheet(cv, row.name) : null;
     const node = el(open ? "button" : "div", { class: "col-find-open", type: open ? "button" : null,
-      "aria-label": open ? [row.name, owned, ...facts].join(", ") : null, "aria-haspopup": open ? "dialog" : null, onclick: open },
+      "aria-label": open ? label : null, "aria-haspopup": open ? "dialog" : null, onclick: open },
       el("span", { class: row.card?.img_small ? "col-find-picture" : "col-find-picture thumb-missing", "aria-hidden": "true" }, row.card?.img_small
         ? el("img", { src: row.card.img_small, alt: "", loading: "lazy", decoding: "async", width: 56, height: 78 }) : null),
       el("span", { class: "col-find-heading" }, el("span", { class: "col-find-name", text: row.name }), colFindIdentity(row.card, 20)),
-      el("span", { class: "col-find-count", text: owned }),
+      el("span", { class: "col-find-count", text: lead }),
       facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null,
-      ...(row.spares ? [el("span", {class: "col-find-spare-reason", text: row.spares.reason
-        + (row.spares.printing_uncertain ? " Printing assignment unconfirmed." : "")})] : []),
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
         : el("span", { class: "col-find-type" }, row.card ? "Type not recorded" : status("warn", "Name not matched")));
     if (row.card) viewerItem(node, row.card, "collection-find", caption);
-    return el("li", { class: "col-find-row" }, node);
+    return el("li", { class: "col-find-row" }, node, colSpareCalculation(row));
   }));
 }
 

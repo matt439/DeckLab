@@ -435,6 +435,11 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 /* The banner's Show missing / Show them, on the Cards tab: its filter chips say the same right under it. */
 .deck-avail.is-on-cards .deck-avail-action { display: none; }
 .commander-night { margin-block: var(--s-3); padding: var(--s-3); border-left: 3px solid var(--border-strong); background: var(--surface-2); overflow-wrap: anywhere; }
+.commander-brackets { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: var(--s-3) 0; }
+.commander-brackets > div { max-width: 100%; overflow-wrap: anywhere; }
+.commander-brackets dt { color: var(--ink-2); font-size: var(--fs-sm); }
+.commander-brackets dd { margin: 0; font-weight: var(--fw-semibold); }
+.commander-brackets dd p { margin: 0; font-weight: var(--fw-regular); }
 .commander-night h3 { margin-top: 0; }
 .commander-night-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commander-night-comparison { font-weight: var(--fw-semibold); }

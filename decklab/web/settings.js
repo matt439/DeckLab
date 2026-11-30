@@ -177,8 +177,8 @@ function settingsMaintenancePanel(token) {
     } });
   return el("section", { class: "panel settings-part", id: "settings-maintenance", "aria-labelledby": "settings-maintenance-title" },
     el("h3", { id: "settings-maintenance-title", text: "Database maintenance" }),
-    el("p", { class: "sub", text: "The nightly jobs' recorded results. Refreshing only reads them." }),
     el("div", { class: "settings-fields", id: "settings-maintenance-content" }, loadingBox("Loading maintenance history.", { small: true })),
+    el("p", { class: "sub", text: "Refreshing only reads the nightly jobs' recorded results." }),
     el("div", { class: "actions" }, button));
 }
 
@@ -266,28 +266,31 @@ function settingsMaintenanceRun(row, both = false) {
   return `${MAINTENANCE_OUTCOMES[row.outcome]}, ${settingsMaintenanceTime(row, both)}`;
 }
 
-/** Each job in two or three short lines: its status with the latest run, the last success when the latest
- * wasn't one, and how often it's due; every run's start and finish stay under Recent runs. */
+/** Failed attempts and overdue jobs lead in reading order. Ties keep the API's job order. */
 function renderSettingsMaintenance(host, data) {
-  clear(host).append(el("p", { class: "sub", text: `History checked: ${settingsMaintenanceWhen(data.checked_at)}.` }));
-  for (const [index, job] of data.jobs.entries()) {
+  clear(host);
+  const priority = job => job.health === "failure" ? 0 : job.freshness === "stale" ? 1 : 2;
+  for (const [index, job] of [...data.jobs.entries()].sort(([, a], [, b]) => priority(a) - priority(b))) {
     const interval = job.interval, period = interval.value === null ? null : `${interval.value} ${interval.unit}`;
     const health = MAINTENANCE_HEALTH[job.health], latest = job.latest;
-    // "Succeeded, <when>." when the status is the latest run's outcome; "Overdue. Last run: Succeeded, <when>." when not.
-    const status = !latest ? `${health}.` : MAINTENANCE_OUTCOMES[latest.outcome] === health
-      ? `${settingsMaintenanceRun(latest)}.` : `${health}. Last run: ${settingsMaintenanceRun(latest)}.`;
-    const success = latest && latest.outcome !== "success"
+    const heading = el("h4", { text: MAINTENANCE_JOBS[index][1] });
+    if (job.health === "failure") heading.append(" ", el("span", { class: "chip chip-crit", text: "Failed" }));
+    if (job.freshness === "stale") heading.append(" ", el("span", { class: "chip chip-warn", text: "Overdue" }));
+    let status = latest ? `${settingsMaintenanceRun(latest)}.` : `${health}.`;
+    if (job.health === "failure") status = `Last run: ${settingsMaintenanceTime(latest)}.`;
+    if (job.health === "stale") status = `Last run: ${status}`;
+    const success = latest?.outcome !== "success" && (latest || job.last_success)
       ? (job.last_success ? `Last success: ${settingsMaintenanceTime(job.last_success)}.` : "No success recorded.") : null;
-    const fresh = { current: "last success on time", stale: "overdue", never: null, unknown: "freshness unknown" }[job.freshness];
+    const fresh = { current: "last success on time", unknown: "freshness unknown" }[job.freshness];
     const due = period ? `Due every ${period}${job.kind === "export" ? " (the nightly grace period)" : ""}` : "Due interval unknown";
     host.append(el("section", { "data-maintenance-job": job.kind, "data-maintenance-health": job.health },
-      el("h3", { text: MAINTENANCE_JOBS[index][1] }),
-      el("p", { text: status }),
-      success ? el("p", { text: success }) : null,
+      heading, el("p", { class: "sub", text: status }),
+      success ? el("p", { class: "sub", text: success }) : null,
       el("p", { class: "sub", "data-maintenance-due": "", text: `${due}${fresh ? `; ${fresh}` : ""}.` }),
       job.recent.length ? el("details", {}, el("summary", { text: `Recent runs (${job.recent.length})` }),
         el("ol", {}, job.recent.map(row => el("li", { text: `${settingsMaintenanceRun(row, true)}.` })))) : null));
   }
+  host.append(el("p", { class: "sub", text: `History checked: ${settingsMaintenanceWhen(data.checked_at)}.` }));
 }
 
 /** Load the simulations setting into its part; a failure is said there, with Try again (loadSimulations

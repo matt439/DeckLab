@@ -160,7 +160,8 @@ class OlderTests(EngineCase):
         found = self.older()
         self.assertEqual((found["reason"], found["opponents"], found["of"], found["updated"]),
                          ("forge", 3, 4, "2026-11-02T10:00:00"))
-        self.assertEqual(set(found["overall"]), {"rate", "low", "high"})
+        self.assertEqual(set(found["overall"]), {"rate", "low", "high", "games"})
+        self.assertEqual(found["overall"]["games"], 600)
         self.assertLess(found["overall"]["low"], found["overall"]["rate"])
         # Unread by the view: today's key finds nothing.
         self.assertEqual(gauntlet.view(self.alpha, self.sample, keep=self.keep(self.alpha))["played"], 0)

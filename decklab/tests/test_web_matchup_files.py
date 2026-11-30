@@ -84,7 +84,7 @@ class MatchupFileTests(unittest.TestCase):
         self.assertNotIn(".wb-", _styles())
         row = _function(script, "resultRow")
         self.assertIn("rangeBar(side.rate, { compact: true, muted, decorative: true })", row)
-        self.assertIn("winRateFigure(side.rate, { what, barred: true })", row)
+        self.assertIn('winRateFigure(side.rate, { what, barred: true, rangeLabel: "95% range" })', row)
         verdict = _function(script, "resultPart")
         self.assertIn('winRateFigure(wr, { size: "hero", what, games: r.games, barred: true })', verdict)
         self.assertIn("rangeBar(wr, { axis: true, muted, decorative: true })", verdict)

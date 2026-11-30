@@ -16,10 +16,11 @@ class PodResultsUiTests(unittest.TestCase):
             range:{low:.1,high:.6},excluded:1,outside_winners:[{commander:'Leader // Face, Partner',wins:3}]};
           clear(main);main.append(playHistory(packet({pod_summary:summary}),'commander/test'));
           const part=main.querySelector('.play-pod-summary');
-          assert(part.textContent.includes('Won 4 of 12 decided pods'));
-          assert(part.textContent.includes('2 draws counted separately'));
-          assert(part.textContent.includes('Fair share across those table sizes: 29.2%'));
-          assert(part.textContent.includes('95% Wilson range: 10.0%–60.0%'));
+          const lines=part.querySelectorAll('p');
+          assert.equal(lines[0].querySelector('strong').textContent,'Won 4 of 12 decided pods');
+          assert.equal(lines[0].querySelector('.sub').textContent,'2 draws counted separately');
+          assert.equal(lines[1].textContent,'Estimated win rate range 10.0%–60.0% (95% Wilson interval)');
+          assert.equal(lines[2].textContent,'Equal share for these table sizes 29.2%');
           assert(part.textContent.includes('Leader // Face, Partner (3 wins)'));
           assert(part.textContent.includes('1 ambiguous or incomplete pod left out'));
           assert.equal(writes.length,0);

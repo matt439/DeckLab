@@ -17,7 +17,8 @@ SETUP = PAGE + """
   const readinessPage = (changes = {}) => {
     const data = makePage();
     data.summary = {...data.summary, id:'commander/test', kind:'commander', target_bracket:2};
-    data.stats = {commander:{ok:true, bracket:{minimum:1, label:'Bracket 1 or 2 (theme and intent decide)',
+    const minimum = changes.minimum ?? 1;
+    data.stats = {commander:{ok:true, bracket:{minimum, label:minimum === 1 ? 'Bracket 1 or 2 (theme and intent decide)' : 'Bracket ' + minimum + ' or higher',
       game_changers:[], mass_land_denial:[], extra_turns:[], unknown_cards:[],
       combos:{checked:true, list_date:'2026-10-14T03:14:00+00:00', version:'7.3.0', matches:[]},
       data:{cards_date:'2026-10-14', tags_date:'2026-10-13', combos_date:'2026-10-14', stale:false, dates_stale:false,
@@ -29,7 +30,7 @@ SETUP = PAGE + """
     clear(main); location.hash = '#/deck?id=commander/test'; drawDeck(data);
     return panel('overview').querySelector('.commander-readiness');
   };
-  const summaryText = (node) => node.querySelector('.commander-table-summary').textContent;
+  const summaryText = (node) => node.querySelector('.commander-brackets').textContent;
   const combo = (names, changes = {}) => ({names, results:['Infinite damage','Infinite lifegain','Infinite storm count'],
     class:'infinite', standalone:true, raises_floor:true, floor:3, url:'https://commanderspellbook.com/combo/1-2/', ...changes});
   const listed = (minimum, matches, changes = {}) => readinessPage({minimum, cards_minimum:1,
@@ -52,7 +53,10 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(overview[0].matches('.deck-overview-stats'));
           assert(overview[1].matches('.deck-key'));
           assert(overview.indexOf(node) > 1);
-          assert.equal(summaryText(node), 'Aims for Bracket 2: no Game Changers, extra turns, mass land denial or two-card combos found.');
+          const brackets = node.querySelector('.commander-brackets');
+          same(brackets.querySelectorAll('dt').map(n => n.textContent), ['Declared bracket aim', 'Detected minimum']);
+          same(brackets.querySelectorAll('dd').map(n => n.textContent), ['Bracket 2', 'Bracket 1 or 2 (theme and intent decide)']);
+          assert.equal(node.querySelector('.box-warn'), null);
           assert(node.textContent.includes("Combos of four or more cards, combos needing a card that isn't named, chained or repeated extra turns"));
           assert(node.textContent.includes("Named two- and three-card combos from Commander Spellbook's list are checked, and the list can miss some."));
           assert(node.textContent.includes("Two-card combos: none found in Commander Spellbook's two-card combos (list of 2026-10-14)."));
@@ -71,12 +75,12 @@ class CommanderReadinessUiTests(unittest.TestCase):
         self.run_js("""
           const node = showReadiness(readinessPage({minimum:4, game_changers:[{name:'Elf',qty:1}],
             mass_land_denial:[{name:'Bolt',qty:1}], extra_turns:[{name:'Elf',qty:1}]}));
-          assert(summaryText(node).includes('Aims for Bracket 2; the cards found require at least Bracket 4.'));
-          assert(summaryText(node).includes('Game Changers: Elf. Mass land denial: Bolt. Extra turns: Elf.'));
+          assert(summaryText(node).includes('Detected minimumBracket 4 or higher'));
+          assert(!summaryText(node).includes('Elf'));
           assert.equal(node.querySelector('details').open, true);
           let opened;
           openCardViewer = (items, start) => { opened = [items.map(i => i.card.name), start]; };
-          const link = node.querySelector('[role=button]');
+          const link = node.querySelector('details').querySelector('button');
           assert.equal(link.getAttribute('data-viewer'),'commander-readiness');
           link.click();
           same(opened, [['Elf','Bolt'],0]);
@@ -85,34 +89,46 @@ class CommanderReadinessUiTests(unittest.TestCase):
     def test_single_extra_turn_is_disclosed_without_raising_bracket_two(self):
         self.run_js("""
           const node = showReadiness(readinessPage({minimum:2,extra_turns:[{name:'Elf',qty:1}]}));
-          assert(summaryText(node).includes('Aims for Bracket 2. Extra turns: Elf.'));
-          assert(!summaryText(node).includes('require at least'));
+          assert(summaryText(node).includes('Detected minimumBracket 2 or higher'));
+          assert(node.querySelector('details').textContent.includes('Extra turns: Elf'));
           assert(node.textContent.includes('chaining them cannot'));
         """)
 
     def test_missing_tags_and_unknown_names_never_get_an_all_clear_sentence(self):
         self.run_js("""
           const noTags = showReadiness(readinessPage({mass_land_denial:null,extra_turns:null}));
-          assert.equal(summaryText(noTags), 'Aims for Bracket 2: the card checks are incomplete.');
+          assert.equal(noTags.children[1].querySelector('h3').textContent, 'Bracket checks are incomplete');
           assert(noTags.textContent.includes('Mass land denial: not checked'));
           assert(noTags.textContent.includes('Extra turns: not checked'));
           const data = readinessPage({unknown_cards:['Mystery Card']});
           data.stats.commander.ok = false;
+          data.stats.commander.problems = ['99 cards with the commander; a Commander deck has exactly 100.'];
           const unknown = showReadiness(data);
-          assert(summaryText(unknown).includes('incomplete'));
-          assert(unknown.textContent.includes('Cards without data: Mystery Card'));
-          assert(unknown.textContent.includes('Deck rules need attention'));
-          const missing = readinessPage(); missing.stats = null;
-          assert(showReadiness(missing).textContent.includes('Commander checks are unavailable'));
+          const issue = unknown.children[1];
+          assert(issue.textContent.startsWith('Deck rules need attention before play99 cards'));
+          assert(issue.textContent.includes('bracket checks are also incomplete'));
+          assert(unknown.querySelector('details').textContent.includes('Cards without data: Mystery Card'));
+          assert.equal(issue.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=stats');
+          const partial = readinessPage({unknown_cards:['Mystery Card']});
+          assert(showReadiness(partial).children[1].textContent.startsWith('Deck rules are only partly checked'));
+          const missing = readinessPage(); missing.stats = null; missing.version = 'owned';
+          const unavailable = showReadiness(missing);
+          assert(unavailable.children[1].textContent.startsWith('Commander checks are unavailable'));
+          assert(summaryText(unavailable).includes('Declared bracket aimBracket 2Detected minimumUnknown'));
+          const check = unavailable.querySelector('a');
+          assert.equal(check.textContent, 'Check deck');
+          assert.equal(check.getAttribute('href'), '#/deck?id=commander%2Ftest&v=owned&tab=stats');
+          check.click();
+          assert.equal(tab('stats').getAttribute('aria-selected'), 'true');
+          assert.equal(document.activeElement, panel('stats').querySelector('#sec-stats'));
         """)
 
-    def test_a_raising_combo_is_named_in_the_lead_and_listed_with_its_link(self):
+    def test_a_raising_combo_qualifies_the_floor_and_is_named_once_in_the_evidence(self):
         self.run_js("""
           const node = showReadiness(listed(3, [combo(['Elf','Bolt'])]));
           // Holding both pieces is never called a requirement: intent isn't checked.
-          assert.equal(summaryText(node), "Aims for Bracket 2; a two-card combo it holds puts it at Bracket 3 or higher, " +
-            "unless the combo isn't intended. Holds both pieces of a two-card combo: Elf + Bolt.");
-          assert(!summaryText(node).includes('require'));
+          assert(summaryText(node).includes('Detected minimumBracket 3 or higherAssumes the two-card combo is intended.'));
+          assert(!summaryText(node).includes('Elf'));
           const effects = node.querySelector('details');
           assert.equal(effects.open, true);
           assert(effects.textContent.includes('Two-card combos: the list holds both pieces of this combo ' +
@@ -124,29 +140,27 @@ class CommanderReadinessUiTests(unittest.TestCase):
             ['https://commanderspellbook.com/combo/1-2/','_blank','noopener']);
           assert(!node.textContent.includes('breach'));
           const two = showReadiness(listed(4, [combo(['Elf','Bolt']), combo(['Bolt','Wurm'], {floor:4, class:'mass_land_denial'})]));
-          assert(summaryText(two).startsWith("Aims for Bracket 2; the two-card combos it holds put it at Bracket 4 or higher, " +
-            "unless they aren't intended."));
-          assert(summaryText(two).includes('Holds both pieces of two-card combos: Elf + Bolt, Bolt + Wurm.'));
+          assert(summaryText(two).includes('Bracket 4 or higherAssumes the two-card combos are intended.'));
+          assert(two.querySelector('details').textContent.includes('Bolt + Wurm'));
           assert(two.textContent.includes('Counts as mass land denial.'));
           // A Game Changer requires Bracket 3; the combo alone takes it further.
           const mixed = showReadiness(listed(4, [combo(['Bolt','Wurm'], {floor:4, class:'mass_land_denial', standalone:false})],
             {cards_minimum:3, game_changers:[{name:'Elf',qty:1}]}));
-          assert(summaryText(mixed).startsWith("Aims for Bracket 2; the cards found require at least Bracket 3, and a two-card " +
-            "combo it holds puts it at Bracket 4 or higher, unless the combo isn't intended."));
+          assert(summaryText(mixed).includes('Bracket 4 or higherAssumes the two-card combo is intended. Cards alone give a minimum of Bracket 3.'));
           assert(!mixed.textContent.includes('Needs a payoff.'));
           // A combo at the cards' own floor adds nothing to the lead, but is still named.
           const same3 = showReadiness(listed(3, [combo(['Elf','Bolt'])], {cards_minimum:3, game_changers:[{name:'Elf',qty:1}]}));
-          assert(summaryText(same3).startsWith('Aims for Bracket 2; the cards found require at least Bracket 3. Game Changers: Elf.'));
-          assert(!summaryText(same3).includes('unless'));
-          assert(summaryText(same3).includes('Holds both pieces of a two-card combo: Elf + Bolt.'));
+          assert(summaryText(same3).includes('Detected minimumBracket 3 or higher'));
+          assert(!summaryText(same3).includes('Assumes'));
+          assert(same3.querySelector('details').textContent.includes('Elf + Bolt'));
         """)
 
     def test_combos_that_raise_nothing_are_listed_in_softer_words(self):
         self.run_js("""
           const node = showReadiness(listed(1, [combo(['Elf','Bolt'], {standalone:false, raises_floor:false, floor:1}),
             combo(['Wurm','Elf'], {class:'lock', results:['Lock'], raises_floor:false, floor:1, standalone:false})]));
-          assert.equal(summaryText(node), "Aims for Bracket 2: no Game Changers, extra turns or mass land denial found; " +
-            "the two-card combos it holds don't raise the bracket.");
+          assert(summaryText(node).includes('Detected minimumBracket 1 or 2'));
+          assert(!summaryText(node).includes('Assumes'));
           const items = node.querySelector('.commander-combos').children.map((li) => li.textContent);
           // A lock needs nothing more, though Spellbook calls its "Lock" a helper result.
           same(items, ['Elf + Bolt: Infinite damage, Infinite lifegain, …. Needs a payoff. Commander Spellbook',
@@ -159,7 +173,7 @@ class CommanderReadinessUiTests(unittest.TestCase):
         self.run_js("""
           for (const combos of [{checked:false, reason:'no list'}, undefined]) {
             const node = showReadiness(readinessPage({combos}));
-            assert.equal(summaryText(node), 'Aims for Bracket 2: the card checks are incomplete.');
+            assert(node.children[1].textContent.startsWith('Bracket checks are incomplete'));
             assert(node.textContent.includes('Two-card combos: not checked (combo list unavailable).'));
             assert(!node.textContent.includes('none found in Commander Spellbook'));
           }
@@ -257,13 +271,13 @@ class CommanderReadinessUiTests(unittest.TestCase):
     def test_no_target_and_cedh_aim_are_not_invented_classifications(self):
         self.run_js("""
           const data = readinessPage(); delete data.summary.target_bracket;
-          assert(summaryText(showReadiness(data)).startsWith('No target bracket set:'));
-          data.stats.commander.bracket.minimum = 3;
-          assert(summaryText(showReadiness(data)).includes('require at least Bracket 3'));
+          assert(summaryText(showReadiness(data)).startsWith('Declared bracket aimNo target set'));
+          Object.assign(data.stats.commander.bracket, {minimum:3,label:'Bracket 3 or higher'});
+          assert(summaryText(showReadiness(data)).includes('Detected minimumBracket 3 or higher'));
           data.summary.target_bracket = 5;
           const text = summaryText(showReadiness(data));
-          assert(text.startsWith('Aims for Bracket 5:'));
-          assert(!text.includes('require at least Bracket 5'));
+          assert(text.startsWith('Declared bracket aimBracket 5'));
+          assert(text.endsWith('Detected minimumBracket 3 or higher'));
         """)
 
     def test_data_freshness_and_unknown_dates_are_visible_in_both_panels(self):
@@ -283,13 +297,12 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(statsPanel.querySelector('.commander-data').textContent.includes('2026-01-01'));
         """)
 
-    def test_tutors_are_named_in_the_sentence_and_what_opponents_will_face(self):
+    def test_tutors_are_named_under_what_opponents_will_face(self):
         self.run_js("""
           const tutors = {checked:true, count:2, tags_date:'2026-10-13',
             cards:[{name:'Elf',qty:1}, {name:'Bolt',qty:1}], land_searches:[{name:'Rampant Growth',qty:1}]};
           const node = showReadiness(readinessPage({tutors}));
-          assert.equal(summaryText(node), 'Aims for Bracket 2: no Game Changers, extra turns, mass land denial or ' +
-            'two-card combos found. Tutors: Elf, Bolt.');
+          assert(!summaryText(node).includes('Tutors'));
           const effects = node.querySelector('details');
           assert(effects.textContent.includes('Tutors: Elf, Bolt.'), effects.textContent);
           assert(effects.textContent.includes("searches for lands only aren't counted, and tutors don't change the bracket"));
@@ -307,7 +320,7 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(!summaryText(none).includes('Tutors'));
           assert(none.textContent.includes('Tutors: none found in the checked cards.'));
           const unread = showReadiness(readinessPage({tutors:{checked:false, reason:'no file'}}));
-          assert.equal(summaryText(unread), 'Aims for Bracket 2: no Game Changers, extra turns, mass land denial or two-card combos found.');
+          assert.equal(unread.querySelector('.box-warn'), null);
           assert(unread.textContent.includes('Tutors: not counted (tutor tag data unavailable).'));
           const older = showReadiness(readinessPage());
           assert(!older.textContent.includes('Tutors'), 'an answer without tutors says nothing about them');
@@ -343,9 +356,9 @@ class CommanderReadinessUiTests(unittest.TestCase):
         self.run_js("""
           const planned = readinessPage({minimum:3,game_changers:[{name:'Bolt',qty:1}]});
           planned.owned = null;  // the list's checks remain visible without inventory permission
-          assert(summaryText(showReadiness(planned)).includes('Game Changers: Bolt'));
+          assert(showReadiness(planned).querySelector('details').textContent.includes('Game Changers: Bolt'));
           const now = readinessPage(); now.version = 'owned';
-          assert(summaryText(showReadiness(now)).includes('no Game Changers'));
+          assert(showReadiness(now).querySelector('details').textContent.includes('Game Changers: none found'));
           assert.equal(commanderReadiness(makePage()),null);
           assert.equal(overviewParts(makePage()).filter(Boolean).some(n => n.classList.contains('commander-readiness')),false);
         """)

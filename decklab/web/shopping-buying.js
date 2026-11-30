@@ -23,10 +23,13 @@ function shopMissingQueue(item, queue) {
   return queue.filter(row => !row.is_token && (names.has(key(row.card?.name)) || names.has(key(row.name))));
 }
 
+function shopQueuedCopies(queued) {
+  return queued.reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0);
+}
+
 /** "N queued" (or "Not queued") for a card's matching queue rows. */
 function shopQueuedChip(queued) {
-  const copies = queued.reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0);
-  return queued.length ? status("info", `${copies} queued`) : status("outline", "Not queued");
+  return queued.length ? status("info", `${shopQueuedCopies(queued)} queued`) : status("outline", "Not queued");
 }
 
 /** A card's matching queue rows, one small line each: copies, state, what for, printing and research. */

@@ -270,7 +270,7 @@ function resultRow(item, { against = false, deckId = null, engineTag = false } =
     rowNames(side.me, side.them, against),
     el("span", { class: "mu-barline" },
       rangeBar(side.rate, { compact: true, muted, decorative: true }),
-      el("span", { class: "mu-pct" }, winRateFigure(side.rate, { what, barred: true }))),
+      el("span", { class: "mu-pct" }, winRateFigure(side.rate, { what, barred: true, rangeLabel: "95% range" }))),
     el("span", { class: "mu-meta" },
       el("span", { text: metaWords(muted ? null : edgeWords(value), gamesWords(item.games), personName(item.by)) }),
       freshnessBadge(item.updated, { size: "row", compact: true, changed: !against && !!olderWords }), tags)));
@@ -455,7 +455,7 @@ function matchupEntries(deck, decks, pairs, format, engines = false) {
 /** Keep a whole-row link's spoken name to its opponent, the rate and facts that change how it reads. */
 function matchupOpponentLabel(entry) {
   const { side, muted, olderWords, engineTag } = entry;
-  return [sideTitle(side.them), winRateWords(side.rate, "win rate"), muted ? "results are not meaningful" : null,
+  return [sideTitle(side.them), winRateWords(side.rate, "win rate", [], "95% range"), muted ? "results are not meaningful" : null,
     olderWords, engineTag ? "earlier engine" : null].filter(Boolean).join(", ");
 }
 
@@ -496,7 +496,7 @@ function matchupOpponentLinks(entries) {
       "aria-label": matchupOpponentLabel(entry) },
       el("span", { class: "mu-opponent-name", text: sideTitle(side.them) }),
       el("span", { class: "mu-barline" }, rangeBar(side.rate, { compact: true, muted, decorative: true }),
-        el("span", { class: "mu-pct" }, winRateFigure(side.rate, { what: "Win rate", barred: true }))),
+        el("span", { class: "mu-pct", "aria-hidden": "true" }, winRateFigure(side.rate, { what: "Win rate", barred: true, rangeLabel: "95% range" }))),
       el("span", { class: "mu-meta" }, simNumbers(gamesWords(item.games)),
         freshnessBadge(item.updated, { size: "row", compact: true, changed: side.me.current === false || side.them.current === false }), matchupOpponentFlags(entry))));
   }));
@@ -517,7 +517,7 @@ function deckMatchupList(deck, decks, pairs, format, engines = false) {
  * the sheet's preset) is given and the viewer may start runs. */
 function noDeckMatchups(deck, play = null) {
   return emptyBox(`${deck.title} hasn't played a matchup yet.`, play && runsAllowed()
-    ? el("button", { type: "button", class: "btn", text: "Simulate a 1v1 matchup", onclick: () => play({ a: deck.id }) }) : null);
+    ? el("button", { type: "button", class: "btn", "data-run": true, text: "Simulate a 1v1 matchup", onclick: () => play({ a: deck.id }) }) : null);
 }
 
 function drawMatchups(library, matchups, params, token) {
@@ -528,19 +528,19 @@ function drawMatchups(library, matchups, params, token) {
   const lists = el("div", { class: "mu-lists" });
   const view = { format: null, deck: null, mode: gbInitialView(params),
     token, profile: state.profile?.id, rankings: new Map() };
-  const opener = () => openPlaySheet(library, () => data, token, {}, view.format);
   // The empty states' Play a matchup (drawHome), with a deck picked or this format's first.
-  view.openPlay = (preset = {}) => openPlaySheet(library, () => data, token, preset, view.format);
-  const play = gate.may ? el("button", { type: "button", class: "btn btn-primary", text: "Simulate a 1v1 matchup",
-    hidden: view.mode !== "matchups" || null,
-    onclick: opener }) : null;
-  view.playButton = play;
+  view.openPlay = (preset = {}) => {
+    if (runGate().may) openPlaySheet(library, () => data, token, preset, view.format);
+  };
+  view.playControl = el("div", { class: "mu-run-control", hidden: view.mode !== "matchups" || null },
+    el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-primary", "data-run": true,
+      text: "Simulate a 1v1 matchup", onclick: () => view.openPlay() })));
   add(main, [
-    pageHead({ title: routeH1("matchups"), badge: simulationsChip(),
-      primary: [play, el("a", { class: "btn btn-quiet", href: "#/forge-pods", text: "4-player pods" })] }),
-    gate.may ? null : el("p", { class: "run-blocked mu-gate", text: gate.why }),
+    pageHead({ title: routeH1("matchups"), badge: simulationPolicySummary(),
+      primary: [view.playControl, el("a", { class: "btn btn-quiet", href: "#/forge-pods", text: "4-player pods" })] }),
     forgeBox(data.forge),
     updates.node, lists]);
+  syncRunControls(view.playControl);
   if (typeof openLinkedPreconTrial === "function") openLinkedPreconTrial(params, token);
   const needsLibrary = fresh => typeof fresh.decks_revision === "string" && fresh.decks_revision !== library.decks_revision;
   const prepare = async (fresh, { signal }) => {
@@ -571,7 +571,7 @@ function drawHome(host, data, library, view) {
   if (running.length) host.append(el("section", { class: "mu-group", "aria-labelledby": "h-running" },
     el("h2", { id: "h-running", text: "Playing now" }), el("ul", { class: "mu-list" }, running.map(r => runningRow(r)))));
   view.mode = GB_VIEWS.includes(view.mode) ? view.mode : "matchups";
-  if (view.playButton) view.playButton.hidden = view.mode !== "matchups";
+  if (view.playControl) view.playControl.hidden = view.mode !== "matchups";
   const formats = view.mode === "popular" ? [] : view.mode === "rankings" ? MATRIX_FORMATS
     : MATRIX_FORMATS.filter(([format]) => matrixDecks(library, results, format).length > 1);
   if (view.mode !== "popular" && !formats.some(([f]) => f === view.format)) {
@@ -621,9 +621,7 @@ function drawHome(host, data, library, view) {
   const storedPick = local.get(HOME_DECK_KEY), keptPick = canonicalPick(storedPick);
   if (keptPick !== storedPick) local.set(HOME_DECK_KEY, keptPick);
   const pairs = pairsOf(results);
-  const playButton = (preset = {}) => view.openPlay && runGate().may
-    ? el("button", { type: "button", class: "btn", text: "Simulate a 1v1 matchup", onclick: () => view.openPlay(preset) }) : null;
-  if (!shown.length) section.append(emptyBox("No matchups have been played yet.", playButton()));
+  if (!shown.length) section.append(emptyBox("No matchups have been played yet."));
   add(section, [allEarlierLine(shown)]);
   const choose = (id) => {
     view.deck = id;
@@ -742,22 +740,22 @@ async function muRefreshRankings(view, data) {
 function muRankingRow(row) {
   const versions = row.versions?.length ? row.versions : [row.version || "target"];
   const list = versions.length > 1 ? "Planned and alternative lists (same cards and pilot)" : listName(versions[0]);
-  const r = row.rating, rated = r && Number.isFinite(r.value);
-  const rate = rated ? { value: r.value, low: Number.isFinite(r.low) ? r.low : null,
-    high: Number.isFinite(r.high) ? r.high : null } : null;
-  const rank = rated && Number.isFinite(r.rank) && Number.isFinite(r.of) ? `Rank ${r.rank} of ${r.of}` : "No rating yet";
+  const r = row.rating, rated = row.in_field !== false && r && Number.isFinite(r.value);
+  const rank = rated && Number.isFinite(r.rank) && Number.isFinite(r.of) ? `Rank ${r.rank} of ${r.of}`
+    : row.in_field === false ? "Outside the field" : rated ? "Rank unavailable" : "No rating yet";
   const range = rated && Number.isFinite(r.rank_low) && Number.isFinite(r.rank_high)
-    ? `Likely rank ${r.rank_low === r.rank_high ? r.rank_low : `${r.rank_low}-${r.rank_high}`}` : "Rank range unavailable";
+    ? `Likely rank ${r.rank_low === r.rank_high ? r.rank_low : `${r.rank_low}–${r.rank_high}`}` : "Rank range unavailable";
+  const interval = rated && Number.isFinite(r.low) && Number.isFinite(r.high) ? simRange(r) : null;
   return el("li", { class: "mu-ranking-row", "data-deck": row.id, "data-version": row.version },
     el("div", { class: "mu-ranking-name" }, el("a", { href: deckHref(row.id, row.version), text: row.title }),
       el("span", { class: "sub", text: list })),
     el("div", { class: "mu-ranking-score" },
-      rated ? el("span", { class: "sub", text: "Rating " }) : null,
-      rated ? winRateFigure(rate, { size: "hero", what: "Rating against an average current field list" }) : null,
-      el("strong", {}, simNumbers(rated ? rank : row.in_field === false ? "Outside the field" : rank)),
+      el("strong", { class: "mu-rank-position" }, simNumbers(rank)),
       rated ? el("span", {}, simNumbers(range)) : null,
+      row.unsettled ? status("warn", "Unsettled") : null,
+      rated ? el("span", { class: "sub" }, "Modelled rating ", simNumbers(`${simPoints(r.value)}%`)) : null,
+      rated ? el("span", { class: "sub" }, interval ? ["95% rating range ", simNumbers(`${interval}%`)] : "Rating range unavailable") : null,
       row.in_field !== false && Number.isFinite(row.games) ? el("span", { class: "sub" }, simNumbers(gamesWords(row.games))) : null),
-    row.unsettled ? status("warn", "Unsettled") : null,
     row.exclusion || row.reasons?.length ? el("p", { class: "mu-ranking-reasons", text:
       [...new Set([row.exclusion, ...(row.reasons || [])].filter(Boolean))].join(" ") }) : null);
 }
@@ -805,7 +803,7 @@ function muRankingContent(host, entry, format) {
   section("Unsettled without a rating", rows.filter(row => !shown.has(row) && row.in_field !== false));
   section("Outside the field", rows.filter(row => !shown.has(row)));
   if (!rows.length && !answer.error && !entry.error) host.append(emptyBox("There are no current lists of this format to rank.",
-    host.openPlay && runsAllowed() ? el("button", { type: "button", class: "btn", text: "Simulate a 1v1 matchup", onclick: () => host.openPlay() }) : null));
+    host.openPlay && runsAllowed() ? el("button", { type: "button", class: "btn", "data-run": true, text: "Simulate a 1v1 matchup", onclick: () => host.openPlay() }) : null));
   host.append(el("details", { class: "more" }, el("summary", { text: "How rankings are worked out" }),
     el("p", { text: "The field uses the selected planned or alternative list for each deck, with its saved additions and exclusions. " +
       "A rating estimates its win rate against an average current field list in the same group, balanced for who starts. " +

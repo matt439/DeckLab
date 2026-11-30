@@ -26,6 +26,15 @@ CATALOGUE_FORMAT = 1                # the catalogue file's "format"
 ID_PREFIX = "gauntlet:"
 
 
+def result_figure(group, *extra):
+    """A result's rate and range, with the counts and exclusions needed to interpret them."""
+    if not isinstance(group, dict):
+        return None
+    evidence = ("rate_unavailable", "matchups", "played_matchups", "entry_games", "rated_matchups", "rated_games")
+    return {"rate": group.get("rate"), "low": group.get("low"), "high": group.get("high"),
+            **{k: group[k] for k in (*evidence, *extra) if k in group}}
+
+
 def catalogue_path(fmt):
     """The catalogue file of one format ("commander" or "constructed")."""
     if fmt not in FORMATS:

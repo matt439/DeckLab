@@ -15,8 +15,7 @@ the same row's Details or Play (or its Details when its Play has gone: it's play
 
 Under the rows, one muted line says when the popular decks list was built (E3-S43, gtBuiltLine).
 
-Loaded after gauntlet.js (gtBeforeLine, gtOlderLine, gtFigureWords, gtBuiltLine) and sim-ui.js (winRateFigure, rangeBar,
-freshnessBadge); editor.js supplies the confirmation sheet.
+Loaded after gauntlet.js (coverage, older results and run estimates) and sim-ui.js (figures and dates).
 */
 "use strict";
 
@@ -178,7 +177,8 @@ function gbDrawEntry(view, entry) {
  * same row's Details. */
 function gbFocus(host, key) {
   const find = (k) => [...host.querySelectorAll("[data-focus]")].find((n) => n.dataset.focus === k);
-  const again = find(key) || find(key.replace(/^play:/, "details:"));
+  const control = find(key);
+  const again = control && !control.disabled ? control : find(key.replace(/^play:/, "details:"));
   if (again) again.focus({ preventScroll: true });
 }
 
@@ -193,14 +193,15 @@ function gbBoard(view, a, words) {
   const scope = `Forge · ${words} · 1v1 · ${plural(size, "sampled opponent")}`;
   view.gbHelpOpen ||= new Set();
   return el("div", { class: "gb-board" },
+    el("p", { class: "gb-scope", text: scope }),
     el("details", { class: "gb-help", open: view.gbHelpOpen.has(a.format), ontoggle: e => {
       const help = e.currentTarget;
       if (help.isConnected) help.open ? view.gbHelpOpen.add(a.format) : view.gbHelpOpen.delete(a.format);
-    } }, el("summary", { "data-focus": `scope:${a.format}` },
-      el("span", { class: "gb-scope", text: notes.length ? `${scope} · ${plural(notes.length, "note")}` : scope })),
-      el("p", { class: "sub gb-intro", text: `Each deck against the same ${plural(size, `popular ${words} deck`)} ` +
-      `(${GB_SOURCES[a.format] || GB_SOURCES.commander}). A figure is its average win rate against those decks only: ` +
-      "not a rating. Rankings are separate." }),
+    } }, el("summary", { "data-focus": `scope:${a.format}`,
+      text: notes.length ? `How to read results · ${plural(notes.length, "note")}` : "How to read results" }),
+      el("p", { class: "sub gb-intro", text: `Opponents come from ${GB_SOURCES[a.format] || GB_SOURCES.commander}. ` +
+        "Forge balances games going first and second, then gives each eligible distinct matchup equal weight. " +
+        "The estimated range is a 95% confidence interval for the average win rate against the sampled opponents." }),
       notes.map(text => el("p", { class: "gt-small gb-note", text }))),
     rows.length ? el("ul", { class: "gb-rows", "aria-label": `${words} decks against popular decks` },
       rows.map((row) => gbRow(view, row)))
@@ -215,42 +216,81 @@ function gbDeckArt(summary) {
   return thumb;
 }
 
-/** A current result and its limitations. Full charts and the individual opponents are on the linked deck page. */
-function gbScore(row) {
-  if (row.state === "stale_list" || row.state === "stale_older") {
-    const options = { compact: true };
-    return el("div", { class: "gb-score gb-score-historical" },
-      row.state === "stale_list" ? gtBeforeLine(row, options) : gtOlderLine(row, options));
+/** The visible reading order supplies the accessible text too, including a genuinely unavailable interval. */
+function gbFigure(figure) {
+  const interval = simRange(figure);
+  return [el("p", { class: "gb-average" },
+    el("strong", { class: "gb-value sim-num", text: `${simPoints(figure.rate)}%` }), " Average win rate"),
+    el("p", { class: "gb-range" }, "Estimated range ",
+      el("span", { class: interval ? "sim-num" : null, text: interval ? `${interval}%` : "unavailable" }))];
+}
+
+function gbMeasured(figure, opponents, games, partial) {
+  const hasRate = figure?.rate != null;
+  const shortSample = hasRate && partial;
+  const ratedGames = figure?.rated_games == null ? "games" : gamesWords(figure.rated_games);
+  const exclusions = hasRate && figure.rated_matchups < figure.played_matchups
+    ? `Win rate uses ${ratedGames} from ${figure.rated_matchups} of ${figure.played_matchups} played matchups.` : null;
+  const coverage = metaWords(shortSample ? null : opponents, games);
+  return [shortSample ? status("warn", `Partly tested · ${opponents}`) : null,
+    hasRate ? gbFigure(figure) : [status("warn", "No usable win rate"),
+      el("p", { class: "gb-state", text: gtRateUnavailable({ overall: figure }) })],
+    exclusions ? el("p", { class: "gb-meta", text: exclusions }) : null,
+    coverage ? el("p", { class: "gb-meta", text: coverage }) : null];
+}
+
+function gbHistory(row) {
+  const before = row.state === "stale_list" ? row.before : null;
+  const old = row.older, method = !before && GT_OLDER_WITH[old?.reason];
+  const result = el("div", { class: "gb-score gb-score-historical" },
+    status("warn", row.state === "stale_list" || old?.earlier ? "Earlier list" : "Earlier test"));
+  if (before) {
+    const coverage = before.played != null && before.of != null ? gtOpponentCoverage({ ...before, overall: before }) : null;
+    return add(result, gbMeasured(before, coverage, before.games == null ? null : gtGamesCoverage(before.games, before.entry_games),
+      coverage && before.played < before.of));
   }
+  if (!method) return add(result, [el("p", { class: "gb-meta", text: gtOlderReason(old) || "Earlier results are unavailable." })]);
+  const o = old.overall, unit = o?.matchups ? "catalogue entries" : "opponents";
+  const coverage = old.opponents == null ? null : old.of ? `${old.opponents} of ${old.of} ${unit}`
+    : plural(old.opponents, o?.matchups ? "catalogue entry" : "opponent", unit);
+  const distinct = o?.matchups ? `${plural(o.played_matchups, "distinct matchup")} played` : null;
+  result.append(el("p", { class: "gb-meta", text: method }));
+  return add(result, gbMeasured(o, metaWords(coverage, distinct), o?.games == null ? null : gtGamesCoverage(o.games, o.entry_games),
+    old.opponents != null && old.opponents < old.of));
+}
+
+/** Full charts and individual opponents are on the linked deck page. */
+function gbScore(row) {
+  if (row.state === "stale_list" || row.state === "stale_older") return gbHistory(row);
   if (row.state === "unreadable") return el("p", { class: "gb-state", text: row.problem || "Forge can't read this list." });
-  const o = row.overall, rate = o && gtRate(o.rate, o.low, o.high);
-  if (!rate && !row.games && !row.played) return el("p", { class: "gb-state", text: "Untested" });
-  const interval = simRange(rate);
-  const evidence = o?.rated_matchups < o?.played_matchups ? gtRateEvidence(row) : null;
-  const score = rate ? winRateFigure(rate, { size: "tile", what: "Average win rate", caption: "Average win rate",
-    games: gtRateGames(row) || null }) : null;
+  const o = row.overall;
+  if (o?.rate == null && !row.games && !row.played) return el("p", { class: "gb-state", text: "Untested" });
   return el("div", { class: "gb-score" },
-    row.state === "partial" ? status("warn", "Partly tested") : null,
-    score || status("warn", "No usable win rate"),
-    rate ? el("p", { class: "gb-meta", text: interval ? `95% interval ${interval}%` : "95% interval unavailable" })
-      : el("p", { class: "gb-state", text: gtRateUnavailable(row) }),
-    evidence ? el("p", { class: "gb-meta", text: evidence }) : null,
-    el("p", { class: "gb-meta" }, simNumbers(gtCoverage(row))));
+    gbMeasured(o, gtOpponentCoverage(row), gtGamesCoverage(row.games, o?.entry_games), row.state === "partial"));
 }
 
 function gbRow(view, row) {
   const d = row.deck || {};
+  const stamp = row.state === "stale_list" ? row.before?.updated : row.state === "stale_older" ? row.older?.updated : row.updated;
+  const date = gtWhen(stamp);
+  const play = gbPlayButton(view, row);
+  const testFirst = row.state === "untested" && play;
+  const details = el("a", { class: testFirst ? "btn btn-quiet" : "btn",
+    href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet`, text: "Details",
+    "aria-label": `Details: ${d.title}`, "data-focus": `details:${d.id}` });
+  const controls = el("div", { class: "gb-controls" },
+    el("div", { class: "gb-actions actions" }, gbPlaying(row), testFirst ? [play, details] : [details, play]));
+  syncRunControls(controls);
   return el("li", { class: "gb-row", "data-deck": d.id, "data-state": row.state },
     el("div", { class: "gb-name" }, gbDeckArt(view.gbSummaries?.get(d.id)),
       el("div", {}, el("h3", { class: "gb-title", text: d.title }),
-        el("div", { class: "gb-list gb-meta" }, listName(d.version || "target"), freshnessBadge(row.updated, { size: "row" }),
+        el("div", { class: "gb-list gb-meta" }, listName(d.version || "target"),
+          date ? el("span", { "aria-hidden": "true", text: "·" }) : null,
+          date ? el("time", { datetime: stamp, title: simDay(new Date(stamp), true), text: `Tested ${date}` }) : null,
           row.trial || d.trial ? ptrNotOwnedChip() : null))),
     el("div", { class: "gb-result" }, gbScore(row),
       (row.notes || []).map(text => el("p", { class: "gt-small gb-note", text }))),
-    el("div", { class: "gb-actions" }, gbPlaying(row),
-      el("a", { class: "btn btn-quiet", href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet`, text: "Details",
-        "aria-label": `Details: ${d.title}`, "data-focus": `details:${d.id}` }),
-      gbPlayButton(view, row)));
+    controls);
 }
 
 /** A row's run waiting or playing, in words naming nobody. */
@@ -264,9 +304,10 @@ function gbPlaying(row) {
 
 /** Play the standard sample, only when the viewer may start runs and nothing of this list waits or plays. */
 function gbPlayButton(view, row) {
-  if (row.playing || row.state === "unreadable" || !row.deck?.card_sha || !runGate().may) return null;
+  if (row.playing || row.state === "unreadable" || !row.deck?.card_sha) return null;
   const text = row.state === "untested" ? "Test deck" : "Review run estimate";
-  return el("button", { type: "button", class: "btn btn-quiet", text, "aria-label": `${text}: ${row.deck.title}`,
+  return el("button", { type: "button", class: row.state === "untested" ? "btn" : "btn btn-quiet", text,
+    "data-run": "", "aria-label": `${text}: ${row.deck.title}`,
     "data-focus": `play:${row.deck.id}`, onclick: () => gbPlay(view, row) });
 }
 

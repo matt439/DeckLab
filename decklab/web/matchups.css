@@ -31,7 +31,8 @@
 .mu-ranking-name > a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .mu-ranking-score { text-align: right; max-width: 16rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .mu-ranking-row .sub { font-size: var(--fs-sm); color: var(--ink-2); }
-.mu-ranking-row > .status { grid-column: 1; justify-self: start; }
+.mu-rank-position { font-size: var(--fs-fig-mid); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
+.mu-ranking-score .status { justify-self: end; }
 .mu-ranking-reasons { grid-column: 1 / -1; margin: var(--s-1) 0 0; font-size: var(--fs-sm); }
 @media (max-width: 399px) {
   .mu-ranking-row { gap: var(--s-1) var(--s-2); }
@@ -87,7 +88,7 @@
 .mu-earlier-results > .mu-list { margin-top: var(--s-2); }
 .mu-refresh-error { margin: var(--s-3) 0; color: var(--warn-text); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .mu-refresh-error:empty { display: none; }
-.mu-gate { margin-top: 0; }
+.mu-run-control { max-width: 32ch; }
 /* A pair page with no result yet: Play (or the run going) in the result's place (matchups-detail.js). */
 .mu-pair-run { min-width: 0; }
 
@@ -434,8 +435,9 @@
   .cc-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
 }
 
-/* Casual rankings give the shared hero figure its own full-width row, so % never drops below its number. */
+/* The position, its uncertainty and the modelled rating follow the list name on casual screens. */
 @media (max-width: 999px) {
   .mu-ranking-row { grid-template-columns: minmax(0, 1fr); }
   .mu-ranking-score { text-align: left; max-width: none; }
+  .mu-ranking-score .status { justify-self: start; }
 }

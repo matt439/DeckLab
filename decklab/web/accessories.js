@@ -924,6 +924,29 @@ async function loadKitPicker(ctx) {
   }
 }
 
+function kitPickerFit(item, need) {
+  if (item.kind === "sleeves") {
+    if (need == null) return { counts: `${accQuantity(item.kind, item.quantity)} owned` };
+    const counts = `${need} needed · ${item.quantity} owned`;
+    return item.quantity < need
+      ? { problem: `${plural(need - item.quantity, "sleeve")} short`, counts }
+      : { counts: `${counts} · ${item.quantity - need} spare` };
+  }
+  const holds = item.capacity == null ? "Capacity unknown" : `Holds ${plural(item.capacity, "card")}`;
+  const counts = [holds, need != null ? `${need} needed` : null, `${accQuantity("deck_box", item.quantity)} owned`];
+  return { problem: item.capacity != null && need != null && item.capacity < need ? "Box too small" : null,
+    counts: counts.filter(Boolean).join(" · ") };
+}
+
+// Moving an accessory also edits its source holder. Current answers carry that permission.
+function kitMoveSources(ctx, others) {
+  return others.filter(h => {
+    if (!h.holder) return false;
+    const source = (ctx.data.holders_options || []).find(o => o.id === h.holder);
+    return source?.editable ?? (ctx.legacyHolders && (h.holder.startsWith("product/") || canEditDeckId(h.holder)));
+  });
+}
+
 function drawKitPicker(ctx) {
   // Only its owner's or shared ones (lib/accessories.py's usable); the server refuses the rest.
   const items = (ctx.data.items || []).filter((item) => item.editable !== false && item.kind === ctx.field
@@ -937,21 +960,23 @@ function drawKitPicker(ctx) {
     const takenAs = accTaken(item, ctx.holder);
     const taken = takenAs.taken;
     const chosen = item.id === ctx.current;
-    const fits = ctx.field === "sleeves" && ctx.need != null
-      ? item.quantity >= ctx.need ? `${ctx.need} needed · ${item.quantity} owned · ${item.quantity - ctx.need} spare`
-        : `${ctx.need} needed · ${item.quantity} owned · ${plural(ctx.need - item.quantity, "sleeve")} short`
-      : item.capacity != null && ctx.need != null && ctx.need > item.capacity
-        ? `Too small: holds ${item.capacity}, ${plural(ctx.need, "card")} here`
-        : (item.capacity != null ? `Holds ${item.capacity} · ` : "") + accQuantity(item.kind, item.quantity);
+    const fit = kitPickerFit(item, ctx.need);
+    let availability = null;
+    if (takenAs.none) availability = "No boxes available";
+    else if (taken && !chosen) {
+      availability = kitMoveSources(ctx, takenAs.others).length ? "Requires moving a box" : "No box available to move";
+    }
     tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
       "aria-pressed": String(chosen), "data-taken": taken && !chosen ? "true" : null,
       onclick: () => pickKit(ctx, item) },
       accessoryThumb(item, 64),
       el("span", { class: "acc-pick-text" },
         el("strong", { text: item.label }),
-        el("small", { text: chosen ? `Chosen · ${fits}` : fits }),
-        taken && !chosen ? el("small", { class: "acc-pick-taken", text: accTakenWords(takenAs) })
-          : takenAs.others.length ? el("small", { class: "acc-pick-shared", text: accTakenWords(takenAs) }) : null))));
+        fit.problem || availability ? el("strong", { class: "acc-pick-problem", text: fit.problem || availability }) : null,
+        el("small", { text: fit.counts }),
+        fit.problem && availability ? el("small", { text: availability }) : null,
+        takenAs.others.length ? el("small", { text: accTakenWords({ ...takenAs, none: false }) }) : null,
+        chosen ? el("small", { text: "Chosen" }) : null))));
   }
   if (mayDo("accessories")) {
     tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-add acc-pick-mutate",
@@ -988,12 +1013,8 @@ async function pickKit(ctx, item) {
     }
     // A move takes the kit off its other holder, which is an edit of that deck (E10-S42): only holders
     // the viewer can see and change are offered one.
-    const movable = (h) => {
-      if (!h.holder) return false;
-      const source = (ctx.data.holders_options || []).find((o) => o.id === h.holder);
-      return source?.editable ?? (ctx.legacyHolders && (h.holder.startsWith("product/") || canEditDeckId(h.holder)));
-    };
-    if (taken && !others.some(movable)) {
+    const sources = kitMoveSources(ctx, others);
+    if (taken && !sources.length) {
       // Only decks the viewer can't see ("one of Sam's decks") or change have every box: there's nothing to move here.
       clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", {
         text: `${capitalise(accTakenWords({ others, none, taken }))}. Choose another deck box.` })));
@@ -1001,9 +1022,9 @@ async function pickKit(ctx, item) {
     }
     if (taken) {
       // A deck box with none free: only a move makes room for it.
-      moveFrom = await askAccessoryChoice(`Move this deck box from ${others.map((h) => h.title).join(" or ")}?`,
+      moveFrom = await askAccessoryChoice(`Move this deck box from ${sources.map((h) => h.title).join(" or ")}?`,
         ["Every box of this kind is in use. Moving one takes it off the other deck."],
-        [...others.filter(movable).map((h) => ({ text: others.length === 1 ? "Move it here"
+        [...sources.map((h) => ({ text: sources.length === 1 ? "Move it here"
           : `Take it from ${h.title}`, kind: "primary", value: h.holder })),
         { text: "Cancel", value: null }]);
       if (!moveFrom || !accDialogHere(ctx.sheet)) return;
@@ -1011,13 +1032,12 @@ async function pickKit(ctx, item) {
       // Sleeves other decks use are warned about every time (E8-S20, 2026-10-19), then can be shared as
       // they are, or moved here (re-sleeving that deck: E8-S08). Only holders the viewer can see and
       // change are offered the move; the others just share.
-      const seen = others.filter(movable);
       const choice = await askAccessoryChoice(`Use ${item.label} here too?`,
         [`${others.map((h) => h.title).join(", ")} ${others.length === 1 ? "uses" : "use"} these sleeves already. `
           + "Several decks can share one design: just don't play two of them against each other."
-          + (seen.length ? ` Or move them here, which takes them off ${seen.length === 1 ? seen[0].title : "the deck you pick"}.` : "")],
+          + (sources.length ? ` Or move them here, which takes them off ${sources.length === 1 ? sources[0].title : "the deck you pick"}.` : "")],
         [{ text: "Use them here too", kind: "primary", value: "share" },
-          ...seen.map((h) => ({ text: seen.length === 1 ? "Move them here" : `Take them from ${h.title}`, value: h.holder })),
+          ...sources.map((h) => ({ text: sources.length === 1 ? "Move them here" : `Take them from ${h.title}`, value: h.holder })),
           { text: "Cancel", value: null }]);
       if (!choice || !accDialogHere(ctx.sheet)) return;
       if (choice !== "share") moveFrom = choice;

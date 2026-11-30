@@ -76,7 +76,7 @@ class ReceiptBulkTests(unittest.TestCase):
           assert(v.comps.every(c => c.selected && c.rows.every(r => r.ticked)));assert(v.everythingBar.hidden);
           assert.equal(rcptClientBlockers(v).length, 2);
           const done = v.comps[0].checksDone, backs = v.comps[1].backsBlank;
-          // Each shortcut hides itself, so focus goes on to the next one still showing, then to Record arrival.
+          // Each shortcut hides itself, so focus goes on to the next one still showing, then to Review arrival.
           assert.equal(document.activeElement, done);
           assert(!done.hidden);assert.equal(done.textContent, 'All 2 checks done');
           assert(v.comps[0].section.contains(done));assert(!v.comps[1].checksDone);

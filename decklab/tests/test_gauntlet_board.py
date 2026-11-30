@@ -329,14 +329,16 @@ class BoardRowTests(BoardTestCase):
 
     def test_a_stale_list_from_the_history_walk(self):
         self.g.orphans = {"home": {"d" * 64: (1, 2)}}
-        before = {"rate": 0.55, "low": 0.45, "high": 0.65, "played": 3, "of": 3, "games": 300,
-                  "updated": "2026-10-20T10:00:00"}
+        overall = {"rate": 0.55, "low": 0.45, "high": 0.65, "rated_matchups": 2,
+                   "played_matchups": 3, "rated_games": 200, "ignored": "out of scope"}
+        counts = {"played": 3, "of": 4, "games": 300, "updated": "2026-10-20T10:00:00"}
+        before = gauntlet_board.gauntlet_page.gauntlet_before._before(dict(counts, overall=overall))
         fields = {"before": before, "compare": None, "older": None, "notes": [], "rows": {}}
         with mock.patch.object(gauntlet_board.gauntlet_page.gauntlet_before, "fields", return_value=fields) as walked:
             row = next(r for r in self.board("matt")["rows"] if r["deck"]["id"] == GRUUL)
         self.assertTrue(walked.called)
         self.assertEqual(row["state"], "stale_list")
-        self.assertEqual(row["before"], {"rate": 0.55, "low": 0.45, "high": 0.65, "updated": "2026-10-20T10:00:00"})
+        self.assertEqual(row["before"], {**counts, **{k: v for k, v in overall.items() if k != "ignored"}})
 
     def test_the_history_walks_are_bounded(self):
         self.g.orphans = {"home": {"d" * 64: (1, 2)}}

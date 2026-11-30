@@ -20,7 +20,16 @@ class SpareUiTests(unittest.TestCase):
         self.run_js(r'''
           const {data,cv}=showSpares(),copied=[];navigator.clipboard={writeText:async text=>copied.push(text)};
           apiWrite=async()=>{throw Error('Copy must not write inventory');};
-          assert(main.textContent.includes(spareFacts.reason));assert(main.textContent.includes('2 spare'));
+          for (const item of [casualRows()[0], main.querySelector('.card-tile'), captionFor(opener(0))]) {
+            const detail = item.querySelector('details');
+            assert(detail);assert.equal(detail.getAttribute('open'),null);
+            assert.equal(detail.querySelector('summary').getAttribute('aria-label'),'Spare calculation for Alpha');
+            assert.equal(detail.querySelector('p').textContent,spareFacts.reason);
+          }
+          for (const open of [opener(0),main.querySelector('.card-tile-open')]) {
+            assert.equal(open.querySelector('.col-find-count').textContent,'2 spare');
+            assert(!open.textContent.includes(spareFacts.reason));assert.equal(open.querySelector('details'),null);
+          }
           const copyButton=main.querySelector('.col-spare-copy');assert(copyButton);assert.equal(copyButton.textContent,'Copy list');
           await colCopySpares(cv,data,copyButton);same(copied,[copyText]);
           assert(copied[0].includes('Another card'));for(const words of ['$','AUD','Total'])assert(!copied[0].includes(words));

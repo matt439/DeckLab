@@ -55,9 +55,10 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
         self.run_js(r'''
           const failed={...succeeded(),outcome:'failure'};answer.jobs[0]={...answer.jobs[0],latest:failed,
             last_success:succeeded('26'),recent:[failed,succeeded('26')],health:'failure',freshness:'stale'};
-          await openHistory();const row=job('dump');assert(status('dump').startsWith('Failed, '));
+          await openHistory();const row=job('dump');assert.equal(row.querySelector('h4').textContent,'Backup Failed Overdue');
+          assert(status('dump').startsWith('Last run: '));
           assert(row.textContent.includes(`Last success: ${settingsMaintenanceWhen('2026-10-26T03:31:00Z')}.`));
-          assert(due('dump').endsWith('; overdue.'));assert(!status('dump').includes('Succeeded'));
+          assert.equal(due('dump'),'Due every 36 hours.');assert(!status('dump').includes('Succeeded'));
           assert.equal(row.querySelectorAll('li').length,2);
         ''')
 
@@ -74,8 +75,12 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
         self.run_js(r'''
           answer.jobs[3]={...answer.jobs[3],health:'stale',freshness:'stale'};
           answer.jobs[1]={...answer.jobs[1],latest:{...succeeded(),outcome:'failure'},health:'failure'};
-          await openHistory();assert(status('restore_check').startsWith('Overdue. Last run: Succeeded, '));
-          assert(status('export').startsWith('Failed, '));assert(due('export').endsWith('; last success on time.'));
+          const host=await openHistory();
+          same(host.querySelectorAll('[data-maintenance-job]').map(node=>node.dataset.maintenanceJob),['export','restore_check','dump','check']);
+          assert.equal(host.children[0],job('export'));assert(host.children.at(-1).textContent.startsWith('History checked:'));
+          assert.equal(job('export').querySelector('h4').textContent,'Export Failed');
+          assert.equal(job('restore_check').querySelector('h4').textContent,'Restore check Overdue');
+          assert(status('restore_check').startsWith('Last run: Succeeded, '));assert(due('export').endsWith('; last success on time.'));
         ''')
 
     def test_never_run_is_explicit_for_all_jobs_and_does_not_invent_running(self):
@@ -93,6 +98,13 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
           await openHistory();const row=job('dump');assert.equal(status('dump'),'Outcome unknown, date unavailable.');
           assert(row.textContent.includes('Last success: '));assert(!row.textContent.includes('Invalid'));
           assert.equal(due('dump'),'Due interval unknown; freshness unknown.');assert(!row.textContent.includes('Running'));assert(!row.textContent.includes('Invalid Date'));
+        ''')
+
+    def test_known_attempt_and_unknown_due_interval_keep_their_own_labels(self):
+        self.run_js(r'''
+          answer.jobs[2]={...answer.jobs[2],health:'unknown',freshness:'unknown',interval:{...answer.jobs[2].interval,value:null}};
+          await openHistory();assert(status('check').startsWith('Succeeded, '));assert.equal(due('check'),'Due interval unknown; freshness unknown.');
+          assert(!job('check').textContent.includes('Outcome unknown'));assert(!job('check').querySelector('.chip'));
         ''')
 
     def test_last_success_can_be_older_than_bounded_recent_failures(self):
@@ -124,7 +136,7 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
         self.run_js(r'''
           const host=await openHistory();api=async path=>{reads.push({path});throw new ApiError(503,'C:/private/backup.dump password=secret',{detail:'private record'});};
           refresh().click();await flush();assert(host.textContent.includes('Maintenance history is unavailable.'));
-          assert(host.querySelector('[role="alert"]'));assert(!refresh().disabled);
+          assert(host.querySelector('[role="alert"]'));assert(!refresh().disabled);assert(!host.querySelector('[data-maintenance-job]'));
           for(const text of ['Succeeded','private','password','secret','503'])assert(!host.textContent.includes(text),text);
           api=async path=>{reads.push({path});return answer;};refresh().click();await flush();assert(host.textContent.includes('Succeeded, '));
         ''')
@@ -196,9 +208,9 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
     def test_zero_interval_is_valid_and_server_freshness_is_authoritative(self):
         self.run_js(r'''
           answer.jobs=answer.jobs.map(row=>({...row,interval:{...row.interval,value:0},health:'stale',freshness:'stale'}));
-          await openHistory();assert.equal(due('dump'),'Due every 0 hours; overdue.');
-          assert.equal(due('restore_check'),'Due every 0 days; overdue.');
-          assert(status('restore_check').startsWith('Overdue.'));
+          await openHistory();assert.equal(due('dump'),'Due every 0 hours.');
+          assert.equal(due('restore_check'),'Due every 0 days.');
+          assert.equal(job('restore_check').querySelector('h4').textContent,'Restore check Overdue');
         ''')
 
     def test_inconsistent_success_claims_and_malformed_dates_or_policy_never_show_healthy(self):
@@ -236,7 +248,7 @@ class SettingsMaintenanceUiTests(unittest.TestCase):
           answer=history();answer.checked_at='2026-10-28T09:00:00.123456+00:00';
           const leap={started_at:'2024-02-29T03:30:00+00:00',finished_at:'2024-02-29T03:31:00.123456+00:00',outcome:'success'};
           answer.jobs[3]={...answer.jobs[3],latest:leap,last_success:leap,recent:[leap],health:'stale',freshness:'stale'};
-          await openHistory();assert(status('restore_check').startsWith('Overdue.'));
+          await openHistory();assert.equal(job('restore_check').querySelector('h4').textContent,'Restore check Overdue');
         ''')
 
     def test_in_place_selected_id_change_rejects_reply_and_retired_refresh_control(self):

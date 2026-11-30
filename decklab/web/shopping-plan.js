@@ -105,6 +105,8 @@ function shopPlanBreakdown(plan) {
 /** One shop of the recommended plan: its rows, postage and the add-ons that would reach free postage. */
 function shopPlanShop(view, shop, basket) {
   const rows = shop.rows || [];
+  const unpriced = shop.unpriced_copies ?? rows.reduce((sum, row) =>
+    sum + (row.unpriced_copies ?? (row.line_aud == null ? row.copies : 0)), 0);
   const lifts = new Set(shop.postage?.reach?.reaches ? shop.postage.reach.rows : []);
   const addOns = (shop.add_ons ?? basket?.add_ons ?? []).filter(row => lifts.has(row.queue_row));
   const copy = el("button", {type: "button", class: "btn btn-quiet shop-plan-copy", text: "Copy this shop's list",
@@ -114,8 +116,8 @@ function shopPlanShop(view, shop, basket) {
   if (!shopBasketsCurrent(view)) copy.disabled = true;
   return el("div", {class: "shop-plan-shop", "data-plan-shop": shop.key},
     el("div", {class: "shop-plan-shop-head"}, el("h4", {text: shop.shop}),
-      el("span", {class: "sub", text: `${plural(shop.cards, "card")}, `}),
-      el("strong", {text: shopBasketAud(shop.subtotal_aud) || "A$0.00"})),
+      el("span", {class: "sub", text: plural(shop.cards, "card")})),
+    shopBasketTotal({total_aud: unpriced < shop.cards ? shop.subtotal_aud : null, unpriced}),
     el("ul", {class: "shop-basket-rows"}, rows.map(row => el("li", {class: "shop-basket-row", "data-plan-row": row.name},
       shopBasketItemHead(row, view), shopPlanListings(row).map(item => {
         const price = shopBasketAud(item.price_aud);

@@ -149,10 +149,10 @@ button.acc-tile:hover .acc-thumb-fill { border-color: var(--accent); }
 .acc-pick-tile:hover { background: var(--hover); }
 .acc-pick-tile[aria-pressed="true"] { background: var(--selected); border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .acc-pick-tile[data-taken="true"] .acc-thumb { opacity: 0.6; }
-.acc-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.acc-pick-text strong { overflow-wrap: break-word; hyphens: auto; }
-.acc-pick-text small { color: var(--ink-2); }
-.acc-pick-taken { color: var(--warn-text) !important; font-weight: var(--fw-semibold); }
+.acc-pick-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.acc-pick-text strong { hyphens: auto; }
+.acc-pick-text small { color: var(--ink-2); font-size: var(--fs-sm); }
+.acc-pick-problem { color: var(--warn-text); font-weight: var(--fw-semibold); }
 .acc-pick-add { justify-content: center; border-style: dashed; color: var(--link); }
 
 @media (min-width: 600px) {

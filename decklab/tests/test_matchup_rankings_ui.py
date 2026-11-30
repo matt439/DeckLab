@@ -64,11 +64,12 @@ class MatchupRankingsUiTests(unittest.TestCase):
             notes:['Only current lists and the current engine count.','Same cards and pilot share one rating.']})},'Constructed');
           assert.equal(host.querySelectorAll('.mu-ranking-row').length,4);
           assert(host.textContent.includes('Rank 1 of 2'));assert(/Likely rank 1[^0-9]+2/.test(host.textContent));
-          assert(host.textContent.includes('Rating 80%'));
-          const figure=host.querySelector('.wr');
-          assert.equal(figure.getAttribute('role'),'img');
-          assert(figure.getAttribute('aria-label').includes('80 percent, range 60 to 100'));
-          assert(host.textContent.includes('95% range'));
+          const score=host.querySelector('.mu-ranking-score');
+          assert.equal(score.children[0].textContent,'Rank 1 of 2');
+          assert.equal(score.children[1].textContent,'Likely rank 1–2');
+          assert.equal(score.children[2].textContent,'Unsettled');
+          assert(score.textContent.includes('Modelled rating 80%'));
+          assert(score.textContent.includes('95% rating range 60–100%'));
           assert(host.querySelectorAll('.sim-num').some(n=>n.textContent==='1,200'));
           assert(host.textContent.includes('1,200 games'));assert(host.textContent.includes('Unsettled'));
           assert(host.textContent.includes('Not enough precision.'));assert(host.textContent.includes('No rating yet'));
@@ -117,8 +118,9 @@ class MatchupRankingsUiTests(unittest.TestCase):
             assert(!node.textContent.includes('Rank undefined'));assert(!node.textContent.includes('Rank null'));
           }
           const partial=muRankingRow(row('casual/a','Alpha',{rating:{value:.625},games:5}));
-          assert(partial.textContent.includes('No rating yet'));assert(partial.textContent.includes('Rank range unavailable'));
-          assert(partial.textContent.includes('Rating 63%'));assert(partial.textContent.includes('5 games'));
+          assert(partial.textContent.includes('Rank unavailable'));assert(partial.textContent.includes('Rank range unavailable'));
+          assert(partial.textContent.includes('Modelled rating 63%'));assert(partial.textContent.includes('5 games'));
+          assert(partial.textContent.includes('Rating range unavailable'));
           const precise=muRankingRow(row('casual/a','Alpha',{rating:{...rating(1),rank_low:1,rank_high:1}}));
           assert(precise.textContent.includes('Likely rank 1'));assert(!precise.textContent.includes('Likely rank 1-1'));
         """)

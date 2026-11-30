@@ -125,6 +125,9 @@ function availabilityBanner(data, screen) {
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
+  const boxMismatch = data.version === "owned"
+    ? data.play_list?.packed_match === false && assembled ? "Recorded box differs from the alternative list." : null
+    : assembledMismatch(assembled);
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
   let kind, verdict, action = null;
@@ -159,6 +162,7 @@ function availabilityBanner(data, screen) {
     picker,
     el("div", { class: "deck-avail-text" },
       el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: `${current} · ${verdict}` })),
+      boxMismatch ? el("p", { class: "deck-box-mismatch", text: boxMismatch }) : null,
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null,
       assembled ? el("p", { class: "sub deck-avail-assembled", text: `${assembledStateWords(assembled)} · ${listName(assembled.version)}.` }) : null),

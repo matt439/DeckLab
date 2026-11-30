@@ -114,6 +114,10 @@ function assembledStateWords(info) {
   return `Packed in this box: ${assembledCountWords(info)}`;
 }
 
+function assembledMismatch(info) {
+  return info?.changed === true ? `Recorded box differs from the ${listName(info.intended_version, true)}.` : null;
+}
+
 /** Whether the box holds the whole intended list. */
 function assembledComplete(info) {
   return Boolean(info) && !info.changed && !info.remaining_count

@@ -75,12 +75,15 @@ function rcptBuildBar(view) {
     const first = view.comps.find((c) => c.selected && c.kind === "cards");
     if (first && first.section) first.section.scrollIntoView({ block: "start", behavior: scrollBehaviour() });
   } });
-  view.recordReason = el("span", { id: "rcpt-record-reason", class: "rcpt-record-reason", "aria-live": "polite" });
-  view.primary = el("button", { type: "button", class: "btn btn-primary", text: "Record arrival",
-    "aria-describedby": "rcpt-record-reason", onclick: () => rcptRecord(view) });
-  // Summary/recovery stay together; the arrival date and explicit Record action form one control row.
-  view.bar = actionBar({ status: [el("div", { class: "rcpt-progress-row" },
-    el("span", { class: "rcpt-status-line" }, view.progress, view.stale), view.blanks), view.recordReason],
+  view.recordReason = el("strong", { id: "rcpt-record-reason", class: "rcpt-record-reason" });
+  view.primary = el("button", { type: "button", class: "btn btn-primary", text: "Review arrival",
+    "aria-describedby": "rcpt-record-reason", onclick: () => {
+      if (view.reloadRequired) {
+        if (receiptActive(view) && !view.busy && !view.done && mayDo("receipts")) route();
+      } else rcptRecord(view);
+    } });
+  view.progressRow = el("div", { class: "rcpt-progress-row" }, view.progress, view.stale, view.blanks);
+  view.bar = actionBar({ status: [view.recordReason, view.progressRow],
   actions: [el("label", { class: "rcpt-date" }, el("span", { class: "rcpt-date-word", text: "Arrived" }), view.dateSelect, view.dateInput), view.primary] });
   view.bar.node.classList.add("rcpt-bar");
 }
@@ -105,24 +108,28 @@ function rcptProgress(view) {
 function rcptSync(view) {
   if (!view.bar) return;
   const p = rcptProgress(view);
-  const any = view.comps.some((c) => c.selected);
-  const undecided = view.comps.filter((c) => c.selected && c.kind === "product" && !["yes", "no"].includes(c.intact));
-  add(clear(view.progress), [!any ? "Tick “This arrived” on what came." : p.copies
-    ? `${p.ticked}/${p.copies} ✓${p.checksLeft ? ` · ${plural(p.checksLeft, "check")} left` : ""}`
-    : undecided.length ? `Choose what to do with ${undecided.map((c) => (c.c.product && c.c.product.name) || c.c.id).join(" and ")}.`
-      : "Ready to review."]);
   const blockers = rcptClientBlockers(view);
-  view.primary.setAttribute("aria-disabled", String(blockers.length > 0));
-  view.recordReason.textContent = view.reloadRequired ? "The delivery changed. Reload it before recording."
+  const products = view.comps.filter((c) => c.selected && c.kind === "product").length;
+  const checked = [p.copies ? `${p.ticked} of ${plural(p.copies, "copy", "copies")} checked` : "",
+    products ? `${plural(products, "whole product")} selected` : ""].filter(Boolean).join(" · ");
+  view.recordReason.textContent = view.reloadRequired ? "Reload this delivery before recording. The order changed."
     : blockers.length ? `${blockers[0].text}${blockers.length > 1 ? ` (${blockers.length} things to check.)` : ""}`
-      : "Review the exact changes before recording.";
-  // Warn only about the copies being received; unticked copies remain pending.
-  const showBlanks = any && p.blanks > 0 && p.ticked > 0 && !p.checksLeft;
+      : checked;
+  const outstanding = p.copies - p.ticked;
+  view.progress.textContent = blockers.length || view.reloadRequired ? [checked,
+    p.checksLeft ? `${plural(p.checksLeft, "check")} left` : ""].filter(Boolean).join(" · ")
+    : outstanding ? `${plural(outstanding, "unticked copy stays", "unticked copies stay")} pending.` : "";
+  const showBlanks = !view.reloadRequired && p.blanks > 0 && !p.checksLeft;
   view.blanks.hidden = !showBlanks;
   view.blanks.textContent = showBlanks ? `${p.blanks} with no condition or language` : "";
-  view.primary.disabled = !receiptEditable(view);
+  if (!view.busy) view.primary.textContent = view.reloadRequired ? "Reload the delivery" : "Review arrival";
+  view.primary.disabled = view.busy || view.done || !receiptActive(view) || !mayDo("receipts");
+  view.primary.setAttribute("aria-disabled", String(view.primary.disabled || (!view.reloadRequired && blockers.length > 0)));
   const changed = view.preview && view.preview.key !== rcptRequestKey(view);
-  view.stale.textContent = changed ? " · Changed since preview, preview again" : "";
+  view.stale.textContent = changed ? "Changed since preview, preview again" : "";
+  view.progress.hidden = !view.progress.textContent;
+  view.stale.hidden = !changed;
+  view.progressRow.hidden = view.progress.hidden && view.stale.hidden && !showBlanks;
   rcptSyncBulk(view);
   rcptSyncLayout(view, p);
 }
@@ -295,8 +302,9 @@ async function previewDelivery(view) {
     rcptPreviewSheet(view, answer);
   } catch (error) {
     if (receiptActive(view) && seq === view.seq) {
-      // A changed delivery (409) needs a reload; anything else may work on a second try, as Record arrival offers.
+      // A changed delivery (409) needs a reload; anything else may work on a second try, from the review action.
       const changed = error.status === 409;
+      view.reloadRequired = changed;
       clear(view.message).append(rcptError("The preview couldn't be prepared", error),
         el("button", { type: "button", class: "btn", text: changed ? "Reload the delivery" : "Try again", onclick: () => {
           if (!receiptActive(view) || view.busy) return;

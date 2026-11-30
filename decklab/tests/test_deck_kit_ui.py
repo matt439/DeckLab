@@ -144,8 +144,9 @@ class DeckKitUiTests(unittest.TestCase):
         self.run_js("""
           const sleeve = (id, quantity) => ({id, kind: 'sleeves', owner: 'matt', label: id,
             quantity, image: '', crop: '', used_by: []});
-          api = async () => ({items: [sleeve('Roomy', 100), sleeve('Exact', 75), sleeve('Short', 60)],
-            holders_options: [{id: 'casual/test', owner: 'matt', need: 75, sleeves: null}]});
+          const short = {...sleeve('Short', 60), used_by: [{holder: 'casual/other', title: 'Other deck'}]};
+          api = async () => ({items: [sleeve('Roomy', 100), sleeve('Exact', 75), short],
+            holders_options: [{id: 'casual/test', owner: 'matt', need: 75, sleeves: 'Short', editable: true}]});
           const sheet = kitPicker({holder: 'casual/test', field: 'sleeves', need: 75});
           await settle();
           const options = sheet.body.querySelectorAll('.acc-pick-tile');
@@ -153,9 +154,37 @@ class DeckKitUiTests(unittest.TestCase):
           assert(textFor('Roomy').includes('75 needed') && textFor('Roomy').includes('100 owned')
             && textFor('Roomy').includes('25 spare'));
           assert(textFor('Exact').includes('75 owned') && textFor('Exact').includes('0 spare'));
-          assert(textFor('Short').includes('75 needed') && textFor('Short').includes('60 owned')
-            && textFor('Short').includes('15 sleeves short'));
-          assert(!textFor('Short').includes('-15 spare'));
+          const chosen = options.find(option => option.getAttribute('aria-pressed') === 'true');
+          assert.equal(chosen.querySelector('.acc-pick-problem').textContent, '15 sleeves short');
+          assert.deepEqual(Array.from(chosen.querySelectorAll('small'), node => node.textContent),
+            ['75 needed · 60 owned', 'Also used by Other deck', 'Chosen']);
+          assert(textFor('Short').indexOf('15 sleeves short') < textFor('Short').indexOf('75 needed'));
+          sheet.close();
+        """)
+
+    def test_box_fit_and_availability_precede_their_evidence(self):
+        self.run_js("""
+          const other = {holder: 'casual/other', title: 'Other deck'};
+          const box = (id, quantity, capacity, used_by = []) => ({id, label: id, kind: 'deck_box',
+            owner: 'matt', quantity, capacity, used_by});
+          api = async () => ({items: [box('Small', 1, 60, [other]), box('Unknown', 1, null),
+            box('Held', 1, 75, [other]), box('Private', 1, 100, [{holder: null, title: 'Another deck'}]),
+            box('Empty', 0, 100)], holders_options: [{id: 'casual/test', editable: true, owner: 'matt', need: 75},
+              {id: other.holder, editable: true}]});
+          const sheet = kitPicker({holder: 'casual/test', field: 'deck_box'});
+          await settle();
+          const options = sheet.body.querySelectorAll('.acc-pick-tile');
+          const tile = id => options.find(node => node.querySelector('strong')?.textContent === id);
+          const texts = (id, selector) => Array.from(tile(id).querySelectorAll(selector), node => node.textContent);
+          assert.deepEqual(texts('Small', 'strong'), ['Small', 'Box too small']);
+          assert.deepEqual(texts('Small', 'small'),
+            ['Holds 60 cards · 75 needed · 1 box owned', 'Requires moving a box', 'In use: Other deck']);
+          assert(tile('Small').textContent.indexOf('Box too small') < tile('Small').textContent.indexOf('Holds 60'));
+          assert.equal(tile('Unknown').querySelector('.acc-pick-problem'), null);
+          assert.deepEqual(texts('Unknown', 'small'), ['Capacity unknown · 75 needed · 1 box owned']);
+          assert.deepEqual(texts('Held', 'strong'), ['Held', 'Requires moving a box']);
+          assert.deepEqual(texts('Private', 'strong'), ['Private', 'No box available to move']);
+          assert.deepEqual(texts('Empty', 'strong'), ['Empty', 'No boxes available']);
           sheet.close();
         """)
 

@@ -39,7 +39,7 @@
 .col-find-rows { list-style: none; margin: 0; padding: 0; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-panel); overflow: hidden; }
 .col-find-row + .col-find-row { border-top: 1px solid var(--divider); }
-.col-find-open { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; align-items: start;
+.col-find-open { display: grid; grid-template-columns: 56px minmax(0, 1fr) fit-content(40%); align-items: start;
   gap: var(--s-1) var(--s-3); width: 100%; min-height: var(--tap); padding: var(--s-3);
   border: 0; background: transparent; color: var(--ink); font: inherit; text-align: left; }
 button.col-find-open { cursor: pointer; }
@@ -52,10 +52,13 @@ button.col-find-open { cursor: pointer; }
   background: var(--surface-chip); box-shadow: inset 0 0 0 1px var(--border-strong); }
 .col-find-heading { grid-column: 2; display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-2); min-width: 0; }
 .col-find-name { min-width: 0; font-size: var(--fs-row); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.col-find-count { grid-column: 3; white-space: nowrap; font-size: var(--fs-meta); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.col-find-count { grid-column: 3; min-width: 0; overflow-wrap: anywhere; font-size: var(--fs-row); font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
+.col-find-open > .col-find-count { text-align: right; }
 .col-find-meta, .col-find-type { grid-column: 2 / -1; min-width: 0; color: var(--ink-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.col-find-spare-reason { grid-column: 2 / -1; min-width: 0; color: var(--ink-2); font-size: var(--fs-meta); overflow-wrap: anywhere; }
-.col-spare-reason { margin: var(--s-2); overflow-wrap: anywhere; }
+.col-spare-reason { min-width: 0; font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.col-spare-reason > summary { display: flex; align-items: center; min-height: var(--tap); }
+.col-spare-reason > p { margin: 0 0 var(--s-2); }
+.col-find-row > .col-spare-reason { margin-inline: var(--s-3); }
 .col-find-identity { display: inline-flex; min-width: 0; }
 .col-tiles .col-find-identity { padding: 0 var(--s-2) var(--s-2); }
 @media (min-width: 1000px) {

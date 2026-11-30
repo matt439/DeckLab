@@ -200,11 +200,19 @@ class AssemblySectionsUiTests(unittest.TestCase):
         self.run_js("""
           const data={summary:{status:'built'},versions:['target'],version:'target',
             owned:{rows:[],totals:{missing:2,aud_missing:1,unpriced:[]}},
-            assembled:{main_count:60,sideboard_count:0,sideboard_intended:3,remaining_count:3}};
+            assembled:{main_count:60,sideboard_count:0,sideboard_intended:3,remaining_count:3,changed:true,intended_version:'target'}};
           const node=availabilityBanner(data,{view:{tab:'overview'}});
           assert(node.querySelector('.deck-avail-head').textContent.includes('Planned list'));
           assert(node.textContent.includes('2 missing from recorded copies'));
+          assert.equal(node.querySelector('.deck-box-mismatch').textContent, 'Recorded box differs from the planned list.');
           assert(node.querySelector('.deck-avail-assembled').textContent.includes('Packed in this box: 60 main-deck cards + 0 of 3 sideboard'));
+          data.version = 'owned';
+          data.play_list = {packed_match:true};
+          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch'), null);
+          data.play_list.packed_match = false;
+          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch').textContent,
+                       'Recorded box differs from the alternative list.');
+          data.version = 'target';
           delete data.owned;
           assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).textContent,'Planned list');
         """)
