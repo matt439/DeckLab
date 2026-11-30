@@ -6163,6 +6163,8 @@ Awaiting: phone, ipad, screen reader
 
 The November 30 walkthrough covers the revised Deck Cards, Shopping, packing, real play and simulation screens at phone widths. Household Safari and VoiceOver acceptance is still open. [Implemented screens and fixture measurements](phone-visual-review-2026-11-30.md#implementation-and-fixture-results)
 
+A follow-up design review proposes how to distinguish a result from its evidence and a blocker from an advisory. The first proposed slice covers Popular decks, with paired phone studies for simulation and buying. [Information hierarchy and acceptance](information-hierarchy-2026-11-30.md)
+
 As Matt, I want Deck Lab to look like one app with two densities, casual on the phone and a "lab" on the desktop, so that User1 and the members find it friendly on their phones while I get a dense tool for building, buying and testing decks, and the Forge results that set it apart from collection apps are visible where we already look.
 
 - Given the phone or the iPad in portrait, when any page opens, then it uses the casual density of [visual-design.md](visual-design.md): mana-tinted deck tiles, words for counts and 44 px targets.

@@ -518,6 +518,8 @@ answered in bulk.
 
 ## Rules
 
+For reviews of information-heavy rows and panels, identify the question the player is answering, the figure or blocker that answers it, and the facts needed to interpret it. Compare the normal and incomplete states at both densities. The [information hierarchy review](design/information-hierarchy-2026-11-30.md) shows proposed examples for Simulate, Shopping and forms.
+
 - **Page files lay components out; they never restyle them.** A page stylesheet sets grid, gap, order and width. It doesn't change a `.btn`, an input, a chip or a tile. If a component lacks something, add it to `components.css` or `cards-ui.css`.
 - **Only tokens.** Page files may not contain font-size, radius, shadow or colour literals; `test_web.test_page_files_use_the_scales` fails if they do. The only colour definitions are in `tokens.css`, and the dark theme is written once, in `:root[data-theme="dark"]`. Never use `prefers-color-scheme` in CSS.
 - **Fonts come from `web/fonts/` only.** A preload in `index.html` must name exactly its `@font-face` URL in `base.css`, with no `?v=` (the server stamps only scripts and stylesheets), or the font downloads twice. Figtree's upright face and JetBrains Mono are preloaded (mono since slice 6, which put Forge's mono figures in Matchups' first view); Figtree's italic loads when it's used. A character outside the subset is drawn in the system font that follows (`decklab/fonts-licences/README.md` lists the gaps).
