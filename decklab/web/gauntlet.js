@@ -351,10 +351,11 @@ const GT_OLDER = { forge: "Results from an older Forge aren't shown.",
 const GT_OLDER_WITH = { forge: "With the older Forge", settings: "With the other settings", pilot: "With the other pilot" };
 
 /** {rate, low, high} -> "41% (33–49)", or null without a rate. */
-function gtFigureWords(f) {
+function gtFigureWords(f, labelInterval = false) {
   if (!f || f.rate == null) return null;
   const range = simRange(f);
-  return range ? `${simPoints(f.rate)}% (${range})` : `${simPoints(f.rate)}%`;
+  const interval = labelInterval ? `95% interval ${range}%` : range;
+  return range ? `${simPoints(f.rate)}% (${interval})` : `${simPoints(f.rate)}%`;
 }
 
 /** A result's time as "2 Nov", or null. */
@@ -372,7 +373,7 @@ function gtBeforeBar(f, badge = null) {
 /** The list's figure before its last change (E3-S34), muted and in words: after a re-test "Before this change 41%
  * (33–49) · Now 47% (39–55), same 20 opponents." (and how many moved: ranges that don't overlap); with no games
  * for the new list yet "The list changed since its last test (2 Nov). Before: 41% (33–49)." Null without a before. */
-function gtBeforeLine(a) {
+function gtBeforeLine(a, { compact = false } = {}) {
   const c = a.compare, b = a.before;
   const then = c && gtFigureWords(c.before), now = c && gtFigureWords(c.now);
   if (c && c.same && then && now) {
@@ -382,7 +383,7 @@ function gtBeforeLine(a) {
         "don't overlap.")) : null);
   }
   if (!b) return null;
-  const figure = gtFigureWords(b), when = gtWhen(b.updated);
+  const figure = gtFigureWords(b, compact), when = gtWhen(b.updated);
   if ((a.games || 0) > 0 || a.played) {
     return figure ? el("div", { class: "gt-before" },
       el("p", {}, simNumbers(`Before this change ${figure}${when ? ` (${when})` : ""}.`))) : null;
@@ -390,14 +391,14 @@ function gtBeforeLine(a) {
   return el("div", { class: "gt-before" },
     el("p", {}, simNumbers(`The list changed since its last test${when ? ` (${when})` : ""}.` +
       (figure ? ` Before: ${figure}.` : ""))),
-    figure ? gtBeforeBar(b, freshnessBadge(b.updated, { changed: true })) : null);
+    figure && !compact ? gtBeforeBar(b, freshnessBadge(b.updated, { changed: true })) : null);
 }
 
 /** The list's saved results today's keys don't find (an older Forge, other settings, another pilot, opponents
  * rebuilt), said plainly, with the newest single-engine group's figure muted when there is one; an earlier list's
  * (older.earlier: the list changed too) says the list changed first. note: only the sentence, small, under a
  * headline. Null without any. */
-function gtOlderLine(a, { note = false } = {}) {
+function gtOlderLine(a, { note = false, compact = false } = {}) {
   const o = a.older;
   if (!o || !o.reason) return null;
   const n = Number(o.opponents) || 0;
@@ -409,14 +410,14 @@ function gtOlderLine(a, { note = false } = {}) {
   // earlier: an earlier list's results, which today's list has none of yet (the list and Forge both changed).
   const said = o.earlier ? `The list changed since its last test. ${text}` : text;
   if (note) return el("p", { class: "gt-small gt-older" }, simNumbers(said));
-  const figure = GT_OLDER_WITH[o.reason] ? gtFigureWords(o.overall) : null, when = gtWhen(o.updated);
+  const figure = GT_OLDER_WITH[o.reason] ? gtFigureWords(o.overall, compact) : null, when = gtWhen(o.updated);
   const label = o.earlier && GT_OLDER_WITH[o.reason]
     ? `Before the change, ${GT_OLDER_WITH[o.reason].charAt(0).toLowerCase()}${GT_OLDER_WITH[o.reason].slice(1)}`
     : GT_OLDER_WITH[o.reason];
   return el("div", { class: "gt-before gt-older" }, el("p", {}, simNumbers(said)),
     figure ? el("p", {}, simNumbers(`${label}: ${figure}, ${n} of ${o.of || n} opponents` +
       `${when ? ` (${when})` : ""}.`)) : null,
-    figure ? gtBeforeBar(o.overall) : null);
+    figure && !compact ? gtBeforeBar(o.overall) : null);
 }
 
 // ------------------------------------------------------------------ E3-S50: the figure across saved lists
@@ -576,6 +577,7 @@ function gtRows(a) {
   const opponents = a.opponents || [];
   const played = opponents.filter((o) => o.games);
   const waiting = opponents.filter((o) => !o.games);
+  const hardest = played.find(o => o.rate?.value != null);
   const uses = new Map();
   for (const o of opponents) {
     if (o.key) uses.set(o.key, (uses.get(o.key) || 0) + 1);
@@ -597,7 +599,8 @@ function gtRows(a) {
           el("span", { class: "gt-pct" }, winRateFigure(o.rate, { what, barred: true }))) : null,
         el("span", { class: "gt-meta" },
           deckColourPieces((o.identity || "").split("")).pips(16),
-          el("span", { text: metaWords(o.verdict ? capitalise(o.verdict) : null, GT_STYLES[o.style] || o.style,
+          el("span", { text: metaWords(o === hardest ? "Hardest opponent" : null,
+            o.verdict ? capitalise(o.verdict) : null, GT_STYLES[o.style] || o.style,
             GT_TIERS[o.tier] || o.tier, gamesWords(o.games), shared, before ? `Before: ${before}` : null, o.problem) }), chips,
           freshnessBadge(o.updated, { size: "row" })),
         gtClockLine(o.clock), gtSource(o.source));

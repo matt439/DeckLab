@@ -69,6 +69,9 @@ class CollectionForecastUiTests(unittest.TestCase):
     def test_current_box_is_unchanged_and_forecast_is_explicitly_conditional(self):
         self.run_js(r'''
           const cv=draw();assert(visible());
+          assert(cv.storageDetails.matches('details'));assert(!cv.storageDetails.open);
+          assert(cv.storageDetails.contains(cv.boxNote)&&cv.storageDetails.contains(note()));
+          assert.equal(cv.storageSummary.textContent,'Storage forecast');
           assert.equal(cv.boxNote.textContent,'Storage box: about 3 of 10 cards (free copies).');
           assert(note().textContent.includes('5 known pending card copies'));
           assert(note().textContent.includes('If only those candidates were filed in the box: about 8 cards against 10 places.'));
@@ -77,7 +80,12 @@ class CollectionForecastUiTests(unittest.TestCase):
           assert(note().textContent.includes('Up to 2 of these known box candidates overlap current holder shortfalls'));
           assert(note().textContent.includes('none has been deducted or assigned'));
           assert.equal(note().getAttribute('aria-label'),'Pending delivery storage scenario');same(reads,[]);
-          draw(forecast(20));assert(note().textContent.includes('conditional scenario exceeds capacity'));
+          const over=draw(forecast(20));assert(note().textContent.includes('conditional scenario exceeds capacity'));
+          assert(over.storageSummary.textContent.includes('Pending cards could exceed capacity'));
+          state.may.see_home_records=false;drawColStorageBox(over);
+          assert.equal(over.storageSummary.textContent,'Storage forecast');
+          const full=draw(null,{data:{storage_box:{...box,cards:11,over:true}}});
+          assert(full.storageSummary.textContent.includes('Storage is over capacity'));
           assert(!note().textContent.includes('will be over capacity'));
         ''')
 
@@ -97,14 +105,14 @@ class CollectionForecastUiTests(unittest.TestCase):
           draw(forecast());
           const disclosure=note().querySelector('.col-forecast-details');
           assert(disclosure);assert.equal(disclosure.getAttribute('open'),null);
-          assert(disclosure.querySelector('summary').textContent.includes('Assumptions, sources and exclusions'));
+          assert(disclosure.querySelector('summary').textContent.includes('Sources and exclusions'));
           const visibleWords=()=>note().children.filter(node=>node!==note().querySelector('.col-forecast-details'))
             .map(node=>node.textContent).join(' ');
           assert(visibleWords().includes('5 known pending card copies'));
           assert(visibleWords().includes('5 box candidates'));
           assert(visibleWords().includes('Conditional box scenario: about 8 of 10 places'));
           assert(visibleWords().includes('Excluded and unknown deliveries are outside this comparison'));
-          assert(disclosure.textContent.includes("same printing's recorded location"));
+          assert(visibleWords().includes("same printing's recorded location"));
           assert(disclosure.textContent.includes('none has been deducted or assigned'));
           disclosure.setAttribute('open','');same(reads,[]);
           const value=rich();value.stale=true;value.cards_if_candidates_filed=null;

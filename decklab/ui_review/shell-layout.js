@@ -68,6 +68,7 @@ function matrix(routes, smoke) {
       add(`back-root200-${width}`,width,746,routes.member_variant,'user2',{root200:true});
     add('account-admin',1440,830,routes.populated_library,'matt');
     add('landscape-740',740,360);
+    add('landscape-admin-root200',740,360,routes.populated_library,'matt',{root200:true});
     if(!smoke) {
       for(const width of [600,820]) add(`brand-${width}`,width,1106,routes.populated_library,'matt');
       add('receipt-600',600,746,routes.receipt,'matt');
@@ -130,6 +131,37 @@ async function keyboardChecks(page, result, review) {
   result.keyboard_checked = true;
 }
 
+// In short landscape the header scrolls away. Its menus must scroll their own choices into reach.
+async function landscapeMenus(page, result) {
+  await page.evaluate(() => window.scrollTo(0,0));
+  const atPoint = node => {
+    const {left,right,top,bottom} = node.getBoundingClientRect();
+    return left >= 0 && right <= document.documentElement.clientWidth + 1 && top >= 0 && bottom <= innerHeight + 1
+      && node.contains(document.elementFromPoint((left+right)/2,(top+bottom)/2));
+  };
+  const actions = page.locator('#main-nav .nav-item:visible,#global-search .gs-open:visible,#avatar-button');
+  for(const action of await actions.all()) {
+    assert(await action.evaluate(atPoint),'A header action is offscreen or covered');
+  }
+  const more = page.locator('#nav-more-menu');
+  await page.locator('#main-nav button.nav-more').click();
+  assert(await more.evaluate(atPoint),'More extends past the available screen');
+  await page.keyboard.press('ArrowUp'); // wrap from the first destination to the last
+  const lastLink = more.getByRole('menuitem').last();
+  assert(await lastLink.evaluate(node => node === document.activeElement) && await lastLink.evaluate(atPoint),
+    'The final More destination is out of reach');
+  await page.keyboard.press('Escape');
+  const account = page.locator('#avatar-menu');
+  await page.locator('#avatar-button').click();
+  assert(await account.evaluate(atPoint),'The account panel extends past the available screen');
+  const choices = account.locator('button:visible:enabled,a[href]:visible');
+  for(let i=1;i<await choices.count();i++) await page.keyboard.press('Tab');
+  assert(await choices.last().evaluate(node => node === document.activeElement) && await choices.last().evaluate(atPoint),
+    'The last account choice is out of reach');
+  await page.keyboard.press('Escape');
+  result.landscape_menus_checked = true;
+}
+
 async function navigationChecks(page, result) {
   const mobile = await page.locator('#tabbar').isVisible();
   const nav = page.locator(mobile ? '#tabbar' : '#main-nav');
@@ -188,6 +220,8 @@ run('shell-layout', async review => {
       result.png = spec.name + '.png';
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       await keyboardChecks(page,result,review);
+      if(spec.name === 'back-600-light') await require('./search-results-check.js')(page);
+      if(spec.name.startsWith('landscape-')) await landscapeMenus(page,result);
       await page.evaluate(() => window.scrollTo(0,300));
       await page.waitForTimeout(100);
       result.scrolled = await measure(page,spec.width);

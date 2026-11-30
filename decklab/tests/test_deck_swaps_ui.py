@@ -1,5 +1,5 @@
 """The deck page's stand-ins for missing cards (E2-S07, deck-swaps.js) under Node: the Missing filter's
-"Owned stand-ins" box (only with the collection, asked for once), its sheet and the way into the editor
+inline substitute counts (only with the collection, asked for once), its sheet and the way into the editor
 for whoever may change the deck, and the Play-now list's swaps with their notes.
 
 Runs the real page scripts in tests/fixtures/workspace_ui_runner.js; nothing is sent to a server.
@@ -23,7 +23,9 @@ SETUP = PAGE + """
   const calls = [];
   api = async (path) => { if (path === '/api/decks') return {decks: []}; calls.push(path); return swapsAnswer; };
   const settle = async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); };
-  const finder = () => main.querySelector('.deck-swap-finder');
+  const cardsPanel = () => main.querySelector('.deck-cards');
+  const finder = () => cardsPanel().querySelector('.deck-card-substitutes');
+  const substitutes = () => buttonText(cardsPanel(), '1 substitute');
   const showMissing = (page) => { clear(main); location.hash = '#/deck?id=casual%2Ftest&tab=cards&filter=missing';
     drawDeck(page, deckViewOf(parseHash().params)); };
 """
@@ -37,27 +39,65 @@ class DeckSwapsUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_the_missing_filters_box(self):
+    def test_substitutes_are_a_separate_target_on_the_missing_card(self):
         self.run_js("""
           showMissing(makePage());
-          assert(finder(), 'the Missing filter has the box');
+          assert(finder());
           await settle();
           same(calls, ['/api/deck/swaps?id=casual%2Ftest&version=target']);
-          const text = finder().textContent;
-          assert(text.includes('3 missing · 1 substitute card'));
-          assert(text.includes('1 missing · no close substitute'));
+          const list = cardsPanel().querySelector('.card-list');
+          assert.equal(list.children.length, 1);
+          const viewer = list.querySelector('.card-row');
+          assert(viewer.textContent.includes('3 missing') && viewer.textContent.includes('FDN 3'));
+          assert.equal(viewer.getAttribute('data-viewer'), 'deck');
+          assert.equal(substitutes().getAttribute('aria-label'), '1 substitute for Bolt');
+          assert.equal(substitutes().closest('li'), viewer.parentNode);
+          assert.equal(substitutes().closest('.card-row'), null);
           // Asked for once: back to All and Missing again uses the same answer.
           buttonText(main, 'All').click(); assert.equal(finder(), null);
           main.querySelectorAll('button').find((b) => b.textContent.startsWith('Missing')).click();
           await settle();
           same(calls.length, 1);
           // See them: the stand-ins, with the way into the editor's Play-now list.
-          buttonText(finder(), 'View substitutes').click();
+          substitutes().click();
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert(sheet.textContent.includes('Close to even: the same job.'));
           assert(sheet.textContent.includes('On the way'));
           const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Swap into the alternative list');
-          assert.equal(link.getAttribute('href'), '#/edit?id=casual%2Ftest&v=owned&swap=Bolt');
+          const href = link.getAttribute('href'), params = new URLSearchParams(href.split('?')[1]);
+          assert(href.startsWith('#/edit?')); same([...params.keys()], ['id', 'v', 'swap', 'swapSection', 'swapLine']);
+          same([...params.values()], ['casual/test', 'owned', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);
+        """)
+
+    def test_resolved_names_match_inventory_and_substitutes_across_listed_printings(self):
+        self.run_js("""
+          const page = makePage(), name = 'Fire // Ice';
+          const resolved = card(name, 'Instant', 2, ['R', 'U']);
+          const leader = card('Leader', 'Legendary Creature', 3);
+          page.sections = {Deck: [
+            {qty: 1, name: 'fire', set: 'tst', number: '1', card: resolved},
+            {qty: 2, name, set: 'tst', number: '2', card: resolved}
+          ], Commander: [{qty: 1, name: 'leader', card: leader}]};
+          page.owned.rows = [row(name, 3, 2, [], [['Other deck', 1]]), row('Leader', 1, 1)];
+          page.owned.conflicts = [{name, need: 3, owned: 2, missing: 2, decks: [['Other deck', 1]]}];
+          swapsAnswer.cards[0].name = name;
+          showMissing(page); await settle();
+          const list = cardsPanel(), rows = list.querySelectorAll('.card-row');
+          assert.equal(rows.length, 2);
+          assert(rows[0].parentNode.textContent.includes('Commander · cannot substitute'));
+          assert(rows[1].textContent.includes('2 of 3 missing'));
+          assert(rows[1].textContent.includes('TST 1 ×1 · TST 2 ×2'));
+          assert.equal(substitutes().getAttribute('aria-label'), '1 substitute for Fire // Ice');
+          substitutes().click();
+          const sheet = document.body.querySelectorAll('dialog').pop();
+          const links = sheet.querySelectorAll('a');
+          same(links.map(a => a.textContent), ['TST 1', 'TST 2']);
+          same(links.map(a => JSON.parse(new URLSearchParams(a.getAttribute('href').split('?')[1]).get('swapLine'))),
+            [['tst','1','nonfoil',''], ['tst','2','nonfoil','']]);
+          page.sections.Deck.pop();
+          const held = conflictsBox(page.owned, page.sections).querySelector('.card-row');
+          assert.equal(held.querySelector('.thumb').tag, 'img');
+          assert.equal(held.tag, 'button');
         """)
 
     def test_no_swap_when_the_play_now_list_covers_it(self):
@@ -65,7 +105,7 @@ class DeckSwapsUiTests(unittest.TestCase):
           // The Planned list is short of Bolt, but the Play-now list plays the copies owned and something else.
           swapsAnswer.cards[0].in_list = 2; swapsAnswer.cards[0].list_missing = 0;
           showMissing(makePage()); await settle();
-          buttonText(finder(), 'View substitutes').click();
+          substitutes().click();
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert.equal(sheet.querySelectorAll('a').length, 0);
           assert(sheet.textContent.includes("isn't short of it"));
@@ -81,7 +121,7 @@ class DeckSwapsUiTests(unittest.TestCase):
             : previousApi(path);
           apiWrite = async () => assert.fail('Choosing a stand-in must not save any lists');
           showMissing(makePage()); await settle();
-          buttonText(finder(), 'View substitutes').click();
+          substitutes().click();
           const standIns = openDialog();
           buttonText(standIns, 'Add one to checklist').click(); await settle();
           const checklist = openDialog();
@@ -92,22 +132,58 @@ class DeckSwapsUiTests(unittest.TestCase):
           assert.equal(buttonText(checklist, 'Save checklist').disabled, false);
         """)
 
-    def test_a_long_list_folds(self):
+    def test_no_match_exclusions_and_retry_are_distinct(self):
         self.run_js("""
-          const more = Array.from({length: 7}, (_, i) => ({...swapsAnswer.cards[1], name: `Card ${i}`}));
-          swapsAnswer.cards = more;
-          showMissing(makePage()); await settle();
-          same(finder().querySelectorAll('li').length, 5);
-          buttonText(finder(), 'Show all 7').click();
-          same(finder().querySelectorAll('li').length, 7);
-          assert(!finder().textContent.includes('Show all'));
+          const page = makePage();
+          const ghost = card('Ghost', 'Creature', 2), leader = card('Leader', 'Legendary Creature', 3);
+          page.sections.Deck.push({qty: 1, name: 'Ghost', card: ghost});
+          page.sections.Commander = [{qty: 1, name: 'Leader', card: leader}];
+          page.owned.rows.push(row('Ghost', 1, 1), row('Leader', 1, 1));
+          const regular = api;
+          api = async path => { if (path.startsWith('/api/deck/swaps')) throw new Error('Offline'); return regular(path); };
+          showMissing(page); await settle();
+          const cards = cardsPanel();
+          assert(cards.textContent.includes('Commander · cannot substitute'));
+          assert(cards.querySelector('.load-failed'));
+          assert(!cards.textContent.includes('No close substitute'));
+          api = regular;
+          buttonText(cards, 'Try again').click(); await settle();
+          assert(!cards.querySelector('.load-failed'));
+          assert(cards.textContent.includes('No close substitute'));
+          assert(substitutes());
+          buttonText(main, 'Pictures').click(); await settle();
+          const tile = substitutes().closest('.card-tile');
+          assert(tile.textContent.includes('3 missing') && tile.textContent.includes('FDN 3'));
+          assert.equal(substitutes().closest('.card-tile-open'), null);
+        """)
+
+    def test_held_rows_distinguish_the_total_shortage_and_covered_copies(self):
+        self.run_js("""
+          const owned = makePage().owned;
+          owned.rows = [row('Elf', 3, 0, [['order x', 2]]), row('Bolt', 4, 3), row('Ghost', 2, 2)];
+          owned.rows[0].on_the_way = 2;
+          owned.conflicts = [
+            {name: 'Elf', need: 3, missing: 0, owned: 4, short: 0, decks: [['Visible deck', 1]]},
+            {name: 'Bolt', need: 4, missing: 3, owned: 2, short: 1, decks: [['one of the home decks', 1]]},
+            {name: 'Ghost', need: 2, missing: 2, owned: 0, short: 0, decks: [['Another', 1]]}];
+          const box = conflictsBox(owned, makePage().sections);
+          const urgent = box.querySelector('ul').children;
+          assert.equal(urgent.length, 2);
+          assert(urgent[0].textContent.includes('3 missing'));
+          assert(urgent[0].textContent.includes('1 of the missing copies held elsewhere'));
+          assert(urgent[0].textContent.includes('1 in one of the home decks'));
+          assert(urgent[1].textContent.includes('Ghost') && urgent[1].textContent.includes('2 missing'));
+          const covered = box.querySelector('details');
+          assert.equal(covered.querySelector('summary').textContent, 'Enough copies · 1 card');
+          assert(covered.textContent.includes('Counting on 2 incoming'));
+          assert(!covered.textContent.includes('Ghost') && !covered.open);
         """)
 
     def test_read_only_and_no_collection(self):
         self.run_js("""
           const page = makePage(); page.summary.read_only = true;
           showMissing(page); await settle();
-          buttonText(finder(), 'View substitutes').click();
+          substitutes().click();
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert.equal(sheet.querySelectorAll('a').length, 0);         // read-only: the list, no swap
           // A visitor who may not see the collection gets no owned rows, so neither the filter nor the box.

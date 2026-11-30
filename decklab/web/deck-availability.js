@@ -165,9 +165,9 @@ function availabilityBanner(data, screen) {
     buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null, staleTableBox(data));
 }
 
-/** The list links carry the current tab. */
+/** The list links carry the current destination. */
 function versionPicker(data, screen) {
-  const links = data.versions.map((v) => el("a", { href: versionHref(data, v, screen.view.tab), text: listName(v),
+  const links = data.versions.map((v) => el("a", { href: versionHref(data, v, screen.view), text: listName(v),
     "aria-current": v === data.version ? "page" : null }));
   screen.versionLinks = data.versions.map((v, i) => [v, links[i]]);
   return el("div", { class: "deck-lists" },

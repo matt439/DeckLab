@@ -108,19 +108,19 @@ async function checkDisclosures(page, spec) {
 async function checkBoardControls(page, width) {
   if (width === 320) {
     await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    const extent = await page.locator('.gb-score-historical .fresh').first().evaluate(badge => ({
+    const extent = await page.locator('.gb-score-historical').first().evaluate(badge => ({
       right: badge.getBoundingClientRect().right, page: document.documentElement.scrollWidth,
       viewport: document.documentElement.clientWidth,
     }));
-    assert(extent.right <= extent.viewport && extent.page <= extent.viewport, 'The enlarged stale badge overflows the phone');
+    assert(extent.right <= extent.viewport && extent.page <= extent.viewport, 'The enlarged historical result overflows the phone');
   }
   const views = page.getByRole('group', {name:'Results view'});
-  const matchups = views.getByRole('button', {name:'1v1 matchups', exact:true});
+  const matchups = views.getByRole('button', {name:'Deck vs deck', exact:true});
   await matchups.focus();
   await page.keyboard.press('Enter');
   assert(await matchups.evaluate(node => document.activeElement === node), 'Selecting Matchups lost focus');
   await page.keyboard.press('Tab');
-  assert(await views.getByRole('button', {name:'Field rankings'}).evaluate(node => document.activeElement === node),
+  assert(await views.getByRole('button', {name:'Rankings'}).evaluate(node => document.activeElement === node),
     'Tab did not advance from the selected view');
 }
 

@@ -436,30 +436,56 @@ function shopOrderSheet(view, seed = null) {
   return sheet;
 }
 
+/** Display the printing and both faces from the operation the server just previewed. */
+function shopOrderContentsPreview(title, component, rows, tokens = false) {
+  const section = el("section", {class: "shop-order-content-preview"}, el("h4", {text: title}));
+  if (component.format) section.append(el("p", {class: "sub", text: component.format}));
+  if (rows?.length) {
+    const line = row => {
+      const name = tokens ? [row.front, row.back].filter(Boolean).join(" // ") : row.name;
+      const numbers = tokens
+        ? [row.front_collector_number && `front #${row.front_collector_number}`, row.back_collector_number && `back #${row.back_collector_number}`]
+        : [row.collector_number && `#${row.collector_number}`];
+      const printing = [row.set?.toUpperCase(), ...numbers].filter(Boolean).join(" ") || "Printing not recorded";
+      const details = tokens
+        ? [row.front_details && `Front: ${row.front_details}`, row.back_details && `Back: ${row.back_details}`]
+        : [row.deck, row.section, row.condition, row.language, row.rarity,
+           row.in_play_boosters && `In Play Boosters: ${row.in_play_boosters}`];
+      return el("li", {}, el("strong", {text: `${row.quantity} × ${name}`}),
+        el("span", {class: "sub", text: [printing, row.finish, ...details, row.notes].filter(Boolean).join(" · ")}));
+    };
+    section.append(el("ul", {class: "shop-order-contents-list"}, rows.slice(0, 3).map(line)));
+    if (rows.length > 3) section.append(el("details", {},
+      el("summary", {text: `Show ${plural(rows.length - 3, "more row")}`}),
+      el("ul", {class: "shop-order-contents-list"}, rows.slice(3).map(line))));
+  }
+  if (component.csv) section.append(el("details", {open: !rows?.length}, el("summary", {text: "Original CSV"}),
+    el("pre", {class: "shop-order-csv", text: component.csv})));
+  return section;
+}
+
 /** All effects are reviewable before Save: delivery checks, queue reductions and deck refreshes. */
 function shopOrderPreview(answer, body) {
-  const box = el("div", {}, el("h3", {text: "Confirm this order"}), el("p", {text: answer.summary || "Record this order as on the way."}));
+  const box = el("div", {class: "shop-order-confirm"}, el("h3", {text: "Confirm this order"}), el("p", {text: answer.summary || "Record this order as on the way."}));
   box.append(el("p", {text: [body.record.id, body.record.seller,
     body.record.ordered_on ? `Ordered ${shopDay(body.record.ordered_on)}` : "Order date not recorded"].filter(Boolean).join(" · ")}));
   if (body.record.notes) box.append(el("p", {text: body.record.notes}));
-  if (body.cards) box.append(el("h4", {text: "Ordered cards"}), el("ul", {}, body.cards.rows.map(card =>
-    el("li", {text: `${card.quantity} × ${card.name} · ${card.set.toUpperCase()} ${card.collector_number} · ${card.finish}${card.condition ? ` · ${card.condition}` : ""}${card.language ? ` · ${card.language}` : ""}${card.notes ? ` · ${card.notes}` : ""}`}))));
-  if (body.tokens) box.append(el("h4", {text: "Token singles"}), el("pre", {class: "shop-order-csv", text: body.tokens.csv}));
-  if (body.product) add(box, [el("h4", {text: `${body.product.name || body.product.stem} · ${body.product.status}`}),
-    body.product.format ? el("p", {text: body.product.format}) : null,
-    el("pre", {class: "shop-order-csv", text: body.product.csv})]);
+  if (answer.warnings?.length) box.append(el("ul", {class: "note note-warn"}, answer.warnings.map(warning => el("li", {text: warning}))));
+  if (answer.watchlist_reduced?.length) box.append(el("h4", {text: "Purchase queue reductions"}),
+    el("ul", {}, answer.watchlist_reduced.map(row => el("li", {text: `${row.name}${row.for ? ` · ${row.for}` : ""}: ${row.quantity} ordered, ${row.left} left queued`}))));
+  if (body.cards) box.append(shopOrderContentsPreview("Ordered cards", body.cards, body.cards.rows));
+  if (body.tokens) box.append(shopOrderContentsPreview("Token singles", body.tokens, answer.component_rows?.tokens, true));
+  if (body.product) box.append(shopOrderContentsPreview(`${body.product.name || body.product.stem} · ${body.product.status}`,
+    body.product, answer.component_rows?.product));
   if (body.extra_copies.length) box.append(el("p", {text: `Confirmed additional copies of owned printings: ${body.extra_copies.join(", ")}.`}));
   if (answer.changes && answer.changes.length) box.append(el("ul", {}, answer.changes.map(change => el("li", {text: change}))));
   const checks = (answer.checks || []).flatMap(part => (part.checks || []).map(check => `${part.component}: ${check}`));
   if (checks.length) box.append(el("h4", {text: "Checks on arrival"}), el("ul", {}, checks.map(check => el("li", {text: check}))));
-  if (answer.watchlist_reduced && answer.watchlist_reduced.length) box.append(el("h4", {text: "Purchase queue reductions"}),
-    el("ul", {}, answer.watchlist_reduced.map(row => el("li", {text: `${row.name}${row.for ? ` · ${row.for}` : ""}: ${row.quantity} ordered, ${row.left} left queued`}))));
   const tables = answer.tables || {}, written = tables.written || [], skipped = tables.skipped || [];
   box.append(el("h4", {text: "Deck tables"}), written.length ? el("ul", {}, written.map(deck => el("li", {},
     el("a", {href: deckHref(deck.id), text: deck.title || deck.id})))) : el("p", {text: "No deck's table needs updating."}));
   if (skipped.length) box.append(el("p", {class: "note note-warn", text: `Not updated: ${skipped.map(deck => `${deck.title || deck.id}${deck.why ? ` (${deck.why})` : ""}`).join(", ")}.`}));
   if (tables.error) box.append(el("p", {class: "note note-warn", text: tables.error}));
-  if (answer.warnings && answer.warnings.length) box.append(el("ul", {class: "note note-warn"}, answer.warnings.map(warning => el("li", {text: warning}))));
   box.append(el("p", {class: "field-hint", text: "Saving records the order and its queue reductions together. Its cards stay on the way until you receive the delivery."}));
   return box;
 }

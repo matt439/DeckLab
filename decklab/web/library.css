@@ -164,10 +164,7 @@ button.deck-card { cursor: pointer; }
 }
 .deck-meta { color: var(--ink-2); font-size: var(--fs-meta); }
 /* When it was last played at home and its games (library.js deckPlayed, E1-S27). */
-.deck-played { color: var(--ink-2); font-size: var(--fs-meta); }
-/* A title of at most two lines (a long Commander title took three on a phone); the whole title is the tile's
-   link text and its picture's alt, so nothing is lost. */
-.deck-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.deck-played, .deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
 .deck-missing, .deck-tokens { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-2); min-width: 0; }
 .deck-missing .status, .deck-tokens .status { white-space: normal; }
 .deck-error { color: var(--crit-ink); font-size: var(--fs-sm); }

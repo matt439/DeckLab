@@ -76,6 +76,7 @@ function colBulkSync(cv, shown) {
   const dropped = before - cv.bulkSelected.size;
   if (dropped) cv.bulkSelectionNotice = `${plural(dropped, "selection")} cleared because those rows are no longer shown.`;
   const count = cv.bulkSelected.size;
+  cv.rowOptionsLabel.textContent = count ? `Edit rows · ${num(count)} selected` : "Edit rows";
   cv.bulkSelectedButton.hidden = !allowed || !count; cv.bulkClear.hidden = !allowed || !count;
   cv.bulkSelectionCount.hidden = !allowed;
   cv.bulkSelectedButton.textContent = `Set condition & language: ${num(count)} selected`;

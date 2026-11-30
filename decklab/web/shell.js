@@ -28,6 +28,7 @@ const ICONS = {
   collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   shopping: "M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9zM9 8V7a3 3 0 0 1 6 0v1",
   matchups: "M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4",
+  pod: "M7 7h10v10H7zM10 3h4m-4 18h4M3 10v4m18-4v4",
   tokens: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   sleeves: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6 7h12",
   plan: "M9 6h11M9 12h11M9 18h11M4 5.5l1 1 1.8-2M4 11.5l1 1 1.8-2M4 17.5l1 1 1.8-2",
@@ -128,6 +129,12 @@ function toggleMyDevice() {
 function setUpShell() {
   setUpKeyboardHelp();
   watchPageBar();
+  const header = byId("topbar");
+  if (header && typeof ResizeObserver === "function") {
+    // A short landscape header scrolls away and may wrap. Its menus still need room below the whole header.
+    new ResizeObserver(() => header.style.setProperty("--shell-menu-top",
+      `${Math.ceil(header.getBoundingClientRect().height)}px`)).observe(header);
+  }
   if (typeof setUpGlobalSearch === "function") setUpGlobalSearch();
   const avatar = byId("avatar-button"), menu = byId("avatar-menu");
   if (avatar && menu) wireMenu(avatar, menu);
@@ -164,6 +171,20 @@ function setUpShell() {
 
 // ------------------------------------------------------------------- draw
 
+/** Both More menus group the routes the current viewer can open. */
+function moreRouteGroups(routes, menu = false) {
+  const groups = new Map();
+  for (const route of routes) {
+    if (!groups.has(route.task)) groups.set(route.task, []);
+    const link = el("a", { href: `#/${route.path}`, "data-route": route.path, role: menu ? "menuitem" : null,
+      onclick: menu ? closeMenus : null }, shellIcon(route.icon), el("span", { text: route.label }));
+    groups.get(route.task).push(menu ? link : el("li", {}, link));
+  }
+  return Array.from(groups, ([task, links]) => menu
+    ? el("div", { role: "group", "aria-label": task }, el("div", { class: "more-group-label", "aria-hidden": "true", text: task }), links)
+    : el("section", {}, el("h3", { class: "more-group-label", text: task }), el("ul", {}, links)));
+}
+
 /** Draw the navigation for the profile chosen (who sees which page), then mark the page on screen. */
 function drawShell() {
   const profile = state.profile;
@@ -175,8 +196,7 @@ function drawShell() {
   if (nav) {
     nav.hidden = false;
     const moreMenu = el("div", { class: "menu nav-more-menu", id: "nav-more-menu", role: "menu", hidden: true },
-      more.map((r) => el("a", { role: "menuitem", href: `#/${r.path}`, "data-route": r.path, onclick: () => closeMenus() },
-        shellIcon(r.icon), el("span", { text: r.label }))));
+      moreRouteGroups(more, true));
     const moreButton = el("button", { type: "button", class: "nav-item nav-more", "aria-haspopup": "menu",
       "aria-expanded": "false", "aria-controls": "nav-more-menu", "aria-label": "More destinations", "data-route-group": "more" },
       "More", el("span", { class: "menu-caret", "aria-hidden": "true" }));
@@ -196,10 +216,7 @@ function drawShell() {
     watchTabbarHeight(bar);
   }
   const list = byId("more-list");
-  if (list) {
-    clear(list).append(...sheetRoutes.map((r) => el("li", {},
-      el("a", { href: `#/${r.path}`, "data-route": r.path }, shellIcon(r.icon), el("span", { text: r.label })))));
-  }
+  if (list) clear(list).append(...moreRouteGroups(sheetRoutes));
   syncAccountMenu();
   if (typeof drawGlobalSearch === "function") drawGlobalSearch();
   syncShell();

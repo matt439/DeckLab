@@ -212,7 +212,7 @@ class LifeSourceCounterUiTests(unittest.TestCase):
     def test_stale_or_deleted_selectors_resume_without_a_catalog_and_without_replacement(self):
         self.run_js("""
           start([2,3]);press('Matt: 5 life less').click();const before=kept();closeLifeCounter();data.lists=[];data.decks={};
-          clear(main);const wrapper=el('section');wrapper.append(lifeV2EmptyLauncher(data));lifeV2BindLauncher(wrapper);main.append(wrapper);
+          clear(main);const wrapper=el('section');wrapper.append(lifeV2Launcher(data,()=>[], 'resume'));lifeV2BindLauncher(wrapper);main.append(wrapper);
           assert.equal(named(wrapper,'Start a 1v1 game'),undefined);named(wrapper,'Resume life counter').click();assert(counter());
           same(active().players.map(player=>player.list),before.players.map(player=>player.list));assert.equal(active().players[0].life,35);
           assert.equal(writes.length,0);

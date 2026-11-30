@@ -505,7 +505,7 @@ function createTargets() {
 the phone's tab bar (shell.js), the crumbs, document.title and who sees which page. A route is
   {path, label (in the nav), h1 (the page heading), title (the tab title), icon (shell.js's ICONS),
    nav: "main" (the top bar and the phone's tab bar) | "more" (the More menu and sheet) | "account" (the avatar
-   menu and phone's More sheet),
+   menu and phone's More sheet), task (group label in More),
    visible(profile, may) (absent: everyone), parent (a child page's parent route)}.
 Pages refine the tab title with their subject (setTitle). */
 const ROUTES = [
@@ -513,20 +513,20 @@ const ROUTES = [
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: (profile, may) => seesHomeInventory(may) },
-  { path: "play", label: "At the table", h1: "At the table", title: "At the table", icon: "log", nav: "more" },
-  { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more" },
+  { path: "play", label: "At the table", h1: "At the table", title: "At the table", icon: "log", nav: "more", task: "Play and prepare" },
+  { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more", task: "Play and prepare" },
   { path: "assembly", label: "Pack decks together", h1: "Pack decks together", title: "Pack decks together",
-    icon: "plan", nav: "more", visible: (profile, may) => seesHomeInventory(may) },
-  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", icon: "tokens", nav: "more" },
+    icon: "plan", nav: "more", task: "Play and prepare", visible: (profile, may) => seesHomeInventory(may) },
+  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", icon: "tokens", nav: "more", task: "Manage cards and kit" },
   { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", icon: "sleeves",
-    nav: "more", visible: (profile, may) => may ? may.see_accessories !== false : seesAccessoriesAs(profile) },
-  { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more" },
-  { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more" },
-  { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more" },
+    nav: "more", task: "Manage cards and kit", visible: (profile, may) => may ? may.see_accessories !== false : seesAccessoriesAs(profile) },
+  { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
+  { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
+  { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
   { path: "visibility", label: "Who sees what", h1: "Who sees what", title: "Who sees what", icon: "settings", nav: "account",
-    visible: (profile, may) => Boolean(profile) && Boolean(may && may.visibility && may.visibility.length) },
+    task: "Help and settings", visible: (profile, may) => Boolean(profile) && Boolean(may && may.visibility && may.visibility.length) },
   { path: "settings", label: "Administration", h1: "Administration", title: "Administration", icon: "settings", nav: "account",
-    visible: (profile, may) => isAdminProfile(profile, may) },
+    task: "Help and settings", visible: (profile, may) => isAdminProfile(profile, may) },
   // Child pages: reached from a page above, never from the nav.
   { path: "deck", label: "Deck", h1: "Deck", title: "Deck", parent: "library" },
   { path: "edit", label: "Edit deck", h1: "Edit deck", title: "Edit deck", parent: "deck" },

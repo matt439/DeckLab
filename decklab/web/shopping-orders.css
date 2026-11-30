@@ -32,7 +32,12 @@ details.shop-order-section:not([open]) > :not(summary) { display: none; }
 .shop-order-row-details { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: var(--s-1) var(--s-3); margin: 0; }
 .shop-order-row-details > dd { min-width: 0; margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .shop-order-preview h3 { margin-top: 0; }
-.shop-order-csv { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow-y: auto; font-size: var(--fs-sm); padding: var(--s-2); background: var(--surface-2); }
+.shop-order-confirm > ul:not(.note) { padding-inline-start: var(--s-5); }
+.shop-order-content-preview > h4 { margin-bottom: var(--s-1); }
+.shop-order-contents-list { list-style: none; padding: 0; margin: 0; }
+.shop-order-contents-list > li { display: grid; gap: var(--s-1); padding: var(--s-2) 0; border-bottom: 1px solid var(--divider); }
+.shop-order-content-preview summary { min-height: var(--tap); align-content: center; cursor: pointer; }
+.shop-order-csv { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--fs-sm); padding: var(--s-2); background: var(--surface-2); }
 @media (max-width: 599px) {
   .shop-order-card { grid-template-columns: minmax(0, 1fr) 76px; }
   .shop-order-card > button { justify-self: start; }

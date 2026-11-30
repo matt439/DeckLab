@@ -392,6 +392,7 @@ function setCollectionBusy(cv, busy, shown = null) {
   cv.root.setAttribute("aria-busy", String(busy));
   for (const control of cv.root.querySelectorAll(".col-mutate")) control.disabled = busy;
   if (cv.kind === "rows") {
+    colSyncRowFilters(cv);
     colLocationFiltersSync(cv);
     colLocationBatchSync(cv, shown || colShownRows(cv));
   }
@@ -883,10 +884,16 @@ function colImportHelp(cv, sheet) {
     ["Delver Lens", "Use Export's CSV/site preset with set and collector number; see Exporting to sites in its tutorial.", "https://www.delverlab.com/"],
     ["TCGplayer", "Account → Settings → Sharing: choose CSV and identifying output columns, then share/export the collection list.", "https://help.tcgplayer.com/hc/en-us/articles/115010308788-Choosing-Your-Settings"]
   ];
+  const guide = el("p", {class: "col-import-guide", role: "status"});
+  const picker = el("select", {"aria-label": "Export source", onchange: () => {
+    clear(guide);
+    const source = sources.find(([name]) => name === picker.value);
+    if (source) guide.append(source[1], " ", el("a", {href: source[2], target: "_blank",
+      rel: "noopener noreferrer", text: `${source[0]} help`}));
+  }}, el("option", {value: "", text: "Choose an app"}), sources.map(([name]) => el("option", {value: name, text: name})));
   return el("details", {class: "col-import-help"}, el("summary", {text: "Where to export, or start a CSV"}),
-    el("ul", {}, sources.map(([name, text, href]) => el("li", {},
-      el("strong", {text: name + ": "}), text, " ", el("a", {href, target: "_blank", rel: "noopener noreferrer", text: "Source app/help"})))),
-    el("p", {class: "sub", text: "Keep card name, quantity, set code, collector number and finish. ID-only exports need printing details added first. Menus can change; use the source app's help if a control moved."}),
+    el("label", {class: "field"}, el("span", {text: "Export source"}), picker), guide,
+    el("p", {class: "sub", text: "Keep the card name, quantity, set code, collector number and finish. A name-only list needs its set and number first. Use Add one card to choose a printing. Unknown condition and language stay blank. Spending and location columns are ignored."}),
     el("button", {type: "button", class: "btn", text: "Download blank collection CSV", onclick: event => {
       if (sheet.closed || !event.currentTarget.isConnected || !colActive(cv)) return;
       const url = URL.createObjectURL(new Blob([COL_FIELDS.join(",") + "\n"], {type: "text/csv;charset=utf-8"}));
@@ -923,6 +930,7 @@ function openImportSheet(cv) {
     ctx.preview = null;
     ctx.groupReview = null;
     clear(ctx.area);
+    clear(ctx.message);
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() }]);
     const file = input.files && input.files[0];
     if (!file) return;
@@ -942,10 +950,9 @@ function openImportSheet(cv) {
     previewImport(ctx, file.name, text);
   });
   sheet.body.append(
-    el("p", { text: "Choose a collection CSV or a text list including printings, such as 4 Lightning Bolt (M11) 149. A name-only list such as 4 Lightning Bolt needs its set and number first: use Add one card to choose them. Nothing is added until you review it. Unknown condition and language stay blank; spending and location columns aren't imported." }),
-    colImportHelp(cv, sheet),
-    el("label", { class: "field col-file-field", for: input.id }, el("span", { text: "File (.csv or .txt)" }), input),
-    ctx.message, ctx.area);
+    el("label", { class: "field col-file-field", for: input.id }, el("span", { text: "Collection file (.csv or .txt)" }), input,
+      el("small", { class: "field-hint", text: "Include the exact printing, e.g. 4 Lightning Bolt (M11) 149. Review the cards before importing." })),
+    ctx.message, ctx.area, colImportHelp(cv, sheet));
   sheetActions(sheet, [{ text: "Cancel", value: "cancel", onclick: () => sheet.dismiss() }]);
   return ctx;
 }
@@ -979,7 +986,7 @@ function drawImportPreview(ctx) {
   if (colImportHasGroups(p)) return drawImportGroups(ctx);
   ctx.groupReview = null;
   const problems = p.problems || [];
-  const bad = new Set(problems.map((x) => x.line));
+  const bad = new Map(problems.map((x) => [x.line, x.message || "Problem row"]));
   const rows = p.rows || [];
   const adds = p.adds || { rows: 0, cards: 0 };
   const skip = rows.filter((r) => bad.has(r.line)).length || problems.length;
@@ -992,12 +999,7 @@ function drawImportPreview(ctx) {
     problems.length ? el("div", { class: "box box-warn col-import-problems" },
       el("h3", { text: `${plural(problems.length, "problem")}` }),
       el("ul", {}, problems.map((x) => el("li", { text: x.line ? `Line ${x.line}: ${x.message}` : x.message })))) : null,
-    rows.length ? el("div", { class: "col-import-table" }, el("table", { class: "data" },
-      el("thead", {}, el("tr", {}, ["Line", "Qty", "Name", "Printing", "Condition", "Language"].map((h) => el("th", { scope: "col", text: h })))),
-      el("tbody", {}, rows.map((r) => el("tr", { class: bad.has(r.line) ? "col-problem" : null },
-        el("td", { text: r.line != null ? String(r.line) : "" }), el("td", { class: "num", text: String(r.quantity ?? "") }),
-        el("td", { text: r.name || "" }), el("td", { text: colPrinting(r) }),
-        el("td", { text: r.condition || "–" }), el("td", { text: r.language || "–" })))))) : null]);
+    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null}))) : null]);
   const cards = adds.cards || 0;
   const actions = [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)];
   if (cards > 0 && !problems.length) {

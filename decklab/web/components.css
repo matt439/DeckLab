@@ -670,7 +670,7 @@ dialog.sheet::backdrop { background: var(--scrim); }
   box-shadow: var(--shadow-2);
   list-style: none;
 }
-.menu > a, .menu > button, .menu > li > a, .menu > li > button {
+.menu > a, .menu > button, .menu > li > a, .menu > li > button, .menu > [role="group"] > a {
   display: flex; align-items: center; gap: var(--s-2);
   width: 100%; min-height: var(--btn-h);
   padding: 0 var(--s-3);
@@ -687,7 +687,8 @@ dialog.sheet::backdrop { background: var(--scrim); }
    right-aligned. wireMenu also keeps any menuButton's menu inside the window. */
 .page-head-buttons .menu { top: calc(100% + var(--s-1)); right: 0; }
 @media (hover: hover) and (pointer: fine) {
-  .menu > a:hover, .menu > button:hover:not(:disabled), .menu > li > a:hover, .menu > li > button:hover:not(:disabled) { background: var(--hover); }
+  .menu > a:hover, .menu > button:hover:not(:disabled), .menu > li > a:hover, .menu > li > button:hover:not(:disabled),
+  .menu > [role="group"] > a:hover { background: var(--hover); }
 }
 
 /* ------------------------------------------------------- action bar, toast */

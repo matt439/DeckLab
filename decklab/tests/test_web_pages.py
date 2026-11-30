@@ -110,7 +110,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("accChoose(view, product, field, ref)", _function(script, "accProductsPanel"))
         self.assertNotIn('el("select"', _function(script, "accProductsPanel"))
         self.assertIn("kitPicker(", _function(script, "accChoose"))
-        self.assertIn("Built decks without sleeves (", _function(script, "accUnsleevedPanel"))
+        self.assertIn("Decks needing sleeves (", _function(script, "accUnsleevedPanel"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "accSheetFoot"))
         # The accessories page's field-by-field rebase is core.js's, which the Tokens page shares.
         self.assertIn("rebaseFields(mine, base, theirs, ACC_ROW_KEYS)", _function(script, "rebaseAccessory"))
@@ -147,7 +147,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("rebaseFields(", _function(script, "showTokenConflict"))
         self.assertIn("function rebaseFields(mine, base, theirs, keys)", _text("core.js"))
         # The search and filter are remembered on the device.
-        self.assertIn('local.get("tokens.search")', script)
+        self.assertIn('local.get(searchKey)', script)
         self.assertIn('local.set("tokens.filter", key)', script)
         css = _text("tokens-page.css")
         for width in ("600px", "1600px"):
@@ -186,7 +186,7 @@ class PageSourceTests(unittest.TestCase):
         # "Load older" dropping an answer for a page left or an older click, every global prefixed, and the CSS.
         script = _text("activity.js")
         self.assertIn('if (path === "activity") return showActivity(params, token);', _function(_text("app.js"), "route"))
-        self.assertRegex(_text("core.js"), r'\{ path: "activity", label: "Changes & undo", [^\n]*nav: "more" \}')
+        self.assertRegex(_text("core.js"), r'\{ path: "activity", label: "Changes & undo", [^}]*nav: "more"')
         self.assertIn("activityPath(filter)", _function(script, "showActivity"))
         path = _function(script, "activityPath")
         self.assertIn("/api/activity?", path)

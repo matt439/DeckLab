@@ -73,11 +73,38 @@ class TokensUiTests(unittest.TestCase):
         problems: [], info: []};
     """
 
+    def test_token_search_is_remembered_only_for_its_viewer_and_space(self):
+        self.run_js(self.TOKENS + """
+          const stored = new Map([['tokens.search', 'Old shared search']]);
+          local.get = key => stored.get(key);
+          local.set = (key, value) => stored.set(key, value);
+          local.remove = key => stored.delete(key);
+          const open = (space) => { clear(main); return drawTokens({...tokensData, space}, routeToken, space); };
+          const first = open('home');
+          assert.equal(first.searchInput.value, '');
+          assert(!stored.has('tokens.search'));
+          first.searchInput.value = 'Zombie'; first.searchInput.fire('input');
+          assert.equal(open('user2').searchInput.value, '');
+          assert.equal(open('home').searchInput.value, 'Zombie');
+          const original = state.profile;
+          state.profile = {id:'user1', name:'User1', space:'home'};
+          const other = open('home'); assert.equal(other.searchInput.value, '');
+          other.searchInput.value = 'No such face'; other.searchInput.fire('input');
+          button(main, 'Clear the search and filter').click();
+          assert.equal(open('home').searchInput.value, '');
+          first.searchInput.value = 'Detached'; first.searchInput.fire('input');
+          state.profile = original;
+          assert.equal(open('home').searchInput.value, 'Zombie');
+        """)
+
     def test_tokens_page_draws_and_filters(self):
         self.run_js(self.TOKENS + """
           clear(main);
           local.get = () => null; local.set = () => true;
           const view = drawTokens(tokensData, routeToken);
+          const sections = Array.from(view.root.children);
+          assert(sections.indexOf(view.tools) < sections.indexOf(view.lists));
+          assert(sections.indexOf(view.lists) < sections.indexOf(view.panels));
           const text = main.textContent;
           for (const words of ['Tokens', 'Add a token card', "Tokens your decks make that you don't have",
                                'Missing (1)', 'On the way (1)',

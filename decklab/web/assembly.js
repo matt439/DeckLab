@@ -72,19 +72,20 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
         view.selected = []; view.sideboardChoosing?.clear(); packChanged(view);
       } })),
     view.picks);
-  // Nothing to choose: the presets above hide with the list (assembly.css), and the library is where decks are made.
   view.chooserEmpty = emptyBox("No decks to choose yet.", el("a", { class: "btn", href: "#/library", text: "Go to the library" }));
   view.chooserEmpty.classList.add("pack-chooser-empty");
-  view.chooser.append(view.chooserEmpty);
-  view.chooserLaunch = el("button", { type: "button", class: "btn pack-chooser-launcher", text: "Decks",
+  view.chooserLaunch = el("button", { type: "button", class: "btn pack-chooser-launcher", text: "Choose decks",
     "aria-haspopup": "dialog", "aria-expanded": "false", onclick: () => packRevealChooser(view) });
+  view.chooserSummary = el("p", { class: "pack-selected-names" });
+  view.chooserEntry = el("div", { class: "pack-chooser-entry" }, view.chooserSummary, view.chooserLaunch);
   view.chooserRail = el("div", { class: "pack-chooser-rail" });
   view.chooserSlot = el("div", { class: "pack-chooser-slot" }, view.chooserRail);
-  view.planMain = el("div", { class: "pack-main" }, view.chooserLaunch, view.messageSlot, view.progressNote, view.sortControl, view.results);
+  view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.sortControl, view.results);
   add(view.root, [
     pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id, parseHash().params.get("version")), fromDeck.title || "The deck"] : null,
       title: fromDeck ? (data.decks[0]?.completion?.status === "built" ? "Review build" : "Build deck") : routeH1("assembly"),
-      description: fromDeck ? null : "Choose decks to pack together. Each physical copy is counted once." }),
+      badge: fromDeck ? null : accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
+      description: fromDeck ? null : "Each physical copy goes into one deck." }),
     el("div", { class: "pack-layout" }, view.chooserSlot, view.planMain)]);
   $("#main").append(view.root);
   view.run = () => packRun(view);
@@ -647,10 +648,6 @@ function renderAssemblyPlan(view, data) {
   if (!data.decks.length) {
     packAttachSwitcher(view, data, []);
     wirePackTicks(view);
-    view.results.append(el("div", { class: "empty" }, el("p", { text: "Choose the decks you want to play." }),
-      el("button", { type: "button", class: "btn", text: "Choose decks", onclick: () => {
-        packRevealChooser(view);
-      } })));
     packSwitcherAfterRender(view, presentation);
     return;
   }

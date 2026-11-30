@@ -10,9 +10,9 @@ const PAGES = [
   {name:'shopping', route:'/#/shopping', endpoint:'/api/shopping', ready:'.shop-page'},
   {name:'tokens', route:'/#/tokens', endpoint:'/api/tokens', ready:'.tok-page'},
   {name:'accessories', route:'/#/accessories', endpoint:'/api/accessories', ready:'.acc-page'},
-  {name:'play', route:'/#/play', endpoint:'/api/play', ready:'.play-section'},
+  {name:'play', route:'/#/play', endpoint:'/api/play', ready:'#play-games-title'},
   {name:'activity', route:'/#/activity', endpoint:'/api/activity', ready:'.activity-layout'},
-  {name:'settings', route:'/#/settings', endpoint:'/api/settings/maintenance', ready:'.settings-part'},
+  {name:'settings', route:'/#/settings', endpoint:'/api/settings/maintenance', ready:'.settings-group:not([hidden]) .settings-part'},
   {name:'wishlist', route:'/#/wishlist', endpoint:'/api/profiles/matt/wishlist', ready:'.wishlist-page'},
 ];
 
@@ -74,8 +74,44 @@ async function settingsLayout(page) {
     const attemptedScroll={x:scrollX,y:scrollY};
     scrollTo(0,0);
     return {width:innerWidth,clientWidth:document.documentElement.clientWidth,scrollWidth:document.documentElement.scrollWidth,
+      needsVerticalScroll:document.documentElement.scrollHeight>innerHeight,
       rows,controls:controls.length,horizontalScroll,focusFailures,attemptedScroll};
   });
+}
+
+async function settingsSections(page, width) {
+  const sections = [
+    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['.postage-shop', '#pricing-minimum-condition']],
+    ['people', ['#settings-member-id']], ['service', ['#settings-maintenance-refresh']],
+  ];
+  const layouts = {};
+  const nav = page.getByRole('navigation', {name:'Administration sections'});
+  const select = part => nav.locator(`button[aria-controls="settings-${part}"]`);
+  assert.equal(await select('deck-settings').getAttribute('aria-expanded'), 'true');
+  const name = page.locator('#night-name'), original = await name.inputValue();
+  await name.fill('Synthetic unsaved entry');
+  for (const [part, fields] of sections) {
+    await select(part).click();
+    assert.equal(await page.locator('.settings-group:visible').count(), 1);
+    assert.equal(await select(part).getAttribute('aria-expanded'), 'true');
+    assert.equal(await page.evaluate(() => document.activeElement.id), `settings-${part}`);
+    assert.equal(new URL(page.url()).hash, `#/settings?part=${part}`);
+    for (const field of fields) await page.locator(field).first().waitFor();
+    const layout = await settingsLayout(page);
+    assert.equal(layout.width,width,'Settings expanded the layout viewport');
+    assert(layout.scrollWidth<=layout.clientWidth+1,'Settings makes the document scroll horizontally');
+    assert.equal(layout.attemptedScroll.x,0,'Settings allows a sideways scroll');
+    if (layout.needsVerticalScroll) assert(layout.attemptedScroll.y>0,'Settings can no longer scroll vertically');
+    assert(layout.rows.every(row=>row.left>=-1&&row.right<=layout.clientWidth+1),'Settings content extends beyond the viewport');
+    assert(layout.rows.every(row=>row.left>=row.panelLeft-1&&row.right<=row.panelRight+1),'Settings controls extend beyond their panel');
+    assert(layout.controls>0&&!layout.horizontalScroll&&layout.focusFailures===0,'Settings controls need horizontal scrolling to receive focus');
+    layouts[part] = layout;
+  }
+  await select('deck-settings').click();
+  assert.equal(await name.inputValue(), 'Synthetic unsaved entry');
+  await name.fill(original);
+  await page.evaluate(() => scrollTo(0,0));
+  return layouts;
 }
 
 run('families', async review => {
@@ -137,7 +173,8 @@ run('families', async review => {
         });
         result.reached=reached;
       }
-      await page.goto(review.pageUrl(spec.route,spec.theme),{waitUntil:'domcontentloaded'});
+      const route = spec.name==='settings' && spec.state!=='populated' ? '/#/settings?part=maintenance' : spec.route;
+      await page.goto(review.pageUrl(route,spec.theme),{waitUntil:'domcontentloaded'});
       if(spec.root200) await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
       if(spec.state==='busy'&&spec.name==='collection') {
         await page.waitForSelector(spec.ready);
@@ -147,8 +184,7 @@ run('families', async review => {
       if(spec.state==='failed') await page.locator('#main .box-crit:visible,#main .load-failed:visible,#main [role=alert]:visible')
         .first().waitFor({state:'visible',timeout:15000});
       else if(spec.state!=='busy') await page.waitForSelector(spec.ready,{timeout:15000});
-      if(spec.name==='settings') for(const selector of ['#sim-workers','#night-target','.postage-shop','#pricing-minimum-condition','#settings-member-id'])
-        await page.waitForSelector(selector,{timeout:15000});
+      if(spec.name==='settings'&&spec.state==='populated') await page.locator('#night-target').waitFor();
       await page.evaluate(()=>document.fonts.ready);await page.waitForTimeout(250);
       if(spec.name==='settings'&&['failed','busy'].includes(spec.state)) {
         await page.locator('#settings-maintenance').evaluate(node=>{
@@ -160,28 +196,26 @@ run('families', async review => {
         const hints=result.metrics.samples['.field-hint'],labels=result.metrics.samples['.field > span:not(.field-hint)'];
         assert(hints.length&&hints.every(row=>row.fontWeight==='400'),'Settings helper copy inherited label emphasis');
         assert(labels.length&&labels.every(row=>row.fontWeight==='600'),'Settings labels lost their hierarchy');
-        result.settingsLayout=await settingsLayout(page);
-        const layout=result.settingsLayout;
-        assert.equal(layout.width,spec.width,'Settings expanded the layout viewport');
-        assert(layout.scrollWidth<=layout.clientWidth+1,'Settings makes the document scroll horizontally');
-        assert.equal(layout.attemptedScroll.x,0,'Settings allows a sideways scroll');
-        assert(layout.attemptedScroll.y>0,'Settings can no longer scroll vertically');
-        assert(layout.rows.every(row=>row.left>=-1&&row.right<=layout.clientWidth+1),'Settings content extends beyond the viewport');
-        assert(layout.rows.every(row=>row.left>=row.panelLeft-1&&row.right<=row.panelRight+1),'Settings controls extend beyond their panel');
-        assert(layout.controls>0&&!layout.horizontalScroll&&layout.focusFailures===0,'Settings controls need horizontal scrolling to receive focus');
+        result.settingsLayouts=await settingsSections(page,spec.width);
       }
       result.png=`${spec.name}-${spec.state}-${spec.width}-${spec.theme}${spec.root200?'-root200':''}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       const forecast=page.locator('.col-forecast-details');
       if(spec.state==='populated'&&await forecast.count()) {
+        const storage=page.locator('.col-storage-details');
+        assert.equal(await storage.evaluate(node=>node.open),false);
+        await storage.locator(':scope > summary').click();
+        assert(await storage.getByText(/does not predict final occupancy/).isVisible(),'Conditional assumptions are inaccessible');
         assert.equal(await forecast.getAttribute('open'),null);
         await forecast.locator(':scope > summary').click();
         assert.equal(await forecast.getAttribute('open'),'');
-        assert(await forecast.getByText(/does not predict final occupancy/).isVisible(),'Conditional assumptions are inaccessible');
+        assert(await forecast.getByText(/^Basic lands excluded:/).isVisible(),'The forecast exclusions are inaccessible');
         result.forecastPng=`${spec.name}-${spec.width}-${spec.theme}-forecast.png`;
         await page.screenshot({path:path.join(review.out,result.forecastPng),fullPage:false,animations:'disabled'});
         await forecast.locator(':scope > summary').click();
         assert.equal(await forecast.getAttribute('open'),null);
+        await storage.locator(':scope > summary').click();
+        assert.equal(await storage.evaluate(node=>node.open),false);
         result.forecastDisclosure=true;
       }
       if(spec.name==='tokens'&&spec.state==='populated') {

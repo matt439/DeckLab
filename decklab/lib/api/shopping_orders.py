@@ -225,6 +225,8 @@ def preview_order(body):
         with inventory.pinned(before):
             after, summary = _preview(before, operation)
         result = _result(before, after, summary, operation)
+        result["component_rows"] = {kind: operation.params[kind]["rows"] for kind in ("tokens", "product")
+                                    if kind in operation.params}
         if "product" in operation.params and data["product"].get("skip_bonus") is not True:
             result.update(_bonus_fix(operation.params["product"]))
     except ApiError:

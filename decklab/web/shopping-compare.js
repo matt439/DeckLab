@@ -3,8 +3,8 @@
 
 function shopCompareButton(view) {
   if (shopCombinedChoices(view).length < 3) return null;
-  return el("button", {type: "button", class: "btn shop-compare-choose",
-    text: view.compare ? "Change deck groups…" : "Compare which decks to finish…", onclick: () => shopCompareSheet(view)});
+  return el("button", {type: "button", class: "btn btn-quiet shop-compare-choose",
+    text: view.compare ? "Change deck groups…" : "Compare decks to finish…", onclick: () => shopCompareSheet(view)});
 }
 
 function shopCompareSheet(view) {

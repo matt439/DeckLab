@@ -129,8 +129,10 @@ class PlayRecordsTests(PlayFixture, ApiTestCase):
         self.assertEqual(answer["record"]["space"], "home")     # the space that recorded it (E10-S32)
         # Each list's deck says who plays it and how far it's got, for the quick record's starting decks.
         self.assertEqual(set(overview["decks"]), {item["id"] for item in overview["lists"]})
-        self.assertTrue(all(set(about) == {"player", "status", "can_record"}
-                            for about in overview["decks"].values()))
+        for about in overview["decks"].values():
+            self.assertEqual(set(about) - {"art"}, {"player", "status", "can_record"})
+            if "art" in about:
+                self.assertTrue(about["art"].startswith("/img/"))
 
     def test_the_audit_trail_names_the_writer_the_listener_and_the_decks(self):
         game = self.save(self.game())
@@ -546,6 +548,7 @@ class PlayViewerTests(MixedFixture, ApiTestCase):
                 games, _, answer = self.seen()
                 self.assertNotIn(self.members_game, games)
                 self.assertEqual(bool(answer["warnings"]), warned, answer["warnings"])
+                self.assertEqual(bool(answer.get("history_incomplete")), warned)
         # One whose decks can't be read at all: only for a script, which sees every record.
         self.box.state._play[("games", self.members_game)]["content"]["sides"] = None
         for viewer, warned in (("user1", False), ("user2", False), ("matt", False), (None, True)):

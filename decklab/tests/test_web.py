@@ -390,7 +390,7 @@ class WebFileTests(unittest.TestCase):
                 # Explicit help hyperlinks are navigation, never loaded resources or API URLs.
                 help_links = _function(script, "colImportHelp")
                 self.assertNotRegex(help_links, r"\b(?:fetch|api|apiWrite)\(|\bsrc\s*:")
-                self.assertIn('target: "_blank", rel: "noopener noreferrer"', help_links)
+                self.assertRegex(help_links, r'target: "_blank",\s*rel: "noopener noreferrer"')
                 script = script.replace(help_links, "")
             self.assertNotRegex(script, r"https?://", name)
             self.assertNotRegex(script, r"\bimport\s*\(|importScripts", name)
@@ -767,7 +767,8 @@ class WebFileTests(unittest.TestCase):
         # The normal image only where the wide layout shows the picture big: phones keep the small one.
         thumb = _function(script, "cardThumb")
         self.assertIn("${card.img_small} 146w, ${card.img} 488w", thumb)
-        self.assertIn('cardThumb(card, "thumb", 40, opts.thumbWide)', _function(script, "cardRow"))
+        self.assertIn("cardRowThumb(card, opts.thumbWide)", _function(script, "cardRow"))
+        self.assertIn('cardThumb(card, "thumb", 40, wide)', _function(script, "cardRowThumb"))
         self.assertIn('viewerGroup: "deck"', _function(script, "deckCardRow"))
         self.assertIn('viewerGroup: "deck"', _function(script, "deckCardTile"))
         # The editor's dense rows show a small crop of the art: the small image is enough at every width.

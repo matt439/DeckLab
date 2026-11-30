@@ -60,6 +60,10 @@
 .nav-badge[hidden] { display: none; }
 .menu-wrap { position: relative; display: inline-flex; }
 .nav-more-menu { top: calc(100% + var(--s-1)); left: 0; }
+.topbar :is(.nav-more-menu, .avatar-menu) {
+  max-height: calc(100dvh - var(--shell-menu-top, 56px) - max(var(--shell-bottom, 0px), env(safe-area-inset-bottom)) - var(--s-2));
+  overflow-y: auto;
+}
 .nav-more-menu .icon, .more-list .icon { color: var(--ink-2); }
 .menu-caret {
   display: inline-block; width: 7px; height: 7px; margin: -3px 0 0 var(--s-2);
@@ -128,6 +132,11 @@ svg.icon-more { stroke-width: 4; }
   color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer;
 }
 .gs-item:disabled { cursor: default; color: var(--ink-2); }
+.gs-item.gs-card { display: grid; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: var(--s-2); }
+.gs-card .thumb, .gs-card .thumb-missing {
+  display: block; width: 32px; height: 44px; object-fit: cover; border-radius: var(--r-card); background: var(--surface-chip);
+}
+.gs-copy { display: grid; gap: 2px; }
 .gs-item:focus-visible, .gs-all:focus-visible { outline-offset: -2px; }
 .gs-name { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
 .gs-meta { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
@@ -211,6 +220,9 @@ svg.icon-more { stroke-width: 4; }
    --shell-top (tokens.css) is 0 there too. */
 @media (orientation: landscape) and (max-height: 500px) {
   .topbar { position: static; }
+  /* At larger text sizes the primary links wrap within their space, leaving Search and the account reachable. */
+  .topbar-inner { min-height: 56px; height: auto; }
+  .main-nav .nav-items { min-width: 0; flex-wrap: wrap; }
 }
 
 /* ------------------------------------------- casual: the header and tab bar */
@@ -307,7 +319,9 @@ svg.icon-more { stroke-width: 4; }
 }
 
 /* The More sheet (the phone's other pages). */
-.more-list { display: grid; gap: var(--s-1); margin: 0; padding: 0; list-style: none; }
+.more-list { display: grid; gap: var(--s-3); }
+.more-list ul { margin: 0; padding: 0; list-style: none; }
+.more-group-label { margin: 0; padding: var(--s-2) var(--s-3) 0; color: var(--ink-2); font-size: var(--fs-meta); font-weight: var(--fw-semibold); }
 .more-list a {
   display: flex; align-items: center; gap: var(--s-3);
   min-height: 52px; padding: 0 var(--s-3);
@@ -349,7 +363,6 @@ svg.icon-more { stroke-width: 4; }
   #main:has(> .settings-group) { overflow-x: clip; }
 }
 .settings-jumps { margin-bottom: var(--s-5); }
-.settings-group + .settings-group { margin-top: var(--s-6); }
 .settings-group, .settings-part { scroll-margin-top: calc(var(--shell-top) + var(--s-3)); }
 .settings-parts { display: grid; gap: var(--s-4); grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); align-items: start; }
 .settings-part { overflow-wrap: anywhere; }

@@ -75,11 +75,29 @@ function colImportGroupBusy(ctx, busy, preview = ctx.preview) {
   for (const control of review.controls.values()) control.disabled = busy;
 }
 
-function colImportSourceWords(source) {
+function colImportPrinting(row) {
+  return colPrinting(row) + (row.finish === "nonfoil" ? " · Non-foil" : "");
+}
+
+/** Each source line keeps its exact printing and quantity together at phone widths. */
+function colImportPreviewTable(sources) {
+  return el("div", {class: "col-import-table", role: "region", "aria-label": "Card import preview", tabindex: 0},
+    el("table", {class: "data"}, el("thead", {}, el("tr", {},
+      ["Line", "Card and printing", "Qty"].map(text => el("th", {scope: "col", text})))),
+    el("tbody", {}, sources.map(({row, line, problem}) => el("tr", {class: problem !== null ? "col-problem" : null},
+      el("td", {text: String(line ?? "–")}),
+      el("td", {}, el("strong", {text: row.name || "Name not recorded"}),
+        el("span", {text: colImportPrinting(row)}), el("small", {text: colRowFacts(row)}),
+        problem !== null ? el("span", {text: problem || "Problem row"}) : null),
+      el("td", {class: "num", text: String(row.quantity ?? "–")}))))));
+}
+
+function colImportSourceItem(source) {
   const row = source.row;
-  return `Line ${source.line}: quantity ${String(row.quantity ?? "") || "not recorded"}, ${row.name || "name not recorded"}; `
-    + `${colPrinting(row)}; ${colRowFacts(row)}`
-    + (source.problem !== null ? `; problem: ${source.problem}` : source.dropped_basic ? "; plain basic land already omitted" : "; valid source row");
+  return el("li", {}, el("strong", {text: `Line ${source.line} · ${row.name || "Name not recorded"}`}),
+    el("span", {text: `Quantity ${String(row.quantity ?? "") || "not recorded"} · ${colImportPrinting(row)}`}),
+    el("small", {text: colRowFacts(row)}),
+    el("span", {text: source.problem !== null ? source.problem : source.dropped_basic ? "Plain basic land already omitted" : "Valid source row"}));
 }
 
 /** Static native group choices survive every projection update, retaining current focus. */
@@ -119,11 +137,11 @@ function drawImportGroups(ctx) {
         + "Valid copies in a selected set will also be left out. The original upload stays unchanged."}),
       problems.length ? el("details", {}, el("summary", {text: `Review ${plural(problems.length, "problem row")}`}),
         el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": `${group.label} problem rows`},
-          problems.map(source => el("li", {text: colImportSourceWords(source)})))) : null));
+          problems.map(colImportSourceItem))) : null));
   }
   add(review.root, [colRepeatImportWarning(preview.repeat_imports),
-    el("p", {text: "Review the source sets to leave out. Every remaining problem must be resolved or explicitly excluded before Import."}),
-    choices, review.outcome]);
+    el("details", {class: "col-import-set-choices"},
+      el("summary", {text: `Review ${plural(plan.groups.length, "source set")}`}), choices), review.outcome]);
   ctx.area.append(review.root);
   drawImportGroupOutcome(ctx, review);
 }
@@ -140,19 +158,11 @@ function drawImportGroupOutcome(ctx, review) {
   if (plan.excluded_rows.length) review.outcome.append(el("details", {class: "box box-warn col-import-excluded"},
     el("summary", {text: `Review ${plural(plan.excluded_rows.length, "excluded source row")} (${plural(plan.valid_excluded_cards, "valid card")} left out)`}),
     el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": "Every excluded source row"},
-      plan.excluded_rows.map(source => el("li", {text: colImportSourceWords(source)})))));
+      plan.excluded_rows.map(colImportSourceItem))));
   if (plan.problems.length) review.outcome.append(el("p", {class: "box box-warn", text:
-    `${plural(plan.problems.length, "remaining problem row")} still block this import. Leave out their source sets above, or fix the file and choose it again.`}));
+    `${plural(plan.problems.length, "remaining problem row")} must be resolved. Open the source sets to leave them out, or fix the file and choose it again.`}));
   if (plan.rows.length) review.outcome.append(el("h3", {text: "Retained source rows, before combining printings"}),
-    el("div", {class: "col-import-table"}, el("table", {class: "data"},
-      el("thead", {}, el("tr", {}, ["Line", "Qty", "Name", "Printing", "Condition", "Language"].map(text => el("th", {scope: "col", text})))),
-      el("tbody", {}, plan.rows.map(source => {
-        const row = source.row;
-        return el("tr", {class: source.problem !== null ? "col-problem" : null},
-          el("td", {text: String(source.line)}), el("td", {class: "num", text: String(row.quantity ?? "")}),
-          el("td", {text: row.name || ""}), el("td", {text: colPrinting(row)}),
-          el("td", {text: row.condition || "-"}), el("td", {text: row.language || "-"}));
-      })))));
+    colImportPreviewTable(plan.rows));
   if (!plan.adds.cards) review.outcome.append(emptyBox("Nothing remains to import with these choices.",
     el("button", {type: "button", class: "btn", text: "Choose another file", onclick: () => {
       if (!ctx.busy && colImportGroupsHere(ctx, review)) ctx.input.click();

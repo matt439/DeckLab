@@ -47,7 +47,7 @@
 /* "Tokens your decks make that you don't have": Missing, then On the way. */
 .tok-missing-group h3 { font-size: var(--fs-md); margin: var(--s-3) 0 var(--s-2); }
 .tok-missing-tiles { grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); }
-/* On a phone each group is one sideways-scrolling row, so the token cards below stay near the top. */
+/* Each missing-token group has its own horizontally scrollable row on a phone. */
 @media (max-width: 599px) {
   .tok-missing-tiles {
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 30%;

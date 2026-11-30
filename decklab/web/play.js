@@ -1,17 +1,18 @@
-/* The Game log (UI-REVIEW.md WP10, INV-17): games played at home, and sideboard plans for a particular
-opponent, separate from Forge's simulations. A game is recorded in one tap: two deck pickers (each player's
-last deck to start with) and big "Alex won / Sam won / Draw" buttons, with the date, names, mulligans,
-sideboard plans and notes under More details. The server still checks every save: a quick record asks for its
-review (preview) at once, shows it in a toast with Undo for 8 seconds, and saves it with that review's token
-when the time is up (or at once when the page is hidden). Correcting a game and sideboard plans keep their
-review step. Results read "<name> won". */
+/* Real-game launchers, recorded games and opponent-specific sideboard plans.
+ * A quick 1v1 result previews immediately and saves after the Undo window.
+ * Correcting a game and saving a plan retain their explicit review steps. */
 "use strict";
 
 function showPlay(params, token) {
   const id = addressDeckId(params.get("id")) || "";
   const version = params.get("version") === "owned" ? "owned" : "target";
   const action = params.get("action"), sha = params.get("sha");
-  load(`/api/play${id ? `?id=${encodeURIComponent(id)}` : ""}`, token, data => drawPlay(data, id, version, action, sha));
+  const opponent = action === "record" && params.has("opponent") ? {
+    id: addressDeckId(params.get("opponent")), version: params.get("opponentVersion"), sha: params.get("opponentSha")
+  } : null;
+  load(`/api/play${id ? `?id=${encodeURIComponent(id)}` : ""}`, token,
+    data => drawPlay(data, id, version, action, sha, params.get("history"), opponent),
+    { title: "Game history and deck choices couldn't be loaded" });
 }
 
 /** A list's words; a side or opponent the server sent hidden (another space's private deck, E10-S32) has only
@@ -73,55 +74,65 @@ function playNoGamesWords() {
     : "No games have been recorded yet.";
 }
 
-function drawPlay(data, deckId, version = "target", action = null, sha = null) {
-  const games = data.games.filter(entry => playLegacyGame(entry?.record));
+function playDeckIdentity(data, get) {
+  const thumb = el("span", { class: "play-deck-thumb", "aria-hidden": "true" });
+  const update = () => {
+    const list = get(), art = !list?.historical && data.decks?.[list?.id]?.art;
+    clear(thumb).append(shellIcon("decks"));
+    if (art) thumb.append(el("img", { src: art, alt: "", loading: "lazy", decoding: "async",
+      onerror: event => event.currentTarget.remove() }));
+  };
+  update();
+  return { thumb, update };
+}
+
+function drawPlay(data, deckId, version = "target", action = null, sha = null, historyKind = null, opponent = null) {
   const main = $("#main");
-  const filter = el("select", { id: "play-filter", onchange: event => {
-    location.hash = `#/play${event.target.value ? `?id=${encodeURIComponent(event.target.value)}` : ""}`;
-  } }, el("option", { value: "", text: "Every deck" }));
-  const seen = new Set();
-  for (const list of [...data.lists, ...(data.pod_lists || [])]) if (!seen.has(list.id)) {
-    seen.add(list.id); filter.append(el("option", { value: list.id, text: list.title, selected: list.id === deckId }));
-  }
   const fromDeck = deckId && [...data.lists, ...(data.pod_lists || [])].find(list => list.id === deckId && list.version === version);
   const linked = deckId && ["start", "record"].includes(action);
   const wrongBox = data.decks?.[deckId]?.packed_match?.[version] === false;
-  const chooseLists = Boolean(linked && (!fromDeck || (sha !== null && fromDeck.sha256 !== sha) || wrongBox));
+  const otherList = opponent && data.lists.find(list => list.id === opponent.id && list.version === opponent.version && list.sha256 === opponent.sha);
+  const chooseLists = Boolean(linked && (!fromDeck || (sha !== null && fromDeck.sha256 !== sha) || wrongBox || opponent && !otherList));
   const unavailable = chooseLists ? note(wrongBox ? "The packed box needs checking against this saved list. Choose the lists in use at the table."
     : "The requested deck list is unavailable for a new game. Choose the lists in use at the table.") : null;
   if (unavailable) unavailable.setAttribute("tabindex", "-1");
-  // While there are no plans, the empty state holds this one action instead of the section head.
-  const planButton = el("button", { class: "btn", type: "button", text: "New sideboard plan", disabled: !data.lists.length || null,
-    hidden: !data.sideboards.length || null, onclick: () => playPlanForm(data, deckId) });
-  const commander = (data.pod_lists || []).some(list => list.id === deckId && list.version === version && list.can_record === true);
+  const commander = !opponent && (data.pod_lists || []).some(list => list.id === deckId && list.version === version && list.can_record === true);
   const podActions = typeof playPodActions === "function" ? playPodActions(data, deckId, version, chooseLists) : null;
-  const quick = data.lists.length ? playQuickRecord(data, deckId, version, chooseLists) : playWithoutDecks(data);
+  const quick = data.lists.length ? playQuickRecord(data, deckId, version, chooseLists, linked && action === "record" && !commander, otherList) : null;
+  const resume = el("div", { class: "play-resumes" });
+  if (typeof lifeSourceNewGame === "function") {
+    resume.append(lifeV2Launcher(data, () => [], "resume"));
+    lifeV2BindLauncher(resume);
+  }
+  if (typeof podCounterResumeAction === "function") add(resume, [podCounterResumeAction(data, resume)]);
+  const modes = el("div", { class: "segmented play-modes", role: "group", "aria-label": "Game format" });
+  const pick = pod => {
+    if (quick) quick.hidden = pod;
+    if (podActions) podActions.hidden = !pod;
+    Array.from(modes.children).forEach((button, i) => button.setAttribute("aria-pressed", String(pod === (i === 0))));
+  };
+  if (podActions && quick) {
+    modes.append(el("button", { type: "button", onclick: () => pick(true) }, shellIcon("pod"), "Commander pod"),
+      el("button", { type: "button", onclick: () => pick(false) }, shellIcon("matchups"), "1v1"));
+  }
+  pick(!!podActions && (!quick || !deckId || commander));
   add(main, [
-    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id, fromDeck.version), fromDeck.title] : null, title: routeH1("play"),
-      description: "Start a counter, record a result, or look up a game you played." }),
-    warningsBox(data.warnings, "Some play records or deck lists could not be loaded"),
-    unavailable, podActions, quick,
-    !deckId ? playChooseTonight(data, quick.choosePair) : null,
-    seen.size && (games.length || data.pods?.length || deckId) ? el("label", { class: "field play-filter", for: "play-filter" },
-      el("span", { text: "Show games with" }), filter) : null,
-    el("section", { class: "play-section", "aria-labelledby": "play-games-title" },
-      el("div", { class: "play-section-head" }, el("h2", { id: "play-games-title", text: "Recorded 1v1 games" })),
-      games.length ? el("div", { class: "play-records" }, games.map(entry => playGameCard(entry, data)))
-        : emptyBox(data.pods?.length ? "No 1v1 games have been recorded here yet."
-          : deckId ? "No 1v1 games with this deck yet." : playNoGamesWords())),
-    playSummarySection(games),
-    typeof playPodSection === "function" ? playPodSection(data, deckId) : null,
-    el("section", { class: "play-section", "aria-labelledby": "play-plans-title" },
-      el("div", { class: "play-section-head" }, el("h2", { id: "play-plans-title", text: "Sideboard plans" }), planButton),
+    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id, fromDeck.version), fromDeck.title] : null, title: routeH1("play") }),
+    warningsBox(data.warnings, "Some play records or deck lists could not be loaded"), unavailable,
+    resume, modes.children.length ? modes : null, podActions, quick, quick || podActions ? null : playWithoutDecks(),
+    !deckId ? playChooseTonight(data, choices => { pick(false); return quick?.choosePair(choices); }) : null,
+    playHistory(data, deckId, action === "pods" ? "pods" : historyKind),
+    el("details", { class: "more play-plans" }, el("summary", { text: `Sideboard plans (${data.sideboards.length})` }),
       el("p", { class: "sub", text: "A plan says which cards to swap in against one opponent. It never changes your deck." }),
-      data.sideboards.length ? el("div", { class: "play-records" }, data.sideboards.map(entry => playPlanCard(entry, data)))
-        : emptyBox("No sideboard plans yet.", data.lists.length ? el("button", { class: "btn", type: "button",
-          text: "New sideboard plan", onclick: () => playPlanForm(data, deckId) }) : null))]);
-  if (deckId) {
-    let focus = unavailable || (action === "pods" ? document.getElementById("play-pods-title") : null);
+      el("button", { class: "btn", type: "button", text: "New sideboard plan", disabled: !data.lists.length || null,
+        onclick: () => playPlanForm(data, deckId) }),
+      data.sideboards.length ? el("div", { class: "play-records" }, data.sideboards.map(entry => playPlanCard(entry, data))) : null)]);
+  if (deckId || historyKind) {
+    const historyRoute = action === "pods" || (!linked && ["all", "pods", "duels"].includes(historyKind));
+    let focus = unavailable || (historyRoute ? document.getElementById("play-games-title") : null);
     if (linked && !focus) {
       focus = (commander && podActions?.querySelector(`[data-play-pod-action="${action}"]`))
-        || quick.querySelector(action === "start" ? "[data-play-start]" : "#play-quick-deck-0");
+        || quick?.querySelector(action === "start" ? "[data-play-start]" : "#play-quick-deck-0");
     }
     if (focus) {
       const token = routeToken, profile = state.profile, hash = location.hash;
@@ -153,15 +164,60 @@ function playChooseTonight(data, choosePair) {
   return disclosure;
 }
 
-function playWithoutDecks(data) {
-  const empty = emptyBox("There are no decks to record a game with yet.", createTargets().length && typeof newDeckHref === "function"
+function playWithoutDecks() {
+  return emptyBox("There are no decks to record a game with yet.", createTargets().length && typeof newDeckHref === "function"
     ? el("a", { class: "btn", href: newDeckHref(), text: "New deck" })
     : el("a", { class: "btn", href: "#/library", text: routeFor("library").label }));
-  const resume = typeof lifeV2EmptyLauncher === "function" ? lifeV2EmptyLauncher(data) : null;
-  if (!resume) return empty;
-  const panel = el("div", {}, empty, resume);
-  if (typeof lifeV2BindLauncher === "function") lifeV2BindLauncher(panel);
-  return panel;
+}
+
+function playHistory(data, deckId = "", initial = "all") {
+  let kind = ["pods", "duels"].includes(initial) ? initial : "all";
+  const duels = data.games.filter(entry => playLegacyGame(entry?.record));
+  const pods = (data.pods || []).filter(entry => podShownRecord(entry?.record));
+  const incomplete = data.history_incomplete || duels.length < data.games.length || pods.length < (data.pods || []).length;
+  const lists = new Map([...data.lists, ...(data.pod_lists || [])].map(list => [list.id, list.title]));
+  const historyHref = id => {
+    const params = new URLSearchParams();
+    if (id) params.set("id", id);
+    params.set("history", kind);
+    return "#/play?" + params;
+  };
+  const filter = el("select", { id: "play-filter", onchange: event => { location.hash = historyHref(event.target.value); } },
+    el("option", { value: "", text: "Every deck" }),
+    [...lists].map(([id, title]) => el("option", { value: id, selected: id === deckId, text: title })),
+    deckId && !lists.has(deckId) ? el("option", { value: deckId, selected: true, text: "Selected deck" }) : null);
+  const filters = el("div", { class: "segmented play-history-modes", role: "group", "aria-label": "Game history format" });
+  const body = el("div", { class: "play-history-body" });
+  const formats = [["all", "All"], ["pods", "Pods"], ["duels", "1v1"]];
+  const draw = () => {
+    Array.from(filters.children).forEach((button, i) => button.setAttribute("aria-pressed", String(formats[i][0] === kind)));
+    clear(body);
+    const entries = [...(kind === "pods" ? [] : duels), ...(kind === "duels" ? [] : pods)];
+    const dates = record => [record.date, record.created_on || "", record.updated_on || ""].join("|");
+    entries.sort((a, b) => dates(b.record).localeCompare(dates(a.record)));
+    const which = kind === "all" ? "game" : kind === "pods" ? "Commander pod" : "1v1 game";
+    const scope = deckId ? ` with ${lists.get(deckId) || "the selected deck"}` : "";
+    if (incomplete) body.append(el("p", { class: "box box-warn" }, "Some game records couldn't be shown. ",
+      el("button", { class: "btn", type: "button", text: "Retry game history", onclick: () => {
+        const href = historyHref(deckId);
+        if (location.hash === href) route();
+        else location.hash = href;
+      } })));
+    if (entries.length) body.append(el("p", { class: "sub", role: "status", text: `Showing ${plural(entries.length, which)}${scope}.` }),
+      el("div", { class: "play-records" }, entries.map(entry => playLegacyGame(entry.record) ? playGameCard(entry, data) : podCard(entry, data))));
+    else if (!incomplete) body.append(el("p", { class: "sub", role: "status", text:
+      kind === "all" && !deckId ? playNoGamesWords() : `No recorded ${which}s${scope}.` }));
+    const stats = kind !== "duels" && deckId && typeof podResultsPart === "function" ? podResultsPart(data.pod_summary) : null;
+    if (stats && !incomplete) body.append(el("details", { class: "more" }, el("summary", { text: "Commander pod results" }), stats));
+    if (kind !== "pods" && duels.length && !incomplete) body.append(el("details", { class: "more" },
+      el("summary", { text: "1v1 head to head" }), playSummarySection(duels)));
+  };
+  for (const [id, label] of formats) filters.append(el("button", { type: "button", text: label, onclick: () => { kind = id; draw(); } }));
+  draw();
+  return el("section", { class: "play-section play-history", "aria-labelledby": "play-games-title" },
+    el("h2", { id: "play-games-title", tabindex: -1, text: "Game history" }),
+    deckId || (duels.length || pods.length) && lists.size ? el("label", { class: "field play-filter", for: "play-filter" },
+      el("span", { text: "Show games with" }), filter) : null, duels.length || pods.length || kind !== "all" ? filters : null, body);
 }
 
 /** The two players a quick record is for: the visitor, and the other person of their space (the two home
@@ -244,12 +300,16 @@ function playStarts(data, deckId, people, names, version = "target") {
 }
 
 /** The quick record: each player's deck, More details, and one button per result. */
-function playQuickRecord(data, deckId, version = "target", chooseLists = false) {
+function playQuickRecord(data, deckId, version = "target", chooseLists = false, record = false, opponent = null) {
   const lists = data.lists;
   const names = playPlayers();
   const me = state.profile, space = (me && me.space) || HOME_SPACE;
   const people = [me, (state.profiles || []).find((p) => me && p.id !== me.id && (p.space || HOME_SPACE) === space)];
   const starts = chooseLists ? [-1, -1] : playStarts(data, deckId, people, names, version);
+  if (opponent && !chooseLists) {
+    const otherPlaysDeck = people[1]?.plays_as && data.decks?.[deckId]?.player === people[1].plays_as;
+    starts[otherPlaysDeck ? 0 : 1] = lists.indexOf(opponent);
+  }
   const error = el("p", { class: "form-error", role: "alert" });
   const date = el("input", { type: "date", id: "play-quick-date", required: true, max: data.today, value: data.today });
   const notes = el("textarea", { id: "play-quick-notes", maxlength: 2000, rows: 2 });
@@ -264,7 +324,7 @@ function playQuickRecord(data, deckId, version = "target", chooseLists = false) 
     const mulligans = el("input", { type: "number", id: `play-quick-mull-${i}`, min: 0, max: 20, step: 1, value: 0, inputmode: "numeric" });
     const plan = el("select", { id: `play-quick-plan-${i}` });
     const get = () => select.value === "" ? null : lists[Number(select.value)];
-    return { select, label, legend, player, mulligans, plan, plans: [], get };
+    return { select, label, legend, player, mulligans, plan, plans: [], get, identity: playDeckIdentity(data, get) };
   });
   const outcomes = [
     el("button", { type: "button", class: "btn play-outcome", "data-result": "a" }),
@@ -277,6 +337,7 @@ function playQuickRecord(data, deckId, version = "target", chooseLists = false) 
     outcomes[i].textContent = `${name} won`;
   });
   const refreshPlans = () => sides.forEach((side, i) => {
+    side.identity.update();
     const list = side.get(), opponent = sides[1 - i].get();
     const chosen = side.plan.value;
     side.plans = (data.sideboards || []).filter((item) => list && opponent && item.record.deck.sha256 === list.sha256
@@ -295,22 +356,23 @@ function playQuickRecord(data, deckId, version = "target", chooseLists = false) 
   const panel = el("section", { class: "panel play-quick", "aria-labelledby": "play-quick-title" },
     el("h2", { id: "play-quick-title", text: "1v1 at the table" }),
     el("div", { class: "play-quick-decks" }, sides.map((side, i) =>
-      el("label", { class: "field", for: `play-quick-deck-${i}` }, side.label, side.select))),
+      el("label", { class: "field", for: `play-quick-deck-${i}` }, side.label, el("span", { class: "play-deck-choice" }, side.identity.thumb, side.select)))),
     // The life counter (life-counter.js, E4-S26) for these two decks and names.
     typeof lifeCounterLauncher === "function" ? lifeCounterLauncher(data, () => sides.map((side, i) =>
-      ({ list: side.get(), name: side.player.value.trim() || names[i] }))) : null,
-    el("details", { class: "play-more" }, el("summary", { text: "More details" }),
-      el("div", { class: "play-more-body" },
-        el("label", { class: "field", for: "play-quick-date" }, el("span", { text: "Date played" }), date),
-        el("div", { class: "play-sides" }, sides.map((side, i) => el("fieldset", { class: "play-side" },
-          side.legend,
-          el("label", { class: "field", for: `play-quick-name-${i}` }, el("span", { text: "Name" }), side.player),
-          el("label", { class: "field", for: `play-quick-mull-${i}` }, el("span", { text: "Mulligans" }), side.mulligans),
-          el("label", { class: "field", for: `play-quick-plan-${i}` }, el("span", { text: "Sideboard plan" }), side.plan)))),
-        el("label", { class: "field", for: "play-quick-notes" }, el("span", { text: "Notes" }), notes))),
-    el("h3", { id: "play-record-result", text: "Record a game" }),
-    el("div", { class: "play-outcomes", role: "group", "aria-labelledby": "play-record-result" }, outcomes),
-    error);
+      ({ list: side.get(), name: side.player.value.trim() || names[i] })), "start") : null,
+    el("details", { class: "play-duel-record more", open: record || null }, el("summary", { text: "Record a finished game" }),
+      el("h3", { id: "play-record-result", text: "Who won?" }),
+      el("div", { class: "play-outcomes", role: "group", "aria-labelledby": "play-record-result" }, outcomes),
+      el("details", { class: "play-more" }, el("summary", { text: "More details" }),
+        el("div", { class: "play-more-body" },
+          el("label", { class: "field", for: "play-quick-date" }, el("span", { text: "Date played" }), date),
+          el("div", { class: "play-sides" }, sides.map((side, i) => el("fieldset", { class: "play-side" },
+            side.legend,
+            el("label", { class: "field", for: `play-quick-name-${i}` }, el("span", { text: "Name" }), side.player),
+            el("label", { class: "field", for: `play-quick-mull-${i}` }, el("span", { text: "Mulligans" }), side.mulligans),
+            el("label", { class: "field", for: `play-quick-plan-${i}` }, el("span", { text: "Sideboard plan" }), side.plan)))),
+          el("label", { class: "field", for: "play-quick-notes" }, el("span", { text: "Notes" }), notes))),
+      error));
   panel.choosePair = choices => {
     if (!panel.isConnected || choices.length !== sides.length || !choices.every(index => lists[index])) return false;
     choices.forEach((index, seat) => { sides[seat].select.value = String(index); });
@@ -464,21 +526,25 @@ function playDay(iso) {
 
 function playPlanCard(entry, data) {
   const plan = entry.record;
-  // A hidden opponent (another space's private deck) can't be checked against its current list.
-  const current = data.lists.some(list => list.id === plan.deck.id && list.version === plan.deck.version && list.sha256 === plan.deck.sha256)
-    && (plan.opponent.hidden || plan.opponent.removed || data.lists.some(list => list.id === plan.opponent.id && list.version === plan.opponent.version
-      && list.sha256 === plan.opponent.sha256));
+  const findList = saved => data.lists.find(list => list.id === saved.id && list.version === saved.version);
+  const own = findList(plan.deck);
+  // The form preserves a hidden or removed opponent exactly as recorded.
+  const opponent = plan.opponent.hidden || plan.opponent.removed ? plan.opponent : findList(plan.opponent);
+  const canRevise = entry.editable === true && own && opponent;
+  const changed = own?.sha256 !== plan.deck.sha256 || opponent?.sha256 !== plan.opponent.sha256;
+  const warning = !own || !opponent ? "A saved decklist is unavailable. You can still read this plan."
+    : changed ? "A decklist has changed since this plan was saved." + (canRevise ? " Review a new revision before using it with the current lists." : "") : "";
   return el("article", { class: "panel play-record" },
     el("h3", { text: `${playListWords(plan.deck)} against ${playListWords(plan.opponent)}` }),
-    current ? null : el("p", { class: "box box-warn", text: "A decklist has changed since this plan was saved. Review a new revision before using it with the current lists." }),
+    warning ? el("p", { class: "box box-warn", text: warning }) : null,
     el("p", {}, el("strong", { text: "Out: " }), playNames(plan.out)),
     el("p", {}, el("strong", { text: "In: " }), playNames(plan.in)),
     plan.notes ? el("p", { class: "play-note", text: plan.notes }) : null,
     el("p", { class: "sub", text: `Revision ${plan.revision}; last saved by ${plan.updated_by}.` }),
     playSnapshotDetails([{ ...plan.deck, sections: plan.after }]),
     typeof sideboardPreviewAction === "function" ? sideboardPreviewAction(entry) : null,
-    el("button", { class: "btn", type: "button", text: "Revise this plan", disabled: !data.lists.length || null,
-      onclick: () => playPlanForm(data, "", entry) }));
+    canRevise ? el("button", { class: "btn", type: "button", text: "Revise this plan",
+      onclick: () => playPlanForm(data, "", entry) }) : null);
 }
 
 function playField(label, control) {

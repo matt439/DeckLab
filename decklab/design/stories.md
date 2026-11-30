@@ -4326,7 +4326,7 @@ As Matt, sleeving a deck while I'm still putting it together, I want to choose i
 
 - Given a home deck whose status is building, when I open its Overview, the editor's Deck details, the Quick edit or the Packing plan, then I can choose its sleeves and deck box as for a built deck, with the same owner and visibility rules; a deck idea is still refused ('Only a deck being built or built, or a product kept intact, has sleeves or a deck box').
 - Given a building deck holding kit, then its sleeve need and deck box capacity are counted from its Planned list (every section) whichever list is shown, its deck box counts toward the box's quantity, sharing warnings name it, a row it uses can't be removed, re-kinded or given to an owner it can't use, and `accessories check` doesn't call its lines strays (an idea's lines still are).
-- Given a building deck without kit, then it raises no new warning or problem and still reserves no cards; the "no sleeves" reminder and the Sleeves & boxes page's **Built decks without sleeves** list stay built-only, though its pickers offer the building deck.
+- Given a building deck without kit, then it raises no new warning or problem and still reserves no cards; the "no sleeves" reminder and the Sleeves & boxes page's **Decks needing sleeves** list stay built-only, though its pickers offer the building deck.
 - Given a building deck holding kit, when I mark it built (Finish building, the editor or `deck push`), then its kit is prefilled and kept unless I change it, and its own deck box isn't counted against it.
 - Given a built deck taken apart (back to building), or any deck made an idea, when it's saved, then its Sleeves and Deck box lines are removed; a text save or `deck push` keeping them is refused, and `deck new` refuses kit on an idea.
 - Given a building deck holding kit, when its Played by changes, then the same player-and-kit review as a built deck's (E8-S15) applies; when I delete or retire it, then it's refused until its kit is cleared.
@@ -6160,6 +6160,8 @@ Evidence:
 Awaiting: phone, ipad, screen reader
 
 2026-11-07: the [visual-polish implementation and Chromium review](visual-polish-completion-2026-11-07.md) are complete, including remaining page/state families, receipt pointer/footer recovery, local reload persistence and actual 200% page zoom. This supersedes older component styling, not household acceptance: Safari/touch, software keyboards, screen readers, varied real art and production durability remain. The story stays partial.
+
+The November 30 walkthrough covers the revised Deck Cards, Shopping, packing, real play and simulation screens at phone widths. Household Safari and VoiceOver acceptance is still open. [Implemented screens and fixture measurements](phone-visual-review-2026-11-30.md#implementation-and-fixture-results)
 
 As Matt, I want Deck Lab to look like one app with two densities, casual on the phone and a "lab" on the desktop, so that User1 and the members find it friendly on their phones while I get a dense tool for building, buying and testing decks, and the Forge results that set it apart from collection apps are visible where we already look.
 

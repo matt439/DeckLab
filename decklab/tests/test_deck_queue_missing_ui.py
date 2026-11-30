@@ -65,6 +65,10 @@ class DeckQueueMissingUiTests(unittest.TestCase):
           assert(buying());
           openRecorded();
           assert(queueButton(), 'a home admin can review Planned shortages');
+          const source = sheet().querySelector('details');
+          assert.equal(source.querySelector('summary').textContent, 'How this price was estimated');
+          assert(source.textContent.includes('1 USD = 1.43 AUD'));
+          assert(source.textContent.includes('prices pulled 2026-10-12'));
           sheet().querySelector('.sheet-close').click();
           buttonText(main, 'All').click();
           openRecorded();

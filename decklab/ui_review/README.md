@@ -80,10 +80,20 @@ python scripts/ui_review.py --suite member-tools --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
 python scripts/ui_review.py --suite small-swaps --strict-console
+python scripts/ui_review.py --suite phone-workflows --strict-console
 python scripts/ui_review.py --smoke --suite capture --strict-console
 python scripts/ui_review.py --output C:/Temp/decklab-ui-review-01
 python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
 ```
+
+The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
+and deck-linked game launchers at 393px in light and 320px in dark, including
+200% root-font stress. It checks that a public deck with private inventory shows
+its list without a substitutes lookup. Synthetic missing lines cover absent art,
+two printings in different sections and separate viewer and substitute targets.
+The packing walkthrough opens and changes a selection, then visits a fixture with
+no eligible decks. The board retains row measurements and native estimate review.
+Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
@@ -109,9 +119,10 @@ are retained for visual inspection. Enlarged-text checks require navigation
 containment and retain broader page overflow as a diagnostic; ordinary cases
 also require no document overflow. This does not qualify Safari or physical touch.
 
-The opt-in `shopping-card-links` suite uses invented missing-card rows with long
-deck names, saved nonfoil shop evidence and an upcoming paper printing. It checks
-grouped deck-link/count targets and contained source links at 320, 393, 430, 600,
+The opt-in `shopping-card-links` suite checks that three shortage names fit together
+at 393 × 852 and that a saved offer shows its shop, unit price and date. Opening
+**Decks and shop checks** reveals the exact printing, stock, condition and language.
+It checks grouped deck-link/count targets and contained source links at 320, 393, 430, 600,
 820, 1280 and 1440px in both themes, plus CSS root-font stress at 320 and 600px.
 Native Choose decks controls load an intercepted read-only combined answer to
 check the same deck-link treatment there. Keyboard/pointer activations are
@@ -178,15 +189,16 @@ the collapsed section makes no request, the opponent picker remains usable and
 the two scores stay separate. No engine or database write is made; these
 captures qualify rendering only, not native XMage behavior or device acceptance.
 
-The opt-in 56-case `shell-layout` suite measures header siblings, search form/input,
+The opt-in 58-case `shell-layout` suite measures header siblings, search form/input,
 focus decoration, activity control and viewport bounds in both themes. Cases cover
 320/393/599/600/624/625/699/700/820/999/1000/1199/1200/1440px, short landscape,
 explicit root-font stress, home library/receipt headers and a synthetic active run.
 The run is an invented read adapter; no Forge process is started. Ordinary keyboard
 events exercise `/` search focus or sheet opening, Escape, and forward and reverse
-tab order through the admin and member account panels. Scrolled title geometry is
-retained. Overflow and sibling overlap are diagnostics for matched comparison. The 12-case
-smoke subset covers phone portrait and landscape, tablet, desktop and enlarged tablet headers.
+tab order through the admin and member account panels. At 600px the search check dismisses
+a pending request, retries it and returns from the card viewer to the same result. In short
+landscape both menus scroll to their last link at normal and enlarged text. The 14-case
+smoke subset covers phone portrait and landscape, tablet, desktop and enlarged headers.
 It checks the phone's canvas, header and page backgrounds in both themes. `all` still
 means capture/editor only. Additional 600px search-focus screenshots expose the actual ring
 and allocation. Physical software keyboards remain unqualified.
@@ -240,7 +252,9 @@ and pending GET responses; `--smoke` captures 42 cases. Settings additionally co
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
-panel/control bounds, vertical scrolling and focus without horizontal scrolling.
+panel/control bounds, vertical scrolling and focus within each selected section.
+A round trip through the four sections preserves an unsaved form entry. The Card
+list walkthrough opens Storage forecast and checks its assumptions and exclusions.
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
 inventory. A token search preference is checked through browser reload.

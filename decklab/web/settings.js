@@ -3,8 +3,8 @@ simulations and how many Forge workers the PC uses (GET/PUT /api/simulations, li
 (GET /api/visits, lib/api/visits.py: who has used Deck Lab, when, and the pages they opened), database-maintenance
 history (GET /api/settings/maintenance, lib/api/maintenance.py; reading runs no jobs), the shops' postage
 (settings-postage.js, E5-S27), the currency and price-check shops (settings-pricing.js, E11-S53), and About Deck Lab:
-the running server's version, Check for updates, the card data and Restart Deck Lab (settings-restart.js). These used to sit in every page's footer;
-the footer is now one quiet line (version.js). About also gets one "Reference facts to review" line when a
+the running server's version, Check for updates, the card data, price provenance and Restart Deck Lab (settings-restart.js).
+About also gets one "Reference facts to review" line when a
 hand-maintained fact group (bracket rules, Karsten's figures, EDHREC's page layout...) is due a review
 (GET /api/settings/reference-facts, lib/api/reference_facts.py, E11-S71); nothing shows when none is. Data sources
 (settings-observability.js, GET /api/settings/data-sources, E11-S85) lists each download's last good fetch and failure.
@@ -32,30 +32,25 @@ function showTerminology() {
     ["Packed in this box", "The recorded list in a physical deck box. Its copies are held for that deck until its build changes."],
     ["Substitute card", "A card you choose instead of another in a deck list."],
     ["Physical placeholder", "A marker you pack instead of the actual card."],
-    ["Check physical cards", "For loose cards in your collection, open Collection → Storage map and choose a section. For a built deck in your space, open Overview → Packed in this box."],
+    ["Check physical cards", ["For loose cards, open the ", el("a", { href: "#/collection?view=map", text: "Collection storage map" }),
+      " and choose a section. For a deck box, choose one of your ", el("a", { href: "#/library?status=built", text: "built decks" }),
+      " and open Packed in this box on its Overview."]],
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
     ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
-    ["Availability needs updating", "A saved count is out of date. Updating it recalculates availability from the recorded collection."],
-    ["Simulate", "Play optional computer games to compare decks or test a change."]
+    ["Availability needs updating", ["A saved count is out of date. Open ", el("a", { href: "#/library?tables=1", text: "Availability needs updating in Decks" }),
+      " to recalculate it from the recorded collection."]],
+    ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or test a change in optional computer games."]]
   ];
   const main = clear($("#main"));
   add(main, [pageHead({ title: routeH1("help") }),
     el("section", {class: "panel"}, el("dl", {}, words.map(([term, meaning]) =>
-      [el("dt", {}, el("strong", {text: term})), el("dd", {text: meaning})])),
+      [el("dt", {}, el("strong", {text: term})), el("dd", {}, meaning)])),
     el("p", {}, el("a", {href: "#/library", text: "Back to Decks"})))]);
   afterRender();
 }
 
-function focusSettingsPart(part) {
-  const target = byId(`settings-${part}`);
-  if (!target) return;
-  target.setAttribute("tabindex", "-1");
-  target.focus({ preventScroll: true });
-  target.scrollIntoView?.({ block: "start" });
-}
-
 function settingsGroup(part, title, panels) {
-  return el("section", { id: `settings-${part}`, class: "settings-group", "aria-labelledby": `settings-${part}-title` },
+  return el("section", { id: `settings-${part}`, class: "settings-group", hidden: true, "aria-labelledby": `settings-${part}-title` },
     el("h2", { id: `settings-${part}-title`, text: title }),
     el("div", { class: "settings-parts" }, panels));
 }
@@ -116,15 +111,38 @@ function showSettings(params, token) {
       typeof settingsDataSources === "function" ? settingsDataSources() : null,
       settingsErrorReferences()]],
   ].filter(([, , panels]) => panels.some(Boolean));
-  add(main, [pageHead({ title: routeH1("settings") }),
-    el("nav", { class: "actions settings-jumps", "aria-label": "Administration sections" },
-      groups.map(([part, title]) => el("button", { type: "button", class: "btn btn-secondary",
-        text: title, onclick: () => focusSettingsPart(part) }))),
-    ...groups.map(([part, title, panels]) => settingsGroup(part, title, panels))]);
+  const nav = el("nav", { id: "settings-sections", class: "actions settings-jumps", "aria-label": "Administration sections" });
+  const sections = groups.map(([part, title, panels]) => {
+    const group = settingsGroup(part, title, panels);
+    const button = el("button", { type: "button", class: "btn btn-secondary", "aria-controls": group.id,
+      text: title, onclick: () => {
+        if (nav.openPart(part)) history.replaceState(history.state, "", `#/settings?part=${part}`);
+      } });
+    nav.append(button);
+    return { group, button };
+  });
+  const profile = state.profile, profileId = profile?.id;
+  // Group choices and same-page deep links keep every form and any in-flight save in its original panel.
+  nav.openPart = part => {
+    if (!nav.isConnected || token !== routeToken || state.profile !== profile || profile?.id !== profileId || !isAdminProfile()) return false;
+    const target = part ? byId(`settings-${part}`) : null;
+    const active = target?.closest(".settings-group") || sections[0].group;
+    for (const { group, button } of sections) {
+      group.hidden = group !== active;
+      button.setAttribute("aria-expanded", String(!group.hidden));
+      button.setAttribute("class", group.hidden ? "btn btn-secondary" : "btn btn-primary");
+    }
+    if (target && active.contains(target)) {
+      target.setAttribute("tabindex", "-1");
+      target.focus({ preventScroll: true });
+      target.scrollIntoView?.({ block: "start" });
+    }
+    return true;
+  };
+  add(main, [pageHead({ title: routeH1("settings") }), nav, ...sections.map(section => section.group)]);
   byId("sim-settings").hidden = true;
   afterRender();
-  const part = params && params.get("part");
-  if (part) focusSettingsPart(part);
+  nav.openPart(params?.get("part"));
   if (state.simulations) renderSimulations(state.simulations);
   if (state.status) renderVersionStatus(state.status);
   settingsSimulations(token);

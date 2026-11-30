@@ -54,6 +54,10 @@ run('shopping-reviews',async review=>{
         listing:{set:'sft',collector_number:'1',finish:'nonfoil',price_aud:'3.00',stock:2,copies:2,condition:'Near Mint',language:'English'},more:[]};
       const basket={key:'mtgmate',shop:'MTGMate',read:true,counts_stock:true,fetched_at:quote.fetched_at,rows:[item],add_ons:[],unconfirmed:[],unknown:[],not_checked:[],
         total_aud:'6.00',priced:1,unpriced:0,cards:2};
+      const tokenRow={front:'Spirit',back:'Construct',set:'sft',front_collector_number:'4',back_collector_number:'11',
+        finish:'foil',quantity:'2',front_details:'flying',back_details:'1/1',notes:''};
+      const productRow={name:'Llanowar Elves',set:'sft',collector_number:'1',finish:'nonfoil',quantity:'3',deck:'Fixture deck',section:'Main'};
+      const csv=row=>[Object.keys(row).join(','),Object.values(row).join(',')].join('\n');
       const change={row:1,name:card.name,old:{listed_aud:'0.50',listed_at:'Old fixture shop',in_stock:'no',checked:'2026-11-01'},
         new:{listed_aud:'3.00',listed_at:'MTGMate',in_stock:'yes',checked:'2026-11-11'}};
       const reply=(route,body)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
@@ -76,7 +80,9 @@ run('shopping-reviews',async review=>{
         assert.equal(body.record.seller,'MTGMate');assert.equal(body.expect,'q1');
         assert.deepEqual(body.cards,{rows:[{name:'Llanowar Elves',set:'sft',collector_number:'1',finish:'nonfoil',quantity:2,condition:'',language:'',notes:''}],checks:[]});
         assert.deepEqual(body.fulfils,[{row:1,quantity:2}]);assert(!JSON.stringify(body).includes('price_aud'));
-        return reply(route,{preview:'synthetic-order',tables:{written:[],skipped:[]},watchlist_reduced:[{name:card.name,quantity:2,left:1}]});
+        assert.equal(body.tokens.csv,csv(tokenRow));assert.equal(body.product.csv,csv(productRow));
+        return reply(route,{preview:'synthetic-order',tables:{written:[],skipped:[]},watchlist_reduced:[{name:card.name,quantity:2,left:1}],
+          component_rows:{tokens:[tokenRow],product:[productRow]},warnings:['Check the product printing.']});
       }));
       await page.goto(review.pageUrl('/#/shopping',theme),{waitUntil:'domcontentloaded'});
       await page.getByRole('heading',{name:'Shopping',exact:true}).waitFor();
@@ -109,8 +115,29 @@ run('shopping-reviews',async review=>{
         assert.equal(await dialog.locator('[data-order-fulfils-quantity="1"]').inputValue(),'2');
         assert.equal(await dialog.locator('[data-order-fulfils="2"]').isChecked(),false);
         assert.equal(result.requests.length,0);assert((await dialog.innerText()).includes('need checking'));
+        await dialog.getByText('Token or reminder singles',{exact:true}).click();
+        await dialog.locator('[data-order-field=tokens_csv]').fill(csv(tokenRow));
+        await dialog.getByText('A sealed product',{exact:true}).click();
+        await dialog.locator('[data-order-field=product_stem]').fill('fixture-product');
+        await dialog.locator('[data-order-field=product_csv]').fill(csv(productRow));
         await dialog.getByRole('button',{name:'Preview order',exact:true}).click();
         await dialog.getByRole('button',{name:'Save order',exact:true}).waitFor({state:'visible'});assert.equal(result.requests.length,1);
+        const preview=dialog.locator('.shop-order-preview');
+        assert((await preview.innerText()).includes('2 × Spirit // Construct'));
+        assert((await preview.innerText()).includes('SFT front #4 back #11 · foil · Front: flying · Back: 1/1'));
+        assert((await preview.innerText()).includes('SFT #1 · nonfoil · Fixture deck · Main'));
+        assert((await preview.innerText()).includes('Check the product printing.'));
+        assert((await preview.innerText()).includes('2 ordered, 1 left queued'));
+        const raw=preview.locator('pre').first();
+        assert(!(await raw.isVisible()));
+        await preview.getByText('Original CSV',{exact:true}).first().click();
+        assert.equal(await raw.innerText(),csv(tokenRow));
+        await preview.getByText('Original CSV',{exact:true}).first().click();
+        if(width===393){
+          await page.setViewportSize({width:320,height:spec.height});
+          assert(await dialog.locator('.sheet-body').evaluate(node=>node.scrollWidth<=node.clientWidth+1));
+          await page.setViewportSize({width,height:spec.height});
+        }
         result.png=`${mode}-${width}-${theme}.png`;await page.screenshot({path:path.join(review.out,result.png),animations:'disabled'});
         await dialog.getByRole('button',{name:'Cancel',exact:true}).click();assert.equal(result.requests.length,1);
         if(width===393 && theme==='light')result.orderPasteWidths=await checkOrderPasteWidths(page);

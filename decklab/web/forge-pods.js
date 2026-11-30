@@ -263,8 +263,8 @@ function fpAnswer(ctx, answer) {
     if (answer.notice) ctx.live.append(el("p", { class: "note", text: answer.notice }));
     if (answer.error) ctx.live.append(markedBox("crit", "h2", "The last run did not finish", el("p", { text: answer.error })));
   });
-  clear(ctx.result).append(fpResultPart(answer));
-  add(clear(ctx.history), [fpHistoryPart(answer)]);
+  replaceMatchupContent(ctx.result, () => add(clear(ctx.result), [fpResultPart(answer)]));
+  replaceMatchupContent(ctx.history, () => add(clear(ctx.history), [fpHistoryPart(answer)]));
   fpControls(ctx);
 }
 
@@ -431,10 +431,27 @@ function fpSeatBreakdown(deck, seats) {
     })));
 }
 
-/** A pod uses the whole 0–100% range; the head-to-head bar's 50% centre would be misleading here. */
+/** Each pod row uses the same 0–100% scale, with a mark at the four-deck equal share. */
+function fpShareRow(title, row, counted) {
+  const rate = row.rate, range = row.range;
+  const known = counted > 0 && fpFinite(rate) && rate >= 0 && rate <= 1;
+  const interval = known && Array.isArray(range) && range.length === 2 && range.every(fpFinite) &&
+    range[0] >= 0 && range[0] <= range[1] && range[1] <= 1;
+  return el("li", { class: "fp-share" },
+    el("div", { class: "fp-share-head" }, el("h3", { text: title }),
+      el("strong", { class: "sim-num", text: known ? `${simPoints(rate)}%` : "Share unavailable" })),
+    known ? el("div", { class: "fp-share-stats" },
+      el("span", { class: "fp-share-plot", "aria-hidden": "true" },
+        interval ? el("span", { class: "range-band",
+          style: `left: ${rangePct(range[0])}; width: ${rangePct(range[1] - range[0])}` }) : null,
+        el("span", { class: "range-point", style: `left: ${rangePct(rate)}` })),
+      el("span", { class: "sub" }, interval
+        ? simNumbers(`95% range ${simPoints(range[0])}–${simPoints(range[1])}%`) : "95% range unavailable")) : null);
+}
+
 function fpResultPart(answer) {
   const result = answer?.result;
-  if (!result) return emptyBox("No simulated pod result saved yet.");
+  if (!result) return null;
   const summary = result.summary || result;
   const counted = summary.counted;
   const sides = result.sides || answer.sides || result.decks || [];
@@ -443,8 +460,7 @@ function fpResultPart(answer) {
     ? sides.map(side => ({ ...byDeck[side.id], ...side })) : result.decks || [];
   const section = el("section", { class: "box fp-results", "aria-labelledby": "fp-results-heading" },
     el("h2", { id: "fp-results-heading", text: "Pod win shares" }),
-    el("p", { class: "sub", text: "Forge simulation · 4-player Commander · Default AI" }),
-    el("p", { class: "note", text: "Use the results to compare the decks in this pod. Individual games cannot be replayed exactly." }));
+    el("p", { class: "sub", text: "Forge simulation · 4-player Commander · Default AI" }));
   const planned = result.planned ?? result.games, completed = result.completed ?? summary.pods;
   if (Number.isInteger(planned) && planned > 0 && Number.isInteger(completed) && completed >= 0) {
     const remaining = Number.isInteger(result.remaining) ? result.remaining : Math.max(0, planned - completed);
@@ -458,36 +474,35 @@ function fpResultPart(answer) {
     section.append(el("p", { text: "This saved result does not have complete win-share statistics." }));
     return section;
   }
-  section.append(el("p", { text: `${thousands(counted)} counted pod games. Equal shares would be 25% per deck. The 95% Wilson ranges describe sampling uncertainty.` }),
-    el("ul", { class: "fp-shares" }, rows.map((row, index) => {
-      const side = sides.find(deck => deck.id === row.id) || sides[index] || row;
-      const rate = row.rate, range = row.range;
-      const validRate = fpFinite(rate) && rate >= 0 && rate <= 1;
-      const validRange = Array.isArray(range) && range.length === 2 && range.every(fpFinite) &&
-        range[0] >= 0 && range[0] <= range[1] && range[1] <= 1;
-      const known = validRate && validRange && counted > 0;
-      const source = fpPreconSource(side);
-      const list = side.version === "target" || side.version === "owned" ? listName(side.version) : "List version unavailable";
-      const reference = FP_KEY.test(side.card_sha || "") ? `List ID ${side.card_sha.slice(0, 8)}` : null;
-      return el("li", { class: "fp-share" },
-        el("h3", { text: side.title || row.title || `Deck ${index + 1}` }),
-        el("p", { class: "sub" }, source || list, reference ? ` · ${reference}` : null),
-        winRateFigure(known ? { value: rate, low: range[0], high: range[1] } : null,
-          { size: "hero", what: "Pod win share" }),
-        el("p", { class: "sub", text: Number.isInteger(row.wins) && row.wins >= 0
-          ? `${plural(row.wins, "win")} in ${thousands(counted)} counted pods` : "Wins not recorded" }));
-    })), el("p", { class: "sub", text: metaWords(
+  const shares = el("ul", { class: "fp-shares", role: "list", "aria-label": "Win shares and 95% ranges" });
+  const lists = el("ul");
+  for (const [index, row] of rows.entries()) {
+    const side = sides.find(deck => deck.id === row.id) || sides[index] || row;
+    const title = side.title || row.title || `Deck ${index + 1}`;
+    shares.append(fpShareRow(title, row, counted));
+    const list = side.version === "target" || side.version === "owned" ? listName(side.version) : "List version unavailable";
+    const reference = FP_KEY.test(side.card_sha || "") ? `List ID ${side.card_sha.slice(0, 8)}` : null;
+    const wins = Number.isInteger(row.wins) && row.wins >= 0
+      ? `${plural(row.wins, "win")} in ${thousands(counted)} counted pods` : "Wins not recorded";
+    lists.append(el("li", {}, el("strong", { text: title }), " · ", fpPreconSource(side) || list,
+      ` · ${metaWords(reference, wins)}`));
+  }
+  section.append(el("p", { text: `${thousands(counted)} counted pod games · Equal share 25%` }), shares,
+    el("p", { class: "sub", text: metaWords(
       Number.isInteger(summary.draws) ? `${plural(summary.draws, "draw")} recorded` : null,
       Number.isInteger(summary.clock_stops) ? `${plural(summary.clock_stops, "clock stop")} excluded` : null,
       Number.isInteger(summary.failed_batches) ? `${plural(summary.failed_batches, "failed batch", "failed batches")}` : null) }));
-  if (answer.lineup || result.lineup) add(section, [fpSeatBreakdown(sides[0], byDeck?.[sides[0]?.id]?.by_seat)]);
-  if (result.note) section.append(el("p", { class: "sub", text: result.note }));
+  section.append(el("details", { class: "more fp-result-details" }, el("summary", { text: "Details" }), lists,
+    answer.lineup || result.lineup ? fpSeatBreakdown(sides[0], byDeck?.[sides[0]?.id]?.by_seat) : null,
+    el("p", { class: "sub", text: "The bands show 95% Wilson ranges on a 0–100% scale. The dashed mark is an equal share. Individual games cannot be replayed exactly." }),
+    result.note ? el("p", { class: "sub", text: result.note }) : null));
   return section;
 }
 
 function fpHistoryPart(answer) {
   const results = (answer.results || []).filter(result => FP_KEY.test(result.key || ""));
-  if (!results.length) return null;
+  if (!results.length) return !answer.key && Array.isArray(answer.results)
+    ? emptyBox("No saved pod runs yet.") : null;
   return el("section", { class: "fp-history-list", "aria-labelledby": "fp-history-heading" },
     el("h2", { id: "fp-history-heading", text: "Saved pod runs" }),
     el("ul", { class: "mu-list" }, results.map(result => el("li", {},

@@ -97,37 +97,20 @@ function playPodActions(data, deckId, version = "target", chooseList = false) {
   if (!Array.isArray(data.pods) || !Array.isArray(data.pod_lists)) return null;
   const actions = el("div", { class: "actions play-pod-actions", role: "group", "aria-label": "Real Commander pod actions" });
   const canRecord = state.profile && data.pod_lists.some(list => podList(list) && list.can_record === true);
-  const resume = podCounterResumeAction(data, actions);
-  if (!canRecord && (!resume || resume.hidden)) return null;
-  if (canRecord) {
-    const launcher = (label, startOnly) => {
-      const button = el("button", { type: "button", class: "btn", text: label, "data-play-pod-action": startOnly ? "start" : "record" });
-      const owner = podOwnerContext(data, button, actions, null, deckId);
-      owner.version = version;
-      owner.chooseList = chooseList;
-      button.addEventListener("click", () => {
-        if (podOwner(owner) && podCounterControlVisible(button)) podForm(owner, null, null, startOnly);
-      });
-      return button;
-    };
-    if (podCounterAvailable()) actions.append(launcher("Start a real pod", true));
-    actions.append(launcher("Record a pod game", false));
-  }
-  if (resume) actions.append(resume);
+  if (!canRecord) return null;
+  const launcher = (label, startOnly) => {
+    const button = el("button", { type: "button", class: startOnly ? "btn btn-primary" : "btn btn-quiet", text: label, "data-play-pod-action": startOnly ? "start" : "record" });
+    const owner = podOwnerContext(data, button, actions, null, deckId);
+    owner.version = version;
+    owner.chooseList = chooseList;
+    button.addEventListener("click", () => {
+      if (podOwner(owner) && podCounterControlVisible(button)) podForm(owner, null, null, startOnly);
+    });
+    return button;
+  };
+  if (podCounterAvailable()) actions.append(launcher("Start a real pod", true));
+  actions.append(launcher("Record a finished game", false));
   return actions;
-}
-
-function playPodSection(data, deckId = "") {
-  if (!Array.isArray(data.pods) || !Array.isArray(data.pod_lists)) return null;
-  const entries = data.pods.filter(entry => podShownRecord(entry?.record));
-  const section = el("section", { class: "play-section", "aria-labelledby": "play-pods-title" },
-    el("div", { class: "play-section-head" }, el("h2", { id: "play-pods-title", tabindex: -1, text: "Recorded Commander pods" })));
-  const summary = deckId ? podResultsPart(data.pod_summary) : null;
-  if (summary) section.append(summary);
-  section.append(entries.length ? el("div", { class: "play-records" }, entries.map(entry => podCard(entry, data)))
-      : emptyBox(deckId ? "No pod games with this deck yet." : "No pod games have been recorded yet."));
-  if (entries.length) section.append(el("p", { class: "sub play-pod-count", text: `${plural(entries.length, "pod game")} recorded.` }));
-  return section;
 }
 
 function podResultsPart(summary) {
@@ -283,7 +266,8 @@ function podForm(owner, preset = null, onSaved = null, startOnly = false) {
         ? "Choose a current replacement list" : "Choose a current list" }), list.children[0] || null);
       list.value = needsChoice ? "" : String(Math.max(0, selected));
       const commander = el("input", { type: "text", maxlength: 600, value: seat.commander || "", "data-pod-commander": id });
-      const deckField = playField("Deck and list", list), commanderField = playField("Commander (optional)", commander);
+      const identity = playDeckIdentity(ctx.data, () => list.value === "" ? null : lists[Number(list.value)]);
+      const deckField = playField("Deck and list", el("span", { class: "play-deck-choice" }, identity.thumb, list)), commanderField = playField("Commander (optional)", commander);
       const replacement = needsReplacement ? el("p", { class: "box box-warn", text: rematchSetup
         ? (lists.some(isCurrentVersion) ? "This deck's list has changed. Choose the current list or a replacement."
           : "The previous list is unavailable. Choose another list or make this an external seat.")
@@ -295,7 +279,7 @@ function podForm(owner, preset = null, onSaved = null, startOnly = false) {
         playField("Player label", player), playField("Playing", type), deckField, commanderField, replacement);
       const row = { seat, player, type, list, commander, lists, box }; ctx.controls.push(row); ctx.seatsBox.append(box);
       for (const node of [player, type, list, commander]) for (const event of ["input", "change"]) node.addEventListener(event, change);
-      type.addEventListener("change", toggle); list.addEventListener("change", toggle);
+      type.addEventListener("change", toggle); list.addEventListener("change", () => { toggle(); identity.update(); });
       player.addEventListener("input", () => results()); toggle();
     }
     results(!ctx.result.value ? correction?.result || preset?.result || "" : ctx.result.value);
@@ -347,7 +331,7 @@ function podCounterResumeAction(data, section) {
     const packet = podLifeSaved(data);
     clear(host); host.hidden = !packet;
     if (!packet) return;
-    const button = el("button", { type: "button", class: "btn", text: "Resume pod counter" });
+    const button = el("button", { type: "button", class: "btn btn-primary", text: "Resume pod counter" });
     host.append(button);
     const owner = podOwnerContext(data, button, host);
     owner.frame = section; owner.frameParent = main;

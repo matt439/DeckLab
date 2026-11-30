@@ -45,10 +45,13 @@ class CommanderReadinessUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_clean_summary_is_first_and_distinguishes_aim_from_certification(self):
+    def test_verdict_and_key_cards_lead_and_the_summary_distinguishes_aim_from_certification(self):
         self.run_js("""
           const node = showReadiness(readinessPage());
-          assert.equal(panel('overview').children[0], node);
+          const overview = panel('overview').children;
+          assert(overview[0].matches('.deck-overview-stats'));
+          assert(overview[1].matches('.deck-key'));
+          assert(overview.indexOf(node) > 1);
           assert.equal(summaryText(node), 'Aims for Bracket 2: no Game Changers, extra turns, mass land denial or two-card combos found.');
           assert(node.textContent.includes("Combos of four or more cards, combos needing a card that isn't named, chained or repeated extra turns"));
           assert(node.textContent.includes("Named two- and three-card combos from Commander Spellbook's list are checked, and the list can miss some."));
@@ -167,15 +170,20 @@ class CommanderReadinessUiTests(unittest.TestCase):
 
     def test_the_stats_panel_lists_combos_too(self):
         self.run_js("""
-          const panelFor = (data) => {
+          const panelFor = (data, checks = {}) => {
             Object.assign(data.stats.commander, {size:{cards:100,expected:100,ok:true}, commanders:['Elf'],
               eligibility:{ok:true,problems:[]}, singleton:{ok:true,duplicates:[],allowed:[]},
               identity:{checked:true,ok:true,outside:[]}, colour_identity:'G',
-              legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[]});
+              legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[], ...checks});
             return commanderPanel(data.stats, data.summary);
           };
           const found = panelFor(listed(3, [combo(['Elf','Bolt'])]));
           assert(found.textContent.includes('Two-card combos: 1'));
+          const passed = found.querySelector('.passed-checks');
+          assert(!passed.open);
+          assert.equal(passed.querySelector('summary').textContent, '8 checks passed');
+          assert(!passed.textContent.includes('Two-card combos: 1'));
+          assert(passed.textContent.includes('One copy of each card'));
           assert(found.textContent.includes('The list holds both pieces of this combo'));
           assert(found.querySelector('.commander-combos').querySelector('a'));
           const none = panelFor(readinessPage());
@@ -183,6 +191,21 @@ class CommanderReadinessUiTests(unittest.TestCase):
           const unread = panelFor(readinessPage({combos:{checked:false, reason:'no list'}}));
           assert(unread.textContent.includes('Two-card combos: not checked'));
           assert(unread.textContent.includes('Not checked (combo list unavailable).'));
+          assert(!unread.querySelector('.passed-checks').textContent.includes('Two-card combos'));
+          const noTags = panelFor(readinessPage({game_changers:null}));
+          assert(noTags.querySelector('.checks').textContent.includes('Game Changers: not checked'));
+          assert(!noTags.textContent.includes('Game Changers: 0'));
+          const unknown = readinessPage({unknown_cards:['Unreadable card']});
+          const partial = panelFor(unknown, {identity:{checked:false,ok:true,outside:[]}});
+          assert(statsVerdict(unknown.stats,unknown.summary).textContent.includes('Not fully checked'));
+          assert(partial.textContent.includes('only be checked in part'));
+          assert(partial.textContent.includes('Cards without data: Unreadable card'));
+          assert(!partial.querySelector('.passed-checks').textContent.includes('Ban list'));
+          assert(!partial.textContent.includes('The commander is colourless'));
+          const broken = panelFor(unknown, {ok:false, size:{cards:99,expected:100,ok:false}});
+          assert(broken.querySelector('.checks').textContent.includes('99 of 100 cards'));
+          assert(broken.textContent.includes('Breaks a deck rule'));
+          assert(statsVerdict(unknown.stats,unknown.summary).textContent.includes('Broken'));
         """)
 
     def test_wizards_latest_announcement_is_shown_and_never_called_current_unless_checked(self):

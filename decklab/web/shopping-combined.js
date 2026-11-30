@@ -56,7 +56,7 @@ function shopCombinedSection(view) {
   if (choices.length < SHOP_COMBINED_MIN) return null;
   const combined = shopCombinedState(view);
   const content = el("div", {class: "shop-combined-content"});
-  const choose = el("button", {type: "button", class: "btn shop-combined-choose",
+  const choose = el("button", {type: "button", class: "btn btn-primary shop-combined-choose",
     text: combined.chosen.length ? "Change decks…" : "Choose decks…", onclick: () => shopCombinedSheet(view)});
   content.append(el("div", {class: "actions"}, choose, shopCompareButton(view)));
   if (combined.busy) content.append(loadingBox("Working out what to buy…", {small: true}));
@@ -65,7 +65,7 @@ function shopCombinedSection(view) {
   else if (combined.result) add(content, [shopCombinedResult(combined.result, view)]);
   add(content, [shopCompareContent(view)]);
   return shopSection("shop-combined", "Combined shortages", 0,
-    "Check what to buy to build the Planned lists together. Each available copy goes into one deck. Incoming copies reduce what you need to buy.", content);
+    "Build these Planned lists together. Each physical copy goes into one selected deck. Incoming copies reduce what you need to buy.", content);
 }
 
 /** Tick two or more decks, then Show what to buy. */
@@ -163,8 +163,10 @@ function shopCombinedChosen(view) {
 /** The empty page's way into the combined calculation. */
 function shopCombinedStart(view) {
   if (shopCombinedChoices(view).length < SHOP_COMBINED_MIN) return null;
-  return el("p", {class: "shop-combined-start-line"}, el("button", {type: "button", class: "btn btn-quiet shop-combined-start",
-    text: "Check combined shortages…", onclick: () => shopCombinedSheet(view)}), shopCompareButton(view));
+  return el("div", {class: "shop-combined-start-line"},
+    el("p", {text: "Check combined shortages. Each physical copy goes into one selected deck."}),
+    el("div", {class: "actions"}, el("button", {type: "button", class: "btn btn-primary shop-combined-start",
+      text: "Choose decks…", onclick: () => shopCombinedSheet(view)}), shopCompareButton(view)));
 }
 
 /** A deck's Cards tab, filtered to Missing only when that deck misses something on its own (a card
@@ -173,13 +175,13 @@ function shopCombinedDeckHref(deck) {
   return `${deckHref(deck.id)}&tab=cards${deck.missing_alone > 0 ? "&filter=missing" : ""}`;
 }
 
-/** The chosen decks, the totals beside the single-deck sum, then one row per card still to buy. */
+/** The result leads, followed by the chosen decks and one row per card still to buy. */
 function shopCombinedResult(result, view) {
   const out = [];
   const decks = result.decks || [];
-  out.push(el("p", {class: "shop-combined-decks"}, "For ", ...decks.flatMap((deck, i) => [
+  const selected = el("p", {class: "shop-combined-decks"}, "For ", ...decks.flatMap((deck, i) => [
     i ? (i === decks.length - 1 ? " and " : ", ") : null,
-    el("a", {href: shopCombinedDeckHref(deck), text: deck.title})]).filter(Boolean), "."));
+    el("a", {href: shopCombinedDeckHref(deck), text: deck.title})]).filter(Boolean), ".");
   if (!result.ready) {
     out.push(el("div", {class: "note note-warn", role: "status"},
       el("p", {text: "These decks could not be counted together."}),
@@ -187,7 +189,7 @@ function shopCombinedResult(result, view) {
         error.id ? el("a", {href: deckHref(error.id), text: error.title || error.id}) : null,
         el("span", {text: `${error.id ? ": " : ""}${error.message}`}))))));
     if ((result.warnings || []).length) add(out, [warningsBox(result.warnings, "The home card pool needs review")]);
-    return out;
+    return [...out, selected];
   }
   const totals = result.totals || {};
   const pack = el("a", {class: "btn", href: `#/assembly?decks=${encodeURIComponent(decks.map(deck => deck.id).join(","))}`,
@@ -196,7 +198,7 @@ function shopCombinedResult(result, view) {
     out.push(emptyBox(totals.on_the_way
       ? `Nothing to buy. Wait for ${plural(totals.on_the_way, "incoming copy", "incoming copies")} before building these decks together.`
       : "Nothing to buy. These decks can all be built at the same time.", pack));
-    return out;
+    return [...out, selected];
   }
   const extra = (totals.copies || 0) - (totals.copies_alone || 0);
   out.push(el("p", {class: "shop-combined-totals"},
@@ -205,7 +207,7 @@ function shopCombinedResult(result, view) {
       ? `, ${extra} more than the decks miss one at a time (${totals.copies_alone}), because they need the same copies.`
       : "."),
     totals.on_the_way ? el("span", {class: "chips"}, status("info", `${totals.on_the_way} on the way counted`)) : null));
-  out.push(el("div", {class: "actions shop-combined-queue-line"}, pack,
+  out.push(selected, el("div", {class: "actions shop-combined-queue-line"}, pack,
     view && shopCombinedQueueOffered(view)
       ? el("button", {type: "button", class: "btn shop-combined-queue shop-queue-write", text: "Review combined queue…",
         disabled: view.busy || view.stale, onclick: () => shopCombinedQueue(view)}) : null));
@@ -219,18 +221,20 @@ function shopCombinedRow(item, queue = []) {
   const competing = item.missing - (item.missing_alone || 0);
   const incoming = (item.on_the_way || []).reduce((sum, source) => sum + source.copies, 0);
   const freeNow = Math.max(0, item.need - item.missing - incoming);
-  const row = cardRow(item.card || null, {name: item.name, qty: item.missing, aside: null,
+  const row = cardRow(item.card || null, {name: item.name, aside: null,
     meta: `${plural(item.missing, "copy", "copies")} to buy · ${item.need} wanted · ${freeNow} available now`,
-    unknownMeta: "Missing from the chosen Planned lists", viewerGroup: "shopping-combined"});
+    chips: [shopQueuedChip(queued)], viewerGroup: "shopping-combined"});
   const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
     (item.decks || []).map(deck => el("li", {},
       el("a", {href: shopCombinedDeckHref(deck)}, el("span", {class: "shop-missing-deck-label"}, deck.title,
         el("span", {class: "shop-missing-count", text: ` ×${deck.need}`}))))));
-  const chips = [shopQueuedChip(queued), competing > 0 ? status("warn", `${competing} more because the decks share it`) : null,
+  const chips = [competing > 0 ? status("warn", `${competing} more because the decks share it`) : null,
     item.lent_out ? status("warn", `${item.lent_out} lent out`) : null,
     ...(item.on_the_way || []).map(way => status("info", `${way.copies} on the way (${way.source})`))].filter(Boolean);
   const held = (item.held_elsewhere || []).length ? el("small", {class: "shop-combined-held",
     text: "Held by " + item.held_elsewhere.map(h => `${h.title} ×${h.copies}`).join(", ")}) : null;
-  return el("article", {class: "shop-missing-card shop-combined-card", "data-combined-card": item.name}, row, wants,
-    el("div", {class: "shop-missing-facts"}, chips), shopQueuedList(queued), held);
+  return el("article", {class: "shop-missing-card shop-combined-card", "data-combined-card": item.name}, row,
+    el("details", {class: "shop-missing-details"},
+      el("summary", {text: "Decks and available copies", "aria-label": `Decks and available copies for ${item.name}`}),
+      wants, el("div", {class: "shop-missing-facts"}, chips), shopQueuedList(queued), held));
 }

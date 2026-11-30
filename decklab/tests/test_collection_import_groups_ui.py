@@ -127,6 +127,13 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           for (const line of ['2', '4', '6']) assert(outcome.includes(line));
           assert(outcome.includes('2 valid cards'));
           assert(/before.*combin/i.test(ctx.area.textContent));
+          const table = ctx.groupReview.outcome.querySelector('.col-import-table');
+          same(table.querySelectorAll('th').map(node => node.textContent), ['Line', 'Card and printing', 'Qty']);
+          const retained = table.querySelector('tbody').children[0].children;
+          assert.equal(retained[0].textContent, '3');
+          assert(retained[1].textContent.includes('Llanowar Elves'));
+          assert(retained[1].textContent.includes('FDN 227 · Non-foil'));
+          assert.equal(retained[2].textContent, '3');
         """)
 
     def test_busy_import_freezes_native_choices_and_sends_the_reviewed_group_snapshot(self):

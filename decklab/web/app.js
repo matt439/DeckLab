@@ -366,6 +366,11 @@ window.addEventListener("hashchange", (event) => {
   if (editorGuard(old, location.hash)) return;
   state.scroll.set(old, { y: window.scrollY, anchor: readingAnchor() });     // the page left is still drawn
   jump = null;
+  // Following an Administration deep link while already there keeps unsaved fields in the other groups.
+  if (old.split("?")[0] === "#/settings" && !document.querySelector("dialog[open]")) {
+    const { path, params } = parseHash();
+    if (path === "settings" && byId("settings-sections")?.openPart(params.get("part"))) return;
+  }
   if (location.hash === "" || location.hash.startsWith("#/")) route();
 });
 

@@ -101,6 +101,8 @@ function packChooserAfterDraw(view, saved) {
     const key = group.getAttribute("data-pack-group");
     if (ctx.groups.has(key)) group.open = ctx.groups.get(key);
   }
+  const titles = view.selected.map(picked => view.choices.find(choice => choice.id === picked.id)?.title).filter(Boolean);
+  view.chooserSummary.textContent = titles.join(" · ");
   packChooserSync(view);
   if (!saved || !packChooserHere(view)) return;
   packChooserScroller(view).scrollTop = saved.scroll;
@@ -113,9 +115,14 @@ function packChooserSync(view) {
   if (!ctx || ctx.disposed) return;
   const count = view.selected.length, blocked = Boolean(view.saving || view.reviewing);
   view.chooserCount.textContent = count ? ` · ${count} chosen` : "";
-  view.chooserLaunch.textContent = count ? `Decks · ${count} chosen` : "Decks";
+  view.chooserLaunch.textContent = count ? "Change decks" : "Choose decks";
+  view.chooserLaunch.classList.toggle("btn-primary", !count);
+  view.chooserLaunch.classList.toggle("btn-quiet", Boolean(count));
   view.chooserLaunch.disabled = blocked;
-  view.chooserEmpty.hidden = Boolean(view.choices.length);
+  const eligible = Boolean(view.choices.length);
+  view.chooserEntry.hidden = view.chooserLaunch.hidden = ctx.wide || !eligible;
+  view.chooserSlot.hidden = view.chooserRail.hidden = !ctx.wide || !eligible;
+  view.chooserEmpty.hidden = eligible;
   view.chooserDismiss.textContent = count ? "Show the plan" : "Close";
   view.chooserDismiss.setAttribute("class", `btn pack-chooser-dismiss${count ? " btn-primary pack-show-plan" : ""}`);
   if (ctx.sheet) ctx.sheet.heading.textContent = count ? `Decks · ${count} chosen` : "Decks";
@@ -141,7 +148,7 @@ function packChooserClose(view, focus = true) {
 
 function packRevealChooser(view) {
   const ctx = view.chooserState;
-  if (!ctx || !packChooserHere(view) || view.saving || view.reviewing) return;
+  if (!ctx || !view.choices.length || !packChooserHere(view) || view.saving || view.reviewing) return;
   if (ctx.wide) { packChooserFocus(view, null); return; }
   if (ctx.sheet && !ctx.sheet.closed) { ctx.sheet.heading.focus(); return; }
   let sheet;
@@ -197,9 +204,7 @@ function packInitChooser(view) {
     packChooserClose(view, false);
     packChooserMove(view.chooser, wide ? view.chooserRail : null);
     if (wide) view.chooser.scrollTop = ctx.scroll;
-    view.chooserLaunch.hidden = wide;
-    view.chooserRail.hidden = !wide;
-    view.chooserSlot.hidden = !wide;
+    packChooserSync(view);
     if (inside) {
       if (wide) packChooserFocus(view, saved);
       else view.chooserLaunch.focus();
@@ -208,9 +213,6 @@ function packInitChooser(view) {
   if (media.addEventListener) media.addEventListener("change", ctx.change);
   else media.addListener?.(ctx.change);
   packingChoosers.add(view);
-  view.chooserLaunch.hidden = ctx.wide;
-  view.chooserRail.hidden = !ctx.wide;
-  view.chooserSlot.hidden = !ctx.wide;
   packChooserMove(view.chooser, ctx.wide ? view.chooserRail : null);
   packChooserSync(view);
 }

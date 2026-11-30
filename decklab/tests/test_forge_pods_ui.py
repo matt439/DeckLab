@@ -175,6 +175,25 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes.length,0);assert.equal(calls.length,0);
         """)
 
+    def test_share_rows_distinguish_zero_from_unknown_and_keep_revision_details_together(self):
+        self.run_js(r"""
+          const sides=result.sides.map(side=>({...side,card_sha:key}));
+          const by_deck={...summary.by_deck,
+            [sides[0].id]:{wins:0,rate:0,range:[0,.27]},
+            [sides[1].id]:{wins:2,rate:.2,range:null},
+            [sides[2].id]:{wins:1,rate:null,range:null}};
+          const saved={...result,sides,summary:{...summary,by_deck}};
+          const section=fpResultPart(packet({key,result:saved}));
+          const rows=section.querySelectorAll('.fp-share');
+          same(rows.map(row=>row.querySelector('h3').textContent),sides.map(side=>side.title));
+          assert(rows[0].textContent.includes('0%'));assert(rows[0].textContent.includes('95% range 0–27%'));
+          assert(rows[1].textContent.includes('20%'));assert(rows[1].textContent.includes('95% range unavailable'));
+          assert(rows[2].textContent.includes('Share unavailable'));assert(!rows[2].querySelector('.fp-share-plot'));
+          assert(!section.querySelector('.fp-shares').textContent.includes('List ID'));
+          assert(section.querySelector('details').textContent.includes('List ID aaaaaaaa'));
+          assert.equal(writes.length,0);assert.equal(calls.length,0);
+        """)
+
     def test_stop_requires_confirmation_and_keeps_finished_result(self):
         self.run_js(r"""
           await draw({key,sides:result.sides,result,status:'running',
@@ -260,6 +279,22 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(JSON.stringify(main.querySelectorAll('.fp-deck').map(node=>node.value)),JSON.stringify(selected));
           assert(!blocked(button('Check this pod')));assert(blocked(button('Start')));
           assert.equal(writes.length,2);
+        """)
+
+    def test_chooser_uses_history_for_empty_state_and_keeps_focus_on_a_saved_run(self):
+        self.run_js(r"""
+          await draw();const savedRuns=main.querySelector('.fp-history');
+          assert.equal(main.querySelector('.fp-result').textContent,'');
+          assert(savedRuns.textContent.includes('No saved pod runs yet.'));
+          readAnswer=packet({results:[result,{...result,key:otherKey}]});await matchupRefresh.refresh();
+          assert(!main.textContent.includes('No saved'));assert.equal(main.querySelector('.fp-result').textContent,'');
+          const link=savedRuns.querySelectorAll('a')[1];link.focus();
+          readAnswer=packet({results:[{...result,key:otherKey,summary:{...summary,counted:11}},result]});
+          await matchupRefresh.refresh();
+          assert(savedRuns.contains(document.activeElement));
+          assert.equal(document.activeElement.getAttribute('href'),fpHref(otherKey));
+          assert(document.activeElement.textContent.includes('11 counted pod games'));
+          assert.equal(writes.length,0);
         """)
 
     def test_saved_run_bookmark_reads_its_key_and_history_links_saved_statistics(self):

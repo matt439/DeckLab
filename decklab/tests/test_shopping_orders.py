@@ -86,6 +86,8 @@ class OrderApiTests:
         result = shopping_orders.preview_order(json.dumps(data))
         self.assertEqual(result["summary"], summary.text)
         self.assertEqual(result["counts"], summary.counts)
+        self.assertEqual(result["component_rows"], {kind: operation.params[kind]["rows"]
+                                                    for kind in ("tokens", "product")})
         self.assertEqual(result["tables"], summary.extra["tables"])
         self.assertEqual(result["changes"], inventory.changed_labels(before, expected))
         self.assertEqual(result["watchlist_reduced"], [

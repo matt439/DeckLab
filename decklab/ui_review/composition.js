@@ -189,6 +189,17 @@ run('composition', async review => {
       assert.equal(result.metrics.innerWidth,spec.width);
       assert(result.metrics.scrollWidth <= result.metrics.clientWidth, 'Document-wide overflow');
       if (spec.route === routes.commander && spec.width === 393 && !spec.scrollTo) {
+        const cover = page.locator('.deck-head-cover');
+        const key = page.locator('#h-key');
+        assert(await cover.isVisible());
+        result.overviewKeyCardsY = await key.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.overviewKeyCardsY < 1400, 'Overview buries the key cards');
+        await page.getByRole('tab', {name:'Check deck', exact:true}).click();
+        const curve = page.locator('#h-curve');
+        result.checkDeckCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.checkDeckCurveY < 1600, 'Check deck buries the mana curve');
+        assert(await page.locator('#sec-stats .passed-checks > summary').isVisible());
+        await page.getByRole('tab', {name:'Overview', exact:true}).click();
         await page.setViewportSize({ width: 320, height: spec.height });
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
         const rules = page.locator('.deck-overview-stats .verdict').filter({ hasText: 'Deck rules' });
@@ -201,6 +212,22 @@ run('composition', async review => {
         assert.equal(v.label, 'Followed');
         assert(v.scrollWidth <= v.clientWidth && v.pageWidth <= v.viewport,
           'Commander verdict overflows at 320px with doubled text');
+        // Exercise the live hand controls without starting a goldfish simulation.
+        await page.route('**/api/goldfish?*', route => route.fulfill({json:{
+          status:'error', error:'Simulation unavailable in the hand fixture.'}}));
+        await page.goto(review.pageUrl(spec.route + '&tab=practice',spec.theme));
+        await page.waitForFunction(() => document.activeElement?.id === 'sec-hands');
+        const deal = page.getByRole('button', {name:'Deal seven',exact:true});
+        const practice = await deal.evaluate(button => {
+          const rect = button.getBoundingClientRect();
+          const bottom = document.querySelector('.tabbar')?.getBoundingClientRect().top || innerHeight;
+          return {top:rect.top, bottom:rect.bottom, available:bottom, width:document.documentElement.scrollWidth};
+        });
+        result.practiceAt320 = practice;
+        assert(practice.top >= 0 && practice.bottom <= practice.available && practice.width === 320,
+          'A fresh Practice link must put Deal seven within the phone viewport');
+        await deal.click();
+        assert.equal(await page.locator('#sec-hands .hands-cards > li').count(), 7);
       }
       if (spec.case === 'library-failed' && review.options.strictConsole) {
         const expected = result.http_errors.filter(e => e.url === '/api/decks' && e.status === 503 && e.category === 'expected_failure_state');

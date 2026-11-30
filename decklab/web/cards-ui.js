@@ -141,6 +141,16 @@ function cardTile(card, opts = {}) {
 
 // --------------------------------------------------------------- the row
 
+/** Beside a visible card name, keep the same decorative frame when the art is unavailable. */
+function cardRowThumb(card, wide) {
+  const fallback = () => el("span", { class: "thumb-missing", "aria-hidden": "true" });
+  if (!card?.img_small) return fallback();
+  const image = wide ? cardThumb(card, "thumb", 40, wide)
+    : el("img", { class: "thumb", alt: "", loading: "lazy", decoding: "async", src: card.img_small, width: 40, height: 56 });
+  image.onerror = () => image.replaceWith(fallback());
+  return image;
+}
+
 /** A card as one row of a list (.card-row): thumbnail, copies, the name with one meta line (and chips),
  * then the aside (the mana cost by default). opts:
  *   qty         copies (shown as a number before the name; .qty-one marks 1); null: no column
@@ -153,10 +163,7 @@ function cardTile(card, opts = {}) {
  *               "(min-width: 1600px) 220px"): the normal image is offered there (deck.js cardThumb)
  * Without a card it's a plain <div> that opens nothing. */
 function cardRow(card, opts = {}) {
-  // The name is right beside it, so the thumbnail itself is decorative; the viewer has alt text.
-  const thumb = !(card && card.img_small) ? el("span", { class: "thumb-missing", "aria-hidden": "true" })
-    : opts.thumbWide ? cardThumb(card, "thumb", 40, opts.thumbWide)
-      : el("img", { class: "thumb", alt: "", loading: "lazy", decoding: "async", src: card.img_small, width: 40, height: 56 });
+  const thumb = cardRowThumb(card, opts.thumbWide);
   const hasQty = opts.qty != null;
   const qty = hasQty ? el("span", { class: "qty" + (opts.qty === 1 ? " qty-one" : ""), text: String(opts.qty) }) : null;
   const meta = opts.meta !== undefined ? opts.meta : card ? card.type_line : opts.unknownMeta || "";

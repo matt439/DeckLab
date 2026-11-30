@@ -1,5 +1,17 @@
 # Deck Lab: history
 
+## Deck Lab on a phone (2026-11-30, E11-S30)
+
+Deck Cards keeps the exact printing and full-colour art beside the shortage. The card opens its viewer and the substitute count opens the choices. Held cards with a remaining shortage appear first. Shopping shows a missing card, its queue state and a dated unit offer together. Open **Decks and shop checks** for the lists, printing, condition and stock behind the count.
+
+**Pack decks together** starts with one chooser. **At the table** leads with an existing counter or the choice of Commander pod and 1v1. Finished games and history have their own controls. **Simulate** gives each tested deck a labelled rate and interval, including when the result belongs to an earlier list.
+
+Collection puts its card search before the storage forecast and its import picker before export help. Quick Edit keeps the picture with the card name. Deck Overview brings key cards forward, Check deck groups passed checks, and Practice brings Deal seven into reach. Search results show card pictures. The same review covers sleeve and token browsing, order previews, list differences, rankings, four-player win shares, the library, More, Help and Administration. [Design review and household phone walkthrough](design/phone-visual-review-2026-11-30.md)
+
+Filtered links from Shopping and the library now land on the matching deck cards and retain the filter across list changes. Front-face names count towards shortages, and a substitute selected from the sideboard opens the sideboard line in the editor. Combined shortages keeps the quantity and queue state visible with deck links under **Decks and available copies**. A partial delivery opens on the pending cards counted by its preview.
+
+Game history keeps the chosen format when filtering by deck or retrying. A saved sideboard plan stays readable if its decklist becomes unavailable. Changing the Popular decks format displays the matching results while they refresh. The landscape More and account menus scroll to their final links, search can retry a failed lookup, and each profile’s token search stays in the space where it was entered.
+
 ## Disable Games Portal price checks (2026-11-22, E5-S08)
 
 Games Portal is disabled in nightly price checks and command-line fetches. MTGMate is the only shop offered in Settings. Existing `gamesportal` selections are ignored, and saved prices can still be read with `shops history NAME --shop gamesportal`. [Games Portal terms of service, section 12](https://gamesportal.com.au/policies/terms-of-service)

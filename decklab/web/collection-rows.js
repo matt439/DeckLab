@@ -55,6 +55,9 @@ function drawCollectionRows(data, space, token = null) {
   cv.boxNote = el("p", { class: "sub col-storage-box", hidden: true });
   cv.forecastNote = el("section", { class: "panel col-storage-forecast", hidden: true,
     "aria-label": "Pending delivery storage scenario" });
+  cv.storageSummary = el("summary", { text: "Storage forecast" });
+  cv.storageDetails = el("details", { class: "col-storage-details", hidden: true },
+    cv.storageSummary, cv.boxNote, cv.forecastNote);
   cv.priceNote = el("p", { class: "price-note col-price-note" });
   cv.list = el("div", { class: "col-row-list" });
   cv.preview = el("aside", { class: "col-preview", role: "region", "aria-label": "Selected collection row" });
@@ -63,10 +66,13 @@ function drawCollectionRows(data, space, token = null) {
     el("button", { type: "button", class: "btn col-row-filter-toggle", text: "Filter and sort",
       onclick: () => colRowFilters(cv) }),
     el("div", { class: "filter-chips filter-chips-scroll col-row-filter-options" }, cv.storageChoice, colLocationFilter(cv)));
-  cv.rowActions = el("div", { class: "actions col-row-actions" }, colBulkButton(cv), colBulkSelectionTools(cv), cv.count);
+  cv.rowOptionsLabel = el("summary", { text: cv.editable ? "Edit rows" : "Missing details" });
+  cv.rowActions = el("details", { class: "col-row-actions" },
+    cv.rowOptionsLabel, cv.unrecordedChoice,
+    el("div", { class: "actions" }, colBulkButton(cv), colBulkSelectionTools(cv)), colLocationBatchTools(cv));
   const root = el("div", { class: "collection-page col-rows-page" }, colHead(cv),
-    cv.unsupported ? null : [cv.boxNote, cv.forecastNote, cv.unrecordedChoice, cv.rowTools, cv.rowActions,
-      colLocationBatchTools(cv), cv.storageGuide,
+    cv.unsupported ? null : [cv.rowTools, cv.count,
+      el("div", { class: "col-row-disclosures" }, cv.rowActions, cv.storageDetails), cv.storageGuide,
       el("div", { class: "col-row-layout" }, cv.list, cv.preview), cv.priceNote]);
   cv.root = root;
   $("#main").append(root);
@@ -116,10 +122,11 @@ function drawColRowList(cv) {
   const pageFocus = pager && focused.matches("button") ? {
     label: pager.getAttribute("aria-label"), action: focused.getAttribute("aria-label") } : null;
   const rows = cv.rows || [];
-  cv.rowTools.hidden = cv.rowActions.hidden = cv.preview.hidden = !rows.length;
+  cv.rowTools.hidden = cv.count.hidden = cv.preview.hidden = !rows.length;
   const unrecorded = rows.filter(colUnrecorded).length;
   cv.unrecordedLabel.textContent = `Condition or language not recorded: ${plural(unrecorded, "row")}`;
   cv.unrecordedChoice.hidden = !unrecorded;
+  cv.rowActions.hidden = !rows.length || (!cv.editable && !unrecorded);
   if (!unrecorded) { cv.unrecordedOnly = false; cv.unrecorded.checked = false; }
   // In storage only: offered only when copy availability could be worked out.
   const stored = cv.storage && !cv.storage.error ? rows.filter((row) => colInStorage(cv, row)) : null;
@@ -129,7 +136,6 @@ function drawColRowList(cv) {
     if (!stored) { cv.storageOnly = false; cv.storageBox.checked = false; }
   }
   colLocationFiltersSync(cv);
-  if (cv.sheetSort) colSyncRowSort(cv);
   const shown = colShownRows(cv);
   const selected = shown.find((row) => colKey(row) === cv.selectedKey);
   if (!selected) cv.selectedKey = null;
@@ -137,6 +143,9 @@ function drawColRowList(cv) {
   const cards = rows.reduce((n, row) => n + Number(row.quantity || 0), 0);
   cv.count.textContent = shown.length === rows.length ? `${plural(rows.length, "row")}, ${plural(cards, "card")}`
     : `${num(shown.length)} of ${plural(rows.length, "row")}`;
+  if (cv.storageOnly) cv.count.append(" · In storage only");
+  if (cv.unrecordedOnly) cv.count.append(" · Missing condition or language");
+  if (cv.locationFilter !== "all") cv.count.append(cv.locationFilter === "none" ? " · No location recorded" : ` · ${cv.locationFilter.slice(6)}`);
   const storageOrder = colEffectiveSort(cv).key === "storage";
   if (storageOrder) cv.count.append(" · Storage order");
   cv.storageGuide.hidden = !storageOrder || !cv.storageSetup.containers.some(container => container.order === "colour-type");
@@ -497,9 +506,15 @@ function colCasualRows(cv, shown) {
       } }) : null);
 }
 
-/** A fresh rows answer can add or remove the storage option while the sheet is open. */
-function colSyncRowSort(cv) {
-  const select = cv.sheetSort;
+/** A fresh rows answer can change which filters and filing order are available. */
+function colSyncRowFilters(cv) {
+  if (!cv.sheetFilters) return;
+  const { sort: select, unrecorded, stored } = cv.sheetFilters;
+  select.disabled = cv.busy;
+  unrecorded.disabled = cv.busy || cv.unrecordedChoice.hidden;
+  unrecorded.checked = cv.unrecordedOnly;
+  stored.disabled = cv.busy || cv.storageChoice.hidden;
+  stored.checked = cv.storageOnly;
   const option = select.querySelector('option[value="storage:1"]');
   if (colHasStorageOrder(cv)) {
     if (!option) select.insertBefore(el("option", { value: "storage:1", text: "Storage order" }), select.querySelector("option"));
@@ -511,26 +526,29 @@ function colSyncRowSort(cv) {
 /** The filter and sort sheet uses the same predicates as the toolbar and table headings. */
 function colRowFilters(cv) {
   if (!colActive(cv) || cv.busy || document.querySelector("dialog[open]") || keyboardMenuOpen()) return;
-  const sheet = colOpenSheet("Filter and sort card list", { onClose: () => { cv.sheetSort = null; } });
+  const sheet = colOpenSheet("Filter and sort card list", { onClose: () => { cv.sheetFilters = null; } });
   const redraw = () => { cv.page = 1; cv.casualLimit = COL_CASUAL_ROWS; drawColRowList(cv); };
-  const checkbox = (words, checked, change, disabled = false) => {
-    const box = el("input", { type: "checkbox", disabled }); box.checked = checked;
-    box.addEventListener("change", () => { if (colActive(cv)) { change(box.checked); redraw(); } });
-    return el("label", { class: "choice" }, box, el("span", { text: words }));
-  };
+  const current = control => colActive(cv) && !cv.busy && !sheet.closed && control.isConnected && !control.disabled
+    && sheet.dialog === document.querySelector("dialog[open]") && !keyboardMenuOpen();
+  const checkbox = (source, key) => el("input", { type: "checkbox", onchange: event => {
+    const box = event.currentTarget;
+    if (!current(box)) { box.checked = source.checked; return; }
+    cv[key] = source.checked = box.checked;
+    redraw();
+  } });
+  const unrecorded = checkbox(cv.unrecorded, "unrecordedOnly"), stored = checkbox(cv.storageBox, "storageOnly");
   const sort = el("select", { "aria-label": "Sort card list", onchange: () => {
-    if (sheet.closed || !sort.isConnected || sheet.dialog !== document.querySelector("dialog[open]") ||
-        !colActive(cv) || cv.busy || keyboardMenuOpen()) return;
+    if (!current(sort)) return;
     if (sort.value === "storage:1" && !colHasStorageOrder(cv)) return;
     const [key, dir] = sort.value.split(":"); cv.sort = { key, dir: Number(dir) };
     local.set("collection.rowsSort", sort.value); redraw();
   } }, Object.keys(COL_SORTS).flatMap((key) => [1, -1].map((dir) =>
     el("option", { value: `${key}:${dir}`, text: `${colSortWords(key, cv.prices)}: ${dir === 1 ? "ascending" : "descending"}` }))));
-  cv.sheetSort = sort;
-  colSyncRowSort(cv);
+  cv.sheetFilters = { sort, unrecorded, stored };
+  colSyncRowFilters(cv);
   add(sheet.body, [
-    checkbox("Condition or language not recorded", cv.unrecordedOnly, (on) => { cv.unrecordedOnly = on; cv.unrecorded.checked = on; }),
-    checkbox("In storage only", cv.storageOnly, (on) => { cv.storageOnly = on; cv.storageBox.checked = on; }, !cv.storage || !!cv.storage.error),
+    el("label", { class: "choice" }, unrecorded, el("span", { text: "Condition or language not recorded" })),
+    el("label", { class: "choice" }, stored, el("span", { text: "In storage only" })),
     colLocationFilter(cv, sheet),
     el("label", { class: "field" }, el("span", { text: "Sort" }), sort)]);
   sheetActions(sheet, [{ text: "Done", onclick: () => sheet.close() }]);

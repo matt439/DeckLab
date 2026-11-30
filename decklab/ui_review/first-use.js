@@ -76,7 +76,17 @@ run('first-use', async review => {
           if(mode==='import') {
             await page.getByRole('button',{name:'Import a list',exact:true}).click();
             const sheet = page.locator('dialog[open]').last();
-            await sheet.getByText('Where to export, or start a CSV',{exact:true}).click();
+            const file = sheet.locator('input[type=file]'), sourceHelp = sheet.locator('.col-import-help');
+            await file.waitFor();
+            assert((await file.boundingBox()).y < (await sourceHelp.boundingBox()).y, 'Import should open on the file picker');
+            assert.equal(await sourceHelp.evaluate(node => node.open),false);
+            await sourceHelp.locator('summary').click();
+            const source = sourceHelp.getByRole('combobox',{name:'Export source'});
+            await source.selectOption('ManaBox');
+            assert(await sourceHelp.getByRole('link',{name:'ManaBox help'}).isVisible());
+            await source.selectOption('Moxfield');
+            assert(await sourceHelp.getByRole('link',{name:'Moxfield help'}).isVisible());
+            assert.equal(await sourceHelp.getByRole('link',{name:'ManaBox help'}).count(),0);
             await sheet.getByRole('button',{name:'Download blank collection CSV',exact:true}).waitFor();
             assert((await sheet.innerText()).includes('name-only list'));
           }

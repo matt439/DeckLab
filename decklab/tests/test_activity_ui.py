@@ -79,6 +79,17 @@ class ActivityInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".activity-empty"), null);
         """)
 
+    def test_system_event_names_the_work_and_gives_its_date(self):
+        self.run_js("""
+          const at = new Date(2026, 4, 17, 9, 5).toISOString();
+          api = async () => page([change(7, {actor: "system", actor_name: "System", source: "sync",
+            headline: "System made a change", message: "Refreshed card data", rows: [], at})]);
+          await route();
+          assert.equal(main.querySelector(".activity-headline").textContent, "Refreshed card data");
+          assert.equal(main.querySelector(".activity-message"), null);
+          assert(main.querySelector(".activity-when").textContent.includes("17 May 2026"));
+        """)
+
     def test_filter_chips_by_kind_and_person_follow_the_address(self):
         self.run_js("""
           const reads = [];

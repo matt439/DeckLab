@@ -221,6 +221,45 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(returned.scrolled, 1);
         """)
 
+    def test_a_direct_practice_link_reaches_the_hand_and_preserves_a_return_position(self):
+        self.run_js("""
+          const hash = '#/deck?id=casual%2Ftest&v=target&tab=practice';
+          open(hash);
+          const hand = main.querySelector('#sec-hands');
+          flushTimers();
+          assert.equal(hand.scrolled, 1);
+          assert.equal(document.activeElement, hand);
+          assert(buttonText(hand, 'Deal seven'));
+          state.scroll.set(location.hash, {y: 800});
+          open(hash);
+          flushTimers();
+          assert.equal(main.querySelector('#sec-hands').scrolled, undefined);
+        """)
+
+    def test_filtered_card_links_reach_the_results_and_keep_the_filter_between_lists(self):
+        self.run_js("""
+          const address = deckHref('casual/test', 'target') + '&tab=cards&filter=missing';
+          open(address); flushTimers();
+          const list = main.querySelector('#sec-cards');
+          assert.equal(document.activeElement, list);
+          assert.equal(list.scrolled, 1);
+          const other = main.querySelector('.deck-lists').querySelectorAll('a')[1];
+          assert.equal(other.getAttribute('href'), deckHref('casual/test', 'owned') + '&tab=cards&filter=missing');
+          buttonText(panel('cards').querySelector('.deck-filter'), 'On the way2').click();
+          assert(other.getAttribute('href').endsWith('&tab=cards&filter=coming'));
+          tab('stats').click();
+          assert(other.getAttribute('href').endsWith('&tab=stats'));
+
+          state.scroll.set(address, {y: 900}); open(address); flushTimers();
+          assert.equal(main.querySelector('#sec-cards').scrolled, undefined);
+          const page = makePage(); page.version = 'owned'; page.owned.rows = [];
+          clear(main); location.hash = deckHref('casual/test', 'owned') + '&tab=cards&filter=missing';
+          drawDeck(page, deckViewOf(parseHash().params)); flushTimers();
+          assert(!location.hash.includes('filter='));
+          assert.equal(main.querySelector('#sec-cards').scrolled, undefined);
+          assert(main.querySelector('#sec-cards').textContent.includes('Forest'));
+        """)
+
     def test_banner_answers_can_i_build_it(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
@@ -383,10 +422,10 @@ class DeckPageUiTests(unittest.TestCase):
           const elfRow = cards.querySelectorAll('.card-row').find((r) => r.textContent.includes('Elf'));
           assert(elfRow.textContent.includes('FDN 1 ×4 · M21 2 Foil ×2'), elfRow.textContent);
           assert(elfRow.textContent.includes('2 on the way'));
-          // Bolt: every copy missing, greyed, and held by another deck.
+          // Bolt: every copy visibly marked missing, and held by another deck.
           const boltRow = cards.querySelectorAll('.card-row').find((r) => r.textContent.includes('Bolt'));
           assert(boltRow.classList.contains('is-missing'));
-          assert(boltRow.textContent.includes('Missing') && boltRow.textContent.includes('1 held by Gruul Ramp'));
+          assert(boltRow.textContent.includes('3 missing') && boltRow.textContent.includes('1 held by Gruul Ramp'));
           // Basic lands have no marks; the filters offer only what has cards in it.
           const forestRow = cards.querySelectorAll('.card-row').find((r) => r.textContent.includes('Forest'));
           assert.equal(forestRow.querySelectorAll('.status').length, 0);
@@ -470,9 +509,10 @@ class DeckPageUiTests(unittest.TestCase):
           assert(pic);
           assert.equal(pic.getAttribute('aria-hidden'), 'true');
           assert.equal(pic.querySelector('img').getAttribute('src'), '/img/fdn/1/art_crop');
-          // Without a cover (or one that isn't Deck Lab's own picture) there's nothing beside the title.
+          // Without a cover the same slot holds the deck icon.
           open('#/deck?id=casual%2Ftest&v=target');
-          assert.equal(main.querySelector('.deck-head-cover'), null);
+          assert(main.querySelector('.deck-head-cover').querySelector('.icon-decks'));
+          assert.equal(main.querySelector('.deck-head-cover').querySelector('img'), null);
           // The More item opens the picker; its save draws this deck's page again (route) and forgets the library.
           let picked = null, routed = 0;
           openCoverPicker = (id, onDone) => { picked = [id, onDone]; };
@@ -504,13 +544,14 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(head.querySelector('.deck-head-pips').parentNode.getAttribute('class'), 'deck-meta');
           // A failed picture restores the ordinary text colour and placeholder; the title never vanishes.
           head.querySelector('img').fire('error');
-          assert.equal(head.querySelector('.deck-head-cover'), null);
+          assert.equal(head.querySelector('.deck-head-cover').querySelector('img'), null);
+          assert(head.querySelector('.deck-head-cover').querySelector('.icon-decks'));
           assert.equal(title.querySelector('h1').textContent, 'Test Deck');
           // Unknown art URLs never become a hero request; unknown cards never claim colourless identity.
           page.summary.cover.art = 'https://example.com/picture';
           page.sections = {Deck: [{qty: 1, name: 'Unknown', card: null}]};
           head = deckHeader(page);
-          assert.equal(head.querySelector('.deck-head-cover'), null);
+          assert.equal(head.querySelector('.deck-head-cover').querySelector('img'), null);
           assert.equal(head.querySelector('.deck-stripe'), null);
           assert.equal(head.querySelector('.deck-head-pips'), null);
           assert.equal(head.querySelector('h1').textContent, 'Test Deck');
@@ -742,7 +783,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(rows.length, 2);
           const [first, side] = rows;
           assert(!first.textContent.includes('issing') && first.textContent.includes('1 held by Gruul Ramp'), first.textContent);
-          assert(side.textContent.includes('Missing') && !side.textContent.includes('Gruul Ramp'), side.textContent);
+          assert(side.textContent.includes('1 missing') && !side.textContent.includes('Gruul Ramp'), side.textContent);
           assert(side.classList.contains('is-missing')); assert(!first.classList.contains('is-missing'));
           same(panel('cards').querySelector('.deck-filter').querySelectorAll('button').map((b) => b.textContent),
                ['All', 'Missing1', 'Held elsewhere1']);
@@ -750,11 +791,10 @@ class DeckPageUiTests(unittest.TestCase):
           const part = lineMarks([{lines: [{name: 'Bolt', qty: 2}]}], new Map([['Bolt', {need: 2, missing: 1, coming: 0, held: []}]]));
           const mark = [...part.values()][0];
           same(markChips(mark).map((c) => c.textContent), ['1 of 2 missing']);
-          // Every copy missing: the greyed tile says it, so no chip (only a screen reader's word); the viewer, which
-          // shows the card big in colour, says it in full under its counter.
+          // Even a fully missing card keeps a visible count, with its need and usable copies in the viewer.
           const gone = {need: 1, missing: 1, coming: 0, held: []};
-          assert.equal(markChips(gone).filter((c) => c.classList.contains('status')).length, 0);
-          same(markChips(gone).map((c) => c.textContent), ['Missing']);
+          assert(markChips(gone)[0].matches('.status-warn'));
+          same(markChips(gone).map((c) => c.textContent), ['1 missing']);
           same(markChips(gone, true).map((c) => c.textContent), ['Missing · need 1, here 0']);
           same(markChips(mark, true).map((c) => c.textContent), ['1 of 2 missing · need 2, here 1']);
         """)

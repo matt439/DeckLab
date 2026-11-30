@@ -56,8 +56,8 @@ class GauntletBoardUiTests(unittest.TestCase):
           open();await settle();
           assert.equal(main.querySelector('h1').textContent,'Simulate');
           const views=main.querySelector('.mu-view').querySelectorAll('button').map(b=>b.textContent);
-          same(views,['Against popular decks','1v1 matchups','Field rankings']);
-          assert.equal(button(main,'Against popular decks').getAttribute('aria-pressed'),'true');
+          same(views,['Popular decks','Deck vs deck','Rankings']);
+          assert.equal(button(main,'Popular decks').getAttribute('aria-pressed'),'true');
           same(calls,['/api/gauntlet/board?format=commander']);
           const formats=main.querySelector('.gb-format').querySelectorAll('button').map(b=>b.textContent);
           same(formats,['Commander','60-card']);
@@ -71,14 +71,14 @@ class GauntletBoardUiTests(unittest.TestCase):
           runGate=()=>({may:false,why:'Simulations are paused.'});
           open('view=popular&a=commander/c&av=target');
           assert.equal(pending.length,1);assert(pending[0].url.startsWith('/api/gauntlet/board'));
-          button(main,'1v1 matchups').click();
+          button(main,'Deck vs deck').click();
           same(replaced,['#/matchups?view=matchups']);assert.equal(storage.get('decklab.testing.view'),'matchups');
-          assert.equal(document.activeElement,button(main,'1v1 matchups'));
+          assert.equal(document.activeElement,button(main,'Deck vs deck'));
           assert(pending[0].signal.aborted);
           pending[0].resolve(board('commander',[tested('commander/c','Late answer',.5)]));await settle();
           assert(!main.textContent.includes('Late answer'));assert(!main.textContent.includes('cancelled'));
-          button(main,'Against popular decks').click();
-          assert.equal(document.activeElement,button(main,'Against popular decks'));
+          button(main,'Popular decks').click();
+          assert.equal(document.activeElement,button(main,'Popular decks'));
           same(replaced,['#/matchups?view=matchups','#/matchups?view=popular']);
           assert.equal(pending.length,2);
         """)
@@ -94,15 +94,15 @@ class GauntletBoardUiTests(unittest.TestCase):
           const pairing=button(main,'Simulate a 1v1 matchup');
           assert(pairing.hidden);
           assert(main.querySelector('.gb-scope').textContent.includes('Commander · 1v1 · 20 sampled opponents'));
-          assert.equal(main.querySelector('.gb-help').querySelector('summary').textContent,'About these results');
+          assert(main.querySelector('.gb-help').querySelector('summary').textContent.includes('20 sampled opponents'));
           const rows=main.querySelectorAll('.gb-row');
           assert(rows[0].querySelector('.gb-score').querySelector('.wr'));
           assert(rows[1].querySelector('.gb-score-historical').textContent.includes('Before: 41%'));
           assert(rows[2].querySelector('.gb-score-historical').textContent.includes('older Forge'));
           assert(!rows[1].querySelector('.wr'));assert(!rows[2].querySelector('.wr'));
-          button(main,'1v1 matchups').click();
+          button(main,'Deck vs deck').click();
           assert(!pairing.hidden);
-          button(main,'Field rankings').click();
+          button(main,'Rankings').click();
           assert(pairing.hidden);
           assert.equal(writes.length,0);
         """)
@@ -122,18 +122,19 @@ class GauntletBoardUiTests(unittest.TestCase):
           const items=main.querySelectorAll('.gb-row');
           same(items.map(n=>n.dataset.deck),['commander/c','commander/p','commander/s','commander/o','commander/u','commander/x']);
           const first=items[0];
-          assert(first.querySelector('.wr'));assert(first.querySelector('.range-bar'));assert(first.querySelector('.fresh'));
+          assert(first.querySelector('.wr'));assert(!first.querySelector('.range-bar'));assert(first.querySelector('.fresh'));
           assert(first.textContent.includes('61%'));
           assert(first.textContent.includes('20 of 20 opponents'));assert(first.textContent.includes('2,000 games'));
-          assert(first.textContent.includes('Hardest: Atraxa (core) 22%'));
+          assert(first.textContent.includes('Average win rate'));assert(first.textContent.includes('95% interval 53–69%'));
+          assert(!first.textContent.includes('Hardest:'));
           const details=first.querySelectorAll('a').find(a=>a.textContent==='Details');
           assert.equal(details.getAttribute('href'),'#/deck?id=commander%2Fc&v=target&tab=matchups&part=gauntlet');
-          assert(button(first,'Play'));
+          assert(button(first,'Review run estimate'));
           assert(items[1].textContent.includes('Partly tested'));assert(items[1].textContent.includes('3 of 20 opponents'));
           assert(items[2].textContent.includes('The list changed since its last test'));
           assert(items[3].textContent.includes('older Forge'));
-          assert(items[4].textContent.includes('Not tested against popular decks yet.'));assert(button(items[4],'Play'));
-          assert(items[5].textContent.includes("Forge can't read this list."));assert(!button(items[5],'Play'));
+          assert(items[4].textContent.includes('Untested'));assert(button(items[4],'Test deck'));
+          assert(items[5].textContent.includes("Forge can't read this list."));assert(!items[5].querySelector('[data-focus="play:commander/x"]'));
           assert(main.textContent.includes('not a rating. Rankings are separate.'));
           assert(main.textContent.includes('the same 20 popular Commander decks'));
           assert(main.textContent.includes("Some lists' earlier results are still being looked at."));
@@ -159,12 +160,29 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert(oneSeat.textContent.includes('games on the play and on the draw'));
           for(const played of [flagged,oneSeat]) {
             assert(!played.querySelector('.wr'));
-            assert(!played.textContent.includes('Not tested'));
+            assert(!played.textContent.includes('Untested'));
           }
           assert(mixed.textContent.includes('3 of 20 opponents · 300 games'));
           assert(mixed.textContent.includes('Win rate uses games from 1 of 3 played matchups.'));
           assert(mixed.querySelector('.wr').getAttribute('aria-label').includes('100 games'));
-          assert(untested.textContent.includes('Not tested against popular decks yet.'));
+          assert(untested.textContent.includes('Untested'));
+        """)
+
+    def test_covers_come_from_the_visible_library_and_missing_art_keeps_the_icon(self):
+        self.run_js("""
+          const cover='/fixture/commander-art.jpg';
+          library.decks[0].cover={art:cover};
+          const absent=row('commander/absent','No library art');
+          absent.deck.cover={art:'/fixture/ignored.jpg'};
+          api=async()=>board('commander',[tested('commander/c','Commander C',.81),absent]);
+          open();await settle();
+          const [testedRow,other]=main.querySelectorAll('.gb-row');
+          const thumb=testedRow.querySelector('.gb-art'), image=thumb.querySelector('img');
+          assert.equal(image.getAttribute('src'),cover);
+          image.fire('error');assert(!thumb.querySelector('img'));assert(thumb.querySelector('.icon-decks'));
+          assert(!other.querySelector('img'));assert(other.querySelector('.icon-decks'));
+          assert(testedRow.textContent.includes('81%'));assert(testedRow.textContent.includes('95% interval 73–89%'));
+          assert(!testedRow.querySelector('.range-bar'));
         """)
 
     def test_play_asks_then_sends_the_list_on_screen_and_shows_the_servers_refusal(self):
@@ -172,7 +190,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           const calls=[];api=async url=>{calls.push(url);return url.startsWith('/api/gauntlet?') ? plan(1499)
             : board('commander',[tested('commander/c','Commander C',.6)]);};
           open();await settle();
-          button(main.querySelector('.gb-row'),'Play').click();await settle();
+          button(main.querySelector('.gb-row'),'Review run estimate').click();await settle();
           const dialog=()=>document.querySelector('dialog');
           assert.equal(dialog().querySelector('h2').textContent,'Play Commander C against popular decks?');
           assert(dialog().textContent.includes('1,499 new games'));
@@ -183,12 +201,12 @@ class GauntletBoardUiTests(unittest.TestCase):
           same(writes,[['/api/gauntlet/run',{id:'commander/c',version:'target',expected_card_sha:'commander/c',budget:'fixed:100'}]]);
           assert.equal(calls.length,3);
           apiWrite=async()=>{const e=new Error('4 popular-deck runs are already waiting. Try again when one has finished.');e.status=503;throw e;};
-          button(main.querySelector('.gb-row'),'Play').click();await settle();
+          button(main.querySelector('.gb-row'),'Review run estimate').click();await settle();
           button(dialog(),'Play').click();await settle();
           same(toasts,['4 popular-deck runs are already waiting. Try again when one has finished.']);
           assert.equal(calls.length,5);
           // Cancel writes nothing.
-          button(main.querySelector('.gb-row'),'Play').click();await settle();
+          button(main.querySelector('.gb-row'),'Review run estimate').click();await settle();
           button(dialog(),'Cancel').click();await settle();assert.equal(toasts.length,1);
         """)
 
@@ -197,7 +215,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           let answer=plan(0);
           api=async url=>url.startsWith('/api/gauntlet?') ? answer : board('commander',[tested('commander/c','Commander C',.6)]);
           open();await settle();
-          const review=async()=>{button(main.querySelector('.gb-row'),'Play').click();await settle();return document.querySelector('dialog');};
+          const review=async()=>{button(main.querySelector('.gb-row'),'Review run estimate').click();await settle();return document.querySelector('dialog');};
           let dialog=await review();
           assert(dialog.textContent.includes('Nothing new to play'));assert(!button(dialog,'Play'));button(dialog,'Close').click();
           answer=plan(100,{deck:deck('commander/c','Commander C','changed')});
@@ -210,17 +228,17 @@ class GauntletBoardUiTests(unittest.TestCase):
           let reply;
           api=async url=>url.startsWith('/api/gauntlet?') ? new Promise((resolve,reject)=>{reply={resolve,reject};})
             : board('commander',[row('commander/c','Commander C')]);
-          open();await settle();button(main.querySelector('.gb-row'),'Play').click();
+          open();await settle();button(main.querySelector('.gb-row'),'Test deck').click();
           const dialog=document.querySelector('dialog');assert(!button(dialog,'Play'));
           reply.reject(new ApiError(503,'Try again in a moment.'));await settle();
           assert(!button(dialog,'Play'));button(dialog,'Try again').click();
           button(dialog,'Cancel').click();reply.resolve(plan(50));await settle();
           assert(!document.querySelector('dialog'));assert.equal(writes.length,0);
           // The route and profile switchers close a pending or already-loaded private estimate.
-          button(main.querySelector('.gb-row'),'Play').click();
+          button(main.querySelector('.gb-row'),'Test deck').click();
           closeAllSheets();reply.resolve(plan(123));await settle();
           assert(!document.querySelector('dialog'));assert.equal(writes.length,0);
-          button(main.querySelector('.gb-row'),'Play').click();reply.resolve(plan(123));await settle();
+          button(main.querySelector('.gb-row'),'Test deck').click();reply.resolve(plan(123));await settle();
           const formerPlay=button(document.querySelector('dialog'),'Play');
           closeAllSheets();state.profile={id:'user1'};formerPlay.click();await settle();
           assert(!document.querySelector('dialog'));assert.equal(writes.length,0);
@@ -231,17 +249,59 @@ class GauntletBoardUiTests(unittest.TestCase):
           runGate=()=>({may:false,why:'Only an admin can start Forge runs.'});
           api=async()=>board('commander',[tested('commander/c','Commander C',.6)]);
           open();await settle();
-          assert(!button(main.querySelector('.gb-row'),'Play'));
+          assert(!button(main.querySelector('.gb-row'),'Review run estimate'));
           assert(main.textContent.includes('Only an admin can start Forge runs.'));
           runGate=()=>({may:true,why:null});
           const host=el('div');main.append(host);const view={mode:'popular',token:routeToken,profile:'matt'};
           const playing=gbRow(view,tested('commander/c','C',.6,{playing:{status:'running',done:40,total:2000,standard:true}}));
-          assert(playing.textContent.includes('Playing: 40 of 2,000 games'));assert(!button(playing,'Play'));
+          assert(playing.textContent.includes('Playing: 40 of 2,000 games'));assert(!playing.querySelector('[data-focus="play:commander/c"]'));
           const waiting=gbRow(view,row('commander/c','C',{playing:{status:'queued',done:0,total:2000,standard:true}}));
-          assert(waiting.textContent.includes('Waiting to play'));assert(!button(waiting,'Play'));
+          assert(waiting.textContent.includes('Waiting to play'));assert(!waiting.querySelector('[data-focus="play:commander/c"]'));
           const other=gbRow(view,row('commander/c','C',{playing:{status:'running',done:1,total:9,standard:false}}));
-          assert(other.textContent.includes('Playing another sample'));assert(!button(other,'Play'));
+          assert(other.textContent.includes('Playing another sample'));assert(!other.querySelector('[data-focus="play:commander/c"]'));
           assert(!other.textContent.includes('started by'));
+        """)
+
+    def test_switching_back_shows_the_selected_formats_cached_rows_while_refreshing(self):
+        self.run_js("""
+          const pending=[];api=url=>new Promise(resolve=>pending.push(resolve));
+          open();pending.shift()(board('commander',[row('commander/c','Commander C')]));await settle();
+          button(main,'60-card').click();
+          pending.shift()(board('constructed',[row('casual/a','Casual A')]));await settle();
+          button(main,'Commander').click();
+          const visible=()=>main.querySelector('.gb-row')?.getAttribute('data-deck');
+          assert.equal(visible(),'commander/c');
+          // A quick second switch must restore its own cached actions, even with a read in flight.
+          button(main,'60-card').click();assert.equal(visible(),'casual/a');
+          pending.shift()(board('commander',[row('commander/d','Commander D')]));await settle();
+          assert.equal(visible(),'casual/a');
+          pending.shift()(board('constructed',[row('casual/b','Casual B')]));await settle();
+          assert.equal(visible(),'casual/b');assert.equal(writes.length,0);
+        """)
+
+    def test_library_revision_refresh_drops_cached_formats_and_an_in_flight_old_board(self):
+        self.run_js("""
+          library.decks_revision=data.decks_revision='initial';
+          noteRuns=()=>{};
+          const boards=[];api=(url,options)=>{
+            if(url==='/api/matchups')return Promise.resolve({...data,decks_revision:'revised'});
+            if(url==='/api/decks')return Promise.resolve({...library,decks_revision:'revised'});
+            return new Promise(resolve=>boards.push({url,resolve,signal:options.signal}));
+          };
+          open();boards.shift().resolve(board('commander',[row('commander/c','Old Commander')]));await settle();
+          button(main,'60-card').click();
+          boards.shift().resolve(board('constructed',[row('casual/a','Old casual')]));await settle();
+          button(main,'Commander').click();const oldRead=boards.shift();
+          await matchupRefresh.refresh();await settle();
+          assert(oldRead.signal.aborted);assert(!main.querySelector('.gb-row'));
+          assert.equal(boards.length,1);
+          oldRead.resolve(board('commander',[row('commander/c','Old Commander')]));await settle();
+          assert(!main.querySelector('.gb-row'));
+          boards.shift().resolve(board('commander',[row('commander/d','New Commander')]));await settle();
+          assert.equal(main.querySelector('.gb-title').textContent,'New Commander');
+          button(main,'60-card').click();assert(!main.querySelector('.gb-row'));
+          boards.shift().resolve(board('constructed',[]));await settle();
+          assert(main.textContent.includes('No 60-card decks to test yet.'));assert.equal(writes.length,0);
         """)
 
     def test_format_switch_reads_that_format_and_late_answers_after_a_profile_change_are_dropped(self):
@@ -291,7 +351,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert(items[0].textContent.includes('12 of 20 opponents'),items[0].textContent);
           assert(items[1].textContent.includes("12 opponents' lists changed"));
           assert(items[2].textContent.includes("The list's earlier versions can't be read now."));
-          assert(items[2].textContent.includes('Not tested against popular decks yet.'));
+          assert(items[2].textContent.includes('Untested'));
         """)
 
     def test_a_redraw_keeps_the_focus_on_the_same_rows_control(self):
@@ -305,6 +365,10 @@ class GauntletBoardUiTests(unittest.TestCase):
           view.gbEntries.set('commander',{answer:board('commander',[tested('commander/c','Commander C',.6),
             tested('commander/d','Commander D',.5)]),error:null,asked:1});
           gbDrawEntry(view,view.gbEntries.get('commander'));
+          const help=view.gbHost.querySelector('.gb-help');help.open=true;help.fire('toggle');
+          help.querySelector('summary').focus();gbDrawEntry(view,view.gbEntries.get('commander'));
+          assert.equal(document.activeElement.dataset.focus,'scope:commander');
+          assert(main.querySelector('.gb-help').getAttribute('open')!==null);
           const second=main.querySelectorAll('.gb-row')[1];
           const details=second.querySelectorAll('a').find(a=>a.textContent==='Details');details.focus();
           const pending=[];api=(url)=>new Promise(resolve=>pending.push(resolve));
@@ -316,7 +380,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert.equal(document.activeElement.dataset.focus,'details:commander/d');
           assert(main.contains(document.activeElement));
           // Play focused, then the row plays: the focus goes to its Details.
-          button(main.querySelectorAll('.gb-row')[0],'Play').focus();
+          button(main.querySelectorAll('.gb-row')[0],'Review run estimate').focus();
           api=async()=>board('commander',[tested('commander/c','Commander C',.6,
             {playing:{status:'queued',done:0,total:2000,standard:true}}),tested('commander/d','Commander D',.5)]);
           gbRefresh(view,null,{force:true});await settle();

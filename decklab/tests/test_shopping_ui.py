@@ -79,7 +79,7 @@ class ShoppingInteractionTests(unittest.TestCase):
             "shop-narrow-only", "shop-wide-only"]);
           assert.equal(strip[7].textContent, "+8");
           assert.equal(strip[8].textContent, "+6");
-          assert.equal(strip[8].getAttribute("aria-label"), "Show all 14 cards");
+          assert.equal(strip[8].getAttribute("aria-label"), "Show all 14 cards on the way");
           assert.equal(strip[0].getAttribute("data-viewer"), "delivery-2026-10-08-examplegames");
           strip[0].click();
           assert.equal(inspections.at(-1).card.name, "c0");
@@ -237,7 +237,7 @@ class ShoppingInteractionTests(unittest.TestCase):
 
     def test_decks_still_missing_cards_and_the_long_term_plan(self):
         self.run_js("""
-          drawShopping({...empty, decks_missing: [
+          drawShopping({...empty, queue_decks: [{id: "casual/otters", title: "Otters", colors: ["R", "U"]}], decks_missing: [
             {id: "commander/alela", title: "Alela", kind: "commander", player: "user", status: "idea", missing: 62, on_the_way: 0},
             {id: "casual/otters", title: "Otters", kind: "casual", player: "either", status: "building", missing: 3, on_the_way: 2}]});
           // Built and being built first, then the ideas, each group under its heading.
@@ -249,7 +249,9 @@ class ShoppingInteractionTests(unittest.TestCase):
             "#/deck?id=casual%2Fotters&v=target&tab=cards&filter=missing",
             "#/deck?id=commander%2Falela&v=target&tab=cards&filter=missing"]);
           // How many are missing is words, not an alarm: no chip for it, and none for the deck being an idea.
-          assert(decks[1].querySelector("small").textContent.includes("62 cards missing"));
+          assert.equal(decks[1].querySelector(".shop-deck-shortage").textContent, "62 missing");
+          assert(decks[0].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
+          assert(!decks[1].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
           assert(decks[1].textContent.includes("Matt"));
           assert.equal(decks[1].querySelector(".chips"), null);
           assert(!decks[1].textContent.includes("on the way"));

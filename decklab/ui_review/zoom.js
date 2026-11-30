@@ -148,7 +148,7 @@ run('zoom',async review => {
     ['collection','/#/collection','.collection-page'],
     ['collection-rows','/#/collection?view=rows','.collection-page'],
     ['shopping','/#/shopping','.shop-page'],['tokens','/#/tokens','.tok-page'],
-    ['accessories','/#/accessories','.acc-page'],['play','/#/play','.play-section'],
+    ['accessories','/#/accessories','.acc-page'],['play','/#/play','#play-games-title'],
     ['activity','/#/activity','.activity-layout'],['settings','/#/settings','.settings-part'],
     ['wishlist','/#/wishlist','.wishlist-page'],
   ];

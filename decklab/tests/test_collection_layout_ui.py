@@ -214,6 +214,26 @@ class CollectionLayoutUiTests(unittest.TestCase):
           assert.equal(unknown.selectedKey, null);
         """)
 
+    def test_open_filter_sheet_tracks_available_rows_and_ignores_closed_controls(self):
+        self.run_js("""
+          const cv = draw();
+          main.querySelector('.col-row-filter-toggle').click();
+          const [missing, stored] = openDialog().querySelectorAll('input');
+          missing.checked = true; missing.fire('change');
+          assert(cv.unrecordedOnly);
+          stored.checked = true; stored.fire('change');
+          assert(cv.storageOnly);
+          cv.rows = rows.filter(row => row.language && row.condition);
+          cv.storage = {rows:{}, error:'Unavailable'}; drawColRowList(cv);
+          assert(!cv.unrecordedOnly && !cv.storageOnly);
+          for (const box of [missing, stored]) assert(box.disabled && !box.checked);
+          cv.rows = rows; cv.storage = storage; drawColRowList(cv);
+          for (const box of [missing, stored]) assert(!box.disabled && !box.checked);
+          colCloseSheets();
+          stored.checked = true; stored.fire('change');
+          assert(!cv.storageOnly && !stored.checked);
+        """)
+
     def test_casual_filter_button_uses_the_tracked_sheet_and_preserves_search_control(self):
         self.run_js("""
           const cv = draw({storage: {rows: {'fdn|1|nonfoil': {held: 4, guess: false}}, error: null}});

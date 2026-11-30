@@ -152,13 +152,13 @@ function showVariant(params, token) {
     page.problem = el("p", { class: "vt-refresh-error", role: "status" });
     page.announcer = el("p", { class: "sr-only", role: "status" });
     $("#main").append(page.problem, page.announcer, page.host);
-    vtDraw(page, data);
+    vtDraw(page, data, false);  // load handles the initial page focus and scroll.
   }, { title: "This test couldn't be shown" });
 }
 
 function vtLive(data) { return Boolean(data && VT_LIVE.includes(data.status)); }
 
-function vtDraw(page, data) {
+function vtDraw(page, data, focusPage = true) {
   if (page.token !== routeToken || !page.host || !page.host.isConnected) return;
   if (Object.hasOwn(page, "profile") && page.profile !== state.profile?.id) return;
   page.refreshSeq = (page.refreshSeq || 0) + 1;
@@ -187,7 +187,7 @@ function vtDraw(page, data) {
     vtLive(data) ? null : vtGroups(data, vtSpan(data)),
     vtBuyingSection(page, data),
   ]);
-  afterRender();
+  if (focusPage) afterRender();
   vtAnnounce(page, data);
   clearTimeout(page.timer);
   if (vtLive(data)) page.timer = setTimeout(() => vtRefresh(page, { timer: true }), POLL_MS);
@@ -206,7 +206,7 @@ async function vtRefresh(page, { timer = false } = {}) {
     const data = await api(`/api/variant?test=${page.test}`, timer ? { wakeHop: false } : {});
     if (!current()) return;
     if (page.problem) page.problem.textContent = "";
-    vtDraw(page, data);
+    vtDraw(page, data, !timer || page.host.contains(document.activeElement));
   } catch (e) {
     if (!current()) return;
     const words = "The PC isn't answering, so this may be out of date. Trying again automatically.";

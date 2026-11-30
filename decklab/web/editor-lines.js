@@ -214,19 +214,17 @@ function lineCaption(line, section) {
 function lineRow(line, section) {
   const change = editorRowChangeNodes(line, section);
   const card = line.card;
+  const fallback = () => el("span", { class: "edit-thumb thumb-missing", "aria-hidden": "true" });
+  const art = card?.img_small ? el("img", { class: "edit-thumb", src: card.img_small, alt: "", loading: "lazy",
+    decoding: "async", width: 40, height: 56, onerror: e => e.currentTarget.replaceWith(fallback()) }) : fallback();
+  const identity = el("span", { class: "nm" }, change.dot, el("span", { class: "nm-text", text: line.name }), change.was,
+    categoryTag(line), card && !editor.quick ? manaCost(card.mana_cost, true) : null);
   const open = card
     ? viewerItem(el("button", { type: "button", class: "edit-card", "aria-haspopup": "dialog",
-      "aria-label": `See ${line.name}`, "data-focus": `card:${line.uid}`, onclick: (e) => openCard(card, e.currentTarget) },
-    card.img_small ? el("img", { class: "edit-thumb", src: card.img_small, alt: "", loading: "lazy", decoding: "async",
-      width: 40, height: 56 }) : el("span", { class: "edit-thumb thumb-missing", "aria-hidden": "true" }),
-    el("span", { class: "nm" }, change.dot, el("span", { class: "nm-text", text: line.name }), change.was,
-      categoryTag(line), editor.quick ? null : manaCost(card.mana_cost, true))),
+      "aria-label": `See ${line.name}`, "data-focus": `card:${line.uid}`, onclick: (e) => openCard(card, e.currentTarget) }, art, identity),
     card, "editor", lineCaption(line, section))
-    : el("span", { class: "edit-card" }, el("span", { class: "edit-thumb thumb-missing", "aria-hidden": "true" }),
-      el("span", { class: "nm" }, change.dot, el("span", { class: "nm-text", text: line.name }), change.was,
-        categoryTag(line)));
-  // The Quick edit shows the printing as words under the name; its ⋯ changes it (a 44 px row stays one row).
-  // On a phone the name has the first line to itself; the cost goes before the printing on the second.
+    : el("span", { class: "edit-card" }, art, identity);
+  // Quick edit shows the listed printing beside the cost. More opens the printing chooser.
   const print = editor.quick ? el("span", { class: "edit-print-words" }, card ? manaCost(card.mana_cost, true) : null,
     el("span", { text: printingText(line) }))
     : el("button", { type: "button", class: "chip-btn edit-print", "data-focus": `print:${line.uid}`, "aria-haspopup": "dialog",

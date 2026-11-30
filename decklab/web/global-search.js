@@ -27,7 +27,7 @@ const GS_SEE_ALL = 50;                // the card viewer's See all
 // lab's top bar under 1000 px, with no room beside its nav pills), the icon and the sheet. shell.css matches it.
 const GS_FIELD_QUERY = "(min-width: 1000px), (min-width: 600px) and (min-height: 501px), (min-width: 600px) and (orientation: portrait)";
 const GS_ICON = "M10.5 4a6.5 6.5 0 1 0 0 13 6.5 6.5 0 0 0 0-13zM20 20l-4.8-4.8";
-let gsWired = false, gsSeq = 0, gsBar = null, gsSheet = null;
+let gsWired = false, gsBar = null, gsSheet = null;
 
 function gsIcon() {
   return svgEl("svg", { class: "icon icon-search", viewBox: "0 0 24 24", width: 22, height: 22, "aria-hidden": "true",
@@ -49,10 +49,10 @@ function gsBox(inSheet) {
   const form = el("form", { class: "gs-form", role: "search", onsubmit: (e) => { e.preventDefault(); gsFirst(box); } },
     gsIcon(), input, hint);
   const box = { inSheet, input, hint, status, results, form, root: el("div", { class: "gs-box" }, form, status, results),
-    timer: 0, answer: null };
+    timer: 0, sequence: 0, expanded: false, answer: null };
   input.addEventListener("input", () => gsTyped(box));
   input.addEventListener("keydown", (e) => gsFieldKey(box, e));
-  input.addEventListener("focus", () => { if (box.answer && box.input.value.trim()) gsShow(box, true); });
+  input.addEventListener("focus", () => gsShow(box, Boolean(input.value.trim())));
   results.addEventListener("keydown", (e) => gsResultsKey(box, e));
   return box;
 }
@@ -70,10 +70,15 @@ function setUpGlobalSearch() {
     "aria-haspopup": "dialog", onclick: () => openGlobalSearchSheet() }, gsIcon());
   host.append(gsBar.root, open);
   document.addEventListener("keydown", gsSlash);
-  // A click outside the bar's search closes its results.
-  document.addEventListener("click", (e) => {
-    if (gsBar && !gsBar.root.contains(e.target)) gsShow(gsBar, false);
-  });
+  // Keep the result available to receive focus when its card viewer closes.
+  const leaveBar = (e) => {
+    // Retry removes its own button before this click bubbles up to the document.
+    if (!e.composedPath?.().includes(gsBar.root) && !gsBar.root.contains(e.target) && !e.target.closest?.(".viewer")) {
+      gsShow(gsBar, false);
+    }
+  };
+  document.addEventListener("focusin", leaveBar);
+  document.addEventListener("click", leaveBar);
 }
 
 /** Show the search for the profile chosen (shell.js drawShell). */
@@ -109,11 +114,12 @@ function gsReset(box) {
   gsTyped(box);
 }
 
-function gsShow(box, on) {
-  const shown = Boolean(on) && box.results.children.length > 0;
+function gsShow(box, on = box.expanded) {
+  box.expanded = Boolean(on); // Remember an explicit dismissal even while the answer is pending.
   // No aria-expanded: a search field (role searchbox) may not carry it, and the results aren't a listbox, so the
   // field isn't a combobox either; the status line says what was found (E11-S55).
-  box.results.hidden = !shown;
+  box.results.hidden = !box.expanded || !box.results.children.length;
+  box.status.hidden = !box.expanded;
 }
 
 // ------------------------------------------------------------------ keys
@@ -134,17 +140,17 @@ function focusGlobalSearch() {
   if (typeof window.matchMedia === "function" && !window.matchMedia(GS_FIELD_QUERY).matches) return openGlobalSearchSheet();
   gsBar.input.focus();
   if (gsBar.input.select) gsBar.input.select();
-  if (gsBar.answer && gsBar.input.value.trim()) gsShow(gsBar, true);
+  gsShow(gsBar, Boolean(gsBar.input.value.trim()));
   return gsBar;
 }
 
-function gsItems(box) { return Array.from(box.results.querySelectorAll(".gs-pick")); }
+function gsItems(box) { return Array.from(box.results.querySelectorAll(".gs-pick")).filter((item) => !item.disabled); }
 
 function gsFieldKey(box, e) {
   if (e.key === "ArrowDown") {
     const first = gsItems(box)[0];
     if (first) { e.preventDefault(); gsShow(box, true); first.focus(); }
-  } else if (e.key === "Escape" && !box.inSheet && !box.results.hidden) {
+  } else if (e.key === "Escape" && !box.inSheet && box.expanded) {
     e.preventDefault(); gsShow(box, false);
   }
 }
@@ -163,18 +169,18 @@ function gsResultsKey(box, e) {
 
 /** Enter in the field: the first result (after the answer to this text has come). */
 function gsFirst(box) {
-  const first = box.answer?.q === box.input.value.trim() ? box.results.querySelector(".gs-item") : null;
+  const first = box.answer?.q === box.input.value.trim() ? gsItems(box).find(item => item.matches(".gs-item")) : null;
   if (first) first.click();
 }
 
 // --------------------------------------------------------------- asking
 
 function gsTyped(box) {
-  const seq = ++gsSeq, text = box.input.value.trim();
+  const seq = ++box.sequence, text = box.input.value.trim();
   clearTimeout(box.timer);
   box.answer = null;
   clear(box.results);
-  gsShow(box, false);
+  gsShow(box, Boolean(text));
   box.status.textContent = text ? "Searching…" : "";
   if (text) box.timer = setTimeout(() => gsAsk(box, text, seq), GS_DEBOUNCE);
 }
@@ -182,7 +188,7 @@ function gsTyped(box) {
 /** Ask for text; draw the answer only while it's still this box's text, person and open search. */
 async function gsAsk(box, text, seq) {
   const profile = state.profile?.id;
-  const current = () => seq === gsSeq && profile === state.profile?.id && box.input.value.trim() === text
+  const current = () => seq === box.sequence && profile === state.profile?.id && box.input.value.trim() === text
     && box.root.isConnected;
   let answer;
   try {
@@ -190,15 +196,20 @@ async function gsAsk(box, text, seq) {
   } catch (error) {
     if (!current()) return;
     box.answer = null;
-    clear(box.results).append(el("p", { class: "gs-note", text: error.message || "The search didn't work." }));
+    clear(box.results).append(el("p", { class: "gs-note", text: error.message || "The search didn't work." }),
+      el("button", { type: "button", class: "gs-all gs-pick", text: "Try again", onclick: () => {
+        if (!current()) return;
+        box.input.focus();
+        gsTyped(box);
+      } }));
     box.status.textContent = "The search didn't work.";
-    gsShow(box, true);
+    gsShow(box);
     return;
   }
   if (!current()) return;
   box.answer = answer;
   gsDraw(box, answer);
-  gsShow(box, box.inSheet || document.activeElement === box.input || box.results.contains(document.activeElement));
+  gsShow(box);
 }
 
 // ---------------------------------------------------------------- drawing
@@ -237,37 +248,31 @@ function gsItem(box, group, item) {
       el("span", { class: "gs-name", text: item.title }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
   }
   const meta = group.id === "collection" ? gsCounts(item)
-    : [gsUse(item), (item.card && item.card.type_line) || ""].filter(Boolean).join(" · ");
-  return el("button", { type: "button", class: "gs-item gs-pick", disabled: item.card ? null : true,
+    : [item.card?.type_line, gsDeckCount(item), item.free != null ? `${num(item.free)} free now` : null].filter(Boolean).join(" · ");
+  return el("button", { type: "button", class: "gs-item gs-pick gs-card", disabled: item.card ? null : true,
+    "aria-haspopup": item.card ? "dialog" : null,
     onclick: (e) => {
       if (item.card && e.currentTarget.isConnected) openCard(item.card, e.currentTarget, {inventorySpace: ownSpace()});
     } },
-  el("span", { class: "gs-name", text: item.name }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
+  cardRowThumb(item.card), el("span", { class: "gs-copy" },
+    el("span", { class: "gs-name", text: item.name }), meta ? el("span", { class: "gs-meta", text: meta }) : null));
 }
 
-/** A card's deck use in short form (E1-S29, the card viewer's use line shortened): "in 2 decks · 1 free",
- * "in no decks · none free"; a basic land "in decks not tracked", as the Card list says; "" when the server
- * sent none (a viewer outside the space's inventory, or a deck library it couldn't read). */
-function gsUse(item) {
+/** Deck use can be absent, complete, or a lower bound from the lists that could be read. */
+function gsDeckCount(item) {
   if (item.basic === true) return "in decks not tracked";
-  if (item.decks == null) return "";
-  const parts = [];
-  if (item.decks) parts.push(`in ${plural(item.decks, "deck")}`);
-  if (item.decks_complete === false) parts.push("deck check incomplete");
-  else if (!item.decks && item.decks_complete === true) parts.push("in no decks");
-  if (item.lent > 0) parts.push(`${num(item.lent)} lent out`);
-  parts.push(item.free ? `${num(item.free)} free now` : "none free now");
-  return parts.join(" · ");
+  if (item.decks_complete === false) return item.decks > 0 ? `in at least ${plural(item.decks, "deck")}` : "deck check incomplete";
+  if (item.decks > 0) return `in ${plural(item.decks, "deck")}`;
+  return item.decks === 0 && item.decks_complete === true ? "in no decks" : "";
 }
 
-/** "in 2 decks · 3 free · 1 on the way" ("3 free · 2 in decks" without the decks' count); a tracked basic land
- * has only its copies, its copies in decks not tracked. */
+/** Collection matches lead with the available copies, keeping missing values distinct from measured zeroes. */
 function gsCounts(item) {
-  const parts = item.basic || item.free == null ? [`${item.owned} owned`, item.basic ? "in decks not tracked" : null]
-    : item.decks != null ? [gsUse(item)]
-      : [`${num(item.free)} free now`, item.in_use ? `${num(item.in_use)} held` : null,
-        item.lent > 0 ? `${num(item.lent)} lent out` : null];
-  if (item.incoming) parts.push(`${item.incoming} on the way`);
+  const available = item.free != null ? `${num(item.free)} free now`
+    : item.owned != null ? `${num(item.owned)} owned` : "";
+  const parts = [available, item.decks == null && item.in_use > 0 ? `${num(item.in_use)} held` : null,
+    item.lent > 0 ? `${num(item.lent)} lent out` : null, item.incoming > 0 ? `${num(item.incoming)} on the way` : null,
+    gsDeckCount(item)];
   return parts.filter(Boolean).join(" · ");
 }
 
@@ -312,7 +317,7 @@ function gsDone(box) { if (!box.inSheet) gsShow(box, false); }
 function openGlobalSearchSheet() {
   if (gsSheet && !gsSheet.closed) { gsSheet.box.input.focus(); return gsSheet; }
   const box = gsBox(true);
-  const sheet = openSheet("Search", { body: [box.root], onClose: () => { gsSeq += 1; clearTimeout(box.timer); gsSheet = null; } });
+  const sheet = openSheet("Search", { body: [box.root], onClose: () => { box.sequence++; clearTimeout(box.timer); gsSheet = null; } });
   sheet.dialog.classList.add("gs-sheet");
   sheet.box = box;
   gsSheet = sheet;

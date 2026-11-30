@@ -598,36 +598,27 @@ button.edit-card:hover { background: var(--hover); }
 
 /* ------------------------------------------------------------ the Quick edit (a phone) */
 
-/* A row on a phone: − n + on the left; the name and cost, with the printing and badge in small words under
-   them; ⋯ (printing, move, remove) on the right. */
+/* Quick edit keeps card identity and printing readable next to full-size quantity and menu targets. */
 .is-quick .edit-list > .edit-row {
-  grid-template-columns: auto minmax(0, max-content) minmax(0, 1fr) var(--tap);
-  grid-template-areas: "step card card more" "step print badge more";
+  grid-template-columns: auto minmax(0, 1fr) var(--tap);
+  grid-template-areas: "step card more" "step print more" "step badge more";
   gap: 0 var(--s-2);
   padding: 2px 0;
 }
-.is-quick .edit-row .edit-stepper { grid-area: step; }
-/* Buttons and the editable count each retain a full touch target. Long card names wrap rather than being cut. */
-.is-quick .edit-row .edit-stepper { border-color: transparent; background: var(--surface-2); }
+.is-quick .edit-row .edit-stepper { grid-area: step; border-color: transparent; background: var(--surface-2); }
 .is-quick .edit-row .edit-stepper .step { width: var(--tap); }
 .is-quick .edit-row .qty-input { width: var(--tap); }
-.is-quick .edit-row .edit-card .nm { align-items: flex-start; }
-.is-quick .edit-row .edit-print-words, .is-quick .edit-row .edit-badge-slot { align-self: end; }
+.is-quick .edit-row .edit-card { grid-area: card; padding: 0; }
+.is-quick .edit-row .edit-thumb { width: 40px; height: 36px; }
+.is-quick .edit-row .edit-card .nm { flex-wrap: wrap; }
 .is-quick .edit-row .edit-card .nm-text {
-  white-space: normal; overflow-wrap: break-word;
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2;
+  white-space: normal; overflow-wrap: anywhere;
 }
-/* The name's button covers both lines (a 44 px target); the printing and badge sit over its lower half. */
-/* It keeps room at its foot for the printing line laid over it, however many lines the name takes. */
-.is-quick .edit-row .edit-card { grid-row: 1 / span 2; grid-column: 2 / 4; align-self: stretch; align-items: flex-start; min-height: var(--tap); padding: var(--s-1) 0 22px; }
-.is-quick .edit-row .edit-print-words, .is-quick .edit-row .edit-badge-slot { position: relative; z-index: 1; pointer-events: none; padding-bottom: var(--s-1); }
-.is-quick .edit-row .edit-badge-slot .chip { pointer-events: auto; }
-.is-quick .edit-print-words .cost { flex-wrap: nowrap; flex: none; }
-.is-quick .edit-print-words { min-width: 0; overflow: hidden; }
-.is-quick .edit-print-words > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-.is-quick .edit-row .edit-thumb { display: none; }
-.is-quick .edit-row .edit-print-words { grid-area: print; display: inline-flex; align-items: center; gap: var(--s-2); color: var(--ink-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.is-quick .edit-row .edit-print-words { grid-area: print; display: flex; flex-wrap: wrap; align-items: center;
+  min-width: 0; gap: var(--s-1) var(--s-2); color: var(--ink-2); font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .is-quick .edit-row .edit-badge-slot { grid-area: badge; justify-self: start; min-width: 0; }
+.is-quick .edit-row .edit-badge-slot:empty { display: none; }
 .is-quick .edit-row .edit-more { grid-area: more; }
 .is-quick .edit-row .edit-problem, .is-quick .edit-row .edit-block, .is-quick .edit-row .edit-warn { grid-column: 2 / -1; }
 /* A phone or enlarged reading size: identity gets the full row instead of the leftover sliver beside
@@ -637,14 +628,8 @@ button.edit-card:hover { background: var(--hover); }
   .is-quick .edit-list > .edit-row {
     grid-template-columns: auto minmax(0, 1fr) var(--tap);
     grid-template-areas: "card card card" "step print more" "badge badge badge";
-    gap: var(--s-1) var(--s-2); padding-block: var(--s-2);
+    gap: 0 var(--s-2); padding-block: var(--s-1);
   }
-  .is-quick .edit-row .edit-card { grid-area: card; padding: var(--s-1) 0; align-self: auto; align-items: center; }
-  .is-quick .edit-row .edit-card .nm { flex-wrap: wrap; max-width: 100%; }
-  .is-quick .edit-row .edit-card .nm-text { display: block; -webkit-line-clamp: unset; line-clamp: unset; }
-  .is-quick .edit-row .edit-print-words { flex-wrap: wrap; white-space: normal; overflow: visible; padding-bottom: 0; }
-  .is-quick .edit-print-words > span:last-child { overflow: visible; text-overflow: clip; overflow-wrap: anywhere; }
-  .is-quick .edit-row .edit-badge-slot:empty { display: none; }
   .is-quick .edit-row .edit-problem, .is-quick .edit-row .edit-block, .is-quick .edit-row .edit-warn { grid-column: 1 / -1; }
 }
 @container quick-list (max-width: 20em) {

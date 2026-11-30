@@ -180,17 +180,21 @@ function activityLink(link) {
  * its reason, and its rows: the first few, with "Show all" for the rest. */
 function activityCard(change, when, view) {
   const where = change.source === "web" ? ACTIVITY_VIA[change.via] : ACTIVITY_SOURCES[change.source];
-  const headline = change.headline || `${capitalise(change.actor_name || "someone")} made a change`;
+  const system = change.actor === "system";
+  // A system event can have no affected rows. Its authorised message then describes the event itself.
+  const event = system && !change.rows.length ? change.message : null;
+  const headline = event || change.headline || `${capitalise(change.actor_name || "someone")} made a change`;
   const href = activityLink(change.link);
   const summaries = change.rows.map((row) => row.summary);
   // A message Deck Lab wrote from the rows (a page's save, a receipt) says what the headline says.
-  const message = change.message && !ACTIVITY_OWN_WORDS.includes(change.source)
+  const message = change.message && change.message !== headline && !ACTIVITY_OWN_WORDS.includes(change.source)
     && change.message !== summaries.join("; ") && !activityCommandOnly(change.message) ? change.message : null;
   const rows = activityRows(change, view);
   return el("article", { class: "activity-change", "data-activity-id": change.id, tabindex: "-1" },
     el("h3", { class: "activity-headline" }, href ? el("a", { href, text: headline }) : headline),
     el("p", { class: "activity-meta" },
-      el("time", { class: "activity-when", datetime: change.at, text: activityTime(when) }),
+      el("time", { class: "activity-when", datetime: change.at,
+        text: system ? `${when.toLocaleDateString(LOCALE, { day: "numeric", month: "short", year: "numeric" })} · ${activityTime(when)}` : activityTime(when) }),
       where ? el("span", { class: "activity-where", text: where }) : null),
     message ? el("p", { class: "activity-message", text: `“${message}”` }) : null,
     change.reason ? el("p", { class: "activity-reason", text: `Why: ${change.reason}` }) : null,

@@ -17,6 +17,7 @@ A formal, user-centred design model of Deck Lab, first written on 2026-10-13: wh
 | [Building decks with a partially recorded collection](playing-with-a-partial-collection.md) | Adoption hypothesis, the private upgrade checklist (E5-S43), and other ideas for reducing physical collection upkeep |
 | [stories.md](stories.md) | The user stories, by epic, each with acceptance criteria, a priority and a status |
 | [visual-design.md](visual-design.md) | The look Deck Lab is moving to (Matt's pick of 2026-10-24, "P1": casual on the phone, a lab on the desktop): tokens, the density switch, components, per-page notes, open questions and the rollout slices of E11-S30 |
+| [Deck Lab on a phone](phone-visual-review-2026-11-30.md) | November 30 design review, implemented screens and fixture measurements for Deck Cards, Shopping, packing, simulations and real games. Includes the household phone walkthrough. |
 | [rendered-ui-review-2026-11-07.md](rendered-ui-review-2026-11-07.md) | Rendered review of 2026-11-07: four reproduced findings, synthetic screenshot/API evidence, receipt observations, explicit coverage limits and the pending continuation |
 | [rendered-ui-review-2026-11-07-pass2.md](rendered-ui-review-2026-11-07-pass2.md) | Follow-up rendered review: member/editor/Testing findings, native and headless evidence, exact responsive measurements and remaining acceptance limits |
 | [Headless UI review](../ui_review/README.md) | Repeatable guarded fixture, headless capture matrix, editor qualification, setup and cleanup commands; no desktop input |
