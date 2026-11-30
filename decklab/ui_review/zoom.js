@@ -77,7 +77,7 @@ async function longBlockerChecks(review,page,result) {
   assert(removed>=9,'Long-diff fixture lost its populated Commander rows');
   await page.waitForFunction(()=>typeof editor!=='undefined'&&editor&&!editor.checking&&!editor.saving);
   await page.locator('.bar-save').click();
-  const dialog=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:"This can't be saved yet",exact:true})});
+  const dialog=page.getByRole('dialog').filter({has:page.getByRole('heading',{name:/^\d+ problems? blocks? saving$/})});
   await dialog.waitFor({state:'visible'});
   assert.equal(await dialog.getByRole('button',{name:'Save',exact:true}).isDisabled(),true,'Blocked review offered final Save');
   const blocker=dialog.locator('.box-crit');

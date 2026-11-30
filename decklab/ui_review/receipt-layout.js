@@ -129,12 +129,12 @@ async function checkCase(review,page,result,context) {
   result.primaryPointer=await measure(page);await shot(review,page,result,'primary');
   await when.focus();
   await when.press('Tab');
-  assert(await primary.evaluate(node=>node===document.activeElement),'Native Tab did not reach Record arrival');
+  assert(await primary.evaluate(node=>node===document.activeElement),'Native Tab did not reach Review arrival');
   result.primaryKeyboard=await measure(page);
   const p=result.primaryKeyboard.primary,pt=result.primaryKeyboard.shellTop,pb=result.primaryKeyboard.shellBottom;
-  assert(p.centerReceivesPointer,'Focused Record arrival is covered');
+  assert(p.centerReceivesPointer,'Focused Review arrival is covered');
   assert(p.y>=Math.max(0,pt?.bottom||0)&&p.bottom<=Math.min(result.primaryKeyboard.innerHeight,
-    pb&&pb.height?pb.y:Infinity),'Focused Record arrival is obscured by shell chrome');
+    pb&&pb.height?pb.y:Infinity),'Focused Review arrival is obscured by shell chrome');
   await shot(review,page,result,'primary-focus');
   // Persisted receipt fields require explicit Resume after reload. Clean-notes preference is
   // intentionally only per page and is not asserted to survive a browser reload.

@@ -411,8 +411,9 @@ picture and describe recorded research rather than live retailer stock.
 decks: Choose decks… ticks 2 to 12 in a sheet (Show what to buy stays `aria-disabled`
 until enough are ticked), then GET `/api/shopping/combined` lists what to buy to build
 them all at once, each free copy counted once, with each card's decks, copies on the way
-and other holders, and each card's matching queue rows (`shopQueuedChip` and
-`shopQueuedList`, shared with Missing cards). A home admin's Queue these… (a
+and other holders. Each combined row leads with copies to buy. Wanted, available
+and incoming copies explain the count. The purchase queue is labelled separately,
+and the disclosure includes its matching rows. A home admin's Queue these… (a
 `shop-queue-write` button, so it greys while the queue saves) opens deck-queue-missing.js's
 reviewed sheet for the chosen decks (`openQueueCombinedSheet`); after its save Shopping
 reloads and chooses the same decks again (`shopCombinedCarry`, used once). Otherwise the
@@ -427,8 +428,8 @@ are chosen: an otherwise empty page keeps its empty state, with a Build decks to
 draws Shopping's Baskets after By shop from the answer's `baskets` (`lib/api/shop_baskets.py`),
 only for home-record readers and only while some shop has a saved snapshot: one card a shop with
 its ready rows in stock (price each, stock, fetch time; an `any` row the cheapest listing can't
-fill names the further printings it takes, "also 3 × M19 314"), a total over priced rows naming how many
-have none, the rows it couldn't speak for (printing not confirmed, couldn't be read, not checked),
+fill names the further printings it takes, "also 3 × M19 314"), a card subtotal over the copies with
+known prices, the rows it couldn't speak for (printing not confirmed, couldn't be read, not checked),
 and add-ons in stock marked Add-on; then the ready rows no checked shop has. Copy this shop's list
 reuses `shopCopyShop` with the basket's own `shopCopyRows` list (ready rows only, the copies the
 basket counts), disabled once the queue revision moves on. Each basket says its postage
@@ -476,7 +477,7 @@ Continue pending delivery reloads them; the response's new fingerprint identifie
 the saved inventory. Quantities count physical card copies (a product uses its
 card-list quantity); tracked-addition totals may exclude plain basics. A 503 keeps
 the same preview for Retry recording arrival; a 409 requires Reload the delivery,
-with the draft retained on failure; loading a new fingerprint drops older drafts. Record arrival is the one constant primary: client blockers set `aria-disabled` with a live described reason, and its guarded handler focuses the first actionable blocker. Ready calls the same exact server preview/confirmation/apply; blank condition/language and partial remainder do not block it. Busy/reload/done or inactive/unauthorised views keep native disabling. Date checks require a string real calendar day, preserving invalid saved values for correction.
+with the draft retained on failure. Loading a new fingerprint drops older drafts. The bar leads with the first actionable blocker. **Review arrival** stays focusable and takes the user to that blocker. Once eligible, the checked quantity or selected product leads, and the action opens the exact server preview. **Record arrival** in that preview applies the change. A conflict offers **Reload the delivery**. Busy, finished, inactive and unauthorised views disable the action. Date checks require a real calendar day and preserve invalid saved values for correction.
 `openReceiptSheet`/`closeReceiptSheets` track row, preview, blocker, draft and
 confirmation dialogs for route/person/away cleanup. Preserve busy, changed-preview
 and original-viewer guards. The partial split, receipt, checks/provenance and table
@@ -487,7 +488,7 @@ notes and detailed header progress under native **Order details**. Each card/tok
 part has **Checking help** for general instructions; physical checks, unknown
 metadata and actionable blockers remain outside that help. Part headings omit
 the seller already shown above. The footer groups progress and blank-details
-recovery together, with arrival-date controls and Record arrival in its action
+recovery together, with arrival-date controls and Review arrival in its action
 row; relative container queries stack those groups when text or width needs it.
 Recovery uses `--tap` (44px). The same native bar moves into normal flow if its
 measured height exceeds 40% of the viewport left between shell bars, so enlarged
@@ -511,14 +512,14 @@ done** and (tokens) **Backs as recorded or blank (N)…**. The delivery shortcut
 quiet; each shortcut still uses one confirmation that sets exactly the state the by-hand ticks set, so preview and
 apply bodies don't change. A shortcut shows only while it has work, and hides itself
 once done, so afterwards focus moves to the next shortcut still showing (that part's
-first), else Record arrival. The backs sheet's primary follows the can't-act-yet
+first), else Review arrival. The backs sheet's primary follows the can't-act-yet
 rule: `aria-disabled` with a described reason ("Tick at least one card.") and a click
 that focuses the first row box. Rows whose pairing isn't confirmed are named, never
 answered in bulk.
 
 ## Rules
 
-For reviews of information-heavy rows and panels, identify the question the player is answering, the figure or blocker that answers it, and the facts needed to interpret it. Compare the normal and incomplete states at both densities. The [information hierarchy review](design/information-hierarchy-2026-11-30.md) shows proposed examples for Simulate, Shopping and forms.
+Give the figure that answers the current filter, sort or workflow the strongest type. Attach its unit. Place a blocker before progress and a partial or historical qualification with the score it affects. Keep timestamps and routine evidence in readable secondary type. Check the visual and spoken order at both densities, including incomplete and zero results. [Information hierarchy review and fixture checks](design/information-hierarchy-2026-11-30.md)
 
 - **Page files lay components out; they never restyle them.** A page stylesheet sets grid, gap, order and width. It doesn't change a `.btn`, an input, a chip or a tile. If a component lacks something, add it to `components.css` or `cards-ui.css`.
 - **Only tokens.** Page files may not contain font-size, radius, shadow or colour literals; `test_web.test_page_files_use_the_scales` fails if they do. The only colour definitions are in `tokens.css`, and the dark theme is written once, in `:root[data-theme="dark"]`. Never use `prefers-color-scheme` in CSS.
@@ -565,7 +566,7 @@ Control minimums shrink only under `(pointer: fine)`, so a touch screen keeps 44
 
 | Class | Use |
 |---|---|
-| `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-quiet`, `.btn-danger`, `.btn-discard` | Buttons: `--r-control` (8px) corners, medium labels, `--btn-h` tall. `.btn` alone is the secondary: a 1px `--border-strong` outline and `--ink` words. `.btn-primary` has accent fill, semibold words and no shadow. `.btn-quiet` is the tertiary: `--ink-2` words, no box. `.btn-danger` is a destructive tertiary (red `--weak-ink` words, no box: Remove…, Stop); the red fill `.btn-danger.btn-primary` only for a confirm sheet's last step. `.btn-discard` is "Discard my changes": `--ink-2` words, neither accent nor red (sheetActions kind `"discard"`). A sheet's Remove… is `btn-danger btn-quiet`: from 600px it sits alone at the left of the sheet's foot. **A primary that can't act yet** (Mark as built before every card is ticked, Record arrival with blockers) is `.btn-primary` with `aria-disabled="true"`, not `disabled`: drawn in `--track` with `--ink-3` words, still focusable, its reason beside it ("20 cards still to tick"), and its click moves focus to the first thing in the way (the page does this, and guards its own click). Native `disabled` stays for busy and frozen. A button that opened a menu (`aria-haspopup="menu"`, `aria-expanded="true"`) shows it's open: a tertiary gets a 1px accent ring inside its edge, a secondary keeps its neutral edge and gets an `--accent-soft` fill, a primary a ring standing off its fill. On a dark background (the toast, the card viewer) a button sets its own focus-ring colour, since accent is under 3:1 there. |
+| `.btn`, `.btn-primary`, `.btn-secondary`, `.btn-quiet`, `.btn-danger`, `.btn-discard` | Buttons: `--r-control` (8px) corners, medium labels, `--btn-h` tall. `.btn` alone is the secondary: a 1px `--border-strong` outline and `--ink` words. `.btn-primary` has accent fill, semibold words and no shadow. `.btn-quiet` is the tertiary: `--ink-2` words, no box. `.btn-danger` is a destructive tertiary (red `--weak-ink` words, no box: Remove…, Stop); the red fill `.btn-danger.btn-primary` only for a confirm sheet's last step. `.btn-discard` is "Discard my changes": `--ink-2` words, neither accent nor red (sheetActions kind `"discard"`). A sheet's Remove… is `btn-danger btn-quiet`: from 600px it sits alone at the left of the sheet's foot. **A primary that can't act yet** (Mark as built before every card is ticked, Review arrival with blockers) is `.btn-primary` with `aria-disabled="true"`, not `disabled`: drawn in `--track` with `--ink-3` words, still focusable, its reason beside it ("20 cards still to tick"), and its click moves focus to the first thing in the way (the page does this, and guards its own click). Native `disabled` stays for busy and frozen. A button that opened a menu (`aria-haspopup="menu"`, `aria-expanded="true"`) shows it's open: a tertiary gets a 1px accent ring inside its edge, a secondary keeps its neutral edge and gets an `--accent-soft` fill, a primary a ring standing off its fill. On a dark background (the toast, the card viewer) a button sets its own focus-ring colour, since accent is under 3:1 there. |
 | `.btn-quiet.btn-inline` | A text button straight after prose or a list (a note's More, a list's Show all N): no side padding, so it starts flush with the text above, in `--ink-2`. |
 | `.kbd` | A keyboard hint inside a button (mono, `--fs-kbd`, a 1px box; on a primary, `--kbd-on-accent`). Shown only with a mouse from 1000px; `aria-hidden`, with the shortcut in the control's `aria-keyshortcuts`. |
 | `.actions`, `.toolbar` | A wrapping row of buttons. A toolbar puts the search on the left and filters on the right, with `.result-count` below. |
@@ -819,7 +820,7 @@ A blocked run control stays the page's own button, disabled, with the reason on 
 
 The Matchups home uses `matchupEntries` for one best saved result per opponent, ordered best first and uninformative results last. Mouse input from 1000 px gets a real six-column table; casual widths get cards; coarse input from 1000 px gets whole-row links with 44 px targets and an inset focus ring. Both views retain exact perspective and saved-result destinations, current-list/engine selection, exceptions and start permissions. Table/list semantics are not mixed. Adjacent range bars are decorative, and a linked row's spoken name says the opponent and rate once. No pair percentage is treated as a field rating or residual flag.
 
-`simulationsChip()` adds a neutral, noninteractive lock chip beside the title through `pageHead`'s optional `badge`. It shows the server's known mode only (Admins only, Anyone or Paused), updates through `renderSimulations`, and discloses no setter identity, date or worker count. Unknown modes stay hidden. Reasons remain beside run controls; saved results stay readable.
+`simulationPolicySummary()` shows the server's known mode (Admins only, Anyone or Paused) as plain metadata beside the title. It updates through `renderSimulations`. Unknown modes stay hidden. When a run control is disabled by policy, its specific reason appears beside it. The four-player pod link remains available in every results view.
 
 `matchups-summary.js` follows the overview and uses the shared field/swap renderers. Two named panels show the selected deck's explicit Planned or Alternative list; the field API must echo that exact identity and format. Recorded swaps keep the cards they tested. The per-view cache is bounded, keyed by person/list/revisions/saved results, and uses the existing foreground watcher to refresh independently changing swap history. Route, person, selection, attachment and request-sequence guards reject stale answers; reads time out with an explicit retry. Reading never starts a simulation. Casual panels stack and freshness wraps inside the swap panel.
 
@@ -839,7 +840,7 @@ All tests links use `part=tests`, focus `sec-tests` while its deck remains curre
 
 ### Matchups rankings
 
-`matchups-overview.js` owns the Popular decks / Matchups / Rankings page-view navigation (`.tabs`, grouped buttons with `aria-pressed`) on `#/matchups`; Matchups and Rankings share the existing format selection. Rankings reads `GET /api/rankings?format=Constructed|Commander` and starts no simulations. Render each server-connected group separately, sorted by percentage rating, with the 95% rating range, likely rank range, decided games and Unsettled reasons. The rating estimates the win rate against an average current field list in that group, balanced for who starts. Keep unrated and excluded current lists visible; excluded rows show the reason without a game count. Never imply a rank between disconnected groups or compare formats. Ratings use `winRateFigure`; rank, range and game numerals use `simNumbers`, so words keep the body font. Casual widths stack the rating below its deck name; the shared hero value never wraps its percent sign onto another line.
+`matchups-overview.js` owns the Popular decks, Deck vs deck and Rankings navigation on `#/matchups`. Deck vs deck and Rankings share the format selector. Rankings reads `GET /api/rankings?format=Constructed|Commander`. Each connected group has its own order. Lead with the rank and denominator, followed by the likely rank range and any unsettled status. Show the modelled rating, its 95% range and the decided games underneath. The rating estimates the win rate against an average current field list in that group, balanced for who starts. Keep unrated and excluded current lists visible. Excluded rows show the reason and omit the game count. Compare ranks only within a connected group. Casual widths stack the result below its deck name.
 
 While Rankings is selected and visible, its read is single-flight: refresh after 15 seconds without a result change, or promptly after results change. Its AbortController cancels on hidden/pagehide, stop, route or view exit; reject stale route/profile answers. Each read has a 12-second deadline and a clear failure state. Keep this lifecycle within the existing Matchups overview; `matchups.css` supplies its responsive rows.
 

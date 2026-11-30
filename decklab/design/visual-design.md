@@ -332,7 +332,7 @@ All Forge numbers are mono. None of these is accent except the controls that sta
   - **Decided (Matt, 2026-10-24): no progress shown at all times.** While anything runs, the header (casual) or top bar (lab) shows one **activity icon**: a small animated mark (a slowly turning ring in `--accent`, 24 px casual, 20 px lab) in a 44 px button, its spoken name "Forge is playing: show progress". It doesn't move under `prefers-reduced-motion` (a static ring with a dot instead). Nothing shows when nothing runs.
   - Tapping or clicking it opens the details: a popover under the icon in lab, a bottom sheet on a phone. It holds the pill's contents above (A vs B, the progress ring with `game 37 of 200`, about 6 min left, Stop), any queued runs, and a link to Matchups. The same sheet serves any other long job later.
   - The icon is the same at both densities and in both orientations, so it never stacks with the tab bar or a page's bar. The Testing tab (Matchups until 2026-11-03) may keep an 8 px accent dot while a run is going.
-  - The simulations setting isn't part of the pill. On Testing it's a neutral chip near the title ("Simulations: Admins only", `--surface-chip`, lock icon). No page-wide banner, as UI-KIT says.
+  - Simulate shows the current policy in plain metadata near the title ("Simulations: Admins only"). The disabled run action carries the specific reason.
 
 ### 4.10 Other pieces the round needed
 
@@ -366,7 +366,7 @@ iPad landscape: about 380 px of chrome on an 820 px screen is too much. Drop the
 
 ### Matchups (drawn in the earlier round)
 
-Lab: a table (opponent, win rate, 95% range, a 6 px range bar, games, flag) sorted by win rate, with the overall figure, the first-player edge, the swap-test panel, the run pill and the simulations chip. Casual: one card per opponent, same order. iPad: rows are links (4.7).
+Lab: a table (opponent, win rate, 95% range, a 6 px range bar, games, flag) sorted by win rate, with the overall figure, the first-player edge, the swap-test panel, the run pill and policy summary. Casual: one card per opponent, with a labelled range in the same order. iPad: rows are links (4.7).
 
 ### Collection
 

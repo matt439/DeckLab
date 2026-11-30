@@ -59,7 +59,7 @@ async function metrics(page) {
       receiptTiles: [...document.querySelectorAll('.rcpt-grid .card-tile')].map(box),
       receiptImages: [...document.querySelectorAll('.rcpt-grid img')].map(box),
       blankTarget: box(document.querySelector('.rcpt-blanks')),
-      recordTarget: box([...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Record arrival')),
+      recordTarget: box([...document.querySelectorAll('button')].find(node => node.textContent.trim() === 'Review arrival')),
       actionBar: box(document.querySelector('.rcpt-bar')),
       editorSaveButtons: [...document.querySelectorAll('button')]
         .filter(node => /^(Save|Check|Save draft for later)$/.test(node.textContent.trim()))

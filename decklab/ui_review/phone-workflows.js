@@ -191,7 +191,12 @@ async function simulations(review, page, result) {
   const tested = page.locator('.gb-row[data-deck="' + COMMANDER + '"]');
   await tested.waitFor();
   assert.match(await tested.innerText(), /average win rate/i);
-  assert.match(await tested.innerText(), /95% interval/i);
+  assert.match(await tested.innerText(), /estimated range/i);
+  assert(!/95%/.test(await tested.innerText()), 'Confidence level repeated as a row figure');
+  const help = page.locator('.gb-help');
+  await help.locator('summary').click();
+  await help.getByText(/95% confidence interval/).waitFor();
+  await help.locator('summary').click();
   assert.match(await page.locator('.gb-row[data-state=partial]').innerText(), /partly tested/i);
   assert.match(await page.locator('.gb-row[data-state=stale_list]').innerText(), /earlier|previous|before|older|changed/i);
   assert.equal(await page.locator('.gb-row[data-state=unreadable] .gb-actions button').count(), 0);

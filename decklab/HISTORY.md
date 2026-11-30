@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Simulation results, buying quantities and workflow blockers (2026-11-30, E11-S30)
+
+**Popular decks** shows the average Forge 1v1 win rate with its estimated range, opponent coverage and game count. Earlier lists and partly tested lists carry their qualifications beside the result. **How to read results** explains the confidence level. Rankings lead with position in the connected group. Simulated pods show four comparable win shares, and the Game log starts with wins out of decided pods.
+
+**Combined shortages** leads with copies to buy and shows how incoming copies affect that count. Shop baskets distinguish a partial subtotal from a fully priced one, with postage and optional add-ons below. **Quick Edit**, **Receive delivery** and **Commander Overview** put the first actionable problem ahead of supporting details.
+
+**Find cards** leads with the selected availability count. The library pairs a known box mismatch with inventory readiness and shows the scoped simulation result under the strength sort. Sleeve and box choices show fit problems beside the item name. Administration brings failed or overdue jobs to the top of the maintenance history. [Design review and fixture results](design/information-hierarchy-2026-11-30.md#implementation-and-verification)
+
 ## Deck Lab on a phone (2026-11-30, E11-S30)
 
 Deck Cards keeps the exact printing and full-colour art beside the shortage. The card opens its viewer and the substitute count opens the choices. Held cards with a remaining shortage appear first. Shopping shows a missing card, its queue state and a dated unit offer together. Open **Decks and shop checks** for the lists, printing, condition and stock behind the count.
