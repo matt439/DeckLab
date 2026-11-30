@@ -97,8 +97,8 @@ function lifeMayRecord(data, game) {
 }
 
 /** The Game log's way in: Life counter for the decks chosen (chosen(): [{list, name}, ...]), or Resume. */
-function lifeCounterLauncher(data, chosen) {
-  if (typeof lifeSourceNewGame === "function") return lifeV2Launcher(data, chosen);
+function lifeCounterLauncher(data, chosen, mode = "both") {
+  if (typeof lifeSourceNewGame === "function") return lifeV2Launcher(data, chosen, mode);
   const box = el("div", { class: "play-counter" }), error = el("p", { class: "form-error", role: "status" });
   const start = event => {
     const choices = chosen();
@@ -464,20 +464,24 @@ function lifeV2BindLauncher(root) {
     if (ctx && !ctx.bound) { ctx.parent = box.parentNode; ctx.host = root; ctx.bound = true; }
   }
 }
-function lifeV2EmptyLauncher(data) {
-  return typeof lifeSourceNewGame === "function" && lifeV2Saved(data) ? lifeV2Launcher(data, () => [], true) : null;
-}
-function lifeV2Launcher(data, chosen, resumeOnly = false) {
+function lifeV2Launcher(data, chosen, mode = "both") {
   const box = el("div", { class: "play-counter" }), error = el("p", { class: "form-error", role: "status" });
   const ctx = { box, data, lists: data.lists, decks: data.decks, profile: state.profile, scope: lifeV2Scope(),
     token: routeToken, hash: location.hash, main: document.getElementById("main"), bound: false };
   lifeV2Launchers.set(box, ctx);
+  function refresh() {
+    for (const launcher of ctx.main.querySelectorAll(".play-counter")) {
+      const owner = lifeV2Launchers.get(launcher);
+      if (owner?.data === data && owner.profile === state.profile && owner.token === routeToken &&
+          owner.host?.parentNode === ctx.main && launcher.parentNode === owner.parent) owner.draw();
+    }
+  }
   const start = button => {
     if (!lifeV2LaunchHere(ctx, button) || !lifeV2Foreground(button)) return;
     const input = { ...ctx.scope, session_id: lifeV2SessionId(), date: data.today, choices: chosen() };
     const game = lifeSourceNewGame(input);
     if (!game) { error.textContent = lifeSourceNewError(input) || "Check the selected players and commander sources."; return; }
-    openLifeSourceCounter(data, game, { source: button, isCurrent: () => lifeV2LaunchHere(ctx, button), replace: true, onClose: draw });
+    openLifeSourceCounter(data, game, { source: button, isCurrent: () => lifeV2LaunchHere(ctx, button), replace: true, onClose: refresh });
   };
   function button(words, action, attrs = {}) {
     const value = el("button", { type: "button", class: "btn", text: words, ...attrs });
@@ -486,19 +490,22 @@ function lifeV2Launcher(data, chosen, resumeOnly = false) {
   }
   function draw() {
     clear(box); const saved = lifeV2Saved(data), legacy = lifeSaved(data);
-    if (saved) {
+    box.hidden = mode === "resume" && !saved && !legacy;
+    if (saved && mode !== "start") {
       box.append(button("Resume life counter", value => {
         const current = lifeV2Saved(data);
-        if (current) openLifeSourceCounter(data, current, { source: value, isCurrent: () => lifeV2LaunchHere(ctx, value), onClose: draw });
-      }), el("span", { class: "sub", text: saved.players.map(player => `${player.name} ${player.life}`).join(" · ") }));
+        if (current) openLifeSourceCounter(data, current, { source: value, isCurrent: () => lifeV2LaunchHere(ctx, value), onClose: refresh });
+      }, { class: "btn btn-primary" }), el("span", { class: "sub", text: saved.players.map(player => `${player.name} ${player.life}`).join(" · ") }));
     }
-    if (!resumeOnly) box.append(button(saved ? "Start a new 1v1 game" : "Start a 1v1 game", start, { "data-play-start": "" }));
-    if (legacy) box.append(button("Resume legacy life counter", value => {
-      if (lifeV2LaunchHere(ctx, value)) openLifeCounter(data, lifeSaved(data) || legacy, draw,
+    if (mode !== "resume") box.append(button(saved ? "Start a new 1v1 game" : "Start a 1v1 game", start,
+      { "data-play-start": "", class: saved ? "btn" : "btn btn-primary" }));
+    if (legacy && mode !== "start") box.append(button("Resume legacy life counter", value => {
+      if (lifeV2LaunchHere(ctx, value)) openLifeCounter(data, lifeSaved(data) || legacy, refresh,
         { resume: true, source: value, isCurrent: () => lifeV2LaunchHere(ctx, value) });
     }), el("span", { class: "sub", text: "Legacy combined commander damage. Its saved counts remain unchanged." }));
     box.append(error);
   }
+  ctx.draw = draw;
   draw(); return box;
 }
 function lifeV2StorageCurrent(open) {

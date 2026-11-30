@@ -2,11 +2,11 @@
 tile: its cover card's art (GET /api/decks "cover": the commander or the most-copied card, or the one its
 Cover card line names; cover.js lets an editor choose it), its colours (ui.js deckColourPieces: a stripe
 across the top and pips by the title), a status pill, one meta line, one readiness chip in plain words (only
-when there's something to say), and its token state on its own line.
-The whole tile is the link: to the deck's cards, filtered to what's missing when it's missing cards.
+when the viewer can see availability), and its token state on its own line.
+The whole tile opens its deck. A shortage or delivery count opens the matching list and Cards filter.
 P1 (design/visual-design.md 4.1-4.6, E11-S30 slice 8): under 1000 px the tiles are casual (the art at the side
-with the pips over it, the rest on the deck's tint, a status pill only for Building and Idea, the owned bar with
-words; two across from 600 px). From 1000 px (LIB_LAB_QUERY) the lab: each deck a 54 px row under Built, Building
+with the pips over it, a status pill only for Building and Idea, and a single availability result;
+two across from 600 px). From 1000 px (LIB_LAB_QUERY) the lab: each deck a 54 px row under Built, Building
 and Ideas headings in a list pane, and the selected deck's overview in a detail pane beside it (libDetail). A
 click selects a row (kept in the address as ?deck=), Enter or Open deck opens it, and J and K move the
 selection. Products stay tiles in both.
@@ -30,8 +30,7 @@ const LIB_SORTS = { ready: "Ready first", recent: "Recently changed", played: "L
   popular: "Strongest vs popular decks", name: "Name" };
 // The deck kinds' groups, in the order they show (decided 2026-10-27: Commander first).
 const LIB_KIND_ORDER = ["commander", "casual"];
-// The availability filter's words are the tiles' chips' words: "3 on the way", "8 to get", "Availability
-// needs checking"; a deck with every card here has no chip (it's the usual case, and Ready first puts it first).
+// The readiness filter and the tiles describe availability in the collection records.
 const LIB_READINESS = { ready: "All counted cards here", waiting: "Cards on the way", missing: "Missing from records",
   unknown: "Availability needs checking" };
 const LIB_PRODUCTS_KEY = "library.products.open";      // "1" when the products part is open (folded by default)
@@ -441,44 +440,28 @@ function libCounts(d, version) {
   return { missing: missing || 0, waiting: waiting || 0, known };
 }
 
-/** What a tile says about being able to play the deck: {rank (for Ready first: 0 built, 1 every card here,
- * 2 waiting for a delivery, 3 missing cards, 4 not known), chip (one status chip in plain words, or null when
- * there's nothing worth saying), missing (Planned list cards missing, for the tile's link)}. Nothing for a
- * visitor who may not see the deck's space's collection ("missing" left out of /api/decks). */
+/** One result and a link to the list it describes. Ready first sorts built decks ahead of all other ranks. */
 function deckReadiness(d) {
   const built = d.status === "built";
-  if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0 };
+  if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0, href: deckHref(d.id) };
   const target = libCounts(d, "target");
-  if (built) {
-    const version = d.built_version === "owned" && (d.versions || []).includes("owned") ? "owned" : "target";
-    const held = libCounts(d, version);
-    let chip = null;
-    if (!held.known) chip = status("plain", "Availability needs checking");
-    else if (held.missing) chip = status("warn", `${num(held.missing)} missing from records`);
-    else if (version === "owned" && target.known && target.missing) {
-      chip = status("plain", `${listName("target")} · ${num(target.missing)} missing`);
-    }
-    return { rank: 0, chip, missing: target.known ? target.missing : 0 };
+  const builtAlternative = built && d.built_version === "owned" && (d.versions || []).includes("owned");
+  let version = builtAlternative ? "owned" : "target";
+  let counts = builtAlternative ? libCounts(d, version) : target;
+  if (builtAlternative && counts.known && !counts.missing && !counts.waiting && target.known && target.missing) {
+    version = "target";
+    counts = target;
   }
-  if (!target.known) return { rank: 4, chip: status("plain", "Availability needs checking"), missing: 0 };
-  // Every card here is the usual case: no chip (chips are for exceptions; Ready first puts these first).
-  if (!target.missing && !target.waiting) {
-    if (d.card_count === 0) return { rank: 4, chip: status("plain", "No main-deck cards yet"), missing: 0 };
-    return { rank: 1, chip: null, missing: 0 };
-  }
-  if (!target.missing) {
-    return { rank: 2, chip: status("info", `${num(target.waiting)} on the way`), missing: 0 };
-  }
-  const parts = [`${num(target.missing)} missing`];
-  if (target.waiting) parts.push(`${num(target.waiting)} on the way`);
-  if ((d.versions || []).includes("owned")) {
-    const owned = libCounts(d, "owned");
-    if (owned.known && !owned.missing) {
-      parts.push(owned.waiting ? `${listName("owned", true)} once ${num(owned.waiting)} arrive`
-        : `${listName("owned", true)} covered`);
-    }
-  }
-  return { rank: 3, chip: status("warn", parts.join(" · ")), missing: target.missing };
+  const prefix = builtAlternative ? `${listName(version)} · ` : "";
+  const result = (rank, kind, text, filter = "") => ({
+    rank: built ? 0 : rank, chip: status(kind, prefix + text), missing: counts.known ? counts.missing : 0,
+    href: deckHref(d.id, version) + (filter ? `&tab=cards&filter=${filter}` : ""),
+  });
+  if (!counts.known) return result(4, "plain", LIB_READINESS.unknown);
+  if (counts.missing) return result(3, "warn", `${num(counts.missing)} missing from records`, "missing");
+  if (counts.waiting) return result(2, "info", `${num(counts.waiting)} on the way`, "coming");
+  if (version === "target" && d.card_count === 0) return result(4, "plain", "No main-deck cards yet");
+  return result(1, "plain", LIB_READINESS.ready);
 }
 
 /** An "edited" time as a number to compare (newest biggest); never edited (or unreadable) is oldest. */
@@ -764,8 +747,7 @@ function libOwnedCounts(d) {
   return { owned: Math.max(0, total - counts.missing - counts.waiting), waiting: counts.waiting, missing: counts.missing, total };
 }
 
-/** The owned bar with its words (4.1, 4.2): "52 owned · 4 on the way · 4 to get", on a tile and in a lab row
- * alike (decided 2026-10-27: the lab's shorter "52 +4" didn't say what the +4 was). In the lab they're mono, the
+/** The owned bar and breakdown in the desktop library row and its detail pane. In the row they're mono, the
  * on-the-way count in --accent-strong and to get in --missing. null as libOwnedCounts. */
 function deckOwned(d, lab = false) {
   const c = libOwnedCounts(d);
@@ -801,11 +783,11 @@ function deckMeta(d, person) {
 }
 
 /** The visible physical 1v1 games (E1-S27). The Commander line-up also counts pods. */
-function deckPlayed(d) {
+function deckPlayed(d, showEmpty = true) {
   const p = d.played;
   if (!p || d.error) return null;
   return p.games && p.last ? factLine("deck-played", [`Last 1v1 game ${p.last}`, plural(p.games, "game")])
-    : el("span", { class: "deck-played", text: "No 1v1 games recorded yet" });
+    : showEmpty ? el("span", { class: "deck-played", text: "No 1v1 games recorded yet" }) : null;
 }
 
 /** A deck's tile in the library: the whole tile is one link (or, while choosing pictures, a button for a deck
@@ -813,15 +795,13 @@ function deckPlayed(d) {
  * smaller tiles; kitShown: its product's kit is already on the group's heading. */
 function deckCard(d, product, compact, kitShown = false, ctx = {}) {
   const title = product ? d.title.replace(` (${product})`, "") : d.title;
-  const ready = d.error ? { chip: null, missing: 0 } : deckReadiness(d);
+  const ready = deckReadiness(d);
   const colours = libColours(d);
   const banner = deckCover(d, colours);
   // The tile is one link named by everything in it: the title is said first, then its colours, rather than
   // the cover's pips before the title (E11-S55). The pips stay as they look.
   const pips = banner && banner.querySelector(".deck-pips");
   if (pips) pips.setAttribute("aria-hidden", "true");
-  const owned = d.error ? null : deckOwned(d);
-  const chip = owned ? deckOwnedExtra(d) : ready.chip;
   const body = [
     colours ? colours.stripe() : null,
     banner,
@@ -829,13 +809,12 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
       el("span", { class: "deck-title-row" }, el("span", { class: "deck-title", text: title }),
         pips ? el("span", { class: "sr-only", text: ` (${colours.label})` }) : null),
       compact ? null : deckMeta(d, ctx.person),
-      compact ? null : deckPlayed(d),
       deckStatusPill(d),
+      d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
+        : ready.chip ? el("span", { class: "deck-missing" }, ready.chip) : null,
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-      owned,
-      d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
-        : chip ? el("span", { class: "deck-missing" }, chip) : null,
+      compact && ctx.sort !== "played" ? null : deckPlayed(d, ctx.sort === "played"),
       d.error ? null : deckForgeLine(d) || libGauntletLine(d),
       deckTokens(d.tokens),
       kitShown ? null : deckSleeve(d.kit))];
@@ -843,8 +822,7 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
     if (libCoverEditable(d)) banner.append(el("span", { class: "deck-pick-badge", "aria-hidden": "true", text: "Change picture" }));
     return libPickButton(d, title, body, "deck-card", ctx);
   }
-  const href = deckHref(d.id) + (ready.missing > 0 ? "&tab=cards&filter=missing" : "");
-  return el("a", { class: "deck-card" + (compact ? " is-compact" : ""), href }, body);
+  return el("a", { class: "deck-card" + (compact ? " is-compact" : ""), href: ready.href }, body);
 }
 
 /** The picture picker's button for a deck the visitor may change (while choosing deck pictures), or a dimmed
@@ -884,7 +862,7 @@ function deckArtThumb(d, colours = libColours(d), cls = "deck-row-art") {
 function deckRow(d, ctx) {
   const colours = libColours(d);
   const thumb = deckArtThumb(d, colours);
-  const ready = d.error ? { chip: null, missing: 0 } : deckReadiness(d);
+  const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d, true);
   const chip = d.error ? el("span", { class: "deck-error", text: "Can't be read" }) : owned ? null : ready.chip;
   const body = [thumb,
@@ -896,7 +874,7 @@ function deckRow(d, ctx) {
     deckRowForge(d)];
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
-  return el("a", { class: "deck-row", href: deckHref(d.id) + (ready.missing > 0 ? "&tab=cards&filter=missing" : ""),
+  return el("a", { class: "deck-row", href: ready.href,
     "data-id": d.id, "aria-current": selected ? "true" : null,
     onclick: (event) => {
       if (event.detail === 0 || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -910,10 +888,10 @@ function deckRow(d, ctx) {
  * may change) and Open deck sit with the identity before the supporting evidence. */
 function libDetail(d, ctx) {
   const colours = libColours(d);
-  const ready = d.error ? { chip: null, missing: 0 } : deckReadiness(d);
+  const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d);
   const chip = owned ? deckOwnedExtra(d) : ready.chip;
-  const open = deckHref(d.id) + (ready.missing > 0 ? "&tab=cards&filter=missing" : "");
+  const open = ready.href;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const glance = libGlance(d);                                  // library-glance.js
   return el("section", { class: "lib-detail", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
@@ -926,7 +904,7 @@ function libDetail(d, ctx) {
         el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d, ctx.person)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
-        deckPlayed(d),
+        deckPlayed(d, ctx.sort === "played"),
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
           : chip ? el("div", { class: "deck-missing" }, chip) : null,

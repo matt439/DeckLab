@@ -117,6 +117,17 @@ class VariantBuyingUiTests(unittest.TestCase):
           assert(!page.host.textContent.includes('Older card')); assert.equal(writes, 0);
         """)
 
+    def test_a_background_update_keeps_focus_in_the_shell(self):
+        self.run_js("""
+          const page = makePage(), control = el('button', {text: 'More destinations'});
+          document.body.append(control); control.focus();
+          afterRender = () => main.focus();
+          api = async () => newerAnswer('Refreshed');
+          await vtRefresh(page, {timer: true});
+          assert(page.host.textContent.includes('Refreshed'));
+          assert.equal(document.activeElement, control);
+        """)
+
     def test_older_failure_cannot_replace_success_or_schedule_an_old_retry(self):
         self.run_js("""
           const page = makePage(), a = deferred(), b = deferred(); let reads = 0;

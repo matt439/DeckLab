@@ -1,6 +1,6 @@
 """The app shell (decklab/UI-REVIEW.md 2.2, WP4): the routes table, the top bar's navigation and the phone's tab
 bar for each kind of profile, the avatar menu ("This is my device", Settings for admins), crumbs, the page head's
-More menu, the Settings page and the footer's one line.
+More menu, the Settings page and the card-data footer.
 
 Loads every page script in its real order into the event/DOM double (fixtures/workspace_ui_runner.js), with the
 API stubbed: no browser, server, database write or Forge run.
@@ -14,7 +14,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 SETUP = r"""
   editor = null;
   // The shell's fixed parts in index.html.
-  for (const [tag, id] of [["nav", "main-nav"], ["nav", "tabbar"], ["ul", "more-list"], ["span", "avatar-initial"],
+  for (const [tag, id] of [["nav", "main-nav"], ["nav", "tabbar"], ["div", "more-list"], ["span", "avatar-initial"],
       ["button", "avatar-button"], ["div", "avatar-menu"], ["span", "menu-name"], ["button", "my-device"],
       ["button", "menu-reload"], ["button", "switch-profile"], ["span", "profile-name"], ["span", "signed-in"], ["div", "topbar-actions"],
       ["a", "topbar-back"], ["span", "topbar-back-label"], ["span", "topbar-title"], ["header", "topbar"],
@@ -144,6 +144,12 @@ class ShellUiTests(unittest.TestCase):
           same(labels(bar), ["Decks", "Collection", "Shopping"]);
           assert(bar.textContent.includes("More"));
           same(labels(document.getElementById("more-list")), [...destinations, "Administration"]);
+          const sheetGroups = () => byId("more-list").querySelectorAll("section").map(s => [s.querySelector("h3").textContent, labels(s)]);
+          same(sheetGroups(), [["Play and prepare", destinations.slice(0, 3)], ["Manage cards and kit", destinations.slice(3, 6)],
+            ["Help and settings", [...destinations.slice(6), "Administration"]]]);
+          same(nav.querySelectorAll("[role=group]").map(g => [g.getAttribute("aria-label"), labels(g)]),
+            [["Play and prepare", destinations.slice(0, 3)], ["Manage cards and kit", destinations.slice(3, 6)],
+             ["Help and settings", destinations.slice(6)]]);
           assert(document.body.classList.contains("has-shell"));
           // The deliveries waiting: orders with a part still pending.
           const badge = nav.querySelector("[data-deliveries]");
@@ -187,6 +193,8 @@ class ShellUiTests(unittest.TestCase):
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
           same(labels(nav), ["Decks", "Collection", "At the table", "Simulate", "Tokens", "Wishlist", "Changes & undo", "Help"]);
+          same(sheetGroups(), [["Play and prepare", ["At the table", "Simulate"]], ["Manage cards and kit", ["Tokens", "Wishlist"]],
+            ["Help and settings", ["Changes & undo", "Help"]]]);
           same(labels(bar), ["Decks", "Collection"]);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
           assert.equal(document.getElementById("my-device").hidden, true);       // over the tunnel: the login is him
@@ -341,7 +349,7 @@ class ShellUiTests(unittest.TestCase):
           closeMenus();
         """)
 
-    def test_settings_are_an_admins_and_the_footer_is_one_line(self):
+    def test_settings_are_an_admins_and_the_footer_reports_card_data_availability(self):
         self.run_js("""
           showFooter = () => {}; loadServerRestart = () => {};          // the version check is version.js's (test_version_ui)
           as("user1");
@@ -353,10 +361,15 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(document.title, "Administration – Deck Lab");
           const sections = main.querySelector(".settings-jumps").querySelectorAll("button");
           same(sections.map(button => button.textContent), ["Decks & simulations", "Buying", "Members & visits", "Service & data"]);
+          const shown = () => sections.filter(button => !byId(button.getAttribute("aria-controls")).hidden);
+          same(shown().map(button => button.textContent), ["Decks & simulations"]);
           sections[1].click();
           assert.equal(document.activeElement.id, "settings-buying");
+          same(shown().map(button => button.textContent), ["Buying"]);
+          same(sections.map(button => button.getAttribute("aria-expanded")), ["false", "true", "false", "false"]);
           showSettings(new URLSearchParams("part=postage"), routeToken);
           assert.equal(document.activeElement.id, "settings-postage");
+          assert(!byId("settings-buying").hidden);
           for (const id of ["sim-mode", "sim-workers", "build-version", "build-check", "build-checked"]) {
             assert(main.querySelector("#" + id), id);
           }
@@ -364,10 +377,13 @@ class ShellUiTests(unittest.TestCase):
           same(main.querySelectorAll("[data-mode]").map((b) => [b.dataset.mode, b.getAttribute("aria-pressed")]),
             [["admins", "false"], ["everyone", "false"], ["paused", "true"]]);
           assert.equal(main.querySelector("#sim-settings").hidden, false);
-          // The footer: the prices' date and the rate, nothing else.
-          assert.equal(footerLine({ cards: { ready: true, price_date: "2026-10-12" }, fx: { rate: 1.4237, date: "2026-10-09" } }),
-            "Prices 2026-10-12 · 1 USD = 1.4237 AUD");
+          // About carries the prices' date and rate. The footer surfaces unavailable card data.
+          const priced = { cards: { ready: true, price_date: "2026-10-12" }, fx: { rate: 1.4237, date: "2026-10-09" } };
+          renderVersionStatus(priced);
+          assert.equal(document.querySelector("#footer-data").textContent, "");
+          assert(main.querySelector("#settings-cards").textContent.includes("prices of 2026-10-12. 1 USD = 1.4237 AUD"));
           assert.equal(footerLine({ cards: { ready: false }, updating: true }), "Card data is downloading from Scryfall");
+          assert.equal(footerLine({ cards: { ready: false }, fx: priced.fx }), "No card data yet");
           // The address works for everyone through route(), and its nav place is an admin's only.
           assert.equal(navRoutes("account", PROFILES[1], MAY.user1).length, 0);
           assert.equal(navRoutes("account", PROFILES[0], MAY.matt)[0].path, "settings");

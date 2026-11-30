@@ -74,7 +74,11 @@
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; color: var(--ink-2); transform: rotate(45deg); }
 .shop-delivery[open] > .shop-delivery-summary::after { transform: rotate(225deg); }
 .shop-delivery:last-child:not([open]) > .shop-delivery-summary { box-shadow: none; }
-.shop-delivery-summary h3 { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-md); line-height: var(--lh-tight); }
+.shop-delivery-summary h3 { flex: 1; display: flex; align-items: center; gap: var(--s-2); min-width: 0; margin: 0; font-size: var(--fs-md); line-height: var(--lh-tight); }
+.shop-delivery-identity { flex: 1; min-width: 0; }
+.shop-delivery-thumb { position: relative; flex: none; display: grid; place-items: center; width: 34px; height: 44px;
+  overflow: hidden; border-radius: var(--r-control); background: var(--surface-2); color: var(--ink-2); }
+.shop-delivery-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .shop-delivery-title { min-width: 0; overflow-wrap: anywhere; }
 .shop-delivery-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--s-1) var(--s-3); }
 .shop-delivery-meta { display: block; margin-top: 2px; font-weight: var(--fw-regular); }
@@ -179,8 +183,14 @@
 .shop-missing-card { min-width: 0; display: grid; align-content: start; gap: var(--s-2); padding-bottom: var(--s-3);
   border-bottom: 1px solid var(--border); }
 .shop-missing-card > .card-row { width: 100%; border-bottom: 0; }
-/* The decks and facts sit under the name, past the thumbnail and count. */
+.shop-missing-card .card-row .name small { color: var(--ink-2); }
+/* The saved quote and disclosure align with the name on wider cards. */
 .shop-missing-card > :not(.card-row) { margin-left: calc(40px + var(--s-3)); }
+.shop-missing-offer { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.shop-missing-details { min-width: 0; }
+.shop-missing-details > summary { min-height: var(--tap); align-content: center; padding-block: var(--s-2);
+  color: var(--accent-strong); font-size: var(--fs-sm); cursor: pointer; }
+.shop-missing-details[open] > :not(summary) { margin-bottom: var(--s-2); }
 .shop-missing-decks { display: grid; min-width: 0; margin: 0; padding: 0; list-style: none; font-size: var(--fs-sm);
   border: 1px solid var(--border); border-radius: var(--r-control); background: var(--surface); overflow: hidden; }
 .shop-missing-decks:empty { display: none; }
@@ -326,13 +336,18 @@
 .shop-deck-group > h3 { margin: 0 0 var(--s-2); color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .shop-decks { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
 .shop-deck {
-  display: grid; gap: var(--s-1); justify-items: start;
-  min-height: var(--tap); padding: var(--s-3) var(--s-4);
+  display: grid; grid-template-columns: 40px minmax(0, 1fr) fit-content(32%); gap: var(--s-3); align-items: center;
+  min-height: var(--tap); padding: var(--s-2) var(--s-3);
   border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface);
   color: inherit; text-decoration: none;
 }
 .shop-deck:hover { border-color: var(--border-strong); }
-.shop-deck-title { overflow-wrap: break-word; max-width: 100%; }
+.shop-deck-cover { position: relative; display: grid; place-items: center; width: 40px; height: 44px; overflow: hidden;
+  border-radius: var(--r-sm); color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--border); }
+.shop-deck-cover > .deck-swatch { position: absolute; inset: auto 0 0; width: 100%; height: 4px; border: 0; border-radius: 0; }
+.shop-deck-body { display: grid; min-width: 0; gap: var(--s-1); overflow-wrap: anywhere; }
+.shop-deck-shortage { justify-self: end; text-align: right; font-size: var(--fs-sm); font-weight: var(--fw-semibold);
+  font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .shop-deck small { color: var(--ink-2); font-size: var(--fs-sm); }
 .shop-deck .chips { margin-top: var(--s-1); }
 

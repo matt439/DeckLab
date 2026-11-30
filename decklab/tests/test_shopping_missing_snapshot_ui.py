@@ -40,6 +40,14 @@ class MissingSnapshotUiTests(unittest.TestCase):
         self.run_missing_js("""
           const packet=data(),before=JSON.stringify(packet);draw(packet);
           assert(article().textContent.includes('5 copies missing across 2 decks'));
+          const details=article().querySelector('details'),quote=article().querySelector('.shop-missing-offer');
+          assert.equal(details.querySelector('summary').textContent,'Decks and shop checks');
+          assert.equal(details.getAttribute('open'),null);
+          assert(quote.textContent.includes('MTGMate · A$0.25 each'));
+          assert(quote.textContent.includes('2025'));assert.equal(quote.closest('details'),null);
+          assert.equal(article().querySelector('.qty'),null);
+          assert.equal(line().closest('details'),details);
+          assert.equal(details.querySelector('.shop-missing-decks').querySelectorAll('li').length,2);
           assert(!line().textContent.includes('Cheapest nonfoil in saved snapshot'));
           assert(line().textContent.includes('MTGMate A$0.25 each, 7 in stock'));
           assert(!line().textContent.includes('99'));assert(!line().textContent.includes('A$1.25'));
@@ -128,6 +136,7 @@ class MissingSnapshotUiTests(unittest.TestCase):
           for(const value of [undefined,null,snap({status:'not_checked',fetched_at:'2026-10-28T03:40:00+11:00'})]){
             draw(data([missing({shop_snapshot:value})]));
             assert.equal(line().getAttribute('data-shop-missing-snapshot'),'not_checked');
+            assert.equal(article().querySelector('.shop-missing-offer'),null);
             assert.equal(line().querySelector('time'),null);assert(!line().textContent.includes('A$'));
             assert(line().textContent.includes('MTGMate: not checked'));
           }
@@ -143,6 +152,7 @@ class MissingSnapshotUiTests(unittest.TestCase):
               {status:'in_stock',stock:0},{status:'out_of_stock',stock:7}]){
             draw(data([missing({shop_snapshot:snap(extra)})]));
             assert.equal(line().getAttribute('data-shop-missing-snapshot'),'unknown');
+            assert.equal(article().querySelector('.shop-missing-offer'),null);
             assert(!line().textContent.includes('A$'));assert(!line().textContent.includes('in stock'));
             assert(line().textContent.includes('MTGMate: price unknown'));
             assert.equal(line().querySelector('time'),null);assert.equal(line().querySelector('a'),null);

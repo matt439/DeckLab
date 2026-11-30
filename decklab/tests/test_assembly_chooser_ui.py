@@ -45,7 +45,9 @@ class AssemblyChooserTests(unittest.TestCase):
     def test_same_launcher_is_first_plan_child_and_hidden_slot_preserves_resize_focus(self):
         self.run_js("""
           width(true);drawAssembly(chooserData(),routeToken);await settle();const v=current(),launcher=v.chooserLaunch,rail=v.chooserRail;
-          const assertMount=narrow=>{assert(v.planMain.children[0]===launcher);assert(launcher.isConnected);
+          const assertMount=narrow=>{assert(v.planMain.children[0]===v.chooserEntry);assert(v.chooserEntry.contains(launcher));
+            assert.equal(v.chooserEntry.hidden,!narrow);assert.equal(v.chooserSummary.textContent,'Fixture 0');
+            assert.equal(launcher.textContent,'Change decks');assert(launcher.classList.contains('btn-quiet'));
             assert.equal(v.root.querySelectorAll('.pack-chooser-launcher').length,1);assert.equal(launcher.hidden,!narrow);
             assert.equal(v.chooserSlot.hidden,narrow);assert.equal(rail.hidden,narrow);
             assert.equal(v.chooserSlot.children.length,1);assert(v.chooserSlot.children[0]===rail);};
@@ -59,7 +61,7 @@ class AssemblyChooserTests(unittest.TestCase):
           assert(v.chooserState.disposed);assert(!v.chooserState.sheet);assert(document.activeElement===outside);assert.equal(v.seq,count);
           width(false);drawAssembly(chooserData(),routeToken);await settle();const fresh=current();
           assert(!fresh.chooserSlot.hidden);assert(!fresh.chooserRail.hidden);assert(fresh.chooserLaunch.hidden);
-          assert(fresh.planMain.children[0]===fresh.chooserLaunch);assert(fresh.chooserRail.contains(fresh.chooser));
+          assert(fresh.planMain.children[0]===fresh.chooserEntry);assert(fresh.chooserRail.contains(fresh.chooser));
         """)
 
     def test_partial_rail_reveals_control_with_eight_pixel_gap_and_ignores_adjacent_plan_bar(self):
@@ -309,14 +311,21 @@ class AssemblyChooserTests(unittest.TestCase):
     def test_empty_reveal_and_error_status_use_current_controller_without_duplicate_announcements(self):
         self.run_js("""
           width(true);const data=chooserData(0);data.decks=[];drawAssembly(data,routeToken);await settle();const v=current();
-          v.results.querySelector('button').click();assert(v.chooserState.sheet);assert.equal(v.chooserDismiss.textContent,'Close');
+          assert.equal(v.results.querySelector('button'),null);assert(!v.chooserLaunch.hidden);
+          assert.equal(v.chooserLaunch.textContent,'Choose decks');assert(v.chooserLaunch.classList.contains('btn-primary'));
+          v.chooserLaunch.click();assert(v.chooserState.sheet);assert.equal(v.chooserDismiss.textContent,'Close');
           assert(!v.chooserState.sheet.foot.querySelector('.pack-show-plan'));assert.equal(v.chooser.querySelectorAll('[data-pack-control]').filter(n=>n.getAttribute('data-pack-control')==='choose').length,14);
           mockApi(()=>Promise.reject(new Error('Fixture preview unavailable')));await packRun(v);await settle();
           assert(v.chooserState.sheet.body.contains(v.message));assert(v.message.textContent.includes('Fixture preview unavailable'));
           assert.equal(document.body.querySelectorAll('.pack-message').filter(n=>n.isConnected).length,1);assert(!v.messageSlot.contains(v.message));
           v.chooserDismiss.click();assert(v.messageSlot.contains(v.message));assert(v.message.textContent.includes('Fixture preview unavailable'));
           closeAssemblySheets();clear(main);const none=chooserData(0);none.choices=[];none.decks=[];drawAssembly(none,routeToken);await settle();
-          packRevealChooser(current());assert(!current().chooserEmpty.hidden);assert(current().chooser.textContent.includes('No decks to choose yet'));
+          const empty=current();packRevealChooser(empty);assert(!empty.chooserState.sheet);
+          for(const narrow of [true,false,true]){
+            width(narrow);assert(empty.chooserLaunch.hidden);assert(empty.chooserEntry.hidden);assert(empty.chooserSlot.hidden);
+            assert(!empty.chooserEmpty.hidden);assert(empty.chooserEmpty.isConnected);
+            assert.equal(empty.chooserEmpty.querySelector('a').getAttribute('href'),'#/library');
+          }
         """)
 
     def test_finish_review_list_change_reveals_phone_chooser_after_review_flag_clears(self):

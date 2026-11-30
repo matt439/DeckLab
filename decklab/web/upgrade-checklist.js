@@ -102,8 +102,10 @@ function openFindAndBuy(currentPage, deck, trigger) {
       el("p", { text: `${deck.summary.title} · ${listName(deck.version)}` }),
       el("p", { class: "sub", text: "Calculated from the recorded collection when this deck loaded. Incoming copies reduce the shortage. Ordinary basic lands are excluded." }),
       counts ? el("p", { text: counts }) : el("p", { class: "box box-warn", text: "Availability needs checking before you use these quantities." }),
-      counts && availability.missing && availability.aud != null ? el("p", { class: "sub", text:
-        `About ${ansMoney(availability.aud, owned)} for ${availability.priced ? "the missing copies" : "the missing copies with prices"}.` }) : null,
+      counts && availability.missing && availability.aud != null ? el("div", { class: "sub" },
+        el("p", { text: `About ${ansMoney(availability.aud, owned)} for ${availability.priced ? "the missing copies" : "the missing copies with prices"}.` }),
+        owned.rate != null && owned.rate_date && owned.price_date ? el("details", { class: "more" },
+          el("summary", { text: "How this price was estimated" }), el("p", { text: estimateRateWords(owned) })) : null) : null,
       counts && availability.missing ? asListedLine(owned) : null,
       !counts ? el("button", { type: "button", class: "btn", text: "Refresh availability",
         onclick: () => { if (current()) closeThen(() => route()); } }) : null,

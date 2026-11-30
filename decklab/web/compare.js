@@ -31,9 +31,16 @@ function showCompare(params, token) {
     { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
 }
 
-/** What a side is called: the deck's title, or, comparing a deck's two lists, the list's name. */
-function compareLabel(data, sameDeck) {
-  return compareBaselineLabel(data) || (sameDeck ? listName(data.version) : data.summary.title);
+/** Short column labels for the whole comparison. The heads retain full titles, dates and list choices. */
+function compareLabels(sides, sameDeck) {
+  const labels = sides.map(data => {
+    if (data.comparison?.kind === "revision") return `Revision ${data.comparison.revision}`;
+    if (data.comparison?.kind === "precon") return "Published precon";
+    if (sides.some(compareBaseline)) return "Current list";
+    return sameDeck ? listName(data.version) : data.summary.title;
+  });
+  return labels[0].toLowerCase() === labels[1].toLowerCase() || labels.some(label => label.length > 20)
+    ? ["List A", "List B"] : labels;
 }
 
 /** Whether the sides are one deck's two lists (a pairing's halves in either order count as one deck); one list
@@ -45,7 +52,7 @@ function compareTwoLists(a, b) {
 function compareDraw(sides) {
   const [a, b] = sides;
   const sameDeck = compareTwoLists(a, b);
-  const labels = sides.map((d) => compareLabel(d, sameDeck));
+  const labels = compareLabels(sides, sameDeck);
   setTitle(sameDeck ? `${a.summary.title}: its two lists` : `${a.summary.title} and ${b.summary.title}`);
   // The card names this page shows open the card viewer with the two lists' cards.
   state.cards = new Map();
@@ -61,6 +68,8 @@ function compareDraw(sides) {
     pageHead({ crumb: anchor ? [deckHref(anchor.summary.id, anchor.version), anchor.summary.title] : null, title: routeH1("compare"),
       description: baseline ? "Compare the lists and their stats using current card data."
         : "Their stats, list differences, the cards both use and how they've done against each other. Nothing here changes either deck.",
+      primary: el("button", { type: "button", class: "btn", text: "List differences",
+        "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
         anchor ? { label: "Compare with another deck…", onclick: () => openCompareChooser(anchor) } : null] }),
     el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sameDeck, sides, i))),
@@ -80,16 +89,18 @@ function compareDraw(sides) {
 /** A side's head: its colours, its title (a link to its page), its format, list and card counts. */
 function compareHead(data, label, sameDeck, sides = null, index = 0) {
   const s = data.summary;
+  const title = compareBaselineLabel(data) || (sameDeck ? `${s.title}: ${listName(data.version)}` : s.title);
   const colours = data.stats_unknown ? null : deckColourPieces(Array.isArray(s.colors) ? s.colors : deckPageColours(data));
   const { main, side } = compareCounts(data);
-  const facts = [s.format, data.comparison?.kind === "precon" || sameDeck ? null : listName(data.version),
+  const facts = [data.comparison?.kind === "revision" ? s.title : null,
+    s.format, data.comparison?.kind === "precon" || sameDeck ? null : listName(data.version),
     plural(main, "card"), side ? `${num(side)} in the sideboard` : null].filter(Boolean);
   return el("div", { class: "compare-head" },
-    colours ? colours.pips(20) : null,
-    data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: label })
+    label !== title && !sameDeck ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
+    data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
       : el("a", { class: "compare-title", href: data.comparison?.kind === "revision"
         ? `#/history?id=${encodeURIComponent(s.id)}&v=${data.version}` : deckHref(s.id, data.version),
-      text: sameDeck ? `${s.title}: ${label}` : label }),
+      text: title }),
     el("p", { class: "compare-facts", text: facts.join(" · ") }), sides ? compareVersionLinks(sides, index) : null);
 }
 
@@ -331,9 +342,12 @@ function compareDifferenceTable(rows, labels, caption, group) {
       labels.map((label) => el("th", { scope: "col", class: "num", text: label })))),
     el("tbody", {}, rows.map((row) => el("tr", {},
       el("th", { scope: "row" }, cardLink({ name: row.name }, group)),
-      row.counts.map((quantity, side) => el("td", { class: "num" }, num(quantity),
-        row.printings ? el("small", { class: "compare-difference-printing", text:
-          ` Listed printings: ${comparePrintingWords(row.cards[side])}` }) : null))))));
+      row.counts.map((quantity, side) => {
+        const card = row.cards[side];
+        const showPrinting = card && (row.printings || [...card.printings.values()].some(p => p.set || p.finish !== "nonfoil"));
+        return el("td", { class: "num" }, num(quantity), showPrinting ? el("small", {
+          class: "compare-difference-printing", text: ` Listed printings: ${comparePrintingWords(card)}` }) : null);
+      })))));
 }
 
 /** Read-only differences of the two already-authorized answers, independent of stats and collection visibility. */
@@ -477,7 +491,16 @@ function compareGameParts(answer, a, b, labels) {
     if (record.result === "draw") draws += 1;
     else if (record.result === "a" || record.result === "b") wins[(record.result === "a") === straight ? 0 : 1] += 1;
   }
-  const log = el("a", { href: `#/play?id=${encodeURIComponent(a.summary.id)}`, text: played ? "Open the Game log" : "Record a game" });
+  const params = new URLSearchParams({ id: a.summary.id });
+  const record = !played && exact.every(sha => /^[a-f0-9]{64}$/.test(sha || "")) &&
+    [a, b].some(side => answer.decks?.[side.summary.id]?.can_record === true) &&
+    [a, b].every((side, i) => side.play_list?.packed_match !== false &&
+      (!side.play_list?.sha256 || side.play_list.sha256 === exact[i]));
+  if (record) {
+    for (const [key, value] of Object.entries({ action: "record", version: a.version, sha: exact[0],
+      opponent: b.summary.id, opponentVersion: b.version, opponentSha: exact[1] })) params.set(key, value);
+  }
+  const log = el("a", { href: `#/play?${params}`, text: record ? "Record a game" : "Open the Game log" });
   if (!played) return emptyBox("No games between these two lists have been recorded.", log);
   const words = mirror ? `${plural(played, "game")}, both with this list`
     : `${plural(played, "game")}: ${labels[0]} ${plural(wins[0], "win")}, ${labels[1]} ${plural(wins[1], "win")}`;

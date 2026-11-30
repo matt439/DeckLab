@@ -175,6 +175,25 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes.length,0);assert.equal(calls.length,0);
         """)
 
+    def test_share_rows_distinguish_zero_from_unknown_and_keep_revision_details_together(self):
+        self.run_js(r"""
+          const sides=result.sides.map(side=>({...side,card_sha:key}));
+          const by_deck={...summary.by_deck,
+            [sides[0].id]:{wins:0,rate:0,range:[0,.27]},
+            [sides[1].id]:{wins:2,rate:.2,range:null},
+            [sides[2].id]:{wins:1,rate:null,range:null}};
+          const saved={...result,sides,summary:{...summary,by_deck}};
+          const section=fpResultPart(packet({key,result:saved}));
+          const rows=section.querySelectorAll('.fp-share');
+          same(rows.map(row=>row.querySelector('h3').textContent),sides.map(side=>side.title));
+          assert(rows[0].textContent.includes('0%'));assert(rows[0].textContent.includes('95% range 0–27%'));
+          assert(rows[1].textContent.includes('20%'));assert(rows[1].textContent.includes('95% range unavailable'));
+          assert(rows[2].textContent.includes('Share unavailable'));assert(!rows[2].querySelector('.fp-share-plot'));
+          assert(!section.querySelector('.fp-shares').textContent.includes('List ID'));
+          assert(section.querySelector('details').textContent.includes('List ID aaaaaaaa'));
+          assert.equal(writes.length,0);assert.equal(calls.length,0);
+        """)
+
     def test_stop_requires_confirmation_and_keeps_finished_result(self):
         self.run_js(r"""
           await draw({key,sides:result.sides,result,status:'running',

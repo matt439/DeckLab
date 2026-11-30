@@ -2,6 +2,8 @@
 
 30 November 2026 · Design review of `f2ec34ac8aba`
 
+The [implementation and fixture results](#implementation-and-fixture-results) follow the original review.
+
 **Start with Deck → Cards and Shopping → Missing by deck.** Opening either screen usually means someone is looking for a particular card or deciding what to do about a shortage. Today, the same card can appear twice on Deck Cards and a single Shopping card can occupy most of a phone screen. The library already has a better way to recognise decks, and Collection already has a better way to recognise cards.
 
 ## What the first changes could look like
@@ -80,3 +82,13 @@ These two current 393 × 700 fixture views show the problem beyond the submitted
 Use the same fixture deck, state and scroll position for before/after comparison. At **393 px**, can a player identify the first three shortage names without paging past one card’s research, open its art versus its substitutes, and find the exact saved offer in one expansion? Can they pick a packing deck from one obvious entry, start or resume a real pod, and tell a current simulation from a historical or unplayable one without opening Details? At **320 px and enlarged text**, let long names and labels wrap while keeping each action reachable. Repeat in dark mode, with unavailable art, zero eligible decks, partial reads and a viewer allowed to see a deck but not its inventory. Limit every image and count to the same audience as its row. Check the redesigned paths on an actual household iPhone for tap accuracy, Safari scrolling, VoiceOver order and artwork recognition.
 
 **Evidence and limits.** The ten supplied photos cover nine distinct views across five workflows. Measurements above come from the current checkout, disposable Chromium fixtures and invented records. The Composition and Shopping card-link smoke runs completed. Page families captured 38 of 42 cases. Its four Play cases waited on an optional hidden section, so the table measurements come from a separate successful capture of the visible page. First-use and simulated-pod fixtures supplied additional checks. The fixture art is a placeholder. The photos show actual phone use of the existing app, and the proposal still needs a physical-phone trial. [Fixture harness and repeat commands](../ui_review/README.md) · [Existing visual direction](visual-polish-direction-2026-11-07.md) · [Feature priorities](feature-focus-review-2026-11-22.md)
+
+## Implementation and fixture results
+
+![Implemented Deck Cards and Shopping shortage rows at 393 px](phone-visual-review-2026-11-30/implemented-card-workflows.webp)
+
+These are the implemented screens at the same phone width as the study, using synthetic records and fixture artwork. On Shopping, the first closed shortage with three deck links, two saved shop checks and an upcoming printing fell from 641 to **162.5 CSS px**. The third card name starts at y=450 in the 393 × 852 walkthrough. Opening **Decks and shop checks** reveals the exact offer. On Deck Cards, the picture and name open the viewer, and the separate substitute action works at 320 px with enlarged text.
+
+On the same 393 px Commander fixture, **Commander and key cards** moved from y=2,986 to y=1,208 and the Check deck mana curve from y=3,181 to y=1,573. The Practice link brings **Deal seven** fully into view at 320 px with doubled text. The Simulate walkthrough shows two complete results and the start of a third once the first result is in view.
+
+Repeat the disposable Chromium checks with the `phone-workflows`, `shopping-card-links` and `composition` suites. They include a visible deck with private inventory, missing artwork, no eligible packing decks, current and historical simulation results, and starting and resuming a local pod counter. The household iPhone walkthrough above remains open for Safari, VoiceOver, the native keyboard and recognition with real artwork. [Fixture commands](../ui_review/README.md)

@@ -50,6 +50,52 @@ function digest(value) {
   return crypto.createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
+async function quickRowLayout(review, route, source) {
+  const context = await review.context({width:393, height:852, coarse:true, theme:'dark'});
+  try {
+    const page = await context.newPage(), view = structuredClone(source);
+    const line = view.lists.target.Deck.find(item => item.card);
+    const name = 'Synthetic double-faced card with a long front name // A longer back face';
+    Object.assign(line, {name, set:'tst', number:'PROMO-123456789', finish:'etched'});
+    line.card = {...line.card, name};
+    await page.route('**/api/deck/edit?*', request => request.fulfill({json:view}));
+    await page.goto(review.pageUrl(route,'dark'));
+    const row = page.locator('.edit-list > .edit-row').filter({has:page.getByRole('button',{name:`See ${name}`,exact:true})});
+    const input = row.locator('.qty-input');
+    await row.scrollIntoViewIfNeeded();
+    assert((await row.locator('.edit-print-words').innerText()).includes('TST PROMO-123456789 · etched'));
+    const snapshots = [];
+    for (const width of [393,320]) {
+      if (width === 320) {
+        // Stress the space left for an active numeric field. Physical software keyboards need a device.
+        await input.click();
+        await page.setViewportSize({width, height:480});
+        await page.evaluate(() => { document.documentElement.style.fontSize='200%'; });
+        assert(await input.evaluate(node => node===document.activeElement));
+      }
+      const snapshot = await row.evaluate(node => {
+        const rect = selector => node.querySelector(selector).getBoundingClientRect();
+        const fits = selector => {
+          const item=node.querySelector(selector);
+          return item.scrollWidth <= item.clientWidth+1 && item.scrollHeight <= item.clientHeight+1;
+        };
+        return {width:innerWidth, rowHeight:node.getBoundingClientRect().height,
+          thumbnailWidth:rect('.edit-thumb').width, nameFits:fits('.nm-text'), printingFits:fits('.edit-print-words'),
+          pageFits:document.documentElement.scrollWidth===document.documentElement.clientWidth,
+          targets:['.step-minus','.qty-input','.step-plus','.edit-more'].map(key=>[rect(key).width,rect(key).height])};
+      });
+      assert(snapshot.thumbnailWidth>0 && snapshot.nameFits && snapshot.printingFits && snapshot.pageFits);
+      assert(snapshot.targets.every(([w,h])=>w>=44 && h>=44));
+      snapshots.push(snapshot);
+    }
+    await row.locator('.edit-more').click();
+    await page.getByRole('menuitem',{name:'Change printing…',exact:true}).waitFor();
+    return snapshots;
+  } finally {
+    await context.close();
+  }
+}
+
 run('editor', async review => {
   const report = review.report;
   report.viewport = { width: 390, height: 844, deviceScaleFactor: 2, isMobile: true, hasTouch: true };
@@ -85,7 +131,9 @@ run('editor', async review => {
     report.screenshots.push(name);
   };
   try {
-    const savedBefore = savedFields(await review.readFixture(context, editPath));
+    const saved = await review.readFixture(context, editPath);
+    const savedBefore = savedFields(saved);
+    report.cases.quick_row_layout = await quickRowLayout(review, editorRoute, saved);
     assert.equal(savedBefore.may_save, true, 'Synthetic saved deck must be editable');
     report.saved_before = { sha256: savedBefore.sha256, lists_digest: digest(savedBefore.lists), may_save: savedBefore.may_save };
     await page.goto(review.pageUrl(editorRoute), { waitUntil: 'networkidle', timeout: 30000 });

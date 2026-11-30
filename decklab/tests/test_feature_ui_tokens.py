@@ -78,6 +78,9 @@ class TokensUiTests(unittest.TestCase):
           clear(main);
           local.get = () => null; local.set = () => true;
           const view = drawTokens(tokensData, routeToken);
+          const sections = Array.from(view.root.children);
+          assert(sections.indexOf(view.tools) < sections.indexOf(view.lists));
+          assert(sections.indexOf(view.lists) < sections.indexOf(view.panels));
           const text = main.textContent;
           for (const words of ['Tokens', 'Add a token card', "Tokens your decks make that you don't have",
                                'Missing (1)', 'On the way (1)',

@@ -134,6 +134,7 @@ class ShoppingBuyingInteractionTests(unittest.TestCase):
           const section = missingSection();
           assert(section.textContent.includes("Missing-card counts are incomplete"));
           assert.equal(section.querySelectorAll(".shop-missing-card").length, 1);
+          assert(section.querySelector(".card-row").textContent.includes("At least 2 copies missing across 1 deck"));
           const errors = section.querySelector(".shop-count-errors");
           assert(errors.textContent.includes("Broken deck: Unknown card"));
           assert(errors.textContent.includes("Collection not available"));

@@ -14,7 +14,7 @@ Overview: Commander readiness, the building action, last played at home and Forg
 (deck-overview.js), the stats' verdict strip, key-card pictures, token and kit information, intact-product
 storage, stand-ins and swaps, opponent and sideboard plans, and the play guide. Cards: the decklist as a list or as
 pictures at every width (remembered), filtered to All, Missing, On the way or In other decks, each card
-marked from /api/deck's owned rows (missing copies greyed; under Missing, deck-swaps.js's owned stand-ins), then
+marked from /api/deck's owned rows, with shortage counts and substitute choices beside missing cards, then
 the Play-now list's swaps (deck-swaps.js), the Tokens part and the price table
 (folded; one line when everything is here). Stats: stats.js. Practice: hands.js's "Deal a hand" and
 practice.js's practice games. Matchups: deck-tools.js deckMatchupsPart, field.js and variant.js.
@@ -105,18 +105,18 @@ function drawDeck(data, view = { tab: "overview", filter: "all" }) {
       warningsBox(deckWarnings(data), "Warnings")),
     tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
-  if (screen.view.part === "guide") reachDeckGuide(screen);
+  if (screen.view.part === "guide") reachDeckSection(screen, "sec-guide");
+  if (screen.view.tab === "practice" && !state.scroll.has(location.hash)) reachDeckSection(screen, "sec-hands");
 }
 
-/** Wait until load's ordinary reading-position restore finishes, then reach this route's guide. A later
+/** Wait until load's ordinary reading-position restore finishes, then reach this route's section. A later
  * route/person/tab or replacement draw owns its own focus and must never be moved by this callback. */
-function reachDeckGuide(screen) {
-  const token = routeToken, profile = state.profile && state.profile.id, hash = location.hash;
+function reachDeckSection(screen, id) {
+  const token = routeToken, profile = state.profile, hash = location.hash, tab = screen.view.tab;
   requestAnimationFrame(() => {
-    if (deckScreen !== screen || token !== routeToken || !state.profile || state.profile.id !== profile
-        || location.hash !== hash || !screen.strip.isConnected || screen.view.tab !== "overview") return;
-    const guide = screen.panels.get("overview").querySelector("#sec-guide");
-    if (guide) jumpTo(guide.id);  // app.js; .deck-section supplies sticky-header/tab clearance.
+    if (deckScreen !== screen || token !== routeToken || state.profile !== profile || location.hash !== hash
+        || !screen.strip.isConnected || screen.view.tab !== tab || document.querySelector("dialog[open]")) return;
+    if (screen.panels.get(tab).querySelector(`#${id}`)) jumpTo(id);
   });
 }
 
@@ -421,16 +421,14 @@ function deckMoreItems(data) {
   ];
 }
 
-/** The head's small picture: the deck's library picture (its cover card's art), beside the title from 600 px
- * (a phone's head keeps its row for the title, Edit and ⋯; lazy, so a phone never fetches it). null without
- * one. Decoration only: the title names the deck. */
+/** The deck's library picture, with a same-sized deck icon when the picture is absent or fails. */
 function deckHeadCover(s) {
   const art = s.cover && s.cover.art;
-  if (typeof art !== "string" || !art.startsWith("/img/")) return null;
-  const img = el("img", { class: "deck-head-cover-img", src: art, alt: "", loading: "lazy", decoding: "async",
-    width: 626, height: 457,
-    onerror: () => { box.remove(); } });
-  const box = el("span", { class: "deck-head-cover", "aria-hidden": "true", title: `Library picture: ${s.cover.name}` }, img);
+  const box = el("span", { class: "deck-head-cover", "aria-hidden": "true" }, shellIcon("decks"));
+  if (typeof art === "string" && art.startsWith("/img/")) {
+    box.append(el("img", { class: "deck-head-cover-img", src: art, alt: "", loading: "lazy", decoding: "async",
+      width: 626, height: 457, title: s.cover.name || null, onerror: event => event.currentTarget.remove() }));
+  }
   return box;
 }
 
@@ -453,14 +451,14 @@ function overviewParts(data) {
   const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, l]) => l));
   return [
     deckNeedsMainCards(data) ? emptyBox("This list has no main-deck cards yet.") : null,
-    commanderReadiness(data),
-    deckAssemblySection(data),
-    deckOverviewPlayed(data),
-    el("div", { class: "deck-overview-panels" }, deckOverviewStrength(data), deckOverviewCurve(data), deckOverviewSwap(data)),
     verdict ? el("section", { class: "deck-section deck-overview-stats", "aria-label": "At a glance" }, verdict,
       el("button", { type: "button", class: "btn btn-quiet deck-more-link", text: "Check deck",
         onclick: () => openDeckTab("stats", { to: "deck-panel-stats" }) })) : null,
     keyCardsPart(data, total),
+    deckAssemblySection(data),
+    commanderReadiness(data),
+    deckOverviewPlayed(data),
+    el("div", { class: "deck-overview-panels" }, deckOverviewStrength(data), deckOverviewCurve(data), deckOverviewSwap(data)),
     deckTokensChip(data),
     deckKit(data),
     productStorageSection(data),
@@ -618,9 +616,7 @@ function markCopies(mark, filter, line) {
   return mark.held.reduce((n, [, qty]) => n + qty, 0);
 }
 
-/** The chips a card's mark earns: only what's worth noticing ("1 of 2 missing", "1 on the way", "1 in Boros
- * Burn"). A card with every copy missing is greyed on the list already, so it gets the word only for a screen
- * reader; the viewer (full), where the card is shown big in colour, says "Missing · need 2, have 0". */
+/** Availability in words alongside the card art, with the full breakdown in the viewer. */
 function markChips(mark, full = false) {
   if (!mark) return [];
   const chips = [];
@@ -628,9 +624,9 @@ function markChips(mark, full = false) {
     chips.push(status("crit", `${mark.missing >= mark.need ? "Missing" : `${mark.missing} of ${mark.need} missing`} · ` +
       `need ${mark.need}, here ${Math.max(0, mark.need - mark.missing - mark.coming)}`));
   } else if (mark.missing > 0 && mark.missing >= mark.need) {
-    chips.push(el("span", { class: "sr-only", text: "Missing" }));
+    chips.push(status("warn", `${mark.missing} missing`));
   } else if (mark.missing > 0) {
-    chips.push(status("crit", `${mark.missing} of ${mark.need} missing`));
+    chips.push(status("warn", `${mark.missing} of ${mark.need} missing`));
   }
   if (mark.coming > 0) {
     if (mark.sources && mark.sources.length) chips.push(...mark.sources.map(incomingSourceChip));
@@ -757,15 +753,23 @@ function redrawCards(screen) {
         "aria-pressed": String(view.mode === mode), text: words,
         onclick: () => { local.set(CARDS_VIEW_KEY, mode); choose({ mode }); } }))),
     cardsGroupingToggle(data, () => redrawCards(screen))]);
-  const shown = new Set(), parts = [];
+  const shown = new Set(), parts = [], swapSlots = [];
+  const showSwaps = view.filter === "missing" && deckSwapsOffered(data);
   const filterWords = { missing: "missing", coming: "on the way", held: "held elsewhere", lent: "lent out" }[view.filter];
   for (const group of groups) {
     const lines = group.lines.filter((l) => markPasses(marks.get(l), view.filter));
     if (!lines.length) continue;
     for (const line of lines) shown.add(line.name);
-    const items = lines.map((line) => (view.mode === "pictures"
-      ? deckCardTile(line, group.section, marks.get(line))
-      : el("li", {}, deckCardRow(line, group.section, marks.get(line)))));
+    const items = lines.map((line) => {
+      const item = view.mode === "pictures" ? deckCardTile(line, group.section, marks.get(line))
+        : el("li", {}, deckCardRow(line, group.section, marks.get(line)));
+      if (showSwaps) {
+        const slot = el("div", { class: "deck-card-substitutes" });
+        item.append(slot);
+        swapSlots.push({ line, section: group.section, slot });
+      }
+      return item;
+    });
     // Under a filter the heading counts what the filter is about: "Creatures (12 missing)".
     const count = filterWords ? `(${lines.reduce((n, l) => n + markCopies(marks.get(l), view.filter, l), 0)} ${filterWords})`
       : `(${copies(lines)})`;
@@ -777,28 +781,36 @@ function redrawCards(screen) {
   add(clear(screen.cardsHost), [view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
     `${shown.size} of ${names} different cards. `,
     el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }) })),
-  deckSwapFinder(screen), parts]);
+  showSwaps ? deckSwapFinder(screen, swapSlots) : null, parts]);
 }
 
 /** One decklist line as cards-ui.js's cardRow, in the "deck" viewer group (a tap opens the viewer, which
  * swipes through the list as shown). Its thumbnail is the card's art (the /img/ route's art_crop; the small
- * picture when that size isn't there); a line with every copy missing is greyed, one with some missing
- * half greyed. */
+ * picture when that size isn't there). */
 function deckCardRow(line, section, mark) {
   const card = line.card;
   const printing = [printingWords(line.printings || [line]), (line.categories || [line.category]).filter(Boolean).join(", ")].filter(Boolean).join(" · ");
-  const row = cardRow(card, {
+  const row = deckArtRow(card, {
     qty: line.qty, name: line.name, meta: card ? card.type_line + (printing ? ` · ${printing}` : "") : undefined,
     unknownMeta: "Not a Scryfall card name, so there's no card data" + (printing ? ` · ${printing}` : ""),
     chips: markChips(mark), viewerGroup: "deck", caption: deckLineCaption(line, section),
     viewerStatus: () => markChips(mark, true) });
+  if (mark && mark.missing > 0) row.classList.add(mark.missing >= mark.need ? "is-missing" : "is-partly-missing");
+  return row;
+}
+
+function deckArtRow(card, options) {
+  const row = cardRow(card, options);
   const img = row.querySelector("img.thumb");
   const art = card && cardImageSize(card.img_small, "art_crop");
   if (img && art) {
+    const fallback = img.onerror;
     img.src = art;
-    img.onerror = () => { img.onerror = null; img.src = card.img_small; };
+    img.onerror = () => {
+      img.onerror = fallback;
+      img.src = card.img_small;
+    };
   }
-  if (mark && mark.missing > 0) row.classList.add(mark.missing >= mark.need ? "is-missing" : "is-partly-missing");
   return row;
 }
 

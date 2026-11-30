@@ -75,7 +75,9 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert.equal(body.expect, "revision-1");
           assert.equal(body.record.id, "2026-10-12-card-shop");
           assert(sheet.body.textContent.includes("Ordered 12 Oct"));
-          assert(sheet.body.textContent.includes("2 × Alpha · FDN 2 · etched"));
+          const printing = sheet.body.querySelector(".shop-order-contents-list").querySelector("li");
+          assert.equal(printing.querySelector("strong").textContent, "2 × Alpha");
+          assert.equal(printing.querySelector(".sub").textContent, "FDN #2 · etched");
           assert(sheet.body.textContent.includes("Check the art"));
           assert(sheet.body.textContent.includes("2 ordered, 1 left queued"));
           assert(sheet.body.textContent.includes("Otters"));
@@ -108,6 +110,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           type(sheet, "seller", "Shop"); type(sheet, "id", "2026-10-15-shop");
           const tokenCSV = "front,back,set,front_collector_number,back_collector_number,finish,quantity,front_details,back_details,notes\\nDog,Beast,,,,,2,,3/3,";
           const productCSV = "name,set,collector_number,finish,quantity,section,deck\\nAlpha,fdn,2,nonfoil,1,deck,First";
+          previewAnswer.component_rows = {tokens: shopOrderCSV(tokenCSV), product: shopOrderCSV(productCSV)};
           type(sheet, "tokens_csv", tokenCSV); type(sheet, "tokens_checks", "Check the reverse");
           type(sheet, "product_stem", "fdc-product"); type(sheet, "product_name", "The Product");
           type(sheet, "product_csv", productCSV); field(sheet, "product_status").value = "preordered";
@@ -121,6 +124,14 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           same(body.product, {stem: "fdc-product", name: "The Product", status: "preordered", csv: productCSV, checks: []});
           assert(sheet.body.textContent.includes("Dog,Beast")); assert(sheet.body.textContent.includes("The Product · preordered"));
           assert(sheet.body.textContent.includes("deck,First")); assert(!sheet.body.textContent.includes("null"));
+          const [, tokenPreview, productPreview] = sheet.body.querySelectorAll(".shop-order-content-preview");
+          assert(tokenPreview.querySelector("li").textContent.includes("2 × Dog // Beast"));
+          assert(tokenPreview.querySelector("li").textContent.includes("Printing not recorded · Back: 3/3"));
+          assert(productPreview.querySelector("li").textContent.includes("FDN #2 · nonfoil · First · deck"));
+          for (const section of [tokenPreview, productPreview]) {
+            assert.equal(section.querySelector("details").getAttribute("open"), null);
+            assert.equal(section.querySelector("summary").textContent, "Original CSV");
+          }
           action(sheet, "Save order").click(); action(sheet, "Saving…").click(); await settle();
           same(writes[1], ["/api/shopping/order/apply", {preview: "signed-preview"}]);
           assert.equal(writes.length, 2); assert(sheet.closed); assert.equal(refreshes, 1);

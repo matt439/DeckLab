@@ -665,7 +665,8 @@ def play_overview(deck_id=None):
     may see (permissions.sees_play_record over _owner_ids: a script naming nobody every one;
     anyone else, an admin included, the games with a deck of their own space and the plans of
     their own space's decks), each as _view sends it (a side or opponent they may not see
-    anonymised, another space's notes and plans left out); "decks" is {deck id: {"player", "status", "can_record"}} for the lists' decks, so the quick
+    anonymised, another space's notes and plans left out). Each visible deck in "decks"
+    has its player, status, can_record permission and optional library art URL so the quick
     record can start each player on a deck of theirs (a list snapshot itself carries only what a
     record keeps). A game entry also has "can" ({"sides": [bool, bool], "result": bool}: what
     the viewer may change, _rights), a plan entry "cards" ({"out", "in"}: presentation lines
@@ -706,7 +707,11 @@ def play_overview(deck_id=None):
                                                for version in summary["versions"]}
         for version in summary["versions"]:
             try:
-                captured = _snapshot(summary["id"], version)
+                selected, source = _deck_sections(summary["id"], version)
+                captured = snapshot_from_sections(selected, version, source)
+                art = (selected.get("cover") or {}).get("art")
+                if art:
+                    about[summary["id"]]["art"] = art
                 from .play_markers import suggestions
                 choice = dict(captured, counter_markers=suggestions(captured))
                 snapshots.append(choice)
@@ -736,6 +741,8 @@ def play_overview(deck_id=None):
                 answer[bucket].append(entry)
             except (ApiError, AttributeError, KeyError, TypeError) as exc:
                 warnings.append(f"A {kind} record could not be shown: {_public(exc)}")
+                if kind == "games":
+                    answer["history_incomplete"] = True
         # Newest first; games of the same day by when they were recorded, so "each player's last deck"
         # (the quick record's start) is the last game's.
         answer[kind].sort(key=lambda entry: (entry["record"].get("date", entry["record"]["updated_on"]),

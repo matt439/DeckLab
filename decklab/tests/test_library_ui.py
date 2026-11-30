@@ -92,28 +92,30 @@ class LibraryShelfTests(_Shelf):
           assert.equal(gruul.querySelector(".deck-meta").textContent, "Matt · 60 cards");
           // Each fact whole, its dot in front (a wrapped line's first dot is clipped by CSS); "Either" for both of you.
           same(gruul.querySelector(".deck-meta").querySelectorAll(".fact").map((f) => f.textContent), ["Matt", " · 60 cards"]);
-          // A built deck with every card: the owned bar and its words, no chip at all (chips are for exceptions).
-          assert.equal(gruul.querySelector(".deck-missing"), null);
-          assert.equal(gruul.querySelector(".deck-owned-words").textContent, "60 covered now");
-          assert.equal(gruul.querySelector(".owned-bar").getAttribute("aria-hidden"), "true");
-          assert.equal(gruul.querySelector(".owned-bar-fill").getAttribute("style"), "width: 100%");
+          // The tile has one availability result. Its full breakdown stays on the deck.
+          same(gruul.querySelectorAll(".status").map(s => s.textContent), ["All counted cards here"]);
+          assert.equal(main.querySelector(".deck-owned"), null);
           assert.equal(gruul.getAttribute("href"), deckHref("casual/gruul"));
-          // Missing cards: the bar's words, a chip only for what they don't say (the Play-now list is ready), and the
-          // link goes to the missing cards.
+          // An actionable shortage comes before inbound copies and the alternate list.
           const otters = tile("Otters");
-          same(otters.querySelector(".deck-owned-words").querySelectorAll(".fact").map((f) => f.textContent),
-               ["51 covered now", " · 1 on the way", " · 8 missing"]);
-          assert.equal(otters.querySelector(".owned-bar-fill").getAttribute("style"), "width: 85%");
-          assert.equal(otters.querySelector(".owned-bar-way").getAttribute("style"), "width: 1.7%");
-          same(otters.querySelectorAll(".status").map((s) => s.textContent), ["Alternative list covered now"]);
+          same(otters.querySelectorAll(".status").map(s => s.textContent), ["8 missing from records"]);
           assert.equal(otters.getAttribute("href"), deckHref("casual/otters") + "&tab=cards&filter=missing");
-          // Every card here is the usual case: no chip, mine or anyone's (Ready first puts them first).
-          assert.equal(tile("Angels").querySelector(".deck-missing"), null);
+          assert.equal(tile("Angels").querySelector(".status").textContent, "All counted cards here");
           assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "Either · 60 cards");
-          assert.equal(tile("Giada").querySelector(".deck-owned-words").textContent, "57 covered now · 3 missing");
-          assert.equal(tile("Giada").querySelector(".status"), null);
+          assert.equal(tile("Giada").querySelector(".status").textContent, "3 missing from records");
           assert(!main.textContent.includes("Ready to play"));
-          assert.equal(tile("Vampires").querySelector(".deck-owned-words").textContent, "58 covered now · 2 on the way");
+          assert.equal(tile("Vampires").querySelector(".status").textContent, "2 on the way");
+          for (const [target, missing, waiting, version, filter, text] of [
+            [0, 2, 0, "owned", "missing", "Alternative list · 2 missing from records"],
+            [3, 0, 1, "owned", "coming", "Alternative list · 1 on the way"],
+            [3, 0, 0, "target", "missing", "Planned list · 3 missing from records"],
+          ]) {
+            const d = {...DECKS[1], status: "built", built_version: "owned",
+              missing: {target, owned: missing}, on_the_way: {target: 0, owned: waiting}};
+            const card = deckCard(d);
+            assert.equal(card.querySelector(".status").textContent, text);
+            assert.equal(card.getAttribute("href"), deckHref(d.id, version) + "&tab=cards&filter=" + filter);
+          }
           // A count that can't be trusted keeps its chip and gets no bar.
           clear(main);
           drawLibrary({ ...DATA, decks: [deck("casual/q", "Q", { ...counts(2, 0, { availability_confirmed: { target: false } }) })] },

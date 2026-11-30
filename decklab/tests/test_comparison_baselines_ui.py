@@ -27,7 +27,8 @@ class ComparisonBaselineUiTests(unittest.TestCase):
             '/api/deck/revision?id=casual%2Ftest&version=target&revision=3&stats=1']);
           assert.equal(main.querySelector('#h-compare-shared'),null);assert.equal(main.querySelector('#h-compare-h2h'),null);
           const delta=main.querySelector('#h-compare-deltas').parentNode;
-          assert(delta.textContent.includes('Change from Revision 3, 6 Oct 2026 to Test Deck'));
+          assert(delta.textContent.includes('Change from Revision 3 to Current list'));
+          same(main.querySelectorAll('.compare-head').map(head=>head.querySelector('strong').textContent),['Current list','Revision 3']);
           const cells=delta.querySelector('tbody').children.map(row=>[row.querySelector('th').textContent,row.querySelector('td').textContent]);
           same(cells.find(row=>row[0]==='Average mana value'),['Average mana value','−0.3']);
           same(cells.find(row=>row[0]==='Green land sources'),['Green land sources','+2']);

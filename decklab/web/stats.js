@@ -62,9 +62,9 @@ function statsSection(data) {
   }
   add(section, [statsVerdict(st, data.summary), warningsBox([...notes, ...(st.warnings || [])], "About these checks")]);
   const rules = st.commander ? commanderPanel(st, data.summary, data) : casualRulesPanel(st, data.summary);
-  if (rules) section.append(rules);
   section.append(el("div", { class: "panels" },
     curvePanel(st),
+    rules,
     landPanel(st),
     colourPanel(st, data),
     compositionPanel(st, data),
@@ -80,10 +80,14 @@ function statsSection(data) {
   return section;
 }
 
+function casualRuleProblems(st, summary) {
+  return summary?.kind === "casual" && !/^(?:[^/]+\/)?(?:product|pairing)\//.test(summary.id)
+    && Array.isArray(st.casual_problems) ? st.casual_problems : null;
+}
+
 function casualRulesPanel(st, summary) {
-  if (summary.kind !== "casual" || /^(?:[^/]+\/)?(?:product|pairing)\//.test(summary.id)
-      || !Array.isArray(st.casual_problems)) return null;
-  const problems = st.casual_problems;
+  const problems = casualRuleProblems(st, summary);
+  if (!problems) return null;
   const rules = el("section", { class: "panel", "aria-labelledby": "h-casual-rules" },
     el("h3", { id: "h-casual-rules", text: "Casual 60-card rules" }),
     problems.length ? el("ul", { class: "checks" }, problems.map(problem => checkItem(false, problem)))
@@ -117,9 +121,10 @@ function statsVerdict(st, summary) {
         status("warn", "Short"))
       : verdictItem("Colour sources", known ? "Enough" : "Not checked", known ? `for ${plural(c.colours.length, "colour")}` : null));
   }
-  const k = st.commander;
+  const k = st.commander, problems = casualRuleProblems(st, summary);
   if (k) {
-    items.unshift(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? "100 cards, one of each, in colour"
+    if (commanderRulesIncomplete(st)) items.unshift(verdictItem("Deck rules", "Not fully checked", "see Commander rules"));
+    else items.unshift(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? "100 cards, one of each, in colour"
       : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule")));
     const br = k.bracket || {};
     if (br.label) {
@@ -130,6 +135,9 @@ function statsVerdict(st, summary) {
       const hint = [m[2], aim ? `aims for Bracket ${aim}` : "the lowest it fits"].filter(Boolean).join(" · ");
       items.splice(1, 0, verdictItem("Bracket", m[1] || br.label, hint));
     }
+  } else if (problems) {
+    items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : "Followed",
+      ruleProblemShort(problems) || "local 60-card rules", problems.length ? status("crit", "Breaks a rule") : null));
   }
   if (!items.length) return null;
   return el("ul", { class: "verdict-strip", "aria-label": "The stats in brief" }, items);
@@ -902,6 +910,10 @@ function drawOddsPanel(data) {
 function checkItem(ok, what, ...detail) {
   const mark = ok == null ? status("plain", "Not checked") : ok
     ? el("span", { class: "check-ok", role: "img", "aria-label": "Kept", text: "✓" }) : status("crit", "Problem");
+  return checkRow(mark, what, detail);
+}
+
+function checkRow(mark, what, detail) {
   return el("li", {}, mark, el("span", { class: "what", text: what }),
     detail.length ? el("div", { class: "detail" }, detail) : null);
 }
@@ -925,45 +937,68 @@ function tutorFindings(br, target) {
       " The count informs only: it doesn't change the minimum bracket." }), rulesLine);
 }
 
+function commanderUnknownCards(st) {
+  return st.commander.bracket?.unknown_cards ?? (st.unresolved || []).filter(line => line.section !== "Sideboard").map(line => line.name);
+}
+
+function commanderRulesIncomplete(st) {
+  const k = st.commander;
+  return k.ok !== false && (k.ok !== true || k.identity?.checked === false || commanderUnknownCards(st).length > 0);
+}
+
 function commanderPanel(st, summary, data = null) {
   const k = st.commander;
   const br = k.bracket || {};
   const names = (list) => (list && list.length ? cardNames(list.map((x) => (typeof x === "string" ? { name: x } : x))) : null);
-  const checks = el("ul", { class: "checks" },
-    checkItem(k.size.ok, `${k.size.cards} of ${k.size.expected} cards`, k.size.note),
-    checkItem(k.eligibility.ok, `Commander: ${k.commanders.join(" and ") || "none"}`,
-      ...(k.eligibility.problems || []).map((p) => el("div", { text: p }))),
-    checkItem(k.singleton.ok, "One copy of each card",
-      k.singleton.duplicates.length ? `Too many copies: ${k.singleton.duplicates.map((d) => `${d.name} (${d.copies}, limit ${d.limit})`).join(", ")}.` : "Basic lands excepted.",
-      k.singleton.allowed.length ? ` Allowed by their own text: ${k.singleton.allowed.map((a) => `${a.name} (${a.copies})`).join(", ")}.` : null),
-    checkItem(k.identity.checked === false ? null : k.identity.ok, "Colour identity",
-      k.colour_identity ? ["Every card fits the commander's colours: ", colourPips(k.colour_identity.split(""))]
-        : "The commander is colourless, so every card must be too.",
-      k.identity.outside.length ? el("div", { text: `Outside: ${k.identity.outside.map((o) => `${o.name} (${o.outside})`).join(", ")}` }) : null),
-    checkItem(k.legality.ok, "Ban list",
-      k.legality.banned.length ? ["Banned: ", names(k.legality.banned)] : "No banned cards.",
-      k.legality.banned_as_companion.length ? ["Banned as a companion: ", names(k.legality.banned_as_companion)] : null,
-      k.legality.not_legal.length ? ["Not legal in Commander: ", names(k.legality.not_legal)] : null),
-    checkItem(true, `Game Changers: ${(br.game_changers || []).length}`,
-      "Cards Wizards lists as swinging games hardest. Brackets 1-2 allow none, Bracket 3 up to three.",
-      names(br.game_changers), commanderDataNote(br)),
-    checkItem(br.mass_land_denial == null ? null : true, `Mass land denial: ${br.mass_land_denial == null ? "not checked" : br.mass_land_denial.length}`,
-      names(br.mass_land_denial)),
-    checkItem(br.extra_turns == null ? null : true, `Extra turns: ${br.extra_turns == null ? "not checked" : br.extra_turns.length}`,
-      names(br.extra_turns)),
-    checkItem(comboCheck(br) ? true : null, `Two-card combos: ${comboCheck(br) ? comboCheck(br).matches.length : "not checked"}`,
-      comboFindings(br, "names", false)));
+  const passed = [], attention = [], unknown = commanderUnknownCards(st);
+  const rule = (ok, label, ...detail) => (ok === true ? passed : attention).push(checkItem(ok, label, ...detail));
+  const cardRule = (ok, label, ...detail) => {
+    if (unknown.length && ok === true) attention.push(checkRow(status("plain", "Partly checked"), label, detail));
+    else rule(ok, label, ...detail);
+  };
+  rule(k.size.ok, `${k.size.cards} of ${k.size.expected} cards`, k.size.note);
+  const commanderRule = st.unresolved?.length && !st.unresolved.some(line => line.section === "Commander") ? rule : cardRule;
+  commanderRule(k.eligibility.ok, `Commander: ${k.commanders.join(" and ") || (unknown.length ? "unconfirmed" : "none")}`,
+    ...(k.eligibility.problems || []).map((p) => el("div", { text: p })));
+  cardRule(k.singleton.ok, "One copy of each card",
+    k.singleton.duplicates.length ? `Too many copies: ${k.singleton.duplicates.map((d) => `${d.name} (${d.copies}, limit ${d.limit})`).join(", ")}.` : "Basic lands excepted.",
+    k.singleton.allowed.length ? ` Allowed by their own text: ${k.singleton.allowed.map((a) => `${a.name} (${a.copies})`).join(", ")}.` : null);
+  cardRule(k.identity.checked === false ? null : k.identity.ok, "Colour identity",
+    k.identity.checked === false ? null : k.colour_identity ? ["Commander's colours: ", colourPips(k.colour_identity.split(""))]
+      : "The commander is colourless, so every card must be too.",
+    k.identity.outside.length ? el("div", { text: `Outside: ${k.identity.outside.map((o) => `${o.name} (${o.outside})`).join(", ")}` }) : null);
+  cardRule(k.legality.ok, "Ban list",
+    k.legality.banned.length ? ["Banned: ", names(k.legality.banned)] : "No banned cards found among the cards checked.",
+    k.legality.banned_as_companion.length ? ["Banned as a companion: ", names(k.legality.banned_as_companion)] : null,
+    k.legality.not_legal.length ? ["Not legal in Commander: ", names(k.legality.not_legal)] : null);
+  const effect = (label, matches, ...detail) => {
+    const checked = Array.isArray(matches);
+    const found = checked && matches.length > 0;
+    const words = `${label}: ${checked ? matches.length : "not checked"}` + (unknown.length && checked ? " in checked cards" : "");
+    if (found) attention.push(checkRow(status("info", "Found"), words, detail));
+    else cardRule(checked ? true : null, words, ...detail);
+  };
+  effect("Game Changers", br.game_changers,
+    "Cards Wizards lists as swinging games hardest. Brackets 1–2 allow none, Bracket 3 up to three.", names(br.game_changers));
+  effect("Mass land denial", br.mass_land_denial, names(br.mass_land_denial));
+  effect("Extra turns", br.extra_turns, names(br.extra_turns));
+  effect("Two-card combos", comboCheck(br)?.matches, comboFindings(br, "names", false));
   const target = summary.target_bracket;
   const panel = el("section", { class: "panel", "aria-labelledby": "h-commander" },
     el("h3", { id: "h-commander", text: "Commander rules" }),
-    el("p", {}, k.ok ? "Follows the deck rules." : status("crit", "Breaks a deck rule")),
+    el("p", {}, commanderRulesIncomplete(st) ? "The deck rules could only be checked in part."
+      : k.ok ? "Follows the deck rules." : status("crit", "Breaks a deck rule")),
+    unknown.length ? el("p", { class: "sub", text: `Cards without data: ${unknown.join(", ")}. Bracket findings cover the checked cards.` }) : null,
     k.problems && k.problems.length ? el("ul", { class: "sources-list" }, k.problems.map((p) => el("li", { text: p }))) : null,
-    checks,
+    attention.length ? el("ul", { class: "checks" }, attention) : null,
+    passed.length ? el("details", { class: "more passed-checks" },
+      el("summary", { text: `${plural(passed.length, "check")} passed` }), el("ul", { class: "checks" }, passed)) : null,
     el("div", { class: "formula", style: "margin-top: 12px" },
       el("p", {}, el("b", { text: "Minimum bracket: " }), br.label || "?"),
       (br.reasons || []).map((r) => el("p", { class: "sub", text: r })),
       tutorFindings(br, target),
-      target ? el("p", { class: "sub", text: `The deck aims for Bracket ${target}.` }) : null));
+      target ? el("p", { class: "sub", text: `The deck aims for Bracket ${target}.` }) : null),
+    commanderDataDisclosure(br));
   const fixes = bracketFixesPart(data || { summary, stats: st }, 4);
   panel.append(threeComboFindings(k, "names"));
   if (fixes) panel.append(fixes);

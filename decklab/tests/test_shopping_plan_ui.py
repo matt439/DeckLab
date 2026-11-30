@@ -270,6 +270,32 @@ class PostageSettingsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
+    def test_changing_sections_and_following_an_admin_deep_link_retains_unsaved_postage(self):
+        self.run_js(r"""
+          const form = await openPostage(), field = byId('postage-mtgmate');
+          history.replaceState = (_state, _title, hash) => { if (hash) location.hash = hash; };
+          const sections = byId('settings-sections').querySelectorAll('button');
+          sections[1].click();
+          assert.equal(location.hash, '#/settings?part=buying');
+          field.value = '12.50';
+          sections[2].click();
+          assert(byId('settings-buying').hidden);
+          const follow = part => {
+            const oldURL = 'http://localhost/' + location.hash;
+            location.hash = '#/settings?part=' + part;
+            window.fire('hashchange', { oldURL });
+          };
+          follow('about');
+          assert(!byId('settings-service').hidden);
+          assert.equal(document.activeElement.id, 'settings-about');
+          follow('postage');
+          assert(!byId('settings-buying').hidden);
+          assert.equal(document.activeElement.id, 'settings-postage');
+          assert.equal(main.querySelector('.postage-form'), form);
+          assert.equal(byId('postage-mtgmate').value, '12.50');
+          assert.equal(sent.length, 0);
+        """)
+
     def test_home_admin_saves_each_shops_postage_with_blank_as_unknown(self):
         self.run_js(r"""
           const form = await openPostage();

@@ -279,8 +279,9 @@ class FeatureUiTests(unittest.TestCase):
             {id:'product/p/x',title:'X',versions:['target']}];
           drawAssembly({choices,decks:[],rows:[],ready:false,counts_confirmed:true,unresolved:[],warnings:[],note:'',
             token_note:'',totals:{waiting:0,missing:0},tokens:[],token_plan:[]},routeToken);
-          // Nothing chosen: one line and the one action.
-          assert(main.querySelector('.pack-results').querySelector('.empty').textContent.includes('Choose the decks you want to play.'));
+          assert(main.textContent.includes('Each physical copy goes into one deck.'));
+          assert.equal(main.querySelector('.pack-results').querySelector('button'),null);
+          assert(main.querySelector('.pack-chooser-launcher').hidden);
           // Built and being built are open; ideas and products are folded.
           same(main.querySelectorAll('.pack-group').map(g => g.tag), ['div', 'div', 'details', 'details']);
           const chooser = main.querySelector('.pack-choose');

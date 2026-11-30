@@ -1,8 +1,7 @@
 /* Running-server provenance and the version frozen into this browser page.
  * Reading status never restarts a server or reloads an editor automatically. The build line (version, Check for
  * updates, Last checked) is on the Settings page (settings.js), an admin's; a member sees the warning box under
- * the top bar when something needs doing, never the hashes. The footer is one quiet line: the prices' date and
- * the exchange rate.
+ * the top bar when something needs doing, never the hashes. About shows the prices' date and exchange rate.
  * Also the simulations setting (GET/PUT /api/simulations, lib/api/simulations.py), checked with the
  * version: beside each Forge run control (a button marked data-run), why the visitor can't start a run
  * now (simulationsGate), and on the Settings page an admin's control (who may start runs, and how many Forge
@@ -198,13 +197,10 @@ function pricingWords(p) {
     `The config.json values on the PC ("currency" and "shops") are used until set in Buying → Prices.`;
 }
 
-/** The footer's one quiet line: "Prices 2026-10-12 · 1 USD = 1.4237 AUD", or what the card data is doing. */
+/** The footer only appears while card data is unavailable. About and buying estimates carry pricing provenance. */
 function footerLine(s) {
-  const parts = [];
-  if (s.cards?.ready) { if (s.cards.price_date) parts.push(`Prices ${s.cards.price_date}`); }
-  else parts.push(s.updating ? "Card data is downloading from Scryfall" : "No card data yet");
-  if (s.fx) parts.push(`1 USD = ${s.fx.rate} ${priceCurrency()}`);
-  return parts.join(" · ");
+  if (s.cards?.ready) return "";
+  return s.updating ? "Card data is downloading from Scryfall" : "No card data yet";
 }
 
 /** Change the status audience immediately when a person is picked or leaves. */

@@ -28,10 +28,10 @@
 }
 .deck-page-head .deck-title-row:has(.deck-head-cover) { grid-template-columns: auto minmax(0, 1fr); }
 .deck-head-cover {
-  flex: none; display: block; width: 64px; aspect-ratio: 626 / 457; overflow: hidden;
-  border-radius: var(--r-sm); background: var(--deck-art, var(--surface-3));
+  position: relative; display: grid; place-items: center; width: 64px; aspect-ratio: 626 / 457; overflow: hidden;
+  border-radius: var(--r-sm); color: var(--ink-2); background: var(--deck-tint, var(--surface-3));
 }
-.deck-head-cover-img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.deck-head-cover-img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .deck-page-head .deck-title-row h1 { margin: 0; font-size: var(--fs-h1); font-weight: var(--fw-semibold); overflow-wrap: break-word; hyphens: auto; min-width: 0; }
 .deck-meta { margin: 0; color: var(--ink-2); }
 .deck-page-head > .deck-meta { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2); }
@@ -48,15 +48,15 @@
 .deck-page-head .pairings-of { margin: 0; }
 @media (max-width: 599px) {
   .deck-page-head .deck-title-row h1 { font-size: var(--fs-xl); }
-  .deck-head-cover { display: none; }   /* the title keeps the row beside Edit and ⋯ */
-  .deck-page-head .deck-title-row:has(.deck-head-cover) { grid-template-columns: minmax(0, 1fr); }
-  /* On a phone More is a square "⋯" beside Edit, so the title keeps most of the row. */
+  .deck-head-cover { width: 48px; }
+  .deck-page-head .deck-title-row { gap: var(--s-2); }
+  /* The title and picture get a full row even when text is enlarged. */
+  .deck-page-head > .deck-title-row { grid-column: 1 / -1; }
+  .deck-page-head > .deck-head-actions { grid-column: 1 / -1; grid-row: auto; flex-wrap: wrap; justify-content: flex-start; }
+  .deck-head-actions > .menu-wrap { margin-left: auto; }
   .deck-head-actions .menu-button { width: var(--tap); padding: 0; justify-content: center; }
   .deck-head-actions .menu-button .menu-caret, .deck-more-words { display: none; }
   .deck-more-dots { display: inline; font-weight: var(--fw-bold); }
-  /* Edit says just "Edit"; a longer button (Try a change, Save as a new deck) goes under the title instead. */
-  .deck-page-head:has(.deck-actions-wide) > .deck-title-row { grid-column: 1 / -1; }
-  .deck-page-head:has(.deck-actions-wide) > .deck-head-actions { grid-column: 1 / -1; grid-row: auto; justify-content: flex-start; }
 }
 @media (max-width: 767px) {
   /* Beside Build deck the title would be a narrow column: the buttons go under it on a row of their own, wrapping
@@ -423,10 +423,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
   #deck-panel-overview > .deck-overview-stats { grid-column: 1 / -1; grid-row: 1; }
   #deck-panel-overview > .deck-guide { grid-column: 2; grid-row: 2 / -1; }
   #deck-panel-overview:not(:has(> .deck-overview-stats)) > .deck-guide { grid-row: 1 / -1; }
-  #deck-panel-overview > .commander-readiness { grid-column: 1 / -1; grid-row: 1; }
-  #deck-panel-overview:has(> .commander-readiness) > .deck-overview-stats { grid-row: 2; }
-  #deck-panel-overview:has(> .commander-readiness) > .deck-guide { grid-row: 3 / -1; }
-  #deck-panel-overview:has(> .commander-readiness):not(:has(> .deck-overview-stats)) > .deck-guide { grid-row: 2 / -1; }
 }
 
 /* No guide yet: the note keeps a reading width. */
@@ -443,14 +439,39 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .commander-night-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commander-night-comparison { font-weight: var(--fw-semibold); }
 
-/* Stand-ins for missing cards (deck-swaps.js and editor-swaps.js): the Missing filter's box, and the
-   stand-ins sheet's rows, each a card row with its note and, in the editor, "Use n". */
-.deck-swap-finder { max-width: 72ch; margin-bottom: var(--s-4); }
-.swap-finder-list, .swap-list { list-style: none; margin: 0; padding: 0; }
-.swap-finder-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3);
-  min-height: 44px; padding-block: var(--s-2); border-top: 1px solid var(--border); }
-.swap-finder-name { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
-.swap-finder-name small { display: block; color: var(--ink-2); font-size: var(--fs-sm); }
+/* Missing cards keep their picture and viewer action. The stand-in action is a separate tap target. */
+.card-list > li:has(.deck-card-substitutes) {
+  border-bottom: 1px solid var(--divider);
+}
+.deck-card-substitutes { min-width: 0; max-width: 100%; font-size: var(--fs-sm); overflow-wrap: anywhere; color: var(--ink-2); }
+.deck-card-substitutes:empty { display: none; }
+.deck-card-substitutes .btn {
+  min-width: var(--tap); min-height: var(--tap); max-width: 100%; padding-inline: 0;
+  color: var(--link); white-space: normal; text-decoration: underline; text-underline-offset: .15em;
+}
+.deck-cards .card-row .name, .held-card-list .card-row .name { overflow-wrap: anywhere; }
+.deck-cards .card-row .status, .held-card-list .status { max-width: 100%; white-space: normal; }
+.deck-cards .card-row { grid-template-columns: 48px 1.3em minmax(0, 1fr) auto; column-gap: var(--s-2); }
+.held-card-list .card-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
+:is(.deck-cards, .held-card-list) .card-row :is(.thumb, .thumb-missing) { width: 48px; height: 48px; }
+/* The name gets the full width beside the art, even at enlarged text. Put the quantity on the art,
+   the mana cost beneath the name and the separate substitute target on the next line. */
+.card-list > li:has(.deck-card-substitutes) > .card-row {
+  grid-template-columns: 48px minmax(0, 1fr); row-gap: 2px; border: 0;
+}
+.card-row:has(+ .deck-card-substitutes) > :is(.thumb, .thumb-missing, .qty) { grid-area: 1 / 1; align-self: start; }
+.card-row:has(+ .deck-card-substitutes) > .qty {
+  z-index: 1; justify-self: start; padding-inline: 4px;
+  color: var(--badge-ink); background: var(--badge-bg); border-radius: var(--r-pill); font-size: var(--fs-xs);
+}
+.card-row:has(+ .deck-card-substitutes) > .name { grid-area: 1 / 2; }
+.card-row:has(+ .deck-card-substitutes) > .cost { grid-area: 2 / 2; justify-content: start; }
+.card-list .deck-card-substitutes { margin-inline-start: calc(48px + 2 * var(--s-2)); }
+.card-list .deck-card-substitutes:not(:has(.btn)) { padding-bottom: var(--s-2); }
+.held-card-list, .swap-list { list-style: none; margin: 0; padding: 0; }
+.held-card-list > li { padding-block: var(--s-2); border-bottom: 1px solid var(--divider); }
+.held-card-list .card-row { border: 0; }
+.held-card-list .sub { margin: 0; padding-inline: var(--s-2); overflow-wrap: anywhere; }
 .swap-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0 var(--s-3);
   padding-block: var(--s-2); border-top: 1px solid var(--border); }
 .swap-row > .card-row { grid-column: 1; min-width: 0; }

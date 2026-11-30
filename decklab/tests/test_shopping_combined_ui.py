@@ -59,6 +59,7 @@ class ShoppingCombinedTests(unittest.TestCase):
           same(reads, ["/api/shopping/combined?decks=" + encodeURIComponent("casual/alpha,casual/beta")]);
           const text = section().textContent;
           assert(text.includes("7 copies to buy"), text);
+          assert(text.indexOf("7 copies to buy") < text.indexOf("For Alpha and Beta."), text);
           assert(text.includes("1 more than the decks miss one at a time (6)"), text);
           const card = section().querySelector(".shop-combined-card");
           assert.equal(card.getAttribute("data-combined-card"), "Llanowar Elves");
@@ -247,7 +248,7 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert(!section(), "no two-pane layout for the chooser alone");
           assert(!main.querySelectorAll("a").some(a => a.getAttribute("href") === "#shop-combined"));
           const start = main.querySelector(".shop-combined-start");
-          assert.equal(start.textContent, "Check combined shortages…");
+          assert.equal(start.textContent, "Choose decks…");
           start.focus(); start.click();
           tick("casual/alpha"); tick("casual/beta"); primary().click();
           await null; await null; await null;

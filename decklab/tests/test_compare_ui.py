@@ -162,9 +162,15 @@ class CompareUiTests(unittest.TestCase):
         self.run_js("""
           answers = {'/api/deck?id=casual%2Ftest&': deckA()};
           await show('#/compare?a=casual%2Ftest&b=casual%2Ftest');
-          // The same list twice isn't "its two lists": the sides keep the deck's title.
+          // Both heads retain the full title. Repeated titles get distinct column labels.
           assert.equal(document.title, 'Test Deck and Test Deck – Deck Lab');
-          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map((th) => th.textContent), ['Test Deck', 'Test Deck']);
+          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map((th) => th.textContent), ['List A', 'List B']);
+          const longTitle = 'A deck with a long title that would crowd a table cell';
+          const titled = deckB(); titled.summary.title = longTitle;
+          answers['/api/deck?id=casual%2Fburn&'] = titled;
+          await show(compareHref('casual/test', 'casual/burn'));
+          same(main.querySelectorAll('.compare-title').map(head => head.textContent), ['Test Deck', longTitle]);
+          same(main.querySelectorAll('.compare-head').map(head => head.querySelector('strong').textContent), ['List A', 'List B']);
           const pairing = (id) => { const p = deckA(); Object.assign(p.summary, {id, title: 'Cats + Vampires'}); return p; };
           const owned = pairing('pairing/vampires+cats'); owned.version = 'owned';
           answers = {'/api/deck?id=pairing%2Fcats%2Bvampires&': pairing('pairing/cats+vampires'),
@@ -305,7 +311,18 @@ class CompareUiTests(unittest.TestCase):
           same([play.textContent, play.getAttribute('href')], ['Simulate a matchup', '#/matchup?a=casual%2Ftest&av=target&b=casual%2Fburn&bv=target']);
           const games = main.querySelector('.compare-games');
           assert(games.textContent.includes('No games between these two lists have been recorded.'));
-          same([games.querySelector('a').textContent, games.querySelector('a').getAttribute('href')], ['Record a game', '#/play?id=casual%2Ftest']);
+          same([games.querySelector('a').textContent, games.querySelector('a').getAttribute('href')], ['Open the Game log', '#/play?id=casual%2Ftest']);
+          const listHashes=['a'.repeat(64),'b'.repeat(64)], [a,b]=[deckA(),deckB()];
+          [a,b].forEach((d,i)=>{d.play_list={sha256:listHashes[i],packed_match:true};});
+          const answer={games:[],decks:{'casual/test':{can_record:true}},lists:[a,b].map((d,i)=>({
+            id:d.summary.id,version:d.version,sha256:listHashes[i]}))};
+          const link=compareGameParts(answer,a,b,['A','B']).querySelector('a');
+          assert.equal(link.textContent,'Record a game');
+          const params=new URLSearchParams(link.getAttribute('href').split('?')[1]);
+          same([params.get('id'),params.get('version'),params.get('sha')],[a.summary.id,a.version,listHashes[0]]);
+          same([params.get('opponent'),params.get('opponentVersion'),params.get('opponentSha')],[b.summary.id,b.version,listHashes[1]]);
+          b.play_list.sha256='c'.repeat(64);
+          assert.equal(compareGameParts(answer,a,b,['A','B']).querySelector('a').textContent,'Open the Game log');
           // Matchups that couldn't be worked out (null) say so; a Game log that can't be had offers Try again.
           full.matchups = null;
           answers['/api/play?'] = new ApiError(503, 'The database is not reachable.');
@@ -328,14 +345,17 @@ class CompareUiTests(unittest.TestCase):
     def test_differences_show_unique_cards_and_quantity_changes(self):
         self.run_js("""
           const a = deckA(), b = deckB();
-          a.sections = {Deck: [{name: 'Elf', qty: 4}, {name: 'Forest', qty: 8}, {name: 'Only A', qty: 2}]};
-          b.sections = {Deck: [{name: 'Elf', qty: 2}, {name: 'Forest', qty: 10}, {name: 'Only B', qty: 3}]};
+          a.sections = {Deck: [{name: 'Elf', qty: 4, set: 'fdn', number: '227'}, {name: 'Forest', qty: 8},
+            {name: 'Only A', qty: 2, set: 'tst', number: '3', finish: 'etched'}]};
+          b.sections = {Deck: [{name: 'Elf', qty: 2, set: 'fdn', number: '227'}, {name: 'Forest', qty: 10}, {name: 'Only B', qty: 3}]};
           answers = {'/api/deck?id=casual%2Ftest&': a, '/api/deck?id=casual%2Fburn&': b};
           await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
-          same(rows('Main deck: Only in Test Deck'), [['Only A', '2', '0']]);
+          buttonText(main, 'List differences').click();
+          assert.equal(document.activeElement, main.querySelector('#h-compare-differences'));
+          same(rows('Main deck: Only in Test Deck'), [['Only A', '2 Listed printings: 2 TST 3 · etched', '0']]);
           same(rows('Main deck: Only in Burn'), [['Only B', '0', '3']]);
-          same(rows('Main deck: Quantity changed'), [['Elf', '4', '2'], ['Forest', '8', '10']]);
-          assert.equal(main.querySelectorAll('.compare-difference-printing').length, 0);
+          same(rows('Main deck: Quantity changed'), [['Elf', '4 Listed printings: 4 FDN 227', '2 Listed printings: 2 FDN 227'],
+            ['Forest', '8', '10']]);
           assert(main.textContent.includes('Copies are counted by card name within each section.'));
           assert.equal(asked.length, 5); // The panel uses the existing two deck answers; no extra API.
         """)

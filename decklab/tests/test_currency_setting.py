@@ -282,8 +282,9 @@ class PageTests(unittest.TestCase):
             assert(words.includes(text), words);
           const off = pricingWords({currency: 'AUD', symbol: 'A$', currency_default: true, shops: []});
           assert(off.includes('in AUD (the default)') && off.includes('none (the nightly shop check is off)'), off);
-          assert.equal(footerLine({cards: {ready: true, price_date: '2026-10-31'}, fx: {rate: 0.9}}),
-            'Prices 2026-10-31 · 1 USD = 0.9 EUR');
+          const about = el('p', {id: 'settings-cards'}); main.append(about);
+          renderVersionStatus({...state.status, cards: {ready: true, price_date: '2026-10-31'}, fx: {rate: 0.9}});
+          assert(about.textContent.includes('prices of 2026-10-31. 1 USD = 0.9 EUR'));
           state.status = null;
         """)
 

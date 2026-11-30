@@ -31,8 +31,8 @@ SETUP = PAGE + """
   apiWrite=async(path,body)=>{writes.push([path,structuredClone(body)]);return response(body,body.preview===false);};
   route=()=>routes.push(location.hash);toast=message=>messages.push(message);
   const realSheet=openSheet;openSheet=(...args)=>{const sheet=realSheet(...args);sheets.push(sheet);return sheet;};
-  const mount=(data=packet())=>{clear(main);add(main,[playPodActions(data,''),playPodSection(data)]);return main;};
-  const launch=(data=packet())=>{const section=mount(data);buttonText(section,'Record a pod game').click();return sheets.at(-1);};
+  const mount=(data=packet())=>{clear(main);drawPlay(data,'');return main;};
+  const launch=(data=packet())=>{const section=mount(data);buttonText(section,'Record a finished game').click();return sheets.at(-1);};
   const controls=sheet=>({count:sheet.body.querySelector('#pod-count'),result:sheet.body.querySelector('#pod-result'),
     date:sheet.body.querySelector('#pod-date'),notes:sheet.body.querySelector('#pod-notes')});
   const set=(node,value,event='input')=>{node.value=value;node.fire(event);};
@@ -51,13 +51,29 @@ class PodUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_real_page_loads_new_script_after_play_and_renders_separate_pod_section(self):
+    def test_real_page_puts_pods_and_duels_in_one_game_history(self):
         self.run_js("""
           const saved=entry();drawPlay(packet({pods:[saved]}),'');
-          assert(main.textContent.includes('Commander pods'));assert(main.textContent.includes('Recorded 1v1 games'));
-          assert(main.textContent.includes('No 1v1 games have been recorded here yet.'));
-          assert(main.textContent.includes('1 pod game recorded.'));assert(!main.textContent.includes('Recorded 1v1 head to head'));
-          assert(buttonText(main,'Record a pod game'));assert(main.querySelector('#play-filter'));assert.equal(writes.length,0);
+          assert(main.textContent.includes('Game history'));assert(main.textContent.includes('3-player Commander pod'));
+          assert(!main.textContent.includes('No 1v1 games'));
+          assert.equal(main.querySelectorAll('.play-pod-record').length,1);assert(!main.textContent.includes('Recorded 1v1 head to head'));
+          assert(buttonText(main,'Record a finished game'));assert(main.querySelector('#play-filter'));assert.equal(writes.length,0);
+        """)
+
+    def test_history_filters_keep_deck_scope_and_do_not_invent_empty_results_on_failure(self):
+        self.run_js("""
+          const deck=snapshot(),data=packet({lists:[deck],pods:[entry()]});
+          drawPlay(data,deck.id);
+          const historySection=main.querySelector('.play-history');
+          const choose=label=>buttonText(historySection.querySelector('.play-history-modes'),label).click();
+          choose('1v1');assert(historySection.textContent.includes('No recorded 1v1 games with Commander deck.'));
+          assert.equal(historySection.querySelector('.play-pod-record'),null);
+          historySection.querySelector('#play-filter').fire('change',{target:{value:''}});
+          assert.equal(location.hash,'#/play?history=duels');
+          choose('Pods');assert(historySection.querySelector('.play-pod-record'));
+          clear(main);drawPlay(packet({history_incomplete:true}), '');
+          assert(!main.textContent.includes('No games have been recorded'));
+          buttonText(main,'Retry game history').click();assert.equal(routes.length,1);
         """)
 
     def test_new_pod_requires_explicit_preview_and_one_explicit_save(self):
@@ -83,16 +99,20 @@ class PodUiTests(unittest.TestCase):
               result:'a',sides:[{...a,player:'A',mulligans:0},{...b,player:'B',mulligans:0}]},can:{sides:[true,true],result:true}}));
             clear(main);drawPlay(packet({lists:[a,b],games,pods:[entry()]}),'');
             const words=main.textContent;
-            assert(words.indexOf('Start a real pod')<words.indexOf('Recorded 1v1 games'));
-            assert(words.indexOf('Record a pod game')<words.indexOf("Matt's deck"));
-            assert(words.includes('1v1 at the table'));
+            assert(words.indexOf('Start a real pod')<words.indexOf('Game history'));
+            assert(words.indexOf('Record a finished game')<words.indexOf("Matt's deck"));
+            const modes=main.querySelector('.play-modes'),quick=main.querySelector('.play-quick');
+            assert(quick.hidden);buttonText(modes,'1v1').click();
+            assert(!quick.hidden);assert(main.querySelector('.play-pod-actions').hidden);
+            assert.equal(quick.querySelector('.play-duel-record').getAttribute('open'),null);
+            buttonText(modes,'Commander pod').click();assert(quick.hidden);
             const filter=main.querySelector('#play-filter');assert(filter);
             filter.fire('change',{target:{value:a.id}});assert.equal(location.hash,'#/play?id=commander%2Ftest');
             location.hash='#/play';
             buttonText(main,'Start a real pod').click();const setup=sheets.at(-1);
             assert.equal(controls(setup).result,null);assert(buttonText(setup.foot,'Start pod counter'));
             assert.equal(buttonText(setup.foot,'Review pod game'),undefined);setup.close();
-            buttonText(main,'Record a pod game').click();const record=sheets.at(-1);
+            buttonText(main,'Record a finished game').click();const record=sheets.at(-1);
             assert(controls(record).result);assert(buttonText(record.foot,'Review pod game'));record.close();
           }
           assert.equal(writes.length,0);
@@ -110,6 +130,22 @@ class PodUiTests(unittest.TestCase):
           await review(edit);assert.equal(writes[0][1].seats.length,4);assert.equal(writes[0][1].seats[3].player,'Fourth label');
         """)
 
+    def test_compared_commander_lists_open_the_finished_duel_and_recheck_both_hashes(self):
+        self.run_js("""
+          const a=snapshot(),b=snapshot({id:'commander/other',version:'owned',sha256:shaB});
+          const data=packet({lists:[a,b],pod_lists:[a,b]});
+          load=(path,token,draw)=>draw(data);
+          const params=new URLSearchParams({id:a.id,version:a.version,sha:shaA,action:'record',
+            opponent:b.id,opponentVersion:b.version,opponentSha:shaB});
+          showPlay(params,routeToken);flushTimers();
+          assert(main.querySelector('.play-pod-actions').hidden);
+          assert.notEqual(main.querySelector('.play-duel-record').getAttribute('open'),null);
+          same([0,1].map(i=>main.querySelector('#play-quick-deck-'+i).value),['0','1']);
+          clear(main);params.set('opponentSha',shaR);showPlay(params,routeToken);flushTimers();
+          same([0,1].map(i=>main.querySelector('#play-quick-deck-'+i).value),['','']);
+          assert(document.activeElement.textContent.includes('Choose the lists'));assert.equal(writes.length,0);
+        """)
+
     def test_deck_link_focuses_the_right_action_and_preserves_the_selected_list(self):
         self.run_js("""
           const a=snapshot(),alt=snapshot({version:'owned',sha256:shaB});
@@ -122,9 +158,9 @@ class PodUiTests(unittest.TestCase):
           assert.equal(choice.value,'1');assert.match(choice.children[1].textContent, /alternative list/i);
           setup.close();clear(main);
           drawPlay(data,a.id,'owned','record');flushTimers();
-          assert(document.activeElement===buttonText(main,'Record a pod game'));
+          assert(document.activeElement===buttonText(main,'Record a finished game'));
           clear(main);drawPlay(data,a.id,'owned','pods');flushTimers();
-          assert.equal(document.activeElement.id,'play-pods-title');assert.equal(writes.length,0);
+          assert.equal(document.activeElement.id,'play-games-title');assert.equal(writes.length,0);
         """)
 
     def test_stale_deck_action_never_preselects_a_replacement_pod_list(self):
@@ -132,7 +168,7 @@ class PodUiTests(unittest.TestCase):
           const current=snapshot({sha256:shaB}), data=packet({lists:[current],pod_lists:[current]});
           drawPlay(data,current.id,'target','record',shaA); flushTimers();
           assert.match(document.activeElement.textContent,/The requested deck list is unavailable/);
-          buttonText(main,'Record a pod game').click();
+          buttonText(main,'Record a finished game').click();
           const edit=sheets.at(-1), first=seat(edit,'s1','list');
           assert.equal(first.value,'');
           await review(edit); assert.equal(writes.length,0);
@@ -165,10 +201,10 @@ class PodUiTests(unittest.TestCase):
     def test_launcher_and_correction_require_explicit_positive_server_rights(self):
         self.run_js("""
           for(const can_record of [false,undefined,1,'true']){const section=mount(packet({pod_lists:[snapshot({can_record})]}));
-            assert.equal(buttonText(section,'Record a pod game'),undefined);assert.equal(buttonText(section,'Start a real pod'),undefined);}
+            assert.equal(buttonText(section,'Record a finished game'),undefined);assert.equal(buttonText(section,'Start a real pod'),undefined);}
           for(const can of [undefined,{}, {edit:false},{edit:1},{edit:'true'}]){
             const section=mount(packet({pods:[entry({can})],pod_lists:[]}));assert.equal(buttonText(section,'Correct this pod game'),undefined);}
-          state.profile=null;assert.equal(buttonText(mount(),'Record a pod game'),undefined);assert.equal(writes.length,0);
+          state.profile=null;assert.equal(buttonText(mount(),'Record a finished game'),undefined);assert.equal(writes.length,0);
         """)
 
     def test_external_labels_and_notes_are_literal_text_and_public_generic_seats_render(self):

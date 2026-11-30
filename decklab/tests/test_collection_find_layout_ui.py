@@ -122,7 +122,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert(lab[1].textContent.includes('2 free now \u00b7 1 held \u00b7 1 lent out'));
           assert.equal(viewerUseWords({owned: 2, lent: 1, free: 1, decks_complete: true}), 'In no decks \u00b7 1 lent out \u00b7 1 free now');
           assert.equal(gsCounts({owned: 2, decks: 0, lent: 1, free: 1, decks_complete: true}),
-            'in no decks \u00b7 1 lent out \u00b7 1 free now');
+            '1 free now \u00b7 1 lent out \u00b7 in no decks');
           assert.equal(gsCounts({owned: 2, in_use: 0, lent: 1, free: 1}), '1 free now \u00b7 1 lent out');
         """)
 

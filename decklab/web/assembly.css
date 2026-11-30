@@ -30,11 +30,11 @@
 }
 .pack-choose-count { color: var(--ink-2); font-weight: var(--fw-regular); }
 .pack-chooser-slot, .pack-chooser-rail { min-width: 0; }
-.pack-chooser-launcher { justify-self: start; max-width: 100%; white-space: normal; }
-.pack-chooser-launcher[hidden], .pack-chooser-slot[hidden], .pack-chooser-rail[hidden], .pack-chooser-empty[hidden] { display: none; }
-.pack-chooser-empty { margin: var(--s-3) var(--s-4); }
-/* With no decks to choose, the presets have nothing to pick. */
-.pack-choose:has(> .pack-chooser-empty:not([hidden])) .pack-presets { display: none; }
+.pack-chooser-entry { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-3); align-items: center; }
+.pack-chooser-launcher { max-width: 100%; white-space: normal; }
+.pack-selected-names { flex: 1 1 12rem; margin: 0; font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.pack-selected-names:empty, .pack-chooser-entry[hidden], .pack-chooser-launcher[hidden], .pack-chooser-slot[hidden],
+.pack-chooser-rail[hidden], .pack-chooser-empty[hidden] { display: none; }
 .pack-decks-sheet .sheet-inner { min-height: 0; }
 .pack-decks-sheet .sheet-head, .pack-decks-sheet .sheet-foot { flex: none; }
 .pack-decks-sheet .sheet-body { min-height: 0; }
@@ -42,7 +42,6 @@
 .pack-decks-sheet .pack-choose-head { display: none; }
 .pack-decks-sheet .pack-presets, .pack-decks-sheet .pack-picks { padding-left: 0; padding-right: 0; }
 .pack-decks-sheet .pack-presets { padding-top: 0; }
-.pack-decks-sheet .pack-chooser-empty { margin-left: 0; margin-right: 0; }
 .pack-decks-sheet .pack-presets .btn { white-space: normal; }
 .pack-decks-sheet .choice { min-height: 52px; }
 .pack-decks-sheet .pack-message { margin-bottom: var(--s-3); }
@@ -153,6 +152,7 @@
 
 @media (min-width: 1000px) {
   .pack-layout { grid-template-columns: 300px minmax(0, 1fr); gap: var(--s-5); }
+  .pack-layout:has(> .pack-chooser-slot[hidden]) { grid-template-columns: minmax(0, 1fr); }
   .pack-chooser-slot { position: sticky; top: calc(var(--shell-top) + var(--s-3)); }
   .pack-choose { max-height: calc(100dvh - var(--shell-top) - var(--s-6)); overflow: auto; }
 }

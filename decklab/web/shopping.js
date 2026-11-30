@@ -151,6 +151,12 @@ function shopDelivery(order, checks, view = null) {
   const components = order.components || [];
   const pending = components.filter((c) => c.status === "pending");
   const items = pending.flatMap((component) => (component.items || []).map((item) => ({ item, component })));
+  const pictured = items.find(({item, component}) => item.card?.img_small && (component.kind === "tokens"
+    || (item.set && item.collector_number && item.card.img_small ===
+      `/img/${item.set.toLowerCase()}/${encodeURIComponent(item.collector_number)}/small`)));
+  const thumbnail = el("span", {class: "shop-delivery-thumb"}, shellIcon("shopping"), pictured
+    ? el("img", {src: pictured.item.card.img_small, alt: pictured.item.name, width: 34, height: 44,
+      loading: "lazy", decoding: "async", onerror: event => event.currentTarget.remove()}) : null);
   const total = pending.reduce((sum, c) => sum + (c.quantity || 0), 0);
   const kinds = new Set(pending.map((c) => c.kind));
   const words = kinds.size === 1 && kinds.has("tokens") ? plural(total, "token card") : plural(total, "card");
@@ -160,10 +166,10 @@ function shopDelivery(order, checks, view = null) {
   const delivery = el("details", { class: "panel shop-delivery" },
     el("summary", { class: "shop-delivery-summary", "aria-keyshortcuts": null,
       "aria-describedby": keyHint, onkeydown: (event) => shopReceiveKey(view, order, event) }, el("h3", {},
-      el("span", { class: "shop-delivery-head" },
+      thumbnail, el("span", {class: "shop-delivery-identity"}, el("span", { class: "shop-delivery-head" },
         el("span", { class: "shop-delivery-title", text: shopOrderTitle(order) }), shopOrderChip(order)),
       el("span", { class: "sub shop-delivery-meta", text: [order.ordered_on ? `Ordered ${shopDay(order.ordered_on)}` : "Order date not recorded", words]
-        .join(" · ") }))),
+        .join(" · ") })))),
     el("div", { class: "shop-delivery-body" },
     keyHint ? el("span", { class: "sr-only shop-receive-description", id: keyHint,
       text: "Enter or Space expands or collapses the row." }) : null,
@@ -669,23 +675,26 @@ function shopPlayer(player) {
 /** A deck still missing cards: a link to its Cards tab filtered to the missing ones. How many are missing is
  * plain words (an idea deck missing cards is normal, not an error); chips only for what's worth noticing,
  * always under the name: copies on the way, copies in the long-term plan. */
-function shopDeckMissing(deck, planned) {
-  const meta = [deck.kind === "commander" ? "Commander" : "60-card", shopPlayer(deck.player),
-    `${plural(deck.missing, "card")} missing`].filter(Boolean).join(" · ");
+function shopDeckMissing(deck, planned, identity) {
+  const meta = [deck.kind === "commander" ? "Commander" : "60-card", shopPlayer(deck.player)].filter(Boolean).join(" · ");
   const chips = [deck.on_the_way ? status("info", `${deck.on_the_way} on the way`) : null,
     planned ? status("good", `${planned} in the long-term plan`) : null].filter(Boolean);
   return el("li", {}, el("a", { class: "shop-deck", href: `${deckHref(deck.id)}&tab=cards&filter=missing` },
-    el("strong", { class: "shop-deck-title", text: deck.title }), el("small", { text: meta }),
-    chips.length ? el("span", { class: "chips" }, chips) : null));
+    el("span", { class: "shop-deck-cover", "aria-hidden": "true" }, shellIcon("decks"), shopDeckSwatch(identity)),
+    el("span", { class: "shop-deck-body" }, el("strong", { class: "shop-deck-title", text: deck.title }),
+      el("small", { text: meta }), chips.length ? el("span", { class: "chips" }, chips) : null),
+    el("span", { class: "shop-deck-shortage", text: `${deck.missing} missing` })));
 }
 
 /** The decks still missing cards in two groups: the ones built or being built, then the ideas. */
-function shopDecksMissing(decks, planned) {
+function shopDecksMissing(decks, planned, choices) {
+  const identities = new Map(choices.map(d => [d.id, d]));
   const groups = [["Built and being built", decks.filter((d) => d.status !== "idea")],
     ["Ideas", decks.filter((d) => d.status === "idea")]].filter(([, list]) => list.length);
   return groups.map(([words, list]) => el("div", { class: "shop-deck-group" },
     el("h3", { text: words }),
-    el("ul", { class: "shop-decks" }, list.map((deck) => shopDeckMissing(deck, planned.get(deck.id))))));
+    el("ul", { class: "shop-decks" }, list.map(deck =>
+      shopDeckMissing(deck, planned.get(deck.id), identities.get(deck.id))))));
 }
 
 /** The long-term plan as groups by deck, each its cards as rows (12 at first, then "Show all"). */
@@ -849,7 +858,7 @@ function drawShopping(data) {
       shopQueueControls(view), shopQueueGroups(ready, view)));
     clear(deckSlot);
     if (decks.length) deckSlot.append(shopSection("shop-decks", "Decks still missing cards", decks.length,
-      "Open a deck to review its shortages and decide what to buy.", shopDecksMissing(decks, planned)));
+      "Open a deck to review its shortages and decide what to buy.", shopDecksMissing(decks, planned, data.queue_decks || [])));
     clear(longSlot);
     if (waitingIntent.length || later.length) longSlot.append(shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length,
       "Shared queue copies waiting for stock, a reprint or a later purchase.",

@@ -165,8 +165,11 @@ function shopSnapshotMarker(card) {
 function shopSnapshotBack(card) { return shopSnapshotList(card).some(snap => snap.back_in_stock); }
 
 /** Missing-card evidence requires its own dated nonfoil facts, independent of exact queue requests. */
-function shopMissingSnapshotFacts(item) {
-  return shopMissingSnapshotOf(item?.shop_snapshot, "MTGMate");
+function shopMissingSnapshotList(item) {
+  const list = Array.isArray(item?.shop_snapshots) ? item.shop_snapshots.slice(0, 8) : [];
+  return list.length ? list.map(snap => shopMissingSnapshotOf(snap,
+    snap && typeof snap === "object" && Object.hasOwn(SHOP_SNAPSHOT_SHOPS, snap.shop) ? snap.shop : "MTGMate"))
+    : [shopMissingSnapshotOf(item?.shop_snapshot, "MTGMate")];
 }
 
 /** One shop's entry checked as that shop's (expected: the shop it must name). */
@@ -252,16 +255,19 @@ function shopMissingSnapshotOtherUrl(value, shop) {
 }
 
 /** Saved unit evidence only: no queue intent, stock-printing count, freshness inference or raw errors. */
-function shopMissingSnapshotLine(item, {short = false} = {}) {
-  // Every snapshot shop's line when the answer lists them ("shop_snapshots"), each checked as its own
-  // shop's: one shop that couldn't be read says so on its own line, the other's still shows.
-  const list = Array.isArray(item?.shop_snapshots) ? item.shop_snapshots.slice(0, 8) : null;
-  if (list && list.length) {
-    const lines = list.map(snap => shopMissingSnapshotOne(shopMissingSnapshotOf(snap,
-      snap && typeof snap === "object" && Object.hasOwn(SHOP_SNAPSHOT_SHOPS, snap.shop) ? snap.shop : "MTGMate"), short));
-    return el("div", {class: "shop-missing-snapshots", "data-shop-missing-snapshots": String(lines.length)}, lines);
-  }
-  return shopMissingSnapshotOne(shopMissingSnapshotFacts(item), short);
+function shopMissingSnapshotLine(item, {short = false, snapshots = shopMissingSnapshotList(item)} = {}) {
+  const lines = snapshots.map(snap => shopMissingSnapshotOne(snap, short));
+  return lines.length === 1 ? lines[0]
+    : el("div", {class: "shop-missing-snapshots", "data-shop-missing-snapshots": String(lines.length)}, lines);
+}
+
+/** A dated in-stock unit quote; all checked printings and unavailable shops stay in the disclosure. */
+function shopMissingOffer(snapshots) {
+  const offer = snapshots.filter(snap => snap.status === "in_stock").sort((a, b) => a.price - b.price)[0];
+  if (!offer) return null;
+  const day = new Date(offer.fetched_at).toLocaleDateString(LOCALE, {day: "numeric", month: "short", year: "numeric"});
+  return el("div", {class: "shop-missing-offer"}, `${offer.shop} · ${listedAud(offer.price)} each · `,
+    el("time", {datetime: offer.fetched_at, text: `checked ${day}`}));
 }
 
 /** One shop's saved unit evidence line. */

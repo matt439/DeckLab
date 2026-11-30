@@ -76,7 +76,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
-| `E11-S30` | DECISION | should | L | [November 7 visual work](decklab/design/visual-polish-completion-2026-11-07.md) complete. The [November 30 phone review](decklab/design/phone-visual-review-2026-11-30.md) proposes the next changes, starting with Deck Cards and Shopping. Household Safari/touch, software keyboards, screen reader and real-art acceptance remain. |
+| `E11-S30` | DECISION | should | L | Try the [revised phone workflows](decklab/design/phone-visual-review-2026-11-30.md#build-order-and-phone-walkthrough) on a household iPhone. Check tap accuracy, Safari scrolling, the software keyboard, VoiceOver order and recognition with real card art. |
 | `E11-S31` | DECISION | could | M | Global search in the top bar ([stories.md](decklab/design/stories.md#e11-s31)) is built and its `/` decided (2026-10-31): Matt checks the iPad field and phone sheet on devices. |
 | `E11-S58` | DECISION | should | L | Full live smoke passed 16/16 with no warnings/failures/skips and a clean idle build (2026-11-18). Left: actual phones/card photographs and timed hardened-gate wake. |
 | `E11-S49` | DECISION | could | M | Release zips, installs without git, the newer-release line and release notes are built; `v0.1.0` tagged 2026-11-14 and its draft release made; left: Matt publishes the draft. |

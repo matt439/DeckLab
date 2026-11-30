@@ -603,12 +603,12 @@ function drawTokens(data, token, space = HOME_SPACE) {
     unsupported ? el("p", { class: "box box-info", text: `${spaceName(space)}'s tokens can't be shown until Deck Lab's server is updated.` })
       : !view.canEdit ? el("p", { class: "sub tok-read-only", text: space === HOME_SPACE
         ? "Read only: only the people of the home collection can change these." : `Read only: only ${spaceName(space)} can change these.` }) : null,
-    view.notices, view.message, view.panels,
+    view.notices, view.message,
     view.tools = el("div", { class: "toolbar tok-tools" },
       el("label", { class: "field tok-search", for: search.id }, el("span", { class: "sr-only", text: "Search by face name" }), search),
       el("div", { class: "segmented tok-filter", role: "group", "aria-label": "Show" }, view.filterButtons),
       view.count),
-    view.lists,
+    view.lists, view.panels,
     unsupported ? null : el("details", { class: "panel pack-extra tok-advanced" }, el("summary", { text: "Advanced" }),
       view.canEdit ? el("div", { class: "tok-redistribute" },
         el("button", { type: "button", class: "btn", text: "Review token allocation", onclick: () => openTokenPlan(view) }),
@@ -859,7 +859,7 @@ function tokMissingPanel(data, space = HOME_SPACE) {
 function tokIncomingPanel(data) {
   const incoming = data.incoming || [];
   if (!incoming.length) return null;
-  // On a phone it's folded to its heading, so the token cards themselves aren't two screens down.
+  // On a phone, show the order count until the viewer asks for the individual deliveries.
   const wide = !window.matchMedia || window.matchMedia("(min-width: 600px)").matches;
   return el("details", { class: "panel tok-incoming", open: wide || null },
     el("summary", {}, el("h2", { id: "tok-incoming-title", text: `Token orders on the way (${incoming.length})` })),

@@ -237,7 +237,7 @@ class MatchupSelectedSummaryUiTests(unittest.TestCase):
           assert(host.querySelector('.mu-selected-summary'));assert(host.querySelector('.mu-opponents'));
           assert(host.textContent.includes('Saved Forge 1v1 results'));
           assert(host.textContent.includes('Planned list'));muRefreshSelectedSummary(view);await settle();assert.equal(pending.length,2);
-          button(host,'Field rankings').click();await settle();assert(pending.every(read=>read.signal.aborted));
+          button(host,'Rankings').click();await settle();assert(pending.every(read=>read.signal.aborted));
           assert(host.querySelector('.mu-rankings'));assert(!host.querySelector('.mu-selected-summary'));
           for(const read of pending)read.resolve(isField(read.url)?field():{tests:[swap()]});await settle();
           assert(!host.textContent.includes('Bolt'));assert(!host.textContent.includes('64'));assert.equal(writes,0);

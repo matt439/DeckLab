@@ -19,8 +19,12 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           state.may = {admin: true, orders: true, receipts: true, see_inventory: ['home']};
           state.profile = {id: 'matt', role: 'admin', space: 'home'};
           const view = drawShopping({...empty, queue_revision: 'q1', orders: [order({status: 'partial', notes: 'Keep this note', components: [
-            component({quantity: 20, status: 'received', received_on: '2026-10-01'}),
-            component({id: 'pending', quantity: 3}), component({id: 'cancelled', quantity: 4, status: 'cancelled'})]})]});
+            component({quantity: 20, status: 'received', received_on: '2026-10-01',
+              items: [{name: 'Arrived', set: 'fdn', collector_number: '1', card: {img_small: '/img/fdn/1/small'}}]}),
+            component({id: 'pending', quantity: 3, items: [
+              {name: 'Other printing', set: 'fdn', collector_number: '2', card: {img_small: '/img/one/2/small'}},
+              {name: 'Ordered printing', set: 'fdn', collector_number: '3', card: {img_small: '/img/fdn/3/small'}}]}),
+            component({id: 'cancelled', quantity: 4, status: 'cancelled'})]})]});
           const delivery = main.querySelector('.shop-delivery'), summary = delivery.querySelector('.shop-delivery-summary');
           const body = delivery.querySelector('.shop-delivery-body');
           assert.equal(delivery.tag, 'details'); assert.equal(delivery.getAttribute('open'), null);
@@ -28,6 +32,8 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           assert(summary.textContent.includes('Card shop')); assert(summary.textContent.includes('Ordered 8 Oct'));
           assert(summary.textContent.includes('3 cards')); assert(!summary.textContent.includes('27 cards'));
           assert(summary.textContent.includes('Part received')); assert(summary.querySelector('.status-outline'));
+          assert.equal(summary.querySelector('img').getAttribute('src'), '/img/fdn/3/small');
+          assert.equal(summary.querySelector('img').getAttribute('alt'), 'Ordered printing');
           for (const tag of ['button', 'a', 'input', 'details']) assert.equal(summary.querySelector(tag), null);
           assert(!summary.textContent.includes('Keep this note'));
           assert(body.textContent.includes('Keep this note')); assert(body.textContent.includes('arrived 1 Oct'));

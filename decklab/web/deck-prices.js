@@ -46,7 +46,7 @@ function ownedSection(data) {
     add(details, [asListedLine(o)]);
     section.append(details);
   }
-  if (o.conflicts && o.conflicts.length) section.append(conflictsBox(o.conflicts));
+  if (o.conflicts && o.conflicts.length) section.append(conflictsBox(o, data.sections));
   if (o.unresolved && o.unresolved.length) {
     section.append(el("div", { class: "box box-warn" }, el("h3", { text: "Names that aren't Scryfall cards" }),
       el("ul", {}, o.unresolved.map(([name, where]) => el("li", { text: `${name} (${where})` })))));
@@ -190,12 +190,28 @@ function priceTableRoute(screen) {
     (address.params.get("v") === "owned" ? "owned" : "target") === screen.data.version && screen.view.tab === "cards";
 }
 
-function conflictsBox(conflicts) {
-  return el("div", { class: "box" },
-    el("h3", { text: "Cards other decks are holding" }),
-    el("p", { class: "sub", text: "These cards are owned, but some copies sit in other decks. Swap them over, or buy more." }),
-    el("ul", {}, conflicts.map((c) => el("li", {},
-      el("b", { text: c.name }),
-      `: needs ${c.need}, you own ${c.owned}; ${c.decks.map(([deck, n]) => `${n} in ${deck}`).join(", ")}. `,
-      c.short > 0 ? status("crit", `${c.short} short`) : "Enough left."))));
+function conflictsBox(owned, sections) {
+  const rows = new Map(owned.rows.map(row => [row.name, row]));
+  const cards = new Map(Object.values(sections || {}).flat().map(line => [line.name, line.card]));
+  const heldList = conflicts => el("ul", { class: "held-card-list" }, conflicts.map(c => {
+    const row = rows.get(c.name);
+    const incoming = row?.on_the_way || 0, lent = row?.lent_out || 0;
+    const waitingFor = row ? rowLabels(row).on_the_way.reduce((sum, [, n]) => sum + n, 0) : 0;
+    const held = c.decks.reduce((sum, [, n]) => sum + n, 0);
+    const chips = [];
+    if (c.missing > 0) chips.push(status("warn", `${c.missing} missing`));
+    if (waitingFor) chips.push(status("info", `Counting on ${waitingFor} incoming`));
+    const facts = [`${c.need} needed`, `${c.owned - incoming} owned here`, incoming ? `${incoming} on the way` : "",
+      `${held} held`, lent ? `${lent} lent out` : ""].filter(Boolean).join(" · ");
+    const fromHolders = c.missing - Math.max(c.need - Math.max(c.owned - lent, 0), 0);
+    const holders = c.decks.map(([deck, n]) => `${n} in ${deck}`).join(", ");
+    return el("li", {}, deckArtRow(cards.get(c.name), { name: c.name, meta: facts, chips, aside: null,
+      viewerGroup: "deck-held", caption: facts }),
+      el("p", { class: "sub", text: (fromHolders > 0 ? `${fromHolders} of the missing copies held elsewhere. ` : "") + holders }));
+  }));
+  const short = owned.conflicts.filter(c => c.missing !== 0), covered = owned.conflicts.filter(c => c.missing === 0);
+  return el("div", { class: "box" }, el("h3", { text: "Cards other decks are holding" }),
+    short.length ? heldList(short) : null,
+    covered.length ? el("details", { class: "more" }, el("summary", { text: `Enough copies · ${plural(covered.length, "card")}` }),
+      heldList(covered)) : null);
 }

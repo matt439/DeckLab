@@ -138,7 +138,7 @@ function focusGlobalSearch() {
   return gsBar;
 }
 
-function gsItems(box) { return Array.from(box.results.querySelectorAll(".gs-pick")); }
+function gsItems(box) { return Array.from(box.results.querySelectorAll(".gs-pick")).filter((item) => !item.disabled); }
 
 function gsFieldKey(box, e) {
   if (e.key === "ArrowDown") {
@@ -163,7 +163,7 @@ function gsResultsKey(box, e) {
 
 /** Enter in the field: the first result (after the answer to this text has come). */
 function gsFirst(box) {
-  const first = box.answer?.q === box.input.value.trim() ? box.results.querySelector(".gs-item") : null;
+  const first = box.answer?.q === box.input.value.trim() ? gsItems(box).find(item => item.matches(".gs-item")) : null;
   if (first) first.click();
 }
 
@@ -237,37 +237,31 @@ function gsItem(box, group, item) {
       el("span", { class: "gs-name", text: item.title }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
   }
   const meta = group.id === "collection" ? gsCounts(item)
-    : [gsUse(item), (item.card && item.card.type_line) || ""].filter(Boolean).join(" · ");
-  return el("button", { type: "button", class: "gs-item gs-pick", disabled: item.card ? null : true,
+    : [item.card?.type_line, gsDeckCount(item), item.free != null ? `${num(item.free)} free now` : null].filter(Boolean).join(" · ");
+  return el("button", { type: "button", class: "gs-item gs-pick gs-card", disabled: item.card ? null : true,
+    "aria-haspopup": item.card ? "dialog" : null,
     onclick: (e) => {
       if (item.card && e.currentTarget.isConnected) openCard(item.card, e.currentTarget, {inventorySpace: ownSpace()});
     } },
-  el("span", { class: "gs-name", text: item.name }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
+  cardRowThumb(item.card), el("span", { class: "gs-copy" },
+    el("span", { class: "gs-name", text: item.name }), meta ? el("span", { class: "gs-meta", text: meta }) : null));
 }
 
-/** A card's deck use in short form (E1-S29, the card viewer's use line shortened): "in 2 decks · 1 free",
- * "in no decks · none free"; a basic land "in decks not tracked", as the Card list says; "" when the server
- * sent none (a viewer outside the space's inventory, or a deck library it couldn't read). */
-function gsUse(item) {
+/** Deck use can be absent, complete, or a lower bound from the lists that could be read. */
+function gsDeckCount(item) {
   if (item.basic === true) return "in decks not tracked";
-  if (item.decks == null) return "";
-  const parts = [];
-  if (item.decks) parts.push(`in ${plural(item.decks, "deck")}`);
-  if (item.decks_complete === false) parts.push("deck check incomplete");
-  else if (!item.decks && item.decks_complete === true) parts.push("in no decks");
-  if (item.lent > 0) parts.push(`${num(item.lent)} lent out`);
-  parts.push(item.free ? `${num(item.free)} free now` : "none free now");
-  return parts.join(" · ");
+  if (item.decks_complete === false) return item.decks > 0 ? `in at least ${plural(item.decks, "deck")}` : "deck check incomplete";
+  if (item.decks > 0) return `in ${plural(item.decks, "deck")}`;
+  return item.decks === 0 && item.decks_complete === true ? "in no decks" : "";
 }
 
-/** "in 2 decks · 3 free · 1 on the way" ("3 free · 2 in decks" without the decks' count); a tracked basic land
- * has only its copies, its copies in decks not tracked. */
+/** Collection matches lead with the available copies, keeping missing values distinct from measured zeroes. */
 function gsCounts(item) {
-  const parts = item.basic || item.free == null ? [`${item.owned} owned`, item.basic ? "in decks not tracked" : null]
-    : item.decks != null ? [gsUse(item)]
-      : [`${num(item.free)} free now`, item.in_use ? `${num(item.in_use)} held` : null,
-        item.lent > 0 ? `${num(item.lent)} lent out` : null];
-  if (item.incoming) parts.push(`${item.incoming} on the way`);
+  const available = item.free != null ? `${num(item.free)} free now`
+    : item.owned != null ? `${num(item.owned)} owned` : "";
+  const parts = [available, item.decks == null && item.in_use > 0 ? `${num(item.in_use)} held` : null,
+    item.lent > 0 ? `${num(item.lent)} lent out` : null, item.incoming > 0 ? `${num(item.incoming)} on the way` : null,
+    gsDeckCount(item)];
   return parts.filter(Boolean).join(" · ");
 }
 

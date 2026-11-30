@@ -51,8 +51,9 @@ function gbHere(view) {
 }
 
 /** Draw Popular decks into drawHome's section: the format control in head, then the board. */
-function gbDraw(section, view, head) {
+function gbDraw(section, view, head, library) {
   view.token ??= routeToken; view.profile ??= state.profile?.id;
+  view.gbSummaries = new Map((library.decks || []).map(deck => [deck.id, deck]));
   view.gbEntries ||= new Map();
   if (!GB_FORMATS.some(([f]) => f === view.gbFormat)) {
     const kept = local.get(GB_FORMAT_KEY);
@@ -180,47 +181,64 @@ function gbBoard(view, a, words) {
       a.build_command ? el("pre", { class: "gb-command", text: a.build_command }) : null);
   }
   const size = a.sample?.size || 0;
-  const rows = a.rows || [];
+  const rows = a.rows || [], notes = a.notes || [];
+  const scope = `Forge · ${words} · 1v1 · ${plural(size, "sampled opponent")}`;
+  view.gbHelpOpen ||= new Set();
   return el("div", { class: "gb-board" },
-    el("p", { class: "gb-scope", text: `Forge simulation · ${words} · 1v1 · ${plural(size, "sampled opponent")}` }),
-    el("details", { class: "gb-help" }, el("summary", { text: "About these results" }),
+    el("details", { class: "gb-help", open: view.gbHelpOpen.has(a.format), ontoggle: e => {
+      const help = e.currentTarget;
+      if (help.isConnected) help.open ? view.gbHelpOpen.add(a.format) : view.gbHelpOpen.delete(a.format);
+    } }, el("summary", { "data-focus": `scope:${a.format}` },
+      el("span", { class: "gb-scope", text: notes.length ? `${scope} · ${plural(notes.length, "note")}` : scope })),
       el("p", { class: "sub gb-intro", text: `Each deck against the same ${plural(size, `popular ${words} deck`)} ` +
       `(${GB_SOURCES[a.format] || GB_SOURCES.commander}). A figure is its average win rate against those decks only: ` +
-      "not a rating. Rankings are separate." })),
-    (a.notes || []).map((n) => el("p", { class: "gt-small gb-note", text: n })),
+      "not a rating. Rankings are separate." }),
+      notes.map(text => el("p", { class: "gt-small gb-note", text }))),
     rows.length ? el("ul", { class: "gb-rows", "aria-label": `${words} decks against popular decks` },
       rows.map((row) => gbRow(view, row)))
       : emptyBox(`No ${words} decks to test yet.`),
     gtBuiltLine(a.catalogue, "gb-built"));
 }
 
-/** One deck: its name, figure and range, opponents and games, age, hardest opponent, an out-of-date state, its
- * run if one waits or plays, Details and Play. */
-function gbRow(view, row) {
-  const d = row.deck || {}, o = row.overall;
-  const rate = o && o.rate != null ? gtRate(o.rate, o.low, o.high) : null;
-  const facts = row.trial || d.trial ? [ptrNotOwnedChip()] : [];     // precon-trial.js: a precon trial (E3-S39)
-  facts.push(el("p", { class: "gb-meta", text: listName(d.version || "target") }));
-  if (row.state === "unreadable") facts.push(el("p", { class: "gb-state", text: row.problem || "Forge can't read this list." }));
-  else if (!rate && row.games) facts.push(el("p", { class: "gb-state", text: gtRateUnavailable(row) }));
-  else if (!rate && !row.before && !row.older) facts.push(el("p", { class: "gb-state", text: "Not tested against popular decks yet." }));
-  if (row.games || rate) facts.push(el("p", { class: "gb-meta" }, simNumbers(gtCoverage(row))));
-  if (rate) {
-    const evidence = gtRateEvidence(row);
-    if (evidence) facts.push(el("p", { class: "gb-meta", text: evidence }));
-    const h = row.hardest;
-    if (h && h.rate != null) facts.push(el("p", { class: "gb-meta gb-hardest" }, simNumbers(`Hardest: ${h.title} ${simPoints(h.rate)}%`)));
+/** Deck art comes from this viewer's library. A missing summary or image keeps the same-sized deck icon. */
+function gbDeckArt(summary) {
+  const thumb = deckArtThumb(summary || {}, summary ? libColours(summary) : null, "deck-row-art gb-art");
+  thumb.append(shellIcon("decks"));
+  return thumb;
+}
+
+/** A current result and its limitations. Full charts and the individual opponents are on the linked deck page. */
+function gbScore(row) {
+  if (row.state === "stale_list" || row.state === "stale_older") {
+    const options = { compact: true };
+    return el("div", { class: "gb-score gb-score-historical" },
+      row.state === "stale_list" ? gtBeforeLine(row, options) : gtOlderLine(row, options));
   }
-  if (row.state === "partial") facts.push(status("warn", "Partly tested"));
-  const history = row.state === "stale_list" ? gtBeforeLine(row) : row.state === "stale_older" ? gtOlderLine(row) : null;
-  if (rate && history) facts.push(history);
-  for (const n of row.notes || []) facts.push(el("p", { class: "gt-small gb-note", text: n }));
+  if (row.state === "unreadable") return el("p", { class: "gb-state", text: row.problem || "Forge can't read this list." });
+  const o = row.overall, rate = o && gtRate(o.rate, o.low, o.high);
+  if (!rate && !row.games && !row.played) return el("p", { class: "gb-state", text: "Untested" });
+  const interval = simRange(rate);
+  const evidence = o?.rated_matchups < o?.played_matchups ? gtRateEvidence(row) : null;
+  const score = rate ? winRateFigure(rate, { size: "tile", what: "Average win rate", caption: "Average win rate",
+    games: gtRateGames(row) || null }) : null;
+  return el("div", { class: "gb-score" },
+    row.state === "partial" ? status("warn", "Partly tested") : null,
+    score || status("warn", "No usable win rate"),
+    rate ? el("p", { class: "gb-meta", text: interval ? `95% interval ${interval}%` : "95% interval unavailable" })
+      : el("p", { class: "gb-state", text: gtRateUnavailable(row) }),
+    evidence ? el("p", { class: "gb-meta", text: evidence }) : null,
+    el("p", { class: "gb-meta" }, simNumbers(gtCoverage(row))));
+}
+
+function gbRow(view, row) {
+  const d = row.deck || {};
   return el("li", { class: "gb-row", "data-deck": d.id, "data-state": row.state },
-    el("div", { class: "gb-name" }, el("h3", { class: "gb-title", text: d.title }), facts),
-    rate ? el("div", { class: "gb-score" },
-      winRateFigure(rate, { what: "Win rate against popular decks", games: gtRateGames(row) || null, barred: true }),
-      rangeBar(rate, { compact: true, decorative: true }), freshnessBadge(row.updated, { size: "row" }))
-      : history ? el("div", { class: "gb-score gb-score-historical" }, history) : null,
+    el("div", { class: "gb-name" }, gbDeckArt(view.gbSummaries?.get(d.id)),
+      el("div", {}, el("h3", { class: "gb-title", text: d.title }),
+        el("div", { class: "gb-list gb-meta" }, listName(d.version || "target"), freshnessBadge(row.updated, { size: "row" }),
+          row.trial || d.trial ? ptrNotOwnedChip() : null))),
+    el("div", { class: "gb-result" }, gbScore(row),
+      (row.notes || []).map(text => el("p", { class: "gt-small gb-note", text }))),
     el("div", { class: "gb-actions" }, gbPlaying(row),
       el("a", { class: "btn btn-quiet", href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet`, text: "Details",
         "aria-label": `Details: ${d.title}`, "data-focus": `details:${d.id}` }),
@@ -239,7 +257,8 @@ function gbPlaying(row) {
 /** Play the standard sample, only when the viewer may start runs and nothing of this list waits or plays. */
 function gbPlayButton(view, row) {
   if (row.playing || row.state === "unreadable" || !row.deck?.card_sha || !runGate().may) return null;
-  return el("button", { type: "button", class: "btn", text: "Play", "aria-label": `Play ${row.deck.title} against popular decks`,
+  const text = row.state === "untested" ? "Test deck" : "Review run estimate";
+  return el("button", { type: "button", class: "btn btn-quiet", text, "aria-label": `${text}: ${row.deck.title}`,
     "data-focus": `play:${row.deck.id}`, onclick: () => gbPlay(view, row) });
 }
 

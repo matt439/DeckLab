@@ -74,6 +74,7 @@ def _holder_rows(found):
     ("building" or "built"; a building deck is listed with or without kit, its need its Planned
     list), None for a product."""
     inv = inventory.current()
+    viewer = guard.viewer()
     products = None
     out = []
     for h in found:
@@ -81,11 +82,14 @@ def _holder_rows(found):
             if products is None:        # every product shares status.csv's sha, from the inventory
                 products = accessories.status_sha256()
             sha = products
+            editable = guard.sees_home_records(viewer)
         else:
             deck = inv.deck(h["holder"])
             sha = deck.sha256 if deck is not None and deck.error is None else None
+            parsed = ops_accessories.parsed_deck(deck)
+            editable = parsed is not None and guard.allowed(viewer, "deck.edit", parsed)
         out.append({"id": h["holder"], "title": h["title"], "kind": h["kind"], "status": h.get("status"),
-                    "owner": h["owner"],
+                    "owner": h["owner"], "editable": editable,
                     "need": accessories.sleeve_need(h["sections"]), "sleeves": h["sleeves"] or None,
                     "deck_box": h["deck_box"] or None, "holder_sha256": sha})
     return out
@@ -141,7 +145,7 @@ def accessories_view():
     for a holder the viewer can't see), title, kind, need}], short], owners ([{id, name}] a row
     may be given), products (owned intact ones: {file, holder, title, sleeves: Ref, deck_box:
     Ref, need, holder_sha256}), holders_options (every building or built deck and intact product:
-    {id, title, kind, status (a deck's "building" or "built", None for a product), owner, need,
+    {id, title, kind, status (a deck's "building" or "built", None for a product), owner, editable, need,
     sleeves, deck_box, holder_sha256}), problems}. ApiError 403 for a
     visitor who may not see the accessories (guard.sees_accessories). Only the rows, holders and
     products whose owner the viewer sees are listed (guard.accessory_owners)."""
@@ -154,7 +158,7 @@ def accessories_view():
             snapshot = inventory.current()
             inv = accessories.read()
             found, _ = accessories._scan(warnings)
-            options = [o for o in _holder_rows(found) if accessories.visible(o["owner"], owners)]
+            options = _holder_rows(h for h in found if accessories.visible(h["owner"], owners))
     except OSError as e:
         raise ApiError(500, f"The accessories list can't be read: {_public(e)}") from None
     usage = accessories._usage(found, inv)

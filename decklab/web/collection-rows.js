@@ -55,6 +55,9 @@ function drawCollectionRows(data, space, token = null) {
   cv.boxNote = el("p", { class: "sub col-storage-box", hidden: true });
   cv.forecastNote = el("section", { class: "panel col-storage-forecast", hidden: true,
     "aria-label": "Pending delivery storage scenario" });
+  cv.storageSummary = el("summary", { text: "Storage forecast" });
+  cv.storageDetails = el("details", { class: "col-storage-details", hidden: true },
+    cv.storageSummary, cv.boxNote, cv.forecastNote);
   cv.priceNote = el("p", { class: "price-note col-price-note" });
   cv.list = el("div", { class: "col-row-list" });
   cv.preview = el("aside", { class: "col-preview", role: "region", "aria-label": "Selected collection row" });
@@ -63,10 +66,13 @@ function drawCollectionRows(data, space, token = null) {
     el("button", { type: "button", class: "btn col-row-filter-toggle", text: "Filter and sort",
       onclick: () => colRowFilters(cv) }),
     el("div", { class: "filter-chips filter-chips-scroll col-row-filter-options" }, cv.storageChoice, colLocationFilter(cv)));
-  cv.rowActions = el("div", { class: "actions col-row-actions" }, colBulkButton(cv), colBulkSelectionTools(cv), cv.count);
+  cv.rowOptionsLabel = el("summary", { text: cv.editable ? "Edit rows" : "Missing details" });
+  cv.rowActions = el("details", { class: "col-row-actions" },
+    cv.rowOptionsLabel, cv.unrecordedChoice,
+    el("div", { class: "actions" }, colBulkButton(cv), colBulkSelectionTools(cv)), colLocationBatchTools(cv));
   const root = el("div", { class: "collection-page col-rows-page" }, colHead(cv),
-    cv.unsupported ? null : [cv.boxNote, cv.forecastNote, cv.unrecordedChoice, cv.rowTools, cv.rowActions,
-      colLocationBatchTools(cv), cv.storageGuide,
+    cv.unsupported ? null : [cv.rowTools, cv.count,
+      el("div", { class: "col-row-disclosures" }, cv.rowActions, cv.storageDetails), cv.storageGuide,
       el("div", { class: "col-row-layout" }, cv.list, cv.preview), cv.priceNote]);
   cv.root = root;
   $("#main").append(root);
@@ -116,10 +122,11 @@ function drawColRowList(cv) {
   const pageFocus = pager && focused.matches("button") ? {
     label: pager.getAttribute("aria-label"), action: focused.getAttribute("aria-label") } : null;
   const rows = cv.rows || [];
-  cv.rowTools.hidden = cv.rowActions.hidden = cv.preview.hidden = !rows.length;
+  cv.rowTools.hidden = cv.count.hidden = cv.preview.hidden = !rows.length;
   const unrecorded = rows.filter(colUnrecorded).length;
   cv.unrecordedLabel.textContent = `Condition or language not recorded: ${plural(unrecorded, "row")}`;
   cv.unrecordedChoice.hidden = !unrecorded;
+  cv.rowActions.hidden = !rows.length || (!cv.editable && !unrecorded);
   if (!unrecorded) { cv.unrecordedOnly = false; cv.unrecorded.checked = false; }
   // In storage only: offered only when copy availability could be worked out.
   const stored = cv.storage && !cv.storage.error ? rows.filter((row) => colInStorage(cv, row)) : null;
@@ -137,6 +144,9 @@ function drawColRowList(cv) {
   const cards = rows.reduce((n, row) => n + Number(row.quantity || 0), 0);
   cv.count.textContent = shown.length === rows.length ? `${plural(rows.length, "row")}, ${plural(cards, "card")}`
     : `${num(shown.length)} of ${plural(rows.length, "row")}`;
+  if (cv.storageOnly) cv.count.append(" · In storage only");
+  if (cv.unrecordedOnly) cv.count.append(" · Missing condition or language");
+  if (cv.locationFilter !== "all") cv.count.append(cv.locationFilter === "none" ? " · No location recorded" : ` · ${cv.locationFilter.slice(6)}`);
   const storageOrder = colEffectiveSort(cv).key === "storage";
   if (storageOrder) cv.count.append(" · Storage order");
   cv.storageGuide.hidden = !storageOrder || !cv.storageSetup.containers.some(container => container.order === "colour-type");

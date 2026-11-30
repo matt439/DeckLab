@@ -534,9 +534,8 @@ function drawMatchups(library, matchups, params, token) {
     onclick: opener }) : null;
   view.playButton = play;
   add(main, [
-    pageHead({ title: routeH1("matchups"), description: "Test a deck against popular opponents or another saved deck.",
-      primary: play, badge: simulationsChip() }),
-    el("p", {}, el("a", { href: "#/forge-pods", text: "Simulate a four-player pod" })),
+    pageHead({ title: routeH1("matchups"), badge: simulationsChip(),
+      primary: [play, el("a", { class: "btn btn-quiet", href: "#/forge-pods", text: "4-player pods" })] }),
     gate.may ? null : el("p", { class: "run-blocked mu-gate", text: gate.why }),
     forgeBox(data.forge),
     updates.node, lists]);
@@ -580,7 +579,7 @@ function drawHome(host, data, library, view) {
   const section = el("section", { class: "mu-group mu-home", "aria-labelledby": "h-results" });
   const head = el("div", { class: "mu-home-head" }, el("h2", { id: "h-results", class: "sr-only", text: "Results" }),
     el("div", { class: "tabs mu-view", role: "group", "aria-label": "Results view" },
-      [["popular", "Against popular decks"], ["matchups", "1v1 matchups"], ["rankings", "Field rankings"]].map(([mode, text]) => el("button", { type: "button", text,
+      [["popular", "Popular decks"], ["matchups", "Deck vs deck"], ["rankings", "Rankings"]].map(([mode, text]) => el("button", { type: "button", text,
         "aria-pressed": String(view.mode === mode), onclick: () => {
           if (view.token != null && (view.token !== routeToken || view.profile !== state.profile?.id)) return;
           view.mode = mode;
@@ -589,7 +588,9 @@ function drawHome(host, data, library, view) {
           view.rankingsForce = true;
           gbWriteView(mode);
           drawHome(host, data, library, view);
-          host.querySelector(".mu-view").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+          const tab = host.querySelector(".mu-view").querySelector('[aria-pressed="true"]');
+          tab.focus({ preventScroll: true });
+          tab.scrollIntoView({ block: "nearest", inline: "nearest" });
         } }))));
   if (formats.length > 1) head.append(el("div", { class: "segmented mu-format", role: "group", "aria-label": "Format" },
     formats.map(([format, words]) => el("button", { type: "button", text: words, "aria-pressed": String(format === view.format),
@@ -599,7 +600,7 @@ function drawHome(host, data, library, view) {
         host.querySelector(".mu-format").querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
       } }))));
   section.append(head); host.append(section);
-  if (view.mode === "popular") { muCancelRankings(view); muCancelSelectedSummary(view); return gbDraw(section, view, head); }
+  if (view.mode === "popular") { muCancelRankings(view); muCancelSelectedSummary(view); return gbDraw(section, view, head, library); }
   if (view.mode === "rankings") {
     muCancelSelectedSummary(view);
     view.token ??= routeToken; view.profile ??= state.profile?.id; view.rankings ||= new Map();
@@ -786,10 +787,7 @@ function muRankingContent(host, entry, format) {
   if (entry.loading) host.append(loadingBox(answer ? "Updating rankings…" : "Loading rankings…", { small: !!answer }));
   if (!answer) return;
   const rows = answer.rows || [], groups = answer.groups || [];
-  host.append(el("p", { text: `Current ${format === "Constructed" ? "60-card" : format} lists, using saved Forge 1v1 simulations with today's engine. ` +
-    "The field uses the selected planned or alternative list for each deck, with its saved additions and exclusions. " +
-    "Other current lists stay visible below. A rating is the model's estimated win rate against an average current field list in the same group, balanced for who starts. " +
-    "Rank ranges show how uncertain the order is; Forge's AI is not a promise about a real game." }));
+  host.append(el("p", { class: "sub", text: `Field rankings · ${format === "Constructed" ? "60-card" : format} · Forge 1v1 · current lists and engine` }));
   host.append(manualFieldExclusionNote(answer.manual_excluded, "sub mu-manual-excluded"));
   if (groups.length > 1) host.append(markedBox("warn", "h3", "Separate rating groups",
     el("p", { text: "These groups have no games connecting them. Ranks compare lists only within the same group; there is no ranking between groups." })));
@@ -806,8 +804,11 @@ function muRankingContent(host, entry, format) {
   section("Outside the field", rows.filter(row => !shown.has(row)));
   if (!rows.length && !answer.error && !entry.error) host.append(emptyBox("There are no current lists of this format to rank.",
     host.openPlay && runsAllowed() ? el("button", { type: "button", class: "btn", text: "Simulate a 1v1 matchup", onclick: () => host.openPlay() }) : null));
-  if (answer.notes?.length) host.append(el("details", { class: "more" }, el("summary", { text: "How rankings are worked out" }),
-    el("ul", {}, answer.notes.map(text => el("li", { text })))));
+  host.append(el("details", { class: "more" }, el("summary", { text: "How rankings are worked out" }),
+    el("p", { text: "The field uses the selected planned or alternative list for each deck, with its saved additions and exclusions. " +
+      "A rating estimates its win rate against an average current field list in the same group, balanced for who starts. " +
+      "Rank ranges show how uncertain the order is. Forge's AI is not a promise about a real game." }),
+    answer.notes?.length ? el("ul", {}, answer.notes.map(text => el("li", { text }))) : null));
 }
 
 

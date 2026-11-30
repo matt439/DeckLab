@@ -59,8 +59,10 @@ the server does. Loads, writes and retries check the original profile, route,
 connected form and request sequence; late work cannot replace another viewer's
 page. No note is quiet; unavailable storage has explicit wording.
 
-`assembly-chooser.js` follows `assembly.js`. One chooser tree moves between the
-shared Decks sheet below 1000px and the 300px lab rail. The same minimum-width
+`assembly-chooser.js` follows `assembly.js`. Below 1000px, **Choose decks** opens
+the Decks sheet. A selection shows its deck names with **Change decks**. When
+there are no eligible decks, **Go to the library** is available on the page.
+The same chooser tree moves between the sheet and the 300px lab rail. The same minimum-width
 query drives controller and CSS; current deck/control identity restores fresh
 focus after redraw, with guarded viewport reveal. Close/Show the plan only dismiss,
 and choices keep the existing 250ms read-only preview. All eligible options,
@@ -338,8 +340,8 @@ text and a plain `.btn` "Use n" (no primary: several rows each have one). A
 pick is one change with the Substitutes note it adds once; the toast's Undo
 and Ctrl+Z take back both. The note goes into a table only when its headings
 say where the stand-in goes ("Stand-in", "Play now", "Owned"), else as a
-bullet. The deck page's Missing filter shows "Owned stand-ins" (its first
-five rows, then "Show all") and links into the editor (`&swap=<name>`) only
+bullet. The deck page's Missing filter puts the substitute count beside each
+eligible card. Its candidate sheet links into the editor (`&swap=<name>`) only
 when the Alternative list is short of the card too; the Alternative list's
 Overview and Cards tab show "Swaps from the Planned list" to every viewer of
 the deck, with "Edit notes" (`&tab=notes`) for whoever may change it. Late
@@ -620,7 +622,7 @@ A card shown as its picture. Put tiles in a `.card-tiles` grid: 3 columns on a p
 
 **A tick on a tile** (Build decks): pass `state: el("button", {type: "button", class: "tile-tick", "aria-pressed": "false", "aria-label": "<name>: done"})` and toggle `aria-pressed` and `.is-ticked` together. Build decks puts `pack-tick` at the picture's bottom-left, clear of costs/copy badges. `.tile-tick` is a 44px button with a ring/circle, and `.tile-tick-plain` is its row variant. Active Receive Pictures instead opt into `check`: the whole tile is a native label, with a separate sibling Inspect button and the page's checkbox sizing/descriptions. Read-only/off parts keep viewer-only tiles.
 
-Without a card, or without a picture, the tile shows the name and type line in card proportions. The same words sit under the picture while it loads, and show if it fails. Class names: `.card-tile-open`, `-pic`, `-img`, `-text`, `-qty`, `-name`, `-meta`, `-state`, `-chips`, `-ribbon`, `-tick`, and the states `.is-foil`, `.is-etched`, `.is-ticked`, `.is-unrecorded`, `.is-text`. Add `.is-missing` (every copy missing: the picture greyed) or `.is-partly-missing` (some missing: half grey) to a tile or a `cardRow`; the deck page does, and then a fully missing card carries no "Missing" chip (the grey says it; a screen reader gets the word), only a partly missing one ("1 of 2 missing"). A tile's name takes up to two lines. A `.card-tiles` grid with `.card-tiles-printing` lets each tile's meta (a printing, such as `TEOC 3/12 · 2/2`) wrap. A printing ("FDN 227") is in the body font with tabular numbers on every page, never monospace; a finish shown as a chip (`finishChip`) isn't repeated in the meta. While a tile with a ×N badge has no picture, its words start under the badge.
+Without a card, or without a picture, the tile shows the name and type line in card proportions. The same words sit under the picture while it loads, and show if it fails. Class names: `.card-tile-open`, `-pic`, `-img`, `-text`, `-qty`, `-name`, `-meta`, `-state`, `-chips`, `-ribbon`, `-tick`, and the states `.is-foil`, `.is-etched`, `.is-ticked`, `.is-unrecorded`, `.is-text`. Deck rows and tiles keep full-colour pictures and show missing quantities in a visible status chip. In the Missing filter a separate substitute control sits outside the viewer button. The packing plan dims token tiles with no copy to pack. A tile's name takes up to two lines. A `.card-tiles` grid with `.card-tiles-printing` lets each tile's meta (a printing, such as `TEOC 3/12 · 2/2`) wrap. A printing ("FDN 227") is in the body font with tabular numbers on every page, never monospace; a finish shown as a chip (`finishChip`) isn't repeated in the meta. While a tile with a ×N badge has no picture, its words start under the badge.
 
 ### `cardRow(card, opts)` → `<button class="card-row">`
 
@@ -758,7 +760,7 @@ existing historical-owner kit and revision-message redactions.
 | `forgeFlag(kind, {name, rate, short})` | sim-ui.js | "Strong against" or "weak against": a round pill in Forge's colours with a chevron, the opponent's name (it truncates) and the mono win rate; without a name it says "strong against" (after the name in a list); `short` "strong"/"weak". Screen readers always get the words. |
 | `swapResult({changes, delta, low, high, games, gamesText, verdict, neutral})`, `swapVerdict(...)` | sim-ui.js | A test of a change: the swap ("−1 Abrade" in `--weak-ink`, "+1 Burst Lightning" in `--strong-ink`, quantities mono), the difference ("+3.1 points"), a verdict pill worked out from the range ("better" when it's all above 0, "worse" all below, "probably better/worse, not proven" when it leans, "no clear difference" otherwise or when the server found little difference) and "−0.4 to +6.6 · 600 paired games". `neutral` greys the +1 and −1 of a curve or count change. |
 | `deckColourPieces(identity)` → `{colours, label, pips(size, {overArt, cls}), stripe(thin), swatch(), tint(angle), art, vars(angle)}` or `null` | ui.js | A deck's colour pieces (`design/visual-design.md` 4.3) from its colour identity: the W/U/B/R/G of its commander's `color_identity`, else its cards' (the library's `colors` from `/api/decks`, `null` when no card could be read; the deck page's `deckPageColours`), never typed. `[]` is colourless (one C); `null` (no card could be read) gives `null`, so draw nothing. `pips` is a `role="img"` group named "Colours: blue, red" ("Colourless"), WUBRG, at 16 (a lab row), 20 (a casual tile, a lab band), 22 (a casual deck head) or 24px (a filter toggle). `stripe` (5px; `thin` 3px under a thumbnail) and `swatch` (before a deck's name on a page that isn't about decks) are `aria-hidden`: put the pips or the name beside them. `tint` is a background image (135deg on tiles, 90 on bands; neutral for four or five colours), `art` a picture's placeholder colour, and `vars` sets `--deck-stripe`, `--deck-tint` and `--deck-art` on an element for its own rules (the library's cover). Pips are only a deck's (or a card's) identity; a cost is `manaCost()`. Used by the library's tiles and the deck page's head. |
-| `ownedBar(owned, waiting, total)` | ui.js | The owned bar (4.10): an `aria-hidden` 4px track (`--surface-3`, `--accent-track` on a selected row) with the owned part in `--accent` and the cards on the way hatched after it. Put the counts in words beside it (the library's `deckOwned`: "51 owned · 1 on the way · 8 to get" on a tile, mono "48 +4 · 8 to get" with an `aria-label` in a lab row). |
+| `ownedBar(owned, waiting, total)` | ui.js | The owned bar (4.10) is an `aria-hidden` 4px track with the owned part in `--accent` and the cards on the way hatched after it. The library's desktop rows and detail pane give the counts in words, such as “51 covered now · 1 on the way · 8 missing”. A library tile shows one availability result, such as “8 missing from records”. Empty duel history appears on the shelf when sorting by least recently played. |
 
 Centered sheets limit their height with dynamic viewport units so Safari's
 visible browser bars cannot cover their heading or Close control, including a
@@ -771,7 +773,7 @@ The shell is drawn once by `shell.js`; pages only fill `#main`. Its parts are in
 
 The wide top bar appears from 1000px and on a phone in landscape up to 500px high. Its quiet labels use `.nav-item` and `--ctl-h`. The active section uses semibold text and an accent underline. The casual header and bottom tab bar cover portrait phones and tablets. Their bottom tabs use the middle 640px from 600px.
 
-Both show **Decks**, **Collection**, **Shopping** when the viewer has home-record access, and **More**. The shared route registry in core.js marks primary destinations with `nav: "main"`. More contains **At the table**, **Simulate**, **Pack decks together** for household packing, and **Help**, alongside occasional tools. More marks the active section when one of its destinations is open. Account routes use the avatar menu or the phone's More sheet.
+Both show **Decks**, **Collection**, **Shopping** when the viewer has home-record access, and **More**. The shared route registry in core.js marks primary destinations with `nav: "main"`. More groups visible routes under **Play and prepare**, **Manage cards and kit**, and **Help and settings**, using each route's `task`. More marks the active section when one of its destinations is open. Account routes use the avatar menu or the phone's More sheet.
 
 Use the casual media query in shell.css for rules that need to follow this layout. The page action bar sits above the tab bar, including the editor's `.edit-bar` and receipt's Record controls. The editor can use `body.keyboard-up` when the software keyboard covers search. Global search uses an inline field from 600px in the casual header and from 1000px in the wide header. Other sizes use the search sheet.
 
@@ -885,8 +887,11 @@ history, focus ownership and normal check/Save behavior.
 
 The deck Overview's opponent-specific sideboard section (`deck-sideboard.js`) uses `cardTile` in the shared `card-tiles` grid for historical in/out printings, in two columns that stack on phones. It loads viewer-filtered play records only when Overview is drawn, checks route/profile/node before applying replies, and uses the Game log's preview/save sheet with both chosen list versions. Stored records and their hashes contain no presentation fields.
 
-`play-pods.js` follows `play.js` and owns the separate Commander-pod section,
-three/four-seat form and explicit review/Save sheets. It uses ordinary fields,
+At the table puts resumable counters first, then a Commander pod or 1v1 start
+action and a secondary finished-game action. Deck covers accompany the native
+list selectors. Game history merges both formats by date with All, Pods and 1v1
+filters. Sideboard plans open separately. `play-pods.js` follows `play.js` and
+owns the Commander-pod cards, three/four-seat form and explicit review/Save sheets. It uses ordinary fields,
 literal player/commander labels and recorded-list details. Eligibility and edit
 controls require positive server flags. Historic selections survive corrections;
 inactive seat choices and failed drafts stay in the open form only. Async replies

@@ -39,23 +39,22 @@ function shopQueuedList(queued) {
     : null;
 }
 
-function shopMissingCard(item, queue) {
+function shopMissingCard(item, queue, incomplete) {
   const queued = shopMissingQueue(item, queue);
-  const row = cardRow(item.card || null, {name: item.name, qty: item.missing, aside: null,
-    meta: `${plural(item.missing, "copy", "copies")} missing across ${plural((item.decks || []).length, "deck")}`,
-    unknownMeta: "Missing from Planned lists", viewerGroup: "shopping-missing"});
+  const snapshots = shopMissingSnapshotList(item);
+  const row = cardRow(item.card || null, {name: item.name, aside: null,
+    meta: `${incomplete ? "At least " : ""}${plural(item.missing, "copy", "copies")} missing across ${plural((item.decks || []).length, "deck")}`,
+    chips: [el("span", {class: "shop-missing-facts"}, shopQueuedChip(queued))], viewerGroup: "shopping-missing"});
   // A bounded row per deck: its title and any repeated-copy count share the same link.
   const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
     (item.decks || []).map(deck => el("li", {},
       el("a", {href: `${deckHref(deck.id)}&tab=cards&filter=missing`},
         el("span", {class: "shop-missing-deck-label"}, deck.title,
           deck.missing > 1 ? el("span", {class: "shop-missing-count", text: ` ×${deck.missing}`}) : null)))));
-  // The queue's state leads the facts line; each queued row's details follow, one small line each.
-  const facts = el("div", {class: "shop-missing-facts"}, shopQueuedChip(queued),
-    shopMissingSnapshotLine(item, {short: true}));
-  const intent = shopQueuedList(queued);
-  return el("article", {class: "shop-missing-card", "data-missing-card": item.name}, row, wants,
-    facts, intent, reprintInfo(item));
+  return el("article", {class: "shop-missing-card", "data-missing-card": item.name}, row, shopMissingOffer(snapshots),
+    el("details", {class: "shop-missing-details"},
+      el("summary", {text: "Decks and shop checks", "aria-label": `Decks and shop checks for ${item.name}`}),
+      wants, shopQueuedList(queued), shopMissingSnapshotLine(item, {short: true, snapshots}), reprintInfo(item)));
 }
 
 /** A failed count remains visible alongside any successfully counted decks. */
@@ -75,9 +74,9 @@ function shopMissingCards(view) {
     el("span", {text: `${error.id ? ": " : ""}${error.message}`})))));
   if (warnings.length) add(content, [warningsBox(warnings, "Missing-card counts need review")]);
   if (rows.length) content.append(el("div", {class: "shop-missing-rows"},
-    rows.map(item => shopMissingCard(item, view.data.to_buy || []))));
+    rows.map(item => shopMissingCard(item, view.data.to_buy || [], !missing.ready))));
   return shopSection("shop-missing-cards", "Missing by deck", rows.length,
-    "Each Planned list is checked separately against the recorded collection. The same loose copy can cover more than one list here. Shop lines are saved checks.", content);
+    "Each Planned list is checked separately. The same loose copy can cover more than one list here. Queued copies are plans to buy. Prices and stock come from saved checks and can change.", content);
 }
 
 /** Group copies of the current queue without changing saved state, order or row identifiers. */

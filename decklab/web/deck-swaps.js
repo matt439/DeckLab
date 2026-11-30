@@ -1,11 +1,8 @@
 /* The deck page's side of stand-ins for missing cards (E2-S07): owned cards that could play a missing
  * card's slot, and the swaps the Play-now list already makes, with their Substitutes notes.
  *
- * deckSwapFinder: on the Cards tab under the Missing filter (either list), for a visitor who may see the
- * deck's space's collection (GET /api/deck/swaps, asked for once per list on screen). One row per missing
- * card, in the order worth buying (no stand-in first); "See them" lists the stand-ins, and a visitor who
- * may change the deck gets "Swap into the Play-now list", which opens the editor there with that card's
- * stand-ins (editor-swaps.js, #/edit?…&v=owned&swap=<name>).
+ * deckSwapFinder: the Missing filter's substitute actions on each existing card line. The
+ * viewer must be able to read this deck's collection. One lookup serves both List and Pictures.
  *
  * deckSwapsSection: on the Play-now list's Overview and Cards tab, each swap the list makes (/api/deck's
  * "swaps", worked out from the two lists and the Substitutes write-up, which every viewer of the deck
@@ -17,71 +14,61 @@
  */
 "use strict";
 
-const SWAP_FINDER_ROWS = 5;      // missing cards the box shows before "Show all" (a phone's screen)
-
 /** True when the deck on screen is an ordinary deck whose collection the visitor may see. */
 function deckSwapsOffered(data) {
   const s = data.summary;
   return !/^(product|pairing)\//.test(s.id) && Boolean(data.owned) && seesInventory(s.space || deckSpaceOf(s.id));
 }
 
-/** The Missing filter's "Owned stand-ins" box, or null. */
-function deckSwapFinder(screen) {
-  const data = screen.data;
-  if (screen.view.filter !== "missing" || !deckSwapsOffered(data)) return null;
-  const box = el("section", { class: "box deck-swap-finder", "aria-labelledby": "h-swap-finder" },
-    el("h3", { id: "h-swap-finder", text: "Find substitute cards" }));
-  const body = el("div", {}, loadingBox("Looking for substitute cards…", { small: true }));
-  box.append(body);
-  if (!screen.swapFinder || screen.swapFinder.version !== data.version) {
-    screen.swapFinder = { version: data.version,
+/** Fill each displayed missing line in place. A single status line handles loading and retry. */
+function deckSwapFinder(screen, slots) {
+  const data = screen.data, viewer = state.profile?.id;
+  const statusLine = el("div", { class: "deck-swap-status", role: "status" });
+  const excluded = new Map();
+  for (const section of ["Commander", "Companion"]) {
+    for (const line of data.sections[section] || []) excluded.set(line.name, section);
+  }
+  const searchable = slots.filter(({line, section, slot}) => {
+    const role = excluded.get(line.name);
+    const reason = role ? `${role} · cannot substitute` : !line.card ? "Card data unavailable"
+      : !["Deck", "Sideboard"].includes(section) ? "No substitutes for this section" : null;
+    if (reason) slot.textContent = reason;
+    return !reason;
+  });
+  if (!searchable.length) return null;
+  statusLine.textContent = "Looking for substitute cards…";
+  const current = () => deckScreen === screen && statusLine.isConnected && state.profile?.id === viewer
+    && deckSwapsOffered(data);
+  if (!screen.swapFinder || screen.swapFinder.version !== data.version || screen.swapFinder.viewer !== viewer) {
+    screen.swapFinder = { version: data.version, viewer,
       answer: api(`/api/deck/swaps?id=${encodeURIComponent(data.summary.id)}&version=${data.version}`) };
   }
   const asked = screen.swapFinder;
-  asked.answer.then((answer) => {
-    if (deckScreen !== screen || !body.isConnected) return;
-    drawSwapFinder(body, data, answer);
-  }, (e) => {
-    // A failure isn't kept: Try again (or the next redraw) asks again.
+  asked.answer.then(answer => {
+    if (!current()) return;
+    if (!Array.isArray(answer?.cards)) throw new Error("No substitute results were returned.");
+    const byName = new Map(answer.cards.map(entry => [entry.name, entry]));
+    for (const {line, slot} of searchable) {
+      const entry = byName.get(line.name);
+      if (!entry) { slot.textContent = "No substitute result"; continue; }
+      const count = entry.candidates.length + entry.more;
+      if (count) slot.append(el("button", { type: "button", class: "btn btn-quiet", text: plural(count, "substitute"),
+        "aria-label": `${plural(count, "substitute")} for ${line.name}`, "aria-haspopup": "dialog",
+        onclick: () => { if (current()) openDeckSwapSheet(data, entry); } }));
+      else slot.textContent = "No close substitute";
+    }
+    statusLine.hidden = true;
+  }).catch(error => {
     if (screen.swapFinder === asked) screen.swapFinder = null;
-    if (deckScreen === screen && body.isConnected) clear(body).append(loadFailed("Substitute cards", e, () => {
-      if (deckScreen === screen) redrawCards(screen);
+    if (current()) clear(statusLine).append(loadFailed("Substitute cards", error, () => {
+      if (current()) redrawCards(screen);
     }));
   });
-  return box;
-}
-
-function drawSwapFinder(body, data, answer) {
-  if (!answer || !Array.isArray(answer.cards)) {        // not an answer this page can read: say nothing
-    const box = body.closest(".deck-swap-finder");
-    if (box) box.remove();
-    return;
-  }
-  if (!answer.cards.length) {
-    clear(body).append(el("p", { class: "sub", text: "Nothing missing can be swapped (commanders and basic lands never are)." }));
-    return;
-  }
-  const row = (entry) => {
-    const n = entry.candidates.length + entry.more;
-    return el("li", { class: "swap-finder-row" },
-      el("span", { class: "swap-finder-name" }, entry.name,
-        el("small", { text: n ? `${entry.missing} missing · ${plural(n, "substitute card")}`
-          : `${entry.missing} missing · no close substitute` })),
-      n ? el("button", { type: "button", class: "btn", text: "View substitutes",
-        "aria-label": `View substitute cards for ${entry.name}`, onclick: () => openDeckSwapSheet(data, entry, answer) }) : null);
-  };
-  // The first few, with the rest behind "Show all", so a long list doesn't push the missing cards off a phone's screen.
-  const list = el("ul", { class: "swap-finder-list" }, answer.cards.slice(0, SWAP_FINDER_ROWS).map(row));
-  const rest = answer.cards.slice(SWAP_FINDER_ROWS);
-  const more = rest.length ? el("button", { type: "button", class: "btn btn-quiet", text: `Show all ${answer.cards.length}`,
-    onclick: () => { list.append(...rest.map(row)); more.remove(); } }) : null;
-  add(clear(body), [
-    el("p", { class: "sub", text: "Using a substitute card changes the list. Candidates can include incoming copies." }),
-    list, more]);
+  return statusLine;
 }
 
 /** The stand-ins for one missing card, read-only, with the way into the editor for whoever may edit. */
-function openDeckSwapSheet(data, entry, answer) {
+function openDeckSwapSheet(data, entry) {
   const s = data.summary;
   const editable = canEditDeck(s);
   const canCheck = deckUpgradeChecklistOffered(data);
@@ -104,7 +91,8 @@ function openDeckSwapSheet(data, entry, answer) {
         } }) : null))),
     entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
   if (editable && !out) {
-    sheet.foot.append(el("a", { class: "btn", href: `${editHref(s.id, "owned")}&swap=${encodeURIComponent(entry.name)}`,
+    sheet.foot.append(el("span", { class: "sub", text: "Opens the editor to review the list change." }),
+      el("a", { class: "btn", href: `${editHref(s.id, "owned")}&swap=${encodeURIComponent(entry.name)}`,
       text: `Swap into the ${listName("owned", true)}` }));
   }
 }

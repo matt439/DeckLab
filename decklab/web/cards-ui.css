@@ -152,13 +152,9 @@ button.card-tile-open:focus-visible .card-tile-pic { outline: 3px solid var(--fo
 /* Checked off: an accent ring, and the picture a little dimmer, so what's left stands out. */
 .card-tile.is-ticked .card-tile-pic { box-shadow: 0 0 0 3px var(--accent), var(--card-tile-shadow, var(--shadow-img)); }
 .card-tile.is-ticked .card-tile-img { filter: brightness(.85); }
-/* Missing (not owned, nor on the way): the picture greyed, so what's still to get stands out. */
-.card-tile.is-missing .card-tile-pic { opacity: .6; }
-.card-tile.is-missing .card-tile-img { filter: grayscale(1); }
-.card-row.is-missing .thumb { filter: grayscale(1); opacity: .55; }
-.card-row.is-missing .name { color: var(--ink-2); }
-/* Some copies missing (deck.js marks the line "1 of 2 missing"): half greyed. */
-.card-tile.is-partly-missing .card-tile-img, .card-row.is-partly-missing .thumb { filter: grayscale(.6); }
+/* In the packing plan, dim a token tile with no copy to pack. */
+.token-tile.is-missing .card-tile-pic { opacity: .6; }
+.token-tile.is-missing .card-tile-img { filter: grayscale(1); }
 /* Foil: a rainbow sheen over the picture. */
 .card-tile.is-foil .card-tile-pic::after {
   content: ""; position: absolute; inset: 0;

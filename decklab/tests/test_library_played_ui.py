@@ -21,9 +21,15 @@ class LibraryPlayedTests(_Shelf):
           const words = (title) => { const n = tile(title).querySelector(".deck-played"); return n ? n.textContent : null; };
           assert.equal(words("Gruul"), "Last 1v1 game 2026-10-08 · 3 games");
           assert.equal(words("Vampires"), "Last 1v1 game 2026-10-20 · 1 game");
+          assert.equal(words("Angels"), null);
+          main.querySelector("#filter-sort").fire("change", { target: { value: "played" } });
           assert.equal(words("Angels"), "No 1v1 games recorded yet");
           // Games that couldn't be read (null) say nothing, never "not played".
           assert.equal(words("Otters"), null);
+          const product = {...DECKS[5], played: {last: null, games: 0}};
+          assert.equal(deckCard(product, null, true).querySelector(".deck-played"), null);
+          assert.equal(deckCard(product, null, true, false, {sort: "played"}).querySelector(".deck-played").textContent,
+            "No 1v1 games recorded yet");
         """)
 
     def test_not_played_lately_puts_never_played_first_then_the_oldest(self):

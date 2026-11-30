@@ -431,7 +431,7 @@ def ui_additions(dump):
 
 
 def kit_editability(dump):
-    """Only the deck page's additive Boolean kit permission, absent from historical snapshots."""
+    """Only additive Boolean kit permissions on the deck page and accessory holder choices."""
     for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
         if not isinstance(mine, dict):
             continue
@@ -441,6 +441,11 @@ def kit_editability(dump):
             kit = summary.get("kit") if isinstance(summary, dict) else None
             if isinstance(kit, dict) and type(kit.get("editable")) is bool:
                 kit.pop("editable")
+    for mine in ((dump.get("accessories_p4") or {}).get("by_viewer") or {}).values():
+        view = mine.get("view") if isinstance(mine, dict) else None
+        for holder in (view.get("holders_options") or []) if isinstance(view, dict) else []:
+            if isinstance(holder, dict) and type(holder.get("editable")) is bool:
+                holder.pop("editable")
 
 
 # The warnings and check problems the one-holder sleeves rule gave (E8-S20 dropped the rule), and

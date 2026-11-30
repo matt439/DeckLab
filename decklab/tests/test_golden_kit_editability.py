@@ -23,6 +23,13 @@ class KitGoldenTests(unittest.TestCase):
         golden_p4.kit_editability(result)
         return result
 
+    def test_only_holder_choice_permission_is_ignored_in_accessories_views(self):
+        source = {"items": [{"editable": True}], "holders_options": [
+            {"id": "casual/a", "editable": False}, {"id": "casual/b", "editable": "invalid"}]}
+        got = self.normalised({"accessories_p4": {"by_viewer": {"matt": {"view": source}}}})
+        self.assertEqual(got["accessories_p4"]["by_viewer"]["matt"]["view"],
+                         {"items": source["items"], "holders_options": [{"id": "casual/a"}, source["holders_options"][1]]})
+
     def test_only_boolean_deck_page_kit_metadata_is_ignored_for_each_viewer(self):
         original = self.answers()
         original["by_viewer"] = {"matt": self.answers(), "user1": self.answers(), "invalid": None}

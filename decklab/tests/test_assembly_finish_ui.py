@@ -163,7 +163,8 @@ class AssemblyFinishUiTests(unittest.TestCase):
           assert(v.bar!==old);assert(v.bar.node.parentNode===v.planMain);assert.equal(v.root.querySelectorAll('.action-bar').length,1);
           const fresh=v.bar;renderAssemblyPlan(v,{...v.data,decks:[],completion:{...v.data.completion,decks:[]}});
           assert(!fresh.node.isConnected);assert.equal(v.bar,null);assert.equal(v.finish,null);
-          assert.equal(v.root.querySelectorAll('.action-bar').length,0);assert.equal(v.ticks.length,0);assert(v.results.textContent.includes('Choose the decks'));
+          assert.equal(v.root.querySelectorAll('.action-bar').length,0);assert.equal(v.ticks.length,0);
+          assert.equal(v.results.textContent,'');assert(!v.chooserSlot.hidden);assert(v.chooserSlot.contains(v.chooser));
         """)
 
     def test_current_preview_error_clears_bar_but_stale_error_cannot_remove_new_plan_bar(self):

@@ -138,6 +138,27 @@ run('forge-pods', async review => {
         }
       }
       const target=spec.mode==='blocked'?page.locator('.fp-chooser'):page.locator('.fp-results');
+      if(spec.mode!=='blocked') {
+        const shares=target.locator('.fp-share'),details=target.locator('.fp-result-details');
+        assert.deepEqual(await shares.locator('h3').allTextContents(),SIDES.map(side=>side.title));
+        assert((await shares.allInnerTexts()).every(text=>text.includes('95% range')));
+        assert((await target.innerText()).includes('Equal share 25%'));
+        assert(!(await target.innerText()).includes('List ID'),'A closed result exposes revision details');
+        await details.locator('summary').focus();await page.keyboard.press('Enter');
+        for(const side of SIDES) assert((await details.innerText()).includes('List ID '+side.card_sha.slice(0,8)));
+        await page.keyboard.press('Enter');
+        assert.equal(await details.getAttribute('open'),null);
+        if(spec.width===320) {
+          result.enlargedShareWidths=await target.evaluate(node=>{
+            const style=document.documentElement.style, prior=style.fontSize;
+            style.fontSize='200%';
+            try {
+              return [...node.querySelectorAll('.fp-share')].map(row=>({width:row.clientWidth,content:row.scrollWidth}));
+            } finally {style.fontSize=prior;}
+          });
+          assert(result.enlargedShareWidths.every(row=>row.content<=row.width+1),'An enlarged pod share overflows its row');
+        }
+      }
       await target.scrollIntoViewIfNeeded();
       result.metrics=await page.evaluate(() => ({width:innerWidth,scrollWidth:document.documentElement.scrollWidth,
         clientWidth:document.documentElement.clientWidth,shares:[...document.querySelectorAll('.fp-share')].map(node=>node.innerText),

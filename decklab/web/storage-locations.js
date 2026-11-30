@@ -345,10 +345,18 @@ function colStorageForecast(raw, cv) {
 function drawColStorageForecast(cv) {
   const host = cv.forecastNote;
   if (!host) return;
-  if (!colForecastAllowed(cv) || !cv.storageForecast || !cv.root?.isConnected || !cv.root.contains(host)) {
-    cv.storageForecast = null; cv.forecastRendered = null; clear(host); host.hidden = true; return;
-  }
+  if (!colForecastAllowed(cv) || !cv.root?.isConnected || !cv.root.contains(host)) cv.storageForecast = null;
   const forecast = cv.storageForecast;
+  const boxes = cv.storageSetup ? cv.storageSetup.containers.filter(box => box.cards !== null)
+    : cv.storageBoxCount ? [cv.storageBoxCount] : [];
+  const warning = boxes.some(box => box.over) ? "Storage is over capacity"
+    : forecast?.over_if_candidates_filed ? "Pending cards could exceed capacity" : "";
+  cv.storageDetails.hidden = !boxes.length && !forecast;
+  cv.storageSummary.textContent = warning ? `Storage forecast · ${warning}` : "Storage forecast";
+  cv.storageSummary.classList.toggle("col-storage-warning", Boolean(warning));
+  if (!forecast) {
+    cv.forecastRendered = null; clear(host); host.hidden = true; return;
+  }
   if (cv.forecastRendered === forecast) return;
   cv.forecastRendered = forecast; clear(host); host.hidden = false;
   host.append(el("h2", { text: "Pending deliveries: storage scenario" }));
@@ -358,15 +366,14 @@ function drawColStorageForecast(cv) {
   const products = forecast.pending_products, tokens = forecast.tokens_excluded;
   const contents = el("div", { class: "col-forecast-body" });
   const details = el("details", { class: "col-forecast-details" },
-    el("summary", { text: "Assumptions, sources and exclusions" }), contents);
+    el("summary", { text: "Sources and exclusions" }), contents);
   host.append(el("p", { class: "col-forecast-summary", text:
     `${plural(forecast.known_loose_cards, "known pending card copy", "known pending card copies")}; `
     + (forecast.box_candidates === null ? "box candidates could not be checked. " : `${plural(forecast.box_candidates, "box candidate")}. `)
     + (forecast.cards_if_candidates_filed === null ? "No combined occupancy scenario is available from these facts."
       : `Conditional box scenario: about ${num(forecast.cards_if_candidates_filed)} of ${num(forecast.capacity)} places if only these candidates are filed. `
         + "Excluded and unknown deliveries are outside this comparison.") }));
-  contents.append(el("p", { class: "sub", text: "A conditional scenario for the known loose card copies recorded as pending. "
-    + "It assumes those copies remain unsleeved and follow the same printing's recorded location; an unrecorded location means the box. "
+  host.append(el("p", { class: "sub", text: "This assumes the pending loose copies remain unsleeved and follow the same printing's recorded location. An unrecorded location means the box. "
     + "This does not predict final occupancy or guarantee that future deliveries will fit." }));
   if (forecast.stale) host.append(el("p", { class: "box box-warn", text: "Last-snapshot facts: pending deliveries and current stock may have changed." }));
   if (forecast.over_if_candidates_filed) host.append(el("p", { class: "box box-warn", text: "That conditional scenario exceeds capacity." }));

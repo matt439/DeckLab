@@ -13,7 +13,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = SHELL + r'''
   document.body.append(el("div", { id: "global-search", hidden: true }));
-  const ELVES = { name: "Llanowar Elves", type_line: "Creature — Elf Druid" };
+  const ELVES = { name: "Llanowar Elves", type_line: "Creature — Elf Druid", img_small: "/img/lea/211/small" };
   const MYSTIC = { name: "Elvish Mystic", type_line: "Creature — Elf Druid" };
   const ANSWER = { q: "elv", groups: [
     { id: "decks", label: "Your decks", items: [{ id: "user2/casual/r-elves", title: "Elves", kind: "casual", format: "casual",
@@ -70,6 +70,12 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert(deck.textContent.includes("casual · built"));
           const items = results.querySelectorAll(".gs-item");
           assert(items[1].textContent.includes("0 free now · 2 held · 1 on the way"));
+          const image = items[1].querySelector("img");
+          assert.equal(image.getAttribute("src"), ELVES.img_small);
+          assert.equal(image.getAttribute("alt"), "");
+          image.onerror();
+          assert(items[1].querySelector(".thumb-missing"));
+          assert(items[2].querySelector(".thumb-missing"));
           items[1].click();
           assert.equal(inspections.at(-1).card.name, "Llanowar Elves");
           const all = results.querySelectorAll(".gs-all");
@@ -94,13 +100,14 @@ class GlobalSearchUiTests(unittest.TestCase):
             { name: "Lone Card", decks: 0, free: 0, basic: false, decks_complete: true, card: { name: "Lone Card", type_line: "Instant" } },
             { name: "Unknown", decks: 0, free: 0, decks_complete: false, card: { name: "Unknown", type_line: "Aura" } },
             { name: "Forest", basic: true, card: { name: "Forest", type_line: "Basic Land — Forest" } },
-            { name: "Hidden", card: { name: "Hidden", type_line: "Sorcery" } }];
+            { name: "Hidden", card: { name: "Hidden", type_line: "Sorcery" } },
+            { name: "Free unknown", decks: 1, free: null, card: { name: "Free unknown", type_line: "Enchantment" } }];
           await answer(data);
           const meta = box().results.querySelectorAll(".gs-item").slice(1).map((b) => b.querySelector(".gs-meta").textContent);
-          same(meta, ["in 2 decks · deck check incomplete · 1 free now · 1 on the way", "3 owned · in decks not tracked",
-            "in 1 deck · none free now · Creature — Elf Druid", "in no decks · none free now · Instant",
-            "deck check incomplete · none free now · Aura",
-            "in decks not tracked · Basic Land — Forest", "Sorcery"]);
+          same(meta, ["1 free now · 1 on the way · in at least 2 decks", "3 owned · in decks not tracked",
+            "Creature — Elf Druid · in 1 deck · 0 free now", "Instant · in no decks · 0 free now",
+            "Aura · deck check incomplete · 0 free now",
+            "Basic Land — Forest · in decks not tracked", "Sorcery", "Enchantment · in 1 deck"]);
         ''')
 
     def test_collection_see_all_goes_to_the_collection_search(self):

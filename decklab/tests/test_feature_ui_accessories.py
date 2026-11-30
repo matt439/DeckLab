@@ -42,9 +42,17 @@ class AccessoriesUiTests(unittest.TestCase):
           const text = main.textContent;
           for (const words of ['60 sleeves', 'Izzet Otters', '15 sleeves short', '2 boxes',
                                'Products kept intact', 'Lightning Aggro', 'None chosen',
-                               'Built decks without sleeves (1)', 'Gruul']) {
+                               'Decks needing sleeves (1)', 'Gruul']) {
             assert(text.includes(words), words);
           }
+          const issues = main.querySelector('.acc-unsleeved');
+          assert(issues.matches('details'));
+          assert.equal(issues.getAttribute('open'), null);
+          assert.equal(issues.querySelector('summary').textContent, 'Decks needing sleeves (1)');
+          const parts = Array.from(view.root.children);
+          assert(parts.indexOf(main.querySelector('.acc-filter')) < parts.indexOf(view.lists));
+          assert(parts.indexOf(view.lists) < parts.indexOf(view.products));
+          issues.open = true;
           // A deck being built may have no sleeves yet, so it isn't nagged (Gruul's option has no status: a built deck's).
           assert(!main.querySelector('.acc-unsleeved').textContent.includes('Slow Build'));
           // Unused is the usual case, so it has no chip.
@@ -63,6 +71,7 @@ class AccessoriesUiTests(unittest.TestCase):
           setAccessoriesBusy(view, false);
           // The filter shows one kind.
           button(main, 'Deck boxes').click();
+          assert.equal(main.querySelector('.acc-unsleeved').getAttribute('open'), '');
           assert(!main.textContent.includes('60 sleeves · black')); assert(main.textContent.includes('2 boxes'));
           // Remove sits at the bottom of the sheet, disabled with the reason while a deck uses it.
           button(main, 'All').click();
@@ -103,6 +112,19 @@ class AccessoriesUiTests(unittest.TestCase):
           assert(details.textContent.includes('Izzet Otters'));
           assert.equal(details.querySelector('[data-action="save"]'), null);
           assert.equal(details.querySelector('[data-action="remove"]'), null);
+        """)
+
+    def test_directly_opened_deck_choices_follow_the_returned_permission(self):
+        self.run_js(self.ACCESSORIES + """
+          state.may = {accessories: true, see_accessories: true};
+          state.library = null;
+          for (const editable of [true, false]) {
+            clear(main);
+            drawAccessories({...data, holders_options: [{...data.holders_options[1], editable}]}, routeToken);
+            const issues = main.querySelector('.acc-unsleeved');
+            assert(issues.querySelector('a'));
+            assert.equal(Boolean(issues.querySelector('button')), editable);
+          }
         """)
 
     def test_tiles_request_thumbnails_and_open_the_original_with_the_same_crop(self):

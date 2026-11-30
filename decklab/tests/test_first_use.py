@@ -88,7 +88,14 @@ class FirstUseUiTests(unittest.TestCase):
           for(const app of ['ManaBox','Moxfield','Deckbox','Archidekt','Dragon Shield','Delver Lens','TCGplayer'])assert(text.includes(app));
           assert(text.includes('name-only list'));assert(text.includes('set and number first'));
           assert(button(ctx.sheet.body,'Download blank collection CSV'));
-          for(const a of ctx.sheet.body.querySelectorAll('a'))assert.equal(a.getAttribute('rel'),'noopener noreferrer');
+          const choices=ctx.sheet.body.querySelector('select[aria-label="Export source"]');
+          assert(ctx.sheet.body.children[0].contains(ctx.input));
+          assert.equal(ctx.sheet.body.querySelectorAll('a').length,0);
+          for(const name of ['ManaBox','Deckbox']) {
+            choices.value=name;choices.fire('change');
+            const links=ctx.sheet.body.querySelectorAll('a');assert.equal(links.length,1);
+            assert.equal(links[0].getAttribute('rel'),'noopener noreferrer');assert(links[0].textContent.includes(name));
+          }
         """)
 
     def test_help_is_static_and_optional_forge_is_distinct_from_broken(self):
@@ -97,6 +104,8 @@ class FirstUseUiTests(unittest.TestCase):
           assert.equal(main.querySelector('h1').textContent, 'Help');
           for(const word of ['Idea','Building','Planned list','Alternative list','Packed in this box',
             'Check copies at home','Use recorded collection','Availability needs updating'])assert(main.textContent.includes(word));
+          const helpLinks=main.querySelectorAll('dd').flatMap(entry=>entry.querySelectorAll('a').map(link=>link.getAttribute('href')));
+          same(helpLinks,['#/collection?view=map','#/library?status=built','#/library?tables=1','#/matchups']);
           const missing=forgeBox({ready:false,installed:false,problem:'private local error'}).textContent;
           assert(missing.includes('Simulations are optional'));assert(missing.includes('SELF-HOSTING.md step 8'));
           assert(!missing.includes('private local error'));assert(!missing.includes("until it's fixed"));

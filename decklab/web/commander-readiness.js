@@ -13,6 +13,14 @@ function commanderDataNote(br) {
     ...officialNotes(data));
 }
 
+/** Keep the data's age visible on the disclosure even while the dates and sources are folded. */
+function commanderDataDisclosure(br, ...notes) {
+  const dates = commanderDataNote(br);
+  const stale = /may be out of date|update the card data|is unknown/.test(dates.textContent);
+  return el("details", { class: "more commander-about" },
+    el("summary", { text: stale ? "About these checks (data may be out of date)" : "About these checks" }), ...notes, dates);
+}
+
 /** What Wizards' latest Commander announcement says about these checks (bracket.data, E9-S24): announced
  * after the card data, after the bracket rules, or unknown. Never says the lists are current. */
 function officialNotes(data) {
@@ -240,11 +248,7 @@ function commanderReadiness(data) {
     (facts.tutors ? `${TUTOR_NOTE} ` : "") + "Community tags can miss cards or flag effects you don't intend to use." }));
   // The checks' limits and data dates fold away: they're the fine print, not the answer (a phone showed
   // six paragraphs of them under the one-line summary). Out-of-date data still says so on the fold's line.
-  const dataNote = commanderDataNote(br);
-  const stale = /may be out of date|update the card data|is unknown/.test(dataNote.textContent);
-  const about = el("details", { class: "more commander-about" },
-    el("summary", { text: stale ? "About these checks (data may be out of date)" : "About these checks" }),
-    el("p", { class: "sub", text: COMMANDER_CHECK_LIMITS }), dataNote);
+  const about = commanderDataDisclosure(br, el("p", { class: "sub", text: COMMANDER_CHECK_LIMITS }));
   if (target === 2) about.append(el("p", { class: "sub", text: "Bracket 2 aims for a straightforward, social game with time to develop; " +
     "expect at least eight turns before a win or loss. A few extra-turn cards can fit, but chaining them cannot." }));
   const source = data.stats.sources && data.stats.sources["wizards-commander"];

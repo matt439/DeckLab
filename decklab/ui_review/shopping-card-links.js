@@ -19,7 +19,8 @@ function payload() {
       url: SHOP_URL, condition: 'Near Mint', language: 'English'},
     {shop: 'Games Portal', scope: 'nonfoil', status: 'unknown', fetched_at: '2026-11-10T04:05:00Z'},
   ];
-  const first = {name: 'Synthetic Missing Card', missing: 9, card: null, queue: [],
+  const first = {name: 'Synthetic Missing Card', missing: 9, queue: [],
+    card: {name:'Synthetic Missing Card', type_line:'Creature', img:'/img/sft/1/normal', img_small:'/img/sft/1/small'},
     decks: DECKS.map((deck, i) => ({...deck, missing: i + 2})), shop_snapshots: snapshots,
     reprints: {ready: true, data_date: '2026-11-10', as_of: '2026-11-11',
       coverage: 'Synthetic paper-printing source for layout review only.', notes: [],
@@ -28,7 +29,8 @@ function payload() {
   return {queue_revision: 'synthetic-link-q1', to_buy: [], orders: [], checks: [], warnings: [],
     queue_decks: DECKS, decks_missing: [],
     missing_cards: {ready: true, errors: [], warnings: [], rows: [first,
-      {name: 'Synthetic Single Deck Card', missing: 1, card: null, queue: [], decks: [{...DECKS[0], missing: 1}]}]}};
+      {name: 'Synthetic Single Deck Card', missing: 1, card: null, queue: [], decks: [{...DECKS[0], missing: 1}]},
+      {name: 'Synthetic Third Shortage', missing: 2, card: null, queue: [], decks: [{...DECKS[1], missing: 2}]}]}};
 }
 
 function combined() {
@@ -45,7 +47,8 @@ async function measure(page) {
       const b = node.getBoundingClientRect();
       return {x: b.x, y: b.y, width: b.width, height: b.height, right: b.right, bottom: b.bottom};
     };
-    const links = [...document.querySelectorAll('.shop-missing-card .shop-missing-decks a, .shop-missing-card .shop-missing-snapshot a, .shop-missing-card .reprint-printings a')];
+    const links = [...document.querySelectorAll('.shop-missing-card .shop-missing-decks a, .shop-missing-card .shop-missing-snapshot a, .shop-missing-card .reprint-printings a')]
+      .filter(node => !node.closest('details:not([open])'));
     return {clientWidth: document.documentElement.clientWidth, scrollWidth: document.documentElement.scrollWidth,
       rootFont: getComputedStyle(document.documentElement).fontSize,
       links: links.map(node => {
@@ -107,7 +110,7 @@ run('shopping-card-links', async review => {
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of (review.options.smoke ? [393, 1440] : [320, 393, 430, 600, 820, 1280, 1440]))
-      specs.push({theme, width, height: 1000, coarse: width < 1000});
+      specs.push({theme, width, height: width === 393 ? 852 : 1000, coarse: width < 1000});
     for (const width of (review.options.smoke ? [320] : [320, 600]))
       specs.push({theme, width, height: 1000, coarse: true, root200: true});
   }
@@ -134,8 +137,36 @@ run('shopping-card-links', async review => {
       await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
       await page.waitForTimeout(100);
+      const disclosure = first.locator('details.shop-missing-details'), summary = disclosure.locator(':scope > summary');
+      const shortages = page.locator('[data-missing-card]');
+      assert.equal(await shortages.count(), 3);
+      assert.equal(await shortages.locator('details[open]').count(), 0);
+      await first.evaluate(node => window.scrollTo(0, scrollY + node.getBoundingClientRect().top - 80));
+      await first.locator('img.thumb').evaluate(img => img.decode());
+      assert(await shortages.nth(1).locator('.thumb-missing').isVisible(), 'A card without art needs a fallback');
+      result.closed = await measure(page);
+      assert.equal(result.closed.scrollWidth > result.closed.clientWidth, false, 'Closed missing-card page overflowed');
+      assert.equal(result.closed.links.length, 0, 'Long deck links and shop evidence should be folded');
+      assert.match(await first.locator('.shop-missing-offer').innerText(), /MTGMate.*0\.25 each.*checked/i);
+      assert.equal(await first.locator('.shop-missing-offer time').getAttribute('datetime'), '2026-11-10T03:05:00Z');
+      assert((await summary.boundingBox()).height >= 44, 'The disclosure lost its touch target');
+      if (spec.width === 393 && !spec.root200) {
+        result.closed_first_height = (await first.boundingBox()).height;
+        result.closed_first_top = (await first.boundingBox()).y;
+        result.closed_names = await shortages.locator('.card-row .name').evaluateAll(names => names.map(node => {
+          const bounds = node.getBoundingClientRect();
+          return {name: node.firstChild.textContent, top: bounds.top, bottom: bounds.bottom};
+        }));
+        assert.deepEqual(result.closed_names.map(row => row.name), ['Synthetic Missing Card', 'Synthetic Single Deck Card', 'Synthetic Third Shortage']);
+        assert(result.closed_names.every(row => row.top >= 0 && row.bottom <= spec.height),
+          'Three shortage names should fit together in the phone viewport');
+        result.closed_png = `missing-cards-closed-${spec.width}-${spec.theme}.png`;
+        await page.screenshot({path: path.join(review.out, result.closed_png), animations: 'disabled'});
+      }
+      await summary.focus(); await page.keyboard.press('Enter');
+      assert.equal(await disclosure.evaluate(node => node.open), true);
       result.initial = await measure(page); geometry(result.initial);
-      assert.equal(result.initial.scrollWidth > result.initial.clientWidth, false, 'Missing-card page overflowed');
+      assert.equal(result.initial.scrollWidth > result.initial.clientWidth, false, 'Expanded missing-card page overflowed');
       const deckLinks = first.locator('.shop-missing-decks a'); assert.equal(await deckLinks.count(), 3);
       assert.deepEqual(await deckLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))),
         DECKS.map(deck => `#/deck?id=${encodeURIComponent(deck.id)}&v=target&tab=cards&filter=missing`));
@@ -144,6 +175,8 @@ run('shopping-card-links', async review => {
       assert.deepEqual(external.map(link => link.href), [SHOP_URL, SOURCE_URL]);
       for (const link of external) {assert.equal(link.target, '_blank'); assert.equal(link.rel, 'noopener noreferrer');}
       assert((await first.innerText()).includes('Games Portal: price unknown'));
+      const savedOffer = first.locator('[data-shop-missing-snapshot="in_stock"]');
+      for (const fact of ['7 in stock', 'FDN 100 nonfoil', 'Near Mint', 'English']) assert((await savedOffer.innerText()).includes(fact), `Missing offer detail: ${fact}`);
       if (spec.width <= 430) assert(result.initial.links.some(link => link.deck && link.labelRects.length > 1),
         'Long synthetic deck titles did not exercise wrapped labels');
       if (spec.width === 393 || spec.root200) {

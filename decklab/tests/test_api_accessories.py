@@ -813,10 +813,13 @@ class OwnerTests(AccessoriesApiTestCase):
         self.assertEqual(view["items"][0]["used_by"],
                          [{"holder": None, "title": "one of User1's decks", "kind": "deck", "need": 60}])
         self.assertNotIn("casual/hers", [o["id"] for o in view["holders_options"]])
+        self.assertTrue(next(o for o in view["holders_options"] if o["id"] == "casual/otters")["editable"])
         self.assertNotIn("Her Deck", json.dumps(view))
         view = self.view("user1")
         self.assertEqual(len(view["items"]), 2)
-        self.assertIn("casual/hers", [o["id"] for o in view["holders_options"]])
+        options = {o["id"]: o for o in view["holders_options"]}
+        self.assertTrue(options["casual/hers"]["editable"])
+        self.assertFalse(options["casual/otters"]["editable"])
         self.assertEqual(view["owners"], [{"id": "user1", "name": "User1"}, {"id": "shared", "name": "shared"}])
 
     def test_shared_sleeves_name_a_hidden_holder_only_as_theirs(self):

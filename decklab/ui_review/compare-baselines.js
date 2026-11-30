@@ -102,6 +102,11 @@ run('compare-baselines',async review=>{
       await page.locator('#h-compare-deltas').scrollIntoViewIfNeeded();
       result.deltaPng=`${spec.mode}-deltas-${spec.width}-${spec.theme}.png`;
       await page.screenshot({path:path.join(review.out,result.deltaPng),fullPage:false,animations:'disabled'});
+      await page.getByRole('button',{name:'List differences',exact:true}).click();
+      assert(await page.locator('#h-compare-differences').evaluate(node=>{
+        const box=node.getBoundingClientRect();
+        return document.activeElement===node && box.top>=0 && box.bottom<innerHeight;
+      }),'The jump must focus the visible differences heading');
       assert.equal(result.page_errors.length,0);assert.equal(result.console_errors.length,0);
       assert(!result.http_errors.some(error=>error.category==='unexpected_http_error'));
       result.status='captured';
