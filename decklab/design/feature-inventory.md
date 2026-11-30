@@ -2,6 +2,8 @@
 
 **1 December 2026 · Source revision `e1a4339`**
 
+For the proposed cuts and implementation order, see the [product simplification plan](product-simplification.md).
+
 The household starts with **Decks**, **Collection** and **Shopping**. Open one saved deck and there are five tabs to choose from, covering its overview, cards, deck checks, practice and simulation. Many more features live a level deeper. For example, lending a card starts in **Collection → Manage collection**, while recording part of a parcel starts in **Shopping → Orders & deliveries**. [Navigation](../web/core.js) · [Deck tabs](../web/deck.js)
 
 ## Find a feature

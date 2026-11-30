@@ -1,0 +1,57 @@
+# Deck Lab simplification plan
+
+**1 December 2026 · Planned work**
+
+Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
+
+| Destination | What the player comes here to do |
+|---|---|
+| **Collection** | Find, add, import or correct cards. Find their printings and locations, manage tokens and accessories, pack decks together, and check what is in a box. |
+| **Decks** | Create or import a list, edit it, understand its strengths and weaknesses, and test a proposed change. Keep **Build / Review box** on the relevant deck. |
+| **Shopping** | At home, review shortages, choose what to buy, record an order and receive it. Members with personal spaces can still copy their own shortages and keep private wants. |
+
+### 1. Retire At the table
+
+Remove live duel and pod counters, table markers, game recording, rematches, game-history screens, head-to-head and pod statistics, and opponent-specific sideboard plans and tests. Retire tonight’s pair suggestions and venue line-ups. Follow these features into the library, deck Overview, comparison pages, simulation results and admin settings to remove shortcuts, filters and summaries that rely on human game records. Decks still have sideboard slots and written notes. Commander deck checks and simulated four-player games belong in Analysis. [Real games and sideboarding](feature-inventory.md#play-and-record-real-games)
+
+**Completion check.** A player can use a deck, its ordinary sideboard and its analysis without choosing players or entering a game result. Before withdrawing the old screens, provide a way for owners to retrieve historical records with the same access limits, including mixed-space duel details, private pod labels and sideboard notes.
+
+### 2. Keep packing, storage and accessories in Collection
+
+Put **Pack decks together**, **Storage map**, **Tokens** and **Sleeves & boxes** under Collection with their existing access rules. Keep pulls, transfers, returns, shared progress, placeholders, exact printings, packed tokens, box checks, section audits and take-apart. Keep accessory pictures, playmats, dice and counters, sleeve assignments and quantities, box fit, filing locations and current capacity. Home can pack several decks from the shared pool. Members keep their own storage and kit. [Physical collection workflows](feature-inventory.md#storage-sleeves-and-packing)
+
+| Remove | What the player still needs |
+|---|---|
+| Step-by-step resleeving instructions | Identify the physical copy, where it comes from, and which deck receives it. Keep the sleeve assignment and the confirmed transfer. |
+| QR codes on deck and intact-product labels | Print the ordinary label with enough information to identify the box. |
+| Capacity forecasts after pending deliveries | Show current occupancy and capacity warnings, sleeve shortages, and whether the deck fits its box. Incoming card quantities still count in Shopping. |
+
+**Completion check.** Pack two decks that want the same copy, confirm its destination, then check the box and storage section. Each copy is allocated once. The home and personal-space workflows disclose only the kit the viewer may see.
+
+### 3. Put deck evaluation on the deck
+
+Replace Overview, Cards, Check deck, Practice and Simulate with two tabs. **Cards** holds the list, editing and import, deck notes, availability, and the link to the physical build. **Analysis** covers format rules, curve, land drops, colour sources, opening consistency, draw, ramp and interaction. Commander adds colour identity, legality, bracket disclosures and combos already in the list. A player investigating a weakness can open the relevant cards and look for an owned replacement. [Deck editor and checks](feature-inventory.md#deck-library-deck-pages-and-editor)
+
+Use the current saved list and a recoverable proposed edit for tuning. Support comparing them, keeping a separate idea when wanted, and reading older revisions. Replace the permanent Alternative list workflow only after existing alternatives, substitution notes and any corresponding physical builds can be recovered. Show current availability from the pool automatically. Preserve handwritten table notes and dated price snapshots when retiring the manual table-refresh action.
+
+Keep **Test this deck** and **Test this change** in Analysis. Forge supplies a repeatable duel benchmark and paired tests for eligible same-size edits. Show the list tested, opponents, game count and uncertainty alongside the result. Label Commander duel evidence as 1v1. Keep the four-player Forge option and qualify the fixed published-precon lineup before using it as a reference. Keep **XMage** as the optional independent 1v1 cross-check on the same frozen lists, with separate engine results and explicit unsupported or unfinished games. The installed XMage bridge still has a qualification task. [Simulation inventory](feature-inventory.md#simulations-and-deck-experiments) · [XMage workflow and qualification](cross-simulator.md)
+
+Retire the standalone Simulate destination, household field rankings and exclusions, custom opponent groups, and the practice drills for mulligans, category timing and one-basic-land experiments. Fold the useful mana and opening-hand results into Analysis. Retain the run permissions, worker limits, progress, stop and recovery controls needed by the supported tests.
+
+**Completion check.** Paste a Commander list into an empty collection and inspect the same deck-quality findings an owner would get. On a built deck, try a swap and compare the lists. The cards in the box stay reserved until someone confirms the physical change. A reader can tell a Forge duel, a four-player result and an XMage cross-check apart.
+
+### 4. Shorten the buying and ordering workflow
+
+Start from one deck’s missing cards, or choose several decks to build at once and allocate each available copy once. Show what is already on the way, a cheapest-printing estimate, and a way to check uncertain copies at home. Review quantities, copy the list or queue the selected cards. Record what was actually ordered, receive all or part, correct discrepancies, and add the delivered printings to the collection. A person’s wishlist and checklist stay private. [Buying and deliveries](feature-inventory.md#buying-wishlists-orders-and-deliveries)
+
+Cut the summed report of independently calculated shortages, comparisons between two buying plans, alternative shop baskets, postage optimization, price histories, buy-under targets and reprint monitoring. Keep a usable purchase list and order history. A straightforward shop reference can accompany a card.
+
+**Completion check.** With one loose copy and two planned decks that each need one, either deck can use it and building both calls for one more. Receiving part of an order adds only the copies in hand. The rest are still incoming.
+
+### Further candidates
+
+After the four changes above, review dedicated precon trial decks, automatic deck generators, specialist swap assistants, trade and loan administration, advanced collection-intake scanners and visit analytics. Each is a candidate for a separate cut. Keep ordinary precon import, owned-card search and reviewed intake. Any scanner change needs to preserve the inputs used for box and storage audits. Outstanding loans must still be returnable and excluded from free copies.
+
+### Delivery
+
+Work through the numbered sections in order. For each one, update navigation, direct links, help, affected story decisions and fixture coverage in the same change. Exercise both home and personal-space paths with fixture data. Preserve permissions, scoped exports, relevant Undo actions and collection totals as workflows change. Backups, restore checks and server diagnostics continue as operator tools. Update the open-work index as each slice lands. [Work index](../../TODO.md#now) · [Access rules](privacy-by-default.md)
