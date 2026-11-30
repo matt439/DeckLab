@@ -526,6 +526,7 @@ button.edit-card:hover { background: var(--hover); }
 .bar-save-group { display: inline-flex; flex: none; align-items: center; gap: var(--s-2); }
 .bar-changes[hidden], .bar-history-actions[hidden], .bar-change-copies[hidden], .bar-discard[hidden] { display: none; }
 @media (max-width: 599px) {
+  .edit-page.is-quick { container: quick-editor / inline-size; }
   .edit-bar { gap: var(--s-1) var(--s-2); }
   .edit-bar .bar-count { flex: 1 1 5em; }
   .edit-bar .bar-changes { flex: 1 1 8em; }
@@ -539,6 +540,16 @@ button.edit-card:hover { background: var(--hover); }
   .edit-bar.has-history-actions .bar-undo { grid-column: 1; grid-row: 2; }
   .edit-bar.has-history-actions .bar-discard { grid-column: 2; grid-row: 2; }
   .edit-bar.has-history-actions .bar-save-group { grid-column: 3 / 5; grid-row: 2; justify-self: end; }
+}
+/* Enlarged type needs whole words, whole counts and room to scroll the checks above the controls. */
+@container quick-editor (max-width: 18rem) {
+  .edit-bar, .edit-bar.has-history-actions { position: static; display: flex; }
+  .edit-bar .bar-count, .edit-bar .bar-changes { flex: 1 1 max-content; }
+  .edit-bar .bar-n { white-space: nowrap; }
+  .edit-bar .bar-sub { white-space: normal; }
+  .edit-bar .bar-change-count { overflow-wrap: normal; }
+  .edit-bar.has-history-actions :is(.bar-checking, .bar-warn) { max-width: 100%; }
+  .edit-bar.has-history-actions .bar-add { padding-inline: var(--s-3); }
 }
 /* Forge actions retain their own controls outside the replaceable curve and counts. No result is inferred. */
 .edit-forge { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--divider); min-width: 0; }

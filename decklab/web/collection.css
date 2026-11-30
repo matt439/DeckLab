@@ -36,6 +36,7 @@
 .col-filter-help p { margin: 0; }
 .col-filters.is-open .col-filter-help { display: grid; }
 .col-find-lab { display: none; }
+.col-find-casual { container: find-cards / inline-size; }
 .col-find-rows { list-style: none; margin: 0; padding: 0; background: var(--surface);
   border: 1px solid var(--border); border-radius: var(--r-panel); overflow: hidden; }
 .col-find-row + .col-find-row { border-top: 1px solid var(--divider); }
@@ -61,6 +62,13 @@ button.col-find-open { cursor: pointer; }
 .col-find-row > .col-spare-reason { margin-inline: var(--s-3); }
 .col-find-identity { display: inline-flex; min-width: 0; }
 .col-tiles .col-find-identity { padding: 0 var(--s-2) var(--s-2); }
+@container find-cards (max-width: 19rem) {
+  .col-find-open { grid-template-columns: 56px minmax(0, 1fr); }
+  .col-find-heading { grid-column: 1 / -1; grid-row: 1; }
+  .col-find-picture { grid-row: 2; }
+  .col-find-open > .col-find-count { grid-column: 2; grid-row: 2; align-self: center; text-align: left; }
+  .col-find-meta, .col-find-type { grid-column: 1 / -1; }
+}
 @media (min-width: 1000px) {
   .col-filters { position: static; grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); align-items: end; grid-template-areas: "q extra" "row row" "note note"; }
   .col-filter-q { grid-area: q; }
