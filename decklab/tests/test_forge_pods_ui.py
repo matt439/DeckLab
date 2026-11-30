@@ -281,6 +281,22 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes.length,2);
         """)
 
+    def test_chooser_uses_history_for_empty_state_and_keeps_focus_on_a_saved_run(self):
+        self.run_js(r"""
+          await draw();const savedRuns=main.querySelector('.fp-history');
+          assert.equal(main.querySelector('.fp-result').textContent,'');
+          assert(savedRuns.textContent.includes('No saved pod runs yet.'));
+          readAnswer=packet({results:[result,{...result,key:otherKey}]});await matchupRefresh.refresh();
+          assert(!main.textContent.includes('No saved'));assert.equal(main.querySelector('.fp-result').textContent,'');
+          const link=savedRuns.querySelectorAll('a')[1];link.focus();
+          readAnswer=packet({results:[{...result,key:otherKey,summary:{...summary,counted:11}},result]});
+          await matchupRefresh.refresh();
+          assert(savedRuns.contains(document.activeElement));
+          assert.equal(document.activeElement.getAttribute('href'),fpHref(otherKey));
+          assert(document.activeElement.textContent.includes('11 counted pod games'));
+          assert.equal(writes.length,0);
+        """)
+
     def test_saved_run_bookmark_reads_its_key_and_history_links_saved_statistics(self):
         self.run_js(r"""
           readAnswer=packet({key,result,sides:result.sides,status:'done',results:[{...result,key:otherKey}]});

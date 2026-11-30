@@ -263,8 +263,8 @@ function fpAnswer(ctx, answer) {
     if (answer.notice) ctx.live.append(el("p", { class: "note", text: answer.notice }));
     if (answer.error) ctx.live.append(markedBox("crit", "h2", "The last run did not finish", el("p", { text: answer.error })));
   });
-  replaceMatchupContent(ctx.result, () => clear(ctx.result).append(fpResultPart(answer)));
-  add(clear(ctx.history), [fpHistoryPart(answer)]);
+  replaceMatchupContent(ctx.result, () => add(clear(ctx.result), [fpResultPart(answer)]));
+  replaceMatchupContent(ctx.history, () => add(clear(ctx.history), [fpHistoryPart(answer)]));
   fpControls(ctx);
 }
 
@@ -451,7 +451,7 @@ function fpShareRow(title, row, counted) {
 
 function fpResultPart(answer) {
   const result = answer?.result;
-  if (!result) return emptyBox("No simulated pod result saved yet.");
+  if (!result) return null;
   const summary = result.summary || result;
   const counted = summary.counted;
   const sides = result.sides || answer.sides || result.decks || [];
@@ -501,7 +501,8 @@ function fpResultPart(answer) {
 
 function fpHistoryPart(answer) {
   const results = (answer.results || []).filter(result => FP_KEY.test(result.key || ""));
-  if (!results.length) return null;
+  if (!results.length) return !answer.key && Array.isArray(answer.results)
+    ? emptyBox("No saved pod runs yet.") : null;
   return el("section", { class: "fp-history-list", "aria-labelledby": "fp-history-heading" },
     el("h2", { id: "fp-history-heading", text: "Saved pod runs" }),
     el("ul", { class: "mu-list" }, results.map(result => el("li", {},

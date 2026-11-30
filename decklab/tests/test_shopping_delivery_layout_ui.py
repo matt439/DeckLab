@@ -47,6 +47,32 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           assert.equal(main.querySelector('.btn-primary').textContent, 'Record an order');
         """)
 
+    def test_partial_delivery_overflow_and_unpictured_card_lead_with_pending_contents(self):
+        self.run_js(r"""
+          const pending = Array.from({length: 7}, (_, i) => ({name: 'Pending ' + i, quantity: 1}));
+          drawShopping({...empty, orders: [order({status: 'partial', components: [
+            component({status: 'received', items: [{name: 'Arrived card', quantity: 2}]}),
+            component({status: 'cancelled', items: [{name: 'Cancelled card', quantity: 1}]}),
+            component({quantity: 7, items: pending}),
+            component({id: 'tokens', kind: 'tokens', quantity: 1, items: [{name: 'Pending token', quantity: 1}]})
+          ]})]});
+          const strip = main.querySelector('.shop-strip'), more = strip.querySelector('.shop-thumb-more');
+          assert.equal(more.getAttribute('aria-label'), 'Show all 8 cards on the way');
+          for (const trigger of [more, strip.querySelector('.shop-thumb')]) {
+            assert.equal(trigger.getAttribute('aria-haspopup'), 'dialog');
+            trigger.click();
+            const sheet = document.body.querySelectorAll('.sheet').at(-1);
+            const other = sheet.querySelector('.shop-other-parts');
+            assert.equal(other.getAttribute('open'), null);
+            const rows = sheet.querySelectorAll('.card-row');
+            assert.equal(rows.filter(row => !other.contains(row)).length, 8);
+            assert.equal(rows.filter(row => other.contains(row)).length, 2);
+            assert(other.textContent.includes('Arrived card') && other.textContent.includes('Cancelled card'));
+            assert(!other.textContent.includes('Pending'));
+            sheet.querySelectorAll('button').find(button => button.textContent === 'Close').click();
+          }
+        """)
+
     def test_part_received_preorder_token_and_unknown_date_words_stay_distinct(self):
         self.run_js(r"""
           const product = component({kind: 'product', label: 'Fixture deck', product_status: 'preordered'});
@@ -81,7 +107,7 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
             assert.equal(strip.querySelector('img'), null);
             const more = strip.querySelector('.shop-thumb-more');
             if (more) {
-              assert.equal(more.getAttribute('aria-label'), 'Show all ' + (n + 3) + ' cards'); more.click();
+              assert.equal(more.getAttribute('aria-label'), 'Show all ' + (n + 3) + ' cards on the way'); more.click();
               const all = document.body.querySelectorAll('.shop-contents').at(-1);
               assert(all.textContent.includes('Already arrived'));
             }

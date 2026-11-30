@@ -71,9 +71,16 @@ class PodUiTests(unittest.TestCase):
           historySection.querySelector('#play-filter').fire('change',{target:{value:''}});
           assert.equal(location.hash,'#/play?history=duels');
           choose('Pods');assert(historySection.querySelector('.play-pod-record'));
-          clear(main);drawPlay(packet({history_incomplete:true}), '');
+          clear(main);drawPlay(packet({pods:[entry()],history_incomplete:true}), deck.id, 'target', null, null, 'all');
+          flushTimers();assert.equal(document.activeElement,main.querySelector('#play-games-title'));
           assert(!main.textContent.includes('No games have been recorded'));
+          buttonText(main.querySelector('.play-history-modes'),'Pods').click();
+          buttonText(main,'Retry game history').click();assert.equal(location.hash,'#/play?id=commander%2Ftest&history=pods');
+          clear(main);drawPlay(packet({history_incomplete:true}),deck.id,'target',null,null,'pods');
           buttonText(main,'Retry game history').click();assert.equal(routes.length,1);
+          clear(main);drawPlay(packet(),'','target',null,null,'duels');flushTimers();
+          assert.equal(document.activeElement,main.querySelector('#play-games-title'));
+          assert(main.querySelector('.play-history-body').textContent.includes('No recorded 1v1 games.'));
         """)
 
     def test_new_pod_requires_explicit_preview_and_one_explicit_save(self):
@@ -107,7 +114,7 @@ class PodUiTests(unittest.TestCase):
             assert.equal(quick.querySelector('.play-duel-record').getAttribute('open'),null);
             buttonText(modes,'Commander pod').click();assert(quick.hidden);
             const filter=main.querySelector('#play-filter');assert(filter);
-            filter.fire('change',{target:{value:a.id}});assert.equal(location.hash,'#/play?id=commander%2Ftest');
+            filter.fire('change',{target:{value:a.id}});assert.equal(location.hash,'#/play?id=commander%2Ftest&history=all');
             location.hash='#/play';
             buttonText(main,'Start a real pod').click();const setup=sheets.at(-1);
             assert.equal(controls(setup).result,null);assert(buttonText(setup.foot,'Start pod counter'));

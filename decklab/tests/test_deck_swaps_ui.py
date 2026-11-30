@@ -64,7 +64,40 @@ class DeckSwapsUiTests(unittest.TestCase):
           assert(sheet.textContent.includes('Close to even: the same job.'));
           assert(sheet.textContent.includes('On the way'));
           const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Swap into the alternative list');
-          assert.equal(link.getAttribute('href'), '#/edit?id=casual%2Ftest&v=owned&swap=Bolt');
+          const href = link.getAttribute('href'), params = new URLSearchParams(href.split('?')[1]);
+          assert(href.startsWith('#/edit?')); same([...params.keys()], ['id', 'v', 'swap', 'swapSection', 'swapLine']);
+          same([...params.values()], ['casual/test', 'owned', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);
+        """)
+
+    def test_resolved_names_match_inventory_and_substitutes_across_listed_printings(self):
+        self.run_js("""
+          const page = makePage(), name = 'Fire // Ice';
+          const resolved = card(name, 'Instant', 2, ['R', 'U']);
+          const leader = card('Leader', 'Legendary Creature', 3);
+          page.sections = {Deck: [
+            {qty: 1, name: 'fire', set: 'tst', number: '1', card: resolved},
+            {qty: 2, name, set: 'tst', number: '2', card: resolved}
+          ], Commander: [{qty: 1, name: 'leader', card: leader}]};
+          page.owned.rows = [row(name, 3, 2, [], [['Other deck', 1]]), row('Leader', 1, 1)];
+          page.owned.conflicts = [{name, need: 3, owned: 2, missing: 2, decks: [['Other deck', 1]]}];
+          swapsAnswer.cards[0].name = name;
+          showMissing(page); await settle();
+          const list = cardsPanel(), rows = list.querySelectorAll('.card-row');
+          assert.equal(rows.length, 2);
+          assert(rows[0].parentNode.textContent.includes('Commander · cannot substitute'));
+          assert(rows[1].textContent.includes('2 of 3 missing'));
+          assert(rows[1].textContent.includes('TST 1 ×1 · TST 2 ×2'));
+          assert.equal(substitutes().getAttribute('aria-label'), '1 substitute for Fire // Ice');
+          substitutes().click();
+          const sheet = document.body.querySelectorAll('dialog').pop();
+          const links = sheet.querySelectorAll('a');
+          same(links.map(a => a.textContent), ['TST 1', 'TST 2']);
+          same(links.map(a => JSON.parse(new URLSearchParams(a.getAttribute('href').split('?')[1]).get('swapLine'))),
+            [['tst','1','nonfoil',''], ['tst','2','nonfoil','']]);
+          page.sections.Deck.pop();
+          const held = conflictsBox(page.owned, page.sections).querySelector('.card-row');
+          assert.equal(held.querySelector('.thumb').tag, 'img');
+          assert.equal(held.tag, 'button');
         """)
 
     def test_no_swap_when_the_play_now_list_covers_it(self):

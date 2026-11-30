@@ -373,6 +373,7 @@
 .shop-contents { display: grid; gap: var(--s-1); }
 .shop-contents-head { margin: var(--s-4) 0 var(--s-2); font-size: var(--fs-md); }
 .shop-contents-head:first-child { margin-top: 0; }
+.shop-other-parts > summary { min-height: var(--tap); align-content: center; cursor: pointer; }
 
 @media (min-width: 1000px) {
   .shop-pasts { grid-template-columns: repeat(2, minmax(0, 1fr)); }

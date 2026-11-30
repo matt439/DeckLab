@@ -247,7 +247,7 @@ function showRowAvailability(availability) {
     const previous = row.querySelector(".edit-availability");
     if (previous) previous.remove();
     const found = findLine(Number(row.dataset.uid));
-    const supply = found && availability && availability.rows.find((r) => r.name === found.line.name);
+    const supply = found && availability && availability.rows.find((r) => r.name === resolvedLineName(found.line));
     if (!supply) continue;
     const held = supply.in_use_elsewhere.reduce((n, [, qty]) => n + qty, 0);
     const where = supply.in_use_elsewhere.map(([deck, qty]) => `${qty} in use in ${deck}`).join("; ");
@@ -314,7 +314,7 @@ function rowsNamed(name) {
   if (!ed || !ed.dom.lines) return [];
   return [...ed.dom.lines.querySelectorAll(".edit-row[data-uid]")].filter((row) => {
     const found = findLine(Number(row.dataset.uid));
-    return found && found.line.name === name;
+    return found && (found.line.name === name || resolvedLineName(found.line) === name);
   });
 }
 

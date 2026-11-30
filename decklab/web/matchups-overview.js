@@ -125,13 +125,15 @@ function replaceMatchupContent(host, draw) {
   const focused = document.activeElement;
   const inside = focused && host.contains(focused);
   const key = inside ? label(focused) : null;
+  const href = inside ? focused.getAttribute("href") : null;
   const opened = new Set([...host.querySelectorAll("details[open]")].map((node) => node.querySelector("summary")?.textContent));
   draw();
   for (const detail of host.querySelectorAll("details")) {
     if (opened.has(detail.querySelector("summary")?.textContent)) detail.open = true;
   }
   if (inside) {
-    const next = [...host.querySelectorAll("a, button, select, summary, [tabindex]")].find((node) => label(node) === key);
+    const next = [...host.querySelectorAll("a, button, select, summary, [tabindex]")].find((node) => label(node) === key)
+      || (href && [...host.querySelectorAll("a")].find(node => node.getAttribute("href") === href));
     const target = next || host.querySelector("h2, h3") || host;
     if (!next) target.setAttribute("tabindex", "-1");
     target.focus({ preventScroll: true });

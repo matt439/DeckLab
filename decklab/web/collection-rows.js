@@ -136,7 +136,6 @@ function drawColRowList(cv) {
     if (!stored) { cv.storageOnly = false; cv.storageBox.checked = false; }
   }
   colLocationFiltersSync(cv);
-  if (cv.sheetSort) colSyncRowSort(cv);
   const shown = colShownRows(cv);
   const selected = shown.find((row) => colKey(row) === cv.selectedKey);
   if (!selected) cv.selectedKey = null;
@@ -507,9 +506,15 @@ function colCasualRows(cv, shown) {
       } }) : null);
 }
 
-/** A fresh rows answer can add or remove the storage option while the sheet is open. */
-function colSyncRowSort(cv) {
-  const select = cv.sheetSort;
+/** A fresh rows answer can change which filters and filing order are available. */
+function colSyncRowFilters(cv) {
+  if (!cv.sheetFilters) return;
+  const { sort: select, unrecorded, stored } = cv.sheetFilters;
+  select.disabled = cv.busy;
+  unrecorded.disabled = cv.busy || cv.unrecordedChoice.hidden;
+  unrecorded.checked = cv.unrecordedOnly;
+  stored.disabled = cv.busy || cv.storageChoice.hidden;
+  stored.checked = cv.storageOnly;
   const option = select.querySelector('option[value="storage:1"]');
   if (colHasStorageOrder(cv)) {
     if (!option) select.insertBefore(el("option", { value: "storage:1", text: "Storage order" }), select.querySelector("option"));
@@ -521,26 +526,29 @@ function colSyncRowSort(cv) {
 /** The filter and sort sheet uses the same predicates as the toolbar and table headings. */
 function colRowFilters(cv) {
   if (!colActive(cv) || cv.busy || document.querySelector("dialog[open]") || keyboardMenuOpen()) return;
-  const sheet = colOpenSheet("Filter and sort card list", { onClose: () => { cv.sheetSort = null; } });
+  const sheet = colOpenSheet("Filter and sort card list", { onClose: () => { cv.sheetFilters = null; } });
   const redraw = () => { cv.page = 1; cv.casualLimit = COL_CASUAL_ROWS; drawColRowList(cv); };
-  const checkbox = (words, checked, change, disabled = false) => {
-    const box = el("input", { type: "checkbox", disabled }); box.checked = checked;
-    box.addEventListener("change", () => { if (colActive(cv)) { change(box.checked); redraw(); } });
-    return el("label", { class: "choice" }, box, el("span", { text: words }));
-  };
+  const current = control => colActive(cv) && !cv.busy && !sheet.closed && control.isConnected && !control.disabled
+    && sheet.dialog === document.querySelector("dialog[open]") && !keyboardMenuOpen();
+  const checkbox = (source, key) => el("input", { type: "checkbox", onchange: event => {
+    const box = event.currentTarget;
+    if (!current(box)) { box.checked = source.checked; return; }
+    cv[key] = source.checked = box.checked;
+    redraw();
+  } });
+  const unrecorded = checkbox(cv.unrecorded, "unrecordedOnly"), stored = checkbox(cv.storageBox, "storageOnly");
   const sort = el("select", { "aria-label": "Sort card list", onchange: () => {
-    if (sheet.closed || !sort.isConnected || sheet.dialog !== document.querySelector("dialog[open]") ||
-        !colActive(cv) || cv.busy || keyboardMenuOpen()) return;
+    if (!current(sort)) return;
     if (sort.value === "storage:1" && !colHasStorageOrder(cv)) return;
     const [key, dir] = sort.value.split(":"); cv.sort = { key, dir: Number(dir) };
     local.set("collection.rowsSort", sort.value); redraw();
   } }, Object.keys(COL_SORTS).flatMap((key) => [1, -1].map((dir) =>
     el("option", { value: `${key}:${dir}`, text: `${colSortWords(key, cv.prices)}: ${dir === 1 ? "ascending" : "descending"}` }))));
-  cv.sheetSort = sort;
-  colSyncRowSort(cv);
+  cv.sheetFilters = { sort, unrecorded, stored };
+  colSyncRowFilters(cv);
   add(sheet.body, [
-    checkbox("Condition or language not recorded", cv.unrecordedOnly, (on) => { cv.unrecordedOnly = on; cv.unrecorded.checked = on; }),
-    checkbox("In storage only", cv.storageOnly, (on) => { cv.storageOnly = on; cv.storageBox.checked = on; }, !cv.storage || !!cv.storage.error),
+    el("label", { class: "choice" }, unrecorded, el("span", { text: "Condition or language not recorded" })),
+    el("label", { class: "choice" }, stored, el("span", { text: "In storage only" })),
     colLocationFilter(cv, sheet),
     el("label", { class: "field" }, el("span", { text: "Sort" }), sort)]);
   sheetActions(sheet, [{ text: "Done", onclick: () => sheet.close() }]);

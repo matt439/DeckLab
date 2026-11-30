@@ -392,6 +392,7 @@ function setCollectionBusy(cv, busy, shown = null) {
   cv.root.setAttribute("aria-busy", String(busy));
   for (const control of cv.root.querySelectorAll(".col-mutate")) control.disabled = busy;
   if (cv.kind === "rows") {
+    colSyncRowFilters(cv);
     colLocationFiltersSync(cv);
     colLocationBatchSync(cv, shown || colShownRows(cv));
   }

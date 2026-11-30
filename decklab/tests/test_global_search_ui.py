@@ -162,6 +162,41 @@ class GlobalSearchUiTests(unittest.TestCase):
           box().form.fire("submit"); assert.equal(followed, 1);
         ''')
 
+    def test_dismissed_search_stays_closed_on_success_or_error_and_can_retry(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          assert(box().input.fire("keydown", { key: "Escape" }).defaultPrevented);
+          await answer();
+          assert(box().results.hidden);
+          box().input.fire("keydown", { key: "ArrowDown" });
+          assert(!box().results.hidden);
+          document.fire("focusin", { target: byId("avatar-button") });
+          assert(box().results.hidden);
+
+          let fail;
+          api = () => new Promise((_resolve, reject) => { fail = reject; });
+          box().input.focus(); await type("elv");
+          document.fire("click", { target: main });
+          fail(new Error("Temporary search failure")); await flush();
+          assert(box().results.hidden && box().status.hidden);
+          box().input.focus();
+          const retry = box().results.querySelector("button");
+          assert.equal(retry.textContent, "Try again");
+          assert(!box().results.hidden);
+          let retried;
+          api = async path => { retried = path; return ANSWER; };
+          retry.click();
+          document.fire("click", { target: retry, composedPath: () => [retry, box().results, box().root, document] });
+          flushTimers(); await flush();
+          assert.equal(retried, "/api/search?q=elv");
+          assert(!box().results.hidden && box().results.querySelector(".gs-card"));
+          assert.equal(document.activeElement, box().input);
+          const viewer = el("dialog", { class: "viewer" }, el("button"));
+          document.body.append(viewer);
+          for (const type of ["focusin", "click"]) document.fire(type, { target: viewer.querySelector("button") });
+          assert(!box().results.hidden, "The card that opened its viewer must be able to receive focus back");
+        ''')
+
     def test_older_text_and_another_persons_answers_are_dropped(self):
         self.run_js(r'''
           start(); box().input.focus();

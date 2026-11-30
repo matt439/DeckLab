@@ -86,7 +86,7 @@ function playDeckIdentity(data, get) {
   return { thumb, update };
 }
 
-function drawPlay(data, deckId, version = "target", action = null, sha = null, historyKind = "all", opponent = null) {
+function drawPlay(data, deckId, version = "target", action = null, sha = null, historyKind = null, opponent = null) {
   const main = $("#main");
   const fromDeck = deckId && [...data.lists, ...(data.pod_lists || [])].find(list => list.id === deckId && list.version === version);
   const linked = deckId && ["start", "record"].includes(action);
@@ -127,8 +127,9 @@ function drawPlay(data, deckId, version = "target", action = null, sha = null, h
       el("button", { class: "btn", type: "button", text: "New sideboard plan", disabled: !data.lists.length || null,
         onclick: () => playPlanForm(data, deckId) }),
       data.sideboards.length ? el("div", { class: "play-records" }, data.sideboards.map(entry => playPlanCard(entry, data))) : null)]);
-  if (deckId) {
-    let focus = unavailable || (action === "pods" ? document.getElementById("play-games-title") : null);
+  if (deckId || historyKind) {
+    const historyRoute = action === "pods" || (!linked && ["all", "pods", "duels"].includes(historyKind));
+    let focus = unavailable || (historyRoute ? document.getElementById("play-games-title") : null);
     if (linked && !focus) {
       focus = (commander && podActions?.querySelector(`[data-play-pod-action="${action}"]`))
         || quick?.querySelector(action === "start" ? "[data-play-start]" : "#play-quick-deck-0");
@@ -175,12 +176,14 @@ function playHistory(data, deckId = "", initial = "all") {
   const pods = (data.pods || []).filter(entry => podShownRecord(entry?.record));
   const incomplete = data.history_incomplete || duels.length < data.games.length || pods.length < (data.pods || []).length;
   const lists = new Map([...data.lists, ...(data.pod_lists || [])].map(list => [list.id, list.title]));
-  const filter = el("select", { id: "play-filter", onchange: event => {
+  const historyHref = id => {
     const params = new URLSearchParams();
-    if (event.target.value) params.set("id", event.target.value);
-    if (kind !== "all") params.set("history", kind);
-    location.hash = "#/play" + (params.size ? "?" + params : "");
-  } }, el("option", { value: "", text: "Every deck" }),
+    if (id) params.set("id", id);
+    params.set("history", kind);
+    return "#/play?" + params;
+  };
+  const filter = el("select", { id: "play-filter", onchange: event => { location.hash = historyHref(event.target.value); } },
+    el("option", { value: "", text: "Every deck" }),
     [...lists].map(([id, title]) => el("option", { value: id, selected: id === deckId, text: title })),
     deckId && !lists.has(deckId) ? el("option", { value: deckId, selected: true, text: "Selected deck" }) : null);
   const filters = el("div", { class: "segmented play-history-modes", role: "group", "aria-label": "Game history format" });
@@ -195,7 +198,11 @@ function playHistory(data, deckId = "", initial = "all") {
     const which = kind === "all" ? "game" : kind === "pods" ? "Commander pod" : "1v1 game";
     const scope = deckId ? ` with ${lists.get(deckId) || "the selected deck"}` : "";
     if (incomplete) body.append(el("p", { class: "box box-warn" }, "Some game records couldn't be shown. ",
-      el("button", { class: "btn", type: "button", text: "Retry game history", onclick: () => route() })));
+      el("button", { class: "btn", type: "button", text: "Retry game history", onclick: () => {
+        const href = historyHref(deckId);
+        if (location.hash === href) route();
+        else location.hash = href;
+      } })));
     if (entries.length) body.append(el("p", { class: "sub", role: "status", text: `Showing ${plural(entries.length, which)}${scope}.` }),
       el("div", { class: "play-records" }, entries.map(entry => playLegacyGame(entry.record) ? playGameCard(entry, data) : podCard(entry, data))));
     else if (!incomplete) body.append(el("p", { class: "sub", role: "status", text:
@@ -519,21 +526,25 @@ function playDay(iso) {
 
 function playPlanCard(entry, data) {
   const plan = entry.record;
-  // A hidden opponent (another space's private deck) can't be checked against its current list.
-  const current = data.lists.some(list => list.id === plan.deck.id && list.version === plan.deck.version && list.sha256 === plan.deck.sha256)
-    && (plan.opponent.hidden || plan.opponent.removed || data.lists.some(list => list.id === plan.opponent.id && list.version === plan.opponent.version
-      && list.sha256 === plan.opponent.sha256));
+  const findList = saved => data.lists.find(list => list.id === saved.id && list.version === saved.version);
+  const own = findList(plan.deck);
+  // The form preserves a hidden or removed opponent exactly as recorded.
+  const opponent = plan.opponent.hidden || plan.opponent.removed ? plan.opponent : findList(plan.opponent);
+  const canRevise = entry.editable === true && own && opponent;
+  const changed = own?.sha256 !== plan.deck.sha256 || opponent?.sha256 !== plan.opponent.sha256;
+  const warning = !own || !opponent ? "A saved decklist is unavailable. You can still read this plan."
+    : changed ? "A decklist has changed since this plan was saved." + (canRevise ? " Review a new revision before using it with the current lists." : "") : "";
   return el("article", { class: "panel play-record" },
     el("h3", { text: `${playListWords(plan.deck)} against ${playListWords(plan.opponent)}` }),
-    current ? null : el("p", { class: "box box-warn", text: "A decklist has changed since this plan was saved. Review a new revision before using it with the current lists." }),
+    warning ? el("p", { class: "box box-warn", text: warning }) : null,
     el("p", {}, el("strong", { text: "Out: " }), playNames(plan.out)),
     el("p", {}, el("strong", { text: "In: " }), playNames(plan.in)),
     plan.notes ? el("p", { class: "play-note", text: plan.notes }) : null,
     el("p", { class: "sub", text: `Revision ${plan.revision}; last saved by ${plan.updated_by}.` }),
     playSnapshotDetails([{ ...plan.deck, sections: plan.after }]),
     typeof sideboardPreviewAction === "function" ? sideboardPreviewAction(entry) : null,
-    el("button", { class: "btn", type: "button", text: "Revise this plan", disabled: !data.lists.length || null,
-      onclick: () => playPlanForm(data, "", entry) }));
+    canRevise ? el("button", { class: "btn", type: "button", text: "Revise this plan",
+      onclick: () => playPlanForm(data, "", entry) }) : null);
 }
 
 function playField(label, control) {

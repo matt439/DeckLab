@@ -195,11 +195,21 @@ run('shopping-card-links', async review => {
         await checkbox.focus(); await page.keyboard.press('Space'); assert.equal(await checkbox.isChecked(), true);
       }
       await dialog.getByRole('button', {name: 'Show what to buy', exact: true}).focus(); await page.keyboard.press('Enter');
-      await page.locator('.shop-combined-card').waitFor();
+      const combinedCard = page.locator('.shop-combined-card');
+      await combinedCard.waitFor();
       assert.deepEqual(result.combined_requests, [DECKS.map(deck => deck.id).join(',')]);
+      const combinedSummary = combinedCard.locator('summary');
+      assert((await combinedSummary.boundingBox()).height >= 44, 'Combined card disclosure lost its touch target');
+      assert.match(await combinedCard.innerText(), /6 copies to buy/);
+      assert.match(await combinedCard.innerText(), /Not queued/);
+      const combinedLinks = combinedCard.locator('.shop-missing-decks a');
+      assert.equal(await combinedLinks.first().isVisible(), false, 'Combined card starts with its deck links expanded');
+      result.combined_closed_height = (await combinedCard.boundingBox()).height;
+      await combinedSummary.focus(); await page.keyboard.press('Enter');
       result.combined = await measure(page); geometry(result.combined);
       assert.equal(result.combined.scrollWidth > result.combined.clientWidth, false, 'Combined missing-card page overflowed');
-      const combinedLinks = page.locator('.shop-combined-card .shop-missing-decks a');
+      assert(await combinedLinks.first().isVisible());
+      result.combined_expanded_height = (await combinedCard.boundingBox()).height;
       assert.equal(await combinedLinks.count(), 3);
       assert.deepEqual(await combinedLinks.evaluateAll(nodes => nodes.map(node => node.getAttribute('href'))),
         DECKS.map((deck, i) => `#/deck?id=${encodeURIComponent(deck.id)}&v=target&tab=cards${i === 2 ? '' : '&filter=missing'}`));

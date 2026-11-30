@@ -53,6 +53,11 @@ function gbHere(view) {
 /** Draw Popular decks into drawHome's section: the format control in head, then the board. */
 function gbDraw(section, view, head, library) {
   view.token ??= routeToken; view.profile ??= state.profile?.id;
+  if (view.gbEntries && view.gbRevision !== library.decks_revision) {
+    gbCancel(view);
+    view.gbEntries.clear();
+  }
+  view.gbRevision = library.decks_revision;
   view.gbSummaries = new Map((library.decks || []).map(deck => [deck.id, deck]));
   view.gbEntries ||= new Map();
   if (!GB_FORMATS.some(([f]) => f === view.gbFormat)) {
@@ -90,10 +95,11 @@ async function gbRefresh(view, fresh = null, { force = false } = {}) {
   const format = view.gbFormat;
   const entry = view.gbEntries.get(format) || { answer: null, error: null, asked: 0 };
   view.gbEntries.set(format, entry);
+  // Switch the visible rows and their actions together with the pressed format, even on a cache hit.
+  if (view.gbHost.dataset.format !== format) gbDrawEntry(view, entry);
   if (view.gbRequest) {
     const other = view.gbRequest.format !== format;
     view.gbAgain ||= force || other;
-    if (other) gbDrawEntry(view, entry);
     return;
   }
   const playing = (entry.answer?.rows || []).some((r) => r.playing);
@@ -109,7 +115,6 @@ async function gbRefresh(view, fresh = null, { force = false } = {}) {
     } };
   const deadline = setTimeout(() => request.abort(true), GB_DEADLINE_MS);
   view.gbRequest = request; entry.asked = Date.now(); entry.loading = true;
-  if (!entry.answer && !entry.error) gbDrawEntry(view, entry);
   try {
     const answer = await Promise.race([api(`/api/gauntlet/board?format=${encodeURIComponent(format)}`,
       { signal: controller.signal }), cancelled]);
@@ -123,10 +128,12 @@ async function gbRefresh(view, fresh = null, { force = false } = {}) {
   } finally {
     clearTimeout(deadline);
     entry.loading = false;
-    if (view.gbRequest === request) view.gbRequest = null;
-    if (gbHere(view)) {
-      if (view.gbAgain || view.gbFormat !== format) { view.gbAgain = false; gbRefresh(view, null, { force: true }); }
-      else { gbDrawEntry(view, entry); gbSchedule(view, entry); }
+    if (view.gbRequest === request) {
+      view.gbRequest = null;
+      if (gbHere(view)) {
+        if (view.gbAgain || view.gbFormat !== format) { view.gbAgain = false; gbRefresh(view, null, { force: true }); }
+        else { gbDrawEntry(view, entry); gbSchedule(view, entry); }
+      }
     }
   }
 }
@@ -151,6 +158,7 @@ function gbCancel(view) {
 function gbDrawEntry(view, entry) {
   const host = view.gbHost;
   if (!host) return;
+  host.dataset.format = view.gbFormat;
   const a = entry.answer, words = gbFormatWords(view.gbFormat);
   const failed = entry.error ? loadFailed("Popular decks", entry.error,
     () => gbRefresh(view, null, { force: true })) : null;

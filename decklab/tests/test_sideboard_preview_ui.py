@@ -80,6 +80,25 @@ class SideboardPreviewUiTests(unittest.TestCase):
           assert.equal(calls.length,0);assert.equal(writes.length,0);
         """)
 
+    def test_game_log_only_offers_revision_with_permission_and_both_list_versions(self):
+        self.run_js("""
+          const saved=entry(), {deck,opponent}=saved.record;
+          const revise=(lists,changes={})=>playPlanCard({...saved,...changes},{lists});
+          const readonly=revise([deck,opponent],{editable:false});
+          assert(!buttonText(readonly,'Revise this plan'));assert(buttonText(readonly,'Preview post-board list'));
+          for(const lists of [[deck,{...opponent,version:'target'}],[opponent],[{...deck,id:'casual/other'},opponent]]){
+            const historical=revise(lists);
+            assert(!buttonText(historical,'Revise this plan'));
+            assert(historical.textContent.includes('A saved decklist is unavailable.'));
+          }
+          const changed=revise([{...deck,sha256:shaC},opponent]);
+          assert(buttonText(changed,'Revise this plan'));assert(changed.textContent.includes('A decklist has changed'));
+          for(const key of ['hidden','removed']){
+            const retained=revise([deck],{record:{...saved.record,opponent:{title:'A deck',[key]:true}}});
+            assert(buttonText(retained,'Revise this plan'));assert(!retained.textContent.includes('A saved decklist is unavailable.'));
+          }
+        """)
+
     def test_hidden_removed_or_unsigned_plan_has_no_preview_request_or_hidden_name(self):
         self.run_js("""
           for(const key of ['hidden','removed']){const saved=entry();saved.record.opponent={title:'PRIVATE DECK', [key]:true};

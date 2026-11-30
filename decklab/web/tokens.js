@@ -574,11 +574,13 @@ function tokensActive(view) {
 
 function drawTokens(data, token, space = HOME_SPACE) {
   const root = el("div", { class: "tok-page" });
+  const searchKey = `tokens.search.${state.profile.id}.${space}`;
+  local.remove("tokens.search"); // Older devices kept one search for everyone.
   // A server that doesn't know spaces yet answers with home's list and no "space": a person's isn't shown.
   const unsupported = space !== HOME_SPACE && data.space === undefined;
   const view = { root, token, profile: state.profile.id, seq: 0, data: unsupported ? { ...data, rows: [], missing: [], incoming: [] } : data,
     busy: false, space, canEdit: canEditSpace(space) && !unsupported,
-    filter: local.get("tokens.filter") || "all", search: local.get("tokens.search") || "" };
+    filter: local.get("tokens.filter") || "all", searchKey, search: local.get(searchKey) || "" };
   if (!TOK_FILTERS.some(([key]) => key === view.filter)) view.filter = "all";
   view.message = el("div", { class: "tok-message", role: "status", "aria-live": "polite" });
   view.notices = el("div");
@@ -590,7 +592,10 @@ function drawTokens(data, token, space = HOME_SPACE) {
     onclick: () => { view.filter = key; local.set("tokens.filter", key); updateTokens(view); } }));
   const search = el("input", { id: "tok-search", type: "search", autocomplete: "off", spellcheck: "false",
     placeholder: "Search: Zombie, Treasure…", value: view.search,
-    oninput: () => { view.search = search.value; local.set("tokens.search", search.value); drawTokenList(view); } });
+    oninput: () => {
+      if (!tokensActive(view)) return;
+      view.search = search.value; local.set(searchKey, search.value); drawTokenList(view);
+    } });
   view.searchInput = search;
   add(root, [
     ...pageHead({ title: space === HOME_SPACE ? routeH1("tokens") : `${spaceName(space)}'s tokens`,
@@ -701,7 +706,7 @@ function drawTokenList(view) {
       text: "Clear the search and filter", onclick: () => {
         if (!tokensActive(view)) return;
         view.search = ""; view.filter = "all";
-        local.set("tokens.search", ""); local.set("tokens.filter", "all");
+        local.remove(view.searchKey); local.set("tokens.filter", "all");
         if (view.searchInput) view.searchInput.value = "";
         updateTokens(view);
         if (view.searchInput) view.searchInput.focus();

@@ -155,6 +155,54 @@ class AccessoriesUiTests(unittest.TestCase):
           assert.equal(main.querySelector('.acc-tile').querySelector('img').getAttribute('src'), `${original}&size=thumb`);
         """)
 
+    def test_picker_uses_current_holder_rights_and_only_loads_the_library_for_older_answers(self):
+        self.run_js(self.ACCESSORIES + """
+          const reads = [];
+          let current = {...data, holders_options: data.holders_options.map(o => ({...o, editable: true}))};
+          api = async path => { reads.push(path); return path === '/api/accessories' ? current : {decks: []}; };
+          const open = () => kitPicker({holder: 'casual/gruul', field:'sleeves'});
+          state.library = null;
+          let sheet = open(); await settle();
+          same(reads, ['/api/accessories']);
+          assert(sheet.dialog.textContent.includes('Dragon Shield Matte'));
+          sheet.close();
+          current.holders_options[1].editable = false;
+          sheet = open(); await settle();
+          assert(sheet.dialog.textContent.includes('no longer change'));
+          assert.equal(sheet.dialog.querySelector('.acc-pick-tile'), null);
+          sheet.close();
+          reads.length = 0; current = data;
+          sheet = open(); await settle();
+          same(reads, ['/api/accessories', '/api/decks']);
+          assert(sheet.dialog.querySelector('.acc-pick-tile'));
+          sheet.close();
+        """)
+
+    def test_saved_accessory_with_unavailable_list_refreshes_without_resending(self):
+        self.run_js(self.ACCESSORIES + """
+          const view = drawAccessories(data, routeToken), calls = [];
+          const answer = {saved:true, changed_id:'item', data:null, warnings:['Saved, but the list could not be reloaded.']};
+          api = async path => { calls.push(path); return data; };
+          apiWrite = async () => { throw Error('Unexpected write'); };
+          accShow(view, null, 'Item added.', answer.warnings);
+          assert(view.message.textContent.includes('Item added.'));
+          assert(view.message.textContent.includes(answer.warnings[0]));
+          button(view.message, 'Refresh accessories').click(); await settle();
+          assert(view.message.textContent.includes('up to date'));
+          same(calls, ['/api/accessories']);
+          let added;
+          openAccessorySheet = opts => { added = opts.onSaved; };
+          const sheet = kitPicker({holder:'casual/gruul', field:'sleeves'});
+          await settle(); sheet.dialog.querySelector('.acc-pick-add').click();
+          added(answer, 'Item added.');
+          assert.equal(sheet.dialog.querySelector('.acc-pick-add'), null);
+          assert(sheet.dialog.textContent.includes('Item added.'));
+          button(sheet.dialog, 'Refresh accessories').click(); await settle();
+          assert(sheet.dialog.querySelector('.acc-pick-add'));
+          assert(!sheet.dialog.textContent.includes('Refresh the list to choose it'));
+          sheet.close();
+        """)
+
     def test_accessory_edit_conflict_reapplies_onto_the_latest(self):
         self.run_js(self.ACCESSORIES + """
           clear(main);

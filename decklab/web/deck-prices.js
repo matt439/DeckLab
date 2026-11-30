@@ -192,7 +192,7 @@ function priceTableRoute(screen) {
 
 function conflictsBox(owned, sections) {
   const rows = new Map(owned.rows.map(row => [row.name, row]));
-  const cards = new Map(Object.values(sections || {}).flat().map(line => [line.name, line.card]));
+  const cards = new Map(Object.values(sections || {}).flat().filter(line => line.card).map(line => [line.card.name, line.card]));
   const heldList = conflicts => el("ul", { class: "held-card-list" }, conflicts.map(c => {
     const row = rows.get(c.name);
     const incoming = row?.on_the_way || 0, lent = row?.lent_out || 0;

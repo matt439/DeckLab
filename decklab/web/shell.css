@@ -59,7 +59,11 @@
 }
 .nav-badge[hidden] { display: none; }
 .menu-wrap { position: relative; display: inline-flex; }
-.nav-more-menu { top: calc(100% + var(--s-1)); left: 0; max-height: calc(100dvh - var(--shell-top) - var(--s-3)); overflow-y: auto; }
+.nav-more-menu { top: calc(100% + var(--s-1)); left: 0; }
+.topbar :is(.nav-more-menu, .avatar-menu) {
+  max-height: calc(100dvh - var(--shell-menu-top, 56px) - max(var(--shell-bottom, 0px), env(safe-area-inset-bottom)) - var(--s-2));
+  overflow-y: auto;
+}
 .nav-more-menu .icon, .more-list .icon { color: var(--ink-2); }
 .menu-caret {
   display: inline-block; width: 7px; height: 7px; margin: -3px 0 0 var(--s-2);
@@ -216,6 +220,9 @@ svg.icon-more { stroke-width: 4; }
    --shell-top (tokens.css) is 0 there too. */
 @media (orientation: landscape) and (max-height: 500px) {
   .topbar { position: static; }
+  /* At larger text sizes the primary links wrap within their space, leaving Search and the account reachable. */
+  .topbar-inner { min-height: 56px; height: auto; }
+  .main-nav .nav-items { min-width: 0; flex-wrap: wrap; }
 }
 
 /* ------------------------------------------- casual: the header and tab bar */

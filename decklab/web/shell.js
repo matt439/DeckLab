@@ -129,6 +129,12 @@ function toggleMyDevice() {
 function setUpShell() {
   setUpKeyboardHelp();
   watchPageBar();
+  const header = byId("topbar");
+  if (header && typeof ResizeObserver === "function") {
+    // A short landscape header scrolls away and may wrap. Its menus still need room below the whole header.
+    new ResizeObserver(() => header.style.setProperty("--shell-menu-top",
+      `${Math.ceil(header.getBoundingClientRect().height)}px`)).observe(header);
+  }
   if (typeof setUpGlobalSearch === "function") setUpGlobalSearch();
   const avatar = byId("avatar-button"), menu = byId("avatar-menu");
   if (avatar && menu) wireMenu(avatar, menu);

@@ -92,3 +92,9 @@ These are the implemented screens at the same phone width as the study, using sy
 On the same 393 px Commander fixture, **Commander and key cards** moved from y=2,986 to y=1,208 and the Check deck mana curve from y=3,181 to y=1,573. The Practice link brings **Deal seven** fully into view at 320 px with doubled text. The Simulate walkthrough shows two complete results and the start of a third once the first result is in view.
 
 Repeat the disposable Chromium checks with the `phone-workflows`, `shopping-card-links` and `composition` suites. They include a visible deck with private inventory, missing artwork, no eligible packing decks, current and historical simulation results, and starting and resuming a local pod counter. The household iPhone walkthrough above remains open for Safari, VoiceOver, the native keyboard and recognition with real artwork. [Fixture commands](../ui_review/README.md)
+
+### Follow-up phone walkthrough
+
+- Open a shortage from Shopping, switch deck lists, and choose a substitute from the sideboard. Check that the filter, section and printing still describe the card you tapped.
+- Open a combined shortage or a partially received delivery. At 393 px, a combined shortage shared by three long deck titles takes 133.5 CSS px closed and 319.5 px with its details open. The delivery strip’s **+N** opens on pending cards, with the other parts available below.
+- Turn the phone sideways, enlarge the text and reach the last option in both **More** and the account menu. In the 740 × 360 Chromium fixture, the last More link previously extended 42 CSS px below the viewport even after scrolling the menu to the end. [Shell and Shopping fixture commands](../ui_review/README.md)

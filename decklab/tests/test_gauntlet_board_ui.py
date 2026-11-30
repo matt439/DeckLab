@@ -262,6 +262,48 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert(!other.textContent.includes('started by'));
         """)
 
+    def test_switching_back_shows_the_selected_formats_cached_rows_while_refreshing(self):
+        self.run_js("""
+          const pending=[];api=url=>new Promise(resolve=>pending.push(resolve));
+          open();pending.shift()(board('commander',[row('commander/c','Commander C')]));await settle();
+          button(main,'60-card').click();
+          pending.shift()(board('constructed',[row('casual/a','Casual A')]));await settle();
+          button(main,'Commander').click();
+          const visible=()=>main.querySelector('.gb-row')?.getAttribute('data-deck');
+          assert.equal(visible(),'commander/c');
+          // A quick second switch must restore its own cached actions, even with a read in flight.
+          button(main,'60-card').click();assert.equal(visible(),'casual/a');
+          pending.shift()(board('commander',[row('commander/d','Commander D')]));await settle();
+          assert.equal(visible(),'casual/a');
+          pending.shift()(board('constructed',[row('casual/b','Casual B')]));await settle();
+          assert.equal(visible(),'casual/b');assert.equal(writes.length,0);
+        """)
+
+    def test_library_revision_refresh_drops_cached_formats_and_an_in_flight_old_board(self):
+        self.run_js("""
+          library.decks_revision=data.decks_revision='initial';
+          noteRuns=()=>{};
+          const boards=[];api=(url,options)=>{
+            if(url==='/api/matchups')return Promise.resolve({...data,decks_revision:'revised'});
+            if(url==='/api/decks')return Promise.resolve({...library,decks_revision:'revised'});
+            return new Promise(resolve=>boards.push({url,resolve,signal:options.signal}));
+          };
+          open();boards.shift().resolve(board('commander',[row('commander/c','Old Commander')]));await settle();
+          button(main,'60-card').click();
+          boards.shift().resolve(board('constructed',[row('casual/a','Old casual')]));await settle();
+          button(main,'Commander').click();const oldRead=boards.shift();
+          await matchupRefresh.refresh();await settle();
+          assert(oldRead.signal.aborted);assert(!main.querySelector('.gb-row'));
+          assert.equal(boards.length,1);
+          oldRead.resolve(board('commander',[row('commander/c','Old Commander')]));await settle();
+          assert(!main.querySelector('.gb-row'));
+          boards.shift().resolve(board('commander',[row('commander/d','New Commander')]));await settle();
+          assert.equal(main.querySelector('.gb-title').textContent,'New Commander');
+          button(main,'60-card').click();assert(!main.querySelector('.gb-row'));
+          boards.shift().resolve(board('constructed',[]));await settle();
+          assert(main.textContent.includes('No 60-card decks to test yet.'));assert.equal(writes.length,0);
+        """)
+
     def test_format_switch_reads_that_format_and_late_answers_after_a_profile_change_are_dropped(self):
         self.run_js("""
           const pending=[];api=(url,opts)=>new Promise(resolve=>pending.push({url,resolve}));

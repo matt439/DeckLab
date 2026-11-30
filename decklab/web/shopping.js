@@ -96,7 +96,7 @@ function shopStrip(order, items) {
     const card = item.card || null;
     const label = `${item.quantity > 1 ? `${item.quantity} × ` : ""}${item.name}`;
     const node = el("button", { type: "button", class: "shop-thumb", title: label, "aria-label": label,
-      "aria-haspopup": card ? "dialog" : null, onclick: (e) => (card ? openCard(card, e.currentTarget) : shopContents(order)) },
+      "aria-haspopup": "dialog", onclick: (e) => (card ? openCard(card, e.currentTarget) : shopContents(order)) },
       // The name is always under the picture, so a picture still loading (or one that can't) shows a word tile,
       // never an empty grey box.
       el("span", { class: "shop-thumb-text", "aria-hidden": "true", text: frontName(item.name) }),
@@ -108,23 +108,25 @@ function shopStrip(order, items) {
     return el("li", { class: n >= narrowShown ? "shop-wide-only" : null }, node);
   });
   const more = (shown, cls) => el("li", { class: cls }, el("button", { type: "button", class: "shop-thumb shop-thumb-more",
-    "aria-label": `Show all ${plural(all, "card")}`, onclick: () => shopContents(order) }, `+${copies(items.slice(shown))}`));
+    "aria-label": `Show all ${plural(all, "card")} on the way`, "aria-haspopup": "dialog",
+    onclick: () => shopContents(order) }, `+${copies(items.slice(shown))}`));
   if (narrowShown < items.length) thumbs.push(more(narrowShown, "shop-narrow-only"));
   if (wideShown < items.length) thumbs.push(more(wideShown, "shop-wide-only"));
   return el("ul", { class: "shop-strip", "aria-label": "Cards in this delivery" }, thumbs);
 }
 
-/** Every card of an order's components in a sheet, each row opening the viewer over the whole list. */
+/** Lead with the pending copies counted by the strip; the rest of a part-received order stays available. */
 function shopContents(order) {
   const sheet = openSheet({ title: shopOrderTitle(order), wide: true });
   const group = `contents-${order.id}`;
-  for (const component of order.components || []) {
-    const items = component.items || [];
-    if (!items.length) continue;
-    const many = (order.components || []).filter((c) => (c.items || []).length).length > 1;
-    add(sheet.body, [
-      many ? el("h3", { class: "shop-contents-head", text: shopComponentWords(component) }) : null,
-      el("div", { class: "shop-contents" }, items.map((item) => {
+  const components = (order.components || []).filter(c => c.items?.length);
+  const other = components.some(c => c.status !== "pending")
+    ? el("details", {class: "shop-other-parts"}, el("summary", {text: "Other parts of this order"})) : null;
+  if (other) sheet.body.append(el("h3", {text: "On the way"}));
+  for (const component of components) {
+    add(component.status === "pending" ? sheet.body : other, [
+      components.length > 1 ? el(other ? "h4" : "h3", { class: "shop-contents-head", text: shopComponentWords(component) }) : null,
+      el("div", { class: "shop-contents" }, component.items.map((item) => {
         const printing = [item.set && item.set.toUpperCase(), item.collector_number,
           item.finish && item.finish !== "nonfoil" ? capitalise(item.finish) : null].filter(Boolean).join(" ");
         return cardRow(item.card || null, { qty: item.quantity, name: item.name,
@@ -133,6 +135,7 @@ function shopContents(order) {
           viewerGroup: group, caption: `${item.quantity} in ${shopOrderTitle(order)}` });
       }))]);
   }
+  if (other) sheet.body.append(other);
   sheetActions(sheet, [{ text: "Close", onclick: () => sheet.close() }]);
   return sheet;
 }

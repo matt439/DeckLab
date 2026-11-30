@@ -79,7 +79,7 @@ class ShoppingInteractionTests(unittest.TestCase):
             "shop-narrow-only", "shop-wide-only"]);
           assert.equal(strip[7].textContent, "+8");
           assert.equal(strip[8].textContent, "+6");
-          assert.equal(strip[8].getAttribute("aria-label"), "Show all 14 cards");
+          assert.equal(strip[8].getAttribute("aria-label"), "Show all 14 cards on the way");
           assert.equal(strip[0].getAttribute("data-viewer"), "delivery-2026-10-08-examplegames");
           strip[0].click();
           assert.equal(inspections.at(-1).card.name, "c0");

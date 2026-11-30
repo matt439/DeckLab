@@ -147,7 +147,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("rebaseFields(", _function(script, "showTokenConflict"))
         self.assertIn("function rebaseFields(mine, base, theirs, keys)", _text("core.js"))
         # The search and filter are remembered on the device.
-        self.assertIn('local.get("tokens.search")', script)
+        self.assertIn('local.get(searchKey)', script)
         self.assertIn('local.set("tokens.filter", key)', script)
         css = _text("tokens-page.css")
         for width in ("600px", "1600px"):

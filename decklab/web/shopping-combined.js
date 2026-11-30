@@ -223,16 +223,18 @@ function shopCombinedRow(item, queue = []) {
   const freeNow = Math.max(0, item.need - item.missing - incoming);
   const row = cardRow(item.card || null, {name: item.name, aside: null,
     meta: `${plural(item.missing, "copy", "copies")} to buy · ${item.need} wanted · ${freeNow} available now`,
-    unknownMeta: "Missing from the chosen Planned lists", viewerGroup: "shopping-combined"});
+    chips: [shopQueuedChip(queued)], viewerGroup: "shopping-combined"});
   const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
     (item.decks || []).map(deck => el("li", {},
       el("a", {href: shopCombinedDeckHref(deck)}, el("span", {class: "shop-missing-deck-label"}, deck.title,
         el("span", {class: "shop-missing-count", text: ` ×${deck.need}`}))))));
-  const chips = [shopQueuedChip(queued), competing > 0 ? status("warn", `${competing} more because the decks share it`) : null,
+  const chips = [competing > 0 ? status("warn", `${competing} more because the decks share it`) : null,
     item.lent_out ? status("warn", `${item.lent_out} lent out`) : null,
     ...(item.on_the_way || []).map(way => status("info", `${way.copies} on the way (${way.source})`))].filter(Boolean);
   const held = (item.held_elsewhere || []).length ? el("small", {class: "shop-combined-held",
     text: "Held by " + item.held_elsewhere.map(h => `${h.title} ×${h.copies}`).join(", ")}) : null;
-  return el("article", {class: "shop-missing-card shop-combined-card", "data-combined-card": item.name}, row, wants,
-    el("div", {class: "shop-missing-facts"}, chips), shopQueuedList(queued), held);
+  return el("article", {class: "shop-missing-card shop-combined-card", "data-combined-card": item.name}, row,
+    el("details", {class: "shop-missing-details"},
+      el("summary", {text: "Decks and available copies", "aria-label": `Decks and available copies for ${item.name}`}),
+      wants, el("div", {class: "shop-missing-facts"}, chips), shopQueuedList(queued), held));
 }

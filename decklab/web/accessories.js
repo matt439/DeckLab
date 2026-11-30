@@ -423,16 +423,20 @@ function setAccessoriesBusy(view, busy) {
 
 /** Show a new answer's list: the page drawn again, and what happened said (and toasted). */
 function accShow(view, data, message, warnings) {
-  view.data = data;
-  view.busy = false;
   invalidateLibrary();               // the library shows each deck's sleeves
-  updateAccessories(view);
+  if (data) {
+    view.data = data;
+    view.busy = false;
+    updateAccessories(view);
+  } else setAccessoriesBusy(view, false);
   clear(view.message);
   if (message) {
     view.message.append(el("p", { text: message }));
     toast(message);
   }
   add(view.message, [warningsBox(warnings, "Worth checking")]);
+  if (!data) view.message.append(el("button", { type: "button", class: "btn", text: "Refresh accessories",
+    onclick: () => refreshAccessories(view) }));
 }
 
 async function refreshAccessories(view) {
@@ -889,14 +893,25 @@ function kitPicker({ holder, field = "sleeves", need = null, current = null, hol
 
 async function loadKitPicker(ctx) {
   if (!accDialogHere(ctx.sheet)) return;
+  clear(ctx.message);
   clear(ctx.grid).append(loadingBox("Loading the accessories list…"));
   try {
     const data = await api("/api/accessories");
-    // canEditDeckId reads the library: which other holders' kit this viewer may move here.
-    if (!state.library) cacheLibrary(await api("/api/decks").catch(() => null));
     if (!accDialogHere(ctx.sheet)) return;
+    // Older responses omit holder editability. Only those need the library to check a move.
+    const holders = data.holders_options;
+    ctx.legacyHolders = !Array.isArray(holders) || holders.some(holder => typeof holder.editable !== "boolean");
+    if (ctx.legacyHolders && !state.library) {
+      const library = await api("/api/decks").catch(() => null);
+      if (!accDialogHere(ctx.sheet)) return;
+      if (library) cacheLibrary(library);
+    }
     ctx.data = data;
     const option = (data.holders_options || []).find((o) => o.id === ctx.holder);
+    if (option?.editable === false) {
+      clear(ctx.grid).append(note("You can no longer change this holder's sleeves or deck box."));
+      return;
+    }
     if (option) {
       ctx.owner = option.owner || null;
       ctx.current = option[ctx.field] || "";
@@ -976,7 +991,7 @@ async function pickKit(ctx, item) {
     const movable = (h) => {
       if (!h.holder) return false;
       const source = (ctx.data.holders_options || []).find((o) => o.id === h.holder);
-      return source?.editable ?? (h.holder.startsWith("product/") || canEditDeckId(h.holder));
+      return source?.editable ?? (ctx.legacyHolders && (h.holder.startsWith("product/") || canEditDeckId(h.holder)));
     };
     if (taken && !others.some(movable)) {
       // Only decks the viewer can't see ("one of Sam's decks") or change have every box: there's nothing to move here.
@@ -1043,6 +1058,12 @@ function addFromPicker(ctx) {
     onSaved: (answer, words) => {
       if (!accDialogHere(ctx.sheet)) return;
       toast(words);
+      if (!answer.data) {
+        clear(ctx.message).append(el("p", {text: `${words} Refresh the list to choose it for this holder.`}));
+        clear(ctx.grid).append(el("button", {type: "button", class: "btn", text: "Refresh accessories",
+          onclick: () => loadKitPicker(ctx)}));
+        return;
+      }
       ctx.data = answer.data;
       drawKitPicker(ctx);
       const row = (answer.data.items || []).find((item) => item.id === answer.changed_id);

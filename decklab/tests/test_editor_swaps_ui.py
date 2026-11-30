@@ -127,6 +127,76 @@ class EditorSwapsUiTests(unittest.TestCase):
           assert.equal(line("Spark").qty, 1);
         """)
 
+    def test_sideboard_link_keeps_its_section_resolved_name_and_quantity(self):
+        self.run_js("""
+          playNow();
+          const side = newLine({qty: 1, name: "lightning bolt", card: bolt});
+          editor.lists.Sideboard.push(side);
+          assert(swapsAvailableFor(side));
+          const params = new URLSearchParams({v: "owned", swap: "Lightning Bolt", swapSection: "Sideboard"});
+          openSwapsFromRoute(params, editor.id); await settle();
+          same(posts[0][1].card, "Lightning Bolt");
+          const [sheet] = dialogs();
+          assert(sheet.textContent.includes("1 copy · Sideboard"));
+          const use = sheet.querySelector(".swap-use"); assert.equal(use.textContent, "Use 1");
+          use.click();
+          assert.equal(line("Lightning Bolt").qty, 2);
+          assert(editor.lists.Sideboard.every(l => l.uid !== side.uid));
+          assert(editor.lists.Sideboard.some(l => l.name === "Shock" && l.qty === 1));
+          openSwapsFromRoute(params, editor.id); await settle();
+          assert.equal(dialogs().length, 0); assert(toasts.pop().includes("isn't in that section"));
+        """)
+
+    def test_a_full_basic_land_line_keeps_all_copies_after_a_swap(self):
+        self.run_js("""
+          playNow();
+          line("Forest").qty = MAX_COPIES;
+          applySwap(line("Lightning Bolt").uid, answer.cards[0], {name: "Forest", card: forest, basic: true,
+            note: note("A basic land.")}, 2);
+          same(editor.lists.Deck.filter(l => l.name === "Forest").map(l => l.qty), [MAX_COPIES, 2]);
+          assert(!line("Lightning Bolt"));
+        """)
+
+    def test_link_requires_the_selected_printing_finish_and_category(self):
+        self.run_js("""
+          playNow();
+          const base = line("Lightning Bolt");
+          const extra = values => { const item = newLine({...base, ...values}); editor.lists.Deck.push(item); return item; };
+          Object.assign(base, {set: 'tst', number: '1', finish: 'nonfoil', category: 'Burn'});
+          extra({number: '2'}); extra({finish: 'foil'}); extra({finish: 'etched', category: 'Other'});
+          const desired = extra({finish: 'etched'}), any = extra({set: null, number: null, finish: 'foil'});
+          let opened = []; openSwapSheet = uid => opened.push(uid);
+          const params = new URLSearchParams({swap: base.name, swapSection: 'Deck'});
+          for (const item of [desired, any]) {
+            params.set('swapLine', swapLineKey(item));
+            await openSwapsFromRoute(params, editor.id);
+          }
+          same(opened, [desired.uid, any.uid]);
+          editor.lists.Deck = editor.lists.Deck.filter(l => l.uid !== any.uid);
+          await openSwapsFromRoute(params, editor.id);
+          same(opened, [desired.uid, any.uid]); assert(toasts.pop().includes("isn't in this section"));
+        """)
+
+    def test_identical_printings_let_the_player_choose_the_draft_line(self):
+        self.run_js("""
+          playNow();
+          history.replaceState = (_state, _title, hash) => { if (hash) location.hash = hash; };
+          const first = line("Lightning Bolt"), second = newLine({...first, qty: 1});
+          editor.lists.Deck.push(second);
+          const params = new URLSearchParams({swap: first.name, swapSection: 'Deck', swapLine: swapLineKey(first)});
+          let opened = []; openSwapSheet = uid => opened.push(uid);
+          const pick = openSwapsFromRoute(params, editor.id);
+          const [sheet] = dialogs();
+          assert(sheet.textContent.includes('Which line of Lightning Bolt?')); same(opened, []);
+          const choices = sheet.querySelectorAll('button');
+          choices.find(b => b.textContent.includes('Line 3 · 1 copy')).click(); await pick;
+          same(opened, [second.uid]);
+          const next = openSwapsFromRoute(params, editor.id);
+          second.qty = 2;
+          dialogs()[0].querySelectorAll('button').find(b => b.textContent.includes('Line 3')).click(); await next;
+          same(opened, [second.uid]);
+        """)
+
     def test_the_note_goes_in_the_sections_own_style(self):
         self.run_js("""
           const swap = {outQty: 2, outName: "Glorybringer", inQty: 2, inName: "Savage Ventmaw", note: "Weaker."};

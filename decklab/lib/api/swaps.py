@@ -105,7 +105,7 @@ def _swappable(source):
     """{name: section} of the cards of source that may be swapped: in the Deck, else the Sideboard
     (never Commander or Companion)."""
     def exact(line):        # as pool.compare names its rows
-        return cards.resolve(line.name) or line.name
+        return _resolve(line.name) or line.name
 
     out = {}
     for section in reversed(swaps.SWAPPABLE):

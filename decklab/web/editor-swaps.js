@@ -29,7 +29,7 @@ function swapsAvailableFor(line) {
   const found = findLine(line.uid);
   if (!found || !SWAP_SECTIONS.includes(found.section)) return false;
   const a = currentAvailability();
-  const row = a && (a.rows || []).find((r) => r.name === line.name);
+  const row = a && (a.rows || []).find((r) => r.name === resolvedLineName(line));
   return Boolean(row && row.missing > 0);
 }
 
@@ -131,7 +131,7 @@ async function openSwapSheet(uid) {
   const ed = editor;
   const found = ed && findLine(uid);
   if (!found) return;
-  const name = found.line.name;
+  const name = resolvedLineName(found.line);
   const hash = location.hash, profile = state.profile && state.profile.id;
   const here = () => editor === ed && !ed.leaving && location.hash === hash && (state.profile && state.profile.id) === profile;
   const sheet = openSheet({ title: `Substitute cards for ${name}`, side: true });
@@ -148,32 +148,33 @@ async function openSwapSheet(uid) {
       return;
     }
     if (!here() || sheet.closed) return;          // a late answer: the editor, the page or the person changed
-    drawSwapSheet(sheet, uid, answer.cards[0], answer);
+    drawSwapSheet(sheet, found, answer.cards[0], answer);
   };
   await ask();
 }
 
-function drawSwapSheet(sheet, uid, entry, answer) {
+function drawSwapSheet(sheet, {line, section}, entry, answer) {
   const price = entry.aud_each != null
     ? `Buying it: about ${ansMoney(entry.aud_each, answer)} each${answer.price_date ? ` (prices of ${answer.price_date})` : ""}.` : null;
   const rows = entry.candidates.map((c) => {
-    const n = Math.max(1, c.max_qty);
+    const n = Math.min(line.qty, c.max_qty);
     const chips = !c.basic && !c.here ? [status("info", "On the way")] : [];
     return el("li", { class: "swap-row" },
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), chips, viewerGroup: "editor-swaps",
         caption: `${c.name} for ${entry.name}` }),
       el("p", { class: "sub swap-note", text: c.note.text }),
       el("button", { type: "button", class: "btn swap-use", "aria-label": `Use ${n} ${c.name} for ${entry.name}`,
-        text: `Use ${n}`, onclick: () => { sheet.close(); applySwap(uid, entry, c, n); } }));
+        text: `Use ${n}`, onclick: () => { sheet.close(); applySwap(line.uid, entry, c, n); } }));
   });
   add(clear(sheet.body), [
     el("p", { class: "sub swap-head", text: `${plural(entry.missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
+    el("p", { class: "sub", text: lineCaption(line, section) }),
     rows.length ? el("p", { class: "sub", text: "Using a substitute changes your draft. Check and save to apply it to the Alternative list." }) : null,
     price ? el("p", { class: "sub", text: price }) : null,
     rows.length ? el("ul", { class: "swap-list" }, rows) : el("div", { class: "empty swap-none" },
       el("p", { text: "No free card fits (the same type, a shared colour, mana value within 1)." }),
       el("button", { type: "button", class: "btn", text: "Search My collection",
-        onclick: () => { sheet.close(); searchCollectionFor(entry, answer); } })),
+        onclick: () => { sheet.close(); searchCollectionFor({...entry, section}, answer); } })),
     entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
 }
 
@@ -205,10 +206,11 @@ function applySwap(uid, entry, c, n) {
   else ed.lists[section].splice(index, 1);
   const lines = ed.lists[section] || (ed.lists[section] = []);
   const d = c.default;
-  let into = lines.find((l) => l.name === c.name && (d ? l.set === d.set && l.number === d.number && l.finish === d.finish : !l.set))
-    || lines.find((l) => l.name === c.name);
+  const matching = lines.filter(l => resolvedLineName(l) === c.name && l.qty + qty <= MAX_COPIES);
+  let into = matching.find(l => d ? l.set === d.set && l.number === d.number && l.finish === d.finish : !l.set)
+    || matching[0];
   if (into) {
-    into.qty = Math.min(MAX_COPIES, into.qty + qty);
+    into.qty += qty;
   } else {
     into = newLine({ qty, name: c.name, set: d && d.set, number: d && d.number, finish: d ? d.finish : "nonfoil", card: c.card });
     placeLine(lines, into);
@@ -237,7 +239,7 @@ function applySwap(uid, entry, c, n) {
 }
 
 /** #/edit?…&v=owned&swap=<name> and &tab=notes: what the deck page's links open (deck-swaps.js). */
-function openSwapsFromRoute(params, id) {
+async function openSwapsFromRoute(params, id) {
   const ed = editor;
   const swap = params.get("swap"), tab = params.get("tab");
   if (!ed || ed.mode !== "edit" || ed.id !== id || (!swap && tab !== "notes")) return;
@@ -250,7 +252,24 @@ function openSwapsFromRoute(params, id) {
   }
   if (!swap || ed.version !== "owned") return;
   if (noOwnedList()) startOwned();
-  const line = SWAP_SECTIONS.flatMap((s) => editor.lists[s] || []).find((l) => l.name === swap);
-  if (line) openSwapSheet(line.uid);
-  else toast(`${swap} isn't in the ${listName("owned", true)} any more.`);
+  const section = params.get("swapSection"), key = params.get("swapLine");
+  const sections = SWAP_SECTIONS.filter(s => !section || section === s);
+  const matches = sections.flatMap(s => ed.lists[s] || []).filter(l => (l.name === swap || resolvedLineName(l) === swap)
+    && (key === null || swapLineKey(l) === key));
+  if (!matches.length) {
+    if (key !== null) toast(`That printing and category of ${swap} isn't in this section of the ${listName("owned", true)}.`);
+    else if (section) toast(`${swap} isn't in that section of the ${listName("owned", true)}.`);
+    else toast(`${swap} isn't in the ${listName("owned", true)} any more.`);
+    return;
+  }
+  if (matches.length === 1) { openSwapSheet(matches[0].uid); return; }
+  const token = routeToken, profile = state.profile, draft = snapshot(ed);
+  const options = matches.map(line => {
+    const found = findLine(line.uid);
+    return { text: `Line ${found.index + 1} · ${lineCaption(line, found.section)}`, value: line.uid };
+  });
+  const uid = await ask(`Which line of ${swap}?`, ["Choose the line to replace in the Alternative list."],
+    [{ text: "Cancel", value: null }, ...options]);
+  if (uid && editor === ed && !ed.leaving && ed.version === "owned" && routeToken === token && state.profile === profile
+      && location.hash === canonicalHash && snapshot(ed) === draft && matches.includes(findLine(uid)?.line)) openSwapSheet(uid);
 }

@@ -106,7 +106,10 @@ function drawDeck(data, view = { tab: "overview", filter: "all" }) {
     tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
   if (screen.view.part === "guide") reachDeckSection(screen, "sec-guide");
-  if (screen.view.tab === "practice" && !state.scroll.has(location.hash)) reachDeckSection(screen, "sec-hands");
+  if (!state.scroll.has(location.hash)) {
+    if (screen.view.tab === "practice") reachDeckSection(screen, "sec-hands");
+    if (screen.view.tab === "cards" && screen.view.filter !== "all") reachDeckSection(screen, "sec-cards");
+  }
 }
 
 /** Wait until load's ordinary reading-position restore finishes, then reach this route's section. A later
@@ -253,16 +256,18 @@ function deckAddress(screen) {
   else params.delete("part");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
-  // The Planned list / Play-now list links open the other list on the same tab (opened in a new tab too).
+  // Refresh both list links after changing the tab or filter, including links opened in another tab.
   for (const [v, link] of screen.versionLinks || []) {
-    link.setAttribute("href", versionHref(screen.data, v, tab) + (screen.view.part === "guide" ? "&part=guide" : ""));
+    link.setAttribute("href", versionHref(screen.data, v, screen.view));
   }
   syncDeckNeighbours(screen);
 }
 
-/** A list's address on tab (the Overview is the address without one). */
-function versionHref(data, version, tab) {
-  return deckHref(data.summary.id, version) + (tab && tab !== "overview" ? `&tab=${tab}` : "");
+/** Switch lists at the same destination. Cards drops a filter if the new list has no matches. */
+function versionHref(data, version, {tab, filter, part}) {
+  const href = deckHref(data.summary.id, version);
+  if (tab === "overview") return href + (part === "guide" ? "&part=guide" : "");
+  return href + `&tab=${tab}` + (tab === "cards" && filter && filter !== "all" ? `&filter=${filter}` : "");
 }
 
 /** Open a tab of the deck on screen (the banner's Show missing, the Overview's links). */
@@ -667,6 +672,9 @@ function deckGroups(data, by = "type") {
   return groups;
 }
 
+/** Match the inventory and substitute results even when a list uses a front-face name or a variant spelling. */
+function resolvedLineName(line) { return line.card?.name || line.name; }
+
 /** Lines of one section with each card once: {qty, name, card, printings: [{set, number, finish, qty}],
  * category, categories}. categories are the builder's own (deck-categories.js) on any of its lines, each
  * once whatever its case; category the first. byCategory keeps a card's lines in different categories
@@ -674,10 +682,11 @@ function deckGroups(data, by = "type") {
 function mergedLines(lines, byCategory = false) {
   const byName = new Map();
   for (const line of lines) {
-    const key = byCategory ? `${line.name}\n${(line.category || "").toLowerCase()}` : line.name;
+    const name = resolvedLineName(line);
+    const key = byCategory ? `${name}\n${(line.category || "").toLowerCase()}` : name;
     const same = byName.get(key);
-    const printing = { set: line.set, number: line.number, finish: line.finish, qty: line.qty };
     const category = line.category || null;
+    const printing = { set: line.set, number: line.number, finish: line.finish, qty: line.qty, category };
     if (same) {
       same.qty += line.qty;
       same.printings.push(printing);
@@ -685,7 +694,7 @@ function mergedLines(lines, byCategory = false) {
       if (category && !same.categories.some((c) => c.toLowerCase() === category.toLowerCase())) same.categories.push(category);
       continue;
     }
-    byName.set(key, { qty: line.qty, name: line.name, card: line.card, printings: [printing], category,
+    byName.set(key, { qty: line.qty, name, card: line.card, printings: [printing], category,
       categories: category ? [category] : [] });
   }
   return [...byName.values()];

@@ -236,6 +236,30 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(main.querySelector('#sec-hands').scrolled, undefined);
         """)
 
+    def test_filtered_card_links_reach_the_results_and_keep_the_filter_between_lists(self):
+        self.run_js("""
+          const address = deckHref('casual/test', 'target') + '&tab=cards&filter=missing';
+          open(address); flushTimers();
+          const list = main.querySelector('#sec-cards');
+          assert.equal(document.activeElement, list);
+          assert.equal(list.scrolled, 1);
+          const other = main.querySelector('.deck-lists').querySelectorAll('a')[1];
+          assert.equal(other.getAttribute('href'), deckHref('casual/test', 'owned') + '&tab=cards&filter=missing');
+          buttonText(panel('cards').querySelector('.deck-filter'), 'On the way2').click();
+          assert(other.getAttribute('href').endsWith('&tab=cards&filter=coming'));
+          tab('stats').click();
+          assert(other.getAttribute('href').endsWith('&tab=stats'));
+
+          state.scroll.set(address, {y: 900}); open(address); flushTimers();
+          assert.equal(main.querySelector('#sec-cards').scrolled, undefined);
+          const page = makePage(); page.version = 'owned'; page.owned.rows = [];
+          clear(main); location.hash = deckHref('casual/test', 'owned') + '&tab=cards&filter=missing';
+          drawDeck(page, deckViewOf(parseHash().params)); flushTimers();
+          assert(!location.hash.includes('filter='));
+          assert.equal(main.querySelector('#sec-cards').scrolled, undefined);
+          assert(main.querySelector('#sec-cards').textContent.includes('Forest'));
+        """)
+
     def test_banner_answers_can_i_build_it(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');

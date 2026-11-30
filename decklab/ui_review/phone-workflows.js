@@ -76,6 +76,12 @@ async function deckCards(review, page, result) {
   const first = rows.filter({has: page.locator('.card-row small', {hasText: /SFT 9$/})}).filter({hasText: spell.name});
   const candidatesButton = first.getByRole('button', {name: '2 substitutes for Harmonize'});
   await candidatesButton.waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'sec-cards');
+  const firstName = await rows.first().locator('.name').boundingBox();
+  const stickyTabs = await page.locator('.deck-tabs').boundingBox();
+  const bottomBar = await page.locator('#tabbar').boundingBox();
+  assert(firstName && stickyTabs && firstName.y >= stickyTabs.y + stickyTabs.height - 1 &&
+    firstName.y + firstName.height <= (bottomBar?.y ?? result.spec.height), 'The linked card list starts out of view');
   assert.equal(await rows.count(), 4, 'Filtered list lost a section or repeated a missing card');
   assert.equal(await rows.filter({hasText: 'Harmonize'}).count(), 2, 'Same card in two sections lost its printing line');
   assert.match(await rows.filter({hasText: 'SFT 99'}).innerText(), /Harmonize/);
@@ -113,6 +119,10 @@ async function deckCards(review, page, result) {
   assert.match(await sheet.innerText(), /1 on the way/);
   assert.match(await sheet.locator('a[href*="swap="]').getAttribute('href'), /v=owned/);
   await capture(review, page, result, 'substitute-choice');
+  await page.keyboard.press('Escape');
+  await rows.filter({hasText: 'SFT 99'}).getByRole('button', {name: '2 substitutes for Harmonize'}).click();
+  const edit = await sheet.locator('a[href*="swap="]').getAttribute('href');
+  assert.equal(new URLSearchParams(edit.split('?')[1]).get('swapSection'), 'Sideboard');
   await page.keyboard.press('Escape');
   assert.equal(lookups, 1);
 }
@@ -237,6 +247,9 @@ async function realPlay(review, page, result) {
   await secondary.click();
   assert.equal(await secondary.locator('..').getAttribute('open'), '');
   await capture(review, page, result, 'duel-record', secondary);
+  await page.getByLabel('Show games with').selectOption('');
+  await page.waitForURL(url => url.hash === '#/play?history=all');
+  await page.waitForFunction(() => document.activeElement?.id === 'play-games-title');
 }
 
 run('phone-workflows', async review => {

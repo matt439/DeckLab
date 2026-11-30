@@ -184,9 +184,8 @@ function mainCount(sections, kind) {
 
 /** "FDN 227", "PLST E01-54 · foil", or "Any printing" for a line that names no set. */
 function printingText(line) {
-  if (!line || !line.set) return "Any printing";
-  const finish = line.finish && line.finish !== "nonfoil" ? ` · ${line.finish}` : "";
-  return `${line.set.toUpperCase()}${line.number ? ` ${line.number}` : ""}${finish}`;
+  const printing = line?.set ? `${line.set.toUpperCase()}${line.number ? ` ${line.number}` : ""}` : "Any printing";
+  return line?.finish && line.finish !== "nonfoil" ? `${printing} · ${line.finish}` : printing;
 }
 
 /** "deck" (a Commander deck's "99"), "sideboard", "commander". */

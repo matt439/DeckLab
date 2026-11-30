@@ -140,6 +140,11 @@ class SuggestTests(SwapsTestCase):
         self.assertApiError(400, api.swaps.suggest_swaps, SWAP_ID, "both")
         self.assertApiError(400, api.swaps.suggest_swaps, None)
 
+    def test_legacy_set_suffix_uses_the_same_name_as_the_inventory(self):
+        self.write("swap-test", deck_text(DECK.replace("Elvish Mystic (CMM) 648", "Elvish Mystic (cmm)")))
+        answer = api.swaps.suggest_swaps(SWAP_ID, card="Elvish Mystic")
+        self.assertEqual([(c["name"], c["missing"]) for c in answer["cards"]], [("Elvish Mystic", 2)])
+
     def test_a_land_gets_lands_and_basics(self):
         self.write("swap-test", deck_text("Deck\n2 Llanowar Elves (FDN) 227\n1 Emeria's Call (ZNR) 12\n20 Forest"))
         answer = api.swaps.suggest_swaps(SWAP_ID)
