@@ -15,7 +15,7 @@ const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
 const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
-  ["held", "Held elsewhere"], ["lent", "Lent out"]];
+  ["held", "Held elsewhere"]];
 const KEY_CARDS = 6;                    // the deck's key-card pictures
 const CARDS_VIEW_KEY = "deck.cardsView"; // localStorage: "list" or "pictures", the Cards tab's last choice
 
@@ -524,7 +524,7 @@ function cardMarks(data) {
     const labels = rowLabels(r);
     marks.set(r.name, { missing: r.missing, need: r.need,
       coming: labels.on_the_way.reduce((n, [, qty]) => n + qty, 0),
-      sources: rowIncomingSources(r), held: labels.in_use, lent: r.missing ? labels.lent_out || 0 : 0,
+      sources: rowIncomingSources(r), held: labels.in_use,
       printing: ownPrintingWords(r, false), printingFull: ownPrintingWords(r) });    // E2-S30's quiet note
   }
   return marks;
@@ -556,7 +556,7 @@ function lineMarks(groups, marks) {
         toPlace -= quantity;
       }
       byLine.set(line, { missing: line.qty - here - coming, need: line.qty,
-        coming, sources, held: first ? mark.held : [], lent: first ? mark.lent : 0,
+        coming, sources, held: first ? mark.held : [],
         printing: first ? mark.printing : null, printingFull: first ? mark.printingFull : null });
     }
   }
@@ -569,7 +569,6 @@ function markPasses(mark, filter) {
   if (!mark) return false;
   if (filter === "missing") return mark.missing > 0;
   if (filter === "coming") return mark.coming > 0;
-  if (filter === "lent") return mark.lent > 0;
   return mark.held.length > 0;
 }
 
@@ -579,7 +578,6 @@ function markCopies(mark, filter, line) {
   if (!mark) return 0;
   if (filter === "missing") return mark.missing;
   if (filter === "coming") return mark.coming;
-  if (filter === "lent") return mark.lent;
   return mark.held.reduce((n, [, qty]) => n + qty, 0);
 }
 
@@ -604,7 +602,6 @@ function markChips(mark, full = false) {
     chip.classList.add("chip-wrap");
     chips.push(chip);
   }
-  if (mark.lent) chips.push(status("warn", `${mark.lent} lent out`));
   // Which printing the space has of the one the list names: only "another" on the list, both in the viewer.
   const printing = full ? mark.printingFull : mark.printing;
   if (printing) chips.push(status("plain", printing));
@@ -744,7 +741,7 @@ function redrawCards(screen) {
     cardsGroupingToggle(data, () => redrawCards(screen))]);
   const shown = new Set(), parts = [], swapSlots = [];
   const showSwaps = view.filter === "missing" && deckSwapsOffered(data);
-  const filterWords = { missing: "missing", coming: "on the way", held: "held elsewhere", lent: "lent out" }[view.filter];
+  const filterWords = { missing: "missing", coming: "on the way", held: "held elsewhere" }[view.filter];
   for (const group of groups) {
     const lines = group.lines.filter((l) => markPasses(marks.get(l), view.filter));
     if (!lines.length) continue;

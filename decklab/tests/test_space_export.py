@@ -158,6 +158,18 @@ class MemberExportTests(db_support.DbTestCase):
                 self.assertNotIn(b"Private packing", path.read_bytes())
         self.assertEqual(self.match(manifest), manifest)
 
+    def test_retired_loan_records_are_in_the_owning_members_archive(self):
+        for space, borrower in ((SPACE, "Fixture borrower"), ("other", SECRET)):
+            self.change("insert into card_loan (space_id, id, name, set_code, collector_number, finish, "
+                        "quantity, borrower, lent_on) values (%s, %s, 'Opt', 'eld', '59', 'nonfoil', 1, %s, '2026-11-12')",
+                        (space, "c" * 32, borrower))
+        manifest = self.export()
+        self.assertIn("loans.csv", manifest["files"])
+        self.assertEqual((self.dest / "loans.csv").read_text(encoding="utf-8"),
+                         "id,name,set,collector_number,finish,quantity,borrower,lent_on,returned_on,notes\n"
+                         + "c" * 32 + ",Opt,eld,59,nonfoil,1,Fixture borrower,2026-11-12,,\n")
+        self.assertEqual(self.match(manifest), manifest)
+
     def test_export_is_read_only_and_deterministic(self):
         with self.connect() as c:
             before = c.execute("select count(*) from audit.change_set").fetchone()

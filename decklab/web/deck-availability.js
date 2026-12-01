@@ -94,20 +94,17 @@ function deckAvailabilityConfirmed(owned) {
 /** Copies this list needs from the inventory; basic lands are excluded by the pool. */
 function deckAvailability(owned) {
   if (!owned) return null;
-  let here = 0, coming = 0, held = 0, lent = 0;
+  let here = 0, coming = 0, held = 0;
   for (const r of owned.rows) {
     const labels = rowLabels(r);
     const waiting = labels.on_the_way.reduce((n, [, qty]) => n + qty, 0);
     here += Math.max(r.need - r.missing - waiting, 0);
     coming += waiting;
-    if (r.missing) {
-      held += labels.in_use.reduce((n, [, qty]) => n + qty, 0);
-      lent += labels.lent_out || 0;
-    }
+    if (r.missing) held += labels.in_use.reduce((n, [, qty]) => n + qty, 0);
   }
   const t = owned.totals;
   const confirmed = deckAvailabilityConfirmed(owned);
-  return { missing: t.missing, aud: owned.price_error ? null : t.aud_missing, confirmed, here, coming, held, lent,
+  return { missing: t.missing, aud: owned.price_error ? null : t.aud_missing, confirmed, here, coming, held,
     priced: !owned.price_error && !(t.unpriced && t.unpriced.length) };
 }
 
@@ -157,7 +154,6 @@ function availabilityBanner(data, screen) {
     if (a.coming) counts.push(`On the way ${a.coming}`);
     if (needsMain && a.missing) counts.push(missing);
     if (a.held) counts.push(`Held in another deck or product ${a.held}`);
-    if (a.lent) counts.push(`Lent out ${a.lent}`);
     if (a.missing || a.coming) {
       const filter = a.missing ? "missing" : "coming";
       action = el("button", { type: "button", class: "btn deck-avail-action", text: a.missing ? "Show missing" : "Show on the way",

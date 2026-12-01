@@ -43,7 +43,6 @@ ACCESS = MappingProxyType({
     ('GET', 'collection/rows'): 'inventory',
     ('GET', 'collection/storage-map'): 'inventory-edit',
     ('GET', 'collection/download'): 'inventory',
-    ('GET', 'collection/loans'): 'inventory',
     ('GET', 'printings'): 'open',
     ('GET', 'precons'): 'open',
     ('GET', 'precons/list'): 'open',
@@ -54,7 +53,6 @@ ACCESS = MappingProxyType({
     ('GET', 'commanders/candidates'): 'inventory',
     ('GET', 'commanders/candidate'): 'inventory',
     ('GET', 'commanders/eligibility'): 'open',
-    ('POST', 'commanders/draft'): 'inventory',
     ('GET', 'assembly'): 'inventory-edit',
     ('GET', 'compare/shared'): 'deck',
     ('GET', 'compare/deck'): 'deck',
@@ -136,16 +134,12 @@ ACCESS = MappingProxyType({
     ('POST', 'tokens/scan'): 'inventory-edit',
     ('POST', 'tokens/scan/add'): 'inventory-edit',
     ('POST', 'collection/save'): 'inventory-edit',
-    ('POST', 'collection/lend'): 'inventory-edit',
-    ('POST', 'collection/return'): 'inventory-edit',
     ('POST', 'collection/bulk'): 'inventory-edit',
     ('POST', 'collection/locations/bulk'): 'inventory-edit',
     ('POST', 'collection/storage-map'): 'inventory-edit',
     ('POST', 'collection/import/preview'): 'inventory-edit',
     ('POST', 'collection/import/apply'): 'inventory-edit',
     ('POST', 'collection/scan'): 'inventory-edit',
-    ('POST', 'collection/trade/preview'): 'inventory-edit',
-    ('POST', 'collection/trade'): 'inventory-edit',
     ('POST', 'precons/add'): 'inventory-edit',
     ('POST', 'precons/start'): 'inventory-edit',
     ('POST', 'precons/trial/keep'): 'deck-edit',
@@ -161,8 +155,6 @@ ACCESS = MappingProxyType({
     ('POST', 'deck/cuts'): 'deck',
     ('POST', 'deck/bracket-replacements'): 'deck-edit',
     ('POST', 'deck/swaps'): 'deck',
-    ('POST', 'deck/small-swaps'): 'deck',
-    ('POST', 'deck/precon-upgrades'): 'deck',
     ('POST', 'deck/retire'): 'deck-edit',
     ('POST', 'deck/rename/preview'): 'deck-edit',
     ('POST', 'deck/rename'): 'deck-edit',
@@ -341,8 +333,7 @@ def route_tables():
     """Fresh handler bindings, so request-time patches and lazy imports retain one owner."""
     from decklab.lib.api import role_ranges
     from decklab.lib.api import space_download
-    from decklab.lib.api import precon_upgrades, small_swaps
-    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
+    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
                                  maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
     from decklab.lib.api import changes
@@ -355,7 +346,7 @@ def route_tables():
     from decklab.lib.api import deck_cuts
     from decklab.lib.api import bracket_fixes
     from decklab.lib.api import error_reports
-    from decklab.lib.api import collection_loans, collection_storage_map
+    from decklab.lib.api import collection_storage_map
     from decklab.lib.api import product_kit_undo
     from decklab.lib.api import official_changes
     from decklab.lib.api import forge_pods
@@ -380,7 +371,6 @@ def route_tables():
         ("collection", "rows"): (collection_edit.rows_view, ("space",)),
         ("collection", "storage-map"): (collection_storage_map.view, ("space", "section")),
         ("collection", "download"): (collection_edit.download_view, ("space",)),
-        ("collection", "loans"): (collection_loans.loans_view, ("space", "before", "include_returned")),
         ("printings",): (collection_edit.printings_view, ("name",)),
         ("precons",): (precons.precons_view, ("q", "products")),
         ("precons", "list"): (precons.list_view, ("file",)),
@@ -442,7 +432,6 @@ def route_tables():
         ("shopping", "combined"): (_shopping_combined, ("decks",)),
     }
     posts = {
-        ("commanders", "draft"): (commander_draft.preview, MAX_BODY),
         ("activity", "product-kit-undo"): (product_kit_undo.apply, MAX_BODY),
         ("activity", "undo"): activity_undo.apply_undo,
         ("activity", "wishlist-undo"): wishlist_undo.apply_wishlist_undo,
@@ -477,16 +466,12 @@ def route_tables():
         ("tokens", "scan"): (tokens_scan.scan_token, collection_scan.MAX_SCAN_BODY),     # nothing is written
         ("tokens", "scan", "add"): (tokens_scan.add_scanned, tokens_scan.MAX_ADD_BODY),
         ("collection", "save"): collection_edit.save_card,
-        ("collection", "lend"): collection_loans.lend,
-        ("collection", "return"): collection_loans.return_loan,
         ("collection", "bulk"): (collection_edit.bulk_set, collection_edit.MAX_BULK_BODY),
         ("collection", "locations", "bulk"): (collection_locations.bulk_set, collection_edit.MAX_BULK_BODY),
         ("collection", "storage-map"): (collection_storage_map.record, collection_storage_map.MAX_BODY),
         ("collection", "import", "preview"): (collection_edit.import_preview, collection_edit.MAX_IMPORT_BODY),
         ("collection", "import", "apply"): collection_edit.import_apply,
         ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_SCAN_BODY),     # nothing is written
-        ("collection", "trade", "preview"): (collection_trade.preview_trade, collection_trade.MAX_TRADE_BODY),
-        ("collection", "trade"): (collection_trade.save_trade, collection_trade.MAX_TRADE_BODY),
         ("precons", "add"): precons.add_precon,
         ("precons", "start"): precon_coverage.start_deck,
         ("precons", "trial", "keep"): _trial_keep,      # deck.edit on the trial deck
@@ -502,8 +487,6 @@ def route_tables():
         ("deck", "cuts"): (deck_cuts.preview_cuts, deck_cuts.MAX_BODY),
         ("deck", "bracket-replacements"): (bracket_fixes.replacements, bracket_fixes.MAX_BODY),
         ("deck", "swaps"): swaps.suggest_draft_swaps,      # a dry run: nothing is written
-        ("deck", "small-swaps"): small_swaps.suggest_small_swaps,  # read-only recommendations
-        ("deck", "precon-upgrades"): precon_upgrades.suggest_upgrades,  # read-only recommendations
         ("deck", "retire"): retirement.retire_deck,
         ("deck", "rename", "preview"): rename.preview_rename,
         ("deck", "rename"): rename.rename_deck,

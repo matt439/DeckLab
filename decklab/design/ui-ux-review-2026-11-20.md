@@ -48,7 +48,7 @@ Keep the buyer’s typed seller, order details and card rows while refreshing. M
 
 With the only copy of a commander on the way, **Commanders we could build** showed “1 free” and offered **Build from cards free tonight**. The next screen refused because the commander needed a physical copy. Both the candidate response and the refusal were reproduced with fixture inventory, then walked through the phone and desktop controls.
 
-Show **On the way** for that copy and keep **New deck from it** available for planning. Offer the tonight action when the commander, or both members of a pair, can actually come out of storage. Check again at preview in case the collection has changed. This is a mismatch between two built features, E9-S28 and E9-S39. [Candidate counting](../lib/api/commander_candidates.py#L97) · [Candidate actions](../web/commander-candidates.js#L142) · [Tonight’s pool](../lib/api/commander_draft.py#L46)
+Show **On the way** for that copy and keep **New deck from it** available for planning. Offer the tonight action when the commander, or both members of a pair, can actually come out of storage. Check again at preview in case the collection has changed. This is a mismatch between two built features, E9-S28 and E9-S39. [Candidate counting](../lib/api/commander_candidates.py#L97) · [Candidate actions](../web/commander-candidates.js#L142) · [Tonight’s pool](https://github.com/matt439/DeckLab/blob/b330c56904decee40176bbd692bce0bc64e5d329/decklab/lib/api/commander_draft.py#L46)
 
 ## Where the visual hierarchy gets in the way
 

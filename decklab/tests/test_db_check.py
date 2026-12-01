@@ -65,7 +65,7 @@ class CheckTests(_Db):
         self.assertEqual(code, 0, self.said)
         self.assertEqual((data["revision"], data["decks_revision"]), ("1", "1"))
         expected = (["accessories"] + [f"tokens ({s})" for s in spaces.space_ids()]
-                    + ["orders and queue", "printings in box", "card loans", "deck aliases", "deck revisions", "deck texts", "deck lines",
+                    + ["orders and queue", "printings in box", "deck aliases", "deck revisions", "deck texts", "deck lines",
                        "deck headers", "revision rows", "audit trail", "Commander-night notes", "Shops' postage",
                        "Price settings", "storage setups", "collection audits", "field policy", "visibility",
                        "member departures", "files round trip"])
@@ -80,7 +80,6 @@ class CheckTests(_Db):
         for c in checks.values():
             self.assertEqual(set(c), {"name", "ok", "warning", "detail", "seconds"})
             self.assertIsInstance(c["seconds"], float)
-        self.assertFalse(checks["card loans"]["warning"])
         self.assertIn("give the database's snapshot", checks["files round trip"]["detail"])
         self.assertEqual(checks["deck lines"]["detail"], "the lines of 2 decks match their texts")
         self.assertEqual(self.said[-1], f"Check passed (inventory revision 1, decks revision 1): {len(expected)} "

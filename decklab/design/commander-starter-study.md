@@ -1,5 +1,7 @@
 ﻿# Commander starter picks from public precons
 
+Deck Lab retired the automatic Commander list generator on 1 December 2026. This study records how it chose cards at revision `b330c56`.
+
 On 2026-11-20 we gave the starter five published commanders and competing pools, then counted chosen spells that directly advance a printed commander ability. The study calls the production builder with one free copy of each eligible candidate, zero locks, the production role categories and denial tags, and no cached EDHREC affinity. This exercises the fallback used when the commander has no cached recommendations.
 
 ## Inputs and scoring
@@ -30,11 +32,11 @@ All ten lists reached 100 cards including the commander. With Eshki the baseline
 
 Temmet kept every printed Zombie in A. In B it retained Gempalm Polluter, whose two-mana cycling draws a card and triggers the commander, and passed God-Eternal Oketra, Rot Hulk and Twisted Abomination. A secondary review counted six named noncreature cards that can make Zombie tokens or amass Zombies for their controller, including Dread Summons and Dreadhorde Invasion. Of the five available in A and six in B, the baseline chose two in each pool. The revised lists chose all five and all six respectively. These are additional ways for Temmet to build an attacking board. The counts do not estimate the number of tokens made in a game.
 
-A separate focused regression gives Sai a removal-tagged Energy Flux, an artifact spell and plentiful creatures sharing Sai's types. The builder selects the artifact and passes Energy Flux, whose upkeep tax affects its own artifacts. The same check verifies an explicit lock is respected and a sparse pool can still select the card with a tax explanation. Other cases check that a restricted spell trigger gets no blanket claim for a board wipe and that an opponent-only graveyard effect earns no own-graveyard reason. These fixtures exercise specific rules interactions outside the ten-list comparison. Neither evaluation measures win rate or whole-deck power. [Commander starter regressions](../tests/test_commander_draft.py)
+A separate focused regression gives Sai a removal-tagged Energy Flux, an artifact spell and plentiful creatures sharing Sai's types. The builder selects the artifact and passes Energy Flux, whose upkeep tax affects its own artifacts. The same check verifies an explicit lock is respected and a sparse pool can still select the card with a tax explanation. Other cases check that a restricted spell trigger gets no blanket claim for a board wipe and that an opponent-only graveyard effect earns no own-graveyard reason. These fixtures exercise specific rules interactions outside the ten-list comparison. Neither evaluation measures win rate or whole-deck power. [Commander starter regressions](https://github.com/matt439/DeckLab/blob/b330c56904decee40176bbd692bce0bc64e5d329/decklab/tests/test_commander_draft.py)
 
 ## Repeating the study
 
-From the repository root run `python -m scripts.study_commander_starters`, optionally with `--details` to print the passed direct cards and other picks. It reads only five public deck files, the card index and Oracle tags. It needs no server or database. The command does not download anything.
+From the root of a checkout of `b330c56`, run `python -m scripts.study_commander_starters`, optionally with `--details` to print the passed direct cards and other picks. It reads only five public deck files, the card index and Oracle tags. It needs no server or database. The command does not download anything.
 
 For an empty checkout, the following optional PowerShell commands fetch only the five MTGJSON deck files and Scryfall's two public bulk inputs, then build the local index. The card and tag downloads are large. Skip the second block when the existing index and tags are available.
 

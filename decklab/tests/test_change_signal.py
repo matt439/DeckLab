@@ -165,7 +165,7 @@ class ChangeSignalTests(PermissionTestCase):
         snapshot = inventory.current()
         with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(stale="OLD_PRIVATE_ERROR")):
             self.assertEqual(self.answer("user2"), {"ready": False})
-        with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(backend="db", loans_ready=False)):
+        with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(backend="db", locations_ready=False)):
             self.assertEqual(self.answer("user2"), {"ready": False})
         with mock.patch.object(self.box.state, "visibility", side_effect=state.Unavailable("PRIVATE_ERROR")), \
                 mock.patch.object(self.box.state, "visibility_cached", side_effect=AssertionError("No cached grant")) as cached:

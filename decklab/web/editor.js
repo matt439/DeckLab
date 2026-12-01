@@ -611,7 +611,7 @@ function showNewDeckUnavailable() {
 function showNewDeck(params, token) {
   if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
   const openPrecon = params.get("open") === "precon";
-  if (openPrecon && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
+  if ((openPrecon || params.has("commander")) && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -638,24 +638,22 @@ function showNewDeck(params, token) {
   }
   const kind = params.get("kind") === "commander" ? "commander" : "casual";
   clear($("#main"));
-  const tonight = kind === "commander" && params.get("commander") && params.get("draft") === "tonight";
-  if (tonight || openPrecon) {
+  const commander = kind === "commander" && params.get("commander");
+  if (commander || openPrecon) {
     const clean = new URLSearchParams({ kind });
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  startEditor({ mode: "new", kind, tonight: tonight ? params : null,
-    onOpen: openPrecon && !tonight ? openBookmarkedPreconStart : null });
-  // Commanders we could build's New deck from it (E9-S28): editor-import.js puts the commander in.
-  if (!tonight && kind === "commander" && params.get("commander")) startFromCommander(params.get("commander"), params.get("partner"));
+  const onOpen = commander ? kept => startFromCommander(commander, params.get("partner"), kept)
+    : openPrecon ? openBookmarkedPreconStart : null;
+  startEditor({ mode: "new", kind, onOpen });
   afterRender();
-  if (tonight) openTonightDraft(params);
 }
 
 function startEditor(opts) {
   disposeEditorSearchDock(editor, { takeover: true });
   const profile = state.profile;
-  const ed = { mode: opts.mode, tonight: opts.tonight, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
+  const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
     brackets: [], sent: {}, removed: [], pos: entryPos(), entryHash: location.hash, entryToken: routeToken,
     pendingDraftKey: opts.pendingDraftKey || null,

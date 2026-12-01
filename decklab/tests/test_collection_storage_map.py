@@ -53,9 +53,9 @@ class StorageMapTests(CollectionEditTestCase):
                "Forest,fdn,280,foil,7,NM,en,full art\n")
         _write(self.box.magic / "locations.csv", "set,collector_number,finish,location\ncon,1,nonfoil,Row 2\n")
         elk = pool.InUse("casual/piled", "Hidden title", "built", Counter({"Llanowar Elves": 2}))
-        loan = pool.InUse("loan/fixture", "Hidden borrower", "lent out", Counter({"Llanowar Elves": 1}),
-                          recorded=Counter({("Llanowar Elves", "fdn", "227", "nonfoil"): 1}))
-        different = pool.Pool(Counter({"Llanowar Elves": 70}), {"Llanowar Elves": [("in the mail", 65)]}, [elk, loan])
+        packed = pool.InUse("casual/packed", "Hidden box", "built", Counter({"Llanowar Elves": 1}),
+                            recorded=Counter({("Llanowar Elves", "fdn", "227", "nonfoil"): 1}))
+        different = pool.Pool(Counter({"Llanowar Elves": 70}), {"Llanowar Elves": [("in the mail", 65)]}, [elk, packed])
         with mock.patch.object(pool, "load_pool", return_value=different):
             answer = storage_map.view()
             self.assertTrue(answer["ready"])

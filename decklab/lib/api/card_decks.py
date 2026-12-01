@@ -6,8 +6,7 @@ anyone else gets the Collection page's 403, word for word (space_param and guard
 nothing tells a hidden space from a missing one. Inside it, a deck the viewer may not see (E10-S30's
 guard.deck_reader; a product deck's name to a viewer outside home's records, inventory_views.named_holder) is
 never named or counted: it is left out of both lists, with no "one of the home decks" line. Its copies still
-leave the shelf. "Free" deducts built decks, intact products and active loans. Loans contribute a
-lent count only and are never included in the deck lists.
+leave the shelf. "Free" deducts copies in built decks and intact products.
 
 Nothing is written.
 """
@@ -55,15 +54,12 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
     records = guard.sees_home_records() if records is None else records
     use, holding, unresolved = {}, {}, {}
     for name in names:
-        holds, held, lent = [], 0, 0
+        holds, held = [], 0
         for deck in p.in_use:
             copies = deck.cards[name]
             if not copies:
                 continue
             held += copies
-            if deck.why == "lent out":
-                lent += copies
-                continue
             holding.setdefault(name, set()).add(deck.id)
             if named_holder(deck.id, sees, records):
                 holds.append({"id": deck.id, "title": deck.title, "why": deck.why, "copies": copies})
@@ -71,7 +67,7 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
         incoming = sum(qty for _, qty in p.on_the_way.get(name, []))
         owned = max(0, p.owned[name] - incoming)
         use[name] = {"holds": holds, "wants": [], "owned": owned, "incoming": incoming,
-                     "free": max(0, owned - held), **({"lent": lent} if lent else {})}
+                     "free": max(0, owned - held)}
     order = {"building": 0, "idea": 1}
     decks_complete = True
     for summary in summaries:
@@ -104,7 +100,7 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
 def card_decks(name, space=None):
     """{"name" (exact), "space", "basic", "holds": [{"id", "title", "why" ("built" or "intact product"),
     "copies"}], "wants": [{"id", "title", "status", "copies"}], "more" (a list was cut at MAX_DECKS),
-    "owned", "incoming", "free", "lent" (active loan copies, if any),
+    "owned", "incoming", "free",
     "decks_complete" (all eligible visible lists could be read)}.
 
     holds: the decks whose physical copies are the card's (built decks first, then intact products, each by
@@ -139,6 +135,4 @@ def card_decks(name, space=None):
                   decks_complete=found["decks_complete"],
                   more=len(holds) > MAX_DECKS or len(wants) > MAX_DECKS,
                   owned=found["owned"], incoming=found["incoming"], free=found["free"])
-    if "lent" in found:
-        answer["lent"] = found["lent"]
     return answer

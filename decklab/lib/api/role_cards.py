@@ -35,7 +35,7 @@ def role_cards(deck_id=None, version=None):
     commanders' colour identity, WUBRG order), "tags_available" (False when the card data holds no role
     tag at all: then every role is untagged and lists nothing), "roles": [{"role", "tag" (its Scryfall
     oracle tag), "tagged" (whether the card data holds that tag's cards), "cards": [{"name", "card",
-    "free" (copies available to this deck including incoming, after other holds and loans),
+    "free" (copies available to this deck including incoming, after other holds),
     "here" (of those, copies physically free now)}], "more" (candidates not listed)}] in cards.ROLES' order,
     "warnings"}.
 

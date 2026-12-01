@@ -587,12 +587,6 @@ def run(dbname=None, say=backup.say):
                     result.sub(f"tokens ({space})", _tokens(space))
                 result.sub("orders and queue", _orders)
                 result.sub("printings in box", _printings_in_box)
-                def loans_check():
-                    from decklab.lib.inventory import ops_loans
-                    ops_loans.check_invariants(inv)
-                    ops_loans.check_holders(inv)
-                    return True, False, "Open loans fit the collection and physical holders"
-                result.sub("card loans", loans_check)
         result.sub("deck aliases", _deck_aliases(c), c)
         result.sub("deck revisions", _deck_revisions(c), c)
         result.sub("deck texts", _deck_texts(c), c)

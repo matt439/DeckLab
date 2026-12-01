@@ -70,9 +70,7 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           const link = ctx.area.querySelector('.ccand-actions').querySelector('a');
           assert.equal(link.textContent, 'New deck from it');
           assert.equal(link.getAttribute('href'), "#/new?kind=commander&commander=Kraum%2C+Ludevic%27s+Opus");
-          const build = ctx.area.querySelector('.ccand-actions').querySelectorAll('a')[1];
-          assert.equal(build.textContent, 'Build from cards free tonight');
-          assert.equal(build.getAttribute('href'), link.getAttribute('href') + '&draft=tonight');
+          assert.equal(ctx.area.querySelector('.ccand-actions').querySelectorAll('a').length, 1);
           // See EDHREC ideas: deck-edhrec.js's sheet for this commander and space, no deck.
           ctx.area.querySelector('.ccand-actions').querySelector('button').click(); await flush();
           assert.equal(asked[2], "/api/deck/edhrec?commander=Kraum%2C%20Ludevic's%20Opus&space=home");
@@ -177,16 +175,13 @@ class CommanderPairsUiTests(unittest.TestCase):
           api = async (path) => path.startsWith('/api/commanders/candidate?') ? CARDS : WITH;
           const ctx = openCommanderCandidates(cv); await flush();
           const list = ctx.area.textContent;
-          assert(list.indexOf('Held or lent out') > list.indexOf('Kraum, Ludevic'), list);
+          assert(list.indexOf('Held in decks or products') > list.indexOf('Kraum, Ludevic'), list);
           const held = ctx.area.querySelector('.ccand-held-list');
           assert(held.textContent.includes('in Ghalta Stompy and one of the home decks'), held.textContent);
           assert.equal(ctx.area.querySelectorAll('.ccand-held').length, 1);
           held.querySelector('.pcov-pick').click(); await flush();
           const words = ctx.area.textContent;
           assert(words.includes('Every copy is in Ghalta Stompy and one of the home decks') && words.includes('None free'), words);
-          openCandidate(ctx, {...HELD, held_by: [{id:null, title:'lent out', quantity:1}]});
-          await flush();
-          assert(ctx.area.textContent.includes('Every copy is lent out.'));
         """)
 
     def test_single_and_pair_arrivals_keep_only_the_planning_action(self):

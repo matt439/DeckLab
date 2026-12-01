@@ -10,8 +10,6 @@
                      [--remove-missing] [--dry-run]    many rows changed or removed, as one change
     collection precons [QUERY ...]                     published precons' CODEs (MTGJSON's paper decks)
     collection add-precon CODE [--space S] [--title T] [--bonus-cards include|skip] -m MESSAGE [--dry-run]
-    collection trade --out FILE --in FILE [--space S] [--with T] -m MESSAGE [--dry-run]
-                                                       a trade as one change (collection_trade.py)
 
 merge replaces scripts/merge_cards.py: each FILE (collection.csv's columns, or a product list's)
 is checked as the importer always checked it (rules.parse_cards: every column, a set code, a
@@ -78,8 +76,6 @@ def register(sub):
     p = sub.add_parser("collection", help="List or merge cards into a space's collection.",
                        description="List a space's collection, or merge card files into it.")
     verbs = p.add_subparsers(dest="verb", required=True, metavar="verb")
-    from . import inv_loans
-    inv_loans.register(verbs)
     sp = verbs.add_parser("list", help="Print a space's collection as CSV, in the collection's columns.")
     sp.add_argument("--space", default=paths.HOME, help="the space (home by default)")
     sp.set_defaults(func=_list)
@@ -161,8 +157,6 @@ def register(sub):
                     help="full source SHA shown by --dry-run; required with --token-rows")
     cli_actor.add_argument(sp)
     sp.set_defaults(func=_add_precon)
-    from decklab.db import collection_trade
-    collection_trade.add_parser(verbs)
 
 
 def _space(space):
@@ -526,11 +520,10 @@ def _matched(new):
     return new
 
 
-def _save(args, op, snapshot, title, actor, reason, would, did, message=None):
-    """edit's, apply's and trade's shared end: op previewed against snapshot, then for --dry-run
-    the lines would and the in-use warnings, else op saved
-    (with message, -m when not given) and the lines did. A reduction below what built decks or
-    intact products hold is refused (exit 1) unless --allow-in-use."""
+def _save(args, op, snapshot, title, actor, reason, would, did):
+    """Preview an edit or apply against the snapshot. For --dry-run, show the proposed changes
+    and in-use warnings. Otherwise save and report the changes. Reductions below the copies
+    held by built decks or intact products require --allow-in-use."""
     with inventory.pinned(snapshot):
         after, _ = inventory.preview(op)
     in_use = _in_use(snapshot, after, args.space)
@@ -550,7 +543,7 @@ def _save(args, op, snapshot, title, actor, reason, would, did, message=None):
         print("Check with Matt, then run it again with --allow-in-use.", file=sys.stderr)
         return 1
     try:
-        inventory.apply(op, actor, message or args.message.strip(), reason=reason or None,
+        inventory.apply(op, actor, args.message.strip(), reason=reason or None,
                         expected_revision=snapshot.revision)
     except (ops.Stale, ops.Missing, ops.DemandChanged):
         raise inventory.Conflict(f"{title} changed meanwhile; list it again and retry.") from None

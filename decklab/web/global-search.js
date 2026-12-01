@@ -271,7 +271,7 @@ function gsCounts(item) {
   const available = item.free != null ? `${num(item.free)} free now`
     : item.owned != null ? `${num(item.owned)} owned` : "";
   const parts = [available, item.decks == null && item.in_use > 0 ? `${num(item.in_use)} held` : null,
-    item.lent > 0 ? `${num(item.lent)} lent out` : null, item.incoming > 0 ? `${num(item.incoming)} on the way` : null,
+    item.incoming > 0 ? `${num(item.incoming)} on the way` : null,
     gsDeckCount(item)];
   return parts.filter(Boolean).join(" · ");
 }

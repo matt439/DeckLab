@@ -1,6 +1,6 @@
 # Deck Lab simplification plan
 
-**1 December 2026 · Four numbered workflows implemented. Published precon lists now use ordinary deck ideas.**
+**1 December 2026 · The four workflows and the review of further candidates are complete.**
 
 Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
 
@@ -95,7 +95,7 @@ Cut the summed report of independently calculated shortages, comparisons between
 
 Home can review those quantities against the purchase queue, or use **Record ordered cards** to enter the printings actually purchased. **Orders & deliveries** keeps the incoming orders, receipts, follow-ups and history. The summed shortage report, buying-plan comparison, alternative shop baskets, postage optimization, price history, buy-under targets and reprint monitoring have retired. A queue row can retain a dated shop reference.
 
-The [buying walkthrough](../ui_review/buying-list.js) follows the one-copy case through the home and personal shopping lists, the home queue, order and packing preview. It also records one corrected printing from a two-copy delivery and checks the outstanding printing and the unrelated deck’s revision. The [allocation fixtures](../tests/test_shopping_combined.py) cover foreign deck IDs, loans and unavailable collection data.
+The [buying walkthrough](../ui_review/buying-list.js) follows the one-copy case through the home and personal shopping lists, the home queue, order and packing preview. It also records one corrected printing from a two-copy delivery and checks the outstanding printing and the unrelated deck’s revision. The [allocation fixtures](../tests/test_shopping_combined.py) cover foreign deck IDs, cards held by other decks and unavailable collection data.
 
 ### Further candidates
 
@@ -105,15 +105,17 @@ Old trial bookmarks lead into the new-deck editor and respect an existing draft.
 
 **Completion check.** In Chromium, home and personal collectors each saved the same 60-card published list, opened its tests, then recorded the owned precon. Only the physical intake added the eight tracked copies. A public reader could read an older trial's archived test. The collector converted the trial and reopened the same eight-game result and tested list at the original address. [Published-list walkthrough](../ui_review/precon-ideas.js)
 
-Each remaining candidate can be selected separately.
+**Decisions implemented on 1 December**
 
-| Candidate | Follow-up from the review |
+| Feature | Decision |
 |---|---|
-| Automatic Commander deck generator | Recommended next. **Build from cards free tonight** proposes an entire list. The player can already choose the same commander or pair, find free cards by role, and edit or test the deck. Applied suggestions are ordinary deck lines. Keep those lines, saved drafts and commander links if the generator is retired. [Commander candidates](../web/commander-candidates.js) · [Draft generator](../lib/decks/commander_draft.py) |
-| Specialist swap assistants | Review the casual **Suggest a small swap** and the precon **Find early interaction** flows together. Both produce proposed edits. Keep manual Considering moves, the owned-card finder, ordinary replacements in Analysis and saved test results. [Casual suggestions](../lib/api/small_swaps.py) · [Precon upgrades](../lib/api/precon_upgrades.py) |
-| Trade and loan administration | Any cut to new trade or loan entry must keep eligible whole-trade Undo and private returns for outstanding loans. Each lent printing still counts against free supply until returned. [Trade Undo](../lib/inventory/undo_mixed.py) · [Loan operations](../lib/inventory/ops_loans.py) |
-| Advanced intake scanners | Revisit after the household compares capture modes on a known stack. Box and storage audits share photo, grid and manual inputs with intake. Preserve those inputs and reviewed import. [Timing trial](scanning-spike.md#compare-cards-per-hour) · [Audit capture fixtures](../tests/test_scan_audit_capture_ui.py) |
-| Visit analytics | The browser reports page opens, the server counts requests, and Settings and the CLI show the totals. Review these together with the 400-day expiry and the use of Visits in E10-S18. Activity, Members and server diagnostics have separate jobs. [Visit recorder](../lib/visits.py) · [Retention](../db/visits.py) |
+| Automatic Commander deck generator | Retired **Build from cards free tonight**. Choose a commander or pair, find available cards by role, and add the cards you want in the editor. Existing deck lines, saved drafts and commander links still open. [Commander candidates](../web/commander-candidates.js) |
+| Specialist swap assistants | Retired **Suggest a small swap** for casual decks and **Find early interaction** for precons. Move cards from Considering, use the owned-card finder or follow a replacement suggested in Analysis. A manually edited list can be compared and tested, and prior results remain on the deck. |
+| Trade and loan administration | Retired two-sided trade entry, lending and returns. Use ordinary collection edits for incoming and outgoing copies. Eligible historical trades can still be reviewed and reversed as a whole in Activity. [Trade Undo](../lib/inventory/undo_mixed.py) |
+| Advanced intake scanners | Kept camera, grid and batch intake, reviewed imports and shared deck and storage audit inputs. The household timing trial measures which capture mode works best for a known stack. [Timing trial](scanning-spike.md#compare-cards-per-hour) |
+| Visit analytics | Kept page and request counts, the admin Visits view, the CLI report and the 400-day expiry. [Visit recorder](../lib/visits.py) · [Retention](../db/visits.py) |
+
+**Completion check.** In Chromium, a collector chose a commander and found a free card by role. A personal collector opened an older partner bookmark and recovered the pair in the editor. On a 60-card list, a collector moved a card from Considering to the sideboard and saved it with the main deck intact. The collection walkthrough opened Scan for both collectors and checked access to Visits. The first-use walkthrough checked that camera and grid controls were available and reviewed a batch. [Commander editor](../ui_review/editor.js) · [Deck and collection walkthrough](../ui_review/deck-evaluation.js) · [Scan walkthrough](../ui_review/first-use.js)
 
 ### Delivery
 

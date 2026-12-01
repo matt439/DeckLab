@@ -187,10 +187,11 @@ def snapshot(c, space, *, details=False, personal=False):
     if places:
         files["locations.csv"] = rules.csv_bytes(places, rules.LOCATION_FIELDS)
     if data.get("loans"):
-        from decklab.lib.inventory import loan_rules
-        made = [{key: (str(row.get("set_code" if key == "set" else key) or "")) for key in loan_rules.FIELDS}
+        # Older installations retain this private archive after loan entry was retired.
+        fields = ("id", "name", "set", "collector_number", "finish", "quantity", "borrower", "lent_on", "returned_on", "notes")
+        made = [{key: (str(row.get("set_code" if key == "set" else key) or "")) for key in fields}
                 for row in data["loans"]]
-        files["loans.csv"] = rules.csv_bytes(sorted(made, key=loan_rules.sort_key), loan_rules.FIELDS)
+        files["loans.csv"] = rules.csv_bytes(sorted(made, key=lambda row: (row["lent_on"], row["id"])), fields)
     if data.get("storage"):
         files["storage.json"] = _json(data["storage"][0]["content"])
     if data.get("collection_audits"):

@@ -43,7 +43,7 @@ def _kit_rows(inv, owners):
 
 
 def _inventory(inv, space, owners):
-    out = {name: _rows(getattr(inv, name).get(space)) for name in ("collections", "tokens", "locations", "dice", "loans")}
+    out = {name: _rows(getattr(inv, name).get(space)) for name in ("collections", "tokens", "locations", "dice")}
     out["imports"] = sorted((item.name, item.size, item.sha256) for item in inv.imports.get(space, ()))
     out["kit"] = _kit_rows(inv, owners)
     if space == spaces.HOME:
@@ -102,7 +102,7 @@ def project(inv, profile, visibility, listed):
     """No I/O, writes or mutation; callers supply one fresh inventory/visibility view."""
     if inv.stale or not inv.persisted:
         raise Unverified("The current inventory is not fresh")
-    if inv.backend == "db" and not all((inv.locations_ready, inv.dice_ready, inv.loans_ready)):
+    if inv.backend == "db" and not (inv.locations_ready and inv.dice_ready):
         raise Unverified("An inventory source is not available on this schema")
     own_space = permissions._space_of(profile)
     configured = {permissions._space_of(person) for person in listed}

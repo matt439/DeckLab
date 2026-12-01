@@ -305,6 +305,17 @@ class WishlistPrivacyTests(_Store):
 
 class SummaryTests(_Store):
 
+    def test_archived_loan_activity_keeps_borrowers_and_notes_private(self):
+        key = {"space_id": "user2", "id": "a" * 32}
+        record = {**key, "name": "Llanowar Elves", "set_code": "fdn", "collector_number": "227",
+                  "finish": "nonfoil", "quantity": 1, "borrower": "PRIVATE BORROWER", "notes": "PRIVATE NOTE",
+                  "lent_on": "2026-11-11", "returned_on": None}
+        change = _change([_row("card_loan", "INSERT", key, after=record)], actor="user2")
+        own = activity.visible_change(change, USER2S, BY_ID)
+        self.assertIsNotNone(own)
+        self.assertNotIn("PRIVATE", json.dumps(own))
+        self.assertIsNone(activity.visible_change(change, {"space": "home", "profile": "matt", "system": True}, BY_ID))
+
     def test_summaries_in_plain_words(self):
         s = self.store
         s.settings_put("matt", {"theme": "system"}, MATT, "Set")

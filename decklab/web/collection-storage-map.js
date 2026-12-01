@@ -362,7 +362,7 @@ function storageMapDifferenceList(rows, ctx) {
 
 function storageMapFollowUp() {
   return el("p", { class: "sub",
-    text: "Recount the exact printing or token first. Check nearby sections, deck boxes, intact products and loans. Refile misplaced cards or correct the recorded location. Change the total owned only after checking all locations. Recount this section when you’re done." });
+    text: "Recount the exact printing or token first. Check nearby sections, deck boxes and intact products. Refile misplaced cards or correct the recorded location. Change the total owned only after checking all locations. Recount this section when you’re done." });
 }
 
 function storageMapInput(label) {

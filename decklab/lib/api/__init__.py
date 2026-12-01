@@ -32,7 +32,6 @@ Usage:
     api.swaps.suggest_draft_swaps(body)   # POST /api/deck/swaps: the same for the proposed edit
     api.swaps.suggest_replacements("casual/gruul-ramp", card="Shock")  # GET /api/deck/replacements: free pool cards for a listed card
     api.swaps.suggest_dual_lands("casual/gruul-ramp")  # GET /api/deck/dual-lands: free dual lands for a short colour
-    api.small_swaps.suggest_small_swaps(body)  # POST /api/deck/small-swaps: read-only Considering suggestions
     api.role_cards.role_cards("commander/giada-angels")  # GET /api/deck/role-cards: free pool cards for each Stats role
     api.save_deck(body)                   # POST /api/deck/save: the new text, one change
     api.create_deck(body)                 # POST /api/decks: a new deck, one change (201)
@@ -173,8 +172,6 @@ called as before (from decklab.lib import api; api.<name>). Each part:
     tokens_scan.py   the Tokens page's Scan token cards (E7-S32): scan_token(), one token card's photo read
                      into proposed faces (nothing written), and add_scanned(), the reviewed list as one
                      tokens.add_many. Imported when first asked
-    collection_trade.py  the Collection page's Record a trade (E7-S22): preview_trade(), save_trade(),
-                     one collection.trade. Imported when first asked, as tokens.py
     precons.py       precons_view() and list_view() read published decks. Collection's "Add a precon"
                      uses precon_preview() and add_precon() to record the owned cards and deck together.
     precon_coverage.py   the Collection page's "Precons we could build" (E1-S24): coverage_view(),

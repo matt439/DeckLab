@@ -239,26 +239,47 @@ run('editor', async review => {
         name, names:[name], faces:[face], kind:'single', cards:1, lands:0, categories:[], covered:1, of:40,
       }] : []}});
     });
-    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[]}}));
-    await starter.route('**/api/commanders/draft', route => {
-      assert.equal(route.request().postDataJSON().name, name);
-      return route.fulfill({json:{commanders:[face], picks:[{name:'Llanowar Elves', quantity:1, reason:'Provides ramp'}],
-        picked:1, target:99, open_slots:98, open_lands:38, open_spells:60, roles:[], mana_sources:[], incoming:[]}});
-    });
+    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[
+      {label:'Ramp', cards:[{name:'Llanowar Elves', free:1}], count:1, target:12, in_coverage:true, short:true},
+    ]}}));
     await starter.goto(review.pageUrl('#/new?kind=commander'));
+    await starter.locator('#f-title').fill('Elf project');
     await starter.getByRole('button', {name:'Build from my cards', exact:true}).click();
     await starter.getByRole('button', {name:'Find commanders', exact:true}).click();
     await starter.getByRole('searchbox', {name:'Find a commander by name'}).fill('Marwyn');
     await starter.locator('.pcov-pick').filter({hasText:name}).click();
-    await starter.getByRole('button', {name:'Build from cards free tonight', exact:true}).click();
-    await starter.getByText(/98 open slots/).waitFor();
-    await starter.getByText(/Provides ramp/).waitFor();
-    await starter.getByRole('button', {name:'Use this draft', exact:true}).click();
+    await starter.getByRole('heading', {name:'Available cards by role'}).waitFor();
+    assert.match(await starter.locator('.ccand-cards').innerText(), /Llanowar Elves/);
+    assert.equal(await starter.getByRole('button', {name:'Build from cards free tonight'}).count(), 0);
+    await starter.getByRole('button', {name:'Use as commander', exact:true}).click();
     await starter.waitForFunction(() => editor.lists.Commander?.[0]?.name === 'Marwyn, the Nurturer'
-      && editor.lists.Deck?.[0]?.name === 'Llanowar Elves' && !document.querySelector('dialog[open]'));
+      && !editor.lists.Deck?.length && !document.querySelector('dialog[open]'));
+    assert.equal(await starter.locator('#f-title').inputValue(), 'Elf project');
     await starter.locator('.bar-undo').click();
     await starter.getByRole('button', {name:'Build from my cards', exact:true}).waitFor();
-    report.cases.collection_starter = { searched:'Marwyn', open_slots:98, restored_empty_editor:true };
+    report.cases.collection_starter = { searched:'Marwyn', owned_role_candidate:'Llanowar Elves', restored_empty_editor:true };
+    await starterContext.close();
+
+    review.select('user2');
+    const pairContext = await review.context({width:820, height:960});
+    const pairPage = await pairContext.newPage();
+    review.observe(pairPage, report.page_errors, report.http_errors);
+    const partners = ["Kraum, Ludevic's Opus", 'Tymna the Weaver'];
+    await pairPage.route('**/api/cards/search?*', route => {
+      const query = new URL(route.request().url()).searchParams.get('q');
+      return route.fulfill({json:{cards:partners.filter(n => n === query).map(n => ({
+        name:n, type_line:'Legendary Creature', oracle_text:'Partner', color_identity:[],
+      }))}});
+    });
+    const bookmark = new URLSearchParams({kind:'commander', commander:partners[0], partner:partners[1], space:'user2'});
+    await pairPage.goto(review.pageUrl('#/new?' + bookmark));
+    await pairPage.getByRole('button', {name:'Remove ' + partners[1], exact:true}).waitFor();
+    assert.deepEqual(await pairPage.evaluate(() => editor.lists.Commander.map(card => card.name)), partners);
+    assert.equal(await pairPage.locator('#f-title').inputValue(), 'Kraum and Tymna the Weaver');
+    await pairPage.locator('.bar-undo').click();
+    await pairPage.getByRole('button', {name:'Build from my cards', exact:true}).waitFor();
+    report.cases.personal_commander_bookmark = {partners, single_undo:true};
+    await pairContext.close();
 
     assert.equal(report.screenshots.length, 3, 'Editor review screenshots are incomplete');
     assert.equal(report.page_errors.length, 0, 'Uncaught page error during editor review');

@@ -153,10 +153,9 @@ def _combined(ids, space=spaces.HOME):
         wanting = [{"id": d["id"], "title": d["title"], "need": demand[d["id"]][name]}
                    for d in chosen if name in demand[d["id"]]]
         held = [{"title": _holder_title(holder, sees), "copies": holder.cards[name]} for holder in supply.in_use
-                if holder.id not in own and holder.why != "lent out" and holder.cards.get(name)]
+                if holder.id not in own and holder.cards.get(name)]
         rows.append({"name": name, "need": row["need"], "available": row["available"], "missing": row["missing"],
                      "on_the_way": waiting, "held_elsewhere": held,
-                     **({"lent_out": row["lent_out"]} if row.get("lent_out") else {}),
                      "decks": wanting, "card": None, "estimate": None})
     rows.sort(key=lambda r: (not r["missing"], -len(r["decks"]), -r["missing"], r["name"].casefold()))
     if together.get("provisional_box"):

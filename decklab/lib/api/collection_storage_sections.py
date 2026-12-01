@@ -190,7 +190,7 @@ def _map(space, record, rows, locations, storage, saved):
         if held is None:
             basics += qty
             continue
-        free = max(0, qty - held - usage.get("lent", 0))
+        free = max(0, qty - held)
         if free:
             location = locations.get(key, "")
             name = names[row["name"]]

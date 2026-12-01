@@ -36,17 +36,17 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | Epic | Stories | Built | Partial | Missing | Not wanted |
 |---|---:|---:|---:|---:|---:|
 | [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 18 | 0 | 0 | 3 |
-| [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 24 | 2 | 0 | 3 |
+| [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 23 | 2 | 0 | 4 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 34 | 3 | 0 | 9 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 28 | 1 | 1 | 12 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
-| [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 36 | 1 | 0 | 1 |
+| [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 33 | 1 | 0 | 4 |
 | [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
-| [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
+| [E9: Commander nights](#e9-commander-nights) | 35 | 29 | 1 | 0 | 5 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **418** | **327** | **20** | **6** | **65** |
+| **Total** | **418** | **322** | **19** | **6** | **71** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -783,30 +783,13 @@ Built 2026-11-11 for offline files: deck exports retain foil/etched and bare-set
 
 Evidence:235 broad export/import/group/scan/filing/deck-page checks and33 latest focused checks pass (overlap, one guarded DB skip). Disposable-PostgreSQL cases cover original raw bytes, one audit per import, no deck rows and explicit problem selection/refusal; real DB qualification awaits CI. Source links in collection_import_formats.py identify published/firsthand headers and developer presets, never personal rows. URL imports, external-ID lookup and storage-location import policy remain excluded; no outbound import, new schema or actual inventory write occurs. From the product review of 2026-11-10.
 
-**E2-S33** · Matt · could · M · built
+<a id="e2-s33"></a>
+
+**E2-S33** · Matt · wont · M · not_wanted
 
 As a player improving an existing casual 60-card deck, I want Deck Lab to suggest the smallest change that addresses my goal using cards I can play tonight, so that I can learn what the change does without rebuilding the deck.
 
-- Given an existing 60-card deck, when I ask for suggestions, then I state what I want to improve and which cards are off-limits; no suggestion cuts an off-limits card.
-- Given the deck's Considering list, when additions are suggested, then they start from that list and use only enough free copies physically on hand in the deck's own space, excluding incoming cards and copies held by other built decks or intact products. The resulting list keeps its size and follows casual deck rules (normally at most four copies except basic lands, with no format or ban-list filter).
-- Given a useful recommendation, then it proposes explicit cuts and additions with quantities: one copy out and one in by default, up to two out and two in when they test one idea or a small package. Two copies of the same card are one idea; the cap is not a target, and no suitable change is a valid answer.
-- Given a proposal, then it explains how it addresses the stated goal and what is given up, as an expectation to try rather than a measured improvement. For example, replacing two expensive spells with two free Preordains could smooth early draws at the cost of late-game punch.
-- Given a proposal, then I can try it at the table or explicitly review it through the existing editor and Test this change flow. Asking for suggestions never starts games or saves a deck; applying a reviewed draft still uses normal check/Save and existing test permissions.
-- Given a viewer who cannot see the deck's space's inventory, then no availability-based suggestion is returned; existing deck visibility, edit and inventory-read rules apply, and no other space's cards or hidden deck names are exposed.
-
-Requested 2026-11-17: "suggest two swaps I can actually play tonight", clarified as the smallest useful change, one by default and two when they work together. Three-card changes and broader deck rebuilding are outside the first scope.
-
-Dependencies already built: Considering (E2-S23, E2-S26), free-copy replacement checks (E3-S25) and the editor's explicit Test this change flow (E3-S11, E3-S30). Those provide candidates, availability and testing; none recommends goal-based cuts and additions together. Commander cut evidence (E2-S28) is a separate feature.
-
-Built (2026-11-17): the Planned list's Cards tab offers **Suggest a small swap…** under Considering on an editable saved casual deck with exactly 60 main-deck cards. Choose Get going sooner, Draw more cards or Find more answers, protect cuts with Keep these cards, then explicitly Suggest. The read-only POST `/api/deck/small-swaps` returns up to three alternative ideas, each one cut/add copy by default and optionally two copies of that same idea. Mana value, broad card type and existing role tags provide bounded reasons and trade-offs; these are hypotheses, never measured improvements. Different-card synergy packages are not inferred.
-
-The deck's own space's physical copies supply candidates after incoming cards, other built/intact holds, all selected-list sections and current physical stand-ins are accounted for. Unknown list cards or incomplete inventory withhold suggestions. Casual copy exceptions are respected without a format/ban-list filter. Public deck/collection switches do not disclose private free-copy deductions; only actual own-space viewers or scripts receive them. Each addition retains its concrete Considering printing, finish and category.
-
-Review fixes (2026-11-17): the mana gate checks cost symbols as well as card colours, so devoid cannot hide an off-colour requirement. Mandatory colourless, snow and unknown cost symbols are withheld until their sources can be qualified. Considering candidates pass the editor's new Planned-line checks before ranking and deduplication, so malformed printings, unsupported finishes and non-playable printings cannot hide valid alternatives. Setless source details stay unchanged for the linked move. Six additional regression checks pass with the 85-check focused suite; the original native/browser and physical-device boundaries remain.
-
-Review in editor and Test this change fetch the current saved deck and refuse a changed hash, then create one linked local Planned/Considering draft. Existing unsaved changes require explicit replacement, and normal draft restore, Undo, rebase, check/Save and test permissions remain in charge. Page/profile/route/sheet/footer/request/quantity guards reject stale callbacks. A suggestion never saves, starts a game or changes inventory. The initial implementation is checked with synthetic API, fixture-pool, UI and rendered-browser scenarios; no household data write, actual Forge run or deployment is used. Physical device/table acceptance remains unverified. See [HISTORY.md](../HISTORY.md#small-swaps-from-considering-2026-11-17-e2-s33).
-
-Evidence: `lib/decks/small_swaps.py`, `lib/api/small_swaps.py`, `web/deck-small-swaps.js`; `test_small_swaps.py`, `test_small_swaps_api.py`, `test_deck_small_swaps_ui.py`, `test_deck_small_swaps_draft_ui.py` and the headless `small-swaps` review suite. The 217 focused fixture checks and 12 strict native cases pass; source, story-count and public-repo audits pass.
+**Retired (2026-12-01).** Players can move cards between Considering and the list in the editor, then compare or test the proposed change from Analysis.
 
 ---
 
@@ -816,7 +799,7 @@ Evidence: `lib/decks/small_swaps.py`, `lib/api/small_swaps.py`, `web/deck-small-
 
 As a Commander player waiting on a few cards, I want one draft of the deck I can sleeve tonight, so that I can decide which cards are worth buying after I have played it.
 
-**Retired (2026-12-01).** The batch alternative builder retired with the second list. A player can review a substitute for a missing card in a proposed edit, or start a fresh Commander deck from free copies.
+**Retired (2026-12-01).** The batch alternative builder retired with the second list. A player can review a substitute for a missing card in a proposed edit, or use the owned-card finder to choose cards for a new Commander deck.
 
 <a id="e2-s35"></a>
 
@@ -3057,26 +3040,13 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 
 Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
 
-**E7-S22** · Matt · could · M · built
+<a id="e7-s22"></a>
+
+**E7-S22** · Matt · wont · M · not_wanted
 
 As a player who sometimes trades cards, I want to record a trade as one event, with the cards that left and the cards that came in, so that the history shows what a card was traded for, not an unrelated removal and a separate addition.
 
-- Given the Collection page, when I record a trade, then I pick the owned cards that left and enter the cards that came in, in the collection's columns.
-- Given a trade is saved, when the Activity page shows it, then it is one change set naming both sides and an optional who-with note, with no prices.
-- Given cards that left are in a built deck, when the trade is previewed, then it warns which decks lose them.
-- Given I complete the trade, availability reflects the received and traded-away copies when I next open a deck.
-
-Evidence:
-- `decklab/web/collection-guards.js`: colReasonControl (Traded as a removal reason, E7-S11)
-- `decklab/web/collection-trade.js`: openTradeSheet, previewTrade, drawTradeReview, saveTrade (the Collection page's Record a trade)
-- `decklab/lib/api/collection_trade.py`: preview_trade, save_trade (POST /api/collection/trade/preview and /api/collection/trade: the same `collection.trade`, held copies needing the preview's review token)
-- `decklab/db/collection_trade.py`, `decklab/lib/inventory/ops_collection.py` (`collection.trade`): `collection trade --out FILE --in FILE [--with T] -m "..."` saves both sides as one change set, its message naming them and the who-with note and its reason "Traded", with no prices; `--dry-run` names the built decks that lose cards and the tables it would leave out of date, a save refuses held copies without `--allow-in-use` and names the tables now out of date
-- `decklab/lib/inventory/undo_mixed.py` (`trade_undo`), `decklab/lib/api/activity_mixed_undo.py`, `decklab/web/activity-undo.js`: Activity's whole-trade Undo (GET/POST /api/activity/mixed-undo): a change `collection.trade` saved (its trade reason and its message's trade words, `undo_mixed.trade_change`), previewed with both sides and saved as one new change that removes the cards that came in and restores those that left, under the import Undo's rules, with the deck tables worked out again; `PgInventory.undo_change_words` reads the reason and message
-- `decklab/tests/test_collection_trade.py`: the operation on files and PostgreSQL (one change set, no raw import, the row Undo never reverses part of it) and the command's preview, in-use refusal and file checks
-- `decklab/tests/test_collection_trade_api.py`, `decklab/tests/test_collection_trade_ui.py`: the page's preview and save, own people only, held copies, stale rows and the sheet
-- `decklab/tests/test_inventory_undo_trade.py`, `test_activity_trade_undo_api.py`, `test_activity_trade_undo_ui.py`, `test_inventory_undo_mixed_pg.py`: the whole-trade Undo's preview, exact inverse, later-change and held-card refusals, the trade's reason and words (a `collection apply` with a trade's reason isn't one), own space's people only and the review sheet, also through the real audit trail
-
-Now (2026-10-28): `collection trade` on the PC ([HISTORY.md](../HISTORY.md#record-a-trade-from-the-pc-2026-10-27-e7-s22)), the Collection page's Record a trade ([HISTORY.md](../HISTORY.md#record-a-trade-on-the-collection-page-2026-10-27-e7-s22)) and Activity's [whole-trade Undo](../HISTORY.md#undo-a-whole-trade-2026-10-28-e7-s22) are built.
+**Retired (2026-12-01).** Dedicated trade entry retired on the Collection page and the command line. Record received cards and quantity reductions with the usual collection controls. Activity still offers whole-trade Undo for an eligible historical trade.
 
 **E7-S23** · Matt · could · M · built
 
@@ -3353,20 +3323,13 @@ Built 2026-11-11: Find cards' Spare filter subtracts built/intact holds, every n
 
 Evidence:104 latest focused/integration,327 earlier broad and16 new counting/API/UI tests pass (overlapping groups), plus Ruff/Node/source checks. Coverage includes same-space privacy, unknown physical assignments, filter pagination/copy/fallback and conservation-based single-printing proof. Cross-member offers/matches remain excluded because they change privacy boundaries. From the product review of 2026-11-10, compared with Deckbox, Dex and ManaArchive.
 
-**E7-S37** · Matt · could · L · built
+<a id="e7-s37"></a>
+
+**E7-S37** · Matt · wont · L · not_wanted
 
 As Matt, lending cards to family and friends, I want Deck Lab to record copies lent out and their return, so that a lent card doesn't look free.
 
-- Given free copies of a card, when I lend some to a named borrower (free text) with a date, then it's one audited change, and lending more than the free copies is refused.
-- Given an open loan, the lent copies are excluded from free copies and their quantity is shown as lent out in the deck’s availability.
-- Given I record a return, the copies enter the free pool in one audited change.
-- Given anyone who can't see the space's inventory, when they read any page, warning or refusal, then no loan or borrower appears, and a loan never adds cards to another space.
-
-Gap: nothing records a loan, so `decklab/lib/pool.py` counts lent loose copies as free; a storage location (E8-S22) doesn't reduce them, and a trade (E7-S22) removes ownership. A lent built deck's mark is a later slice. No due dates or reminders. Needs Matt's decision: whether the household lends cards often enough to keep such records. From the product review of 2026-11-10, compared with OpenMTG.
-
-First slice: a `card_loan` migration with its `UNDO_MIGRATION` entry, a new `decklab/lib/inventory/ops_loans.py`, `python -m decklab.db collection lend|return|loans`, and open loans as one more holder in `decklab/lib/pool.py` with the table's "lent out" label.
-
-Built (2026-11-11): Collection More → Loans and collection lend/return/loans record exact-printing, dated loose-card batches and audited whole returns, with private borrower/notes. Ownership stays in the collection. Lend capacity uses proven physical/intact holds and conservative unlocated-printing bounds, never incoming or guessed allocations. Open loans reduce pool/table/Spares/arrival availability; fresh-operation guards also protect against collection reductions and new built/recorded holders consuming lent supply. Checks stay within touched spaces, so another member's damaged loans cannot block a home change. Private API details remain actual-space-only even for Public inventory; ordinary table/download/Activity projections omit borrower fields, and noninventory public-deck output is invariant. Migration0024 has audit/rollback and optional old-schema refusal plus export/member/check parity.381 broad,158 parity and111 final integration checks pass (overlap;14/2/1 guarded DB skips), with guarded PG transaction/rollback coverage for CI. No live migration, loan, collection or borrower record was made; built-deck lending/basic allocations/due dates/reminders are outside this loose-card story.
+**Retired (2026-12-01).** Card lending and returns retired from Collection and the command line.
 
 **E7-S38** · Matt · could · L · built
 
@@ -3429,14 +3392,11 @@ Built 2026-11-15 with synthetic fixture/browser evidence only. Real camera/foil/
 
 <a id="e7-s42"></a>
 
-**E7-S42** · Matt · should · S · built
+**E7-S42** · Matt · wont · S · not_wanted
 
 As someone looking for a physical card, I want Collection to distinguish a copy lent out from one in a deck box, so I know where to look and how many copies I can use now.
 
-- Given two owned copies with one on loan and none in a deck, then my Collection shows one lent and one free. For a mix of deck, loan and loose copies, the counts reconcile to the owned printing and the free count excludes loans.
-- Given a loan and no deck holding the card, then the card viewer and global search count zero decks and still deduct the loan from free copies. Only the space's own people see loan details. Broad collection and search results carry no borrower names or notes. Cards with untracked or uncertain assignments keep those qualifications.
-
-Built (2026-11-20): Card list reserves active loans by exact printing and shows lent, deck and free counts separately. Find cards offers **Lent out**, and storage totals exclude lent copies. The card viewer and global search deduct loans from free copies and count only actual decks as deck matches. Broad results carry quantities only. Fixtures cover mixed holdings, returns, restricted viewers and uncertain printing assignments.
+**Retired (2026-12-01).** The Lent out filter and loan quantities retired with lending. Collection still shows copies in deck boxes and copies available in storage.
 
 ---
 
@@ -3844,7 +3804,7 @@ Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section).
 
 Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; Analysis shows the declared aim, the detected minimum, what opponents will face and the dates of the card data behind the checks, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge offers 1v1 testing and simulated four-player pods. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29).
 
-Open: E9-S11, E9-S21, E9-S22.
+Open: E9-S11.
 
 **E9-S02** · Matt · must · M · built
 
@@ -4356,37 +4316,21 @@ Built (2026-11-12): the editor's bracket box drops its own "No Game Changers." w
 
 <a id="e9-s39"></a>
 
-**E9-S39** · Matt · should · L · built
+**E9-S39** · Matt · wont · L · not_wanted
 
 As a Commander player building from my collection, I want to pick a commander or pair, keep my theme cards, and review a first draft I can sleeve tonight.
 
-- Given an eligible commander or pair, the draft aims for 100 cards including its commanders. It explains its choices and shows any open slots when the pool falls short.
-- Given a card with multiple roles, it can help each relevant role while occupying one physical slot. The selection respects colour identity, Commander legality, available copies and cards already committed elsewhere.
-- Incoming cards cannot fill tonight's deck. The preview identifies any ordinary basics it draws from the assumed supply.
-- I can lock eligible theme cards and review the resulting proposal before applying it to the editor. Applying is one local Undo step, and saving uses the existing deck editor.
-
-Built (2026-11-20): Collection's **Commanders we could build → Build from cards free tonight** opens the new editor's preview. Picks show their reasons, role coverage, land sources and open slots. Roles can overlap. Spell selection uses creature types shared with the commander or locks, available cached EDHREC inclusion, and mana values. The normal deck checks remain available for the resulting list. See [Commander draft selection](../lib/decks/commander_draft.py) and its [request and selection tests](../tests/test_commander_draft.py).
-
-Selection also considers specific abilities in the commander’s rules text. Examples include artifact casts, creatures meeting a printed power threshold, creating matching tokens, and cards leaving the player's graveyard. A five-precon [study of ten public pools](commander-starter-study.md) records which picks changed, which role gaps remained and where the revised draft still passed useful cards.
+**Retired (2026-12-01).** Start a deck from a commander or pair, then use the owned-card finder to choose cards by role. Cards previously applied to a list or draft stay editable. The [starter study](commander-starter-study.md) records the former generator’s results.
 
 ---
 
 <a id="e9-s40"></a>
 
-**E9-S40** · Matt · should · M · partial
+**E9-S40** · Matt · wont · M · not_wanted
 
 As a Commander player upgrading a precon for social play, I want a few paired cuts and additions that serve a goal, so that I can make a useful change and know what it means for the next game.
 
-- Given a saved Commander deck and its selected stock precon, when I choose a goal such as smoother mana or more interaction, then I can review paired cuts and additions for my current list. Each pair shows the reason, the trade-off, the copies I can use and any impact on the deck's Commander checks or target bracket.
-- Given I choose a proposal, then it opens a reviewed editor draft that keeps the commander and 100-card list. I can check and save it or explicitly test the change through the existing Testing workflow.
-
-**Gap.** Compare already shows the differences from a stock list (E1-S30), and Commander has EDHREC ideas and cuts (E9-S07 and E2-S28). The goal-based small-swap workflow (E2-S33) serves casual 60-card decks. A player upgrading a precon still has to pair the cuts and additions themselves. [EDHREC precon upgrade guide](https://edhrec.com/guides/how-to-use-edhrec#precon-upgrades)
-
-**First slice.** Start with one goal and a small set of paired swaps for a current saved list. Reuse the existing stock-list picker, Commander checks, pool review and editor draft. Qualify the proposals in fixtures and ask a player to review them for a precon they are tuning.
-
-**Now (2026-11-21).** Compare with a published precon, then choose Find early interaction. The review uses the saved Planned list and free copies, shows each trade-off and checks the resulting list. Review in editor or Test this change opens the same proposed draft for a final review.
-
-Awaiting: player review
+**Retired (2026-12-01).** The player review of automatic early-interaction swaps closed with the assistant. Compare the current list with a published precon, choose any changes in the editor, and test the proposed list from Analysis.
 
 ## E10: Members, access and privacy
 

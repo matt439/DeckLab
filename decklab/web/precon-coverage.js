@@ -25,7 +25,7 @@ function openCoverageSheet(cv) {
   ctx.typeSelect = el("select", { id: `pcov-type-${sheet.heading.id}` });
   ctx.typeSelect.addEventListener("change", () => { ctx.type = ctx.typeSelect.value; rankPrecons(ctx); });
   ctx.filters = el("div", { class: "pcov-filters" },
-    el("p", { class: "sub", text: `Ranked by how much of each list ${whose} and expected deliveries cover. Counts exclude plain basics, held copies and loans.` }),
+    el("p", { class: "sub", text: `Ranked by how much of each list ${whose} and expected deliveries cover. Counts exclude plain basics and held copies.` }),
     ctx.formats,
     el("label", { class: "field pcov-type", for: ctx.typeSelect.id }, el("span", { text: "Kind of deck" }), ctx.typeSelect));
   ctx.back = { text: "← Back to the ranking", value: "back", onclick: () => backToRanking(ctx) };

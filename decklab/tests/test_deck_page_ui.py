@@ -309,11 +309,10 @@ class DeckPageUiTests(unittest.TestCase):
           const data = makePage(), view = {tab: 'cards'};
           data.summary.status = 'built';
           data.assembled = {version: 'owned', main_count: 29, sideboard_count: 0, changed: true, remaining_count: 1};
-          data.owned.rows[1].labels.lent_out = 2;
           const banner = () => availabilityBanner(data, {view}).textContent;
           assert(banner().includes('Planned list · 3 missing from recorded copies'));
           assert(banner().includes('Packed in this box: 29 main-deck cards'));
-          assert(banner().includes('Here for this list 4 · On the way 2 · Held in another deck or product 1 · Lent out 2'));
+          assert(banner().includes('Here for this list 4 · On the way 2 · Held in another deck or product 1'));
           assert(!banner().includes('Free now'));
           data.owned.availability_confirmed = false;
           assert(banner().includes('To check · Availability could not be confirmed'));

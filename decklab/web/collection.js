@@ -12,11 +12,11 @@
  *
  * Find cards uses a lab card grid and casual rows, each with its own viewer group so hidden
  * layouts do not duplicate swipe items; its filters apply as they're typed, and the address follows them (replaceState).
- * The viewer's words for a card say how many are owned, lent, free and in which decks, with "Edit copies".
+ * The viewer's words for a card say how many are owned, free and in which decks, with "Edit copies".
  * The Card list is a dense table of the rows, sortable and paged, with a filter for rows whose
  * condition or language isn't recorded and each row's estimated price (its own printing and finish,
  * collection_edit._prices; the sort puts unpriced rows last both ways) and an "In storage only" filter
- * (collection_edit._storage: each row's loans and copies in built decks and intact products, a guess where
+ * (collection_edit._storage: each row's copies in built decks and intact products, a guess where
  * the decks' lists name another printing); a row's thumbnail opens the viewer (its own group) and its
  * name selects its printing/finish preview in the lab, with Edit copies opening the existing row sheet.
  * Casual rows open the viewer with recorded notes and an Edit copies action when permitted. "Set condition &
@@ -30,7 +30,6 @@
  * added in one change. "Add a precon" (precon-add.js, lib/api/precons.py)
  * finds a published precon, previews its cards, then adds them and makes its built deck in one go.
  * "Scan cards" (collection-scan.js) reads photos of cards on the PC into a pending list for the import preview.
- * "Record a trade" (collection-trade.js) saves the copies that left and the cards that came in as one change.
  * "Storage setup" (storage-setup.js) says where the space's loose cards are kept (E8-S25).
  * "Precons we could build" (precon-coverage.js) ranks precons by how much of each the free pool covers, and
  * "Commanders we could build" (commander-candidates.js) the free commanders by the role targets it covers. */
@@ -51,7 +50,7 @@ const COL_LANGUAGES = [["", "Not recorded"], ["en", "English"], ["ja", "Japanese
   ["sa", "Sanskrit"], ["ph", "Phyrexian"], ["qya", "Quenya"]];
 const COL_FILTER_KEYS = ["q", "color", "type", "role", "mv", "availability", "page"];
 const COL_AVAILABILITY = [["all", "All"], ["free", "Free now"], ["incoming", "On the way"], ["held", "Held"],
-  ["lent", "Lent out"], ["spare", "Spare"]];
+  ["spare", "Spare"]];
 const COL_IMPORT_MAX = 4 * 1024 * 1024;     // bytes: the server's limit (collection_edit.MAX_IMPORT; 20,000 rows)
 const COL_NOTES_MAX = 500;
 const COL_ROWS_PAGE = 100;                  // Card list rows a page
@@ -197,6 +196,7 @@ function showCollection(params, token) {
   }
   const query = new URLSearchParams();
   for (const key of COL_FILTER_KEYS) if (params.get(key)) query.set(key, params.get(key));
+  if (query.has("availability") && !COL_AVAILABILITY.some(([option]) => option === query.get("availability"))) query.delete("availability");
   // An older or hand-typed colour (card colour's single letters, another letter order) still loads.
   if (query.has("color")) { const color = colIdentityValue(query.get("color")); if (color) query.set("color", color); else query.delete("color"); }
   const asked = new URLSearchParams(query);
@@ -256,13 +256,12 @@ function colWithoutHints(storage) {
   })) };
 }
 
-/** A printing's deck, loan and storage counts. Deck and storage counts are null for basic lands. */
+/** A printing's deck and storage counts. Deck and storage counts are null for basic lands. */
 function colHeld(cv, row) {
   const s = cv.storage && cv.storage.rows[colKey(row)];
   const held = s && s.held == null ? null : Number(s?.held) || 0;
-  const lent = Number.isSafeInteger(s?.lent) && s.lent > 0 ? s.lent : 0;
-  const free = held == null ? null : Math.max(0, Number(row.quantity || 0) - held - lent);
-  return { held, lent, free, guess: s?.guess === true };
+  const free = held == null ? null : Math.max(0, Number(row.quantity || 0) - held);
+  return { held, free, guess: s?.guess === true };
 }
 
 /** Whether some of a row's copies may be in the storage box (a basic land's always may). */
@@ -350,11 +349,9 @@ function colHead(cv, query) {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
   const manage = cv.kind === "map" || cv.unsupported ? null : menuButton(canExplore ? "Explore collection" : "Manage collection", [
-    canAdd ? { label: "Record a trade…", onclick: () => openTradeSheet(cv) } : null,
-    canAdd ? { label: "Loans…", onclick: () => openCollectionLoans(cv) } : null,
     canExplore ? { label: "Find commanders…", onclick: explore(openCommanderCandidates) } : null,
     canExplore ? { label: "Find precons…", onclick: explore(openCoverageSheet) } : null,
-    canAdd || canExplore ? "sep" : null,
+    canExplore ? "sep" : null,
     { label: "Download collection (CSV)", onclick: () => downloadCollection(cv) },
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
@@ -699,14 +696,13 @@ function colFindEmpty(cv, filtered, total = 0) {
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */
 function colFindCounts(cv, row) {
-  const { owned, free_now: free, held, lent = 0 } = row;
-  const short = held + lent > owned;
+  const { owned, free_now: free, held } = row;
+  const short = held > owned;
   const counts = {
     all: `${owned} owned`,
     free: !row.basic && free > 0 ? `${free} free now` : null,
     incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
     held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
-    lent: lent > 0 ? `${lent} lent out` : null,
     spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
   };
   const filter = cv.query.get("availability") || "all";

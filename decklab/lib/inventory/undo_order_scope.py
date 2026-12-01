@@ -31,4 +31,4 @@ def context(inv):
     def sheet(value):
         return files.rendered_sha256(value) if value is not None else None
     return _digest({"collection": sheet(inv.collection("home")), "tokens": sheet(inv.token_set("home")),
-                    "locations": sheet(inv.locations.get("home")), "loans": sheet(inv.loans.get("home"))})
+                    "locations": sheet(inv.locations.get("home"))})

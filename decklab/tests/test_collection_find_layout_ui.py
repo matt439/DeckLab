@@ -106,9 +106,9 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
 
     def test_each_availability_filter_leads_both_layouts_and_their_accessible_names(self):
         self.run_js(r"""
-          const card = record('Alpha', {owned:6, held:4, lent:1, free_now:1});
+          const card = record('Alpha', {owned:6, held:5, free_now:1});
           for (const [filter, lead] of Object.entries({
-            all:'6 owned', free:'1 free now', incoming:'2 on the way', held:'4 held', lent:'1 lent out', spare:'1 spare'
+            all:'6 owned', free:'1 free now', incoming:'2 on the way', held:'5 held', spare:'1 spare'
           })) {
             const spares = filter === 'spare' ? {spare:1, reason:'One copy exceeds the saved plans', printing_uncertain:true} : null;
             drawFind({cards:[{...card, spares}]}, 'availability=' + filter);
@@ -127,28 +127,6 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
             assert.equal(node.querySelector('.col-find-count').textContent, '2 on the way');
             assert.equal(node.querySelector('.col-find-meta').textContent, '3 owned · Deck allocation not tracked');
           }
-        """)
-
-    def test_loan_counts_in_find_cards_viewer_and_global_search(self):
-        self.run_js(r"""
-          const loan = record('Lent copy', {owned: 2, incoming: 0, held: 0, lent: 1, free_now: 1, holders: []});
-          const mixed = record('Mixed copies', {incoming: 0, held: 1, lent: 1, free_now: 2});
-          const allLent = record('All lent', {owned: 1, incoming: 0, held: 0, lent: 1, free_now: 0, holders: []});
-          drawFind({cards: [loan, mixed, allLent]}, 'availability=lent');
-          same(casualRows().map(node => node.querySelector('.col-find-meta').textContent), [
-            '2 owned \u00b7 1 free now',
-            '4 owned \u00b7 2 free now \u00b7 1 held',
-            '1 owned'
-          ]);
-          assert.equal(main.querySelector('[data-value=lent]').getAttribute('aria-pressed'), 'true');
-          assert(captionFor(opener(0)).textContent.includes('1 lent out'));
-          assert.equal(captionFor(opener(0)).querySelector('.col-viewer-decks'), null);
-          const lab = main.querySelector('.col-find-lab').querySelectorAll('.card-tile');
-          assert.equal(lab[1].querySelector('.col-find-count').textContent, '1 lent out');
-          assert.equal(viewerUseWords({owned: 2, lent: 1, free: 1, decks_complete: true}), 'In no decks \u00b7 1 lent out \u00b7 1 free now');
-          assert.equal(gsCounts({owned: 2, decks: 0, lent: 1, free: 1, decks_complete: true}),
-            '1 free now \u00b7 1 lent out \u00b7 in no decks');
-          assert.equal(gsCounts({owned: 2, in_use: 0, lent: 1, free: 1}), '1 free now \u00b7 1 lent out');
         """)
 
     def test_identity_pips_use_loaded_identity_and_keep_unknown_distinct_from_colourless(self):
@@ -292,8 +270,8 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert.equal(cv.query.get('q'), 'exact'); const count = paths.length; flushTimers(); assert.equal(paths.length, count);
           const availability = main.querySelector('[aria-label=Show]');
           assert(availability.classList.contains('col-availability'));
-          same(availability.querySelectorAll('button').map(node => node.dataset.value), ['all', 'free', 'incoming', 'held', 'lent', 'spare']);
-          for (const [index, value] of ['all', 'free', 'incoming', 'held', 'lent'].entries()) {
+          same(availability.querySelectorAll('button').map(node => node.dataset.value), ['all', 'free', 'incoming', 'held', 'spare']);
+          for (const [index, value] of ['all', 'free', 'incoming', 'held'].entries()) {
             const choice = availability.querySelectorAll('button')[index]; choice.click();
             assert.equal(cv.query.get('availability'), value === 'all' ? null : value);
             assert.equal(choice.getAttribute('aria-pressed'), 'true');
@@ -329,15 +307,17 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert.equal(cv.filterCount.textContent, '1');
         """)
 
-    def test_older_and_hand_typed_colour_addresses_still_load(self):
+    def test_older_and_hand_typed_filter_addresses_still_load(self):
         self.run_js(r"""
           same(['W', 'C', 'c', 'gw', 'GUW', 'WUBRG', ' r '].map(colIdentityValue), ['W', 'C', 'C', 'WG', 'WUG', 'WUBRG', 'R']);
           same(['', 'X', 'WW', 'CW', 'WUBRGW', null, undefined].map(colIdentityValue), ['', '', '', '', '', '', '']);
           const paths = [];
           api = async path => { paths.push(path); return answer(); };
-          let token = ++routeToken; await showCollection(new URLSearchParams('color=gw&type=Creature'), token);
+          let token = ++routeToken; await showCollection(new URLSearchParams('color=gw&type=Creature&availability=lent'), token);
           let query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), 'WG'); assert.equal(query.get('type'), 'Creature');
+          assert.equal(query.get('availability'), null);
+          assert.equal(main.querySelector('[data-value=all]').getAttribute('aria-pressed'), 'true');
           token = ++routeToken; await showCollection(new URLSearchParams('color=purple'), token);
           query = new URLSearchParams(paths.at(-1).split('?')[1]);
           assert.equal(query.get('color'), null);

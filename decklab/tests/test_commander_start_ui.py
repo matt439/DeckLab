@@ -52,52 +52,42 @@ class CommanderStartTests(unittest.TestCase):
           assert(toasts.some((t) => t.includes("Nobody At All isn't a card Deck Lab knows")), toasts.join('|'));
         ''')
 
-    def test_tonight_preview_locks_retries_then_applies_as_one_edit(self):
+    def test_old_generator_bookmark_selects_the_commander_and_respects_existing_drafts(self):
         self.run_js(r'''
-          state.may = {create: [{space:'home'}]};
-          location.hash = '#/new?kind=commander';
-          const params = new URLSearchParams({commander:ghaltaCard.name, partner:'Partner'});
-          startEditor({mode:'new', kind:'commander', restoreDraft:false, tonight:params});
-          const ed = editor;
-          const answers = [], requests = [];
-          apiWrite = (path, body) => {requests.push([path, body]); return new Promise(resolve=>answers.push(resolve));};
-          const data = {names:[ghaltaCard.name,'Partner'], commanders:[{name:ghaltaCard.name,card:ghaltaCard},{name:'Partner',card:ghaltaCard}],
-            target:98,picked:2,open_slots:96,open_lands:38,open_spells:58,
-            picks:[{name:elves.name,quantity:1,reason:'Locked theme card',card:elves},{name:'Forest',quantity:1,reason:'Assumed plain basic supply'}],
-            roles:[{label:'Ramp',count:1,target:10}],mana_sources:[{colour:'G',count:1}],incoming:[{name:'Arrival',quantity:1}]};
-          const sheet = openTonightDraft(params), locks = sheet.body.querySelector('textarea'), buttons = sheet.foot.querySelectorAll('button');
-          assert.equal(requests.length,1); locks.value=elves.name; locks.fire('input'); buttons[1].click();
-          same(requests[1],['/api/commanders/draft',{space:'home',name:ghaltaCard.name,partner:'Partner',locked:[elves.name]}]);
-          answers[0](data); await Promise.resolve(); assert(buttons[2].hidden);
-          answers[1](data); await Promise.resolve(); assert(!buttons[2].hidden);
-          assert(sheet.body.textContent.includes('Locked theme card')); assert(sheet.body.textContent.includes('Arrival'));
-          const status = sheet.body.querySelector('[role="status"]');
-          assert(status.textContent.includes('96 open slots')); assert(!status.textContent.includes(elves.name));
-          assert.equal(ed.history.length,0); buttons[2].click(); assert(sheet.closed);
-          assert.equal(ed.history.length,1); same(ed.lists.Commander.map(r=>r.name),data.names);
-          same(ed.lists.Deck.map(r=>r.name).sort(),['Forest',elves.name].sort());
-          assert.equal(openTonightDraft(params),null); undoLast(); assert.equal(ed.fields.title,'');
-          assert(!Object.values(ed.lists).flat().length); assert.equal(requests.length,2);
-          const reopen=ed.dom.page.querySelectorAll('button').find(b=>b.textContent==='Review collection draft');
-          reopen.click(); same(requests[2],requests[1]);
+          const params = new URLSearchParams({kind:'commander', commander:ghaltaCard.name, draft:'tonight'});
+          const search = api;
+          api = async path => path === '/api/decks' ? {decks:[]} : search(path);
+          history.replaceState = (state, title, hash) => { if (hash !== undefined) location.hash = hash; };
+          let started;
+          const select = startFromCommander;
+          startFromCommander = (...args) => (started = select(...args));
+          const openLink = async () => {
+            location.hash = '#/new?' + params;
+            showNewDeck(params, routeToken);
+            await started;
+            assert.equal(location.hash, '#/new?kind=commander');
+          };
+          await openLink();
+          same(editor.lists.Commander.map(row => row.name), [ghaltaCard.name]);
+          same(editor.lists.Deck || [], []);
+          assert.equal(searched.length, 1);
+          mergeLines({Deck:[{name:elves.name, qty:1, card:elves}]});
+          assert(saveDraft(editor));
+          await openLink();
+          same(editor.lists.Commander.map(row => row.name), [ghaltaCard.name]);
+          same(editor.lists.Deck.map(row => row.name), [elves.name]);
+          assert.equal(searched.length, 1);
+          removeDraft(editor);
+          const lookup = api;
+          const kept = {...draftRecord(editor), fields:{...editor.fields, title:'A kept idea'}};
+          api = async path => path.startsWith('/api/deck/new-draft') ? {available:true, revision:1, draft:kept} : lookup(path);
+          await openLink();
+          same(editor.lists.Commander || [], []);
+          assert.equal(editor.kept.draft.fields.title, 'A kept idea');
+          assert.equal(searched.length, 1);
         ''')
 
-    def test_tonight_preview_keeps_title_only_drafts_and_drops_late_answers(self):
-        self.run_js(r'''
-          state.may = {create: [{space:'home'}]}; location.hash = '#/new?kind=commander';
-          startEditor({mode:'new',kind:'commander',restoreDraft:false});
-          const params = new URLSearchParams({commander:ghaltaCard.name}), ed=editor;
-          setField('title','My deck'); assert.equal(openTonightDraft(params),null);
-          assert.equal(ed.fields.title,'My deck');
-          startEditor({mode:'new',kind:'commander',restoreDraft:false});
-          let finish; apiWrite=()=>new Promise(resolve=>{finish=resolve;});
-          const sheet=openTonightDraft(params);
-          state.profile={id:'user1'}; finish({}); await Promise.resolve();
-          assert(sheet.foot.querySelectorAll('button')[2].hidden);
-          assert.equal(editor.history.length,0);
-        ''')
-
-    def test_find_from_blank_commander_editor_then_preview_and_undo_preserves_title(self):
+    def test_choose_a_commander_from_the_collection_and_undo_preserves_title(self):
         self.run_js(r'''
           state.may = {create: [{space:'home'}], see_inventory: ['home']};
           location.hash = '#/new?kind=commander';
@@ -110,11 +100,6 @@ class CommanderStartTests(unittest.TestCase):
             requests.push(path);
             if (path.includes('/candidate?')) return {categories:[]};
             return {total: path.includes('q=') ? 1 : 52, candidates: path.includes('q=') ? [lead] : []};
-          };
-          apiWrite = async (path, body) => {
-            same(body, {space:'home', name:ghaltaCard.name, locked:[]});
-            return {commanders:lead.faces, target:99, picked:1, open_slots:98, open_lands:38, open_spells:60,
-              roles:[], mana_sources:[], incoming:[], picks:[{quantity:1,name:elves.name,card:elves,reason:'Provides ramp'}]};
           };
           const namedButton = (host, label) => host.querySelectorAll('button').find(b => b.textContent === label);
           const start = () => {
@@ -130,14 +115,11 @@ class CommanderStartTests(unittest.TestCase):
           sheet.body.querySelector('form').fire('submit'); await Promise.resolve();
           assert(requests.includes('/api/commanders/candidates?q=ghalta'));
           sheet.body.querySelector('.pcov-pick').click(); await Promise.resolve();
-          namedButton(sheet.body, 'Build from cards free tonight').click(); await Promise.resolve();
-          sheet = [...colSheets].at(-1);
-          assert(sheet.body.textContent.includes('98 open slots') && sheet.body.textContent.includes('Provides ramp'));
-          namedButton(sheet.foot, 'Use this draft').click();
+          namedButton(sheet.body, 'Use as commander').click(); assert(sheet.closed);
           assert.equal(ed.history.length, before+1);
           assert.equal(ed.fields.title, 'My Commander idea');
           same(ed.lists.Commander.map(c=>c.name), [ghaltaCard.name]);
-          same(ed.lists.Deck.map(c=>c.name), [elves.name]);
+          same(ed.lists.Deck || [], []);
           undoLast(); assert(!Object.values(ed.lists).flat().length);
           assert.equal(ed.fields.title, 'My Commander idea');
           start(); await Promise.resolve(); sheet = [...colSheets].at(-1);

@@ -80,7 +80,6 @@ python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
-python scripts/ui_review.py --suite small-swaps --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
 python scripts/ui_review.py --suite hierarchy-simulation --strict-console
 python scripts/ui_review.py --suite hierarchy-forms-cards --strict-console
@@ -136,13 +135,6 @@ It opens the household venue notes from a Commander deck and checks the same
 public deck as a member of another collection.
 
 The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-simulation` exercises the verdict and explanation for a paired Forge result. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, four-player results, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
-
-The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
-cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
-It checks protected cards, live one/two-copy proposals, explicit Review/Test
-navigation, linked local drafts and existing-draft Keep/Replace. Suggestion POSTs
-are intercepted as read-only replies; no deck save or Forge run is allowed.
-Representative phone/desktop screenshots still require visual inspection.
 
 The opt-in `precon-bonus` suite exercises six synthetic bonus-card reviews across
 phone, tablet and desktop widths in both themes. Native checkbox clicks, exact

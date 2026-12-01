@@ -132,11 +132,11 @@ async function collectionCase(review,page,result) {
     const source = data.cards.find(row => row.card);
     assert(source);
     const card = {...source,name:longCard,card:{...source.card,name:longCard},
-      owned:6,free_now:1,incoming:2,held:5,lent:0,basic:false,holders:[]};
+      owned:6,free_now:1,incoming:2,held:5,basic:false,holders:[]};
     const basic = {...card,name:'Synthetic snow land',card:{...card.card,name:'Synthetic snow land'},
       basic:true,owned:3,free_now:null,held:null,incoming:1};
     const others = data.cards.filter(row => row.card && !row.basic).map(row => ({
-      ...row, owned:3,free_now:2,incoming:1,held:1,lent:0,
+      ...row, owned:3,free_now:2,incoming:1,held:1,
       spares:filter==='spare' ? {spare:2,reason:'Two copies remain after deck reservations.',printing_uncertain:false} : null
     }));
     data.cards = filter === 'incoming' ? [card,basic,...others] : [card,...others];

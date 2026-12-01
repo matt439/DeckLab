@@ -91,6 +91,8 @@ run('compare-baselines',async review=>{
       assert(!result.reads.some(row=>['/api/compare/shared','/api/deck'].includes(row.path)),'Baseline fetched pool/deck readers');
       const labels=await page.locator('.compare-title').allTextContents();
       assert(labels[1].includes(spec.mode==='precon'||spec.mode==='picker'?'Published precon:':'Revision 3,'));
+      if(spec.mode==='precon'||spec.mode==='picker')
+        assert.equal(await page.getByRole('button',{name:/find early interaction/i}).count(),0);
       result.metrics=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,
         labels:[...document.querySelectorAll('.compare-title')].map(node=>node.innerText),
         headings:[...document.querySelectorAll('#main h2')].map(node=>node.innerText)}));

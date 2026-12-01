@@ -452,7 +452,6 @@ function viewerUseWords(data) {
   if (decks.length) parts.push(`In decks: ${decks.slice(0, VIEWER_USE_DECKS).join(", ")}${more}`);
   if (data.decks_complete === false) parts.push("Deck check incomplete");
   else if (!decks.length && data.decks_complete === true) parts.push("In no decks");
-  if (data.lent > 0) parts.push(`${num(data.lent)} lent out`);
   if (data.owned || data.free) parts.push(`${num(data.free)} free now`);
   else if (!data.incoming) parts.push("none recorded in this collection");
   if (data.incoming) parts.push(`${num(data.incoming)} on the way`);

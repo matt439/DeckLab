@@ -5,13 +5,13 @@ from types import SimpleNamespace
 from unittest import mock
 
 from decklab.db import conn
-from decklab.lib.inventory import pg, pg_dice, pg_loans
+from decklab.lib.inventory import pg, pg_dice
 from decklab.tests import db_support
 
 
 class ResetTests(unittest.TestCase):
     def test_every_persisted_inventory_family_is_in_the_disposable_reset(self):
-        expected = set(pg.INVENTORY_TABLES) | set(db_support.DECK_TABLES) | {pg_dice.TABLE, pg_loans.TABLE}
+        expected = set(pg.INVENTORY_TABLES) | set(db_support.DECK_TABLES) | {pg_dice.TABLE, "card_loan"}
         self.assertLessEqual(expected, set(db_support.INVENTORY_TABLES))
 
     def reset(self, present):
@@ -28,7 +28,7 @@ class ResetTests(unittest.TestCase):
             yield connection, 1
         with mock.patch.object(conn, "connect", return_value=nullcontext(connection)) as connect, \
                 mock.patch.object(conn, "change", side_effect=change):
-            db_support.reset(db_support.PREFIX + "fixture_reset", (pg_dice.TABLE, pg_loans.TABLE))
+            db_support.reset(db_support.PREFIX + "fixture_reset", (pg_dice.TABLE, "card_loan"))
         connect.assert_called_once_with("owner", dbname=db_support.PREFIX + "fixture_reset", autocommit=True)
         return queries
 

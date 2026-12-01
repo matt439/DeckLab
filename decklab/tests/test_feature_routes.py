@@ -12,7 +12,6 @@ from decklab.lib.api import card_combos, card_details, precons
 from decklab.lib.api import deck_cuts, edhrec
 from decklab.lib.api import bracket_fixes
 from decklab.lib.api import forge_pods
-from decklab.lib.api import small_swaps
 from decklab.lib.api import (accessories, activity, activity_undo, assembly, assembly_checklist, assembly_completion, collection, compare, comparison_lists, cover, editor, history, play_records,
                              precon_coverage, precon_trial, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens)
 from decklab.tests.test_server import ServerTestCase, WRITE
@@ -54,7 +53,6 @@ GETS = (
      {"file": "TestDinos_TST", "space": "user2"}),
 )
 POSTS = (
-    ("/api/deck/small-swaps", small_swaps, "suggest_small_swaps"),
     ("/api/forge/pods/plan", forge_pods, "plan_pods"),
     ("/api/forge/pods/run", forge_pods, "run_pods"),
     ("/api/forge/pods/stop", forge_pods, "stop_pods"),
@@ -170,8 +168,23 @@ class FeatureRouteTests(ServerTestCase):
         self.assertError("/api/precons/trial?file=TestDinos_TST&space=home", 404)
         self.assertError("/api/precons/trial", 404, method="POST", body=b'{"profile":"matt","file":"TestDinos_TST"}')
 
+    def test_loan_routes_are_retired(self):
+        self.assertError("/api/collection/loans?space=home", 404)
+        for action in ("lend", "return"):
+            with self.subTest(action=action):
+                self.assertError("/api/collection/" + action, 404, method="POST", body=b'{"profile":"matt"}')
+        self.assertEqual(self.box.state.changes(), [])
+
+    def test_automatic_commander_list_generation_is_retired(self):
+        self.assertError("/api/commanders/draft", 404, method="POST", body=b'{"profile":"matt","name":"Test Elf"}')
+
     def test_one_basic_trial_route_is_retired(self):
         self.assertError("/api/goldfish/what-if", 404, method="POST", body=b'{"profile":"matt"}')
+
+    def test_specialist_swap_routes_are_retired(self):
+        for path in ("/api/deck/small-swaps", "/api/deck/precon-upgrades"):
+            with self.subTest(path=path):
+                self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}')
 
     def test_at_the_table_routes_are_retired(self):
         for path in ("play", "play/pairs", "commander-night/lineup", "play/sideboard-preview", "play/sideboard-tests"):

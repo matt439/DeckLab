@@ -93,10 +93,6 @@ class RouteAccessTests(PermissionTestCase):
         _write(self.box.magic / "people/user3/decks/casual/private-probe.md", R_DECK.replace("User2 Elves", PRIVATE))
         _write(self.box.magic / "people/user3/collection.csv", "name,set,collector_number,finish,quantity,condition,language,notes\n"
                f"Llanowar Elves,fdn,227,nonfoil,7,NM,en,{PRIVATE}\n")
-        from decklab.lib.inventory import loan_rules, rules as inventory_rules
-        loan = {"id": "c" * 32, "name": "Llanowar Elves", "set": "fdn", "collector_number": "227", "finish": "nonfoil",
-                "quantity": "1", "borrower": PRIVATE, "lent_on": "2026-11-11", "returned_on": "", "notes": PRIVATE}
-        _write(self.box.magic / "people/user3/loans.csv", inventory_rules.csv_bytes([loan], loan_rules.FIELDS).decode())
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=accessories.FIELDS)
         writer.writeheader()
@@ -220,8 +216,6 @@ class RouteAccessTests(PermissionTestCase):
             if event == "call" and frame.f_code in watched:
                 observed.append(frame.f_code.co_name)
         body = {"profile": who, "space": "user3", "id": DECK}
-        if route == ("deck", "small-swaps"):
-            body = {"profile": who, "id": DECK, "version": "target", "goal": "earlier", "protected": []}
         if route in (("forge", "pods", "plan"), ("forge", "pods", "run")):
             # Pods validate their bounded four-seat envelope before inspecting
             # visibility. Supply that envelope so this remains an access probe,
@@ -312,17 +306,6 @@ class RouteAccessTests(PermissionTestCase):
             existing = self.probe("POST", ("activity", "undo"), who, "activity", source_id=1)
             missing = self.probe("POST", ("activity", "undo"), who, "activity", source_id=999999)
             self.assertEqual(existing[:2], missing[:2])
-
-    def test_public_inventory_never_widens_loan_detail_routes(self):
-        before = self.persisted()
-        with mock.patch.object(guard, "public_spaces", return_value=frozenset({"user3"})):
-            for who in (None, "user2", "user1", "matt"):
-                for method, path in (("GET", "collection/loans"), ("POST", "collection/lend"), ("POST", "collection/return")):
-                    with self.subTest(viewer=who, method=method, path=path):
-                        status, answer, _ = self.probe(method, tuple(path.split("/")), who, feature_routes.ACCESS[(method, path)])
-                        self.assertEqual(status, 403)
-                        self.assertNotIn(PRIVATE, json.dumps(answer))
-        self.assertEqual(self.persisted(), before)
 
     def test_public_inventory_never_publishes_private_other_deck_category_choices(self):
         before = self.persisted()

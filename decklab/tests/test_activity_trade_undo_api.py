@@ -61,10 +61,11 @@ class TradeUndoApiTests(trades.TradeUndoCase):
             self.refused(403, self.post, change, expect, profile="user1")
         self.assertTrue(self.post(change, expect)["saved"])
         self.seed("user2")
-        member = self.trade(space="user2", gave=[["cmm", "648", "nonfoil", 1]], got=[trades.SOL])
+        member = self.trade([trades.CARD, trades.M19, trades.SOL], space="user2")
         self.refused(404, self.view, member)          # Matt doesn't see a member's trade, as a missing change
         with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
-            self.refused(404, self.view, self.trade(gave=[["fdn", "227", "nonfoil", 1]], got=[trades.SOL]))
+            other = self.trade([trades.ONE_ELF, trades.MYSTIC, trades.M19, trades.SOL])
+            self.refused(404, self.view, other)
             self.assertTrue(self.post(member, profile="user2")["saved"])
 
     def test_hint_offers_a_trade_review_only_with_its_reason_and_words(self):

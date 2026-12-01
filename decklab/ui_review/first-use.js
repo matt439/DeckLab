@@ -42,6 +42,10 @@ run('first-use', async review => {
             await sheet.getByRole('button',{name:'Scan',exact:true}).click();
             sheet=page.locator('dialog[open]').last();
             await sheet.getByRole('button',{name:'Find its printings',exact:true}).waitFor();
+            await sheet.getByRole('button',{name:'Start live camera',exact:true}).waitFor();
+            const files=sheet.getByLabel('Choose grid or scanner images',{exact:true});
+            assert(await files.isVisible());
+            assert(await files.evaluate(input=>input.multiple && input.accept==='image/*'));
             await page.route('**/api/printings?*', route=>route.fulfill({status:200,json:{
               name:'Llanowar Elves',printings:Array.from({length:10},(_,index)=>({set:'fdn',
                 collector_number:String(218+index),set_name:'Foundations',finishes:['nonfoil']}))}}));

@@ -80,7 +80,7 @@ function editorImportMarks(line, answer, allocation = null) {
   if (!answer.marks || !answer.availability) return null;
   const row = (answer.availability.rows || []).find(item => item.name === line.name);
   if (!row) return el("small", {class: "sub", text: line.card?.type_line?.includes("Basic") ? "Basic land copies aren't tracked" : "Availability not confirmed"});
-  const held = (row.in_use_elsewhere || []).reduce((n, item) => n + item[1], 0) + (row.lent_out || 0);
+  const held = (row.in_use_elsewhere || []).reduce((n, item) => n + item[1], 0);
   const free = allocation ? allocation.free : Math.max(0, row.owned - row.on_the_way - held), words = [];
   if (free > 0) words.push(`${free} free`);
   if (held > 0) words.push(`${held} in use${row.in_use_elsewhere?.length ? ` (${row.in_use_elsewhere.map(item => item[0]).join(", ")})` : ""}`);
@@ -93,7 +93,7 @@ function editorImportMarks(line, answer, allocation = null) {
 function updateEditorImportMarks(choices, mode = "add") {
   const remaining = new Map(), allocations = new Map();
   for (const row of choices.answer.availability?.rows || []) {
-    const held = (row.in_use_elsewhere || []).reduce((n,item)=>n+item[1],0) + (row.lent_out || 0);
+    const held = (row.in_use_elsewhere || []).reduce((n,item)=>n+item[1],0);
     const physical = Math.max(0, row.owned - row.on_the_way - held), base = mode === "add" ? choices.base.get(row.name) || 0 : 0;
     const usableIncoming = Math.min(row.on_the_way, Math.max(0,row.available-physical));
     remaining.set(row.name, {free: Math.max(0, physical-base), incoming: Math.max(0, usableIncoming-Math.max(0,base-physical))});

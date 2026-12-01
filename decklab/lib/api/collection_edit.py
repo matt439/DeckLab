@@ -9,8 +9,6 @@ feature_routes.dispatch, like the Tokens page's API.
     POST /api/collection/bulk               bulk_set(body): set many rows' condition and language at once
     POST /api/collection/import/preview     import_preview(body): read an upload, match it to Scryfall
     POST /api/collection/import/apply       import_apply(body): merge a preview, with the raw file
-    POST /api/collection/trade/preview      collection_trade.preview_trade(body): a trade's preview (E7-S22)
-    POST /api/collection/trade              collection_trade.save_trade(body): a trade as one change
     GET  /api/printings?name=<exact name>   printings_view(): a card's paper printings, newest first
 
 A space (lib/spaces.py; "space" in the query or body, home by default) is
@@ -281,11 +279,10 @@ def _prices(rows):
 
 def _storage(space, rows, prices, *, sources=True):
     """Card list allocation counts by printing (E7-S28, E7-S42). Held counts built decks and intact
-    products and is null for untracked basics. Lent counts active loans by exact printing.
-    Both reduce the copies in storage. For each card name, deck allocations follow Printings in box
+    products and is null for untracked basics. For each card name, deck allocations follow Printings in box
     records first, then saved list hints, then the cheapest available printings (unpriced last).
     The recorded count is exact. Guess is true when another row might have held the same copies.
-    A nonbasic row with neither held nor lent copies has no entry. Collection sources adds visible,
+    A nonbasic row with no held copies has no entry. Collection sources adds visible,
     uncontested hints as listed_holders and leaves the remaining deck copies unattributed.
     The rows are already only for viewers who may see this space's inventory.
     Error says why counts are unavailable, or is None. Without sources, callers get just the
@@ -297,13 +294,6 @@ def _storage(space, rows, prices, *, sources=True):
         return {"rows": {}, "error": "The card data isn't ready yet."}
     try:
         p = pool.load_pool() if space == spaces.HOME else pool.load_pool(space)
-        holders, lent = [], Counter()
-        for holder in p.in_use:
-            if holder.why == "lent out":
-                for printing, count in holder.recorded.items():
-                    lent["|".join(printing[1:]).lower()] += count
-            else:
-                holders.append(holder)
         by_name = {}
         capacity = {}
         for row in rows:
@@ -313,11 +303,9 @@ def _storage(space, rows, prices, *, sources=True):
                 answer["rows"][key] = {"held": None, "guess": False}
             else:
                 by_name.setdefault(name, []).append(row)
-                capacity[key] = max(0, int(row["quantity"]) - lent[key])
-                if lent[key]:
-                    answer["rows"][key] = {"held": 0, "guess": False, "lent": lent[key]}
+                capacity[key] = max(0, int(row["quantity"]))
         held, hinted, recorded = Counter(), Counter(), Counter()
-        for deck in holders:
+        for deck in p.in_use:
             held.update(deck.cards)
             # A Printings in box record says where a card's copies are; its saved list's hints don't.
             exact = {key[0] for key, copies in deck.recorded.items() if copies > 0}
@@ -356,7 +344,7 @@ def _storage(space, rows, prices, *, sources=True):
                 if choice:
                     guessed.add(key)
             for key, copies in given.items():
-                answer["rows"].setdefault(key, {}).update(held=copies, guess=key in guessed)
+                answer["rows"][key] = {"held": copies, "guess": key in guessed}
                 if exact.get(key):
                     answer["rows"][key]["recorded"] = exact[key]
     except (ValueError, OSError, csv.Error, RuntimeError) as error:
@@ -369,7 +357,7 @@ def _storage(space, rows, prices, *, sources=True):
         sees, records = guard.deck_reader(), guard.sees_home_records()
     except VISIBILITY_READ_ERRORS:
         return anonymous(answer)
-    return annotate(answer, holders, by_name, sees=sees, records=records)
+    return annotate(answer, p.in_use, by_name, sees=sees, records=records)
 
 
 def _extras(space, shown):

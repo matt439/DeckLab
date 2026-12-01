@@ -103,6 +103,57 @@ async function personalImport(review, page, text) {
   assert.equal(saved.id, PERSONAL);
 }
 
+async function collectionAndVisits(review, page, space) {
+  await open(review, page, '#/collection?space=' + space);
+  await page.getByRole('button', {name:'Manage collection', exact:true}).click();
+  const menu = page.getByRole('menu');
+  await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
+  assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', {name:'Add cards', exact:true}).click();
+  await page.getByRole('button', {name:'Scan', exact:true}).click();
+  await page.getByRole('dialog').getByRole('button', {name:'Find its printings'}).waitFor();
+  await page.getByRole('button', {name:'Cancel', exact:true}).click();
+
+  await open(review, page, '#/settings?part=people');
+  if (space === 'home') {
+    const panel = page.getByRole('region', {name:'Visits', exact:true});
+    await panel.getByText('Not seen yet', {exact:true}).waitFor();
+    return {collection_scan:true, visit_report:true};
+  }
+  await page.getByText(/Administration is for admins/).waitFor();
+  assert.equal(await page.getByRole('heading', {name:'Visits', exact:true}).count(), 0);
+  return {collection_scan:true, visit_report:false};
+}
+
+async function consideringMove(review, page, context) {
+  const id = 'casual/river-research';
+  const save = () => post(page, '/api/deck/save', () =>
+    page.getByRole('button', {name:/^Save(?: \(unsaved changes\))?$/}).click());
+  await open(review, page, '#/deck?id=' + id);
+  await page.getByRole('link', {name:'Add a card to consider…'}).click();
+  const sheet = page.getByRole('dialog', {name:'Add a card to consider'});
+  await sheet.getByLabel('Card name').fill('Opt');
+  await sheet.getByRole('button', {name:'Add', exact:true}).click();
+  await save();
+  const before = await readDeck(review, context, id);
+  assert.equal(before.sections.Deck.reduce((n, card) => n + card.qty, 0), 60);
+  assert.deepEqual(before.considering.lines.map(card => card.name), ['Opt']);
+  await open(review, page, '#/deck?id=' + id);
+  const choices = page.getByRole('region', {name:'Considering', exact:true});
+  await choices.getByRole('link', {name:'Edit Considering'}).waitFor();
+  assert.equal(await choices.getByRole('button', {name:/suggest a small swap/i}).count(), 0);
+  await choices.getByRole('link', {name:'Edit Considering'}).click();
+  await page.getByRole('button', {name:'Opt: Move to Planned sideboard', exact:true}).click();
+  await page.waitForFunction(() => editor.lists.Sideboard?.some(card => card.name === 'Opt'));
+  await save();
+  const after = await readDeck(review, context, id);
+  assert.deepEqual(after.sections.Deck, before.sections.Deck);
+  assert.deepEqual(after.considering.lines, []);
+  assert.equal(after.sections.Sideboard.find(card => card.name === 'Opt').qty, 1);
+  return {from:'Considering', to:'Sideboard', card:'Opt'};
+}
+
 async function analysis(review, page, profile) {
   const tabs = page.getByRole('tablist').filter({has: page.getByRole('tab', {name: 'Analysis', exact: true})});
   const cards = tabs.getByRole('tab', {name: 'Cards', exact: true});
@@ -229,6 +280,8 @@ run('deck-evaluation', async review => {
     assert(packed.printings.some(row => row.name === 'Harmonize' && row.quantity === 1));
     const sourceList = listText(home.sections);
     const table = await archives(review, page, true, true);
+    report.home_collection = await collectionAndVisits(review, page, 'home');
+    report.manual_move = await consideringMove(review, page, context);
 
     await context.close();
     ({context, page} = await session('user2'));
@@ -241,6 +294,7 @@ run('deck-evaluation', async review => {
     const emptyFindings = await analysis(review, page, 'personal');
     report.personal_missing_after_add = await addPersonalCopy(review, page, context, imported);
     await archives(review, page, false);
+    report.personal_collection = await collectionAndVisits(review, page, 'user2');
 
     await context.close();
     ({context, page} = await session('matt'));

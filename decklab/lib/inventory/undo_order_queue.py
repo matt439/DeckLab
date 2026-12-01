@@ -19,7 +19,7 @@ ACTION = "order_queue_restore"
 KIND = "order_queue"
 CHANGED = "The order or purchase queue changed after this source. Nothing was undone."
 UNCONFIRMED = "The complete order and queue inverse could not be confirmed. Nothing was saved."
-UNTOUCHED = ("collections", "tokens", "locations", "imports", "accessories", "accessory_images", "dice", "loans", "deck_aliases")
+UNTOUCHED = ("collections", "tokens", "locations", "imports", "accessories", "accessory_images", "dice", "deck_aliases")
 
 
 def _encode(value):

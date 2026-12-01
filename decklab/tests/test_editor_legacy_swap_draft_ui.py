@@ -1,4 +1,4 @@
-"""A suggested swap resumes, checks and saves through the ordinary linked Considering editor."""
+"""Previously suggested swaps still resume, rebase and save through the Considering editor."""
 import json
 import subprocess
 import unittest
@@ -10,10 +10,19 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 SWAP_SETUP = SETUP + r"""
   const swapSource={...candidates[0],qty:3};
   const swapView=consideringView({},[swapSource,candidates[1]]);
-  const swapProposal={cuts:[{name:elves.name,qty:1}],adds:[{...swapSource,qty:1}],max_qty:2,
-    reason:'Try an answer',trade_off:'One fewer creature'};
   function resumeSuggested() {
-    const draft=smallSwapDraft(swapView,swapProposal,2);assert(draft);
+    const fields={status:'built',archetype:'Elves',built_version:'target',target_bracket:null,
+      sleeves:null,deck_box:null};
+    const prose={notes:'### Game plan\n\nMake elves.'};
+    const draft={
+      v:1,saved:Date.UTC(2026,10,30),sha256:swapView.sha256,starting:false,
+      base:{lists:list,fields,prose,considering:[swapSource,candidates[1]]},
+      lists:{Deck:[{...list.Deck[0],qty:2},list.Deck[1],{...swapSource,qty:2}],Sideboard:list.Sideboard},
+      fields,prose,considering:[{...swapSource,qty:1},candidates[1]],addSection:'Deck',
+      consideringMoves:[{source:{qty:2,name:'Lightning Bolt',set:'m11',number:'146',finish:'foil',category:'Try first'},
+        section:'Deck'}],
+      promotionReview:false,promotionAccepted:null,promotionAcknowledged:null,promotionUnavailable:false
+    };
     local.set(draftKey({mode:'edit',profile:state.profile.id,id:swapView.id,version:'target'}),JSON.stringify(draft));
     startEditor({mode:'edit',view:structuredClone(swapView),version:'target'});
     return editor;
@@ -26,7 +35,7 @@ SWAP_SETUP = SETUP + r"""
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
-class DeckSmallSwapsDraftUiTests(unittest.TestCase):
+class EditorLegacySwapDraftUiTests(unittest.TestCase):
     def run_js(self, scenario):
         result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), SWAP_SETUP + scenario, True,
                                 {"innerWidth": 393, "innerHeight": 852, "coarse": True}]),

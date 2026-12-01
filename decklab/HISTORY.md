@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Retire the automatic deck builder, specialist swaps, trades and loans (2026-12-01)
+
+Choose a commander or pair, search your collection by role and build the list in the editor. The full-list generator, casual small-swap suggestions and precon early-interaction suggestions have retired. Decks keep their saved cards, drafts and test results. Older commander links open the editor, and cards in Considering can still be moved into the deck and tested.
+
+Record cards coming in or leaving through the ordinary Collection controls. Trade entry, lending and returns have retired. Eligible past trades still have whole-trade Undo in Activity. Camera, grid and batch scanning remain available for intake, and admins can still review visit analytics. [Simplification decisions](design/product-simplification.md#further-candidates)
+
 ## Test a published precon as an ordinary deck idea (2026-12-01)
 
 In **New deck**, choose **Use a published precon list**, save the idea and open **Analysis → Deck tests**. The editor checks the published cards and printings before changing the draft. **Collection → Add cards → Add a precon** records a product you physically own after review.
@@ -159,7 +165,7 @@ The [20 November UI review](design/ui-ux-review-2026-11-20.md) followed physical
 
 The starter recognises some specific commander abilities and explains which picks support them. It considers printed power for creature-cast rewards, relevant spell types, cards that can leave the player's graveyard, and creatures or tokens of a rewarded type. It also recognises a blanket artifact upkeep tax when building around artifact casts.
 
-The [public precon study](design/commander-starter-study.md) compares the old and revised drafts for five commanders in two competing pools each. It includes the cases where the revised builder still passed a useful card. Run `python -m scripts.study_commander_starters` with the public caches to repeat the comparison.
+The [public precon study](design/commander-starter-study.md) compares the old and revised drafts for five commanders in two competing pools each. It includes the cases where the revised builder still passed a useful card and links to the source revision for repeating the comparison.
 
 ## Compare which decks to finish first (2026-11-20, E5-S42)
 
