@@ -5,12 +5,14 @@ cards went in its box. The plan offers, for each card a deck pulls from storage,
 printings of it whose copies aren't all recorded in a box already (annotate). When only one
 printing can be in storage, it's chosen already ("only printing in storage"): that's certain, not
 a guess. Finish building takes the person's choices (picks) and writes the line in the same save
-as the rest (record): the parts the deck's record already had and its new box still holds, then
-the choices. Skipping is fine: a card left unchosen isn't recorded.
+as the rest (record): the copies the deck keeps, the recorded printings it receives from other
+boxes and the choices for storage pulls. A storage pull left unchosen isn't recorded.
 """
-from collections import Counter
+from collections import Counter, defaultdict
+import hashlib
+import json
 
-from decklab.lib import cards, inventory
+from decklab.lib import cards, decks, inventory
 from decklab.lib.decks import printings
 
 from .common import ApiError, _keys
@@ -42,6 +44,7 @@ def annotate(answer, p):
     collector_number, finish, label, free}], "only": the one printing storage can hold, else None}}
     for the cards it pulls from storage (not basic lands). set_name is blank when the card data
     doesn't know the printing."""
+    _transfer_printings(answer, p)
     try:
         choices = _choices(p)
     except Exception:           # the choice is optional: a plan without it still packs
@@ -62,6 +65,60 @@ def annotate(answer, p):
             offered[step["name"]] = {"options": options, "only": only}
         item["printing_choices"] = offered
     return answer
+
+
+def _transfer_printings(plan, pool):
+    """Name the exact recorded copies to move. Each donor keeps its existing printings in
+    box order, as record() will do on save. Offer only effective records beyond that count.
+    Consume each released copy once across recipients, leaving partial box records partial."""
+    participants = {deck_id for deck in plan["decks"] for step in deck.get("steps", [])
+                    for move in step.get("transfers", []) for deck_id in (move["from"], deck["id"])}
+    if not participants:
+        return
+    held = {holder.id: holder for holder in pool.in_use if holder.id in participants}
+    released = defaultdict(Counter)
+    for deck in plan["decks"]:
+        holder = held.get(deck["id"])
+        if holder is None or not (holder.recorded or holder.recorded_stale):
+            continue
+        keep = {step["name"]: step["keep"] for step in deck["steps"]}
+        if holder.recorded_stale:
+            # A stale record can't identify a physical copy. Keep only valid records on the
+            # reviewed repack, using the same quantities the pool used to offer the transfers.
+            effective = [printings.PrintingLine(count, *key) for key, count in holder.recorded.items()]
+            kept = printings.trim(effective, keep)
+            deck["reconciled_printings"] = printings.format_printings(kept)
+        else:
+            parsed = decks.parsed_stored(inventory.current().deck(holder.id))
+            kept = printings.trim(printings.printings(parsed), keep)
+        available = holder.recorded.copy()
+        for line in kept:
+            available[(printings.canonical(line.name), *line.key)] -= line.quantity
+        for (name, *key), quantity in available.items():
+            if quantity > 0:
+                released[holder.id, name][tuple(key)] = quantity
+
+    for deck in plan["decks"]:
+        for step in deck.get("steps", []):
+            for move in step.get("transfers", []):
+                remaining = move["quantity"]
+                copies = released.get((move["from"], step["name"]), {})
+                for key, count in copies.items():
+                    take = min(count, remaining)
+                    if take:
+                        move.setdefault("printings", []).append({
+                            "set": key[0], "collector_number": key[1], "finish": key[2],
+                            "quantity": take, "label": _label(key)})
+                        copies[key] -= take
+                        remaining -= take
+                    if not remaining:
+                        break
+                if move.get("printings"):
+                    # A revised selection can redistribute a donor's printings at the same quantity.
+                    # Keep tick ids bounded even when a box contained hundreds of printings.
+                    identity = sorted((row["set"], row["collector_number"], row["finish"], row["quantity"])
+                                      for row in move["printings"])
+                    move["printing_key"] = hashlib.sha256(json.dumps(identity).encode()).hexdigest()
 
 
 def picks(value, plan):
@@ -113,18 +170,20 @@ def picks(value, plan):
     return out
 
 
-def record(parsed, chosen):
-    """Write parsed's Printings in box line after its new build is installed: what it recorded
-    and still holds, then chosen ([PrintingLine]), trimmed to what the box holds."""
-    try:
-        before = printings.printings(parsed)
-    except printings.DeckFileError:
-        before = []
-    held = printings.held_counts(parsed)
-    kept = printings.trim(before, held)
-    # A pulled copy is a new one: the earlier record keeps only the copies the box held already.
-    room = Counter(held)
-    for line in chosen:
-        room[printings.canonical(line.name)] -= line.quantity
-    lines = printings.merged(printings.trim(kept, +room) + list(chosen))
-    printings.set_printings(parsed, printings.trim(lines, held))
+def record(parsed, deck, chosen):
+    """Keep the box's prior records that still fit beside incoming transfers and storage picks."""
+    steps = deck.get("steps", [])
+    if "reconciled_printings" in deck:
+        kept = printings.parse_printings(deck["reconciled_printings"])
+    else:
+        try:
+            kept = printings.trim(printings.printings(parsed), {step["name"]: step["keep"] for step in steps})
+        except printings.DeckFileError:
+            kept = []
+    transfers = [printings.PrintingLine(row["quantity"], step["name"], row["set"], row["collector_number"], row["finish"])
+                 for step in steps for move in step.get("transfers", []) for row in move.get("printings", [])]
+    lines = printings.trim(printings.merged(kept + transfers + list(chosen)), printings.held_counts(parsed))
+    if len(lines) > printings.MAX_LINES or any(line.quantity > printings.MAX_QUANTITY for line in lines):
+        raise ApiError(400, f"{deck['title']}'s box would exceed the limit of {printings.MAX_LINES} recorded printings "
+                            f"or {printings.MAX_QUANTITY} copies per printing. Review the box records before building.")
+    printings.set_printings(parsed, lines)

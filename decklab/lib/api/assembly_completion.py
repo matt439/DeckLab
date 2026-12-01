@@ -15,11 +15,13 @@ from .settings import _writer
 CHANGED = "The decks or collection changed after this plan was checked. Refresh the plan and check it again."
 
 
-def _fingerprint(snapshot, selected):
+def _fingerprint(snapshot, selected, moves=None, reconciled=None):
     # The selections are part of the receipt: changing the chosen version must
     # never reuse the confirmation of another list at the same inventory revision.
-    text = json.dumps([snapshot.revision, snapshot.decks_revision, selected],
-                      sort_keys=True, separators=(",", ":"))
+    facts = [snapshot.revision, snapshot.decks_revision, selected]
+    if moves:
+        facts.append([moves, reconciled])
+    text = json.dumps(facts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -56,11 +58,18 @@ def decorate(plan, selected, profile=False):
             changed.append(_review(item, parsed, profile, editable, desired))
             if not editable:
                 denied.append(item["title"])
+    moves = [[step["name"], move] for deck in plan["decks"] for step in deck.get("steps", [])
+             for move in step.get("transfers", [])]
+    reconciled = {deck["id"]: deck["reconciled_printings"] for deck in plan["decks"] if "reconciled_printings" in deck}
+    changing = {item["id"] for item in changed}
+    unsaved_box = any(move["from"] not in changing or move["to"] not in changing for _, move in moves)
     reason = None
     if denied:
         reason = "You cannot mark these decks built: " + ", ".join(denied) + "."
     elif plan.get("list_issue"):
         reason = plan["list_issue"]
+    elif unsaved_box:
+        reason = "This transfer needs two editable deck boxes. Choose decks whose boxes can both be updated."
     elif not changed:
         reason = ("These decks are already marked built." if any(d["completion"]["already_built"]
                   for d in plan["decks"]) else "Product decks and pairings are read-only here.")
@@ -68,7 +77,10 @@ def decorate(plan, selected, profile=False):
         reason = "The card counts need checking before these decks can be marked built."
     elif not plan["ready"]:
         reason = "All cards must be available now before these decks can be marked built."
-    plan["completion"] = {"fingerprint": _fingerprint(snapshot, selected), "review": True,
+    if moves and (unsaved_box or denied):
+        plan["transfer_issue"] = reason
+        plan["ready"] = False
+    plan["completion"] = {"fingerprint": _fingerprint(snapshot, selected, moves, reconciled), "review": True,
                           "can_mark_built": reason is None, "reason": reason, "decks": changed}
     return plan
 
@@ -266,7 +278,7 @@ def _texts(plan, profile, kit=None, chosen=None):
         proposed = participants[item["id"]].get("standins")
         if proposed is not None:
             standins.install_stand_ins(parsed, item["version"], proposed["rows"], proposed["choices"])
-        record(parsed, (chosen or {}).get(item["id"], []))
+        record(parsed, participant, (chosen or {}).get(item["id"], []))
         text = decks.render_deck_file(parsed)
         before = ops_decks.parsed_deck(stored)
         changes = saving._kit_changes(stored.id, before, parsed)
@@ -311,8 +323,8 @@ def mark_built(body):
     optional). kit maps changed deck ids to {sleeves,deck_box}, each an accessory
     id or null; omitting it preserves the stored kit. printings maps deck ids to the printings
     chosen for the cards they pull ([{name, set, collector_number, finish, quantity}], one of the
-    plan's printing_choices), written as their Printings in box lines; leaving a card out, or
-    the whole key, records nothing for it. All mutable changed
+    plan's printing_choices). Recorded copies from transfer tasks follow their cards into the
+    receiving boxes even when the optional storage picks are omitted. All mutable changed
     participants are saved together, so transfers between selected decks cannot
     leave copies reserved twice. Synthetic product
     decks and pairings remain read-only. The result includes the fresh plan.

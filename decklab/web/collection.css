@@ -146,8 +146,6 @@ button.col-find-open { cursor: pointer; }
 @media (min-width: 600px) { .storage-holds-row { display: grid; grid-template-columns: 8rem 1fr; align-items: center; } }
 .storage-counts, .storage-moves-list, .storage-holds-list { display: grid; gap: var(--s-1); margin: 0; padding-left: var(--s-5); }
 
-/* Keep the Card list ahead of general storage guidance; all scenario facts remain inspectable. */
-.col-storage-forecast > h2 { font-size: var(--fs-md); }
 .col-row-disclosures { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-4); margin-bottom: var(--s-2); }
 .col-row-disclosures > details { min-width: 0; max-width: 100%; }
 .col-row-disclosures > details[open] { flex-basis: 100%; }
@@ -155,12 +153,6 @@ button.col-find-open { cursor: pointer; }
   min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; font-weight: var(--fw-semibold); overflow-wrap: anywhere;
 }
 .col-storage-warning { color: var(--warn-ink); background: var(--warn-soft); }
-.col-forecast-summary { margin-bottom: var(--s-2); }
-.col-forecast-details > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer;
-  font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.col-forecast-body { display: grid; gap: var(--s-3); padding-top: var(--s-2); }
-.col-forecast-body > p, .col-forecast-body > h3 { margin: 0; }
-.col-forecast-body > ul, .col-forecast-body > ol { padding-left: var(--s-5); }
 /* Set condition & language (collection-bulk.js): the button sits on the filter line, before the count; the
  * sheet's choices are a plain fieldset (disabled while saving), and its summary stands out. */
 .col-bulk-fields { display: grid; gap: var(--s-4); margin: 0; padding: 0; border: 0; min-width: 0; }

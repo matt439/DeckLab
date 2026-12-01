@@ -1685,7 +1685,7 @@ Players choose decks, pull and sleeve cards with the packing plan, check stand-i
 As a collector, I want one list of what to pull, move and put back when assembling decks from my physical collection, so I can pack them together and count each copy once.
 
 - Choose one to twelve decks in the collector’s space. If two selected decks each need a card and one loose copy exists, the preview shows which deck receives it and one copy still missing.
-- A built deck or intact product outside the plan reserves its cards. A selected donor can release a physical copy when its revised list no longer needs it.
+- A built deck or intact product outside the plan reserves its cards. A selected donor can release a physical copy when its revised list no longer needs it. The transfer identifies the card, quantity, source and destination with any recorded printing. The final build review shows the transfers before confirmation.
 - Open **Build deck** or **Review box** on a deck to preselect its current list. **Collection → Pack decks** opens the collector’s checklist.
 - A separate collection supplies its own copies, kit, tokens and storage locations. A public reader cannot use another collection’s packing controls.
 
@@ -4050,24 +4050,21 @@ Evidence:
 
 **E8-S19** · Matt · could · M · built
 
-As Matt, I want to know roughly how full the storage box is, so that I know before an order whether the unsleeved cards will still fit in the 4-row box (about 2,400 cards).
+As a collector, I want to see how many loose cards are in each container and which containers are over capacity, so I can decide where to file cards.
 
-- Given home's collection and the cards in built decks and intact products, when I open the Collection page, then it shows how many cards are in storage against the box's capacity.
-- Given storage is over capacity, then it says so in plain words.
-- Given known pending deliveries, then a separate labelled forecast shows the additional unsleeved copies and exclusions; unknown contents remain unknown rather than counting as zero.
+- Opening the Card list shows the viewed collection’s current free copies by container. A container with a recorded capacity shows its approximate occupancy against that capacity.
+- When a container is over capacity, the storage summary warns the collector. The detail gives the container’s name and counts.
+- The Storage map includes loose token cards when counting occupied places. When their loose count is unavailable, the map identifies the known occupancy as a lower bound.
+- Cards with no matching container or no placement appear separately. The count excludes basic lands whose packed holdings are unknown. Pending deliveries enter the collection through receipt.
 
-Now: first slice built 2026-10-28 with E8-S22 ([HISTORY.md](../HISTORY.md#storage-locations-and-the-storage-boxs-count-2026-10-28-e8-s22-e8-s19)). Home's Card list says "Storage box: about N of 2,400 cards": the copies not held by built decks or intact products (the In storage only counts), basic-land rows left out and named, and so are copies whose recorded location isn't one of the box's rows ("Binder"; none recorded, or one starting "Row N", counts as in the box), against `config.json`'s `storage_box_capacity` (2,400 when unset). Over capacity it says so in a warning box. Rows answers carry `storage_box` (null outside home or when the copies in decks can't be worked out).
+The 1 December 2026 simplification retired the pending-delivery forecast from Collection and Shopping. Shopping continues to show quantities on the way. [Physical collection workflows](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
 
 Evidence:
-- `decklab/lib/api/collection_locations.py`: storage_box, capacity; `decklab/lib/api/collection_edit.py`: _extras
-- `decklab/web/storage-locations.js`: drawColStorageBox; `decklab/web/collection-rows.js`
-- `decklab/tests/test_collection_locations.py` (StorageBoxTests), `test_collection_locations_ui.py`
 
-Now: conditional known-pending scenario built 2026-10-28 ([HISTORY.md](../HISTORY.md#conditional-storage-scenario-for-pending-deliveries-2026-10-28-e8-s19)). Home-record readers inspect known pending loose copies beside the unchanged current count, with explicit assumptions, source/printing details and basic/off-box/product/token exclusions. Current holder-shortfall overlap is separate and never deducted; pending product storage is undecided until receipt. Invalid/ambiguous/capped/stale sources and unavailable locations remain unknown, never a complete zero or promise that an order fits. Root's protected 216-case integration passed without skips, including 34 new backend and 25 new UI fixtures plus existing consumers; source checks and independent review pass.
-
-Further evidence: `api/collection_forecast.py`, separate `collection_edit._extras.storage_forecast`, validated/frozen facts and bounded local details in `storage-locations.js`, the row-view mount and owned/coalesced `colEnsureRows`, plus `test_collection_forecast.py` and `test_collection_forecast_ui.py`. Work bounds precede record validation, rendering and home-only holder parsing; malformed replies never revive private or old facts. Optional advice does not change a collection write's success or conflict contract.
-
-Scope: the Card list's labelled known-loose-copy scenario meets the stated criteria; physical token accounting and Find cards placement are possible future improvements. Genuine PostgreSQL and browser/device acceptance remain unrun, and no live order, receipt, migration or server action qualified the source.
+- `decklab/lib/api/collection_locations.py` counts free copies against the space’s storage setup.
+- `decklab/web/storage-locations.js` draws the current occupancy and warnings.
+- `decklab/tests/test_collection_locations.py` and `decklab/tests/test_collection_locations_ui.py` cover the counts and their presentation.
+- `decklab/tests/test_collection_storage_map_ui.py` checks capacity with loose tokens and incomplete counts.
 
 **E8-S20** · Matt · must · M · built
 
@@ -4096,27 +4093,19 @@ Evidence:
 
 **E8-S21** · Matt · could · S · built
 
-As Matt, who keeps every built deck in its own box, I want to print a label for a deck box with the deck's name and a QR code to its deck page, so that scanning the box opens its list, plan and stand-ins.
+As a collector, I want to print a plain label that identifies a deck or intact product from its box.
 
-- Given a built deck, when Print box label is chosen, then a label with the title, colours, who plays it and a QR code to its deck page opens ready to print.
-- Given the QR code, when it is scanned by a signed-in person who may see the deck, then the deck page opens; anyone else sees what a missing deck shows.
-- Given an intact product, when its label is printed, then it links to its product deck pages.
+- **Print box label** on a built deck prints its title and available colour symbols on a 63 × 88 mm label. A home deck includes its player.
+- An owned product kept intact has one label for its box. It shows the product name, available colours and named decks. When more than twelve decks share the box, the last line counts the remaining names.
+- The same product label is available from any of its deck pages to readers of home’s product records. A collector can print a built deck label in a personal space.
 
-Decided (Matt, 2026-10-27): added from the comparison with TopDecked's QR sharing and Delver's NFC tags.
-
-Now: first slice built 2026-10-27 ([HISTORY.md](../HISTORY.md#print-a-deck-box-label-with-a-qr-code-2026-10-27-e8-s21)). A built deck's More has **Print box label**: one 63 × 88 mm label with the deck's colour symbols, title, who plays it (home decks only) and a QR code to its deck page, drawn on the page by `web/qr.js` (byte mode, level M, versions 1 to 10). The code opens the tunnel's address when Deck Lab has one (GET /api/me's `address`), else the page's own. A scan by someone who may not see the deck gets the missing-deck answer, since the deck page asks /api/deck as always (E10-S30's 404). Intact product labels followed on 2026-10-28 ([HISTORY.md](../HISTORY.md#an-intact-products-box-label-2026-10-28-e8-s21)): an owned product kept intact gets **Print box label** in the More of each of its deck pages, one label for its one box with the product's name, the colours across its decks, each deck's name and one QR code to its first deck page (its own page for a single unnamed deck), from GET /api/deck's `box_label`, given only to viewers of home's records. That page's Product storage part lists **Decks in this box**, each a link, so a scan reaches every deck.
+The [physical collection plan](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection) retired QR codes on 1 December 2026. Acceptance on a physical printer remains open.
 
 Evidence:
-- `decklab/web/qr.js`: qrMatrix, qrSvg, qrReedSolomon
-- `decklab/web/deck-label.js`: offersBoxLabel, productBoxLabel, boxLabelAddress, boxLabelTarget, boxLabelDecks, boxLabelPiece, printBoxLabel
-- `decklab/lib/api/product_label.py`: box_label (GET /api/deck's `box_label`, `decklab/lib/api/deck_page.py`: deck_view); `decklab/web/product-storage.js`: productBoxDecks
-- `decklab/web/deck.js`: deckMoreItems (Print box label)
-- `decklab/web/deck-print.js`: printCardSheet and cardSizePages (E4-S25's card-size print layout)
-- `decklab/lib/tunnel.py`: public_address; `decklab/lib/server_http.py`: GET /api/me's `address`
-- `decklab/tests/test_deck_label_ui.py`, `decklab/tests/test_tunnel.py`, `decklab/tests/test_server.py` (test_me_gives_the_tunnels_address_for_printed_links)
-- `decklab/tests/test_product_label.py`; `decklab/tests/test_api_decks.py` (test_a_product_kept_intact)
 
-Gap: none for the story's criteria; not yet printed on a real printer or scanned from paper.
+- `decklab/web/deck-label.js` lays out the identifying information using the shared card-size print sheet.
+- `decklab/lib/api/product_label.py` supplies the intact product’s colours and decks.
+- `decklab/tests/test_deck_label_ui.py` and `decklab/tests/test_product_label.py` cover deck and product labels.
 
 **E8-S22** · Matt · could · M · built
 
@@ -4138,7 +4127,7 @@ Evidence:
 - `decklab/web/storage-locations.js`; `collection-cards.js`, `collection-rows.js`, `assembly.js` (packDeck)
 - `decklab/tests/test_collection_locations.py`, `test_collection_locations_pg.py`, `test_collection_locations_ui.py`, `test_inventory_undo_mixed_pg.py` (test_storage_locations_neither_block_nor_change_whole_change_undo)
 
-Gap: migration 0016 not applied to the live database; not tried with real cards on a phone. Locations are per printing row, so a card with copies in several places lists every place. Member spaces can record locations, but Build decks is home's only.
+Gap: migration 0016 not applied to the live database; not tried with real cards on a phone. Locations are per printing row, so a card with copies in several places lists every place. A collector packing decks in a personal space sees that collection’s recorded locations (E4-S01).
 
 ---
 
@@ -4201,7 +4190,7 @@ Decided (Matt, 2026-11-04): today "storage" really only means how Matt does it, 
 
 Decided (Matt, 2026-11-13): part 4 of [storage-setting.md](storage-setting.md) as proposed: one record per space, edited on the Collection page by its own people; home's Row 1 to Row 4 hold creatures, spells, lands and token cards; the rules colour-type, set, name and none; a sleeved flag per container; `storage_box_capacity` seeds home's built-in box until its first save; storage follows a Public collection, read-only; a new install's home keeps the built-in box and opts out by saving no containers; containers stay apart from accessories.
 
-Built (2026-11-13), slices 2 and 3: the `space_storage` table (migration `0028_space_storage.sql`, not applied live), its store read and write with a revision and the audit trail (`lib/state/space_storage.py`, `pg_space_storage.py`, `lib/storage_setting.py`), `storage.edit` (the space's own people, no admin override), `GET`/`PUT /api/storage?space=`, `python -m decklab.db storage show|set` (`--expect`, `-m`, `--actor`, `--dry-run`, refused before 0028), and the table in the export, `db check`, admission, removal, the member export and Activity ("Storage setup updated", only to the space's own people). The Card list counts per container from the setup (the one-box sentences kept for one container), location suggestions and the bulk review's example come from its sections (a member's space no longer gets home's Row 1 to 4), and the pending-delivery scenario routes by container. Home's built-in box now matches only Row 1 to Row 4. Tests: `test_space_storage`, `test_collection_locations_ui`, `test_collection_locations_bulk_ui`, `test_where_these_go_locations`; `test_space_storage_pg` runs in CI's database jobs.
+Built (2026-11-13), slices 2 and 3: the `space_storage` table (migration `0028_space_storage.sql`, not applied live), its store read and write with a revision and the audit trail (`lib/state/space_storage.py`, `pg_space_storage.py`, `lib/storage_setting.py`), `storage.edit` (the space's own people, no admin override), `GET`/`PUT /api/storage?space=`, `python -m decklab.db storage show|set` (`--expect`, `-m`, `--actor`, `--dry-run`, refused before 0028), and the table in the export, `db check`, admission, removal, the member export and Activity ("Storage setup updated", only to the space's own people). The Card list counts per container from the setup (the one-box sentences kept for one container), location suggestions and the bulk review's example come from its sections (a member's space no longer gets home's Row 1 to 4), and the collection’s current occupancy follows those containers. Home's built-in box now matches only Row 1 to Row 4. Tests: `test_space_storage`, `test_collection_locations_ui`, `test_collection_locations_bulk_ui`, `test_where_these_go_locations`; `test_space_storage_pg` runs in CI's database jobs.
 
 Built (2026-11-13), slice 4: the Collection page's More, **Storage setup…** (`web/storage-setup.js`), also the count line's **Change…**, for the space's own people: containers with name, kind, capacity, sections (one per line, or `4 rows`), order and sleeved, added, removed and moved, and where cards with no location go; a preview (`POST /api/storage/preview`, writing nothing) of the counts now and after, the recorded locations that would change container (by count) and the new suggestions; Save sends the revision read, a setup saved meanwhile offers Load the latest, and before 0028 nothing can be saved. Tests: `test_storage_setup_ui`, `test_collection_locations` (`StoragePreviewTests`).
 
@@ -4209,7 +4198,7 @@ Built (2026-11-13), slice 5: Build decks' second card order follows home's defau
 
 Built (2026-11-13), slice 6: the words. Receive delivery (`GET /api/receipt`'s `storage_default`, always home's), Where these go (every filing answer's `storage_default`, the collection's own space's, so a member gets their own container and never home's), the CLI merge guide (`  Storage (<container>):`) and Build decks' Put back (`storage_order`'s `sleeved`) name the default container and say "unsleeved" only for one that isn't sleeved; with no default container, "To storage" and "your loose cards". Home's built-in heading is now "To Storage box". Tests: `test_receipt_destinations_ui`, `test_collection_filing_ui`, `test_assembly_storage_order_ui`, `test_receipts_api`, `test_collection_locations` (`StorageWordsTests`), `test_collection_merge_filing_cli`.
 
-Built (2026-11-13), slice 7: sections from the rule (a colour-type container's optional `holds`, {section: creatures|spells|lands|tokens}, each group once; home's built-in box Row 1 creatures, Row 2 spells, Row 3 lands, Row 4 token cards; the Storage setup sheet's "What each section holds"; Where these go, Receive delivery, `collection merge` and Build decks' colour-type dividers name each card's section, "Row 1 · Creatures"); Build decks grouped by container (with two or more containers, `storage_order`'s `containers` and `placed`: each card under the first recorded location that matches a container, "Somewhere else", or the default container when none is recorded, then that container's own rule and sections); and Shopping's storage fill (`GET /api/shopping`'s `storage_fill`, home-record readers only: home's containers with a capacity, now and once pending orders arrive, from the Card list's count and pending scenario). Tests: `test_storage_sections`, `test_storage_setup_ui`, `test_collection_locations` (`StorageOrderTests`), `test_assembly_storage_order_ui`, `test_shopping_storage`, `test_shopping_storage_ui`.
+Built (2026-11-13), slice 7: sections from the rule (a colour-type container's optional `holds`, {section: creatures|spells|lands|tokens}, each group once; home's built-in box Row 1 creatures, Row 2 spells, Row 3 lands, Row 4 token cards; the Storage setup sheet's "What each section holds"; Where these go, Receive delivery, `collection merge` and Build decks' colour-type dividers name each card's section, "Row 1 · Creatures"); Build decks grouped by container (with two or more containers, `storage_order`'s `containers` and `placed`: each card under the first recorded location that matches a container, "Somewhere else", or the default container when none is recorded, then that container's own rule and sections). Tests: `test_storage_sections`, `test_storage_setup_ui`, `test_collection_locations` (`StorageOrderTests`), `test_assembly_storage_order_ui`. The [1 December simplification](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection) retained current occupancy in Collection and retired the Shopping delivery forecast.
 
 Deployment: done 2026-11-14. Home's live collection had no recorded locations (0 of 1,075 rows), so none could leave the box; the server's update applied 0028 after its backup.
 

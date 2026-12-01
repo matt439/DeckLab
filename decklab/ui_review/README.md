@@ -263,7 +263,7 @@ stress at 320px and 393px in both themes. Its loaded forms include the condition
 preferences and a long member email. The Chromium assertions check document width,
 panel/control bounds, vertical scrolling and focus within each selected section.
 A round trip through the four sections preserves an unsaved form entry. The Card
-list walkthrough opens Storage forecast and checks its assumptions and exclusions.
+list walkthrough opens **Storage capacity** and reads the current count against the box’s limit.
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
 inventory. A token search preference is checked through browser reload.
@@ -337,6 +337,10 @@ member identity transport are fixtures, not measured games or authentication.
   kit assignments, build confirmation and take-apart on its temporary inventory.
   It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
   context and reserving and releasing the chosen card at home and in a personal collection.
+  Both collectors review the source, destination and recorded printing of a transfer,
+  confirm it and check the same copy in its new box. Their Card list and Storage map show
+  the current over-capacity container. Headless print media checks the card-size deck
+  labels and the household’s shared label for a two-deck product with a stubbed print dialog.
   The browser blocks external page requests, visits and simulation starts.
 - Each browser context has a temporary profile. The helper never attaches to the
   user's Chrome, copies cookies or changes a visible browser's settings.

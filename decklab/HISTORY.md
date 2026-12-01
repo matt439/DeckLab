@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Transfers, box labels and current storage capacity (2026-12-01)
+
+**Pack decks** shows the quantity and card moving from one named deck to another. The same move appears in the final build review. Confirming it updates both boxes together and carries over known printing details. Each deck keeps its assigned kit.
+
+**Print box label** prints a plain 63 × 88 mm label for a built deck or an intact product. **Collection → Card list** shows current loose playing-card counts and flags containers over capacity. The **Storage map** includes loose tokens in the space they occupy. Incoming quantities remain in Shopping, where they count toward cards still needed. [Physical collection workflows](design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
+
 ## Resume packing in Collection (2026-12-01)
 
 **Collection → Pack decks** lets a home or personal collector put several deck lists side by side and see who gets each loose copy. Opening a deck’s build uses the same packing workflow. The collector can leave and resume the selected lists, copy priorities, kit, exact printing choices and ticks on another device. Reopening checks the physical plan again. A newer checklist on another device takes precedence over a stale save.

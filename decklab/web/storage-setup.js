@@ -285,7 +285,7 @@ async function previewStorage(ctx) {
 /** One container's count, as the review lists it: "Binder: about 310 of 360 cards". */
 function storageCountLine(c) {
   if (c.cards === null || c.cards === undefined) return c.name;
-  return c.capacity ? `${c.name}: about ${num(c.cards)} of ${num(c.capacity)} cards${c.cards > c.capacity ? " (over capacity)" : ""}`
+  return c.capacity ? `${c.name}: about ${num(c.cards)} of ${storageCapacityPlaces(c.capacity)}${c.cards > c.capacity ? " (over capacity)" : ""}`
     : `${c.name}: about ${plural(c.cards, "card")}`;
 }
 
@@ -386,11 +386,11 @@ async function saveStorage(ctx) {
     colSay(cv, "Storage setup saved.");
     if (cv.kind === "rows" && setup.containers.length) {
       // The preview contains counts. The fresh rows answer supplies each printing's filing location.
-      const revision = cv.forecastRevision, hash = location.hash, profile = state.profile;
+      const revision = cv.rowsRevision, hash = location.hash, profile = state.profile;
       try {
         if (await colEnsureRows(cv, { refresh: true }) && colActive(cv)) drawColRowList(cv);
       } catch {
-        if (colActive(cv) && state.profile === profile && location.hash === hash && cv.forecastRevision === revision)
+        if (colActive(cv) && state.profile === profile && location.hash === hash && cv.rowsRevision === revision)
           colSay(cv, "Storage setup saved. Reload the Card list to refresh its storage order.");
       }
     }

@@ -85,6 +85,42 @@ class StorageMapUiTests(unittest.TestCase):
           assert(main.textContent.includes('Storage box · No section assigned'));
         """)
 
+    def test_capacity_uses_each_collections_current_container_counts(self):
+        self.run_js("""
+          const containers = [{name: 'Storage box', sections: ['Row 1', 'Row 2'], capacity: 6},
+            {name: 'Binder', sections: [], capacity: null}];
+          const binder = {id: 'binder', label: 'Binder', container: 'Binder', quantity: 30};
+          const tokens = {id: 'tokens', label: 'Token cards', container: 'Storage box', place: 'Row 2', quantity: 2, token_quantity: 2};
+          render({containers, sections: [white, red, black, tokens, binder, unknown]});
+          const home = main.querySelectorAll('.col-map-capacity');
+          assert.equal(home.length, 1);
+          assert.match(home[0].textContent, /About 10 of 6 places/);
+          assert.match(home[0].textContent, /including 2 loose token cards/);
+          assert.match(home[0].textContent, /4 over capacity/);
+          as('user2', MAY.user2);
+          drawCollectionStorageMap({space: 'user2', ready: true, editable: true,
+            containers: [{name: 'Member binder', sections: [], capacity: 6}],
+            sections: [{id: 'binder', label: 'Binder', container: 'Member binder', quantity: 2},
+              {...tokens, container: 'Member binder', place: null, quantity: 0, token_quantity: null, auditable: false}]}, 'user2');
+          const personal = main.querySelectorAll('.col-map-capacity');
+          assert.equal(personal.length, 1);
+          assert.match(personal[0].textContent, /At least 2 of 6 places/);
+          assert.doesNotMatch(personal[0].textContent, /over capacity/);
+        """)
+
+    def test_one_place_container_names_the_limit_and_warns_only_above_it(self):
+        self.run_js("""
+          for (const quantity of [1, 2]) {
+            clear(main);
+            render({containers: [{name: 'Storage box', sections: ['Row 1'], capacity: 1}],
+              sections: [{...white, quantity}], excluded: []});
+            assert.equal(main.querySelector('.col-map-total').textContent, quantity === 1 ? '1 card' : '2 cards');
+            const line = main.querySelector('.col-map-capacity');
+            assert.equal(line.textContent, quantity === 1 ? 'About 1 of 1 place' : 'About 2 of 1 place · 1 over capacity');
+            assert.equal(line.matches('.box-warn'), quantity > 1);
+          }
+        """)
+
     def test_count_review_payload_and_saved_differences_are_section_scoped(self):
         self.run_js("""
           render(); const writes = [];

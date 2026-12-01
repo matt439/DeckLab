@@ -46,8 +46,7 @@ function productStorageSection(data) {
   return root;
 }
 
-/** An intact product's decks in its one box (GET /api/deck's box_label, E8-S21), each a link but this one, so
- * its box label's code, which opens the first, reaches them all. None for a single deck or no label. */
+/** Link the other decks in this intact product's box from its Product storage section. */
 function productBoxDecks(data) {
   const label = data.box_label;
   if (!label || !Array.isArray(label.decks) || label.decks.length < 2) return null;

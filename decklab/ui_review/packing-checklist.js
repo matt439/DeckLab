@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('node:assert/strict');
+const path = require('node:path');
 const {run} = require('./common.js');
 
 const CARD = 'Synthetic spare Elf';
@@ -26,7 +27,65 @@ function counts(plan, wanted) {
   assert.deepEqual([row.need, row.owned_now, row.from_storage, row.missing], wanted);
 }
 
-async function openFromCollection(review, context, result) {
+async function printedLabel(review, page, deckId, title, decks, profile) {
+  await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
+  await page.evaluate(() => {
+    window.printCalled = false;
+    window.print = () => { window.printCalled = true; };
+  });
+  await page.getByRole('button', {name: 'Print box label', exact: true}).click();
+  await page.waitForFunction(() => window.printCalled);
+  await page.emulateMedia({media: 'print'});
+  const label = page.locator('.label-sheet .box-label');
+  await label.waitFor({state: 'visible'});
+  assert.equal(await label.getByRole('heading').innerText(), title);
+  assert.deepEqual(await label.getByRole('listitem').allTextContents(), decks);
+  assert.equal(await label.locator('a, svg, canvas').count(), 0);
+  assert.doesNotMatch(await label.innerText(), /scan|https?:\/\//i);
+  const size = await label.boundingBox();
+  assert(Math.abs(size.width - 63 * 96 / 25.4) < 1 && Math.abs(size.height - 88 * 96 / 25.4) < 1);
+  await label.screenshot({path: path.join(review.out, profile + (decks.length ? '-product' : '-deck') + '-label.png')});
+  await page.emulateMedia({media: 'screen'});
+  await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+  assert.equal(await label.count(), 0);
+}
+
+async function transferCopy(review, context, page, from, to) {
+  // Build B with the copy freed by taking A apart. Its alternative drops that copy.
+  await page.locator('[data-pack-tick="pull|' + CARD + '"]').click();
+  await page.locator('.pack-built[aria-disabled="false"]').click();
+  await submitted(page, '/api/assembly/built', () =>
+    page.locator('dialog[open]').getByRole('button', {name: 'Mark as built', exact: true}).click());
+  const recorded = async id => (await review.readFixture(context, '/api/deck?id=' + encodeURIComponent(id))).printings_in_box?.recorded || [];
+  const copy = await recorded(from);
+  assert.deepEqual(copy.map(row => [row.name, row.label, row.quantity]), [[CARD, 'SFT 11', 1]]);
+  await submitted(page, '/api/assembly/preview', () =>
+    page.locator('[data-pack-id="' + from + '"][data-pack-control="version:owned"]').click());
+  const plan = await choose(page, to, true);
+  assert.equal(plan.totals.transfers, 1);
+  const move = page.locator('.card-tile').filter({has: page.locator('[data-pack-tick^="move|"]')});
+  const line = 'from Packing deck B to Packing deck A';
+  assert((await move.innerText()).toLowerCase().includes(line.toLowerCase()));
+  assert.match(await move.innerText(), /SFT 11/);
+  await move.locator('.card-tile-open').click();
+  const viewer = page.locator('dialog[open]');
+  assert((await viewer.innerText()).includes('Move 1 ' + line));
+  assert.match(await viewer.innerText(), /SFT 11/);
+  await viewer.locator('.pack-viewer-tick').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-pack-tick="basic|Forest"]').click();
+  await page.locator('.pack-built[aria-disabled="false"]').click();
+  const dialog = page.locator('dialog[open]');
+  await dialog.getByText('1 × ' + CARD + ' ' + line + ' · 1 × SFT 11', {exact: true}).waitFor();
+  assert.deepEqual(await recorded(from), copy);
+  assert.deepEqual(await recorded(to), []);
+  await submitted(page, '/api/assembly/built', () =>
+    dialog.getByRole('button', {name: 'Mark 2 decks built', exact: true}).click());
+  assert.deepEqual(await recorded(from), []);
+  assert.deepEqual(await recorded(to), copy);
+}
+
+async function openFromCollection(review, context, result, checkStorage = false) {
   const page = await context.newPage();
   page.setDefaultTimeout(8500);
   review.observe(page, result.page_errors, result.http_errors);
@@ -34,6 +93,22 @@ async function openFromCollection(review, context, result) {
   const tools = page.getByRole('navigation', {name: 'Collection tools'});
   for (const name of ['Storage map', 'Tokens', 'Sleeves & boxes']) {
     await tools.getByRole('link', {name, exact: true}).waitFor();
+  }
+  if (checkStorage) {
+    const home = result.profile === 'matt';
+    const container = home ? 'Household box' : 'Personal box';
+    await page.getByRole('link', {name: 'Card list', exact: true}).click();
+    const capacity = page.locator('.col-storage-details');
+    await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();
+    assert((await capacity.innerText()).toLowerCase().includes(container.toLowerCase()));
+    assert((await capacity.innerText()).includes(`about ${home ? 3 : 4} cards for about 2 places`));
+    await tools.getByRole('link', {name: 'Storage map', exact: true}).click();
+    const map = page.locator('.col-map-capacity.box-warn');
+    await map.waitFor();
+    result.storageCapacity = await map.innerText();
+    assert.equal(result.storageCapacity, home
+      ? 'Household box · About 6 of 2 places, including 3 loose token cards · 4 over capacity'
+      : 'Personal box · About 4 of 2 places · 2 over capacity');
   }
   await tools.getByRole('link', {name: 'Pack decks', exact: true}).click();
   await page.locator('.pack-choose').waitFor();
@@ -50,7 +125,7 @@ run('packing-checklist', async review => {
     const own = profile === 'matt' ? '' : profile + '/';
     const a = own + 'casual/packing-a', b = own + 'casual/packing-b';
     let context = await review.context(WIDTH);
-    let page = await openFromCollection(review, context, result);
+    let page = await openFromCollection(review, context, result, true);
     try {
       // Each selection goes through the normal chooser and real preview API.
       await choose(page, a, true);
@@ -106,6 +181,13 @@ run('packing-checklist', async review => {
       await submitted(page, '/api/assembly/preview', () => dialog.getByRole('button', {name: 'Done'}).click());
       counts(await choose(page, b, true), [1, 1, 1, 0]);
       result.checkedReservationAndRelease = true;
+      await transferCopy(review, context, page, b, a);
+      result.confirmedTransfer = true;
+      await printedLabel(review, page, a, 'Packing deck A', [], profile);
+      if (profile === 'matt') {
+        await printedLabel(review, page, 'product/fixture-pair/second-deck', 'Fixture Pair',
+          ['First deck', 'Second deck'], profile);
+      }
       assert.deepEqual(result.page_errors, []);
       assert.deepEqual(result.http_errors, []);
     } catch (error) {

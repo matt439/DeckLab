@@ -37,17 +37,19 @@ The [game history download](../README.md#download-game-history) preserves histor
 
 Put **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes** under Collection. Use one packing workflow whether someone selects one deck or several. Resolve previews, progress, physical allocations, box checks and confirmations against that collection. Keep pulls, transfers, returns, placeholders, exact printings, packed tokens, section audits and take-apart. Keep accessory pictures, playmats, dice and counters, sleeve assignments and quantities, box fit, filing locations and current capacity. Check that the account can edit the collection and guard against a stale checklist when resuming. [Physical collection workflows](feature-inventory.md#storage-sleeves-and-packing)
 
-| Remove | What the player still needs |
+**Physical workflows simplified on 1 December**
+
+| Removed | What the collector does now |
 |---|---|
-| Step-by-step resleeving instructions | Identify the physical copy, where it comes from, and which deck receives it. Keep the sleeve assignment and the confirmed transfer. |
-| QR codes on deck and intact-product labels | Print the ordinary label with enough information to identify the box. |
-| Capacity forecasts after pending deliveries | Show current occupancy and capacity warnings, sleeve shortages, and whether the deck fits its box. Incoming card quantities still count in Shopping. |
+| Step-by-step resleeving instructions | Review the card, quantity, source deck and receiving deck, then confirm the physical move when marking the decks built. Each deck keeps its sleeve assignment. |
+| QR codes on deck and intact-product labels | Print a card-sized label with the box name and colours. A product label also identifies the decks inside. |
+| Capacity forecasts after pending deliveries | Check current occupancy and over-capacity warnings in Collection. Packing shows sleeve shortages and box fit. Shopping shows how many copies are on the way. |
 
 **First packing slice (1 December).** Open **Collection → Pack decks** to compare up to twelve lists against the collector’s physical copies. Deck selection, list version, copy priorities, kit and printing choices, and checked pulls can be resumed by the same profile. Reopening checks the current plan. A changed physical plan needs a fresh review, and an older device cannot overwrite a newer checklist. Confirming a build reserves the copies for that deck. Taking it apart frees them in the same collection. The existing home player and accessory ownership rules apply until the conversion above.
 
 **Completion check.** Give two decks one loose copy they both need. Preview both together and show the one-copy shortage. Choose the deck to pack, select its kit and tick a pull. Close and reopen the checklist under the same account. The selected deck, list, choices and ticks return. Confirm the build and check that the other deck still needs a copy. Take the first deck apart and confirm the copy is free again. Repeat in a separate collection. Its copies cannot fill the first collection’s shortage, and a public reader cannot change either box.
 
-The [Chromium walkthrough](../ui_review/packing-checklist.js) passed this sequence for home and personal collectors in separate browser sessions. The [build fixtures](../tests/test_packing_collection_build.py) check public write refusals. The [database tests](../tests/test_packing_checklist_pg.py) check concurrent saves and migration from the former shared ticks.
+The [Chromium walkthrough](../ui_review/packing-checklist.js) exercises this sequence for home and personal collectors in separate browser sessions. It also moves a known printing between two boxes, checks current storage capacity and opens card-sized deck and product labels in print media. The [build fixtures](../tests/test_packing_collection_build.py) cover partial printing records, stale transfers and public write refusals. The [database tests](../tests/test_packing_checklist_pg.py) check concurrent saves and migration from the former shared ticks.
 
 ### 3. Put deck evaluation on the deck
 

@@ -66,12 +66,13 @@ function drawStorageMapContent(cv) {
       el("strong", { class: "col-map-total", text: storageMapCount(total) })),
     el("p", { class: "sub", text: "Open a section to count its cards or follow up on differences." }));
   const unplaced = [];
-  for (const { name, sections: places } of containers) {
+  for (const { name, sections: places, capacity } of containers) {
     const items = groups.get(name) || [];
     groups.delete(name);
     const rows = places.length ? places : [null];
     intro.append(el("section", { class: "col-map-container" },
-      places.length ? el("h3", { text: name }) : null, rows.map(place => storageMapRow(cv, name, place,
+      places.length ? el("h3", { text: name }) : null,
+      storageMapCapacity(capacity, items, places.length ? null : name), rows.map(place => storageMapRow(cv, name, place,
         items.filter(section => (section.place ?? null) === place), total, expanded))));
     const outside = items.filter(section => !rows.includes(section.place ?? null));
     if (outside.some(section => section.quantity || section.audit)) unplaced.push([`${name} · No section assigned`, outside]);
@@ -91,6 +92,18 @@ function drawStorageMapContent(cv) {
       el("div", { class: "col-map-container-head" }, el("h3", { text: container || "Other locations" }),
         el("span", { class: "sub", text: storageMapCount(storageMapTotal(items)) })), storageMapDividers(cv, items)));
   }
+}
+
+function storageMapCapacity(capacity, sections, label) {
+  if (!Number.isSafeInteger(capacity) || capacity < 1) return null;
+  const quantity = storageMapTotal(sections);
+  const tokens = sections.reduce((sum, section) => sum + (section.token_quantity || 0), 0);
+  const incomplete = sections.some(section => section.auditable === false);
+  let text = `${incomplete ? "At least" : "About"} ${thousands(quantity)} of ${storageCapacityPlaces(capacity)}`;
+  if (tokens) text += `, including ${plural(tokens, "loose token card")}`;
+  if (quantity > capacity) text += ` · ${thousands(quantity - capacity)} over capacity`;
+  return el("p", { class: quantity > capacity ? "col-map-capacity box box-warn" : "col-map-capacity sub",
+    text: label ? `${label} · ${text}` : text });
 }
 
 function storageMapRow(cv, container, place, sections, total, expanded) {
@@ -219,7 +232,8 @@ function syncStorageMapSection(cv, section) {
   const index = cv.mapSections.findIndex(item => item.id === section.id);
   if (index === -1) return;
   const previous = cv.mapSections[index];
-  if (previous.quantity === section.quantity && previous.auditable === section.auditable &&
+  if (previous.quantity === section.quantity && previous.token_quantity === section.token_quantity &&
+      previous.auditable === section.auditable &&
       Boolean(previous.audit) === Boolean(section.audit) &&
       storageMapAuditStatus(previous.audit).join() === storageMapAuditStatus(section.audit).join()) return;
   cv.mapSections[index] = section;

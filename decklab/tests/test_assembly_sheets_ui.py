@@ -63,6 +63,23 @@ class AssemblySheetsUiTests(unittest.TestCase):
           same(checked(),['true']); assert.equal(assemblySheets.size,0);
         """)
 
+    def test_transfer_review_names_both_boxes_and_cancel_keeps_them_as_they_were(self):
+        self.run_js("""
+          const donor=item('casual/b'),recipient=item();
+          donor.title=recipient.title='Same title';
+          recipient.steps[0].storage=0;
+          recipient.steps[0].transfers=[{from:donor.id,from_title:donor.title,quantity:1,
+            printings:[{quantity:1,label:'FDN 227 foil'}]}];
+          const data=kitReview(plan([donor,recipient])),posts=[];
+          mockApi(async(path,body)=>{posts.push(path);return {built:data.completion.decks,plan:completed(data),warnings:[],tables:{}};});
+          drawAssembly(data,routeToken);await settle();checkCards();await settle();
+          builtButton().click();await settle();
+          assert(sheet().body.textContent.includes('1 × Alpha from Same title (casual/b) to Same title (casual/a) · 1 × FDN 227 foil'));
+          action('Cancel').click();await settle();same(posts,[]);
+          builtButton().click();await settle();action('Mark 2 decks built').click();await settle();
+          same(posts,['/api/assembly/built']);
+        """)
+
     def test_sleeves_another_deck_has_are_warned_about_before_marking_built(self):
         # Matt, 2026-10-19: choosing sleeves already in use warns first; Cancel saves nothing.
         self.run_js("""

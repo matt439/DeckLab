@@ -53,11 +53,9 @@ function drawCollectionRows(data, space, token = null) {
   cv.storageGuide = storageFilingGuide();
   cv.count = el("p", { class: "result-count col-count", role: "status" });
   cv.boxNote = el("p", { class: "sub col-storage-box", hidden: true });
-  cv.forecastNote = el("section", { class: "panel col-storage-forecast", hidden: true,
-    "aria-label": "Pending delivery storage scenario" });
-  cv.storageSummary = el("summary", { text: "Storage forecast" });
+  cv.storageSummary = el("summary", { text: "Storage capacity" });
   cv.storageDetails = el("details", { class: "col-storage-details", hidden: true },
-    cv.storageSummary, cv.boxNote, cv.forecastNote);
+    cv.storageSummary, cv.boxNote, el("p", { class: "sub", text: "Card list counts exclude token cards." }));
   cv.priceNote = el("p", { class: "price-note col-price-note" });
   cv.list = el("div", { class: "col-row-list" });
   cv.preview = el("aside", { class: "col-preview", role: "region", "aria-label": "Selected collection row" });

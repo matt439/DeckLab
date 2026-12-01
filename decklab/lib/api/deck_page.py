@@ -613,7 +613,7 @@ def deck_view(deck_id, version="target", omit=()):
     alternative_changed indicates whether its recipe differs from the box.
 
     box_label is an owned intact product's box label (product_label.box_label: its name,
-    colours, decks and the deck page its QR code opens), only for a viewer who sees home's
+    colours and decks), only for a viewer who sees home's
     records; absent otherwise.
 
     The space's inventory only for those who may see it (the phase 4 design's

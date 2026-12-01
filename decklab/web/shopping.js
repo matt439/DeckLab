@@ -835,8 +835,7 @@ function drawShopping(data) {
   // Keep delivery, Undo and history nodes across queue redraws.
   const main = [
     shopSection("shop-on-the-way", "On the way", waiting.length, null,
-      waiting.length ? [el("div", { class: "shop-deliveries" }, waiting.map((order) => shopDelivery(order, onArrival(order), view))),
-        typeof shopStorageFill === "function" ? shopStorageFill(view) : null]
+      waiting.length ? el("div", { class: "shop-deliveries" }, waiting.map((order) => shopDelivery(order, onArrival(order), view)))
         : emptyBox("Nothing is on the way.")),
     followUps.length ? shopSection("shop-follow-ups", "Follow-ups", followUps.length,
       "Checks left open on deliveries that have arrived.",

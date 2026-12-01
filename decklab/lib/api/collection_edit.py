@@ -373,17 +373,15 @@ def _storage(space, rows, prices, *, sources=True):
 
 
 def _extras(space, shown):
-    """The rows' prices, storage counts/locations, current box count and optional home-only
-    pending-card scenario, for every answer that sends rows."""
-    from . import collection_forecast, collection_locations as places
+    """The rows' prices, locations and current storage counts for this collection."""
+    from . import collection_locations as places
     prices = _prices(shown)
     storage = _storage(space, shown, prices)
     setup = places.setup_view(space)        # the space's storage setup (E8-S25), read once
     box = places.storage_box(space, shown, storage, _picture_key, setup)
     locations = places.locations(space, _picture_key)
     return {"prices": prices, "storage": storage, "locations": locations, "storage_box": box,
-            "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations),
-            "storage_forecast": collection_forecast.build(space, shown, box, setup["storage"])}
+            "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations)}
 
 
 def _stale(space, *, message=None):

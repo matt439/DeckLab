@@ -1,10 +1,7 @@
 """An intact product's box label (E8-S21): what GET /api/deck answers as "box_label" on its deck pages.
 
-A product kept intact lives in one box (one sleeve design and one deck box for all its decks), so it gets
-one label: the product's name, the colours across its decks, each deck's name, and a QR code to one deck
-page. The code opens the product's first deck (the product's own route when it has a single unnamed deck),
-in its list's order, so the same label comes out whichever of its pages printed it; every product deck
-page's Product storage part links the box's other decks, so a scan reaches them all.
+A product kept intact has one label with its name, colours and deck names. Every deck in the product
+offers the same label. The deck ids let the Product storage section link the other decks in the box.
 
 Products are home's records: only a viewer who sees them (guard.sees_home_records) gets a label, and only
 for an owned product kept intact whose list reads cleanly (tokens.products.for_route). It's an optional
@@ -19,7 +16,7 @@ from . import common, guard
 
 
 def box_label(deck_id):
-    """{"name", "colors", "link", "decks": [{"id", "title"}]} for an intact product's deck page, else None.
+    """{"name", "colors", "decks": [{"id", "title"}]} for an intact product's deck page, else None.
 
     colors is the union of its decks' colour identities in WUBRG order ([] colourless), None when no deck's
     could be read or a card's identity data is damaged (the label still prints, without symbols). A deck's title is its name in the product (the product's name for an unnamed deck)."""
@@ -46,7 +43,6 @@ def box_label(deck_id):
             common._log(f"The box label of {deck_id} has no colours:\n" + traceback.format_exc())
             known = False
         return {"name": record["title"], "colors": [c for c in COLOR_ORDER if c in colours] if known else None,
-                "link": routes[0]["id"],
                 "decks": [{"id": route["id"], "title": route.get("deck") or record["title"]} for route in routes]}
     except Exception:           # the page still shows the deck; the log has the details
         common._log(f"The box label of {deck_id} couldn't be worked out:\n" + traceback.format_exc())

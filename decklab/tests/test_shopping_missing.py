@@ -10,7 +10,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import access, cards, config, decks, inventory, pool, server_http
-from decklab.lib.api import common, shopping, shopping_missing, shopping_queue, shopping_storage
+from decklab.lib.api import collection_edit, common, shopping, shopping_missing, shopping_queue
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files, rules
 from decklab.lib.inventory.model import Component, Order, QUEUE_FIELDS
@@ -185,10 +185,7 @@ class FileShoppingMissingTests(_Fixture, unittest.TestCase):
 
     def test_only_home_saved_decks_contribute_and_the_home_pool_is_reused_once_without_pricing(self):
         real = pool.owned_vs_needed
-        # The storage fill (E8-S25 slice 7) is a separate optional note reading the Card list's own count
-        # and scenario, each with its own pool; this test is about the missing cards' one shared pool.
-        with mock.patch.object(shopping_storage, "enrich", side_effect=lambda answer: answer), \
-                mock.patch.object(shopping, "_cards_ready", wraps=shopping._cards_ready) as ready, \
+        with mock.patch.object(shopping, "_cards_ready", wraps=shopping._cards_ready) as ready, \
                 mock.patch.object(pool, "load_pool", wraps=pool.load_pool) as load, \
                 mock.patch.object(pool, "owned_vs_needed", wraps=real) as compare, \
                 mock.patch.object(cards, "price_aud", side_effect=AssertionError("no prices needed")):
@@ -208,6 +205,17 @@ class FileShoppingMissingTests(_Fixture, unittest.TestCase):
         with mock.patch.object(self.backend, "load", wraps=self.backend.load) as load:
             self.expected_baseline(self.overview())
         load.assert_called_once()
+
+    def test_pending_copies_count_in_shopping_and_only_present_copies_count_in_storage(self):
+        answer = self.overview()
+        incoming = next(order for order in answer["orders"] if order["id"] == "incoming")
+        component, = incoming["components"]
+        self.assertEqual((component["status"], component["quantity"]), ("pending", 2))
+        self.assertNotIn("storage_fill", answer)
+        rows = collection_edit.rows_view("home")
+        box, = rows["storage_setup"]["containers"]
+        self.assertEqual((box["cards"], box["capacity"], box["over"]), (3, 2400, False))
+        self.assertNotIn("storage_forecast", rows)
 
     def test_built_decks_are_counted_against_their_planned_list_too(self):
         self.case.deck("holding", "Holding", "built", "Deck\n1 Llanowar Elves\n1 Black Lotus\n", built_version="target")

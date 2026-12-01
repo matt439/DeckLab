@@ -42,7 +42,7 @@ async function measure(page) {
         '#main table.data td','#main .group-row','#main .card-name','#main .btn-primary',
         '#main .btn','#main .box-crit','#main .empty','#main [role=status]',
         '.shop-jumps','.activity-change','.col-find-name','.col-detail-code','.col-results',
-        '.col-storage-forecast','.col-forecast-summary','.field-hint','.field > span:not(.field-hint)'].map(s=>[s,sample(s)])),
+        '.col-storage-box','.col-storage-details > summary','.field-hint','.field > span:not(.field-hint)'].map(s=>[s,sample(s)])),
       text:document.querySelector('#main')?.innerText.slice(0,6000),
       overflow:[...document.querySelectorAll('#main *')].filter(visible).filter(n=>{
         const b=n.getBoundingClientRect();return b.right>innerWidth+1 || b.left < -1;
@@ -202,23 +202,16 @@ run('families', async review => {
       }
       result.png=`${spec.name}-${spec.state}-${spec.width}-${spec.theme}${spec.root200?'-root200':''}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
-      const forecast=page.locator('.col-forecast-details');
-      if(spec.state==='populated'&&await forecast.count()) {
+      if(spec.state==='populated'&&spec.name==='collection-rows') {
         const storage=page.locator('.col-storage-details');
         assert.equal(await storage.evaluate(node=>node.open),false);
-        await storage.locator(':scope > summary').click();
-        assert(await storage.getByText(/does not predict final occupancy/).isVisible(),'Conditional assumptions are inaccessible');
-        assert.equal(await forecast.getAttribute('open'),null);
-        await forecast.locator(':scope > summary').click();
-        assert.equal(await forecast.getAttribute('open'),'');
-        assert(await forecast.getByText(/^Basic lands excluded:/).isVisible(),'The forecast exclusions are inaccessible');
-        result.forecastPng=`${spec.name}-${spec.width}-${spec.theme}-forecast.png`;
-        await page.screenshot({path:path.join(review.out,result.forecastPng),fullPage:false,animations:'disabled'});
-        await forecast.locator(':scope > summary').click();
-        assert.equal(await forecast.getAttribute('open'),null);
+        await storage.getByText('Storage capacity',{exact:true}).click();
+        assert.match(await storage.locator('.col-storage-box').innerText(),/2 of 2,400 places/);
+        result.capacityPng=`${spec.name}-${spec.width}-${spec.theme}-storage.png`;
+        await page.screenshot({path:path.join(review.out,result.capacityPng),fullPage:false,animations:'disabled'});
         await storage.locator(':scope > summary').click();
         assert.equal(await storage.evaluate(node=>node.open),false);
-        result.forecastDisclosure=true;
+        result.capacityDisclosure=true;
       }
       if(spec.name==='tokens'&&spec.state==='populated') {
         await page.locator('#tok-search').fill('Dog');

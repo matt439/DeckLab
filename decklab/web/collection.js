@@ -221,10 +221,8 @@ function colOpenAsked(cv, open, precon = null) {
 
 /** What a page of the collection holds for its writes: cv ("collection view"). */
 function colView(data, space, token, kind) {
-  const { storage_forecast: forecast, ...viewData } = data;
-  const cv = { token: token == null ? routeToken : token, profile: state.profile && state.profile.id, space, kind,
-    forecastProfile: state.profile, forecastHash: location.hash,
-    data: viewData, busy: false, seq: 0,
+  return { token: token == null ? routeToken : token, profile: state.profile && state.profile.id, space, kind,
+    data, busy: false, seq: 0, rowsRevision: 0,
     // A server that doesn't know spaces yet answers with home's cards and no "space": a person's isn't shown.
     unsupported: space !== HOME_SPACE && data.space === undefined,
     editable: data.editable === true && (data.space === undefined || data.space === space),
@@ -234,8 +232,6 @@ function colView(data, space, token, kind) {
     storage: colStorage(data.storage), locations: colLocations(data.locations), storageBoxCount: data.storage_box || null,
     storageSetup: colStorageSetup(data.storage_setup),
     message: el("div", { class: "col-message", role: "status", "aria-live": "polite" }) };
-  cv.storageForecast = colStorageForecast(forecast, cv);
-  return cv;
 }
 
 /** A prices answer (collection_edit._prices) as the page keeps it: its rows always an object. */
@@ -420,7 +416,7 @@ function colChangeLink(cv) {
 async function colEnsureRows(cv, { refresh = false } = {}) {
   if (!refresh && cv.sha256 && cv.rows) return;
   const profile = state.profile, profileId = cv.profile, token = cv.token;
-  const hash = location.hash, root = cv.root, revision = cv.forecastRevision || 0;
+  const hash = location.hash, root = cv.root, revision = cv.rowsRevision;
   const pending = cv.rowsPending;
   if (pending && pending.profile === profile && pending.hash === hash && pending.root === root
       && pending.revision === revision && pending.token === token && pending.profileId === profileId) return pending.promise;
@@ -433,15 +429,12 @@ async function colEnsureRows(cv, { refresh = false } = {}) {
     let data;
     try { data = await api(colPath("/api/collection/rows", cv.space)); }
     catch (error) {
-      if (!colForecastAllowed(cv)) { cv.storageForecast = null; drawColStorageForecast(cv); }
-      if (here() && revision !== (cv.forecastRevision || 0) && ready()) return;
+      if (here() && revision !== cv.rowsRevision && ready()) return;
       if (!here()) throw moved();
       throw error;
     }
-    if (!here()) {
-      cv.storageForecast = null; drawColStorageForecast(cv); throw moved();
-    }
-    if (revision !== (cv.forecastRevision || 0)) {
+    if (!here()) throw moved();
+    if (revision !== cv.rowsRevision) {
       if (ready()) return; // a newer saved/checked rows answer is already authoritative
       throw moved();
     }
@@ -647,8 +640,7 @@ async function colLoadFind(cv, query, paging) {
       if (data.page > 1) cv.query.set("page", String(data.page)); else cv.query.delete("page");
       history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
     }
-    const { storage_forecast, ...pageData } = data;
-    cv.data = { ...cv.data, ...pageData };
+    cv.data = { ...cv.data, ...data };
     colTakeLocations(cv, data);
     drawCollectionResults(cv, data);
     if (paging) cv.results.scrollIntoView({ block: "start", behavior: scrollBehaviour() });

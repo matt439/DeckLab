@@ -71,8 +71,8 @@ class StorageSetupUiTests(unittest.TestCase):
           const review = ctx.reviewBox.textContent;
           same(ctx.reviewBox.querySelector('.storage-filing-order').querySelectorAll('li').map(li => li.textContent),
             ['Storage box · By card group, colour and mana value', 'Binder · No particular order']);
-          assert(review.includes(`Storage box: about 3 of ${num(2400)} cards`), review);
-          assert(review.includes('Binder: about 1 of 360 cards'), review);
+          assert(review.includes(`Storage box: about 3 of ${thousands(2400)} places`), review);
+          assert(review.includes('Binder: about 1 of 360 places'), review);
           assert(review.includes('2 recorded locations would move from somewhere else to Binder.'), review);
           assert(review.includes('Cards with no location go to Storage box.'), review);
           assert(!ctx.reviewBox.hidden && ctx.edit.hidden);
@@ -80,7 +80,7 @@ class StorageSetupUiTests(unittest.TestCase):
           same(writes[1], ['/api/storage', {profile: 'matt', space: 'home', expect: 0, storage: proposed}, 'PUT']);
           assert(ctx.sheet.closed);
           const lines = main.querySelector('.col-storage-box').querySelectorAll('.col-storage-line').map(s => s.textContent);
-          assert.equal(lines[1], 'Binder: about 1 of 360 cards.');
+          assert.equal(lines[1], 'Binder: about 1 of 360 places.');
           assert(main.querySelector('.col-message').textContent.includes('Storage setup saved.'));
         """)
 

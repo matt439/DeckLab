@@ -32,13 +32,12 @@ class ProductLabelTests(PoolTestCase):
                 self.assertEqual(label["colors"], ["W", "U", "G"])
                 self.assertEqual([d["title"] for d in label["decks"]], ["Elves", "Control"])
                 self.assertEqual([d["id"] for d in label["decks"]], routes)
-                self.assertEqual(label["link"], routes[0])
 
-    def test_a_single_unnamed_deck_links_its_own_page(self):
+    def test_a_single_unnamed_deck_uses_the_product_title(self):
         self.product("solo.csv", ("deck", "Sol Ring", 1), column="section")
         self.status((f"{STEM}.csv", "owned", "yes"), ("solo.csv", "owned", "yes"))
         label = product_label.box_label("product/solo")
-        self.assertEqual((label["link"], label["colors"]), ("product/solo", []))
+        self.assertEqual(label["colors"], [])
         self.assertEqual(label["decks"], [{"id": "product/solo", "title": "Solo"}])
 
     def test_only_an_owned_product_kept_intact(self):

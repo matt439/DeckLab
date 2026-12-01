@@ -280,6 +280,11 @@ function packReviewBuilt(view) {
             el("small", { class: "field-hint", text: "Changing the list returns to the plan so you can check its cards." })));
         } else part.append(el("p", { text: listName(deck.version) }));
         const packed = ctx.data.decks.find(item => item.id === deck.id), scope = packed?.build_scope;
+        const moves = packed ? packTransferRows(ctx.data, packed) : [];
+        if (moves.length) part.append(el("h4", { text: "Transfers into this box" }),
+          el("ul", {}, moves.map(row => el("li", { text: row.review }))));
+        if (packed && Object.hasOwn(packed, "reconciled_printings")) part.append(el("p", { class: "sub",
+          text: "Some printing records no longer match this box or the collection. Confirming keeps the printings that still match." }));
         if (packed?.completion?.status === "built" && packed.completion.built_version) part.append(
           el("p", { class: "sub", text: `Previously packed: ${listName(packed.completion.built_version)}.` }));
         if (scope) {

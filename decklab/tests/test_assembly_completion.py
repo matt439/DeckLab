@@ -67,6 +67,10 @@ class AssemblyCompletionTests(PreparationCase):
         plan, body = self.request(("a", "target"), ("b", "target"))
         self.assertEqual(plan["totals"]["transfers"], 8)
         self.assertTrue(plan["ready"])
+        old_receipt = completion._fingerprint(inventory.current(), body["decks"])
+        with self.assertRaises(ApiError) as caught:
+            self.mark({**body, "fingerprint": old_receipt})
+        self.assertEqual(caught.exception.status, 409)
         with mock.patch.object(self.inventory, "apply", wraps=self.inventory.apply) as apply:
             answer = self.mark(body)
         self.assertEqual(apply.call_count, 1)
@@ -202,3 +206,21 @@ class AssemblyCompletionTests(PreparationCase):
                                 "fingerprint": plan["completion"]["fingerprint"]})
         self.assertEqual([item["id"] for item in answer["built"]], ["casual/a"])
         self.assertEqual(self.parsed("a").status, "built")
+
+    def test_a_transfer_into_a_read_only_product_cannot_release_the_donor_copy(self):
+        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 1))
+        self.product("test.csv", ("Deck", "Llanowar Elves", 1), column="section")
+        self.status(("test.csv", "owned", "no"))
+        self.deck("a", "A", "built", "Deck\n1 Forest\n", owned="Deck\n1 Llanowar Elves\n",
+                  built_version="owned-only", table=TABLE)
+        selected = [{"id": deck, "version": "target"} for deck in ("casual/a", "product/test")]
+        plan = assembly.assembly_preview(json.dumps({"profile": "matt", "decks": selected}))
+        self.assertEqual(plan["totals"]["transfers"], 1)
+        self.assertFalse(plan["ready"])
+        self.assertFalse(plan["completion"]["can_mark_built"])
+        self.assertIn("two editable deck boxes", plan["transfer_issue"])
+        initial = inventory.current().decks
+        with self.assertRaises(ApiError) as caught:
+            self.mark({"profile": "matt", "decks": selected, "confirmed": True, "fingerprint": plan["completion"]["fingerprint"]})
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(inventory.current().decks, initial)

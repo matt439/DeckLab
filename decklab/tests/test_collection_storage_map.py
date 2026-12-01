@@ -60,7 +60,8 @@ class StorageMapTests(CollectionEditTestCase):
             answer = storage_map.view()
             self.assertTrue(answer["ready"])
             self.assertEqual(answer["containers"],
-                             [{"name": "Storage box", "sections": ["Row 1", "Row 2", "Row 3", "Row 4"]}])
+                             [{"name": "Storage box", "sections": ["Row 1", "Row 2", "Row 3", "Row 4"],
+                               "capacity": 2400}])
             populated = {section["label"]: (section["quantity"], section["place"])
                          for section in answer["sections"] if section["quantity"]}
             self.assertEqual(populated, {"Green creatures": (3, "Row 1"), "White creatures": (9, "Row 2"),
@@ -76,13 +77,13 @@ class StorageMapTests(CollectionEditTestCase):
     def test_configured_sections_keep_the_setup_order_including_empty_ones(self):
         record = {"default": "box", "containers": [
             {"id": "box", "name": "Box", "kind": "box", "sections": ["Back", "Front"],
-             "order": "colour-type", "holds": {"Front": "creatures"}},
+             "order": "colour-type", "holds": {"Front": "creatures"}, "capacity": 6},
             {"id": "binder", "name": "Binder", "kind": "binder", "sections": [], "order": "set"},
         ]}
         self.box.state.space_storage_put("home", record, 0, state.Actor("matt", "Matt", "home"), "Set storage")
         answer = storage_map.view()
-        self.assertEqual(answer["containers"], [{"name": "Box", "sections": ["Back", "Front"]},
-                                                {"name": "Binder", "sections": []}])
+        self.assertEqual(answer["containers"], [{"name": "Box", "sections": ["Back", "Front"], "capacity": 6},
+                                                {"name": "Binder", "sections": [], "capacity": None}])
         self.assertFalse(any(item["place"] == "Back" for item in answer["sections"]))
 
     def test_double_faced_tokens_count_once_and_packed_copies_are_excluded(self):
@@ -96,6 +97,7 @@ class StorageMapTests(CollectionEditTestCase):
             row, = review["rows"]
             saved = self.record(review, counts={row["key"]: 2})["section"]["audit"]
         self.assertEqual((review["section"]["quantity"], review["section"]["place"]), (3, "Row 4"))
+        self.assertEqual(review["section"]["token_quantity"], 3)
         self.assertEqual([row["quantity"] for row in review["rows"]], [3])
         self.assertIn("Goblin", review["rows"][0]["name"])
         self.assertIn("Treasure", review["rows"][0]["name"])

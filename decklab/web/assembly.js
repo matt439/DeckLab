@@ -338,20 +338,24 @@ function assemblyTick(text, count = 1, context = null, key = text) {
 const PACK_TILE_SIZES = "(max-width: 599px) 50vw, 300px";
 
 /** A card to pull as a picture tile with a tick on its corner; id is its key for the saved ticks. */
-function packTile(view, name, { qty, meta, caption, id, label = name, finishes = [], overlap = null, printing = null }) {
+function packTile(view, name, { qty, meta, caption, id, label = name, finishes = [], overlap = null, printing = null,
+    move = null }) {
   const card = (view.cards || {})[name] || null;
   // These are the selected list's finishes; allocation still counts interchangeable copies by name.
   const special = finishes.some(item => ["foil", "etched"].includes(item.finish));
-  const finish = special && finishes.length === 1 ? finishes[0].finish : null;
+  const finish = !move && special && finishes.length === 1 ? finishes[0].finish : null;
   const finishWords = special ? finishes.map(item =>
     `${finishes.length > 1 ? `${item.quantity} ` : ""}${item.finish || "unspecified"}`).join(" · ") : "";
   const chips = special && !finish
     ? [el("span", { class: "chip chip-plain chip-foil", text: `List: ${finishWords}` })] : [];
-  const description = finishWords ? `${caption}. Deck list: ${finishWords}` : caption;
+  const example = move && (card?.img || card?.img_small);
+  const description = caption + (finishWords ? `. Deck list: ${finishWords}` : "") + (example ? ". Example art." : "");
+  const context = finishes.map(f => [f.finish, f.quantity]).sort();
+  if (move?.printing_key) context.push(move.printing_key);
   const tick = el("button", { type: "button", class: "tile-tick pack-tick", "aria-pressed": "false",
-    "aria-label": `${qty > 1 ? `${qty} × ` : ""}${label}: done`, "data-pack-tick": id, "data-pack-count": qty,
-    "data-pack-context": JSON.stringify(finishes.map(f => [f.finish, f.quantity]).sort()) });
-  const tile = cardTile(card, { qty, name: frontName(label), meta, finish, chips, state: tick, sizes: PACK_TILE_SIZES,
+    "aria-label": move ? `${label}: ${caption}. Done` : `${qty > 1 ? `${qty} × ` : ""}${label}: done`,
+    "data-pack-tick": id, "data-pack-count": qty, "data-pack-context": JSON.stringify(context) });
+  const tile = cardTile(card, { qty, name: frontName(label), meta: example ? `${meta} · Example art` : meta, finish, chips, state: tick, sizes: PACK_TILE_SIZES,
     onclick: card ? event => packOpenCard(view, event.currentTarget) : null,
     viewerGroup: "packing", caption: description, label: finishWords ? `${label}. ${description}` : card ? null : label });
   packRegisterCard(view, tile, card, description);
@@ -575,6 +579,22 @@ function packStep(number, title, ...content) {
     el("div", { class: "pack-step-body" }, parts));
 }
 
+/** The same physical moves appear in the checklist, picture viewer and final box review. */
+function packTransferRows(plan, deck) {
+  const box = (id, title) => plan.decks.some(other => other.id !== id && other.title === title) ? `${title} (${id})` : title;
+  return (deck.steps || []).flatMap(step => (step.transfers || []).map(move => {
+    const source = box(move.from, move.from_title), destination = box(deck.id, deck.title);
+    const printings = move.printings || [];
+    const labels = printings.map(row => `${row.quantity} × ${row.label}`);
+    const unknown = move.quantity - printings.reduce((sum, row) => sum + row.quantity, 0);
+    if (unknown > 0) labels.push(labels.length ? `${unknown} with printing unrecorded` : "Printing unrecorded");
+    const route = `${source} to ${destination}` + (labels.length ? ` · ${labels.join(", ")}` : "");
+    return { name: step.name, qty: move.quantity, meta: `From ${route}`, finishes: deck.finishes?.[step.name], move,
+      caption: `Move ${move.quantity} from ${route}`, review: `${move.quantity} × ${step.name} from ${route}`,
+      id: `move|${step.name}|${move.from}`, overlap: { id: deck.id, version: deck.version } };
+  }));
+}
+
 /** A deck's plan, step by step. */
 function packDeck(view, deck) {
   const usable = (ref) => ref && ref.state !== "kind_mismatch" ? ref : null;     // a wrong-kind value gets no tick
@@ -587,8 +607,7 @@ function packDeck(view, deck) {
   const pulls = steps.filter(s => s.storage).map(s => ({ name: s.name, qty: s.storage, meta: packLocationMeta(view, s.name), finishes: deck.finishes?.[s.name],
     caption: `Pull ${s.storage} from storage for ${deck.title}`, id: `pull|${s.name}`, overlap: participant,
     printing: deck.completion?.already_built ? null : packPrintingControl(view, deck, s.name, s.storage) }));
-  const moves = steps.flatMap(s => s.transfers.map(t => ({ name: s.name, qty: t.quantity, meta: `From ${t.from_title}`, finishes: deck.finishes?.[s.name],
-    caption: `Move ${t.quantity} from ${t.from_title} to ${deck.title}; change sleeves`, id: `move|${s.name}|${t.from}`, overlap: participant })));
+  const moves = packTransferRows(view.data, deck);
   const basics = (deck.basics || []).map(b => ({ name: b.name, qty: b.quantity, meta: null, finishes: deck.finishes?.[b.name],
     caption: `${b.quantity} for ${deck.title}`, id: `basic|${b.name}` }));
   const markers = (deck.standins?.rows || []).filter(row => !row.using).map((row, index) => ({
@@ -617,7 +636,9 @@ function packDeck(view, deck) {
   };
   const cardStep = (kind, title, rows, ...intro) => {
     const count = rows.reduce((total, row) => total + row.qty, 0);
-    return rows.length ? step(kind, `${title} (${plural(count, "card")})`, ...intro, tiles(rows)) : null;
+    // A transfer's source is the other box, even when loose cards are grouped by filing location.
+    return rows.length ? step(kind, `${title} (${plural(count, "card")})`, ...intro,
+      kind === "move" ? packGrid(view, rows) : tiles(rows)) : null;
   };
   const kitNode = assemblyKit(deck, need, view);
   const keptNode = kept.length ? el("details", { class: "pack-fold" },
@@ -634,7 +655,8 @@ function packDeck(view, deck) {
     step("sleeves", "Sleeves and deck box", kitNode, sleeves && need ? el("ul", { class: "pack-list" },
       assemblyTick(`Get out ${need} ${assemblyKitName(sleeves)} sleeves`, 1, [sleeves.id || sleeves.value, need], "sleeves")) : null),
     cardStep("pull", "Pull from storage", packFilesBasics(view) ? [...pulls, ...basics] : pulls, pulls.length ? packLocationNote(view) : null),
-    cardStep("move", "Move from other decks", moves, el("p", { class: "sub", text: "Change their sleeves as you move them." })),
+    moves.length && view.data.transfer_issue ? step("move", "Unavailable transfers",
+      el("ul", {}, moves.map(row => el("li", { text: row.review })))) : cardStep("move", "Move from other decks", moves),
     !packFilesBasics(view) ? cardStep("basic", "Basic lands", basics) : null,
     cardStep("standin", "Physical placeholders", markers),
     !packFilesBasics(view) ? tokenStep() : null,
@@ -698,7 +720,7 @@ function renderAssemblyPlan(view, data) {
     return;
   }
   const standins = data.decks.reduce((sum, deck) => sum + (deck.standins?.rows || []).reduce((n, row) => n + row.qty, 0), 0);
-  const statusText = data.list_issue || (!data.counts_confirmed ? "Resolve the inventory warnings before relying on this plan."
+  const statusText = data.list_issue || data.transfer_issue || (!data.counts_confirmed ? "Resolve the inventory warnings before relying on this plan."
     : data.ready ? standins ? `Ready to pack with ${plural(standins, "physical placeholder")}. Check the cards before finishing.`
       : "Every card is here. Pull them below."
     : [data.totals.waiting ? `${plural(data.totals.waiting, "copy", "copies")} still on the way` : null,

@@ -105,7 +105,7 @@ class FirstUseUiTests(unittest.TestCase):
           for(const word of ['Idea','Building','Planned list','Alternative list','Packed in this box','Pack decks',
             'Check copies at home','Use recorded collection','Availability needs updating'])assert(main.textContent.includes(word));
           const helpLinks=main.querySelectorAll('dd').flatMap(entry=>entry.querySelectorAll('a').map(link=>link.getAttribute('href')));
-          same(helpLinks,['#/collection','#/collection?view=map','#/library?status=built','#/library?tables=1','#/matchups']);
+          same(helpLinks,['#/collection','#/collection?view=map','#/collection?view=rows','#/library?status=built','#/library?tables=1','#/matchups']);
           const missing=forgeBox({ready:false,installed:false,problem:'private local error'}).textContent;
           assert(missing.includes('Simulations are optional'));assert(missing.includes('SELF-HOSTING.md step 8'));
           assert(!missing.includes('private local error'));assert(!missing.includes("until it's fixed"));

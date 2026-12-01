@@ -26,6 +26,8 @@ def plan_key(plan):
         item = {key: deck.get(key) for key in ("id", "version", "rename_version", "assembly_key", "steps",
                                               "basics", "returns", "standins", "kit", "printing_choices",
                                               "finishes", "completion")}
+        if "reconciled_printings" in deck:
+            item["reconciled_printings"] = deck["reconciled_printings"]
         item["tokens"] = [need.get("packing_key") for need in (deck.get("tokens") or {}).get("needs", [])]
         facts["decks"].append(item)
     return hashlib.sha256(json.dumps(facts, sort_keys=True, separators=(",", ":")).encode()).hexdigest()

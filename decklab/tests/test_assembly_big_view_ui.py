@@ -244,13 +244,19 @@ class AssemblyBigViewUiTests(unittest.TestCase):
 
     def test_the_big_view_says_what_a_tick_means_and_for_which_deck(self):
         self.run_js("""
-          const data=bigData();data.decks[0].steps[0].transfers=[{from:'casual/b',from_title:'B',quantity:1}];
+          const data=bigData();data.decks[0].steps[0].transfers=[{from:'casual/b',from_title:'B',quantity:2,
+            printings:[{quantity:1,label:'M19 2 foil'}],printing_key:'fixture-key'}];
           data.decks[0].standins={rows:[{for:'Gamma',qty:1,using:false}]};
           const v=await openPlan(data),panel=openBig(v);
           assert(viewerDom.marks.contains(panel.task));
           assert.equal(panel.task.textContent,'Pull 3 from storage for Elves');
           const words=v.packViewerEntries.map((_,i)=>{goViewer(i);return panel.task.textContent;});
-          assert(words.includes('Move 1 from B to Elves; change sleeves'));assert(words.includes('1 for Elves'));
+          const route='B to Elves · 1 × M19 2 foil, 1 with printing unrecorded';
+          assert(words.includes('Move 2 from '+route+'. Example art.'));assert(words.includes('1 for Elves'));
+          const move=tileTick(v,'move|Alpha|casual/b');
+          assert.equal(move.tile.querySelector('.card-tile-meta').textContent,'From '+route+' · Example art');
+          assert.equal(move.node.getAttribute('aria-label'),'Alpha: Move 2 from '+route+'. Done');
+          assert(move.id.includes('fixture-key'));
           assert(words.includes('Pack 1 spare card for Gamma in Elves'),'the caption names the packed deck');
         """)
 
