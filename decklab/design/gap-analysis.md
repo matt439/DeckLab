@@ -12,6 +12,8 @@ The editable Alternative list, the Commander batch builder for that list, and th
 
 The standalone Simulate page, household rankings, field exclusions, custom opponent groups and editor’s post-save test controls are retired. This closes E3-S23’s live exclusion check. Saved duel and change-test evidence belongs to the deck. The standard outside-opponent benchmark, paired change tests, four-player pods and optional XMage cross-check start from Analysis. The published-precon lineup and installed XMage bridge still need their live qualifications. [Deck tests](stories.md#e3-test-a-deck)
 
+Published precons use the ordinary deck idea and Analysis workflow. The separate trial-creation feature is retired. A collector can still open a previously saved trial, read its results and choose whether to use it for buying and packing. [Precon trial decision](stories.md#e3-s39)
+
 Shopping now calculates a list for the selected decks in each collector’s own space. It allocates the available copies once and shows the remaining quantity after incoming orders. The separate shortage report, buying-plan comparisons, alternative baskets, postage optimization, price histories, buy-under targets and reprint monitoring were retired on 1 December. Home keeps its queue and order history. [Buying decision](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
 The 2026-11-20 audit found no `OPEN` rows among the 28 indexed items. It identified 12 coding tasks that can start with fixtures, including two existing stories. Each story records its first slice and the evidence needed to finish it. [Current work order](../../TODO.md#now) · [Story totals](stories.md#summary)

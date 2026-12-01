@@ -320,11 +320,10 @@ function startFromPart() {
     el("details", {class: "more"}, el("summary", {text: "Other ways to start"}),
       el("div", {class: "actions"},
         act("Copy another deck’s planned list", openDeckStart),
-        inventory ? act("Use a published precon list", openPreconStart) : null,
-        inventory ? act("Try a precon", () => openTrialSearch(ed.space)) : null,
+        act("Use a published precon list", openPreconStart),
         inventory && ed.space === ownSpace() ? el("a", {class: "btn", text: "I own this precon",
           href: ownedPreconHref(ed.space)}) : null),
-      inventory ? el("p", {class: "sub", text: "Using a list fills this draft. Trying a precon saves a deck idea for simulations. Recording an owned precon adds its cards after review."}) : null));
+      inventory ? el("p", {class: "sub", text: "Use a published list to start a draft and test the saved deck in Analysis. Record an owned precon to add its cards to your collection."}) : null));
 }
 
 function openEditorCollectionStarter(ed) {
@@ -376,7 +375,8 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   const here = (sequence, control = null) => sequence === seq && ed.snap === initial && editorImportHere(owner, control);
   const input = el("input", { type: "search", class: "search-input", placeholder, "aria-label": placeholder, autocomplete: "off" });
   const list = el("ul", { class: "choice-list", "aria-live": "polite" });
-  let seq = 0, timer = 0;
+  const error = el("div", {class: "form-error", role: "alert"});
+  let seq = 0, pick = 0, timer = 0;
   const run = async () => {
     const mine = ++seq;
     if (!here(mine)) return;
@@ -395,9 +395,18 @@ function choiceSheet(title, placeholder, words, find, onPick) {
       onclick: async event => {
         const button = event.currentTarget;
         if (!here(mine, button)) return;
+        const selection = ++pick;
+        const current = () => selection === pick && here(mine) && button.isConnected;
+        error.textContent = "";
         busy(button, "Loading…");
-        if (await onPick(item.value, () => here(mine) && button.isConnected)) sheet.close();
-        else if (button.isConnected) unbusy(button);
+        try {
+          if (await onPick(item.value, current)) sheet.close();
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          if (current()) error.textContent = e.message;
+        } finally {
+          if (button.isConnected) unbusy(button);
+        }
       } },
     el("b", { text: item.label }), item.sub ? el("small", { text: item.sub }) : null)))
       : [el("li", {}, q ? emptyBox(words.noMatch(q), el("button", { type: "button", class: "btn btn-quiet", text: "Clear the search",
@@ -406,19 +415,32 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   };
   input.addEventListener("input", () => {
     seq++;
+    error.textContent = "";
     clear(list);
     clearTimeout(timer);
     timer = setTimeout(run, 250);
   });
-  sheet.body.append(input, list);
+  sheet.body.append(input, error, list);
   sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
   input.focus();
   run();
   return sheet;
 }
 
-/** "A precon": MTGJSON's paper decks (GET /api/precons), and the picked one's lists (its preview, which
- * changes nothing) go into the new deck. */
+/** A former trial bookmark opens the ordinary list picker after the editor has restored its drafts. */
+async function openBookmarkedPreconStart(keptRead) {
+  const ed = editor;
+  await keptRead;
+  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving
+      || document.querySelector("dialog[open]")) return;
+  if (ed.notice || ed.kept?.draft || isDirty()) {
+    toast("Review your existing new-deck draft before starting another deck.");
+    return;
+  }
+  openPreconStart();
+}
+
+/** Put the validated published list into the editor draft. */
 function openPreconStart() {
   const ed = editor;
   return choiceSheet("Use a published precon list", "Search precons, e.g. Goblins", { looking: "Looking for precons…", what: "The precons",
@@ -427,14 +449,7 @@ function openPreconStart() {
     return (a.decks || []).map((d) => ({ label: d.name, sub: [d.set_name || d.code.toUpperCase(), d.type, d.released].filter(Boolean).join(" · "),
       value: d }));
   }, async (deck, here) => {
-    let p;
-    try {
-      p = await api(`/api/precons/preview?file=${encodeURIComponent(deck.file)}&space=${encodeURIComponent(ed.space || HOME_SPACE)}`);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (here()) toast(`That precon couldn't be read: ${e.message}`);
-      return false;
-    }
+    const p = await api(`/api/precons/list?file=${encodeURIComponent(deck.file)}`);
     if (!here()) return false;
     if (!norm("title", ed.fields.title)) ed.fields.title = p.title;
     if (!ed.from && p.kind && p.kind !== ed.fields.kind) setField("kind", p.kind, false);
@@ -454,14 +469,7 @@ function openDeckStart() {
     return (library.decks || []).filter((d) => words.every((w) => d.title.toLowerCase().includes(w)))
       .slice(0, 40).map((d) => ({ label: d.title, sub: d.format || FORMAT_WORDS[d.kind] || "", value: d }));
   }, async (deck, here) => {
-    let view;
-    try {
-      view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (here()) toast(`That deck couldn't be read: ${e.message}`);
-      return false;
-    }
+    const view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
     if (!here()) return false;
     const n = mergeLines(view.lists.target || {});
     toast(`Started from ${deck.title}: ${plural(n, "card")}.`);

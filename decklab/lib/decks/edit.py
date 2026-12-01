@@ -74,7 +74,7 @@ def set_status(deck, status):
     _set_leading_word(deck, "Status", status, STATUSES)
     if status != "idea":
         from . import trial
-        trial.set_trial(deck, None)
+        trial.remove_trial(deck)
     if status != "built":
         from . import assembled
         assembled.clear(deck)

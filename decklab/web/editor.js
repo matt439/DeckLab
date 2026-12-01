@@ -610,6 +610,8 @@ function showNewDeckUnavailable() {
 
 function showNewDeck(params, token) {
   if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
+  const openPrecon = params.get("open") === "precon";
+  if (openPrecon && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -637,12 +639,13 @@ function showNewDeck(params, token) {
   const kind = params.get("kind") === "commander" ? "commander" : "casual";
   clear($("#main"));
   const tonight = kind === "commander" && params.get("commander") && params.get("draft") === "tonight";
-  if (tonight) {
+  if (tonight || openPrecon) {
     const clean = new URLSearchParams({ kind });
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  startEditor({ mode: "new", kind, tonight: tonight ? params : null });
+  startEditor({ mode: "new", kind, tonight: tonight ? params : null,
+    onOpen: openPrecon && !tonight ? openBookmarkedPreconStart : null });
   // Commanders we could build's New deck from it (E9-S28): editor-import.js puts the commander in.
   if (!tonight && kind === "commander" && params.get("commander")) startFromCommander(params.get("commander"), params.get("partner"));
   afterRender();
@@ -720,12 +723,11 @@ function restoreEditor(ed, opts, draft) {
   syncSections();
   ed.dirty = isDirty();
   ed.snap = snapshot(ed);
-  if (typeof loadKeptDraft === "function") {
-    loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter });
-  }
+  const keptRead = typeof loadKeptDraft === "function"
+    ? loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter }) : null;
   drawEditor();
   scheduleCheck(0);
-  opts.onOpen?.();
+  opts.onOpen?.(keptRead);
 }
 
 /** The sections on offer: the kind's, plus any the list has. The Add-to choice stays one of them. */

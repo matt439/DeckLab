@@ -205,6 +205,30 @@ class ListTests(PreconTestCase):
 
 class PreviewTests(PreconTestCase):
 
+    def test_published_list_needs_only_source_and_card_data(self):
+        with self.as_("user1"), mock.patch.object(api.inventory, "current", side_effect=AssertionError), \
+                mock.patch.object(sealed, "contents", side_effect=AssertionError):
+            view = api.list_view("TestDinos_TST")
+            side = api.list_view("ElfTheme_TST")["lists"]["Sideboard"]
+        self.assertEqual(set(view), {"kind", "title", "lists"})
+        self.assertEqual((view["kind"], view["title"]), ("commander", "Ghalta: Test Dinos"))
+        commander, = view["lists"]["Commander"]
+        self.assertEqual((commander["name"], commander["set"], commander["number"], commander["finish"]),
+                         ("Ghalta, Primal Hunger", "rix", "130", "foil"))
+        forest, = (line for line in view["lists"]["Deck"] if line["name"] == "Forest")
+        self.assertEqual((forest["qty"], forest.get("set")), (20, None))
+        self.assertEqual([(row["name"], row["qty"]) for row in side], [("Pick Your Poison", 2)])
+
+    def test_draft_starter_refuses_incomplete_empty_and_mismatched_lists(self):
+        error = self.assertApiError(400, api.list_view, "Unfinished_TST")
+        self.assertTrue(any("Sol Ring" in p["message"] for p in error.extra["problems"]))
+        for main, message in [([], "no playable cards"),
+                              ([card("Sol Ring", "FDN", "227")], "isn't a printing of Sol Ring")]:
+            with self.subTest(message=message):
+                self.listed("Wrong_TST", {"data": {"name": "Wrong", "mainBoard": main}}, kind="Theme Deck")
+                self.assertIn(message, self.assertApiError(400, api.list_view, "Wrong_TST").message)
+        self.assertEqual(self.writes_made(), 0)
+
     def test_a_line_naming_another_cards_printing_shows_the_cards_own_picture(self):
         # fdn 227 is Llanowar Elves: a Sol Ring line naming it (a shifted number in the list) mustn't show it.
         from decklab.lib.api import precons as api_precons

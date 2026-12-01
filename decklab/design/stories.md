@@ -37,7 +37,7 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 |---|---:|---:|---:|---:|---:|
 | [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 18 | 0 | 0 | 3 |
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 24 | 2 | 0 | 3 |
-| [E3: Test a deck](#e3-test-a-deck) | 46 | 35 | 3 | 0 | 8 |
+| [E3: Test a deck](#e3-test-a-deck) | 46 | 34 | 3 | 0 | 9 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 28 | 1 | 1 | 12 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
@@ -46,7 +46,7 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **418** | **328** | **20** | **6** | **64** |
+| **Total** | **418** | **327** | **20** | **6** | **65** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -326,7 +326,7 @@ As a deck builder about to re-test, I want Compare to take one of its History re
 - Given a revision naming a card the index doesn't know, when its stats are worked out, then they say unknown; a deck I can't see answers as missing.
 - Given a precon picked from the precon search, when it is a side, then its MTGJSON list is compared, saving no deck.
 
-Gap: Compare takes only saved decks' lists (E1-S13, E1-S26); History lists a revision's cards against the deck now, without stats; E3-S39 offers a precon only as a trial deck. From the product review of 2026-11-10, compared with Archidekt's Compare Decks and EDHPowerLevel's Scan a Precon. Needs Matt's decision: whether Add a precon records its precon in a header line, or the precon is always picked.
+The 2026-11-10 product review found that Compare accepted only saved lists. The published-list comparison now accepts a precon picked from the catalogue.
 
 First slice: a same-deck revision side in `decklab/web/compare.js` reading GET /api/deck/revision, opt-in stats on that read in `decklab/lib/api/history.py`, and a link from `decklab/web/history.js`.
 
@@ -1230,28 +1230,13 @@ As the operator testing a larger sample, I want to estimate the work before star
 
 Evidence: `decklab/lib/forge/cli_gauntlet.py`, `decklab/lib/forge/gauntlet.py`, `decklab/lib/keepawake.py`.
 
-**E3-S39** · Matt · should · M · built
+**E3-S39** · Matt · wont · M · not_wanted
 
-As a deck builder thinking of buying a precon, I want to test a published precon my space doesn't own in Forge against our own decks and popular decks, so that I know whether it's worth buying before I buy it.
+As a deck builder considering a precon, I want a separate trial deck type for testing its published list before buying the cards.
 
-- Given a collector chooses a precon from **Try a precon** in the library or **Try it in Forge** in Precons we could build, then the trial opens at its tests in Analysis. It is an `idea` in that collection with a `- **Trial:** precon <FILE>` line. Starting the same trial again opens the existing deck.
-- Given a trial deck, then it's a normal private deck of its space: every deck and Forge-results privacy rule applies unchanged (a viewer outside the space gets the missing deck's 404, a space they can't see the hidden collection's 403), and starting a run follows the simulations setting, whose reason the sheet shows, naming nobody, when this viewer can't start one.
-- Given a precon whose list is too small for the 60-card benchmark (not Commander, under 60 cards), then it can't be tried and the reason is shown.
-- Given a trial deck, its own gauntlet run plays as any deck's. Its missing cards stay out of Shopping, the shop snapshot and arrival notices. The library lists it under **Trying out** and search can find it.
-- Given a trial deck's gauntlet, then its own precon's catalogue copy is left out of its sample, and no house list ever plays or counts games against an identical list.
-- Given a trial deck's Cards tab, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
+**Dedicated trial creation retired (2026-12-01).** A collector can use a published precon list in New deck, save it as an ordinary idea and test the list in Analysis. Recording an owned precon goes through Collection’s intake preview.
 
-Decided (Matt, 2026-11-03): a trial is a deck, not a virtual id: an ordinary `idea` deck of its space marked by its Trial line, so no new privacy exemption is needed. Runs follow the simulations setting, with no new run permission; making a trial needs only `deck.create`. After buying, Add a precon offers to retire the trial, and the bought deck keeps its games because results follow the list.
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#try-a-precon-before-buying-it-2026-11-03-e3-s39)). A status other than idea removes the Trial line (someone is building it). A trial made with the default title leaves the bought deck "<title> 2". Known limits: no device check; the owned deck of the same precon isn't worked out (`owned_deck` is always null).
-
-Evidence:
-- `decklab/lib/decks/trial.py`: parse_trial, format_trial, set_trial, trial_of; `decklab/lib/decks/__init__.py`: list_decks's `trial`; `decklab/lib/decks/edit.py`: set_status
-- `decklab/lib/api/precon_trial.py`: trial_view, start_trial, keep_trial, trials; `decklab/lib/api/precon_coverage.py`: built_list, create_idea, kind_and_cards, why_not_testable; `decklab/lib/api/precons.py`: add_precon's and plan_add's `trials`, _free_title; `decklab/db/inv_collection.py`: the add-precon line; `decklab/lib/feature_routes.py`: the `("precons","trial")` routes
-- `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
-- `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
-- `decklab/web/precon-trial.js`, `library.js` (the Trying out group), `precon-coverage.js`, `deck.js`, `deck-retirement.js`, `collection.js`
-- `decklab/tests/test_precon_trial.py`, `test_precon_trial_exclusions.py`, `test_precon_trial_gauntlet.py`, `test_precon_trial_ui.py`
+Earlier trial decks keep their IDs, lists, visibility and saved results. While marked as trials they stay outside purchase and packing plans, and the benchmark still excludes their own published precon. On Cards, a collector with edit access can choose **Keep as a deck idea** to use the list for planning. The ordinary retirement action remains available. [Published-list starter](../web/editor-import.js) · [Earlier trial decks](../lib/decks/trial.py) · [Trial exclusions](../tests/test_precon_trial_exclusions.py)
 
 **E3-S40** · Matt · should · L · built
 

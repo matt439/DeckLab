@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Test a published precon as an ordinary deck idea (2026-12-01)
+
+In **New deck**, choose **Use a published precon list**, save the idea and open **Analysis → Deck tests**. The editor checks the published cards and printings before changing the draft. **Collection → Add cards → Add a precon** records a product you physically own after review.
+
+Existing trials keep their addresses, saved lists and simulation results. They stay out of Shopping and packing until the collector keeps the idea or changes its build status. Former trial-creation bookmarks open the published-list starter. [Simplification plan and remaining candidates](design/product-simplification.md#further-candidates)
+
 ## One shopping list for the decks being built (2026-12-01)
 
 Open **Find and buy cards** on a deck, or choose up to twelve decks in **Shopping → Cards to buy**. Each loose copy counts once across the selection. Home and personal collectors can adjust quantities, see dated cheapest-printing estimates, copy a list and check uncertain copies against their private checklist.

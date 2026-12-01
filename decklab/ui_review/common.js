@@ -246,7 +246,9 @@ class Review {
         && ['/api/shopping/queue/combined', '/api/shopping/queue', '/api/shopping/order/preview',
           '/api/shopping/order/apply', '/api/receipt/preview', '/api/receipt/apply',
           '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying)) {
+      const precon = this.suite === 'precon-ideas' && same && method === 'POST'
+        && ['/api/decks', '/api/precons/add', '/api/precons/trial/keep'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -256,6 +258,7 @@ class Review {
         return route.abort('blockedbyclient');
       }
       if (packing) this.report.network.packing_requests = (this.report.network.packing_requests || 0) + 1;
+      else if (precon) this.report.network.precon_requests = (this.report.network.precon_requests || 0) + 1;
       else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;

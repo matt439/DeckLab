@@ -185,12 +185,11 @@ function drawCoveragePrecon(ctx) {
         viewerGroup: "precon-coverage", caption: `${c.missing} ${c.name}${c.aud_missing != null ? ` · ~${ansMoney(c.aud_missing, p)}` : ""}` })))) : null,
     p.may_start ? el("label", { class: "field precon-title", for: titleInput.id }, el("span", { text: "New deck's title" }), titleInput) : null,
     p.may_start ? ctx.titleNote : null,
-    p.may_start ? el("p", { class: "sub", text: "Save this list as a deck idea to build from the collection. Packing is a separate step." })
+    p.may_start ? el("p", { class: "sub", text: "Save this list as an idea to edit or test in Analysis. Packing is a separate step." })
       : el("p", { class: "box box-info", text: "You can't start decks here." }),
     canEditSpace(ctx.cv.space) ? el("a", {class: "btn btn-quiet", href: ownedPreconHref(ctx.cv.space, d.file),
-      text: "I own this precon"}) : null,
-    ptrCoverageNotes(p)]);        // precon-trial.js: can it be tried, and may this viewer start runs (E3-S39)
-  sheetActions(ctx.sheet, [ctx.back, ptrCoverageAction(ctx, p),        // precon-trial.js (E3-S39)
+      text: "I own this precon"}) : null]);
+  sheetActions(ctx.sheet, [ctx.back,
     p.may_start ? { text: "Start a deck from it", kind: "primary", value: "start", onclick: () => startCoverageDeck(ctx) } : null]);
 }
 

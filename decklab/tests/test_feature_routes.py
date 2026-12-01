@@ -8,7 +8,7 @@ import json
 from unittest import mock
 
 from decklab.lib import config, pool
-from decklab.lib.api import card_combos, card_details
+from decklab.lib.api import card_combos, card_details, precons
 from decklab.lib.api import deck_cuts, edhrec
 from decklab.lib.api import bracket_fixes
 from decklab.lib.api import forge_pods
@@ -32,6 +32,7 @@ GETS = (
      {"a": "casual/gruul-test", "av": "target", "b": "commander/elf-commander", "bv": "owned"}),
     ("/api/compare/deck", comparison_lists, "current_view", "id=casual%2Fgruul-test&version=owned", {"deck_id": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/precon", comparison_lists, "precon_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
+    ("/api/precons/list", precons, "list_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
     ("/api/play/download", play_records, "play_history_download", "", {}),
     ("/api/deck/history", history, "deck_history", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
     ("/api/deck/revision", history, "deck_revision", "id=casual%2Fgruul-test&version=owned&revision=" + "a" * 40,
@@ -50,8 +51,6 @@ GETS = (
     ("/api/precons/coverage", precon_coverage, "coverage_view", "space=user2&format=commander&type=Theme+Deck&limit=5",
      {"space": "user2", "format": "commander", "type": "Theme Deck", "limit": "5"}),
     ("/api/precons/coverage/deck", precon_coverage, "coverage_deck", "file=TestDinos_TST&space=user2",
-     {"file": "TestDinos_TST", "space": "user2"}),
-    ("/api/precons/trial", precon_trial, "trial_view", "file=TestDinos_TST&space=user2",
      {"file": "TestDinos_TST", "space": "user2"}),
 )
 POSTS = (
@@ -78,7 +77,6 @@ POSTS = (
     ("/api/accessories/assign", accessories, "assign_accessory"),
     ("/api/tokens/save", tokens, "save_token"),
     ("/api/precons/start", precon_coverage, "start_deck"),
-    ("/api/precons/trial", precon_trial, "start_trial"),
     ("/api/precons/trial/keep", precon_trial, "keep_trial"),
 )
 
@@ -167,6 +165,10 @@ class FeatureRouteTests(ServerTestCase):
             with self.subTest(path=path):
                 self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}',
                                  headers=dict(WRITE, Origin=f"http://127.0.0.1:{self.port}"))
+
+    def test_precon_trial_creation_and_preview_are_retired(self):
+        self.assertError("/api/precons/trial?file=TestDinos_TST&space=home", 404)
+        self.assertError("/api/precons/trial", 404, method="POST", body=b'{"profile":"matt","file":"TestDinos_TST"}')
 
     def test_one_basic_trial_route_is_retired(self):
         self.assertError("/api/goldfish/what-if", 404, method="POST", body=b'{"profile":"matt"}')

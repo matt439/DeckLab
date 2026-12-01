@@ -292,12 +292,17 @@ function parseHash() {
     if (id) return { path: "deck", alias: true, params: new URLSearchParams({ id, tab: "analysis", part: "pod" }) };
     return { path: "library", alias: true, params: new URLSearchParams() };
   }
-  if (["matchups", "testing", "simulate"].includes(path)) {
-    const id = params.get("a") || params.get("deck");
-    if (id) return { path: "deck", alias: true, params: new URLSearchParams({ id, tab: "analysis", part: "matchups" }) };
+  const oldTesting = ["matchups", "testing", "simulate"].includes(path);
+  const testedDeck = oldTesting && (params.get("a") || params.get("deck"));
+  if (testedDeck) return { path: "deck", alias: true, params: new URLSearchParams({ id: testedDeck, tab: "analysis", part: "matchups" }) };
+  if ((path === "library" || oldTesting) && params.get("open") === "precon") {
+    const query = new URLSearchParams({open: "precon"});
+    if (params.get("space")) query.set("space", params.get("space"));
+    return {path: "new", alias: true, params: query};
+  }
+  if (oldTesting) {
     const query = new URLSearchParams();
-    if (params.get("open") === "precon") query.set("open", "precon");
-    else if (params.get("view") === "popular") query.set("sort", "popular");
+    if (params.get("view") === "popular") query.set("sort", "popular");
     return { path: "library", alias: true, params: query };
   }
   return { path, alias: false, params };

@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** The four numbered workflows in the simplification plan are implemented. Review the [further candidates](decklab/design/product-simplification.md#further-candidates) before selecting another cut. The household collection audit still needs someone to check the physical contents of older boxes whose reservations came from an Alternative list. [Deck and box records](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+**Current direction (2026-12-01).** The four numbered workflows are implemented. Published precons now use ordinary deck ideas, with older trials and results preserved. The [candidate review](decklab/design/product-simplification.md#further-candidates) recommends the automatic Commander deck generator next, keeping commander selection and owned-card search. The household collection audit still needs someone to check the physical contents of older boxes whose reservations came from an Alternative list. [Deck and box records](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 

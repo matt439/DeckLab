@@ -1,6 +1,6 @@
 # Deck Lab simplification plan
 
-**1 December 2026 · Four numbered workflows implemented**
+**1 December 2026 · Four numbered workflows implemented. Published precon lists now use ordinary deck ideas.**
 
 Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
 
@@ -99,7 +99,21 @@ The [buying walkthrough](../ui_review/buying-list.js) follows the one-copy case 
 
 ### Further candidates
 
-After the four changes above, review dedicated precon trial decks, automatic deck generators, specialist swap assistants, trade and loan administration, advanced collection-intake scanners and visit analytics. Each is a candidate for a separate cut. Keep ordinary precon import, owned-card search and reviewed intake. Any scanner change needs to preserve the inputs used for box and storage audits. Outstanding loans must still be returnable and excluded from free copies.
+**Dedicated precon trials retired (1 December).** To test a stock list before buying it, open **New deck → Other ways to start → Use a published precon list**, save it as an idea and open **Analysis → Deck tests**. The picker checks the playable sections and their printings before filling the draft. An unreadable source line leaves the draft available to try again. In **Precons we could build**, **Start a deck from it** makes the same kind of idea. To record a box you physically own, use **Collection → Add cards → Add a precon**.
+
+Old trial bookmarks lead into the new-deck editor and respect an existing draft. A previously saved trial keeps its deck address, history, test results and exclusion from buying and packing. The collector can choose **Keep as a deck idea** or change its build status when they want to use that list. Adding the physical precon records its own built deck and cards. [Saved trial fixtures](../tests/test_precon_trial.py)
+
+**Completion check.** In Chromium, home and personal collectors each saved the same 60-card published list, opened its tests, then recorded the owned precon. Only the physical intake added the eight tracked copies. A public reader could read an older trial's archived test. The collector converted the trial and reopened the same eight-game result and tested list at the original address. [Published-list walkthrough](../ui_review/precon-ideas.js)
+
+Each remaining candidate can be selected separately.
+
+| Candidate | Follow-up from the review |
+|---|---|
+| Automatic Commander deck generator | Recommended next. **Build from cards free tonight** proposes an entire list. The player can already choose the same commander or pair, find free cards by role, and edit or test the deck. Applied suggestions are ordinary deck lines. Keep those lines, saved drafts and commander links if the generator is retired. [Commander candidates](../web/commander-candidates.js) · [Draft generator](../lib/decks/commander_draft.py) |
+| Specialist swap assistants | Review the casual **Suggest a small swap** and the precon **Find early interaction** flows together. Both produce proposed edits. Keep manual Considering moves, the owned-card finder, ordinary replacements in Analysis and saved test results. [Casual suggestions](../lib/api/small_swaps.py) · [Precon upgrades](../lib/api/precon_upgrades.py) |
+| Trade and loan administration | Any cut to new trade or loan entry must keep eligible whole-trade Undo and private returns for outstanding loans. Each lent printing still counts against free supply until returned. [Trade Undo](../lib/inventory/undo_mixed.py) · [Loan operations](../lib/inventory/ops_loans.py) |
+| Advanced intake scanners | Revisit after the household compares capture modes on a known stack. Box and storage audits share photo, grid and manual inputs with intake. Preserve those inputs and reviewed import. [Timing trial](scanning-spike.md#compare-cards-per-hour) · [Audit capture fixtures](../tests/test_scan_audit_capture_ui.py) |
+| Visit analytics | The browser reports page opens, the server counts requests, and Settings and the CLI show the totals. Review these together with the 400-day expiry and the use of Visits in E10-S18. Activity, Members and server diagnostics have separate jobs. [Visit recorder](../lib/visits.py) · [Retention](../db/visits.py) |
 
 ### Delivery
 

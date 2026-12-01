@@ -75,6 +75,7 @@ python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite buying-list --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
 python scripts/ui_review.py --suite deck-evaluation --strict-console
+python scripts/ui_review.py --suite precon-ideas --strict-console
 python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
@@ -113,6 +114,14 @@ outside opponents in the fixture. The same walkthrough at home follows the forme
 Simulate bookmark back to the deck. Both collectors review the game estimate, start
 and stop the benchmark, read its retained results and open an interrupted request
 from **Active and unfinished runs**. Browser intercepts answer the engine requests.
+
+The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
+personal collector. Each saves a cached published list as an idea, opens **Analysis
+→ Deck tests** and checks the collection before and after. Each then records an
+owned copy through the separate intake review. A personal collector can read an
+older public home trial and its saved eight-game result. Its owner can cancel the
+conversion or keep its list as an ordinary idea at the same address. The saved
+opponent, tested cards and list ID remain readable after conversion.
 
 The opt-in `phone-workflows` suite exercises Deck Cards, packing, paired Forge test results
 and the game history download at 393px in light and 320px in dark, including

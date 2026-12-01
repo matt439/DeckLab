@@ -32,8 +32,8 @@ const LIB_READINESS = { ready: "All counted cards here", waiting: "Cards on the 
   unknown: "Availability needs checking" };
 const LIB_PRODUCTS_KEY = "library.products.open";      // "1" when the products part is open (folded by default)
 const LIB_LAB_QUERY = "(min-width: 1000px)";           // the lab: rows and the detail pane beside them
-const LIB_STATUS_GROUPS = [["built", "Built"], ["building", "Building"], ["idea", "Ideas"], ["trial", "Trying out"]];
-const libStatusOf = (d) => d.trial ? "trial" : d.status;      // a precon trial (E3-S39, precon-trial.js) is its own group
+const LIB_STATUS_GROUPS = [["built", "Built"], ["building", "Building"], ["idea", "Ideas"], ["trial", "Saved trials"]];
+const libStatusOf = (d) => d.trial ? "trial" : d.status;
 let libTitleSearchOwner = null;                    // the exact retained input of the current library draw
 
 /** True at lab width (LIB_LAB_QUERY). */
@@ -150,7 +150,6 @@ function showLibrary(params, token) {
       return;
     }
     drawLibrary(data, libraryFilters(params));
-    openLinkedPreconTrial(params, token);
   }, { cardWaitAction: () => checklistButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
 }
 
@@ -692,7 +691,7 @@ function deckCover(d, colours = libColours(d), wide = false) {
  * has none, as chips are for exceptions); always in the lab's detail pane. Products have none. */
 function deckStatusPill(d, always = false) {
   if (!d.status || d.read_only || (d.status === "built" && !always)) return null;
-  if (d.trial) return ptrTrialPill();
+  if (d.trial) return el("span", { class: "deck-status deck-status-idea", text: "Trial" });
   return el("span", { class: `deck-status deck-status-${d.status}`, text: STATUS_WORDS[d.status] || d.status });
 }
 

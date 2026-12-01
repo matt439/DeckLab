@@ -335,13 +335,6 @@ button.col-find-open { cursor: pointer; }
 .ccand-group { margin-top: var(--s-3); }
 .ccand-group h3 { margin: 0 0 var(--s-1); }
 .ccand-group h3 small { font-weight: normal; }
-/* Try a precon (precon-trial.js, E3-S39): the sheet, a trial deck's Overview notice and the saved box's offer. */
-.ptr-search { display: grid; gap: var(--s-2); }
-.ptr-search .sub, .ptr-meta { margin: 0; }
-.ptr-area { display: grid; gap: var(--s-2); }
-.ptr-area > p { margin: 0; }
-.ptr-actions { flex-wrap: wrap; gap: var(--s-2); }
-.ptr-notice .ptr-actions, .ptr-bought .ptr-actions { margin-top: var(--s-2); }
 
 @media (forced-colors: active) {
   .col-import-table tr.col-problem td { outline: 1px solid CanvasText; }

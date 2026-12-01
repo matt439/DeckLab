@@ -91,7 +91,7 @@ from .printings import (PRINTINGS_FIELD, PrintingLine, format_printings, has_pri
                         set_printings)
 from .opponents import USUAL_OPPONENTS_FIELD, parse_usual_opponents, set_usual_opponents
 from .considering import format_considering, parse_considering
-from .trial import TRIAL_FIELD, format_trial, parse_trial, set_trial, trial_of
+from .trial import parse_trial, remove_trial, trial_of
 from .deckfile import (
     _ABOUT, _AMOUNT_AFTER_RE, _AMOUNT_BEFORE_RE, _CONTEXT_START_RE, _CUR, _NUM, _ONE, _QUOTE_CUT_RE,
     BUILT_VERSIONS, COUNT_RE, DATE_RE, FIELD_RE, FORMATS, HEADING_RE, HOLDER_STATUSES, KINDS, MARKER, MARKER_RE,

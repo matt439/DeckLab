@@ -46,11 +46,11 @@ ACCESS = MappingProxyType({
     ('GET', 'collection/loans'): 'inventory',
     ('GET', 'printings'): 'open',
     ('GET', 'precons'): 'open',
+    ('GET', 'precons/list'): 'open',
     ('GET', 'precons/product'): 'home-admin',
     ('GET', 'precons/preview'): 'inventory-edit',
     ('GET', 'precons/coverage'): 'inventory',
     ('GET', 'precons/coverage/deck'): 'inventory',
-    ('GET', 'precons/trial'): 'deck',
     ('GET', 'commanders/candidates'): 'inventory',
     ('GET', 'commanders/candidate'): 'inventory',
     ('GET', 'commanders/eligibility'): 'open',
@@ -148,7 +148,6 @@ ACCESS = MappingProxyType({
     ('POST', 'collection/trade'): 'inventory-edit',
     ('POST', 'precons/add'): 'inventory-edit',
     ('POST', 'precons/start'): 'inventory-edit',
-    ('POST', 'precons/trial'): 'inventory-edit',
     ('POST', 'precons/trial/keep'): 'deck-edit',
     ('POST', 'deck/cover'): 'deck-edit',
     ('POST', 'deck/token-cards'): 'deck-edit',
@@ -262,22 +261,9 @@ def _card_decks(**params):
     return card_decks(**params)
 
 
-def _precon_trial(name):
-    """One of api/precon_trial.py's functions (E3-S39, Try a precon), imported when first asked for."""
-    from decklab.lib.api import precon_trial
-    return getattr(precon_trial, name)
-
-
-def _trial_view(**params):
-    return _precon_trial("trial_view")(**params)
-
-
-def _trial_start(body):
-    return _precon_trial("start_trial")(body)
-
-
 def _trial_keep(body):
-    return _precon_trial("keep_trial")(body)
+    from decklab.lib.api.precon_trial import keep_trial
+    return keep_trial(body)
 
 
 def _shopping_combined(**params):
@@ -397,11 +383,11 @@ def route_tables():
         ("collection", "loans"): (collection_loans.loans_view, ("space", "before", "include_returned")),
         ("printings",): (collection_edit.printings_view, ("name",)),
         ("precons",): (precons.precons_view, ("q", "products")),
+        ("precons", "list"): (precons.list_view, ("file",)),
         ("precons", "product"): (precons.product_list_view, ("file", "bonus")),
         ("precons", "preview"): (precons.precon_preview, ("file", "space")),
         ("precons", "coverage"): (precon_coverage.coverage_view, ("space", "format", "type", "limit")),
         ("precons", "coverage", "deck"): (precon_coverage.coverage_deck, ("file", "space")),
-        ("precons", "trial"): (_trial_view, ("file", "space")),
         ("commanders", "candidates"): (commander_candidates.candidates_view, ("space", "limit", "q")),
         ("commanders", "candidate"): (commander_candidates.candidate_view, ("name", "space", "partner")),
         ("commanders", "eligibility"): (commander_candidates.eligibility_view, ("name", "partner")),
@@ -503,7 +489,6 @@ def route_tables():
         ("collection", "trade"): (collection_trade.save_trade, collection_trade.MAX_TRADE_BODY),
         ("precons", "add"): precons.add_precon,
         ("precons", "start"): precon_coverage.start_deck,
-        ("precons", "trial"): _trial_start,       # deck.create, as POST /api/precons/start
         ("precons", "trial", "keep"): _trial_keep,      # deck.edit on the trial deck
         ("deck", "cover"): cover.save_cover,
         ("deck", "token-cards"): token_cards.save_token_cards,

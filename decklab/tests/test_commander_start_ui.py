@@ -182,7 +182,7 @@ class CommanderStartTests(unittest.TestCase):
           importDialog.querySelector('.sheet-close').click();
           const other = part.querySelector('details');
           assert(namedButton(other, 'Use a published precon list'));
-          assert(namedButton(other, 'Try a precon'));
+          assert(!namedButton(other, 'Try a precon'));
           const owned = other.querySelector('a');
           assert.equal(owned.textContent, 'I own this precon');
           assert.equal(owned.getAttribute('href'), '#/collection?open=precon');

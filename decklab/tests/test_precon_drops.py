@@ -60,7 +60,6 @@ class DropTests(test_precons.PreconTestCase):
         self.assertIsNone(answer["deck"])
         self.assertEqual(answer["collection"]["added"], {"cards": 4, "rows": 2})
         self.assertNotIn("stale_tables", answer)
-        self.assertEqual(answer["trials"], [])
         self.assertEqual(self.writes_made(), 1)
         self.assertEqual(inventory.current().decks, before_decks)
         self.assertEqual(self.writes[0][3].counts["decks"], 0)

@@ -24,7 +24,7 @@ class ExclusionTestCase(TrialApiTestCase):
     def setUp(self):
         super().setUp()
         # Home's trial of the 60-card precon, and an ordinary idea deck started from a precon.
-        self.trial = self.start("matt", "home")["id"]
+        self.trial = self.saved_trial("home")
         with self.as_("matt"):
             self.idea = self.call(precon_coverage.start_deck, "matt", space="home", file="BigElves_TST",
                                   title="Elves Idea")["id"]

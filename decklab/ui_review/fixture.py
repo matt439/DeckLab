@@ -180,7 +180,7 @@ def _seed_kept_draft(fixture):
     }
 
 
-def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False):
+def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -195,6 +195,10 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if precon_ideas and self.command == "POST" and path in {
+                    "/api/decks", "/api/precons/add", "/api/precons/trial/keep",
+                }:
+                    return super()._route()
                 if buying and self.command == "POST" and path in {
                     "/api/shopping/queue/combined", "/api/shopping/queue", "/api/shopping/order/preview",
                     "/api/shopping/order/apply", "/api/receipt/preview", "/api/receipt/apply",
@@ -269,7 +273,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 
 @contextlib.contextmanager
-def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False, buying=False):
+def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
+                   buying=False, precon_ideas=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -308,7 +313,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
     with mock.patch.object(fixture_data, "CONFIG", config), \
             mock.patch.object(fixture_data, "seed", seed_cards), \
             mock.patch.object(fixture_data, "card_rows", card_rows), \
-            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer() as fixture:
+            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer(allow_precons=precon_ideas) as fixture:
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
             lifecycle["fixture"] = fixture
@@ -373,7 +378,11 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         (runtime / "case.txt").write_text("complete\n", encoding="utf-8")
         if evaluation:
             composition_data.seed_evaluation(fixture)
-        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation, buying=buying)
+        if precon_ideas:
+            from .precon_data import seed
+            seed(fixture)
+        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation,
+                         buying=buying, precon_ideas=precon_ideas)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -405,6 +414,7 @@ def main(argv=None):
     parser.add_argument("--packing", action="store_true", help="Seed writable disposable packing checklists")
     parser.add_argument("--evaluation", action="store_true", help="Seed a full box and an empty personal collection")
     parser.add_argument("--buying", action="store_true", help="Seed competing decks and allow disposable shopping changes")
+    parser.add_argument("--precon-ideas", action="store_true", help="Seed a published list and an existing trial deck")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -416,7 +426,8 @@ def main(argv=None):
                "temporary_root_removed": False}
     try:
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
-                            packing=args.packing, evaluation=args.evaluation, buying=args.buying) as fixture:
+                            packing=args.packing, evaluation=args.evaluation, buying=args.buying,
+                            precon_ideas=args.precon_ideas) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

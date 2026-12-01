@@ -59,6 +59,5 @@ function savedBox(id) {
     others.length ? el("details", { class: "more" }, el("summary", { text: `Worth a look (${others.length})` }),
       el("ul", { class: "sources-list" }, others.map((w) => el("li", { text: w })))) : null]);
   if (a.precon?.filing) add(box, [colFilingSavedBox(saved, box)]);
-  if (a.precon?.trials) add(box, [ptrTrialsPart(a.precon.trials)]);     // precon-trial.js (E3-S39)
   return box;
 }

@@ -54,6 +54,7 @@ class PreconCoverageUiTests(unittest.TestCase):
           assert(words.includes('1 card to find') && words.includes('about A$3.22 to buy'), words);
           assert(words.includes('1 USD = 1.5 AUD (ECB rate of 2026-10-27), prices pulled 2026-10-26'), words);
           assert(words.includes('Sol Ring'), words);
+          assert(!button(ctx.sheet.foot, 'Try it in Forge'));
           const calls = [];
           apiWrite = async (path, body) => { calls.push([path, body]);
             return {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: []}; };

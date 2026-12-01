@@ -280,7 +280,6 @@ async function addPrecon(ctx) {
         ? "The token addition count was not confirmed. Check the Tokens page before adding any again."
         : `${plural(tokenCount, "token card")} also added as unconfirmed rows. Check their printings and reverse faces on the Tokens page.` }));
       if (filing) add(ctx.area, [colFilingGuide(receiptCv, filing)]);
-      if (answer.trials?.length) add(ctx.area, [ptrTrialsPart(answer.trials)]);
       sheetActions(ctx.sheet, [{ text: "Close", kind: "primary", onclick: () => ctx.sheet.close() }]);
       return;
     }
@@ -291,7 +290,7 @@ async function addPrecon(ctx) {
     const filing = colFilingSnapshot(answer.collection, cv, "precon");
     state.saved = { hash, profile: state.profile?.id, version: "target", mode: "new", answer: { ...answer.deck,
       precon: { name: p.deck.name, whose: ctx.whose, cards: added ? added.cards : 0,
-        ...(filing ? { filing } : {}), ...(answer.trials?.length ? { trials: answer.trials } : {}),
+        ...(filing ? { filing } : {}),
         ...(tokensChosen ? { tokens: tokenCount, tokens_uncertain: tokenCount === null } : {}) } } };
     state.scroll.delete(hash);        // open the deck at the top, where the box is
     toast("");                        // an older note would cover the box

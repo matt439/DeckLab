@@ -175,13 +175,11 @@ called as before (from decklab.lib import api; api.<name>). Each part:
                      tokens.add_many. Imported when first asked
     collection_trade.py  the Collection page's Record a trade (E7-S22): preview_trade(), save_trade(),
                      one collection.trade. Imported when first asked, as tokens.py
-    precons.py       the Collection page's "Add a precon": precons_view(), precon_preview(),
-                     add_precon() (the cards and the deck in one inventory change)
+    precons.py       precons_view() and list_view() read published decks. Collection's "Add a precon"
+                     uses precon_preview() and add_precon() to record the owned cards and deck together.
     precon_coverage.py   the Collection page's "Precons we could build" (E1-S24): coverage_view(),
                      coverage_deck(), start_deck() (a new idea deck). Imported when first asked
-    precon_trial.py  Try a precon before buying it (E3-S39): GET /api/precons/trial trial_view(), POST
-                     /api/precons/trial start_trial() (a trial idea deck), POST /api/precons/trial/keep
-                     keep_trial() (no longer a trial). Imported when first asked
+    precon_trial.py  POST /api/precons/trial/keep preserves an older trial as an ordinary deck idea
     compare.py       GET /api/compare/shared: shared_view(), the compare page's cards both lists use
                      with the pool's cover for both (E1-S13). Imported when first asked
     cover.py         GET /api/deck/cards: cover_cards(), the picture picker's cards; POST

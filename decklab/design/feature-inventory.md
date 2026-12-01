@@ -29,7 +29,7 @@ Each collector starts with **Decks**, **Collection** and **Shopping**. Opening a
 | **Do I need to buy this card?** | In **Shopping**, choose one or more decks and copy the quantities still needed to build them together. A private **checklist** records what you checked by hand. A **Wishlist** saves a personal interest. The household purchase queue records a buying decision, and an **order** records cards already ordered. [Shopping guide](../README.md#shopping-and-deliveries) |
 | **Where do these copies go?** | A **storage location** says where to find loose copies. **Where these go** offers advice after an addition. **Pack decks** works out pulls and transfers for selected builds. Confirming a change to **Packed in this box** changes what other decks can use. [Storage and physical play](../README.md#collection-and-physical-play) |
 | **How does this deck play?** | Open the deck’s **Analysis** tab for format checks, mana curve and roles. Expand **Opening hands and land drops** to see the expected draws and access to mana. **Deck tests** compares the list or an edit against computer opponents. [Deck page](../README.md#a-decks-page) |
-| **How do I get this precon into Deck Lab?** | You can look up its published list, compare it with cards in your collection, or try a stock list against simulated opponents. Adding an **owned** precon reviews actual cards and creates a deck. Receiving an ordered product also records its delivery and whether the product stays intact. [Precon entry](../web/precon-add.js) · [Precon trials](../web/precon-trial.js) · [Receiving](../web/receipts.js) |
+| **How do I get this precon into Deck Lab?** | Start a deck idea from its published list to edit or test it in Analysis. **Precons we could build** compares published lists with the cards in your collection. For an **owned** precon, review the physical cards in Collection. For a product on a recorded order, receive its delivery and choose whether to keep it intact. [Published-list starter](../web/editor-import.js) · [Owned precon entry](../web/precon-add.js) · [Receiving](../web/receipts.js) |
 
 ### Where the web features live
 
@@ -73,7 +73,7 @@ The router also handles direct card links. Permissions determine which destinati
 
 | Feature | What you can do and where |
 |---|---|
-| Start a deck | Create and name a casual or Commander idea in your collection. Start empty, import a list, start from recorded cards, copy another deck’s Planned list, or use a published precon. The starting choices also lead to a precon trial and recording an owned precon. |
+| Start a deck | Create and name a casual or Commander idea in your collection. Start empty, import a list, start from recorded cards, copy another deck’s Planned list, or use a published precon. **I own this precon** opens physical intake. |
 | Find a deck to build from the pool | **Build from my cards** opens the card finder, Commander candidates for that format, or a ranking of published precons. The precon ranking separates physically free cards, expected deliveries and remaining shortages, with format/kind filters and estimates. A chosen precon can become a new idea. |
 | Edit on a phone, tablet or computer | Phone **Quick edit** has quantity steppers, per-card menus, an Add cards sheet, deck details, notes, check and save. The full editor adds a picture-stack view and an Add/Stats/Checks panel. |
 | Find cards for the draft | Search names, rules text or types, including supported Scryfall-style terms. Narrow by colour, type, mana value or free copies. Use **My collection**, consult ownership and prices in the configured estimate currency, and add one, four or a typed quantity. The editor also offers cards from your private wishlist, retaining a wished-for printing. |
@@ -373,12 +373,12 @@ Open a saved deck and choose **Analysis → Deck tests**. A first deck can play 
 |---|---|
 | Test a draft change | **Test this change** compares a saved list with an eligible same-size proposed edit. Forge plays both on the same games against the standard outside opponents. A player can test the change before saving it. |
 | Read and act on a change test | On **Test of a change**, see additions and cuts, the difference in win rate and its range, unchanged outcomes and differences by opponent. Apply the tested list in the editor for review. Historical tests retain their original opponents. |
-| Try a precon before buying | Find a published precon in Decks, inspect its stock list and Forge eligibility, and create a trial idea. Open Analysis to test the trial. Reopen it, keep it as an idea, remove it or open the separate owned-precon workflow. |
+| Test a precon before buying | From New deck, choose **Use a published precon list** and save the idea. Open **Analysis → Deck tests** to test it. An older saved trial keeps its list and results. Its collector can choose **Keep as a deck idea** to include it in buying and packing decisions. |
 | Simulate a four-player Commander pod | From a Commander deck, choose four distinct saved lists, or the selected deck and a published three-precon lineup. Check the lists, rotated seats, outstanding games and time estimate, then start a 16-, 32-, 64- or 128-game sample. |
 | Read and resume simulated pods | Open a saved pod to review win shares, ranges against an equal 25% share, draws, excluded clock stops, incomplete games and the exact lists. Published-precon runs add source links and the selected deck’s results by seat. Stop and later check/play the remaining games. Live qualification of the published-precon lineup remains open. |
 | Cross-check with another simulator | From **Analysis → Deck tests** on a deck, choose a visible saved opponent and games per engine. Explicitly run Forge and XMage on the frozen 1v1 lists and see separate ranges, unfinished outcomes, unsupported lists and disagreement. Requires a configured local XMage bridge. The corrected bridge’s installed-server qualification remains open. |
 
-[Change tests](../web/variant.js) · [Precon trials](../web/precon-trial.js) · [Forge pods](../web/forge-pods.js) · [Independent simulator](cross-simulator.md) · [Outstanding checks](../../TODO.md)
+[Change tests](../web/variant.js) · [Published-list starter](../web/editor-import.js) · [Forge pods](../web/forge-pods.js) · [Independent simulator](cross-simulator.md) · [Outstanding checks](../../TODO.md)
 
 ### Run controls and operator tools
 
