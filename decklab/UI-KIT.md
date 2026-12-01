@@ -97,15 +97,14 @@ up, two across on a phone). While the viewer is open over the plan, each item's
 `status()` shows one panel (`packViewerPanel`): the tile's task with its deck
 (`.pack-viewer-task`, only where the Text panel is shut), a large tick and the card's
 "Which printing?". It holds no state: a press clicks the current tile's tick found
-by its shared id, and `packProgress` redraws it after every tick, poll, Clear, Undo,
+by its shared id, and `packProgress` redraws it after each tick, Clear, Undo,
 save and re-render. A task gone from the plan disables it. The printing control
 (`packPrintingMake`) is a native select on the tile and in the panel, or plain words
 when storage holds one printing; a choice updates both, and the same card's controls
 in other decks, in place and never re-renders the plan. An option's words start with
 its code and number, as a closed select cuts the end off. Each deck is offered only
 `packPrintingRoom`: free copies less the plan's other decks' picks, as Finish building
-saves them together and the server refuses more than the collection has. Options are rebuilt only when they change, so a poll can't shut an open
-picker. Split between printings opens the sheet, over the viewer when asked from there.
+saves them together and the server refuses more than the collection has. The picker rebuilds its options only when they change. Split between printings opens the sheet, over the viewer when asked from there.
 
 `assembly-steps.js` follows the finish helper; its CSS follows `assembly.css`.
 One native details/summary/body retains original tasks across toggle, polling and
@@ -163,17 +162,12 @@ context, and the table stays fully named. Only lab fact numbers use mono. Scoped
 step-marker reset leaves one visual disclosure arrow. No request, task, fingerprint,
 progress, caption or readiness change is introduced.
 
-`assembly-progress.js` loads after the overlap and section helpers: shared Build decks checkmarks,
-per-task identities and patches, pending-save status, polling and Clear/Undo.
-Sorting remains a browser preference. Progress is shared through the server;
-it never changes a deck's status without the explicit Mark as built action.
-The optional last-recorded-update line uses only the latest committed audit change
-for the current task scope: a known home profile's existing avatar colour, an
-absolute semantic date and the count of check updates, including unticks. Unknown
-actors are Someone. This is recorded activity, never an online/presence claim or a
-card-copy count. Identical polls retain the status nodes and Retry focus; changed
-scope, failures and pending tasks outside the current scope hide old metadata.
-Older servers without metadata keep the same usable checks.
+Packing opens from Collection or from an individual deck in the collector’s
+space. On returning to **Pack decks**, restore the current profile’s saved
+selection and request a fresh preview. Apply saved ticks only when the physical
+plan still matches. A stale checklist save needs the newer saved revision before
+editing continues. **Mark as built** opens the separate review that changes the
+deck. Card sort order remains a browser preference.
 
 The packing recipe may carry per-choice `prefer: [canonical card names]` for
 movable copies. Both allocation passes keep existing copies and unselected
@@ -204,7 +198,7 @@ assembly, or the defined legacy built-list fallback. All sections, basics,
 installed markers and recorded packed tokens are separate from current selected
 instructions; kit refs reuse existing visibility. Unavailable or malformed
 metadata never becomes an intended-list checklist. Its native local checks do
-not use shared progress. Only the explicit status-only deck save uses the reviewed
+not use the saved packing checklist. Only the explicit status-only deck save uses the reviewed
 SHA; all checks and edit eligibility are required. Success reconciles only the
 original owner, removes that participant and previews the remaining recipe.
 Uncertain/refused writes require Refresh rather than another save. Modal and
@@ -214,7 +208,7 @@ focus guards retain later work, and known success still reconciles after Close.
 Build decks groups optional verified `held_elsewhere[].intact_product` evidence
 by its opaque product id, using one actual supplied readable deck route for the
 existing Product storage review. Only short/waiting cards contribute. The link
-keeps one in-memory, profile/address-scoped recipe after shared checks settle;
+keeps one in-memory, profile/address-scoped recipe after checklist changes are saved;
 Browser Back consumes it once and re-previews before showing card instructions.
 A refresh failure keeps choices for explicit Retry, never old counts. Pending or
 uncertain checks show guidance. No product mutation or transfer is automatic.

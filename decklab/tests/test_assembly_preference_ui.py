@@ -129,7 +129,7 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           const mutations=[v=>state.profile={id:'user1',space:'home'},v=>++routeToken,
             v=>location.hash='#/assembly?deck=casual/other',v=>v.root.remove(),v=>v.data=clone(v.data),
             v=>v.playableOverlap={...v.playableOverlap},v=>v.selected[0].sideboard={},
-            v=>preferenceSelect(v).remove(),v=>state.may={...state.may,see_home_records:false}];
+            v=>preferenceSelect(v).remove(),v=>state.may={...state.may,spaces:[]}];
           for(const mutate of mutations){const view=await openPreferences(preferredPlan('casual/a')),select=preferenceSelect(view);
             const before=JSON.stringify(view.selected),seq=view.seq;mutate(view);const current=JSON.stringify(view.selected);
             select.value='casual/b';select.fire('change');assert.equal(view.seq,seq,String(mutate));

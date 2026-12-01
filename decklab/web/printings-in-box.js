@@ -9,7 +9,7 @@ function boxPrintingWords(chosen) {
   return chosen.filter((c) => c.quantity > 0).map((c) => `${c.label} ×${c.quantity}`).join(" · ");
 }
 
-/** The deck page's Printings in box part, for a built home deck whose viewer sees the collection. */
+/** The deck page's Printings in box part, for a built deck whose viewer sees the collection. */
 function deckPrintingsSection(data) {
   const info = data.printings_in_box;
   if (!info) return null;
@@ -217,12 +217,13 @@ function packPrintingRefresh(view, name) {
     if (control.name === name && view.data?.decks.includes(control.deck)) packPrintingDraw(view, control);
   }
   packViewerSync(view);
+  packSaveChecklist(view);
 }
 
 /** The select's answer. A printing takes all the copies pulled, up to its free ones; Split opens the sheet. */
 function packPrintingChosen(view, control) {
   const { deck, name, qty, select } = control, value = select.value;
-  const found = assemblyActive(view) && !view.saving && view.data?.decks.includes(deck)
+  const found = packTickEditable(view) && view.data?.decks.includes(deck)
     ? packPrintingPicks(view, deck, name, qty) : null;
   if (!found || value === "split" || value === "made") select.value = control.wanted;
   if (!found || value === "made") return;

@@ -18,7 +18,7 @@ SETUP = """
   const tokened = (needs=[zombie], extra={}) => ({...item(), tokens:{needs, copies:[], unlisted:[], ...extra}});
   const tokenTicks = () => main.querySelectorAll('.pack-tick-optional');
   const tokenStep = () => main.querySelectorAll('.pack-step').find(s => s.textContent.includes('Tokens (optional)'));
-  const openPlan = (decks, extra={}) => { drawAssembly({...plan(decks), ...extra}, routeToken); return packingProgressView; };
+  const openPlan = (decks, extra={}, resume=false) => { drawChecklist({...plan(decks), ...extra}, resume); return packingProgressView; };
 """
 
 
@@ -142,9 +142,9 @@ class AssemblyTokensUiTests(unittest.TestCase):
           same(ids, [JSON.stringify([place,'token|k-zombie',1,JSON.stringify('a'.repeat(64))]),
                      JSON.stringify([place,'token|k-elf',1,JSON.stringify([facts])]),
                      JSON.stringify([place,'token|k-rat',1,JSON.stringify(facts)])]);
-          // A tick saved before the pictures comes back ticked.
-          serverTicks.add(ids[0]);
-          clear(main); openPlan([tokened([zombie, unkeyed, differs])], {tokens:[row]}); await settle();
+          // Reopening the same saved checklist restores this physical token.
+          tokenTicks()[0].click(); await settle();
+          clear(main); openPlan([tokened([zombie, unkeyed, differs])], {tokens:[row]},true); await settle();
           assert.equal(tokenTicks()[0].getAttribute('aria-pressed'), 'true');
           assert(tokenTicks()[0].closest('.card-tile').classList.contains('is-ticked'));
         """)
@@ -213,7 +213,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           // Failing: its Retry stays beside the ticks, and the finish goes on.
           release(new Error('No network')); await settle();
           assert(v.progress.error); assert(packCanFinish(v));
-          assert(!/save shared progress/i.test(v.finish.message.textContent));
+          assert(!/save your checklist/i.test(v.finish.message.textContent));
           assert(v.progressNote.textContent.includes('No network'));
           // A card tick that couldn't be saved still holds it.
           apiWrite = async () => { throw new Error('No network'); };
@@ -221,7 +221,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           main.querySelector('.pack-tick').click(); await settle();
           assert(v.ticks.filter(t => t.tile).every(t => t.done));
           assert(v.progress.error); assert(!packCanFinish(v));
-          assert(/save shared progress/i.test(v.finish.message.textContent));
+          assert(/save your checklist/i.test(v.finish.message.textContent));
         """)
 
     def test_tokens_step_is_outside_the_numbered_sequence(self):

@@ -1,4 +1,4 @@
-"""An optional take-along list for selected, authenticated physical home builds.
+"""An optional take-along list for a collector's selected physical builds.
 
 Only the existing privacy-filtered take-apart projection supplies kit and token details.
 Task contexts are bounded hashes of visible reminders and the existing physical receipts;
@@ -8,7 +8,7 @@ import hashlib
 import json
 import traceback
 
-from decklab.lib import accessories
+from decklab.lib import accessories, spaces
 from . import common, guard
 
 FAILED = "The take-along list couldn't be checked; the rest of the plan still works."
@@ -70,10 +70,12 @@ def _playmats(inv, profile):
 
 
 def project(plan, inv, profile=False):
-    """None outside an all-built ordinary home selection; otherwise a safe optional list or reason."""
+    """Only ordinary built decks from the packing collection may supply a take-along list."""
     decks = plan.get("decks") or []
+    space = plan.get("space", spaces.HOME)
     if not decks or any(deck.get("completion", {}).get("status") != "built"
-                        or not deck["id"].startswith(("casual/", "commander/")) for deck in decks):
+                        or spaces.space_of(deck["id"]) != space
+                        or deck["id"].startswith(("product/", "pairing/")) for deck in decks):
         return None
     if any(not deck["completion"].get("already_built") for deck in decks):
         return {"available": False, "reason": PHYSICAL_REQUIRED}

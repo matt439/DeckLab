@@ -469,8 +469,10 @@ class RunRouteTests(PermissionTestCase):
                                      404 if who == "user2" else 200)
 
     def test_the_packing_plan_preview(self):
-        # Open to anyone who may see the home pool (test_api_permissions_inventory.InventoryReadTests).
-        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=[])), {"matt", "user1", "local", "script"})
+        home = [{"id": "casual/gruul-test", "version": "target"}]
+        personal = [{"id": "user2/casual/r-elves", "version": "target"}]
+        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=home)), {"matt", "user1", "local", "script"})
+        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=personal)), {"user2"})
 
     def set_mode(self, mode):
         with access.using({"profile": "matt", "email": "", "remote": True}):
@@ -488,7 +490,7 @@ class RunRouteTests(PermissionTestCase):
                 self.assertEqual(self.stop_status("user2", kind, "casual/gruul-test", by_id="user2",
                                                   public={"home"}), 200)
                 self.assertEqual(self.stop_status("user2", kind, "user2/casual/r-elves"), 200)
-        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=[])), {"matt", "user1", "local", "script"})
+        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=[])), set(WHO))
 
     def test_paused_starts_nothing(self):
         self.set_mode("paused")

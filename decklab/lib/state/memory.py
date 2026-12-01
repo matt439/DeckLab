@@ -78,6 +78,7 @@ class MemoryStore:
         self.down = False
         self._wishlists = {}        # profile id -> [wishlist_entry rows] in position order
         self._checklists = {}       # (profile id, optional deck id) -> private working checklist and revision
+        self._packing_checklists = {}  # (profile id, space id) -> private packing progress and revision
         self._settings = {}         # profile id -> {key: value}
         self._mode = None           # the simulation_mode row, or None
         self._seeded_mode = None    # MemoryStore(mode=...)'s, shown until a write replaces it
@@ -302,7 +303,24 @@ class MemoryStore:
                 self._log(actor, message, None, rows)
             return dict(sorted(saved.items()))
 
-    # ------------------------------------------------------------------ shared packing progress
+    def packing_checklist(self, profile, space):
+        from . import packing_checklist
+        with self._lock:
+            self._check()
+            return copy.deepcopy(self._packing_checklists.get((profile, space), packing_checklist.record()))
+
+    def packing_checklist_put(self, profile, space, expect, content):
+        from . import packing_checklist
+        with self._lock:
+            if self._batch is not None:
+                raise Invalid(packing_checklist.INDEPENDENT)
+            before = self.packing_checklist(profile, space)
+            after = packing_checklist.transition(before, expect, content)
+            if after is not before:
+                self._packing_checklists[profile, space] = copy.deepcopy(after)
+            return after
+
+    # ------------------------------------------------------------------ historical shared packing progress
 
     def packing_ticks(self, ids):
         ids = rules.packing_ids(ids)

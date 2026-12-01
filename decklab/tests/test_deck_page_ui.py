@@ -840,7 +840,7 @@ class DeckPageUiTests(unittest.TestCase):
           // Built: reviewing it isn't the next step, so Edit keeps the primary.
           page = makePage(); page.summary = {...page.summary, status: 'built'};
           seen = buttons(page);
-          assert.equal(seen.build.textContent, 'Review build');
+          assert.equal(seen.build.textContent, 'Review box');
           assert(!classes(seen.build).includes('btn-primary'));
           assert(classes(seen.edit).includes('btn-primary'));
           // A product keeps Save as a new deck as its primary.
@@ -848,14 +848,14 @@ class DeckPageUiTests(unittest.TestCase):
           seen = buttons(page);
           assert.equal(seen.build.textContent, 'Build deck');
           assert(!classes(seen.build).includes('btn-primary'));
-          // Only for those who see home's inventory, and only on a home deck, as More's item was.
-          page = makePage(); state.may = {see_inventory: ['user2']};
+          // Reading a public collection never supplies a packing link for its decks.
+          page = makePage(); state.profile = {id: 'user2', space: 'user2'}; state.may = {spaces: ['user2']};
           assert.equal(buttons(page).build, null);
-          state.may = {see_inventory: ['home', 'user2'], see_home_records: false};
+          state.may = {spaces: ['user2'], see_inventory: ['home', 'user2'], see_home_records: false};
           assert.equal(buttons(page).build, null);
-          page.summary = {...page.summary, id: 'user2/casual/elves'};
-          assert.equal(buttons(page).build, null);
-          state.may = {see_inventory: ['home', 'user2']};
+          page.summary = {...page.summary, space: 'user2', id: 'user2/casual/elves'};
+          assert.equal(buttons(page).build.getAttribute('href'), '#/assembly?deck=user2%2Fcasual%2Felves&version=target');
+          state.may = {spaces: [], see_inventory: ['home', 'user2']};
           assert.equal(buttons(page).build, null);
         """)
 

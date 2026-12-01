@@ -67,8 +67,8 @@ def decks_index():
 
     A built ordinary deck also has "assembled": its saved physical main/sideboard
     counts and the real Planned cards still outside that build (assembly_intent.project).
-    A readable ordinary home built deck has "box_check": {checked_on: ISO date or None}
-    only for viewers of home's records and inventory. None means no reliable date
+    A readable ordinary built deck has "box_check": {checked_on: ISO date or None}
+    for the collector. None means no reliable date
     was recorded; it makes no claim about whether the physical box was checked.
 
     missing, on_the_way, availability_confirmed, assembled and tokens are left out of a
@@ -173,9 +173,9 @@ def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=
             record = inventory.current().deck(summary["id"])
             deck = parsed_deck(record) if record is not None else None
         # Reuse this already parsed request-snapshot record; public inventory or
-        # public decks alone never publish home's historical physical-check date.
-        if check_date and deck is not None and deck.space == spaces.HOME and deck.kind in decks.KINDS \
-                and deck.status == "built" and guard.sees_home_records() and guard.sees_inventory(spaces.HOME):
+        # public decks alone never publish the historical physical-check date.
+        if check_date and deck is not None and deck.kind in decks.KINDS and deck.status == "built" \
+                and guard.allowed(guard.viewer(), "collection.edit", deck.space):
             from decklab.lib.decks import boxcheck
             summary["box_check"] = {"checked_on": boxcheck.checked_on(deck)}
         from .assembly_intent import project
@@ -603,7 +603,7 @@ def deck_view(deck_id, version="target", omit=()):
     scan_audit is the built deck's physical counts by card name and its scanner availability.
     It is offered only within its own space, including when both decks and inventory are public.
 
-    printings_in_box is a built home deck's Printings in box record (deck_printings.view: what it
+    printings_in_box is a built deck's Printings in box record (deck_printings.view: what it
     records that can still be true, why the rest is ignored, and its sheet's choices); absent
     otherwise.
 
@@ -729,12 +729,12 @@ def deck_view(deck_id, version="target", omit=()):
             answer["scan_audit"] = sheet
         answer.update(owned=owned, tokens=with_peaks(_view_tokens(summary, version, sections, info), summary, sections),
                       table=table)
-        if deck_file is not None and space == spaces.HOME and guard.sees_home_records():
+        if deck_file is not None and guard.allowed(guard.viewer(), "collection.edit", space):
             from decklab.lib.decks import boxcheck
             answer["box_checked_on"] = boxcheck.checked_on(deck_file)
         from .assembly_standins import project, project_packed
         answer["standins"] = project(deck_file, version) if deck_file is not None else None
-        if deck_file is not None and space == spaces.HOME:
+        if deck_file is not None:
             from .deck_printings import view as printings_view
             found = printings_view(deck_file, inventory.current().deck(deck_id), p)
             if found is not None:

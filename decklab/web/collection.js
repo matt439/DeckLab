@@ -333,11 +333,16 @@ function colHead(cv, query) {
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
   cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
-    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
-    cv.editable && !cv.unsupported ? el("a", { href: colHash(cv.space, "map"), text: "Storage map",
-      "aria-current": cv.kind === "map" ? "page" : null }) : null);
+    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }));
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const canAdd = cv.editable && !cv.unsupported;
+  const tools = el("nav", { class: "actions col-tools", "aria-label": "Collection tools" },
+    canAdd && canPackCollection(cv.space) ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null,
+    canAdd ? el("a", { class: "btn", href: colHash(cv.space, "map"), text: "Storage map",
+      "aria-current": cv.kind === "map" ? "page" : null }) : null,
+    !cv.unsupported && seesInventory(cv.space) ? el("a", { class: "btn", href: tokHash(cv.space), text: routeH1("tokens") }) : null,
+    cv.space === ownSpace() && mayDo("see_accessories")
+      ? el("a", { class: "btn", href: "#/accessories", text: routeH1("accessories") }) : null);
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const action = (text, open) => el("button", { type: "button", class: "btn btn-primary col-mutate", text,
     "data-focus": "add", "aria-haspopup": "dialog", onclick: event => {
@@ -358,13 +363,12 @@ function colHead(cv, query) {
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
   ], { buttonClass: "btn btn-quiet" });
-  cv.emptyTools = cv.kind === "find" && canAdd ? el("a", { class: "btn btn-quiet", href: colHash(cv.space, "map"),
-    text: "Storage map", hidden: true }) : null;
   return [
     ...pageHead({ title: colTitle(cv.space),
       description: cv.kind === "rows" ? "Every recorded printing and finish." : null,
       primary: primary || manage ? [primary, manage] : null }),
     cv.switches = el("div", { class: "col-switches" }, picker, cv.views),
+    tools.children.length ? tools : null,
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
       : !cv.editable && cv.data.space !== undefined ? el("p", { class: "sub col-read-only",
@@ -666,7 +670,6 @@ function drawCollectionResults(cv, data) {
   const empty = !filtered && data.total === 0 && !cards.length;
   cv.filters.hidden = cv.views.hidden = empty;
   cv.switches.hidden = empty && !cv.switches.querySelector(".col-spaces");
-  if (cv.emptyTools) cv.emptyTools.hidden = !empty;
   if (empty) {
     add(clear(cv.results), [warningsBox(data.warnings, "Collection counts need attention"), colFindEmpty(cv, false)]);
     return;
@@ -701,7 +704,7 @@ function colFindEmpty(cv, filtered, total = 0) {
       el("a", { class: "btn", href: colHash(cv.space, "find"), text: "Clear the filters" }));
   }
   return el("div", { class: "empty col-empty" }, el("p", { text: cv.editable
-    ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }), cv.emptyTools);
+    ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }));
 }
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */
@@ -828,7 +831,7 @@ async function openCopiesSheet(cv, name, opts = {}) {
     if (repair) {
       const fresh = await api(colPath("/api/collection/rows", cv.space));
       if (!allowed() || sheet.closed) return;
-      if (fresh?.editable !== true || fresh.space !== HOME_SPACE || !/^[a-f0-9]{64}$/.test(fresh.sha256 || "") || !boxCollectionRows(fresh.rows))
+      if (fresh?.editable !== true || fresh.space !== cv.space || !/^[a-f0-9]{64}$/.test(fresh.sha256 || "") || !boxCollectionRows(fresh.rows))
         throw new Error("The current collection rows couldn't be verified.");
       cv.sha256 = fresh.sha256; colTakeRows(cv, fresh);
       if (fresh.pictures) Object.assign(cv.pictures, fresh.pictures);

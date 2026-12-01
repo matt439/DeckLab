@@ -15,18 +15,7 @@ SETUP = """
     setItem: (k, v) => { saved[k] = String(v); }, removeItem: k => { delete saved[k]; }};
   const settle = async () => { for (let i=0;i<32;i++) await null; };
   let requests = 0;
-  const serverTicks = new Set();
-  const mockApi = handler => {
-    apiWrite = async (path,body) => {
-      if (path === '/api/assembly/ticks') {
-        for (const change of body.changes || []) {
-          if (change.done) serverTicks.add(change.id); else serverTicks.delete(change.id);
-        }
-        return {ticks:body.ids.filter(id => serverTicks.has(id))};
-      }
-      return handler(path,body);
-    };
-  };
+  const mockApi = handler => { apiWrite = handler; };
   mockApi(() => { requests++; throw new Error('Sorting must not request another plan'); });
   const card = (name, type_line, colors = [], extra = {}) => ({name, type_line, colors,
     mana_cost:'', img:null, img_small:null, ...extra});

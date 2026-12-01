@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Next, [bring packing, storage and accessories into Collection](decklab/design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection). Start with a shared-copy packing preview and a checklist that the same collector can resume, at home and in a separate collection. The [one-collector design](decklab/design/product-simplification.md#start-with-one-collector) sets out how to preserve existing kit and deck assignments.
+**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Collection now handles shared-copy packing and a collector’s resumable checklist at home and in a separate space. Next, [simplify the remaining physical workflows](decklab/design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection). Keep the source, destination and confirmation on a transfer, print plain box labels, and show current occupancy and capacity warnings. The [one-collector conversion](decklab/design/product-simplification.md#start-with-one-collector) still needs to preserve the household’s kit assignments before removing player and owner controls.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 

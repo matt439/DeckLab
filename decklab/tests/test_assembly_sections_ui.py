@@ -160,7 +160,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
 
     def test_saved_build_refreshes_box_actions_even_while_holding_checked_pulls(self):
         self.run_js("""
-          state.may = {see_home_records:true};
+          state.may = {spaces:['home'],see_home_records:true};
           const data = withSections(plan());
           mockApi(async () => {
             const next = completed(data);

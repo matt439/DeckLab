@@ -57,7 +57,7 @@ ACCESS = MappingProxyType({
     ('GET', 'commanders/candidate'): 'inventory',
     ('GET', 'commanders/eligibility'): 'open',
     ('POST', 'commanders/draft'): 'inventory',
-    ('GET', 'assembly'): 'home-records',
+    ('GET', 'assembly'): 'inventory-edit',
     ('GET', 'compare/shared'): 'deck',
     ('GET', 'compare/deck'): 'deck',
     ('GET', 'compare/precon'): 'open',
@@ -114,10 +114,11 @@ ACCESS = MappingProxyType({
     ('POST', 'activity/wishlist-undo'): 'activity',
     ('POST', 'activity/accessory-undo'): 'activity',
     ('POST', 'activity/mixed-undo'): 'activity',
-    ('POST', 'assembly/preview'): 'home-records',
-    ('POST', 'assembly/built'): 'home-records',
-    ('POST', 'assembly/ticks'): 'home-records',
-    ('POST', 'assembly/standins'): 'home-records',
+    ('POST', 'assembly/preview'): 'inventory-edit',
+    ('POST', 'assembly/built'): 'inventory-edit',
+    ('GET', 'assembly/checklist'): 'profile',
+    ('POST', 'assembly/checklist'): 'profile',
+    ('POST', 'assembly/standins'): 'inventory-edit',
     ('POST', 'receipt/preview'): 'home-admin',
     ('POST', 'receipt/apply'): 'home-admin',
     ('POST', 'arrivals/dismiss'): 'profile',
@@ -428,7 +429,7 @@ def route_tables():
     from decklab.lib.api import role_ranges
     from decklab.lib.api import space_download
     from decklab.lib.api import precon_upgrades, small_swaps
-    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_completion, assembly_standins, assembly_ticks, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
+    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
                                  library_forge, maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, rankings, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
     from decklab.lib.api import changes
@@ -479,6 +480,7 @@ def route_tables():
         ("commanders", "candidate"): (commander_candidates.candidate_view, ("name", "space", "partner")),
         ("commanders", "eligibility"): (commander_candidates.eligibility_view, ("name", "partner")),
         ("assembly",): (assembly.assembly_view, ("deck", "version")),
+        ("assembly", "checklist"): (assembly_checklist.checklist_view, ()),
         ("compare", "shared"): (compare.shared_view, ("a", "av", "b", "bv")),
         ("compare", "deck"): (comparison_lists.current_view, ("id", "version")),
         ("compare", "precon"): (comparison_lists.precon_view, ("file",)),
@@ -543,7 +545,7 @@ def route_tables():
         ("activity", "mixed-undo"): activity_mixed_undo.apply_mixed_undo,
         ("assembly", "preview"): assembly.assembly_preview,
         ("assembly", "built"): assembly_completion.mark_built,
-        ("assembly", "ticks"): (assembly_ticks.packing_ticks, assembly_ticks.MAX_BODY),
+        ("assembly", "checklist"): (assembly_checklist.save_checklist, assembly_checklist.MAX_BODY),
         ("assembly", "standins"): assembly_standins.save_standins,
         ("receipt", "preview"): receipts.preview_receipt,
         ("receipt", "apply"): receipts.apply_receipt,

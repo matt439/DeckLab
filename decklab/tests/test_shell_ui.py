@@ -100,7 +100,7 @@ class ShellUiTests(unittest.TestCase):
         self.run_js("""
           const names = Object.fromEntries(ROUTES.map((r) => [r.path, r.label]));
           same(names, { library: "Decks", collection: "Collection", shopping: "Shopping",
-            matchups: "Simulate", assembly: "Pack decks together", tokens: "Tokens", accessories: "Sleeves & boxes",
+            matchups: "Simulate", assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
             wishlist: "Wishlist", activity: "Changes & undo", help: "Help", visibility: "Who sees what",
             settings: "Administration", deck: "Deck", edit: "Edit deck",
             new: "New deck", history: "History", compare: "Compare decks", variant: "Test of a change", receipt: "Receive delivery",
@@ -110,6 +110,7 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(routeSection("deck").path, "library");
           assert.equal(routeSection("history").path, "library");
           assert.equal(routeSection("receipt").path, "shopping");
+          for (const path of ["assembly", "tokens", "accessories"]) assert.equal(routeSection(path).path, "collection");
           assert.equal(routeSection("matchup").path, "matchups");
           assert.equal(routeSection("forge-pods").path, "matchups");
           assert.equal(routeSection("nowhere").path, "library");
@@ -138,18 +139,17 @@ class ShellUiTests(unittest.TestCase):
           location.hash = "#/library";
           drawShell(); await flush();
           const nav = document.getElementById("main-nav"), bar = document.getElementById("tabbar");
-          const destinations = ["Simulate", "Pack decks together", "Tokens", "Sleeves & boxes",
-            "Wishlist", "Changes & undo", "Help"];
+          const destinations = ["Simulate", "Wishlist", "Changes & undo", "Help"];
           same(labels(nav), ["Decks", "Collection", "Shopping", ...destinations]);
           same(labels(bar), ["Decks", "Collection", "Shopping"]);
           assert(bar.textContent.includes("More"));
           same(labels(document.getElementById("more-list")), [...destinations, "Administration"]);
           const sheetGroups = () => byId("more-list").querySelectorAll("section").map(s => [s.querySelector("h3").textContent, labels(s)]);
-          same(sheetGroups(), [["Play and prepare", destinations.slice(0, 2)], ["Manage cards and kit", destinations.slice(2, 5)],
-            ["Help and settings", [...destinations.slice(5), "Administration"]]]);
+          same(sheetGroups(), [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
+            ["Help and settings", ["Changes & undo", "Help", "Administration"]]]);
           same(nav.querySelectorAll("[role=group]").map(g => [g.getAttribute("aria-label"), labels(g)]),
-            [["Play and prepare", destinations.slice(0, 2)], ["Manage cards and kit", destinations.slice(2, 5)],
-             ["Help and settings", destinations.slice(5)]]);
+            [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
+             ["Help and settings", ["Changes & undo", "Help"]]]);
           assert(document.body.classList.contains("has-shell"));
           // The deliveries waiting: orders with a part still pending.
           const badge = nav.querySelector("[data-deliveries]");
@@ -164,14 +164,15 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(document.getElementById("menu-settings").hidden, false);
           assert.equal(document.getElementById("avatar-initial").textContent, "M");
 
-          // A page marks its section: a deck page is under Decks, a token page under More.
+          // A page marks its section in the top bar and the phone tabs.
           syncShell("deck");
           assert(current().every((path) => path === "library") && current().length >= 2);
-          syncShell("tokens");
-          assert(current().every((path) => path === "tokens"));
-          assert(nav.querySelector(".nav-more").classList.contains("is-current"));
-          assert(bar.querySelector(".tab-more").classList.contains("is-current"));
-          for (const path of ["assembly", "help", "matchups"]) {
+          for (const path of ["assembly", "tokens", "accessories"]) {
+            syncShell(path);
+            assert(current().every((route) => route === "collection") && current().length >= 2);
+            assert(!bar.querySelector(".tab-more").classList.contains("is-current"));
+          }
+          for (const path of ["help", "matchups"]) {
             syncShell(path);
             assert(current().every((route) => route === path) && current().length === 2);
             assert(nav.querySelector(".nav-more").classList.contains("is-current"));
@@ -192,8 +193,8 @@ class ShellUiTests(unittest.TestCase):
           const reads = [], read = api;
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
-          same(labels(nav), ["Decks", "Collection", "Simulate", "Tokens", "Wishlist", "Changes & undo", "Help"]);
-          same(sheetGroups(), [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Tokens", "Wishlist"]],
+          same(labels(nav), ["Decks", "Collection", ...destinations]);
+          same(sheetGroups(), [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
             ["Help and settings", ["Changes & undo", "Help"]]]);
           same(labels(bar), ["Decks", "Collection"]);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
@@ -317,18 +318,18 @@ class ShellUiTests(unittest.TestCase):
           const nav = document.getElementById("main-nav");
           const button = nav.querySelector(".nav-more"), menu = document.getElementById("nav-more-menu");
           const items = menu.querySelectorAll("[role=menuitem]");
-          for (const item of items) item.getClientRects = () => item.dataset.route === "assembly" ? [] : [{}];
+          for (const item of items) item.getClientRects = () => item.dataset.route === "wishlist" ? [] : [{}];
           const label = () => document.activeElement.textContent;
           const key = (k) => menu.fire("keydown", { key: k, target: document.activeElement });
-          same(items.map((a) => a.textContent).slice(0, 3), ["Simulate", "Pack decks together", "Tokens"]);
+          same(items.map((a) => a.textContent).slice(0, 3), ["Simulate", "Wishlist", "Changes & undo"]);
           button.click();
           assert.equal(menu.hidden, false);
           assert.equal(label(), "Simulate");
           assert(key("ArrowDown").defaultPrevented);
-          assert.equal(label(), "Tokens", "ArrowDown steps over a hidden item");
+          assert.equal(label(), "Changes & undo", "ArrowDown steps over a hidden item");
           key("ArrowUp"); assert.equal(label(), "Simulate", "and so does ArrowUp");
           for (const item of items) item.getClientRects = () => [{}];
-          key("ArrowDown"); assert.equal(label(), "Pack decks together");
+          key("ArrowDown"); assert.equal(label(), "Wishlist");
           closeMenus();
 
           // A hidden first item: opening focuses the first one shown, and wrapping skips the hidden one both ways.

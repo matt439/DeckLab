@@ -14,19 +14,7 @@ from decklab.tests.test_workspace_ui import NODE, WEB, RUNNER
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class FeatureUiTests(unittest.TestCase):
     def run_js(self, code):
-        setup = """
-          const featureTicks = new Set();
-          const featureApi = apiWrite;
-          apiWrite = async (path,body,...rest) => {
-            if (path !== '/api/assembly/ticks') return featureApi(path,body,...rest);
-            for (const change of body.changes || []) {
-              if (change.done) featureTicks.add(change.id); else featureTicks.delete(change.id);
-            }
-            return {ticks:body.ids.filter(id => featureTicks.has(id))};
-          };
-          const packingSettle = async () => { for (let i=0;i<32;i++) await null; };
-        """
-        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), setup + code, True]),
+        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), code, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -72,8 +60,7 @@ class FeatureUiTests(unittest.TestCase):
           // The nine-button row is gone: the shell's nav (core.js's ROUTES) has every page, under one name each.
           for(const name of ['Accessories','Plan decks','Played games','Activity']) assert(!main.textContent.includes(name), name);
           same([...navRoutes('main'), ...navRoutes('more')].map(r => r.label),
-            ['Decks','Collection','Shopping','Simulate','Pack decks together','Tokens',
-              'Sleeves & boxes','Wishlist','Changes & undo','Help']);
+            ['Decks','Collection','Shopping','Simulate','Wishlist','Changes & undo','Help']);
           assert.equal(main.querySelector('#filter-readiness').value,'ready');
           let seen=[];
           showCollection=()=>seen.push('collection'); showAssembly=()=>seen.push('assembly');
@@ -191,10 +178,13 @@ class FeatureUiTests(unittest.TestCase):
           }
         """)
 
-    def test_packing_plan_steps_tiles_progress_and_shared_ticks(self):
+    def test_packing_plan_steps_tiles_progress_and_private_checklist(self):
         self.run_js("""
           window.matchMedia('(min-width: 1000px)').matches = true;
           clear(main);
+          state.profile = {id:'matt', name:'Matt', space:'home', role:'admin'};
+          location.hash = '#/assembly?deck=casual%2Fb&version=target';
+          const packingSettle = async () => { for (let i=0;i<32;i++) await null; };
           const saved = {};
           window.localStorage = {getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); },
             removeItem: k => { delete saved[k]; }};
@@ -207,7 +197,22 @@ class FeatureUiTests(unittest.TestCase):
                                  {id:'casual/b',title:'B',status:'building',versions:['target','owned']}],
             decks:[deck],rows:[],ready:false,counts_confirmed:true,unresolved:[],warnings:[],note:'A plan.',token_note:'',
             totals:{waiting:1,missing:1},tokens:[],token_plan:[],cards:{Elves:card('Elves'),Bolt:card('Bolt'),Forest:card('Forest')}};
-          drawAssembly(data, routeToken); await packingSettle();
+          data.plan_key = '1'.repeat(64);
+          data.selections = [{id:deck.id, version:deck.version}];
+          let record = {space:'home', revision:0, checklist:null};
+          api = async path => {
+            if (path === '/api/assembly/checklist') return structuredClone(record);
+            assert(path.startsWith('/api/assembly?'));
+            return structuredClone(data);
+          };
+          apiWrite = async (path, body) => {
+            if (path === '/api/assembly/preview') return structuredClone(data);
+            assert.equal(path,'/api/assembly/checklist'); assert.equal(body.expect,record.revision);
+            record = {space:'home',revision:record.revision+1,checklist:structuredClone(body.checklist)};
+            return structuredClone(record);
+          };
+          const open = async () => { await showAssembly(parseHash().params,routeToken); await packingSettle(); };
+          await open();
           const steps = main.querySelectorAll('.pack-step');
           same(steps.map(s => s.querySelector('.pack-step-n').textContent), ['1','2','3','4','5']);
           assert(steps.every(s => s.querySelector('.pack-step-n').getAttribute('aria-hidden') === 'true'));
@@ -239,8 +244,9 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(tiles[0].querySelector('.pack-tick').getAttribute('aria-pressed'), 'true');
           assert.equal(progress(), 'Pulled 2 of 24 cards');
           assert.equal(clearTicks().disabled, false);
-          assert.equal(featureTicks.size,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
-          clear(main); drawAssembly(data, routeToken); await packingSettle();
+          assert.equal(record.checklist.ticks.length,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
+          location.hash = '#/assembly';
+          await open();
           assert.equal(main.querySelector('.pack-tick').getAttribute('aria-pressed'), 'true');
           assert.equal(progress(), 'Pulled 2 of 24 cards');
           // Clear takes every tick off, with Undo to put them back.
@@ -250,24 +256,26 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(saved['decklab.packing.casual/b:target'], undefined);
           undo(); await packingSettle();
           assert.equal(progress(), 'Pulled 2 of 24 cards');
-          assert.equal(featureTicks.size,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
+          assert.equal(record.checklist.ticks.length,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
           // Tasks stay unchanged while a different deck choice is being worked out.
           const box = main.querySelectorAll('input').find(b => b.parentNode.textContent === 'A');
           box.checked = true; box.fire('change');
           main.querySelectorAll('.pack-tick')[1].click();
           assert.equal(saved['decklab.packing.casual/a:target,casual/b:target'], undefined);
-          assert.equal(featureTicks.size,1);
-          // Storage that throws (a private window) never breaks shared progress.
-          featureTicks.clear();
+          assert.equal(record.checklist.ticks.length,1);
+          // The private checklist also works when browser storage is unavailable.
+          record = {space:'home',revision:record.revision+1,checklist:null};
           window.localStorage = {getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); },
             removeItem() { throw new Error('blocked'); }};
-          clear(main); drawAssembly(data, routeToken); await packingSettle();
+          location.hash = '#/assembly?deck=casual%2Fb&version=target';
+          await open();
           main.querySelector('.pack-tick').click(); await packingSettle();
           assert.equal(progress(), 'Pulled 2 of 24 cards');
         """)
 
     def test_packing_plan_decks_come_from_a_checklist(self):
         self.run_js("""
+          state.profile = {id:'matt', name:'Matt', space:'home', role:'admin'};
           window.matchMedia('(min-width: 1000px)').matches = true;
           clear(main);
           const posts = [];

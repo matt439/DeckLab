@@ -73,6 +73,7 @@ python scripts/ui_review.py --suite crosscheck
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
+python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite member-tools --smoke --strict-console
@@ -331,10 +332,12 @@ member identity transport are fixtures, not measured games or authentication.
   temporary runtime. The worker denies external Python socket/DNS operations,
   database/download/worker access and subprocess launches. These are process-local
   accident guards, not an OS sandbox or protection against malicious code.
-- The worker refuses every HTTP mutation except `POST /api/deck/check`, which is
-  a dry run. The browser also blocks external page requests and all other writes,
-  including visits and simulation starts. Browser background networking is
-  disabled; this is not an OS-wide network isolation claim.
+- The worker and browser permit dry-run deck checks. The dedicated
+  `packing-checklist` suite also permits packing previews, checklist saves,
+  kit assignments, build confirmation and take-apart on its temporary inventory.
+  It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
+  context and reserving and releasing the chosen card at home and in a personal collection.
+  The browser blocks external page requests, visits and simulation starts.
 - Each browser context has a temporary profile. The helper never attaches to the
   user's Chrome, copies cookies or changes a visible browser's settings.
 - Normal completion, helper failures and Ctrl+C request cooperative browser and

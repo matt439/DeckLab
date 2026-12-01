@@ -417,15 +417,15 @@ def image_url(row, inv=None):
 
 # ------------------------------------------------------------------ resolving
 
-def _state(value, kind, inv):
+def _state(value, kind, inv, owners=None):
     """("linked" | "kind_mismatch" | "text", row or None) for a non-blank value."""
     row = inv.rows_by_id.get(value)
-    if row is None:
+    if row is None or (owners is not None and not visible(row["owner"], owners)):
         return "text", None
     return ("linked" if row["kind"] == kind else "kind_mismatch"), row
 
 
-def resolve(value, kind, inv):
+def resolve(value, kind, inv, *, owners=None):
     """A header or status value as a Ref, or None when it's blank.
 
     A Ref is {value, id, kind, brand, name, colour, quantity, capacity,
@@ -437,7 +437,7 @@ def resolve(value, kind, inv):
     value = " ".join(str(value or "").split())
     if not value:
         return None
-    state, row = _state(value, kind, inv)
+    state, row = _state(value, kind, inv, owners)
     if row is None:
         return {"value": value, "id": None, "kind": None, "brand": None, "name": None, "colour": None,
                 "quantity": None, "capacity": None, "image_url": None, "link": None, "state": state, "label": value}
@@ -829,7 +829,7 @@ def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=No
     if usage is None:
         usage = holders(inv, read_warnings)
     need = sleeve_need(sections)
-    refs = {f: resolve(own_values.get(f), f, inv) for f in HOLDER_FIELDS}
+    refs = {f: resolve(own_values.get(f), f, inv, owners=owners) for f in HOLDER_FIELDS}
     out = {"holder": holder_id, "title": title, "owner": own_owner, **refs, "need": need, "short": 0, "spare": 0,
            "shared_with": [], "warnings": warnings, "info": info}
     others = [h if visible(h.get("owner", SHARED), owners) and (holder_reader is None or holder_reader(h))

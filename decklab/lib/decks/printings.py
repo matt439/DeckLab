@@ -8,7 +8,7 @@ a record kept beside the list, in an optional header line Deck Lab keeps as writ
 Each "; "-separated part is a count, the card's exact name and a printing of it in the space's
 collection (" (SET) number", then " foil" or " etched" for those finishes). It may be partial: a
 card the line doesn't name, or copies beyond its count, aren't recorded. Basic lands aren't
-recorded. Only built home decks have the line: taking a deck apart (assembled.clear) removes it.
+recorded. Built decks in any collection can have the line. Taking one apart (assembled.clear) removes it.
 Finish building writes it from the packing plan's "Which printing?" choices; the deck page's
 Printings in box sheet (POST /api/deck/printings) and `deck push` change it. Nothing reserves by
 printing: allocation stays by name.

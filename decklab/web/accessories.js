@@ -255,7 +255,7 @@ function drawAccessories(data, token) {
     "aria-pressed": String(view.filter === key), text,
     onclick: () => { view.filter = key; local.set("accessories.filter", key); updateAccessories(view); } }));
   add(root, [
-    ...pageHead({ title: routeH1("accessories"),
+    ...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("accessories"),
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary acc-mutate", text: "Add",
         "data-focus": "add", onclick: () => addAccessory(view) }) : null,
       more: [{ label: "Refresh", onclick: () => refreshAccessories(view) }] }),

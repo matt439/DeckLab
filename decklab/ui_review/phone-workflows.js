@@ -1,8 +1,9 @@
 'use strict';
-// Phone interactions on the disposable fixture. Only the packing preview and initial ticks use POST.
+// Phone interactions on the disposable fixture with a render-only packing checklist.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {run} = require('./common.js');
+const {adaptChecklist} = require('./checklist-adapter.js');
 
 const COMMANDER = 'commander/woodland-council';
 
@@ -140,9 +141,8 @@ async function packing(review, page, result) {
     assert(response.ok(), 'Synthetic preselected plan could not be read');
     return route.fulfill({json: await response.json()});
   });
-  await page.route('**/api/assembly/ticks', route => {
-    assert(!(route.request().postDataJSON().changes || []).length, 'Review tried to change a packing tick');
-    return route.fulfill({json: {ticks: []}});
+  await adaptChecklist(page, checklist => {
+    assert(!(checklist?.ticks || []).length, 'Review tried to change a packing tick');
   });
   await navigate(review, page, result.spec, '/#/assembly');
   const choose = page.getByRole('button', {name: 'Choose decks', exact: true});
@@ -165,6 +165,7 @@ async function packing(review, page, result) {
   await dialog.waitFor({state: 'hidden'});
   const empty = await page.context().newPage();
   review.observe(empty, result.page_errors, result.http_errors);
+  await adaptChecklist(empty);
   await empty.route('**/api/assembly?*', route => route.fulfill({json: {
     choices: [], decks: [], selections: [], ready: true, warnings: [], rows: [], totals: {},
   }}));

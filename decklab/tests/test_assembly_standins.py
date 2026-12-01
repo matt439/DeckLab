@@ -330,16 +330,20 @@ class StandInPlanContextTests(StandInFixtures):
             self.assertApiError(409, lambda: self.choose(deck_id=self.receiver, **context))
         self.assertEqual(self.receiver_text(), before)
 
-    def test_nonhome_and_unauthorized_context_never_construct_a_plan(self):
+    def test_member_context_requires_selected_decks_from_the_edited_collection(self):
         deck_id = "user2/casual/table-test"
         path = self.box.magic / "people" / "user2" / "decks" / "casual" / "table-test.md"
         _write(path, editor_tests.TABLE_DECK.replace("- **Played by:** wife\n", ""))
         held = inventory.current().deck(deck_id)
         body = self.body("user2", id=deck_id, version="target", sha256=held.sha256, rows=[ROW],
                          decks=self.selected, fingerprint="0" * 64)
-        with access.using({"profile": "user2", "email": "", "remote": True}), \
-                mock.patch.object(assembly, "_preview", side_effect=AssertionError("home inventory first")):
-            self.assertApiError(400, endpoint.save_standins, body)
+        with access.using({"profile": "user2", "email": "", "remote": True}):
+            self.assertApiError(403, endpoint.save_standins, body)
+            selected = [{"id": deck_id, "version": "target"}]
+            plan = assembly.assembly_preview(self.body("user2", decks=selected))
+            saved = endpoint.save_standins(self.body("user2", id=deck_id, version="target", sha256=held.sha256,
+                rows=[dict(ROW, using=None)], decks=selected, fingerprint=plan["completion"]["fingerprint"]))
+            self.assertTrue(saved["saved"])
         with mock.patch.object(endpoint.guard, "require_sees_inventory", side_effect=api.ApiError(403, "hidden")), \
                 mock.patch.object(assembly, "_preview", side_effect=AssertionError("home inventory first")):
             self.assertApiError(403, lambda: self.choose(deck_id=self.receiver, decks=self.selected, fingerprint="0" * 64))

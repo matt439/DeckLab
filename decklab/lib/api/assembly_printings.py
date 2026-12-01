@@ -10,7 +10,7 @@ the choices. Skipping is fine: a card left unchosen isn't recorded.
 """
 from collections import Counter
 
-from decklab.lib import cards, inventory, spaces
+from decklab.lib import cards, inventory
 from decklab.lib.decks import printings
 
 from .common import ApiError, _keys
@@ -23,8 +23,8 @@ def _label(key):
 
 
 def _choices(p):
-    """{canonical name: [(key, copies not recorded in any box)]} of the home collection."""
-    owned = printings.capacity(inventory.current().collection(spaces.HOME).rows, printings.canonical)
+    """{canonical name: [(key, copies not recorded in any box)]} in the plan's collection."""
+    owned = printings.capacity(inventory.current().collection(p.space).rows, printings.canonical)
     recorded = Counter()
     for holder in p.in_use:
         for (_, *key), copies in holder.recorded.items():
@@ -67,12 +67,14 @@ def annotate(answer, p):
 def picks(value, plan):
     """{deck id: [PrintingLine]} from the request's printings ({deck id: [{name, set,
     collector_number, finish, quantity}]}), each a card that deck pulls and one of the printings
-    the plan offered it, at most the copies it pulls. ApiError 400 otherwise."""
+    the plan offered it, at most the copies it pulls. Together the picks can use only
+    the available copies of each printing."""
     if value is None:
         return {}
     if not isinstance(value, dict):
         raise ApiError(400, "printings must map deck ids to the printings chosen")
     by_id = {item["id"]: item for item in plan["decks"]}
+    by_printing = Counter()
     out = {}
     for deck_id, chosen in value.items():
         item = by_id.get(deck_id)
@@ -98,10 +100,14 @@ def picks(value, plan):
             if option is None:
                 raise ApiError(409, f"{name} isn't offered in that printing any more. Refresh the plan and choose again.")
             counted[name] += qty
-            if counted[name] > pulled.get(name, 0) or qty > option["free"]:
+            if counted[name] > pulled.get(name, 0):
                 raise ApiError(400, f"More copies of {name} were chosen than this deck pulls from storage")
-            lines.append(printings.PrintingLine(qty, cards.resolve(name) or name, option["set"],
-                                                option["collector_number"], option["finish"]))
+            key = (option["set"], option["collector_number"], option["finish"])
+            by_printing[key] += qty
+            if by_printing[key] > option["free"]:
+                raise ApiError(400, f"You chose {by_printing[key]} copies of {name} ({option['label']}). "
+                                    f"Storage has {option['free']}.")
+            lines.append(printings.PrintingLine(qty, cards.resolve(name) or name, *key))
         if lines:
             out[deck_id] = printings.merged(lines)
     return out

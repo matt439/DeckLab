@@ -1,8 +1,7 @@
 /* Build decks' tokens: always optional. A token can be a spare card, a die or a scrap of paper, so nothing here
  * counts towards finishing: the ticks are class pack-tick-optional (assembly-progress.js's tick.optional), never
  * the card tasks' pack-tick. Each kind of token a deck makes is a picture tile with its name and at most one short
- * line; every longer word is the caption the viewer shows when the tile is opened. Tick ids and contexts are
- * shared progress: changing what they're made of loses the ticks already saved. */
+ * line; the viewer shows the full caption. A saved tick identifies the physical token alternatives. */
 "use strict";
 
 const PACK_TOKEN_HINT = "Anything will do: a spare token, a die or a scrap of paper.";

@@ -701,7 +701,15 @@ class PgStore:
                 return dict(sorted(u.result.items()))
         return self._cached_write(("settings", pid), work)
 
-    # ------------------------------------------------------------------ shared packing progress
+    def packing_checklist(self, profile, space):
+        from . import packing_checklist
+        return packing_checklist.pg_get(self, profile, space)
+
+    def packing_checklist_put(self, profile, space, expect, content):
+        from . import packing_checklist
+        return packing_checklist.pg_put(self, profile, space, expect, content)
+
+    # ------------------------------------------------------------------ historical shared packing progress
 
     @staticmethod
     def _packing_ticks(cur, ids):

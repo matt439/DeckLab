@@ -27,7 +27,7 @@ The household starts with **Decks**, **Collection** and **Shopping**. Open one s
 |---|---|
 | **Can I play this deck tonight?** | The **Planned** list describes the build you want. An **Alternative list** substitutes other cards and can still depend on a delivery. For Commander, **Build from cards free tonight** starts a new draft around an available commander. **Draft from free copies** proposes substitutions for shortages in an existing deck. **Packed in this box** records the cards actually assigned to the box. A box check compares that record with the cards in hand. [Deck and physical-play guide](../README.md#collection-and-physical-play) |
 | **Do I need to buy this card?** | A private **checklist** records what you checked by hand. **Missing cards** calculates gaps from recorded inventory. **Combined shortages** accounts for copies several decks need simultaneously. A **Wishlist** saves a personal interest. The household purchase queue records a buying decision, and an **order** records cards already ordered. [Shopping guide](../README.md#shopping-and-deliveries) |
-| **Where do these copies go?** | A **storage location** says where to find loose copies. **Where these go** offers advice after an addition. **Pack decks together** works out pulls and transfers for selected builds. Confirming a change to **Packed in this box** changes what other decks can use. [Storage and physical play](../README.md#collection-and-physical-play) |
+| **Where do these copies go?** | A **storage location** says where to find loose copies. **Where these go** offers advice after an addition. **Pack decks** works out pulls and transfers for selected builds. Confirming a change to **Packed in this box** changes what other decks can use. [Storage and physical play](../README.md#collection-and-physical-play) |
 | **How does this deck play?** | **Check deck** describes the list. **Practice** lets you deal a hand or estimate mana and casting consistency. **Simulate** plays computer opponents. **At the table** keeps a live counter and records games people actually played. The resulting numbers answer different questions. [Deck tabs](../web/deck.js) |
 | **How do I get this precon into Deck Lab?** | You can look up its published list, compare it with cards in your collection, or try a stock list against simulated opponents. Adding an **owned** precon reviews actual cards and creates a deck. Receiving an ordered product also records its delivery and whether the product stays intact. [Precon entry](../web/precon-add.js) · [Precon trials](../web/precon-trial.js) · [Receiving](../web/receipts.js) |
 
@@ -36,8 +36,9 @@ The household starts with **Decks**, **Collection** and **Shopping**. Open one s
 | Entry point | Destinations and addresses |
 |---|---|
 | Main navigation | **Decks** `#/library` (default), **Collection** `#/collection`, **Shopping** `#/shopping` (home only). |
-| More → Play and prepare | **At the table** `#/play`, **Simulate** `#/matchups`, **Pack decks together** `#/assembly` (home only). |
-| More → Manage cards and kit | **Tokens** `#/tokens`, **Sleeves & boxes** `#/accessories`, **Wishlist** `#/wishlist`. |
+| Collection | **Pack decks** `#/assembly`, **Storage map** `#/collection?view=map`, **Tokens** `#/tokens`, **Sleeves & boxes** `#/accessories`. |
+| More → Play and prepare | **Simulate** `#/matchups`. |
+| More → Manage cards and kit | **Wishlist** `#/wishlist`. |
 | More → Help and settings | **Changes & undo** `#/activity`, **Help** `#/help`. |
 | Account menu, also in More on smaller screens | **Who sees what** `#/visibility` for people with sharing controls, **Administration** `#/settings` for admins. |
 | From Decks or an individual deck | **Deck** `#/deck`, **New deck** `#/new`, **Edit deck** `#/edit`, **History** `#/history`, **Compare decks** `#/compare`, **Test of a change** `#/variant`. |
@@ -62,7 +63,7 @@ The route table contains **22 named destinations**. The router handles the card 
 | Read the decklist | **Cards** shows rows or pictures, quantities, printings and sections for the main deck, commander, companion and sideboard as applicable. Group main-deck cards by type or your categories. Open a card from the list, or go straight to a shortage from a library tile. |
 | See what the records cover | With access to the space’s inventory, filter **Cards** to Missing, On the way, Held elsewhere or Lent out. See quantities and available source details, including orders or products, other holds and the listed versus owned printing. The main availability count excludes ordinary basics. |
 | Update saved availability | Check a deck’s saved owned-vs-needed table against today’s collection. Refresh one deck, or use **Availability needs updating** in the library to review changed or blocked tables and update the ones you may edit together. |
-| Build or review the physical box | Open the packing or box review directly from a home deck. **Pack decks together** on the library opens the multi-deck workflow. The physical features are detailed under packing and storage. |
+| Build or review the physical box | Open **Build deck** or **Review box** on a deck in your collection. Choose several decks, or resume your checklist, from **Collection → Pack decks**. The physical features are detailed under packing and storage. |
 | Save usual opponents | Link decks in the same space that usually play against each other. See links chosen from either side. The selected decks are offered first when packing together or choosing a compatible simulation opponent. |
 | Rename a deck | Preview and confirm the new title and address. Old links resolve to the new address, with history and matchup references retained. An editor can recover a draft kept under the old address. |
 | Retire and restore a deck | For an editable deck that is no longer built, review and confirm retirement with a reason. It leaves the library. Its history, saved lists and matchup results remain accessible, and an authorised editor can restore the deck from History. |
@@ -117,7 +118,7 @@ The route table contains **22 named destinations**. The router handles the card 
 
 ### Collection
 
-Collection opens on **Find cards** in the viewer’s space. The space picker includes other inventories the viewer can read. **Card list** shows individual printings. **Storage map** leads to the physical filing and audit tools described below.
+Collection opens in the viewer’s space with **Add cards** and **Find cards**. The space picker includes other inventories the viewer can read. **Card list** shows individual printings. **Storage map** leads to the physical filing and audit tools described below.
 
 | Feature | What you can do and where |
 |---|---|
@@ -273,7 +274,7 @@ Home profiles can read the shared orders and receipt board. A home admin records
 
 ### Build decks and check the physical box
 
-**Pack decks together** (`#/assembly`) uses the home's shared pool. A deck page can open the same workflow as **Build deck** or **Review build**. Separate-space members can use the [private card checklists](#check-copies-at-home).
+**Collection → Pack decks** (`#/assembly`) uses the collector’s own pool. **Build deck** or **Review box** opens the same workflow for the list shown. The [private card checklists](#check-copies-at-home) track prospective additions and purchases.
 
 | Feature | What you can do and where |
 |---|---|
@@ -282,18 +283,18 @@ Home profiles can read the shared orders and receipt board. A home admin records
 | Allocate competing copies | See which selected decks need the same cards, how many each gets, copies waiting or missing, and holdings elsewhere. Prioritise free copies of an eligible card for a particular deck or reset priorities to selection order. Review an intact product separately to release its cards. |
 | Pull, move, resleeve and return | Follow picture checklists for sleeves and box, cards to pull from storage, transfers from selected donor decks, basic lands, placeholders, cards to put back, and cards to keep in the box. Sort by name or physical storage order. Open large card pictures to read and tick the same instructions. |
 | Physical placeholders | For unavailable cards choose a named, free spare or any spare card. See which card it represents and when the intended card becomes available. Finishing installs the placeholders and reserves named physical copies. Deck pages show what is standing in for what. |
-| Exact printings in the box | At a pull tile or its large view choose a set, collector number and finish, leave the choice unknown, or split copies between printings. The picker accounts for the other selected decks’ choices. Review or edit the optional record on a built home deck or during a hand count. |
-| Shared packing progress | Tick an action as you complete it. Both home players and their devices see progress and the latest update. Tick a deck's card checks together, clear checks or undo the bulk action. The finish bar shows remaining work and leads to the next outstanding check. |
+| Exact printings in the box | At a pull tile or its large view choose a set, collector number and finish, leave the choice unknown, or split copies between printings. The picker accounts for the other selected decks’ choices. Review or edit the optional record on a built deck in your collection or during a hand count. |
+| Resume packing | Reopen Pack decks with the same profile to recover the selected decks, lists, packing choices and ticks. Each profile has a private checklist. The plan checks current allocations again before using saved progress. Tick a deck’s card checks together, clear ticks or undo a bulk action. |
 | Token cards, reminders and counters | See available, shared, incoming and missing token cards, which face to use, reminders, opponent-only needs and effects to check by hand. Open the full token-card inventory within the plan, tick optional token tasks and inspect counter/dice coverage across the selected decks. |
 | Finish the build | Confirm remaining required card tasks, review box contents, sleeves and deck box, and mark the selected eligible lists built together. This records the physical sections, chosen printings, packed tokens and placeholders and reserves the cards. The intended list can still contain unassembled cards. |
 | Take-along list | For a selection of already-built decks on their built lists, tick and print an optional list of decks, boxes, sleeves, packed tokens, counters/dice and your own or shared playmats for the table. |
-| Review the box and print its label | **Packed in this box** shows the recorded version and main/sideboard counts, list differences, unassembled cards, placeholders, recorded printings and last check. Print a card-size label for a built deck with its colours, home player and a QR link, or one for an intact product listing all its decks with one QR code. The home Library can filter built decks never checked or checked before a chosen date. |
-| Count a deck box by hand | For a recorded home box, tick expected quantities or enter actual counts by section, including zero and physical placeholders. Add identified extras, compare discrepancies, pause and resume in the same tab, and optionally save a check date and printing choices. |
+| Review the box and print its label | **Packed in this box** shows the recorded version and main/sideboard counts, list differences, unassembled cards, placeholders, recorded printings and last check. Print a card-size label for a built deck with its colours, home player and a QR link, or one for an intact product listing all its decks with one QR code. The Library can filter your built decks never checked or checked before a chosen date. |
+| Count a deck box by hand | For a recorded box in your own collection, tick expected quantities or enter actual counts by section, including zero and physical placeholders. Add identified extras, compare discrepancies, pause and resume in the same tab, and optionally save a check date and printing choices. |
 | Act on a box discrepancy | Follow a count into Collection to verify a printing and its total, or open an intended list in the editor and return. **Correct the recorded box** previews the observed physical list, changes to card reservations and token implications before saving a corrected box and check date. |
-| Scan a deck for differences | From an eligible deck in your own space, compare the scanned main deck, commanders, companion and sideboard against the recorded box. Count unnamed placeholders manually and set tokens aside. This comparison is temporary. Eligible home boxes also offer the separate saved hand check. |
+| Scan a deck for differences | From an eligible deck in your own space, compare the scanned main deck, commanders, companion and sideboard against the recorded box. Count unnamed placeholders manually and set tokens aside. This comparison is temporary. Eligible boxes also offer the separate saved hand check. |
 | Take a built deck apart | Walk through the recorded physical cards, placeholders, packed tokens, sleeves and box to return them. After checking the list, **Mark deck taken apart** changes the deck to building, releases the cards and kit and keeps its intended lists. |
 
-[Packing plan](../web/assembly.js) · [Sideboard scope and box summary](../web/assembly-sections.js) · [Competing copies](../web/assembly-overlap.js) · [Shared checks](../web/assembly-progress.js) · [Physical choices and disassembly](../web/assembly-sheets.js) · [Take-along list](../web/assembly-takealong.js) · [Box labels](../web/deck-label.js) · [Box counts](../web/assembly-boxcheck.js) · [Box corrections](../web/box-repair.js)
+[Packing plan](../web/assembly.js) · [Sideboard scope and box summary](../web/assembly-sections.js) · [Competing copies](../web/assembly-overlap.js) · [Saved checklist](../web/assembly-progress.js) · [Physical choices and disassembly](../web/assembly-sheets.js) · [Take-along list](../web/assembly-takealong.js) · [Box labels](../web/deck-label.js) · [Box counts](../web/assembly-boxcheck.js) · [Box corrections](../web/box-repair.js)
 
 The PC also exposes accessory list, show, check, add, edit and remove commands, picture put/remove, product kit inspection/assignment and storage setup show/set with a preview. Deck text commands can set deck kit. These are separate entry points for maintaining the same records. [Accessory and image commands](../db/inv_accessories.py) · [Product kit commands](../db/product_kit.py) · [Storage commands](../db/storage_cli.py)
 
@@ -458,7 +459,7 @@ Sources include [commander candidates](../web/commander-candidates.js), [draft s
 
 | Feature | What you can do and where |
 |---|---|
-| Home and personal spaces | Home players share the physical pool. A member with a separate space uses their own decks, cards, tokens, games, accessories and wishlist. The page offers actions according to space, role, deck player and kit ownership. Household shopping, receipts and the combined packing plan stay in home. |
+| Home and personal spaces | Home players share the physical pool. A member with a separate space uses their own decks, cards, tokens, games, accessories and wishlist. The page offers actions according to space, role, deck player and kit ownership. Every collector packs from their own pool. Household shopping and receipts stay in home. |
 | Public or Private by category | **Who sees what** has separate switches for a space's collection and tokens, decks and write-ups, game log, and each owner's accessory records and pictures. Either home profile can change the home/shared switches. Owners can revoke access. Public allows reading by signed-in profiles and trusted home-network visitors, including before profile selection. |
 | Preview sharing | Before **Make public**, see the audience and the number of records or pictures involved. The decks preview also flags write-ups mentioning purchases. If counts are unavailable, the choice to proceed without the preview is explicit. |
 | Visibility within a shared record | Public decklists, write-ups and eligible history can be read independently of inventory counts. Hidden decks in games, holdings and accessory assignments are anonymized. The roster filters people by visibility. Settings and wishlists remain personal, and admin status grants no right to open another space's private items. |

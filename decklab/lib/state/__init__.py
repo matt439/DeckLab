@@ -49,7 +49,9 @@ tests/test_state_contract.py checks):
   Games retain their version-1 envelope. Explicit pod content uses stable seats
   and a separate game_version; legacy two-player bytes and hashes stay unchanged.
   Pod opponent labels carry no deck reference or invented captured list.
-- packing_ticks(ids) -> [checked task hash] among ids, shared across home profiles;
+- packing_checklist(profile, space) -> {revision, checklist}; packing_checklist_put(profile, space,
+  expect, content) saves that collector's recipe and progress privately. A clear retains its revision.
+- Historical packing_ticks(ids) -> [checked task hash] among ids, shared across home profiles;
   packing_activity(ids) -> latest scoped recorded {actor, at, checks} or None (never online presence);
   packing_ticks_put(changes, actor, message, *, ids=None) -> [checked task hash] among ids
   (defaults to changes' keys); changes maps opaque SHA-256 hashes to bool, patches only

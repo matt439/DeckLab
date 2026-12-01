@@ -97,6 +97,8 @@ class RemovalApplyTests(db_support.DbTestCase):
                       "('other', 'other/casual/keep', 1, 'Other private list', '[]')")
             c.execute("delete from new_deck_draft")       # migration 0019's: no deck to cascade from
             for space in ("sample", "other"):
+                c.execute("insert into packing_checklist (profile_id, space_id, revision, content) "
+                          "values (%s, %s, 1, '{}')", (space, space))
                 c.execute("insert into new_deck_draft (profile_id, space_id, source, revision, saved_at, content) "
                           "values (%s, %s, '', 1, now(), '{\"v\": 1}')", (space, space))
         own = forge_result("a" * 64, "sample/casual/own", "sample/casual/second")
@@ -139,6 +141,7 @@ class RemovalApplyTests(db_support.DbTestCase):
         with self.connect() as c:
             self.assertEqual(c.execute("select count(*) from space where id='sample'").fetchone()[0], 1)
             self.assertEqual(c.execute("select count(*) from new_deck_draft where space_id='sample'").fetchone()[0], 1)
+            self.assertEqual(c.execute("select count(*) from packing_checklist where space_id='sample'").fetchone()[0], 1)
             self.assertEqual(c.execute("select count(*) from upgrade_checklist where profile_id='sample'").fetchone()[0], 1)
             self.assertEqual(c.execute("select count(*) from deck_upgrade_checklist where profile_id='sample'")
                              .fetchone()[0], 1)
@@ -163,6 +166,7 @@ class RemovalApplyTests(db_support.DbTestCase):
                              .fetchone()[0], 0)
             self.assertEqual(c.execute("select count(*) from deck_draft").fetchone()[0], 0)
             self.assertEqual(c.execute("select space_id from new_deck_draft").fetchall(), [("other",)])
+            self.assertEqual(c.execute("select profile_id, space_id from packing_checklist").fetchall(), [("other", "other")])
             self.assertEqual(c.execute("select profile_id from upgrade_checklist").fetchall(), [("other",)])
             self.assertEqual(c.execute("select profile_id, deck_id from deck_upgrade_checklist").fetchall(),
                              [("other", "other/casual/keep")])

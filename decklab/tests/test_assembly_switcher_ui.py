@@ -11,7 +11,7 @@ SETUP = """
       steps:[{name:i===1?'Beta':'Alpha',need:2,keep:0,storage:2,transfers:[],waiting:0,missing:0}]}));
     const data=plan(decks);data.cards.Beta={...beta,img:'/img/b/1/normal',img_small:'/img/b/1/small'};return data;
   };
-  const draw=(count=2,narrow=true)=>{media.matches=!narrow;drawAssembly(dataFor(count),routeToken);return packingProgressView;};
+  const draw=(count=2,narrow=true)=>{media.matches=!narrow;drawChecklist(dataFor(count));return packingProgressView;};
   const key=p=>packParticipantKey(p.deck);
   const visible=v=>v.switcher.panels.filter(p=>!p.node.hidden);
   const resize=wide=>{media.matches=wide;media.fire('change');};

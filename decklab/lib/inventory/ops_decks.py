@@ -43,8 +43,8 @@ DeckRefused, code 409, reason "kit"; kit.set clears them first. deck.create (and
 give a new building or built deck kit lines (an idea's are refused, code 400), checked as kit.set
 checks a choice (each value an accessory id the owners see and the deck's owner may use, or older
 free text: guard.require_kit_choice's rule; refused with code 400 or 403, reason "kit"). A deck in
-a person's own space has no Played by or Printings in box line (drafts._HOME_ONLY): a text adding
-one, or changing one already there, is refused (Invalid); a value already in the file may stay.
+a person's own space has no Played by line: adding or changing one is refused (Invalid).
+A value already in the file may stay.
 Its Sleeves and Deck box (E8-S25) are its member's own accessories, checked as home's are.
 
 A deck's Printings in box line (lib/decks/printings.py) is checked when a save or a new deck
@@ -66,8 +66,7 @@ from .model import Deck
 MAX_TEXT = 1024 * 1024                  # a deck text's most bytes (the history's 1 MiB limit)
 # The header fields a deck in a person's own space doesn't have (drafts._HOME_ONLY's). Its Sleeves
 # and Deck box are its member's own accessories (E8-S25).
-HOME_ONLY = {"Played by": "a deck in a person's own space has no Played by: it's theirs by where it's kept",
-             "Printings in box": "printings in box are recorded only for the home decks (Build decks is home's)"}
+HOME_ONLY = {"Played by": "a deck in a person's own space has no Played by: it's theirs by where it's kept"}
 KIT_FIELDS = ("sleeves", "deck_box")    # kit.set's fields, the header lines Sleeves and Deck box
 HOLDER_STATUSES = ("building", "built")  # the statuses that may hold them (decks.HOLDER_STATUSES)
 NOT_A_HOLDER = "only a deck being built or built has sleeves or a deck box, not a deck idea."

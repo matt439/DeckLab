@@ -111,7 +111,7 @@ class WakeHopTests(unittest.TestCase):
 
     def test_writes_polls_aborts_and_watched_runs_never_hop(self):
         cases = {
-            "write": 'return await attempt(() => apiWrite("/api/assembly/ticks", { ids: ["a"] }));',
+            "write": 'return await attempt(() => apiWrite("/api/assembly/checklist", { expect: 1, checklist: null }));',
             "put": 'return await attempt(() => api("/x", { method: "PUT" }));',
             "poll": 'return await attempt(() => api("/api/status", { poll: true }));',
             "watched": 'return await attempt(() => api("/api/variant?test=1", { wakeHop: false }));',
@@ -130,7 +130,7 @@ class WakeHopTests(unittest.TestCase):
         out = self.run_scenario("""
           const seen = [];
           globalThis.fetch = (path, opts) => { seen.push(opts); return Promise.resolve({ ok: true, json: async () => ({}) }); };
-          await apiWrite("/api/assembly/ticks", { ids: [] }, "POST", { poll: true, wakeHop: false });
+          await api("/api/status", { poll: true, wakeHop: false });
           await api("/api/decks", { wakeHop: false });
           return seen.map((o) => [o.headers["X-Deck-Lab-Poll"] || null, "poll" in o, "wakeHop" in o]);
         """)

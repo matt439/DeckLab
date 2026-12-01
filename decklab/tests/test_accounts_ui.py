@@ -297,7 +297,7 @@ class AccountsUiTests(unittest.TestCase):
             as(who, who === "matt" ? MAY.admin : sees ? MAY[who] : nobody);
             assert.equal(mayDo("see_accessories"), sees, who);
             drawLibrary(data, libraryFilters(new URLSearchParams("all=1")));
-            assert.equal(navRoutes("more").some((r) => r.path === "accessories"), sees, who);     // the shell's nav
+            assert.equal(routeSection("accessories").path, "collection");
             assert.equal(main.textContent.includes("Black Matte"), sees, who);
             assert.equal(deckKit(page) !== null, sees, who);
             same(deckWarnings(page), sees ? ["Too few sleeves", "Other"] : ["Other"]);
@@ -438,6 +438,8 @@ class AccountsUiTests(unittest.TestCase):
           const spaces = [{ id: "home", name: "Home" }, { id: "user2", name: "User2" }];
           as("user1", MAY.user1);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: false, spaces }, "user2");
+          const tools = () => main.querySelector(".col-tools").querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")]);
+          same(tools(), [["Tokens", "#/tokens?space=user2"]]);
           assert(main.textContent.includes("User2's collection") && main.textContent.includes("Llanowar Elves"));
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
           for (const text of ["Add cards", "Import a list", "Add a precon", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
@@ -458,12 +460,14 @@ class AccountsUiTests(unittest.TestCase):
           drawCollection({ space: "user2", spaces, editable: true, types: [], roles: [], total: 0, page: 1, pages: 1,
             note: "", warnings: [], cards: [] }, new URLSearchParams(), "user2");
           assert(button(main, "Add cards") && !button(main, "Import a list"));
-          // Home's collection: Build decks is the top bar's pill or More's now, not the Collection page's (E11-S61).
+          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?space=user2&view=map"],
+            ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
           as("user1", MAY.user1);
           drawCollectionRows({ space: "home", sha256: "s1", rows: [row], editable: true, spaces }, "home");
           assert(main.textContent.includes("Download collection (CSV)"));
           assert(!main.textContent.includes("Build decks"));
-          assert(!main.querySelectorAll("a").some((a) => a.getAttribute("href") === "#/assembly"));
+          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?view=map"],
+            ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
           assert.equal(colPath("/api/collection", "user2", new URLSearchParams("q=elf")), "/api/collection?q=elf&space=user2");
           assert.equal(colPath("/api/collection/rows", "home"), "/api/collection/rows");
         """)

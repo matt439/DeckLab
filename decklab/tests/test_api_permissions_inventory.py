@@ -219,7 +219,8 @@ class AccessoryVisibilityTests(permission_tests.PermissionTestCase):
                 with permission_tests.access.using({"profile": who, "email": "", "remote": True}):
                     self.assertApiError(404, permission_tests.history.deck_history, deck_id)
                     self.assertApiError(404, permission_tests.history.deck_revision, deck_id, revision)
-                    self.assertApiError(403, permission_tests.assembly.assembly_view, "commander/elf-commander")
+                    error = self.assertApiError(403, permission_tests.assembly.assembly_view, deck_id)
+                    self.assertEqual(error.message, permission_tests.assembly.OTHER_COLLECTION)
                 continue
             subject = self.answer(who, lambda: permission_tests.history.deck_history(deck_id))["revisions"][0]["subject"]
             self.assertEqual(subject, "Sleeve it in black-sleeves" if who in self.SEE else None, who)
@@ -227,17 +228,14 @@ class AccessoryVisibilityTests(permission_tests.PermissionTestCase):
             old = self.answer(who, lambda: permission_tests.history.deck_revision("commander/elf-commander", revision))
             self.assertEqual(old["fields"]["Sleeves"], "black-sleeves" if sees else None, who)
             self.assertEqual(old["current"]["fields"]["sleeves"], "black-sleeves" if sees else None, who)
-            if who == "user2":        # the packing plan is the home pool's (InventoryReadTests)
-                with permission_tests.access.using({"profile": who, "email": "", "remote": True}):
-                    self.assertApiError(403, permission_tests.assembly.assembly_view, "commander/elf-commander")
-                continue
             plan = self.answer(who, lambda: permission_tests.assembly.assembly_view("commander/elf-commander"))
             deck = plan["decks"][0]
             self.assertEqual((deck["kit"] is not None, deck["sleeves"] is not None, deck["sleeves_need"] is not None),
                              (sees, sees, sees), who)
+            writer = permission_tests.HOME_WRITERS.get(who, who)
             plan = self.answer(who, lambda: permission_tests.assembly.assembly_preview(self.body(
-                permission_tests.HOME_WRITERS.get(who, who), decks=[{"id": "commander/elf-commander", "version": "target"}])))
-            self.assertEqual(plan["decks"][0]["kit"] is not None, sees, who)
+                writer, decks=[{"id": "commander/elf-commander", "version": "target"}])))
+            self.assertEqual(plan["decks"][0]["kit"] is not None, writer == "user1", who)
 
     def test_a_deck_save_chooses_only_what_the_deck_may_take(self):
         csv_path = self.box.magic / "accessories.csv"
@@ -294,7 +292,7 @@ class BuildingAccessoryVisibilityTests(AccessoryVisibilityTests):
 
 class InventoryReadTests(permission_tests.PermissionTestCase):
     """Who may read the inventory (permissions.sees_inventory, guard.require_sees_inventory): home's
-    collection and tokens, shopping list, receipts and packing plan only the home profiles; User2's
+    collection and tokens, shopping list and receipts only the home profiles; User2's
     collection and tokens only User2 (E10-S29: an admin's role opens no other space). Each route
     is asked as Matt (admin), User1 (a home member) and User2 (his own space) through the tunnel, a tunnel login that isn't set up, the home
     network naming nobody (everything, as for accessories; a body naming User1) and the home network naming
@@ -376,9 +374,23 @@ class InventoryReadTests(permission_tests.PermissionTestCase):
             self.readable(lambda p: permission_tests.api_tokens.tokens_view(space), allowed)
         self.readable(lambda p: permission_tests.api_tokens.tokens_view(), self.HOME)
 
-    def test_the_packing_plan(self):
-        self.readable(lambda p: permission_tests.assembly.assembly_view(), self.HOME)
-        self.readable(lambda p: permission_tests.assembly.assembly_preview(self.body(p, decks=[])), self.HOME)
+    def test_packing_opens_only_the_viewers_own_collection(self):
+        for who in self.READERS:
+            context, profile = self.as_(who)
+            with self.subTest(who=who), context:
+                open_plan = permission_tests.assembly.assembly_view
+                preview = permission_tests.assembly.assembly_preview
+                if who == "stranger":
+                    self.assertApiError(403, open_plan)
+                    self.assertApiError(403, preview, self.body(profile, decks=[]))
+                    continue
+                space = "user2" if profile == "user2" else "home"
+                view = open_plan()
+                self.assertEqual(view["space"], space)
+                choices = {item["id"] for item in view["choices"]}
+                self.assertIn("user2/casual/r-elves" if space == "user2" else "casual/gruul-test", choices)
+                self.assertEqual({permission_tests.spaces.space_of(deck_id) for deck_id in choices}, {space})
+                self.assertEqual(preview(self.body(profile, decks=[]))["space"], space)
 
     def test_a_precons_preview(self):
         # Only where it may add one (collection.edit, E10-S29): Matt is refused User2's before any deck

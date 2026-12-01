@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Resume packing in Collection (2026-12-01)
+
+**Collection → Pack decks** lets a home or personal collector put several deck lists side by side and see who gets each loose copy. Opening a deck’s build uses the same packing workflow. The collector can leave and resume the selected lists, copy priorities, kit, exact printing choices and ticks on another device. Reopening checks the physical plan again. A newer checklist on another device takes precedence over a stale save.
+
+Finishing a build reserves its cards in the deck’s own collection. Taking it apart releases them there. Public viewers cannot change the box. Migration `0032_packing_checklist` stores one private checklist per profile and space. Earlier shared ticks have no individual owner, so each collector starts with a fresh checklist. [Packing and storage design](design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
+
 ## Retire At the table (2026-12-01)
 
 Past duels, Commander pods and saved sideboard plans are available as a [game history download](README.md#download-game-history) from Help, or from the profile chooser for public records on the home network. Each download uses the viewer’s current access. Owners can change public access to future downloads under **Who sees what → Game history**.

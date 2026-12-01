@@ -30,13 +30,13 @@ def view(deck_file, stored, p):
     the line are ignored], "cards": [{name, held, options: [{set, collector_number, finish, label,
     free, recorded}]}] (each non-basic card the box holds and the collection's printings of it;
     free is the copies other decks' records leave, recorded this deck's), "expect" (the text's
-    sha256), "editable"} for a built home deck, else None."""
-    if deck_file is None or stored is None or deck_file.status != "built" or deck_file.space != spaces.HOME:
+    sha256), "editable"} for a built deck, else None."""
+    if deck_file is None or stored is None or deck_file.status != "built":
         return None
     holder = next((item for item in (p.in_use if p is not None else []) if item.id == stored.id), None)
     if holder is None:
         return None
-    owned = printings.capacity(inventory.current().collection(spaces.HOME).rows, printings.canonical)
+    owned = printings.capacity(inventory.current().collection(stored.space).rows, printings.canonical)
     elsewhere = Counter()
     for item in p.in_use:
         if item.id != holder.id:
@@ -83,9 +83,9 @@ def save_printings(body):
     """POST /api/deck/printings {"profile", "id", "expect", "cards": [{name, set, collector_number,
     finish, quantity}]}.
 
-    Sets a built home deck's Printings in box line to those cards ([] removes it: nothing
+    Sets a built deck's Printings in box line to those cards ([] removes it: nothing
     recorded). The profile may change the deck as it may save its text (guard deck.edit) and see
-    home's inventory. expect is the deck's revision or text sha256 (409 when it changed since).
+    the collection's inventory. expect is the deck's revision or text sha256 (409 when it changed since).
     A record the box can't hold is refused (400), and one that would record more copies of a
     printing across the built decks than the collection has (409).
 
@@ -99,11 +99,11 @@ def save_printings(body):
     deck = _parse_file(stored.data, kind, slug, path, deck_id)
     guard.require(profile, "deck.edit", deck)
     space = spaces.space_of(deck_id)
-    guard.require_sees_inventory(space)
+    guard.require(profile, "collection.edit", space)
     if not _expected(stored, data["expect"]):
         raise _conflict(deck_id, deck.title, viewer=profile)
-    if deck.status != "built" or space != spaces.HOME:
-        raise ApiError(400, "Only a built home deck records the printings in its box")
+    if deck.status != "built":
+        raise ApiError(400, "Only a built deck records the printings in its box")
     chosen = _chosen(data["cards"])
     try:
         printings.set_printings(deck, chosen)

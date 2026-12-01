@@ -11,6 +11,7 @@ SETUP = """
   window.matchMedia('(min-width: 1000px)').matches = true;
   state.profile = {id:'matt', name:'Matt', plays_as:'user', role:'admin', space:'home'};
   state.profiles = [state.profile];
+  state.may = {spaces:['home'],see_home_records:true};
   location.hash = '#/assembly';
   const saved = {};
   window.localStorage = {
@@ -26,7 +27,7 @@ SETUP = """
       editable:true, already_built:false}
   });
   const plan = (decks=[item()], fingerprint='first-plan') => ({
-    choices:decks.map(d => ({id:d.id, title:d.title, status:'building', versions:['target','owned']})),
+    space:'home', plan_key:'a'.repeat(64), choices:decks.map(d => ({id:d.id, title:d.title, status:'building', versions:['target','owned']})),
     decks, rows:[], ready:true, counts_confirmed:true, unresolved:[], warnings:[],
     note:'A plan.', token_note:'', totals:{waiting:0, missing:0}, tokens:[], token_plan:[],
     cards:{Alpha:{...alpha, img:'/img/a/1/normal', img_small:'/img/a/1/small'}},
@@ -44,17 +45,16 @@ SETUP = """
   const checked = () => ticks().map(t => t.getAttribute('aria-pressed'));
   const checkCards = () => ticks().forEach(t => t.click());
   const settle = async () => { for (let i=0; i<32; i++) await null; };
-  const serverTicks = new Set();
+  let record = {space:'home', revision:0, checklist:null};
+  const storeChecklist = body => {
+    assert.equal(body.expect,record.revision);
+    record = {space:'home',revision:record.revision+1,checklist:structuredClone(body.checklist)};
+    return structuredClone(record);
+  };
+  const drawChecklist = (data, resume=false) =>
+    drawAssembly(data, routeToken, null, false, null, structuredClone(record), resume);
   const mockApi = handler => {
-    apiWrite = async (path,body) => {
-      if (path === '/api/assembly/ticks') {
-        for (const change of body.changes || []) {
-          if (change.done) serverTicks.add(change.id); else serverTicks.delete(change.id);
-        }
-        return {ticks:body.ids.filter(id => serverTicks.has(id))};
-      }
-      return handler(path,body);
-    };
+    apiWrite = async (path,body) => path === '/api/assembly/checklist' ? storeChecklist(body) : handler(path,body);
   };
   mockApi(() => { throw new Error('Unexpected request'); });
 """
@@ -75,8 +75,8 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           const calls = [];
           location.hash = '#/assembly?decks=casual%2Fa%2Ccasual%2Fhidden%2Ccasual%2Fa%2Ccasual%2Fb';
           load = (path, token, draw) => {
-            assert.equal(path, '/api/assembly?'); assert.equal(token, routeToken);
-            return draw({...model, decks:[], selections:[]});
+            same(path, ['/api/assembly?', '/api/assembly/checklist']); assert.equal(token, routeToken);
+            return draw([{...model, decks:[], selections:[]}, record]);
           };
           mockApi((path, body) => { calls.push([path, body]); return model; });
           const view = showAssembly(parseHash().params, routeToken);
@@ -164,22 +164,20 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           assert(main.textContent.includes('Elves is now marked built.'));
         """)
 
-    def test_completion_waits_for_shared_ticks_to_load_and_save_successfully(self):
+    def test_finish_waits_for_a_failed_checklist_save_to_be_retried(self):
         self.run_js("""
+          drawChecklist(plan()); await settle();
           const pending = [];
           apiWrite = (path,body) => {
-            assert.equal(path,'/api/assembly/ticks');
+            assert.equal(path,'/api/assembly/checklist');
             return new Promise((resolve,reject) => pending.push({body,resolve,reject}));
           };
-          drawAssembly(plan(),routeToken); await settle();
           checkCards(); await settle();
-          assert.equal(builtBlocked(),true,'initial progress is still loading');
-          pending[0].resolve({ticks:[]}); await settle();
-          assert.equal(pending.length,2); assert.equal(builtBlocked(),true,'tick save is pending');
-          pending[1].reject(new Error('Connection lost')); await settle();
-          assert.equal(builtBlocked(),true,'unsaved ticks cannot finish a shared plan');
+          assert.equal(pending.length,1); assert.equal(builtBlocked(),true,'the card check is being saved');
+          pending[0].reject(new Error('Connection lost')); await settle();
+          assert.equal(builtBlocked(),true,'a failed save keeps the deck open');
           main.querySelectorAll('button').find(b => b.textContent === 'Retry').click(); await settle();
-          pending[2].resolve({ticks:pending[2].body.ids}); await settle();
+          pending[1].resolve(storeChecklist(pending[1].body)); await settle();
           same(checked(),['true']); assert.equal(builtBlocked(),false);
         """)
 
@@ -244,17 +242,17 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           const data = plan();
           data.decks[0].sleeves='red'; data.decks[0].sleeves_need=2;
           data.decks[0].kit={sleeves:{state:'text',value:'red',label:'red'},deck_box:null,need:2,warnings:[]};
-          drawAssembly(data,routeToken); await settle();
+          drawChecklist(data); await settle();
           const other = main.querySelectorAll('[data-pack-tick]').filter(t => t.tag === 'input');
           assert(other.length); assert(other.every(t => !t.checked));
           checkCards(); await settle(); assert.equal(builtBlocked(),false);
-          clear(main); drawAssembly(data,routeToken); await settle();
+          clear(main); drawChecklist(data,true); await settle();
           same(checked(),['true']); assert.equal(builtBlocked(),false);
           const storage = main.querySelectorAll('button').find(b => b.textContent === 'Storage order');
           storage.click(); same(checked(),['true']); assert.equal(builtBlocked(),false);
-          clear(main); drawAssembly({...data,completion:{...data.completion,fingerprint:'unrelated-revision'}},routeToken);
+          clear(main); drawChecklist({...data,completion:{...data.completion,fingerprint:'unrelated-revision'}},true);
           await settle(); same(checked(),['true']); assert.equal(builtBlocked(),false);
           clear(main); const changed = plan(); changed.decks[0].steps[0].storage = 3;
-          drawAssembly(changed,routeToken); await settle();
+          drawChecklist(changed,true); await settle();
           same(checked(),['false']); assert.equal(builtBlocked(),true);
         """)

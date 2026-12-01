@@ -4,6 +4,7 @@
 
 /* Spaces and views, and the Tokens page's space picker. */
 .col-switches { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: center; margin: var(--s-2) 0 var(--s-3); }
+.col-tools { margin-bottom: var(--s-3); }
 .col-spaces, .col-views, .tok-spaces { max-width: 100%; overflow-x: auto; }
 .col-spaces > a, .col-views > a, .tok-spaces > a { white-space: nowrap; }   /* 44 px on touch: components.css's floor */
 .tok-spaces { margin: var(--s-1) 0 var(--s-3); }

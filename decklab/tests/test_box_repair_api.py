@@ -39,6 +39,21 @@ class BoxRepairCase(BoxCheckCase):
 
 
 class BoxRepairApiTests(BoxRepairCase):
+    def test_member_repair_counts_and_updates_only_its_collection(self):
+        body = self.payload()
+        deck_id = self.member_box()
+        body.update(id=deck_id, profile="user2", expect=inventory.current().deck(deck_id).sha256,
+                    extras=[{"section": "Deck", "name": POISON, "quantity": 1}])
+        home = self.record().sha256
+        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
+            preview = self.repair(body)
+            self.assertEqual([(r["name"], r["owned"], r["short"]) for r in preview["held"]], [(POISON, 0, 1)])
+            saved = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+            self.assertTrue(saved["saved"])
+            self.assertTrue(all(row["id"].startswith("user2/") for row in saved["stale_tables"]))
+            self.assertEqual(self.record().sha256, home)
+            self.assertEqual(next(h.cards[POISON] for h in pool.load_pool("user2").in_use if h.id == deck_id), 1)
+
     def test_preview_writes_nothing_and_shows_the_corrected_build(self):
         body = self.found(self.payload(), "Deck", ELF, 3)
         body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 1}]
@@ -110,7 +125,9 @@ class BoxRepairApiTests(BoxRepairCase):
         self.assertEqual((held[ELF], held[POISON]), (2, 1))
 
     def test_collection_shortfall_is_reported_but_not_blocking(self):
+        self.cards_csv("orders/arrival.csv", (POISON, "mkm", "170", "nonfoil", 2))
         body = self.payload()
+        self.assertEqual(sum(count for _, count in pool.load_pool().on_the_way[POISON]), 2)
         body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 5}]
         preview = self.repair(body)
         self.assertEqual([(row["name"], row["owned"], row["short"]) for row in preview["held"]], [(POISON, 3, 2)])

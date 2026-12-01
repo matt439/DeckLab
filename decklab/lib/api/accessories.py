@@ -117,9 +117,10 @@ def _shown_users(users, owners):
             for h in users]
 
 
-def read_kit(holder, sections=None, **kwargs):
+def read_kit(holder, sections=None, *, owners=False, **kwargs):
     """A kit's computed words with both kit-owner and deck visibility applied."""
-    return accessories.kit(holder, sections, owners=guard.accessory_readers(),
+    owners = guard.accessory_readers() if owners is False else owners
+    return accessories.kit(holder, sections, owners=owners,
                            holder_reader=_sees_holder, hidden=_hidden_holder, **kwargs)
 
 

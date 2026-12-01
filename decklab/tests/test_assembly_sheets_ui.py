@@ -8,7 +8,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 CHOICES = SETUP + """
-  state.may = {admin:true, accessories:true, see_accessories:true, see_inventory:['home']};
+  state.may = {spaces:['home'], admin:true, accessories:true, see_accessories:true, see_inventory:['home']};
   let view;
   const renderPlan = renderAssemblyPlan;
   renderAssemblyPlan = (current, data) => { view = current; renderPlan(current, data); };

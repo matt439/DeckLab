@@ -25,7 +25,8 @@ TOOL = Path(__file__).resolve().parent
 FIXTURE_TYPE = "decklab-ui-review-v1"
 SUITES = ("capture", "editor", "composition", "variant-layout", "shell-layout", "task-layout",
           "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "member-tools", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-navigation", "shopping-card-links", "shopping-queue-cards", "shopping-baskets-layout", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities", "small-swaps",
-          "phone-workflows", "hierarchy-shopping-sim", "hierarchy-forms-cards", "hierarchy-secondary")
+          "phone-workflows", "hierarchy-shopping-sim", "hierarchy-forms-cards", "hierarchy-secondary",
+          "packing-checklist")
 
 
 class ReviewError(RuntimeError):
@@ -350,8 +351,10 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
     deadline = time.monotonic() + timeout
     try:
         (runtime / "owner.json").write_text(json.dumps({"fixture_type": FIXTURE_TYPE, "run_id": run_id}), encoding="utf-8")
-        worker = _spawn([sys.executable, "-m", "decklab.ui_review.fixture", "--runtime", str(runtime),
-                         "--run-id", run_id], runtime, "fixture")
+        command = [sys.executable, "-m", "decklab.ui_review.fixture", "--runtime", str(runtime), "--run-id", run_id]
+        if suite == "packing-checklist":
+            command.append("--packing")
+        worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):
             options = {"strict_console": True} if strict_console else {}

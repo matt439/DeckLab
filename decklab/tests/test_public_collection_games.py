@@ -75,8 +75,13 @@ class PublicCollectionTests(CollectionEditTestCase):
             self.assertEqual([s["id"] for s in answer["spaces"]], ["home", "user2"])
             holders = next(row["holders"] for row in answer["cards"] if row["name"] == "Llanowar Elves")
             self.assertEqual(holders, [{"id": None, "title": "one of the home decks", "quantity": 4}])
-            for call in (api.shopping_overview, receipts.receipt_view, assembly.assembly_view):
+            for call in (api.shopping_overview, receipts.receipt_view):
                 self.assertEqual(self.assertApiError(403, call).extra, {})
+            packing = assembly.assembly_view()
+            self.assertEqual(packing["space"], "user2")
+            self.assertTrue(all(choice["id"].startswith("user2/") for choice in packing["choices"]))
+            self.assertNotIn("Secret home deck", json.dumps(packing))
+            self.assertEqual(self.assertApiError(403, assembly.assembly_view, "casual/private").extra, {})
             self.assertFalse(guard.sees_home_records())
             self.assertFalse(guard.sees_deck("casual/private"))
         self.assertNotIn("Secret home deck", json.dumps(answer))

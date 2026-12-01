@@ -316,17 +316,17 @@ function deckBuildHref(data) {
   return `#/assembly?deck=${encodeURIComponent(data.summary.id)}&version=${data.version}`;
 }
 
-/** The head's way to Build decks, for those who see home's inventory, on a home deck. For a deck not built yet
- * it's the next step, so the primary; a built deck's says Review build (its box check, repack and take-apart are
+/** The head's way to Pack decks for a collector's deck. For a deck not built yet
+ * it's the next step, so the primary; a built deck's says Review box (its box check, repack and take-apart are
  * there). A product or pairing has no status of its own and stays a secondary beside Save as a new deck. */
 function deckBuildLink(data) {
   const s = data.summary;
   // A trial is a precon not owned: Build decks never offers it (AGENTS.md).
-  if (s.trial || !seesHomeInventory(state.may) || deckSpaceOf(s.id) !== HOME_SPACE) return null;
+  if (s.trial || !canPackCollection(deckSpaceOf(s.id))) return null;
   const built = s.status === "built";
   if (!built && deckNeedsMainCards(data)) return null;
   return el("a", { class: `btn${built || s.read_only ? "" : " btn-primary"} deck-build`, href: deckBuildHref(data),
-    text: built ? "Review build" : "Build deck" });
+    text: built ? "Review box" : "Build deck" });
 }
 
 /** The status pill: Idea, Building or Built, or what a read-only deck is. */

@@ -83,17 +83,18 @@ The inventory is read by space (sees_inventory, E10-S29): a space's
 collection and tokens are seen only by the profiles of that space (home's
 by Matt and User1, User2's only by User2), whatever their role: the
 admin role opens no other space's. Home's records (the orders, products,
-watchlist, receipts and packing plan) are sees_home_records': the home
+watchlist and receipts) use sees_home_records: the home
 profiles only, and never anyone else even once E10-S28's switches make
 home's collection public. A script naming nobody sees all of it, as for
 accessories, and any other request naming nobody (the page before anyone is
 chosen, a phone on the Wi-Fi, the tunnel without a profile) none. On the home network the viewer is
 the home profile the page's chooser names; members use the tunnel. The Shopping and Receipts pages, the
-collection and tokens pages, the packing plan, a precon's preview and the
+collection and tokens pages, a precon's preview and the
 printing picker's copy counts (lib/api/guard.py has the list) and the
 inventory rows on the Activity page all ask this one rule. A deck page
 shows inventory-derived counts, token packing, availability and tables only to
 that space's inventory readers, even when the deck itself is Public.
+Packing uses collection.edit in the current viewer's own space.
 
 The Activity page (lib/api/activity.py) shows the database's audit trail
 by activity_scope: named viewers, admins included, see their own space's
@@ -280,7 +281,7 @@ def inventory_spaces(profile, *, script=False, public=frozenset()):
 
 def sees_home_records(profile, *, script=False):
     """True when profile may see home's records: the orders, products,
-    watchlist, receipts, their checks and the packing plan, and home's pool
+    watchlist, receipts, their checks, and home's pool
     warnings about them (order and product files, status lines). Only a
     home profile (Matt, User1) or a script naming nobody: never anyone
     else, whatever the switches say once home's collection can be public
@@ -518,7 +519,7 @@ def summary(profile, *, script=False, space_ids=None, vis=None, ready=()):
          "visibility": its own ready Public/Private controls, "see_inventory": the spaces whose
          collection and tokens it may see, sorted (None: all;
          inventory_spaces), "see_home_records": whether it may see the
-         shopping, receipts and packing plan (sees_home_records)}
+         shopping and receipts (sees_home_records)}
 
     A named profile gets the same answer with script false (its own
     rights, wherever it asks from), an admin's only in his own space

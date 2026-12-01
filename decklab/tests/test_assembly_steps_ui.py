@@ -10,7 +10,7 @@ SETUP = switcher.SETUP + """
   const steps=v=>v.stepState.records;
   const stepOf=(v,index=0)=>steps(v).find(s=>s.body.contains(v.ticks[index].node));
   const outside=()=>{const button=el('button',{text:'Another current place'});main.append(button);button.focus();return button;};
-  const remoteAll=v=>{v.ticks.forEach(t=>serverTicks.add(t.id));return packSync(v);};
+  const checkAll=async v=>{for(const t of v.ticks.filter(t=>!t.done)) t.node.click();await settle();};
 """
 
 
@@ -22,7 +22,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_confirmed_completion_folds_casual_without_removing_tasks_or_changing_units(self):
         self.run_js("""
           const v=draw();await settle();const nodes=v.ticks.map(t=>t.node),tiles=v.ticks.map(t=>t.tile),scope=v.progress.scope;
-          const entries=v.packViewerEntries.slice(),place=outside();await remoteAll(v);await settle();
+          const entries=v.packViewerEntries.slice(),place=outside();await checkAll(v);await settle();
           const real=steps(v).filter(s=>v.ticks.some(t=>s.body.contains(t.node)));
           assert(real.every(s=>s.done&&!s.node.open));assert(steps(v).every(s=>s.node.tag==='details'));
           assert(real.every(s=>s.node.classList.contains('is-done')&&s.spoken.textContent.includes('done')));
@@ -34,16 +34,16 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_local_final_tick_waits_for_ack_and_focusout_without_moving_focus(self):
         self.run_js("""
           const v=draw(1);await settle();const step=stepOf(v),tick=v.ticks[0];let answer;
-          apiWrite=(path,body)=>new Promise(resolve=>{assert.equal(path,'/api/assembly/ticks');answer=()=>resolve({ticks:body.ids});});
+          apiWrite=(path,body)=>new Promise(resolve=>{assert.equal(path,'/api/assembly/checklist');answer=()=>resolve(storeChecklist(body));});
           tick.node.focus();tick.node.click();assert(tick.done);assert(step.node.open);assert(v.progress.pending.size);
           answer();await settle();assert(step.node.open);assert(document.activeElement===tick.node);assert(!v.progress.pending.size);
           const place=outside();step.node.fire('focusout');await settle();assert(!step.node.open);assert(document.activeElement===place);
         """)
 
-    def test_remote_done_preserves_focused_body_and_manual_reopen_survives_polls_and_sort(self):
+    def test_checked_step_preserves_focus_and_manual_reopen_survives_updates_and_sort(self):
         self.run_js("""
           const v=draw(1);await settle();const step=stepOf(v),trigger=v.packViewerEntries[0].trigger;
-          trigger.focus();await remoteAll(v);assert(step.done&&step.node.open);const place=outside();step.node.fire('focusout');await settle();
+          trigger.focus();await checkAll(v);assert(step.done&&step.node.open);const place=outside();step.node.fire('focusout');await settle();
           assert(!step.node.open);const event=step.summary.fire('click');assert(event.defaultPrevented);assert(step.node.open&&step.manual===true);
           for(let i=0;i<3;i++){packStepsProgress(v);step.node.fire('toggle');}assert(step.node.open&&step.manual===true);
           v.order='storage';renderAssemblyPlan(v,v.data);await settle();const fresh=stepOf(v);
@@ -57,7 +57,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
           const v=draw(1);await settle();const step=stepOf(v);outside();
           packStepOpen(step,false);packStepOpen(step,true);packStepOpen(step,false);
           step.node.fire('toggle',{oldState:'closed',newState:'open'});assert.equal(step.manual,null);assert(!step.node.open);
-          await remoteAll(v);assert(!step.node.open);step.summary.click();assert(step.node.open&&step.manual===true);
+          await checkAll(v);assert(!step.node.open);step.summary.click();assert(step.node.open&&step.manual===true);
           step.node.fire('toggle',{oldState:'open',newState:'closed'});assert(step.node.open&&step.manual===true);
           // Browser-driven reveals without a summary click are adopted from the actual current state.
           packStepOpen(step,false);step.manual=null;step.node.open=true;step.node.fire('toggle');assert.equal(step.manual,true);
@@ -73,18 +73,18 @@ class AssemblyStepsUiTests(unittest.TestCase):
           assert(document.activeElement===step.summary);assert(!step.node.open);
         """)
 
-    def test_undo_and_remote_uncheck_reopen_without_selecting_deck_or_focusing(self):
+    def test_undo_and_local_uncheck_reopen_without_selecting_deck_or_focusing(self):
         self.run_js("""
           const v=draw();await settle();outside();let undo;showToast=(words,opts)=>{undo=opts?.undo;};
           const active=v.switcher.active;v.bulk[1].button.click();await settle();const second=stepOf(v,1);assert(!second.node.open);
           const place=outside();undo();await settle();assert(second.node.open&&!second.done);assert.equal(v.switcher.active,active);
-          assert(document.activeElement===place);await remoteAll(v);assert(!second.node.open);serverTicks.delete(v.ticks[1].id);
-          await packSync(v);assert(second.node.open&&!second.done);assert.equal(v.switcher.active,active);assert(document.activeElement===place);
+          assert(document.activeElement===place);await checkAll(v);assert(!second.node.open);v.ticks[1].node.click();
+          await settle();assert(second.node.open&&!second.done);assert.equal(v.switcher.active,active);assert(document.activeElement===place);
         """)
 
     def test_resize_retains_same_disclosure_and_focused_original_task_and_allows_lab_manual_toggle(self):
         self.run_js("""
-          const v=draw(1);await settle();outside();await remoteAll(v);const step=stepOf(v),summary=step.summary,body=step.body,tick=v.ticks[0].node;
+          const v=draw(1);await settle();outside();await checkAll(v);const step=stepOf(v),summary=step.summary,body=step.body,tick=v.ticks[0].node;
           summary.focus();resize(true);assert(step.node.open);assert(document.activeElement===summary);
           summary.click();assert(!step.node.open);summary.click();assert(step.node.open);tick.focus();resize(false);
           assert(step.node.open&&document.activeElement===tick);assert(step.summary===summary&&step.body===body&&v.ticks[0].node===tick);
@@ -95,10 +95,10 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_viewer_return_and_finish_guide_expand_exact_original_step_before_focus(self):
         self.run_js("""
           const v=draw();await settle();fakeViewer();const origin=v.packViewerEntries[0].trigger,first=stepOf(v);
-          origin.click();await remoteAll(v);assert(first.done&&first.node.open);assert(stepOf(v,1).node.open);
+          origin.click();await checkAll(v);assert(first.done&&first.node.open);assert(stepOf(v,1).node.open);
           packStepOpen(first,false);closePacking(v);assert(first.node.open);assert(document.activeElement===origin);
           packStepsProgress(v);assert(!stepOf(v,1).node.open);
-          serverTicks.delete(v.ticks[1].id);await packSync(v);const second=stepOf(v,1);outside();second.summary.click();assert(!second.node.open);
+          v.ticks[1].node.click();await settle();const second=stepOf(v,1);outside();second.summary.click();assert(!second.node.open);
           const ids=v.ticks.map(t=>t.id),original=v.ticks[1].node;const calls=[];apiWrite=async(p,b)=>{calls.push([p,b]);throw new Error('guide must only focus');};
           builtButton().click();assert(second.node.open);assert(!v.switcher.panels[1].node.hidden);assert(document.activeElement===original);
           assert.equal(second.deck.version,'owned');same(v.ticks.map(t=>t.id),ids);same(calls,[]);assert(!v.ticks[1].done);
@@ -107,7 +107,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_modal_operations_pending_and_errors_defer_automatic_fold(self):
         self.run_js("""
           for(const mode of ['dialog','saving','previewing','reviewing','pending','error','busy']){
-            clear(main);serverTicks.clear();state.profile={id:'matt',role:'admin',space:'home'};const v=draw(1);await settle();const step=stepOf(v);
+            clear(main);state.profile={id:'matt',role:'admin',space:'home'};const v=draw(1);await settle();const step=stepOf(v);
             outside();v.ticks[0].set(true);let modal;
             if(mode==='dialog')modal=openSheet('Current sheet');if(['saving','previewing','reviewing'].includes(mode))v[mode]=true;
             if(mode==='pending')v.progress.pending.set(v.ticks[0].id,{done:true});if(mode==='error')v.progress.error='Fixture';if(mode==='busy')v.progress.busy=true;
@@ -119,7 +119,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_stale_controls_and_queued_focusout_never_change_current_plan_or_outside_focus(self):
         self.run_js("""
           for(const mode of ['profile','route','permission','replacement','disposed','dialog','saving','previewing','reviewing']){
-            clear(main);serverTicks.clear();state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
+            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
             const v=draw(1);await settle();const step=stepOf(v);v.ticks[0].set(true);v.ticks[0].node.focus();packStepsProgress(v);
             const place=outside();step.node.fire('focusout');let modal;
             if(mode==='profile')state.profile={id:'user1'};if(mode==='route')++routeToken;if(mode==='permission')state.may={see_home_records:false};
@@ -135,7 +135,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
           const d=item();d.steps=[];d.kit={sleeves:{state:'missing'},need:0};d.sleeves_need=0;
           media.matches=false;drawAssembly(plan([d]),routeToken);await settle();const v=packingProgressView,info=steps(v)[0];
           assert(info&&info.node.open&&!info.done);assert.equal(info.badge.textContent,'1');assert(packCanFinish(v));
-          renderAssemblyPlan(v,dataFor(1));await settle();outside();await remoteAll(v);const old=stepOf(v);old.summary.click();assert(old.manual===true);
+          renderAssemblyPlan(v,dataFor(1));await settle();outside();await checkAll(v);const old=stepOf(v);old.summary.click();assert(old.manual===true);
           const changed={...v.data,decks:v.data.decks.map(deck=>({...deck,version:'owned'}))};renderAssemblyPlan(v,changed);await settle();
           const fresh=stepOf(v);assert.notEqual(fresh.key,old.key);assert.equal(fresh.manual,null);assert(fresh.node.open&&!fresh.done);
         """)
@@ -170,7 +170,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_resize_focus_reveal_refuses_modal_busy_stale_view_and_outside_focus(self):
         self.run_js("""
           for(const mode of ['dialog','viewer','saving','previewing','reviewing','profile','route','permission','disposed','outside']){
-            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;serverTicks.clear();
+            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
             const v=draw(1,false);await settle();const target=stepOf(v).summary;target.focus();const before=target.scrolled||0;let modal;
             if(mode==='dialog'){modal=openSheet('Current modal');target.focus();}
             if(mode==='viewer'){fakeViewer();v.packViewerEntries[0].trigger.click();}
@@ -185,7 +185,7 @@ class AssemblyStepsUiTests(unittest.TestCase):
     def test_resize_queued_reveal_cannot_scroll_or_focus_after_ownership_changes(self):
         self.run_js("""
           for(const mode of ['focus','dialog','saving','previewing','reviewing','profile','route','new-plan','disposed']){
-            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;serverTicks.clear();
+            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
             const v=draw(1,false);await settle();const target=stepOf(v).summary;target.focus();const frames=[];requestAnimationFrame=fn=>frames.push(fn);
             resize(false);assert(frames.length);const before=target.scrolled||0;let modal;
             if(mode==='focus')outside();if(mode==='dialog')modal=openSheet('Later modal');

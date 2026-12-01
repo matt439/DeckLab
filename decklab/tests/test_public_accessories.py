@@ -133,9 +133,12 @@ class PublicAccessoryUiTests(unittest.TestCase):
           assert(view.root.querySelector('[data-id="mine"]').querySelector('.acc-mutate'));
           assert.equal(view.root.querySelector('[data-id="hers"]').querySelector('.acc-mutate'),null);
           assert.equal(kitRowsOf([row,hers],'sam').sleeves.length,0);
-          const route=ROUTES.find(r=>r.path==='accessories');
-          assert.equal(route.visible({space:'other'},{see_accessories:true}),true);
-          assert.equal(route.visible({space:'other'},{see_accessories:false}),false);
+          editor=null; location.hash='#/accessories';
+          const visits=[];
+          showAccessories=()=>visits.push('open'); showNoAccessories=()=>visits.push('denied');
+          route();
+          state.may.see_accessories=false; route();
+          same(visits,['open','denied']);
         """
         result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), scenario, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)

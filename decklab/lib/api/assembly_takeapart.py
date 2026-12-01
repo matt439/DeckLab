@@ -7,7 +7,7 @@ from collections import Counter
 import copy
 from dataclasses import replace
 
-from decklab.lib import cards, decks, pool, spaces
+from decklab.lib import cards, decks, pool
 from decklab.lib.decks import assembled, standins
 from decklab.lib.decks.decklist import BASIC_LANDS
 
@@ -71,9 +71,11 @@ def project(deck, stored, kit, profile=False):
     raw Sleeves/Deck box header here. A malformed physical record is explicitly unavailable;
     it cannot silently become the mutable intended list or an empty successful checklist.
     """
-    if deck is None or stored is None or deck.space != spaces.HOME or deck.kind not in decks.KINDS or deck.status != "built":
+    if deck is None or stored is None or deck.kind not in decks.KINDS or deck.status != "built":
         return None
     profile = guard.viewer() if profile is False else profile
+    if not guard.allowed(profile, "collection.edit", deck.space):
+        return None
     editable = guard.allowed(profile, "deck.edit", deck)
     denied = None if editable else "You cannot change this deck."
     answer = {"available": False, "reason": None, "can_take_apart": False, "why_not": denied,

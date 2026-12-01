@@ -64,6 +64,7 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(set(scope.FILTERS) & scope.EXCLUDED)
         self.assertIn("public.upgrade_checklist", scope.EXCLUDED)
         self.assertIn("public.deck_upgrade_checklist", scope.EXCLUDED)
+        self.assertNotIn("public.packing_checklist", dict(export.TABLES))
         with self.assertRaises(ValueError):
             scope.included("public.future_private_table")
         for name in ("public.profile_email", "public.wishlist_entry", "audit.change_set"):

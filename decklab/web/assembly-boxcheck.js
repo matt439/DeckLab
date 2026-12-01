@@ -58,7 +58,7 @@ function packBoxCheckCanResume(deck, evidence) {
 
 function packBoxCheckProgressReady(view) {
   const progress = view.progress;
-  return progress?.loaded && !progress.busy && !progress.pending.size && !progress.error;
+  return progress?.loaded && packChecklistWritable(view) && !progress.busy && !progress.pending.size && !progress.error;
 }
 
 function packOpenRequestedBoxCheck(view) {
@@ -75,8 +75,7 @@ function packOpenRequestedBoxCheck(view) {
 }
 
 function packBoxCheckButton(view, deck) {
-  if (!deck.box_check || deck.completion?.status !== "built" || !/^(casual|commander)\/[^/]+$/.test(deck.id)
-      || ownSpace() !== HOME_SPACE || !seesHomeInventory(state.may)) return null;
+  if (!deck.box_check || deck.completion?.status !== "built" || !ownBoxDeck(deck.id)) return null;
   const data = view.data, recipe = JSON.stringify(view.selected.map(packSelectedChoice));
   const button = el("button", { type: "button", class: "btn pack-box-check", "data-box-check-deck": deck.id, onclick: () => {
       if (!assemblyActive(view) || view.hash !== location.hash || view.data !== data || !data.decks.includes(deck)
@@ -84,7 +83,7 @@ function packBoxCheckButton(view, deck) {
           || view.boxCheckRefresh?.data === data || document.querySelector("dialog[open]")
           || recipe !== JSON.stringify(view.selected.map(packSelectedChoice))) return;
       if (!packBoxCheckProgressReady(view)) {
-        view.message.textContent = "Save or check the shared packing ticks before opening a box check."; return;
+        view.message.textContent = "Save or review your packing checklist before opening a box check."; return;
       }
       packReviewBoxCheck(view, deck);
     } });
@@ -155,7 +154,7 @@ function packReviewBoxCheck(view, deck) {
   ctx.sheet.dialog.classList.add("box-check-sheet");
   const owner = () => assemblyActive(view) && ctx.token === routeToken && ctx.profile === state.profile?.id
     && view.hash === location.hash && view.root === root && view.data === data && view.seq === seq && data.decks.includes(deck)
-    && recipe === JSON.stringify(view.selected.map(packSelectedChoice)) && ownSpace() === HOME_SPACE && seesHomeInventory(state.may)
+    && recipe === JSON.stringify(view.selected.map(packSelectedChoice)) && canPackCollection(deckSpaceOf(deck.id))
     && original === JSON.stringify([deck.box_check, deck.take_apart]);
   const current = () => owner() && assemblySheetHere(ctx);
   const here = () => current() && [...document.querySelectorAll("dialog[open]")].at(-1) === ctx.sheet.dialog;

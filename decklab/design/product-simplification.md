@@ -17,7 +17,7 @@ One account manages a physical collection. Any number of people can play its dec
 | Workflow | Today | Planned treatment |
 |---|---|---|
 | Find cards, manage storage and kit, build and evaluate lists | Personal spaces already have their own cards, decks, tokens, storage and accessories. | Decks and kit belong to the collection. Remove the **Played by** field, player filters, accessory-owner choices and hand-off steps. Keep which sleeves and box a deck uses, their quantities and where the cards are. |
-| Pack and check a deck box | Full packing, saved box checks and repairs use the home pool. Personal spaces can already do a temporary deck scan. | Pack one or several decks, save and resume a single checklist, confirm box contents, correct a discrepancy and take a deck apart. Retire the live checklist synchronization between players. |
+| Pack and check a deck box | Home and personal collectors can pack their own decks together, resume one checklist under the same account, confirm what is in a box and take a deck apart. | Preserve this workflow through the home kit conversion. |
 | Decide what to buy | Personal spaces can copy shortages across their own decks and keep private checklists. The full Shopping page and purchase queue are home-only. | Give every collector a direct route to select decks, count competing copies once and copy the resulting list. The account's wants and checklists are private to that account. |
 | Record orders and deliveries | Orders, product records and receipts belong to home. Personal spaces have no incoming orders. | All collectors can finish and copy a shopping list. Home keeps its purchase queue, orders and receipts. Extending those to personal spaces would reopen E6-S22 in a separate change. [Order stories](stories.md#e6-record-orders-and-receive-cards) |
 
@@ -43,7 +43,11 @@ Put **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes** under Co
 | QR codes on deck and intact-product labels | Print the ordinary label with enough information to identify the box. |
 | Capacity forecasts after pending deliveries | Show current occupancy and capacity warnings, sleeve shortages, and whether the deck fits its box. Incoming card quantities still count in Shopping. |
 
+**First packing slice (1 December).** Open **Collection → Pack decks** to compare up to twelve lists against the collector’s physical copies. Deck selection, list version, copy priorities, kit and printing choices, and checked pulls can be resumed by the same profile. Reopening checks the current plan. A changed physical plan needs a fresh review, and an older device cannot overwrite a newer checklist. Confirming a build reserves the copies for that deck. Taking it apart frees them in the same collection. The existing home player and accessory ownership rules apply until the conversion above.
+
 **Completion check.** Give two decks one loose copy they both need. Preview both together and show the one-copy shortage. Choose the deck to pack, select its kit and tick a pull. Close and reopen the checklist under the same account. The selected deck, list, choices and ticks return. Confirm the build and check that the other deck still needs a copy. Take the first deck apart and confirm the copy is free again. Repeat in a separate collection. Its copies cannot fill the first collection’s shortage, and a public reader cannot change either box.
+
+The [Chromium walkthrough](../ui_review/packing-checklist.js) passed this sequence for home and personal collectors in separate browser sessions. The [build fixtures](../tests/test_packing_collection_build.py) check public write refusals. The [database tests](../tests/test_packing_checklist_pg.py) check concurrent saves and migration from the former shared ticks.
 
 ### 3. Put deck evaluation on the deck
 

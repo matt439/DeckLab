@@ -3,7 +3,7 @@ from collections import Counter
 import csv
 from dataclasses import replace
 
-from decklab.lib import cards, decks, inventory, pool, spaces
+from decklab.lib import cards, decks, inventory, pool
 from decklab.lib.decks import assembled, standins
 
 from . import common, guard
@@ -92,9 +92,6 @@ def _plan_available(deck, version, rows, selected, fingerprint, profile):
     from . import assembly
     from .assembly_completion import CHANGED
 
-    if deck.space != spaces.HOME:
-        raise ApiError(400, "A packing-plan context is only for the home decks.")
-    guard.require_sees_home_records(profile)
     try:
         plan = assembly._preview(selected, profile=profile)
     except (ValueError, OSError, csv.Error) as error:

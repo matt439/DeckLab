@@ -8,7 +8,7 @@ decks/<kind>/<slug>.md and retired/decks/<kind>/<slug>.md (the last saved text),
 Saved physical stock counts and discrepancies are in collection-audits.json.
 
 manifest.json binds those files to a deterministic, space-scoped database SHA.
-The SHA also covers histories, aliases, wishlist, upgrade checklist, settings, switches, editor drafts
+The SHA also covers histories, aliases, wishlist, upgrade and packing checklists, settings, switches, editor drafts
 kept for later (migrations 0018 and 0019) and related play records, without putting their
 contents in the artifact. It excludes global
 revision counters and audit rows, so another space's unrelated save doesn't make
@@ -126,6 +126,12 @@ def snapshot(c, space, *, details=False, personal=False):
             "join deck d on d.id = r.deck_id where p.space_id = %s or d.space_id = %s", (space, space))), key=_json)
         if linked_checklists:
             data["deck_upgrade_checklists"] = linked_checklists
+    if not personal and c.execute("select to_regclass('public.packing_checklist') is not null").fetchone()[0]:
+        packing = [row[0] for row in c.execute(
+            "select to_jsonb(r) from packing_checklist r join profile p on p.id = r.profile_id "
+            "where p.space_id = %s or r.space_id = %s order by r.profile_id, r.space_id", (space, space))]
+        if packing:
+            data["packing_checklists"] = packing
     # A new deck's drafts (migration 0019): the member's own, and any in the member's space. Only
     # when there are some, so an export made before the migration still matches without them.
     if not personal and c.execute("select to_regclass('public.new_deck_draft') is not null").fetchone()[0]:

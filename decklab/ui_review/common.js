@@ -236,7 +236,10 @@ class Review {
       const method = request.method();
       const same = url.origin === this.origin;
       const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements', '/api/goldfish/what-if'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check)) {
+      const packing = this.suite === 'packing-checklist' && same && method === 'POST'
+        && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
+          '/api/accessories/assign', '/api/deck/save'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -245,7 +248,8 @@ class Review {
         if (telemetry) return route.fulfill({status: 204, body: ''});
         return route.abort('blockedbyclient');
       }
-      this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
+      if (packing) this.report.network.packing_requests = (this.report.network.packing_requests || 0) + 1;
+      else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });
     return context;

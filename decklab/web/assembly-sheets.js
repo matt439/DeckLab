@@ -65,8 +65,8 @@ function packTakeApartButton(view, deck) {
           || !button.isConnected || !view.results.contains(button) || view.previewing || view.reviewing || view.saving
           || document.querySelector("dialog[open]") || recipe !== JSON.stringify(view.selected.map(packSelectedChoice))) return;
       const progress = view.progress;
-      if (!progress?.loaded || progress.busy || progress.pending.size || progress.error) {
-        view.message.textContent = "Save or check the shared packing ticks before opening the take-apart checklist.";
+      if (!progress?.loaded || !packChecklistWritable(view) || progress.busy || progress.pending.size || progress.error) {
+        view.message.textContent = "Save or review your packing checklist before opening the take-apart checklist.";
         return;
       }
       packReviewTakeApart(view, deck);
@@ -246,8 +246,10 @@ function packReviewBuilt(view) {
       }
       return "";
     }
-    function sync() {
+    function sync(event) {
+      if (event && !assemblySheetHere(ctx)) return;
       for (const form of forms) draft[form.id] = Object.fromEntries(Object.entries(form.inputs).map(([key, input]) => [key, input.value || null]));
+      if (event) packSaveChecklist(view);
       error.textContent = boxProblem();
       actions();
     }

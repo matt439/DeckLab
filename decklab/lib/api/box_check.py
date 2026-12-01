@@ -1,7 +1,7 @@
-"""Physical card counts for ordinary built decks and home box-check saves.
+"""Physical card counts and saved box checks for ordinary built decks.
 
 Home and member deck pages can audit their own space's physical copies by name.
-The home box check can separately save a date and explicitly chosen printing details.
+The collector can save a date and explicitly chosen printing details.
 """
 from collections import Counter
 from datetime import date
@@ -9,7 +9,7 @@ import hashlib
 import json
 import re
 
-from decklab.lib import cards, decks, inventory, spaces
+from decklab.lib import cards, decks, inventory
 from decklab.lib.decks import assembled, boxcheck, printings
 
 from . import assembly_takeapart, guard
@@ -42,10 +42,10 @@ def resume_key(deck, stored, recipe):
 
 def project(deck, stored, checklist, profile=False):
     """Build-decks metadata after its existing physical-content and inventory guards."""
-    if deck is None or stored is None or deck.space != spaces.HOME or deck.kind not in decks.KINDS or deck.status != "built":
+    if deck is None or stored is None or deck.kind not in decks.KINDS or deck.status != "built":
         return None
     profile = guard.viewer() if profile is False else profile
-    if not guard.sees_home_records(profile) or not guard.sees_deck(deck, profile):
+    if not guard.allowed(profile, "collection.edit", stored.space) or not guard.sees_deck(deck, profile):
         return None
     available = checklist is not None and checklist.get("available") is True
     editable = available and guard.allowed(profile, "deck.edit", deck)
@@ -73,9 +73,7 @@ def checked(data, profile):
     are interpreted; result is boxcheck.compare's answer."""
     kind, slug, path = _deck_file(data["id"])
     stored = _stored(data["id"], viewer=profile)
-    guard.require_sees_home_records(profile)
-    if stored.space != spaces.HOME:
-        raise ApiError(403, "Box checks are for the home decks.")
+    guard.require(profile, "collection.edit", stored.space)
     deck = _parse_file(stored.data, kind, slug, path, stored.id)
     guard.require(profile, "deck.edit", deck)
     if not isinstance(data["expect"], str) or not SHA.fullmatch(data["expect"]):
@@ -154,7 +152,7 @@ def save_box_check(body):
     try:
         checked_on = _box_check_today()
         boxcheck.record_date(deck, checked_on)
-        owned = printings.capacity(inventory.current().collection(spaces.HOME).rows) if picks else {}
+        owned = printings.capacity(inventory.current().collection(stored.space).rows) if picks else {}
         printings_changed = box_check_printings.apply(deck, picks, owned)
         text = decks.render_deck_file(deck)
     except (ValueError, decks.DeckFileError) as error:

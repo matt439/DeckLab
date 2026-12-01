@@ -14,6 +14,9 @@ At the Library index, only a clean null check date on a readable ordinary home
 built summary is omitted, for the fixture's home viewers and top-level script.
 Build decks' printing_choices (the "Which printing?" offers) are omitted only when
 well formed, and a deck page's printings_in_box only when it records nothing.
+The historical packing scenarios use the home collection. Only their home-space
+marker and a well-formed checklist receipt are additive.
+The member's refusal for a home deck now names the packing workflow.
 """
 import copy
 import hashlib
@@ -255,9 +258,16 @@ def normalise(dump):
                 for summary in summaries:
                     if _default_library_box_check(summary):
                         summary.pop("box_check")
-        for plan in (mine.get("assembly") or {}).values():
+        for deck_id, plan in (mine.get("assembly") or {}).items():
             if not isinstance(plan, dict):
                 continue
+            if (viewer == "user2" and deck_id.startswith(("casual/", "commander/", "product/", "pairing/"))
+                    and plan == {"__error__": "ApiError: The shopping list, deliveries and packing plan are private."}):
+                plan["__error__"] = "ApiError: You can only pack decks in your own collection."
+            if (viewer in (None, "matt", "user1", "(local)") and plan.get("space") == "home"
+                    and _hash(plan.get("plan_key")) and isinstance(plan.get("decks"), list)):
+                plan.pop("space")
+                plan.pop("plan_key")
             if _default_take_along(plan):
                 plan.pop("take_along", None)
             default_boxes, names, all_default = 0, set(), True

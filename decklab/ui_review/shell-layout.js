@@ -172,11 +172,19 @@ async function navigationChecks(page, result) {
   await nav.getByRole('button',{name:/^More destinations/}).click();
   const more = page.locator(mobile ? '#more-sheet' : '#nav-more-menu');
   await more.waitFor();
-  for(const target of ['help','play','matchups']) assert(await more.locator(`a[data-route=${target}]`).isVisible());
-  assert.equal(await more.locator('a[data-route=assembly]').isVisible(),isHome);
+  for(const target of ['help','matchups']) assert(await more.locator(`a[data-route=${target}]`).isVisible());
+  for(const target of ['assembly','tokens','accessories']) assert.equal(await more.locator(`a[data-route=${target}]`).count(),0);
   await more.locator('a[data-route=help]').click();
   await page.getByRole('heading',{name:'Help',level:1,exact:true}).waitFor();
   assert.equal(await more.isVisible(),false);
+  await nav.getByRole('link',{name:'Collection',exact:true}).click();
+  const tools = page.getByRole('navigation',{name:'Collection tools'});
+  for(const label of ['Pack decks','Storage map','Tokens','Sleeves & boxes']) {
+    await tools.getByRole('link',{name:label,exact:true}).waitFor();
+  }
+  await tools.getByRole('link',{name:'Tokens',exact:true}).click();
+  await page.locator('h1').filter({hasText:/tokens/i}).waitFor();
+  assert.equal(await nav.getByRole('link',{name:'Collection',exact:true}).getAttribute('aria-current'),'page');
   if(isHome) {
     await page.locator('#avatar-button').click();
     await page.getByRole('link',{name:'Administration',exact:true}).click();

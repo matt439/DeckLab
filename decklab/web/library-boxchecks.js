@@ -20,18 +20,15 @@ function libBoxFilterHash(params, filters) {
   if (mode === "before" && libBoxDate(filters.checked_before)) params.set("checked_before", filters.checked_before);
 }
 
-function libBoxChecksAllowed() { return Boolean(state.profile) && ownSpace() === HOME_SPACE && seesHomeInventory(state.may); }
-
 function libBoxDeckScope(deck) {
   return deck && !deck.error && deck.status === "built" && ["casual", "commander"].includes(deck.kind)
-    && typeof deck.id === "string" && /^(casual|commander)\/[^/]+$/.test(deck.id)
-    && (deck.space || deckSpaceOf(deck.id)) === HOME_SPACE;
+    && ownBoxDeck(deck.id) && (!deck.space || deck.space === ownSpace());
 }
 
 /** An omitted or malformed object is unknown/outside scope, never an unrecorded date. */
 function libBoxCheckRecord(deck) {
   const record = deck?.box_check;
-  return libBoxChecksAllowed() && libBoxDeckScope(deck) && record && typeof record === "object" && !Array.isArray(record)
+  return libBoxDeckScope(deck) && record && typeof record === "object" && !Array.isArray(record)
     && Object.hasOwn(record, "checked_on") && (record.checked_on === null || libBoxDate(record.checked_on)) ? record : null;
 }
 
@@ -47,25 +44,25 @@ function libMatchesBoxCheck(deck, filters) {
 function libBoxCheckIssue(data, filters) {
   const mode = libBoxMode(filters.box_check);
   if (!mode) return { blocking: false, text: "" };
-  if (!libBoxChecksAllowed()) return { blocking: true, text: "Check dates aren't available in this Library. Clear this filter to see decks." };
+  if (!canPackCollection()) return { blocking: true, text: "Check dates aren't available in this Library. Clear this filter to see decks." };
   if (mode === "before" && !libBoxDate(filters.checked_before)) return {
     blocking: true, text: "Choose a date to show decks checked strictly before it. No cutoff date has been chosen." };
   const scoped = (data.decks || []).filter(libBoxDeckScope), reliable = scoped.filter(libBoxCheckRecord);
   if (!reliable.length) return { blocking: true, text: scoped.length
     ? "Check dates aren't available for these decks. Reload the Library or clear this filter."
-    : "Box check filters apply to built home decks. None are available here." };
-  return { blocking: false, text: "Box check filters apply to built home decks."
+    : "This collection has no built decks to check." };
+  return { blocking: false, text: "Box check filters apply to this collection's built decks."
     + (reliable.length < scoped.length ? " Decks without check-date information are excluded." : "") };
 }
 
 function libBoxCheckChoices() {
-  return libBoxChecksAllowed() ? [["box_check", "Box check date", [["", "Any check date"],
+  return canPackCollection() ? [["box_check", "Box check date", [["", "Any check date"],
     ["unrecorded", "No check date recorded"], ["before", "Checked before…"]]]] : [];
 }
 
 /** One retained native date input per surface; no age or today's date is inferred. */
 function libBoxCutoff(id, filters, set, shown = false, current = () => true) {
-  if (!libBoxChecksAllowed()) return { node: null, sync: () => {} };
+  if (!canPackCollection()) return { node: null, sync: () => {} };
   let accepted = libBoxDate(filters.checked_before) || "";
   const input = el("input", { id, type: "date", value: accepted, "aria-describedby": id + "-hint" });
   const node = el("label", { class: shown ? "field" : "field lib-select", for: id },

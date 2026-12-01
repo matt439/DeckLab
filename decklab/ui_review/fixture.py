@@ -175,7 +175,7 @@ def _seed_kept_draft(fixture):
     fixture.state.deck_draft_put("matt", HOME, "target", content, 0, device="Synthetic review device")
 
 
-def _install_handler(fixture, runtime, run_id):
+def _install_handler(fixture, runtime, run_id, *, packing=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -190,6 +190,11 @@ def _install_handler(fixture, runtime, run_id):
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if packing and self.command == "POST" and path in {
+                    "/api/assembly/preview", "/api/assembly/checklist", "/api/assembly/built",
+                    "/api/accessories/assign", "/api/deck/save",
+                }:
+                    return super()._route()
                 if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements", "/api/goldfish/what-if"}:
                     raise ApiError(403, "This synthetic review fixture permits only reads and dry-run deck checks.")
                 return super()._route()
@@ -255,7 +260,7 @@ def _install_handler(fixture, runtime, run_id):
 
 
 @contextlib.contextmanager
-def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
+def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -325,9 +330,12 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
         family_data.seed(fixture)
         from . import receipt_data
         receipt_data.seed(fixture)
+        if packing:
+            from .packing_data import seed
+            seed(fixture)
         (runtime / "profile.txt").write_text("matt\n", encoding="utf-8")
         (runtime / "case.txt").write_text("complete\n", encoding="utf-8")
-        _install_handler(fixture, runtime, run_id)
+        _install_handler(fixture, runtime, run_id, packing=packing)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -356,6 +364,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--packing", action="store_true", help="Seed writable disposable packing checklists")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -366,7 +375,7 @@ def main(argv=None):
     cleanup = {"fixture_type": FIXTURE_TYPE, "run_id": args.run_id, "stopped": False,
                "temporary_root_removed": False}
     try:
-        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True) as fixture:
+        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True, packing=args.packing) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

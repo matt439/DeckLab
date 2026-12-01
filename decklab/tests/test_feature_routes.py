@@ -13,7 +13,7 @@ from decklab.lib.api import deck_cuts, edhrec
 from decklab.lib.api import bracket_fixes
 from decklab.lib.api import forge_pods
 from decklab.lib.api import small_swaps
-from decklab.lib.api import (accessories, activity, activity_undo, assembly, assembly_completion, assembly_ticks, collection, compare, comparison_lists, cover, editor, history, play_records,
+from decklab.lib.api import (accessories, activity, activity_undo, assembly, assembly_checklist, assembly_completion, collection, compare, comparison_lists, cover, editor, history, play_records,
                              precon_coverage, precon_trial, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens)
 from decklab.tests.test_server import ServerTestCase, WRITE
 
@@ -25,6 +25,7 @@ GETS = (
     ("/api/cards/combos", card_combos, "card_combos", "name=Rhystic+Study", {"name": "Rhystic Study"}),
     ("/api/cards/copies", card_details, "copies_view", "name=Llanowar+Elves&space=home", {"name": "Llanowar Elves", "space": "home"}),
     ("/api/collection", collection, "collection_view", "q=elves&color=G&limit=3", {"q": "elves", "color": "G", "limit": "3"}),
+    ("/api/assembly/checklist", assembly_checklist, "checklist_view", "", {}),
     ("/api/assembly", assembly, "assembly_view", "deck=casual%2Fgruul-test&version=owned",
      {"deck": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/shared", compare, "shared_view", "a=casual%2Fgruul-test&av=target&b=commander%2Felf-commander&bv=owned",
@@ -63,7 +64,7 @@ POSTS = (
     ("/api/activity/undo", activity_undo, "apply_undo"),
     ("/api/assembly/preview", assembly, "assembly_preview"),
     ("/api/assembly/built", assembly_completion, "mark_built"),
-    ("/api/assembly/ticks", assembly_ticks, "packing_ticks"),
+    ("/api/assembly/checklist", assembly_checklist, "save_checklist"),
     ("/api/receipt/preview", receipts, "preview_receipt"),
     ("/api/receipt/apply", receipts, "apply_receipt"),
     ("/api/shopping/check", shopping, "resolve_check"),

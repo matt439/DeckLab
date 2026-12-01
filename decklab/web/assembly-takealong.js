@@ -1,4 +1,4 @@
-/* One optional take-along checklist for already-built decks. Shared packing ticks store its
+/* One optional take-along checklist for already-built decks. The collector's checklist stores its
  * checks; neither checking it nor printing it changes a physical build, kit or inventory. */
 "use strict";
 
@@ -12,7 +12,7 @@ function assemblyTakeAlongTick(row) {
 function assemblyTakeAlongHere(view, data, model, button) {
   const owner = view.takeAlong;
   try {
-  return assemblyActive(view) && view.hash === location.hash && seesHomeInventory(state.may)
+  return assemblyActive(view) && view.hash === location.hash && canPackCollection()
     && view.data === data && data.take_along === model && model.available === true
     && owner?.model === model && owner.button === button && owner.data === data && owner.profile === state.profile
     && owner.main === document.getElementById("main") && owner.main?.isConnected && owner.main.contains(view.root)
@@ -61,7 +61,7 @@ function assemblyTakeAlong(view, data) {
   const actions = el("div", { class: "actions" }, button);
   const section = el("section", { class: "panel pack-extra pack-takealong" },
     el("h2", { text: "Take-along list" }),
-    el("p", { class: "sub", text: "For these built decks. These optional checks are shared and don't change the decks or their cards." }),
+    el("p", { class: "sub", text: "Tick the decks and accessories you want to take with you." }),
     actions,
     el("h3", { text: "Decks" }), el("ul", { class: "pack-list" }, model.decks.map(assemblyTakeAlongTick)),
     model.counters.length ? [el("h3", { text: "Counters and dice" }),

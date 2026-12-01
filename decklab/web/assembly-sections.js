@@ -133,7 +133,7 @@ function deckAssemblySection(data) {
   const packed = info || scan || summary.status === "built";
   if (!packed) return deckStandinsSection(data);
   const label = typeof offersBoxLabel === "function" && offersBoxLabel(data);
-  const review = info && ownSpace() === HOME_SPACE && space === HOME_SPACE && seesHomeInventory(state.may);
+  const review = info && canPackCollection(space);
   const reviewVersion = data.versions?.includes(info?.version) ? info.version : data.version;
   const token = routeToken, profile = state.profile?.id;
   const current = () => {
@@ -150,7 +150,7 @@ function deckAssemblySection(data) {
       current: () => current() && space === ownSpace(),
       followUpText: "Recount the physical cards and check each section of the box. If something is missing, look in storage and other boxes before changing your collection.",
       followUp: checkAddress ? { label: "Check packed cards by hand", run: () => {
-        if (!current() || ownSpace() !== HOME_SPACE || !seesHomeInventory(state.may)) return;
+        if (!current() || !canPackCollection(space)) return;
         requestBoxCheck(checkAddress, summary.id);
         location.hash = checkAddress;
       } } : null,

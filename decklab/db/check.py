@@ -15,7 +15,7 @@ as {name, ok, warning, detail, seconds}:
   tables"); a refresh that can't be worked out (no card data, an incomplete pool while a forced
   order is on the way, an unknown card) is a warning too, saying why: the decks' own
   invariants below fail for a deck whose text is missing or wrong;
-- printings in box: built home decks whose Printings in box line can't all be true (a card the
+- printings in box: built decks whose Printings in box line can't all be true (a card the
   box no longer holds, a printing the collection no longer has enough copies of), as a WARNING
   only: a collection edit may make a record stale, and the deck page says so until it's fixed;
 - the decks' invariants, in SQL and Python: aliases are flat, keep one space and kind, refer
@@ -148,15 +148,21 @@ def _deck_tables():
 
 
 def _printings_in_box():
-    from decklab.lib import pool
-    try:
-        in_use = pool.load_pool().in_use
-    except (ValueError, OSError, RuntimeError) as e:
-        return True, True, f"not checked: the pool can't be read ({e})"
-    stale = [f"{item.title}: {why}" for item in in_use for why in item.recorded_stale]
-    if stale:
-        return True, True, f"{_plural(len(stale), 'part')} out of date: " + _listed(stale)
-    return True, False, "every record can be true"
+    from decklab.lib import pool, spaces
+    problems = []
+    for space in spaces.space_ids():
+        try:
+            in_use = pool.load_pool(space).in_use
+        except (ValueError, OSError, RuntimeError) as e:
+            problems.append(f"home pool couldn't be read ({e})" if space == spaces.HOME
+                            else "a separate collection couldn't be checked")
+            continue
+        stale = [f"{item.title}: {why}" for item in in_use for why in item.recorded_stale]
+        if stale:
+            counts = f"{_plural(len(stale), 'part')} out of date"
+            problems.append(counts + ": " + _listed(stale) if space == spaces.HOME
+                            else counts + " in a separate collection")
+    return True, bool(problems), _listed(problems) if problems else "every record can be true"
 
 
 # ------------------------------------------------------------------ the database's invariants
@@ -516,6 +522,8 @@ def _space_departures(c):
             references += (("deck_upgrade_checklist", "t.profile_id = d.space_id or starts_with(t.deck_id, d.space_id || '/')"),)
         if c.execute("select to_regclass('public.collection_section_audit') is not null").fetchone()[0]:
             references += (("collection_section_audit", "t.space_id = d.space_id"),)
+        if c.execute("select to_regclass('public.packing_checklist') is not null").fetchone()[0]:
+            references += (("packing_checklist", "t.profile_id = d.space_id or t.space_id = d.space_id"),)
         if ids:
             for table, condition in references:
                 count = c.execute(f"select count(*) from {table} t where exists "

@@ -6,7 +6,7 @@ from decklab.tests.test_workspace_ui import NODE, WEB
 
 
 SETUP = """
-  const openFinish = (decks=[item()]) => { drawAssembly(plan(decks),routeToken);return packingProgressView; };
+  const openFinish = (decks=[item()]) => { drawChecklist(plan(decks));return packingProgressView; };
   const two = () => { const a=item(),b=item('casual/b','owned');
     a.title=b.title='Same deck title';a.steps[0].storage=3;b.steps[0].storage=1;return [a,b]; };
   const reason = v => v.finish.message;
@@ -74,15 +74,16 @@ class AssemblyFinishUiTests(unittest.TestCase):
           assert(!v.ticks[1].done);assert(v.ticks[1].node===original);same(calls,[]);
         """)
 
-    def test_polling_retains_focused_reason_meter_primary_and_allows_ready_read_only_poll(self):
+    def test_save_retains_the_focused_reason_meter_and_primary_action(self):
         self.run_js("""
-          const v=openFinish();await settle();checkCards();await settle();const p=v.bar.progress,button=builtButton(),message=reason(v);
-          message.focus();let resolvePoll;apiWrite=(path,body)=>new Promise(resolve=>{assert.equal(path,'/api/assembly/ticks');
-            resolvePoll=()=>resolve({ticks:body.ids});});
-          const pending=packSync(v);assert(v.progress.busy);assert(packCanFinish(v));assert(!builtBlocked());
+          const v=openFinish();await settle();const p=v.bar.progress,button=builtButton(),message=reason(v);
+          message.focus();let release;apiWrite=(path,body)=>new Promise(resolve=>{
+            assert.equal(path,'/api/assembly/checklist');release=()=>resolve(storeChecklist(body));});
+          checkCards();await settle();assert(!packCanFinish(v));assert(builtBlocked());
           assert(v.bar.progress===p&&p.meter.isConnected&&reason(v)===message&&builtButton()===button);
-          assert(document.activeElement===message);resolvePoll();await pending;await settle();
-          assert(v.bar.progress===p&&reason(v)===message&&builtButton()===button);assert(document.activeElement===message);
+          assert(document.activeElement===message);release();await settle();
+          assert(packCanFinish(v));assert(!builtBlocked());assert(document.activeElement===message);
+          assert(v.bar.progress===p&&reason(v)===message&&builtButton()===button);
           assert.equal(p.copies.textContent,'2 / 2');assert.equal(p.meter.getAttribute('value'),'2');
         """)
 
@@ -90,9 +91,9 @@ class AssemblyFinishUiTests(unittest.TestCase):
         self.run_js("""
           const v=openFinish();await settle();const calls=[];mockApi((p,b)=>{calls.push([p,b]);throw new Error('no activation');});
           v.progress.loaded=false;packProgress(v);builtButton().click();assert(document.activeElement===reason(v));
-          assert.equal(reason(v).textContent,'Loading shared progress.');v.progress.loaded=true;
+          assert.equal(reason(v).textContent,'Loading your checklist.');v.progress.loaded=true;
           v.progress.pending.set('fixture',{done:true});packProgress(v);builtButton().click();
-          assert.equal(reason(v).textContent,'Saving shared progress.');assert(document.activeElement===reason(v));v.progress.pending.clear();
+          assert.equal(reason(v).textContent,'Saving your checklist.');assert(document.activeElement===reason(v));v.progress.pending.clear();
           packSaving(v,true);assert(!builtButton().disabled);builtButton().click();assert(document.activeElement===reason(v));
           assert.equal(reason(v).textContent,'Marking built.');packSaving(v,false);
           v.previewing=true;packProgress(v);builtButton().click();assert(document.activeElement===reason(v));
@@ -104,8 +105,8 @@ class AssemblyFinishUiTests(unittest.TestCase):
 
     def test_retry_and_refresh_are_resolved_fresh_and_focused_without_activation(self):
         self.run_js("""
-          const v=openFinish();await settle();let calls=0;apiWrite=async()=>{calls++;throw new Error('no requests');};
-          v.progress.error='Fixture unavailable';packProgressNotice(v);packProgress(v);const retry=v.progressNote.querySelector('button');
+          const v=openFinish();await settle();let calls=0;apiWrite=async()=>{calls++;throw new Error('Fixture unavailable');};
+          checkCards();await settle();const retry=v.progressNote.querySelector('button');assert(retry);calls=0;
           builtButton().click();assert(document.activeElement===retry);assert.equal(calls,0);
           v.previewing=true;packProgress(v);builtButton().click();assert(document.activeElement===reason(v));
           assert.equal(reason(v).textContent,'Updating the plan.');v.previewing=false;
@@ -133,7 +134,7 @@ class AssemblyFinishUiTests(unittest.TestCase):
     def test_deferred_hidden_task_reveal_never_moves_later_focus_or_new_route(self):
         self.run_js("""
           for(const mode of ['focus','profile','route','new-plan','dialog','saving','disposed']){
-            clear(main);serverTicks.clear();state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
+            clear(main);state.profile={id:'matt',role:'admin',space:'home'};state.may=null;
             window.matchMedia('(min-width: 1000px)').matches=false;const v=openFinish(two());await settle();
             v.ticks[0].node.click();await settle();const frames=[];requestAnimationFrame=fn=>frames.push(fn);
             builtButton().click();const target=v.ticks[1].node,scrolled=target.scrolled;assert(document.activeElement===target);
@@ -170,7 +171,7 @@ class AssemblyFinishUiTests(unittest.TestCase):
     def test_current_preview_error_clears_bar_but_stale_error_cannot_remove_new_plan_bar(self):
         self.run_js("""
           const v=openFinish();await settle();const data=v.data,previews=[];
-          apiWrite=(path,body)=>{if(path==='/api/assembly/ticks')return Promise.resolve({ticks:[]});
+          apiWrite=(path,body)=>{if(path==='/api/assembly/checklist')return Promise.resolve(storeChecklist(body));
             assert.equal(path,'/api/assembly/preview');return new Promise((resolve,reject)=>previews.push({resolve,reject}));};
           const oldRun=v.run(),newRun=v.run();previews[1].resolve({...data,selections:v.selected});await newRun;await settle();
           const fresh=v.bar;previews[0].reject(new Error('Stale fixture failure'));await oldRun;

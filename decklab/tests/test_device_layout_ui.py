@@ -386,8 +386,10 @@ class ShellTests(unittest.TestCase):
 
     def test_optional_tasks_live_in_more_at_both_densities(self):
         routes = _text("core.js")
-        for path in ("assembly", "matchups", "help"):
+        for path in ("matchups", "help"):
             self.assertRegex(routes, rf'path: "{path}",[^}}]*nav: "more"')
+        for path in ("assembly", "accessories", "tokens"):
+            self.assertRegex(routes, rf'path: "{path}",[^}}]*parent: "collection"')
         self.assertNotIn('path: "play",', routes)
         self.assertNotIn("nav-wide", _css("shell.css"))
         self.assertNotIn("nav-narrow", _css("shell.css"))

@@ -3,6 +3,7 @@
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { run } = require('./common.js');
+const { adaptChecklist } = require('./checklist-adapter.js');
 
 function payload(state, takealong=false) {
   const decks = ['Woodland reminders', 'A second deck with a long name'].map((title, index) => ({
@@ -24,7 +25,7 @@ function payload(state, takealong=false) {
     if(state==='failed') counters.error="Counters and dice couldn't be checked; the rest of the plan still works.";
     else counters.owned={ready:false,words:"Dice and counters can't be recorded yet: the database needs its migration 0020."};
   }
-  const data={decks, choices:decks.map(deck=>({id:deck.id,title:deck.title,versions:['target'],status:'building'})),
+  const data={decks, plan_key:'a'.repeat(64), choices:decks.map(deck=>({id:deck.id,title:deck.title,versions:['target'],status:'building'})),
     counters, tokens:[], token_plan:[], token_problems:[], sleeve_notes:[], rows:[], cards:{},
     ready:true, counts_confirmed:true, unresolved:[], warnings:[], totals:{waiting:0,missing:0},
     completion:{can_mark_built:false,reason:'Synthetic read-only plan.',decks:[]},
@@ -47,7 +48,7 @@ function payload(state, takealong=false) {
 
 run('assembly-counters', async review => {
   review.report.results=[];
-  review.report.scope='Counter-kind and built-deck take-along reminders; synthetic read and in-memory optional tick adapters only. Print CSS inspected with a stubbed system print call. No real-device acceptance.';
+  review.report.scope='Counter-kind and built-deck take-along reminders with a disposable in-memory checklist. Print CSS inspected with a stubbed system print call.';
   const specs=[];
   for(const theme of ['light','dark']) for(const state of ['ready','failed','unmigrated'])
     for(const width of (review.options.smoke?[393,820]:[393,820,1440]))
@@ -64,17 +65,11 @@ run('assembly-counters', async review => {
       const page=await context.newPage();
       review.observe(page,result.page_errors,result.http_errors);
       await page.route('**/api/assembly?*',route=>route.fulfill({status:200,json:payload(spec.state,spec.takealong)}));
-      const checked=new Set();result.syntheticTickPatches=[];
-      await page.route('**/api/assembly/ticks',async route=>{
-        assert.equal(route.request().method(),'POST');
-        const body=route.request().postDataJSON();
-        assert(body.ids.every(id=>id.includes('take-along|')),'Unexpected packing task in take-along adapter');
-        for(const change of body.changes||[]) {
-          assert(body.ids.includes(change.id));
-          if(change.done)checked.add(change.id);else checked.delete(change.id);
-          result.syntheticTickPatches.push({done:change.done});
-        }
-        return route.fulfill({status:200,json:{ticks:body.ids.filter(id=>checked.has(id))}});
+      result.checkedTasks=[];
+      await adaptChecklist(page, checklist=>{
+        const ticks = checklist?.ticks || [];
+        assert(ticks.every(id=>id.includes('take-along|')),'Unexpected task in take-along reminder checklist');
+        result.checkedTasks = ticks;
       });
       if(spec.takealong) await page.addInitScript(()=>{
         window.reviewPrintCalls=0;window.print=()=>window.reviewPrintCalls++;
@@ -89,7 +84,7 @@ run('assembly-counters', async review => {
         await ticks.first().check();
         await page.waitForFunction(()=>packingProgressView.progress.pending.size===0);
         assert.equal(await ticks.first().isChecked(),true);
-        assert.equal(result.syntheticTickPatches.length,1);
+        assert.equal(result.checkedTasks.length,1);
         await section.evaluate(node=>scrollTo(0,Math.max(0,scrollY+node.getBoundingClientRect().top-90)));
         result.metrics=await section.evaluate(node=>({text:node.innerText,
           overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}));

@@ -32,6 +32,8 @@ function showTerminology() {
     ["Packed in this box", "The recorded list in a physical deck box. Its copies are held for that deck until its build changes."],
     ["Substitute card", "A card you choose instead of another in a deck list."],
     ["Physical placeholder", "A marker you pack instead of the actual card."],
+    ["Pack decks", ["In your ", el("a", { href: "#/collection", text: "Collection" }),
+      ", choose Pack decks to see which cards to pull, move or return. Selecting two decks that need the same loose copy shows who gets it and who is short. Reopen Pack decks under the same profile to resume your checklist."]],
     ["Check physical cards", ["For loose cards, open the ", el("a", { href: "#/collection?view=map", text: "Collection storage map" }),
       " and choose a section. For a deck box, choose one of your ", el("a", { href: "#/library?status=built", text: "built decks" }),
       " and open Packed in this box on its Overview."]],

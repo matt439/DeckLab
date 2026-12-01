@@ -1,4 +1,4 @@
-"""Shared optional take-along checks and a scoped print action; no native browser or writes."""
+"""Optional take-along checks and a scoped print action; no native browser or writes."""
 import unittest
 
 from decklab.tests import test_assembly_completion_ui as completion
@@ -13,7 +13,7 @@ SETUP = r'''
       lines:['Used by Elves','A die or generic counter stands in']}],
     counter_note:'An estimate of kinds only.',counter_error:null,playmats:['My mat','Shared mat'],playmats_error:null});
   const takePlan=()=>({...plan([item()]),take_along:takeModel()});
-  const openTake=(data=takePlan())=>{drawAssembly(data,routeToken);return packingProgressView;};
+  const openTake=(data=takePlan(),resume=false)=>{drawChecklist(data,resume);return packingProgressView;};
   const takeTicks=()=>main.querySelector('.pack-takealong').querySelectorAll('input');
   let prints=0;window.print=()=>prints++;
 '''
@@ -24,7 +24,7 @@ class TakeAlongUiTests(unittest.TestCase):
     def run_js(self, scenario):
         completion.AssemblyCompletionUiTests.run_js(self, SETUP + scenario)
 
-    def test_optional_checks_share_progress_and_do_not_change_card_readiness(self):
+    def test_optional_checks_are_saved_with_the_checklist_and_do_not_change_card_readiness(self):
         self.run_js(r'''
           const data=takePlan(),v=openTake(data);await settle();
           const oldCardId=v.ticks.find(tick=>tick.tile).id;
@@ -37,7 +37,7 @@ class TakeAlongUiTests(unittest.TestCase):
           assert.equal(v.ticks.find(tick=>tick.tile).id,oldCardId);
           checkCards();await settle();assert(packCanFinish(v));
           assert.equal(v.bar.progress.state.textContent,'All packed.');
-          clear(main);const resumed=openTake(data);await settle();
+          clear(main);const resumed=openTake(data,true);await settle();
           assert(takeTicks()[0].checked);assert(!takeTicks()[1].checked);
           assert.equal(resumed.ticks.find(tick=>tick.tile).id,oldCardId);
           assert(main.querySelector('.pack-takealong').textContent.includes('Playmats to remember: My mat; Shared mat'));
@@ -51,7 +51,7 @@ class TakeAlongUiTests(unittest.TestCase):
           apiWrite=async()=>{throw new Error('Synthetic offline');};
           const check=takeTicks()[0];check.checked=true;check.fire('change');await settle();
           assert(v.progress.error);assert(packCanFinish(v));
-          assert(!v.finish.message.textContent.includes('Save shared progress'));
+          assert(!v.finish.message.textContent.includes('Save your checklist'));
         ''')
 
     def test_print_uses_the_same_visible_reminders_and_current_tick_state_only(self):
@@ -85,7 +85,7 @@ class TakeAlongUiTests(unittest.TestCase):
           for(const change of cases){
             clear(main);for(const dialog of document.querySelectorAll('dialog'))dialog.remove();
             state.profile={id:'matt',name:'Matt',space:'home',role:'admin',plays_as:'user'};
-            state.profiles=[state.profile];state.may={see_home_records:true};location.hash='#/assembly';
+            state.profiles=[state.profile];state.may={spaces:['home'],see_home_records:true};location.hash='#/assembly';
             const v=openTake();await settle();const button=v.takeAlong.button;
             change(v);button.click();assert.equal(prints,0);
           }

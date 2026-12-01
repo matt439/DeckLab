@@ -66,7 +66,7 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(reviewButton(sheet).disabled);
         ''')
 
-    def test_local_counts_cancel_and_reopen_make_no_requests_or_shared_packing_ticks(self):
+    def test_local_counts_cancel_and_reopen_make_no_requests_or_saved_packing_ticks(self):
         self.run_js(r'''
           const {sheet,view}=await openBox();const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Local counts must not write');};
           allFound(sheet);found(sheet,2,'1');extraCard(sheet);button(sheet.dialog,'Cancel').click();assert(!view.reviewing);assert.equal(calls.length,0);
@@ -74,17 +74,17 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(nums(fresh).every(input=>input.value===''));assert.equal(localChecks(fresh).length,7);assert.equal(calls.length,0);
         ''')
 
-    def test_deck_link_opens_the_count_after_shared_ticks_and_only_for_that_arrival(self):
+    def test_deck_link_opens_the_count_after_loading_the_checklist_and_only_for_that_arrival(self):
         self.run_js(r'''
           const data=boxPlan(),address=boxCheckAddress('casual/a','owned');
           location.hash=address;requestBoxCheck(address,'casual/a');
-          load=(path,token,draw)=>{assert.equal(path,'/api/assembly?deck=casual%2Fa&version=owned');return draw(data);};
-          let finish; apiWrite=(path,body)=>{
-            assert.equal(path,'/api/assembly/ticks');assert(!body.changes);
-            return new Promise(resolve=>{finish=resolve;});
+          let finish;
+          load=(paths,token,draw)=>{
+            same(paths,['/api/assembly?deck=casual%2Fa&version=owned','/api/assembly/checklist']);
+            finish=()=>draw([data,{space:'home',revision:0,checklist:null}]);
           };
           showAssembly(parseHash().params,routeToken);assert.equal(assemblySheets.size,0);
-          finish({ticks:[]});await settle();
+          finish();await settle();
           assert.equal(assemblySheets.size,1);
           const sheet=[...assemblySheets][0];assert(sheet.body.textContent.includes('Count the cards'));
           button(sheet.dialog,'Cancel').click();packProgress(packingProgressView);await settle();assert.equal(assemblySheets.size,0);
@@ -207,7 +207,7 @@ class BoxCheckUiTests(unittest.TestCase):
           }
         ''')
 
-    def test_nonbuilt_product_personal_or_absent_metadata_gets_no_box_button(self):
+    def test_nonbuilt_product_other_collection_or_absent_metadata_gets_no_box_button(self):
         self.run_js(r'''
           for(const mode of ['notbuilt','product','personal','noinfo']){
             const made=await mountBox();made.view.root.remove();const deck=made.data.decks[0];
@@ -215,6 +215,25 @@ class BoxCheckUiTests(unittest.TestCase):
             if(mode==='personal')state.profile={id:'user2',space:'user2'};if(mode==='noinfo')delete deck.box_check;
             const view=drawAssembly(made.data,routeToken);await settle();assert(!view.results.querySelector('.pack-box-check'),mode);
           }
+        ''')
+
+    def test_member_can_count_their_own_box_and_save_its_date(self):
+        self.run_js(r'''
+          const id='user2/casual/a',data=boxPlan(),deck={...data.decks[0],id};
+          data.space='user2';data.decks=[deck];data.selections=[{id,version:deck.version}];
+          data.choices=[{...data.choices[0],id}];data.completion={can_mark_built:false,decks:[]};
+          state.profile={id:'user2',space:'user2',role:'member'};
+          state.may={spaces:['user2'],deck_spaces:['user2'],see_inventory:['user2'],see_home_records:false};
+          location.hash=boxCheckAddress(id,deck.version);
+          const view=drawAssembly(data,routeToken);await settle();
+          view.results.querySelector('.pack-box-check').click();const sheet=[...assemblySheets].at(-1);
+          reviewed(sheet);assert(!dateButton(sheet).disabled);
+          const writes=capture((path,body)=>{
+            assert.equal(path,'/api/deck/box-check');assert.equal(body.id,id);
+            return boxAnswer({id});
+          });
+          dateButton(sheet).click();await settle();assert.equal(writes.length,1);
+          assert(sheet.body.textContent.includes('Last box check recorded: 2026-10-27'));
         ''')
 
     def test_stale_or_hidden_input_changes_roll_back_and_reviewed_controls_cannot_change(self):

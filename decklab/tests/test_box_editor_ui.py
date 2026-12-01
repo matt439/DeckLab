@@ -27,6 +27,19 @@ class BoxEditorUiTests(unittest.TestCase):
     def run_js(self, scenario):
         boxes.BoxCheckUiTests.run_js(self, SETUP + scenario)
 
+    def test_personal_box_opens_the_chosen_editor_and_refuses_a_public_box(self):
+        self.run_js(r'''
+          state.profile={id:'user2',space:'user2'};state.may={spaces:['user2'],deck_spaces:['user2'],see_inventory:['home','user2']};
+          const id='user2/casual/a', row={section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1};
+          const evidence={meta:boxMeta()};
+          const obs=boxEditorObservation({id,title:'Elves'},evidence,row,'missing');assert(obs);
+          assert.equal(boxEditorObservation({id:'casual/a',title:'Elves'},evidence,row,'missing'),null);
+          const view=editorView({id,space:'user2',fields:{title:'Elves',status:'built'}});
+          boxEditorNavigate(obs,'owned');const ed=enterChosen(view,'owned');
+          assert.equal(ed.id,id);assert.equal(ed.boxObservation.observation,obs);
+          assert(!boxEditorViewAllowed({...view,space:'home'},obs));
+        ''')
+
     def test_only_named_physical_differences_offer_list_review_without_anonymous_target_lookup(self):
         self.run_js(r'''
           const {sheet}=await openBox();allFound(sheet);found(sheet,2,'1');found(sheet,4,'0');found(sheet,5,'0');reviewButton(sheet).click();
@@ -70,10 +83,10 @@ class BoxEditorUiTests(unittest.TestCase):
 
     def test_choice_carries_one_frozen_observation_and_preserves_recipe_kit_ticks_and_date(self):
         self.run_js(r'''
-          const {sheet,view,data}=await loadChoices(),recipe=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},keptTicks=JSON.stringify([...serverTicks]);let writes=0;
+          const {sheet,view,data}=await loadChoices(),recipe=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},keptTicks=JSON.stringify(packCheckedIds(view));let writes=0;
           apiWrite=async()=>{writes++;};versionButton(sheet,'owned').click();assert(sheet.closed);assert.equal(location.hash,editHref('casual/a','owned'));
           same(boxEditorHandoff.observation,observation());assert(Object.isFrozen(boxEditorHandoff.observation));assert.equal(boxEditorHandoff.version,'owned');
-          assert.equal(JSON.stringify(view.selected),recipe);assert.equal(view.buildKit,kit);assert.equal(JSON.stringify([...serverTicks]),keptTicks);assert.equal(data.decks[0].box_check.checked_on,null);
+          assert.equal(JSON.stringify(view.selected),recipe);assert.equal(view.buildKit,kit);assert.equal(JSON.stringify(packCheckedIds(view)),keptTicks);assert.equal(data.decks[0].box_check.checked_on,null);
           assert.equal(writes,0);assert(!location.hash.includes('Recorded'));assert(!location.hash.includes('missing'));
         ''')
 

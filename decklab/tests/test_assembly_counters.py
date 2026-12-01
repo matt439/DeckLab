@@ -1,4 +1,4 @@
-"""Optional counter kinds use one home-inventory coverage estimate for the whole plan."""
+"""Optional counter kinds use one collection's coverage estimate for the whole plan."""
 import copy
 import json
 import unittest
@@ -90,14 +90,15 @@ class CounterPlanSummaryTests(unittest.TestCase):
                 else:
                     self.assertFalse(found["owned"]["ready"])
 
-    def test_dice_sources_read_only_home_from_the_pinned_snapshot(self):
+    def test_dice_sources_read_only_the_plans_space_from_the_pinned_snapshot(self):
         snapshot = mock.Mock(dice_ready=True)
         snapshot.dice_set.return_value = mock.Mock(rows=[mock.Mock(as_dict=lambda: GENERIC)], error=None)
-        with mock.patch.object(inventory, "current", return_value=snapshot) as current:
-            found = counters.read_sources()
-        current.assert_called_once_with()
-        snapshot.dice_set.assert_called_once_with()
-        self.assertEqual(found, counters.Sources((GENERIC,), True))
+        for space in ("home", "user2"):
+            with self.subTest(space=space), mock.patch.object(inventory, "current", return_value=snapshot) as current:
+                self.assertEqual(counters.read_sources(space), counters.Sources((GENERIC,), True))
+                current.assert_called_once_with()
+                snapshot.dice_set.assert_called_once_with(space)
+                snapshot.dice_set.reset_mock()
         snapshot.dice_set.return_value.error = "private malformed row"
         with mock.patch.object(inventory, "current", return_value=snapshot), mock.patch.object(counters.common, "_log"):
             self.assertEqual(counters.read_sources(), counters.Sources(failed=True))
@@ -129,8 +130,8 @@ class CountersNeverStopTheBuildTests(OptionalTokenCase):
 
 
 class CounterPlanPrivacyTests(PermissionTestCase):
-    def test_other_spaces_and_anonymous_browsers_are_refused_before_reading_dice(self):
-        for identity in ({"profile": "user2", "email": "", "remote": True}, None):
+    def test_unpicked_and_unconfigured_viewers_are_refused_before_reading_dice(self):
+        for identity in ({"profile": "stranger", "email": "", "remote": True}, None):
             with self.subTest(identity=identity), access.using(identity), access.answering(False), \
                     access.viewing(None), mock.patch.object(counters, "read_sources") as read:
                 for call in (assembly.assembly_view, lambda: assembly.assembly_preview(json.dumps({"decks": []}))):
@@ -138,3 +139,14 @@ class CounterPlanPrivacyTests(PermissionTestCase):
                         call()
                     self.assertEqual(refused.exception.status, 403)
                 read.assert_not_called()
+
+    def test_a_members_chooser_and_preview_read_only_their_dice(self):
+        with access.using({"profile": "user2", "email": "", "remote": True}), \
+                mock.patch.object(counters, "read_sources", return_value=counters.Sources()) as read:
+            self.assertApiError(403, assembly.assembly_view, "casual/gruul-test")
+            self.assertApiError(403, assembly.assembly_preview,
+                                json.dumps({"decks": [{"id": "casual/gruul-test", "version": "target"}]}))
+            read.assert_not_called()
+            assembly.assembly_view()
+            assembly.assembly_preview(json.dumps({"decks": [{"id": "user2/casual/r-elves", "version": "target"}]}))
+            self.assertEqual(read.call_args_list, [mock.call("user2"), mock.call("user2")])

@@ -3,7 +3,7 @@ import copy
 import json
 import unittest
 
-from decklab.lib.api.assembly_ticks import _ids, token_packing_keys
+from decklab.lib.api.assembly_ticks import task_ids, token_packing_keys
 
 
 def row(number):
@@ -32,7 +32,7 @@ class TokenPackingKeysTests(unittest.TestCase):
         self.assertRegex(key, r"^[a-f0-9]{64}$")
         # Exactly the scalar packing_key the page receives fits even for a hundred variants.
         task = json.dumps(["casual/deck:target", "token|soldier-identity", 1, key])
-        self.assertEqual(list(_ids([task])), [task])
+        self.assertEqual(task_ids([task]), [task])
 
     def test_neither_cached_input_nor_nested_candidates_are_mutated(self):
         needs, rows = result(2), [row(1), row(3)]

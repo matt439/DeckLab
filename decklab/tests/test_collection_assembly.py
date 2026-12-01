@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import accessories, cards, config, decks, inventory, pool, tokens
+from decklab.lib import access, accessories, cards, config, decks, inventory, pool, tokens
 from decklab.lib.api import assembly, collection
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import rules
@@ -145,6 +145,70 @@ class CollectionTests(PreparationCase):
 
 
 class AssemblyTests(PreparationCase):
+    def test_each_collector_can_preview_one_or_both_competing_decks(self):
+        household_config.use(self)
+        member = self.magic / "people/user2"
+        (member / "decks/casual").mkdir(parents=True)
+        for slug in ("first", "second"):
+            self.deck(slug, slug, "building", "Deck\n1 Llanowar Elves\n")
+            text = (self.magic / f"decks/casual/{slug}.md").read_text(encoding="utf-8")
+            self.write(f"people/user2/decks/casual/{slug}.md", text.replace("- **Played by:** either\n", ""))
+        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 1))
+        self.cards_csv("people/user2/collection.csv", ("Llanowar Elves", "m19", "314", "foil", 1))
+        for profile, space, prefix, printing in (("matt", "home", "", "fdn"), ("user2", "user2", "user2/", "m19")):
+            with self.subTest(space=space), access.using({"profile": profile, "email": "", "remote": True}):
+                first, second = choices = [{"id": f"{prefix}casual/{slug}", "version": "target"}
+                                           for slug in ("first", "second")]
+                chooser = assembly.assembly_view()
+                self.assertEqual(chooser["space"], space)
+                self.assertEqual({row["id"] for row in chooser["choices"]}, {row["id"] for row in choices})
+                for selection in ([first], [second], choices):
+                    plan = assembly.assembly_preview(json.dumps({"decks": selection, "profile": profile}))
+                    row = plan["rows"][0]
+                    self.assertEqual((row["from_storage"], row["missing"]), (1, len(selection) - 1))
+                    pulled = plan["decks"][0]["printing_choices"]["Llanowar Elves"]
+                    self.assertEqual([p["set"] for p in pulled["options"]], [printing])
+                    self.assertEqual(plan["ready"], len(selection) == 1)
+
+    def test_personal_preview_ignores_home_orders_tokens_and_public_decks(self):
+        household_config.use(self)
+        folder = self.magic / "people/user2/decks/casual"
+        folder.mkdir(parents=True)
+        self.deck("home", "Home deck", "building", "Deck\n1 Elvish Mystic\n")
+        text = (self.magic / "decks/casual/home.md").read_text(encoding="utf-8")
+        self.write("people/user2/decks/casual/mine.md", text.replace("- **Played by:** either\n", ""))
+        self.cards_csv("orders/arrival.csv", ("Elvish Mystic", "cmm", "648", "nonfoil", 2))
+        self.write("tokens.csv", REAL_TOKENS)
+        with access.using({"profile": "user2", "email": "", "remote": True}), \
+                mock.patch.object(assembly.guard, "public_deck_spaces", return_value={"home"}), \
+                mock.patch.object(tokens, "incoming", side_effect=AssertionError("home orders")) as orders:
+            plan = assembly.assembly_view("user2/casual/mine")
+            self.assertEqual((plan["totals"]["waiting"], plan["totals"]["missing"]), (0, 1))
+            self.assertEqual(plan["tokens"], [])
+            self.assertEqual(plan["usual_opponents"], {})
+            self.assertEqual([c["id"] for c in plan["choices"]], ["user2/casual/mine"])
+            orders.assert_not_called()
+            with mock.patch.object(assembly, "_deck_sections", side_effect=AssertionError("foreign list")):
+                for foreign in ("casual/home", "casual/absent", "user3/casual/absent"):
+                    with self.subTest(foreign=foreign), self.assertRaises(ApiError) as refused:
+                        assembly.assembly_preview(json.dumps({"decks": [{"id": foreign, "version": "invalid"}]}))
+                    self.assertEqual((refused.exception.status, refused.exception.message),
+                                     (403, assembly.OTHER_COLLECTION))
+
+    def test_personal_decks_legacy_kit_text_does_not_resolve_other_owners_private_row(self):
+        household_config.use(self)
+        (self.magic / "people/user2/decks/casual").mkdir(parents=True)
+        self.write("people/user2/decks/casual/mine.md", "# Mine\n\n- **Format:** Casual 60-card, 1v1\n"
+                   "- **Status:** building\n- **Sleeves:** old-red\n\n## Decklist\n\n```\nDeck\n1 Forest\n```\n")
+        columns = ",".join(accessories.FIELDS) + "\n"
+        self.write("accessories.csv", columns)
+        with access.using({"profile": "user2", "email": "", "remote": True}):
+            expected = assembly.assembly_view("user2/casual/mine")["decks"][0]["kit"]
+            self.write("accessories.csv", columns + "old-red,sleeves,matt,Private,Fixture sleeves,red,83,,,,,,\n")
+            result = assembly.assembly_view("user2/casual/mine")["decks"][0]["kit"]
+        self.assertEqual(result, expected)
+        self.assertEqual((result["sleeves"]["state"], result["sleeves"]["value"]), ("text", "old-red"))
+
     def test_browser_preview_accepts_profile_envelope(self):
         household_config.use(self)
         result = assembly.assembly_preview(json.dumps({"profile": "matt", "decks": []}).encode())

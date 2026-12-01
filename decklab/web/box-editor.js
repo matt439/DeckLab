@@ -5,13 +5,13 @@ let boxEditorHandoff = null;
 let boxEditorReturn = null;
 
 function boxEditorScope() {
-  return Boolean(state.profile?.id) && ownSpace() === HOME_SPACE && seesHomeInventory(state.may);
+  return canPackCollection();
 }
 
 function boxEditorObservation(deck, evidence, row, direction) {
   const named = value => typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200
     && !/[\u0000-\u001f\u007f]/.test(value);
-  if (!boxEditorScope() || !deck || !/^(casual|commander)\/[^/]+$/.test(deck.id) || !named(deck.title)
+  if (!deck || !ownBoxDeck(deck.id) || !named(deck.title)
       || evidence?.meta?.editable !== true || !/^[a-f0-9]{64}$/.test(evidence.meta.expect || "") || !/^[a-f0-9]{64}$/.test(evidence.meta.recipe_sha256 || "")
       || !row || !BOX_CHECK_SECTIONS.includes(row.section) || !["missing", "extra"].includes(direction)
       || !["card", "marker"].includes(row.kind) || !named(row.name) || !Number.isSafeInteger(row.quantity) || row.quantity < 1 || row.quantity > 9999
@@ -23,8 +23,8 @@ function boxEditorObservation(deck, evidence, row, direction) {
 function boxEditorViewAllowed(view, observation) {
   return boxEditorScope() && view?.id === observation.id && view.sha256 === observation.deck_sha256 && view.editable === true
     && (view.may_save === undefined || view.may_save === true) && view.title === observation.title && ["casual", "commander"].includes(view.kind)
-    && observation.id.startsWith(view.kind + "/") && (view.space || deckSpaceOf(view.id)) === HOME_SPACE
-    && canEditDeck({ id: view.id, space: HOME_SPACE, player: view.fields?.player }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
+    && ownBoxDeck(view.id) && view.id.split("/").at(-2) === view.kind && (view.space || deckSpaceOf(view.id)) === ownSpace()
+    && canEditDeck({ id: view.id, space: ownSpace(), player: view.fields?.player }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
 }
 
 function boxEditorExistingVersion(view, version) {
@@ -95,7 +95,7 @@ function boxEditorGuardView(view, version, token) {
     boxEditorHandoff = null;
     if (owned) $("#main").append(el("div", { class: "box box-warn" },
       el("p", { text: "The saved deck or this existing list changed after the box review. Open a fresh box check before using its observation." }),
-      el("a", { class: "btn", href: handoff.returnHash || "#/assembly", text: handoff.returnHash ? "Return to box check" : "Back to Build decks" })));
+      el("a", { class: "btn", href: handoff.returnHash || "#/assembly", text: handoff.returnHash ? "Return to box check" : "Back to Pack decks" })));
     return false;
   }
   handoff.view = view;

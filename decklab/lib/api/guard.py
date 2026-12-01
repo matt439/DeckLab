@@ -65,9 +65,8 @@ The routes and what each checks:
                                                   and the deck it copies seen; not audited
     POST /api/deck/token-cards                    deck.edit on the deck as stored (as a save of its text), and
                                                   its space's inventory (require_sees_inventory)
-    POST /api/deck/printings                      the same as /api/deck/token-cards (a home deck only)
-    POST /api/deck/box-check, /api/deck/box-repair  deck.edit on the home deck as stored, and home's records
-                                                  (require_sees_home_records); box-repair's preview writes nothing
+    POST /api/deck/printings, /api/deck/box-check, /api/deck/box-repair
+                                                  deck.edit on the built deck and collection.edit in its space
     POST /api/tokens/plan                         its space's inventory (require_sees_inventory), and
                                                   deck.edit on every deck whose Token cards line it changes
     POST /api/deck/check, /api/decklist/parse     nothing: dry runs, open to whoever sees the deck ("Try a change";
@@ -130,9 +129,8 @@ upkeep in another space; the command line writes every space.
     POST /api/storage/preview                     storage.edit as PUT /api/storage (it writes nothing)
     POST /api/field/policy/preview, /api/field/policy
                                                   field.edit (a home admin; the preview writes nothing)
-    POST /api/assembly/preview                    run (it writes nothing)
-    POST /api/assembly/ticks                      home's inventory; a changes patch requires a real
-                                                  home writer, a read-only poll no profile
+    GET /api/assembly, POST /api/assembly/preview  collection.edit in the viewer's own space
+    GET, POST /api/assembly/checklist             the collector's own saved packing checklist
 
 GET /api/commander-night and its optional home Commander-deck projection use
 permissions.sees_commander_night: home viewers only, even when another space's
@@ -172,22 +170,21 @@ A third rule is about reading the inventory (permissions.sees_inventory,
 the viewer found as above; E10-S29): a space's collection and tokens are
 seen only by its own profiles (home's by Matt and User1, User2's only by
 User2), whatever their role: the admin role opens no other space's. Home's
-records (the orders, products, watchlist, checks, receipts and packing
-plan) are sees_home_records': the home profiles only, never anyone else
+records (the orders, products, watchlist, checks and receipts)
+use sees_home_records: the home profiles only, never anyone else
 (require_sees_home_records). A script naming nobody sees everything, as for
 accessories; any other request naming nobody (the page before anyone is
 chosen) and a login that isn't set up nothing. On the home network the
 reads, like the writes, follow the profile the chooser names (home profiles
 only). Each route answers 403 for a space it may not see, naming no space
-or person (E10-S38): home's records INVENTORY_HIDDEN ("The shopping list,
-deliveries and packing plan are private."), and any space's collection and
+or person (E10-S38): home's records INVENTORY_HIDDEN ("The shopping list
+and deliveries are private."), and any space's collection and
 tokens, one that doesn't exist included (collection.space_param),
 COLLECTION_HIDDEN, "That collection isn't public.":
 
     GET  /api/shopping                            home's records
     GET  /api/receipt                             home's records
     POST /api/receipt/preview|apply               home's records, for the body's profile (after receipts.apply)
-    GET  /api/assembly, POST /api/assembly/preview   home's records (the packing plan is the home pool's)
     GET  /api/collection, /api/collection/rows, /api/collection/download    the ?space= (home by default)
     GET  /api/tokens                              the ?space= (home by default)
     GET  /api/precons/preview                     the ?space=, and collection.edit there too
@@ -218,8 +215,8 @@ space it may not see, and home's pool warnings go only to those who see
 home. "Try a change" (POST /api/deck/check) leaves out that space's pool,
 and its default printings don't follow that space's copies. Writes to a collection or tokens need collection.edit or
 tokens.edit, as above. GET /api/me's "may" carries "see_inventory" (the
-spaces, None for all) so the page hides the Shopping, Receipts and packing
-plan pages and the spaces it may not see; on the home network the page
+spaces, None for all), "see_home_records" for Shopping and Receipts, and
+"spaces" for packing in an editable collection. On the home network the page
 works out the whole "may" from the profile chosen (core.js's deriveMay).
 
 A fourth rule is about reading the audit trail (GET /api/activity,
@@ -669,7 +666,7 @@ def require_space_write(profile, action, space):
 
 def sees_home_records(profile=False):
     """True when this request (or profile, as inventory_spaces) may see home's records: the
-    orders, products, watchlist, receipts and packing plan (permissions.sees_home_records: the
+    orders, products, watchlist and receipts (permissions.sees_home_records: the
     home profiles and a script only, whatever the switches say)."""
     if profile is False:
         try:
@@ -693,9 +690,9 @@ def inventory_hidden(space):
     return COLLECTION_HIDDEN
 
 
-# The 403 for home's records (the shopping list, deliveries and packing plan), to anyone outside
+# The 403 for home's records (the shopping list and deliveries), to anyone outside
 # the home: it names no space (E10-S38).
-INVENTORY_HIDDEN = "The shopping list, deliveries and packing plan are private."
+INVENTORY_HIDDEN = "The shopping list and deliveries are private."
 # The 403 for any space's collection and tokens (or a space that doesn't exist), to anyone outside it.
 COLLECTION_HIDDEN = "That collection isn't public."
 # The 403 for a new deck in a space whose decks its maker can't see, or one that doesn't exist.

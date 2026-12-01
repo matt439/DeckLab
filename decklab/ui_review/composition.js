@@ -4,6 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { run } = require('./common.js');
+const { adaptChecklist } = require('./checklist-adapter.js');
 
 async function checkPlayNowShortages(review, page, context, spec) {
   const id = new URLSearchParams(spec.route.split('?')[1]).get('id');
@@ -172,6 +173,7 @@ run('composition', async review => {
         await action.click();
         await page.waitForSelector('.edit-page');
         assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('id'), id);
+        await adaptChecklist(page);
         await page.goto(review.pageUrl('/#/assembly?deck=' + encodeURIComponent(id),spec.theme));
         const finish = page.locator('.pack-built');
         await page.waitForSelector('.pack-completion-message');

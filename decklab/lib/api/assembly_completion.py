@@ -41,7 +41,7 @@ def decorate(plan, selected, profile=False):
     for item in plan["decks"]:
         stored = snapshot.deck(item["id"])
         parsed = _parsed(stored)
-        mutable = parsed is not None and parsed.space == spaces.HOME
+        mutable = parsed is not None and parsed.space == plan["space"]
         effective = assembled.version(parsed) if parsed else None
         desired = assembly_sections.selected_sections(plan, item["id"]) if mutable else None
         already = bool(parsed and parsed.status == "built" and effective == item["version"]
@@ -155,12 +155,13 @@ def _kit_fields(plan, choices, profile):
     if any(deck_id not in participants for deck_id in choices):
         raise ApiError(400, "Choose kit only for the decks being marked built.")
     inv, result = None, {}
+    owners = guard.accessory_owners(profile)
     for deck_id, fields in choices.items():
         if not isinstance(fields, dict) or set(fields) != set(ops_decks.KIT_FIELDS):
             raise ApiError(400, "Each kit choice needs sleeves and deck_box (an accessory id or null).")
         parsed = ops_decks.parsed_deck(inventory.current().deck(deck_id))
         guard.require(profile, "deck.edit", parsed)
-        guard.require_kit_choice(profile, parsed, fields)
+        guard.require_kit_choice(profile, parsed, {})
         for key, value in fields.items():
             if value is None:
                 continue
@@ -170,8 +171,9 @@ def _kit_fields(plan, choices, profile):
                 continue                    # retain an unchanged older free-text value
             inv = accessories.read() if inv is None else inv
             row = inv.rows_by_id.get(value)
-            if row is None or row["kind"] != key:
+            if row is None or not accessories.visible(row["owner"], owners) or row["kind"] != key:
                 raise ApiError(400, f"Choose {'sleeves' if key == 'sleeves' else 'a deck box'} from the accessories list.")
+        guard.require_kit_choice(profile, parsed, fields)
         result[deck_id] = dict(fields)
     return result
 
@@ -183,11 +185,12 @@ class _TokenPacking:
     the decks before it in this save pack taken out), one line per card. A deck that already has
     a line keeps it. Nothing is filled while the card index or the token cards can't be read."""
 
-    def __init__(self):
+    def __init__(self, space=spaces.HOME):
+        self.space = space
         self.extra = {}
         try:
-            self.inv = tokens.read(space=spaces.HOME)
-            self.inc, _ = tokens.incoming()
+            self.inv = tokens.read(space=space)
+            self.inc = tokens.incoming()[0] if space == spaces.HOME else []
         except Exception:       # the decks are still marked built, without packed token cards
             common._log("Token cards couldn't be read for Finish building:\n" + traceback.format_exc())
             self.inv = None
@@ -207,7 +210,7 @@ class _TokenPacking:
     def _fill(self, deck, sections):
         if decks.has_token_cards(deck):
             return
-        holds = tokens.reserve.holds(self.inv, spaces.HOME, extra=self.extra)
+        holds = tokens.reserve.holds(self.inv, self.space, extra=self.extra)
         result = tokens.deck_tokens(sections, self.inv, self.inc,
                                     tokens.reserve.held_elsewhere(holds, deck.deck_id))
         rows = []
@@ -236,7 +239,7 @@ def _texts(plan, profile, kit=None, chosen=None):
     kit = _kit_fields(plan, kit, profile)
     participants = {item["id"]: item for item in plan["decks"]}
     items, warnings = [], []
-    packing = _TokenPacking()
+    packing = _TokenPacking(plan["space"])
     for item in plan["completion"]["decks"]:
         stored = snapshot.deck(item["id"])
         parsed = ops_decks.parsed_deck(stored)
@@ -286,7 +289,7 @@ def _texts(plan, profile, kit=None, chosen=None):
     tables = {"written": [], "skipped": [], "error": None}
     try:
         with inventory.pinned(after):
-            planned = refresh.plan_texts(only={spaces.HOME})
+            planned = refresh.plan_texts(only={plan["space"]})
     except Exception as error:       # as the normal inventory table refresh: saved, with an explicit warning
         tables["error"] = refresh.public_error(error)
         planned = []
@@ -318,7 +321,7 @@ def mark_built(body):
     data = _parse_body(body)
     _keys(data, ("profile", "decks", "fingerprint", "confirmed"), ("kit", "printings"))
     profile = _writer(data)
-    guard.require_sees_home_records(profile)
+    assembly.packing_space(profile)
     if "kit" in data and not isinstance(data["kit"], dict):
         raise ApiError(400, "kit must map selected deck ids to sleeves and deck_box choices.")
     if not _flag(data, "confirmed"):

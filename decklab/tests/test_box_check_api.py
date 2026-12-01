@@ -49,6 +49,14 @@ class BoxCheckCase(preparation.PreparationCase):
     def write_parsed(self, deck):
         self.write("decks/casual/a.md", decks.render_deck_file(deck))
 
+    def member_box(self):
+        path = self.magic / "people/user2/decks/casual/own.md"
+        path.parent.mkdir(parents=True)
+        self.write("people/user2/decks/casual/own.md", self.record().text.replace("- **Played by:** either\n", ""))
+        self.cards_csv("people/user2/collection.csv", (ELF, "m19", "314", "nonfoil", 4),
+                       (MYSTIC, "cmm", "648", "nonfoil", 2))
+        return "user2/casual/own"
+
     def offer(self, version="target"):
         return self.preview(("a", version))["decks"][0]
 
@@ -309,14 +317,24 @@ class BoxCheckApiTests(BoxCheckCase):
             self.assertTrue(self.offer()["box_check"]["why_not"])
             self.refused(403, body, profile="user1")
 
-    def test_visible_member_deck_is_refused_home_access_before_receipts_or_metadata(self):
+    def test_member_box_check_saves_only_own_printing_and_date(self):
         body = self.payload()
-        folder = self.magic / "people" / "user2" / "decks" / "casual"
-        folder.mkdir(parents=True)
-        (folder / "own.md").write_text(self.record().text.replace("- **Played by:** either\n", ""), encoding="utf-8")
-        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}), \
-                mock.patch.object(boxcheck, "checked_on", side_effect=AssertionError("Member date read")):
-            self.refused(403, body, profile="user2", id="user2/casual/own", expect="bad", recipe_sha256="bad")
+        deck_id = self.member_box()
+        body.update(id=deck_id, profile="user2", expect=inventory.current().deck(deck_id).sha256)
+        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
+            self.refused(400, body, printings={ELF: [{"set": "fdn", "collector_number": "227",
+                                                      "finish": "nonfoil", "quantity": 1}]})
+            self.assertTrue(self.save(body, printings={ELF: [{"set": "m19", "collector_number": "314",
+                                                              "finish": "nonfoil", "quantity": 1}]})["saved"])
+            page = deck_page.deck_view(deck_id, omit="matchups")
+            self.assertEqual(page["box_checked_on"], WHEN)
+            self.assertEqual([r["label"] for r in page["printings_in_box"]["recorded"]], ["M19 314"])
+            self.assertIsNone(boxcheck.checked_on(self.parsed()))
+        for switch in ("decks", "collection"):
+            state.store().visibility_set("user2", switch, True, Actor("user2", "User2", source="web"), "Fixture public")
+        public = deck_page.deck_view(deck_id, omit="matchups")
+        self.assertNotIn("box_checked_on", public)
+        self.refused(403, body, profile="matt")
 
     def test_recipe_unavailable_for_malformed_assembly_never_falls_back_to_intended(self):
         deck = self.parsed()

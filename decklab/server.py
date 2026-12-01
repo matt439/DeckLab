@@ -133,7 +133,8 @@ inventory writes answer 503 with "reason": "database":
                                          decks a receipt brought cards for, a home player's own only
     POST /api/arrivals/dismiss           body {"profile", "ids"}: dismiss the writer's own notices
     GET  /api/assembly[?deck=<id>&version=], POST /api/assembly/preview   the packing plan
-                                         (lib/api/assembly.py; home's pool, so home's)
+                                         for the viewer's editable collection (lib/api/assembly.py)
+    GET, POST /api/assembly/checklist    resume or save the collector's own packing checklist
     POST /api/decks                      create a deck, one change (201; 409 + "conflict" if its
                                          name is taken in the space); "space" defaults to the
                                          profile's own
@@ -340,7 +341,7 @@ Private kit stays out of deck and packing projections. The inventory is read by 
 collection and tokens, and the shopping list, orders, checks and receipts that
 are home's alone, only by the home profiles, and a person's own collection and
 tokens only by that space's people, with no admin override, so /api/shopping, /api/receipt (and
-its preview and apply), /api/assembly (and its preview), and /api/collection,
+its preview and apply), and /api/collection,
 /api/collection/rows, /api/tokens, /api/precons/preview and /api/precons/coverage for such a space
 answer 403 to anyone else, the collection's "spaces" lists only the ones the
 viewer sees, and the printing picker's copy counts (/api/cards/printings,

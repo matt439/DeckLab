@@ -291,8 +291,6 @@ function drawLibrary(data, filters) {
     if (first) first.focus();
   } }] : [];
   const buying = findAndBuyButton(view.current);
-  const packing = routeVisible(routeFor("assembly"))
-    ? el("a", { class: "btn", href: "#/assembly", text: "Pack decks together" }) : null;
   // Compare two decks (compare.js, E1-S13): choose the two from the decks shown here.
   if (data.decks.filter((d) => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
   // New deck is the page's one primary action for whoever may make a deck (on a phone it opens in the Quick
@@ -313,7 +311,7 @@ function drawLibrary(data, filters) {
   // The warnings go first: they say when the missing-card counts can't be trusted.
   add(main, [
     ...pageHead({ title: routeH1("library"),
-      primary: [primary, packing, buying].filter(Boolean), more: rowMore ? [] : more }),
+      primary: [primary, buying].filter(Boolean), more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
     tables,
     libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)

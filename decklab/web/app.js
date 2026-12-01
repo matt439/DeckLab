@@ -14,7 +14,7 @@ Routes (hash routing, so the server only ever serves index.html):
     #/shopping                            shared purchases and deliveries
     #/accessories                         sleeves, deck boxes and playmats (accessories.js)
     #/tokens                              physical token and reminder cards (tokens.js)
-    #/collection, #/assembly              the shared collection and packing plan
+    #/collection, #/assembly              the collection and its packing plan
     #/history?id=<deck id>                a deck's saved versions
     #/compare?a=<id>&b=<id>[&av=&bv=]     two decks' stats side by side (compare.js)
     #/activity                            who changed what in Deck Lab's database (activity.js)
@@ -327,7 +327,12 @@ function route() {
   if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : showNoAccessories();
   if (path === "tokens") return showTokens(token, params);
   if (path === "collection") return showCollection(params, token);
-  if (path === "assembly") return seesHomeInventory(state.may) ? showAssembly(params, token) : showNoInventory(routeH1("assembly"));
+  if (path === "assembly") {
+    if (canPackCollection()) return showAssembly(params, token);
+    clear($("#main")).append(...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("assembly") }).filter(Boolean),
+      el("p", { class: "empty", text: "Packing decks requires editing access to your collection." }));
+    return afterRender();
+  }
   if (path === "history" && params.get("id")) return showHistory(params, token);
   if (path === "compare" && (params.get("a") || params.get("ap")) && (params.get("b") || params.get("bp"))) return showCompare(params, token);
   if (path === "activity") return showActivity(params, token);
@@ -578,20 +583,18 @@ async function start() {
  * name no space, as the server's 403 doesn't: E10-S38). */
 function showNoAccessories() {
   // The page's usual head, then the shared empty state: one line and the one way on.
-  clear($("#main")).append(...pageHead({ title: routeH1("accessories") }).filter(Boolean), el("div", { class: "empty" },
-    el("p", { text: "The sleeves, deck boxes and playmats are private." }),
-    el("a", { class: "btn btn-secondary", href: "#/library", text: "Back to the decks" })));
+  clear($("#main")).append(...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("accessories") }).filter(Boolean),
+    el("p", { class: "empty", text: "The sleeves, deck boxes and playmats are private." }));
   afterRender();
 }
 
-/** #/shopping, #/receipt and #/assembly for someone outside the home: the shopping list, deliveries and the
- * packing plan are the home's (the server answers 403 too). Their own collection and tokens are still theirs. */
+/** The shopping list and deliveries are home's (the server answers 403 too). */
 function showNoInventory(title) {
   // A child page's way back (a receipt's is Shopping) would lead to another page they can't see: Decks instead.
   const back = routeFor(parseHash().path).parent ? ["#/library", routeFor("library").label] : null;
   // The page's usual head, then the shared empty state: one line and the one way on (their own collection).
   clear($("#main")).append(...pageHead({ crumb: back, title }).filter(Boolean), el("div", { class: "empty" },
-    el("p", { text: "The shopping list, deliveries and packing plan are private." }),
+    el("p", { text: "The shopping list and deliveries are private." }),
     el("a", { class: "btn btn-secondary", href: "#/collection", text: "Your collection" })));
   afterRender();
 }

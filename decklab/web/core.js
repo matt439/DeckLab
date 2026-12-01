@@ -419,8 +419,7 @@ function inventorySpacesAs(profile) {
   return [profile.space || HOME_SPACE];
 }
 
-/** True when the visitor may see a space's inventory: its collection and tokens, and for home also the
- * shopping list, receipts and packing plan (/api/me's "may".see_inventory; the server answers 403 otherwise).
+/** True when the visitor may see a space's collection and tokens (/api/me's "may".see_inventory).
  * Without an answer yet, nothing is hidden. */
 function seesInventory(space) {
   const seen = state.may ? state.may.see_inventory : null;
@@ -472,6 +471,18 @@ function canEditSpace(space) {
   return !may || (may.spaces || []).includes(space || HOME_SPACE);
 }
 
+/** Packing always uses the signed-in collector's own editable space. */
+function canPackCollection(space = ownSpace()) {
+  return Boolean(state.profile?.id) && space === ownSpace() && canEditSpace(space);
+}
+
+/** Saved boxes belong to ordinary decks in the collector's space. */
+function ownBoxDeck(id) {
+  if (typeof id !== "string" || !canPackCollection(deckSpaceOf(id))) return false;
+  const localId = ownSpace() === HOME_SPACE ? id : id.slice(ownSpace().length + 1);
+  return /^(casual|commander)\/[^/]+$/.test(localId);
+}
+
 /** True when the visitor may change a deck: a library summary, a deck page's summary or an editor view
  * ({space, player, read_only}). Products and pairings are never changed in place. An admin changes every
  * deck of his own space ("may".deck_spaces) and none of another's (E10-S29). */
@@ -514,11 +525,6 @@ const ROUTES = [
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: (profile, may) => seesHomeInventory(may) },
   { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more", task: "Play and prepare" },
-  { path: "assembly", label: "Pack decks together", h1: "Pack decks together", title: "Pack decks together",
-    icon: "plan", nav: "more", task: "Play and prepare", visible: (profile, may) => seesHomeInventory(may) },
-  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", icon: "tokens", nav: "more", task: "Manage cards and kit" },
-  { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", icon: "sleeves",
-    nav: "more", task: "Manage cards and kit", visible: (profile, may) => may ? may.see_accessories !== false : seesAccessoriesAs(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
   { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
   { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
@@ -527,6 +533,9 @@ const ROUTES = [
   { path: "settings", label: "Administration", h1: "Administration", title: "Administration", icon: "settings", nav: "account",
     task: "Help and settings", visible: (profile, may) => isAdminProfile(profile, may) },
   // Child pages: reached from a page above, never from the nav.
+  { path: "assembly", label: "Pack decks", h1: "Pack decks", title: "Pack decks", parent: "collection" },
+  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", parent: "collection" },
+  { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", parent: "collection" },
   { path: "deck", label: "Deck", h1: "Deck", title: "Deck", parent: "library" },
   { path: "edit", label: "Edit deck", h1: "Edit deck", title: "Edit deck", parent: "deck" },
   { path: "new", label: "New deck", h1: "New deck", title: "New deck", parent: "library" },
@@ -565,7 +574,7 @@ function navRoutes(group, profile = state.profile, may = state.may) {
 /** A route's heading ("Build decks"), for the pages' h1. */
 function routeH1(path) { return routeFor(path).h1; }
 
-/** Whether a "may" lets its visitor see home's records: the shopping list, receipts and packing plan
+/** Whether a "may" lets its visitor see home's records: the shopping list and receipts
  * ("may".see_home_records, the home profiles only, E10-S29; an older server's answer by see_inventory). */
 function seesHomeInventory(may) {
   if (may && typeof may.see_home_records === "boolean") return may.see_home_records;

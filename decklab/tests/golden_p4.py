@@ -502,14 +502,19 @@ def assembly_completion(dump):
 
 
 def assembly_progress(dump):
-    """E4-S02's additive task hashes and shared-progress wording; allocations stay unchanged."""
+    """E4-S02's additive task hashes and the packing checklist's current save wording."""
     for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
         plans = mine.get("assembly") if isinstance(mine, dict) else None
         for plan in plans.values() if isinstance(plans, dict) else []:
             if not isinstance(plan, dict):
                 continue
-            if isinstance(plan.get("note"), str):
-                plan["note"] = plan["note"].replace("keeps progress in this browser", "saves shared progress")
+            if plan.get("note") in (
+                    "Checking cards keeps progress in this browser. Mark as built saves the assembled lists; "
+                    "other built decks stay reserved.",
+                    "Checking cards saves shared progress. Mark as built saves the assembled lists; "
+                    "other built decks stay reserved."):
+                plan["note"] = ("Checking cards saves your checklist. Mark as built saves the assembled lists; "
+                                "other built decks stay reserved.")
             for deck in plan.get("decks") or []:
                 for need in (deck.get("tokens") or {}).get("needs", []):
                     need.pop("packing_key", None)

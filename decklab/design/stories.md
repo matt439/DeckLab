@@ -1682,39 +1682,36 @@ Players choose decks, pull and sleeve cards with the packing plan, check stand-i
 
 **E4-S01** · Matt · must · L · built
 
-As a player getting ready for a game at home, I want one list of what to pull, move and put back to assemble the decks we're about to play from the shared pool, with each physical copy counted once, so that the decks can go together tonight without hunting through storage or double-booking a card.
+As a collector, I want one list of what to pull, move and put back when assembling decks from my physical collection, so I can pack them together and count each copy once.
 
-- Given one or more home decks selected (up to 12), when the plan is worked out, then each deck shows steps for sleeves, pull from storage, move from other decks, basics, tokens, put back and pack, and no physical copy is assigned twice.
-- Given a needed card held by a built deck or intact product outside the plan, then 'Copies reserved elsewhere' names the holder. A move is planned only for copies released by a donor deck whose revised saved list is also selected; selecting an unchanged donor or an intact product doesn't free its cards.
-- Given the plan is opened from a home deck page's More menu, then that deck is preselected with the list shown (Planned or Play-now).
-- Given a deck outside home's space, then the plan refuses it: as a missing deck when the viewer can't see it, else with the plain reason that Build decks is for home's decks. Anyone outside home gets 403 for the whole plan.
+- Choose one to twelve decks in the collector’s space. If two selected decks each need a card and one loose copy exists, the preview shows which deck receives it and one copy still missing.
+- A built deck or intact product outside the plan reserves its cards. A selected donor can release a physical copy when its revised list no longer needs it.
+- Open **Build deck** or **Review box** on a deck to preselect its current list. **Collection → Pack decks** opens the collector’s checklist.
+- A separate collection supplies its own copies, kit, tokens and storage locations. A public reader cannot use another collection’s packing controls.
 
-Now: Built 2026-10-15, with the reservation rule above. Physical-device testing remains with E2-S22.
+Built originally for home on 15 October 2026. The [Collection packing workflow](../README.md#collection-and-physical-play) now serves personal spaces too. Physical-device testing remains with E2-S22.
 
 Evidence:
-- `decklab/web/assembly.js`: packDeck, renderAssemblyPlan ('Copies reserved elsewhere')
-- `decklab/lib/api/assembly.py`: MAX_DECKS, _preview, _deck_sections, plan_counts, require_sees_home_records
-- `decklab/web/deck.js`: deckBuildLink, the head's Build deck or Review build button with the deck and list
-- `decklab/tests/test_collection_assembly.py`: AssemblyTests
+
+- `decklab/lib/api/assembly.py` works out each deck’s steps and total shortages.
+- `decklab/web/deck.js` links to the packing workflow for the deck and selected list.
+- `decklab/tests/test_collection_assembly.py` exercises allocation and the shared pool.
 
 **E4-S02** · User1 · should · M · built
 
-As a player packing a deck alongside Matt, I want my progress through the packing plan to be the same on whichever device either of us is holding, so that we can split the pulling between us and not lose our place if the phone locks or we switch to the iPad.
+As a collector, I want to reopen my packing checklist with the same profile so I can pick up the physical work where I left it.
 
-- Given a card ticked on one device, when the same plan is opened on another device, then it shows as ticked.
-- Given both people tick cards at once, then neither tick is lost.
-- Given the plan changes (a deck added or removed), then ticks for tasks still in the plan are kept, and changed tasks need checking again.
+- Reopening **Collection → Pack decks** restores this profile’s selected decks, list versions, choices and ticks against a fresh preview.
+- Each home profile has its own checklist for the shared collection. A separate collector has a checklist for their own collection.
+- When the physical plan changes, review the fresh preview and check the work against the cards in front of you. An older tab or device cannot overwrite a newer saved checklist.
+- A checked pull records progress. Confirming the build reserves the physical cards for the deck.
 
-Decided (Matt, 2026-10-13): User1 packs on her phone while Matt uses another device, so this is the usual case.
-
-Now: Built 2026-10-15 ([HISTORY.md, Share Build decks progress across devices](../HISTORY.md#share-build-decks-progress-across-devices-2026-10-15)), home profiles only. Physical-device testing remains with E2-S22.
+The 1 December 2026 [one-collector plan](product-simplification.md#start-with-one-collector) supersedes the original [live shared checks](../HISTORY.md#share-build-decks-progress-across-devices-2026-10-15). Physical-device testing remains with E2-S22.
 
 Evidence:
-- `decklab/web/assembly-progress.js`: wirePackTicks, packSync, packClearTicks
-- `decklab/lib/api/assembly_ticks.py`: packing_ticks
-- `decklab/tests/test_assembly_ticks.py`: AssemblyTicksTests
-- `decklab/tests/test_packing_state.py`: MemoryPackingTests, PgPackingTests
-- `decklab/tests/test_assembly_progress_ui.py`
+
+- `decklab/web/assembly-progress.js` wires the task controls, including clear and undo.
+- `decklab/lib/state/packing_checklist.py` checks the collector’s saved revision before replacing a checklist.
 
 **E4-S03** · Matt · should · M · built
 
@@ -1964,7 +1961,7 @@ Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts 
 
 As Matt, building a deck on an iPad, I want Build decks to be easy to find and to work from big pictures, so that I can put a deck together with the device propped beside the storage box.
 
-- Given a home deck, when I open its page, then **Build deck** (**Review build** once built) is on the head beside Edit, not in More; a trial of a precon not owned has neither, as Build decks doesn't offer it.
+- Given a deck in my collection, when I open its page, then **Build deck** (**Review box** once built) is on the head beside Edit, not in More; a trial of a precon not owned has neither, as Build decks doesn't offer it.
 - Given a plan at any width, then its cards are picture tiles at least 220 px wide from a tablet up, two across on a phone, and token tiles are the same size with the normal picture.
 - Given a tile opened in the big view, then the same tick is beside the card, and while the Text panel is shut it says what the tick means and for which deck.
 - Given a card with several printings, then a drop-down on the tile and in the big view chooses one, its code and number first so a closed drop-down still tells them apart, with Split between printings for a mix.
@@ -1987,8 +1984,8 @@ As Matt, packing for a Commander night, I want the counters and dice my chosen d
 
 - Given decks chosen in Build decks, when the Tokens (optional) step shows, then it lists the counter kinds and dice those decks use, merged, each naming its decks and marked covered, covered by an any-kind item, or not covered. Kinds only, never a count, labelled an estimate.
 - Given the counters can't be worked out, then the plan, its ticks and Mark as built carry on without them, as for tokens.
-- Given a viewer who may not see home's inventory, then no counter or dice line shows, and kit names show only to their owners.
-- Given every chosen home deck is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
+- Given a public reader of another collection, then its packing checklist and counter reminders are unavailable. A collector sees only the kit their profile may read.
+- Given every chosen ordinary deck in the collector’s space is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
 
 Built 2026-11-10: Build decks preserves counter estimates and merges each kind with its selected deck sources. Coverage is checked once across all selected decks; generic items are allocated deterministically across distinct kinds rather than independently per deck. Each deck's optional Tokens step shows its read-only counter/dice reminders and the whole-plan coverage wording. Failed reads/estimates show unknown coverage, and migration-not-ready stays explicit. No reminder creates a tick, reservation or required build task; existing token tick identities and Mark as built stay unchanged. Home-inventory guards and kit privacy stay as before.
 
@@ -2482,7 +2479,7 @@ Built (2026-11-04): the second slice. Each price-check shop's flat postage and f
 
 As a buyer with several unbuilt decks drawing on one pool, I want to pick decks on Shopping and see what to buy so that all of them can be built at the same time, so that I don't buy for one deck a card another chosen deck will take.
 
-Current entry (2026-12-01): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks together** with the same lists.
+Current entry (2026-12-01): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks** with the same lists.
 
 - Given two or more decks of the viewer's space, when I choose them under Missing cards across decks, then the list shows each card's shortfall with the chosen decks built together: each free copy counted once, copies held by other built decks and intact products not counted, and cards on the way counted as E5-S04 counts them.
 - Given the chosen set, then each card names which chosen decks share the shortage, and the total rises above the sum of the single-deck shortfalls where they compete.
@@ -2771,7 +2768,7 @@ As Matt, the buyer, I want one shared view of every delivery still on the way, w
 - Given pending orders, when Matt or User1 opens #/shopping, then On the way lists each as 'seller · topic' with a picture strip, notes and arrival checks.
 - Given a part already received or a preordered product, when its card shows, then it carries a Part received or Preordered chip.
 - Given deliveries waiting, when a home profile has any page open, then the top bar's Shopping shows their count.
-- Given anyone outside home (User2 or another member), when they request /api/shopping, then they get 403 ("The shopping list, deliveries and packing plan are private."), naming no one, and Shopping isn't in their navigation.
+- Given anyone outside home (User2 or another member), when they request /api/shopping, then they get 403 ("The shopping list and deliveries are private."), naming no one, and Shopping isn't in their navigation.
 
 Evidence:
 - `decklab/web/shopping.js`: shopOrderTitle, shopOrderChip, shopStrip, shopDelivery
@@ -3410,12 +3407,12 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
-- Given a built deck, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
+- Given an ordinary built deck in my collection, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
 - Given a deck not checked for a long time, when the library is shown, then it can be filtered to decks due for a check.
 
-Now (2026-10-27): box reviews, dates, Library filters, the Collection and Editor offers and [correcting the recorded box](../HISTORY.md#correct-the-recorded-box-from-a-box-check-2026-10-27-e7-s21) are built for ordinary home built decks. The correction previews, then saves the observed physical build and the check date as one change; lists, collection, kit and packed token cards stay as written.
+Initially (2026-10-27): box reviews, dates, Library filters, the Collection and Editor offers and [correcting the recorded box](../HISTORY.md#correct-the-recorded-box-from-a-box-check-2026-10-27-e7-s21) are built for ordinary home built decks. The correction previews, then saves the observed physical build and the check date as one change; lists, collection, kit and packed token cards stay as written.
 
 Evidence:
 - `decklab/lib/decks/boxcheck.py`, `decklab/lib/api/box_check.py`: section- and role-aware differences, exact source receipts, private date-only save through the normal deck write lock
@@ -3437,7 +3434,7 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 - `decklab/web/box-check-printings.js`, `assembly-boxcheck.js`, `assembly.css`: the picker, its review summary and receipt, and the wide sheet
 - `decklab/tests/test_box_check_printings_api.py`, `test_box_check_printings_ui.py`: offers only for several printings, one save with the date, kept and cleared records, refusals, review, locking and receipt checks
 
-Gap: none against the criteria. Member-space and product box checks are future scope, and real-device and household acceptance is separate. The date and name-only art certify no current contents, printing or finish; a printing chosen in the check is the person's record, as on the deck page.
+Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
 
 **E7-S22** · Matt · could · M · built
 
@@ -4231,7 +4228,7 @@ As User5, a member with my own space, I want to record my own sleeves, deck boxe
 
 Asked (Matt, 2026-11-08): other users (members such as User5) have their own sleeves, deck boxes and playmats. Built as: a member's kit is theirs alone; home's shared kit is the household's, and no kit is lent between spaces (each space is a separate physical collection).
 
-Now: built 2026-11-08 ([HISTORY.md](../HISTORY.md#members-own-sleeves-deck-boxes-and-playmats-2026-11-08-e8-s26)). No migration: the `accessory` table's owner column already takes any profile id. Member products, the Packing plan and Printings in box stay home's.
+Now: built 2026-11-08 ([HISTORY.md](../HISTORY.md#members-own-sleeves-deck-boxes-and-playmats-2026-11-08-e8-s26)). No migration: the `accessory` table's owner column already takes any profile id. Products stay in home. From 1 December, members can pack their own decks and record the printings in their own boxes.
 
 Evidence:
 - `decklab/lib/permissions.py`: accessory_owners (a member's own id); `decklab/lib/accessories.py`: member_owners, space_owner, deck_owner, usable, uses_words, _scan (every space's decks), check
@@ -4257,6 +4254,8 @@ As a collection owner, I want to see how big each storage section is and count o
 - Given a section with a saved audit, opening it shows the latest date, differences and whether the expected checklist changed. An outstanding difference is visible on the section and its collapsed row until a clean recount. Opening or starting a count writes nothing.
 - Given a completed hand count or scan, review missing, surplus, identified extras and the count of any unidentified copies before saving. Save checks the current section and audit revision and records the result privately.
 - Given a saved difference with an exact identity, open the relevant collection or token record to check its location or verified owned total. Save any correction through the ordinary inventory editor, then return to the same section. Keep unresolved differences in the latest audit for a later recount.
+
+For a deck box, open **Review box** on a deck in your collection. The saved hand count and correction belong to E7-S21. **Storage map** audits loose cards by section in both home and personal collections.
 
 Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section). The map and count review use the same section server endpoint with a section receipt. Migration `0031` stores one latest audit per section in its own space. Fixture tests cover classification, allocation, stale counts, private access and isolated PostgreSQL persistence. Chromium exercises the proportional map and count flow with synthetic data.
 ---
@@ -4955,14 +4954,14 @@ As User1, a home member, I want to see Shopping, deliveries and the packing plan
 
 - Given User1 opens `#/shopping`, then she sees deliveries, the queue, decks still missing cards and the long-term plan, with no Done buttons on follow-ups.
 - Given she opens Receive delivery, then it is read-only, and POST `/api/receipt/apply` answers 403 'Only an admin can change the receipts.'
-- Given she opens `#/assembly` (Build decks), then she can tick cards to pack, the ticks are shared with her other devices, and nothing in the inventory changes.
+- Given she opens **Collection → Pack decks**, she can tick cards to pack and resume her private checklist with the same profile on another device. A tick does not change the inventory.
 
 Evidence:
 - `decklab/lib/permissions.py`: sees_home_records, _ADMIN_WORDS
 - `decklab/web/shopping.js`: Done shown only with mayDo("orders")
 - `decklab/web/receipts.js`: drawReceiptReadOnly
 - `decklab/web/assembly-progress.js`: packSync
-- `decklab/lib/api/guard.py`: the `/api/assembly/ticks` rule
+- `decklab/lib/state/packing_checklist.py`: a private revisioned checklist for each profile and collection
 
 **E10-S11** · User1 · must · S · built
 
@@ -5157,14 +5156,14 @@ As User2 or User5, with my own space, I want my collection and tokens seen only 
 - Given User2's collection is private, when Matt opens `#/collection?space=user2`, then the answer is 403 'That collection isn't public.', naming no one.
 - Given it is public, when Matt opens it, then he sees it read-only; and POST `/api/collection/save`, `/collection/import/preview`, `/collection/import/apply`, `/api/tokens/save` and `/api/precons/add` for space user2 each answer 403 with only `{"error"}`, even with a stale sha256.
 - Given Matt asks for GET `/api/precons/preview?space=user2`, then the answer is 403, so no deck id is probed.
-- Given home's collection is public, when User2 or User5 opens `#/shopping`, `#/receipt` or `#/assembly`, then they aren't in his navigation and their APIs answer 403.
+- Given home’s collection is public, a separate collector still cannot open home’s Shopping or receipts, or select a home deck for packing. **Pack decks** opens for their own collection.
 - Given home's collection is public, when User2 opens Collection or Tokens, then he sees no order ids, no pending token orders and no warnings about orders or products; rows on the way show only a count.
 - Given home's collection is public but its decks private, when User2 opens Collection or Tokens, then decks are named only as 'one of the home decks'.
 - Given User3 edits his own deck while home's collection is public, when he opens the printing picker or pastes a list, then the counts and default printings are User3's, not home's.
 - Given Matt opens User5's Collection, Tokens or decks on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
 - Given the PC's command line, when `collection merge --space user2` runs, then it still works.
 
-Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Shopping, receipts and the packing plan stay home's, whatever the switches say.
+Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Shopping and receipts stay home-only. From 1 December, **Pack decks** uses the collector’s own space. Public visibility grants read access only.
 
 Now: built 2026-10-18 with E10-S43, live with E10-S28's switches since 2026-10-19 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)). Supersedes E10-S19.
 
@@ -6597,7 +6596,7 @@ Evidence:
 
 As Matt, finding things on Deck Lab, I want to know whether the More menus help or hide things, so that what people use often is in plain sight.
 
-Current entry (2026-12-01): Decks offers **Pack decks together** where supported, with **Build deck** or **Review build** on an individual deck. More includes the packing workspace, Simulate and Help at all widths. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
+Current entry (2026-12-01): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review box**. More includes Simulate and Help. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
 
 - Given the top bar's More and the deck page's More, when they're reviewed, then each item has a recorded answer: keep it there, move it into plain sight, or remove it, using Settings, Visits for how much pages are opened.
 - Given that review, when Matt has decided, then the agreed moves are made and the reasons are recorded here.
