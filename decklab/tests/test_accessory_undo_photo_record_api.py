@@ -26,7 +26,7 @@ class AccessoryPhotoRecordApiTests(ApiTestCase):
         combined.seed(self.store)
 
     def test_full_raw_record_and_current_photo_require_two_distinct_flags(self):
-        new, old = combined.seed(self.store, {"owner": "shared", "kind": "playmat", "quantity": "0", "capacity": "",
+        new, old = combined.seed(self.store, {"kind": "playmat", "quantity": "0", "capacity": "",
                                             "notes": "Historical <img> literal", "image_source": "https://example.com/earlier.jpg"})
         result = self.view()
         self.assertEqual(result["action"], "accessory_photo_record_update")
@@ -71,7 +71,7 @@ class AccessoryPhotoRecordApiTests(ApiTestCase):
                 self.refused(503, self.view)
 
     def test_hidden_complete_source_is_refused_before_photo_or_labels(self):
-        for profile in ("user1", "user2"):
+        for profile in ("user2", "user3"):
             with self.identity(profile), mock.patch.object(self.store, "accessory_undo_photo", side_effect=AssertionError("No hidden photo read")):
                 self.refused(404, self.view)
                 self.refused(404, self.apply, expect="bad", profile=profile, **combined.options())

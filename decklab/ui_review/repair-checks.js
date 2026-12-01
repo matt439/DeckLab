@@ -15,7 +15,7 @@ async function guidePosition(page) {
     return { hash: location.hash, part: params.get('part'), tab: params.get('tab'),
       guideFocused: document.activeElement === guide, guideTop: guide.getBoundingClientRect().top,
       headingTop: heading.top, headingBottom: heading.bottom, stripBottom: strip.bottom,
-      overviewVisible: !document.querySelector('#deck-panel-overview').hidden,
+      cardsSelected: document.querySelector('#deck-tab-cards')?.getAttribute('aria-selected') === 'true',
       topics: guide.querySelectorAll('.guide-topic').length,
       stale: Boolean(guide.querySelector('.guide-stale')), scrollY,
       scrollMarginTop: getComputedStyle(guide).scrollMarginTop };
@@ -24,8 +24,7 @@ async function guidePosition(page) {
 
 function assertGuidePosition(observation) {
   assert.equal(observation.part, 'guide', 'Guide destination was lost from the address');
-  assert.equal(observation.tab, null, 'Guide destination must use Overview');
-  assert(observation.overviewVisible && observation.guideFocused, 'Existing guide did not receive focus');
+  assert(observation.cardsSelected && observation.guideFocused, 'Guide did not receive focus on the Cards tab');
   assert(observation.topics > 0, 'Seeded guide did not render its topics');
   assert(observation.headingTop >= observation.stripBottom - 1, 'Guide heading is hidden by the sticky tabs');
 }

@@ -75,16 +75,14 @@ class LocalSimulationTests(unittest.TestCase):
         example = Path(__file__).resolve().parents[1] / "simulation.example.json"
         settings = json.loads(example.read_text(encoding="utf-8"))
         self.assertEqual(settings["pilots"], {"default": {"profile": "Default"}, "lists": {}})
-        self.assertEqual(settings["field"], {name: {"add": [], "remove": []}
-                                          for name in ("Constructed", "Commander")})
+        self.assertNotIn("field", settings)
 
     def test_local_file_lost_after_selection_leaves_field_metadata_unavailable(self):
         self.write({})
         self.local_settings(remove=["casual/a"])
-        observer, trace = mock.Mock(), mock.Mock()
+        observer = mock.Mock()
         with mock.patch("builtins.open", side_effect=FileNotFoundError("private path")), \
                 mock.patch.object(field.common, "_log"):
-            self.assertEqual(field._simulation_edits("Constructed", trace=trace, exclusions=observer), ([], []))
-        trace.unavailable.assert_called_once_with()
+            self.assertEqual(field._simulation_edits("Constructed", exclusions=observer), ([], []))
         observer.unavailable.assert_called_once_with()
         observer.configuration.assert_not_called()

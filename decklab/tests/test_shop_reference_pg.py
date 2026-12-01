@@ -1,4 +1,4 @@
-"""Reference/target receipts, schema compatibility and audit rollback in throwaway PostgreSQL."""
+"""Reference receipts, schema compatibility and audit rollback in throwaway PostgreSQL."""
 import json
 import os
 from pathlib import Path
@@ -7,7 +7,7 @@ from unittest import mock
 
 from decklab.db import check, export, migrate
 from decklab.lib import config, inventory, shop_reference_source, state
-from decklab.lib.inventory import Op, files, model, ops_shop_references, paths, pg, rules
+from decklab.lib.inventory import files, model, paths, pg, rules
 from decklab.lib.state import pg as state_pg
 from decklab.tests import db_support
 from decklab.tests import test_collection_edit as support
@@ -55,42 +55,18 @@ class ShopReferencePgTests(db_support.DbTestCase):
                     for table in ("watchlist_item", "collection_card", "purchase_order", "inventory_revision", "deck", "deck_text",
                                   "decks_revision", "audit.change_set", "audit.row_change")}
 
-    def test_direct_cli_target_edit_wrapper_commits_numeric_target_and_real_audit_after_fresh_source_check(self):
-        before = self.fresh()
-        current_source = shop_reference_source.context
-        with mock.patch.object(shop_reference_source, "context", wraps=current_source) as source:
-            operation = ops_shop_references.guard_cli(Op("watchlist.set", {"select": "#1", "values": {"buy_under_aud": "1.25"}}), before)
-            self.assertEqual(operation.kind, "watchlist.target_edit")
-            after, summary = inventory.apply(operation, fixture.ACTOR, "Set a disposable CLI market target")
-        self.assertTrue(summary.changed)
-        self.assertGreaterEqual(source.call_count, 2)
-        self.assertTrue(all(call.kwargs.get("fresh") is True for call in source.call_args_list))
-        self.assertEqual(after.watchlist.rows[0].buy_under_aud, "1.25")
-        self.assertEqual(self.fresh().watchlist.rows[0].buy_under_aud, "1.25")
-        self.assertEqual(after.collections, before.collections)
-        self.assertEqual(after.orders, before.orders)
-        self.assertEqual(after.decks, before.decks)
-        with self.connect("ro") as connection:
-            stored = connection.execute("select buy_under_aud from watchlist_item order by position,id limit 1").fetchone()[0]
-            audit = connection.execute("select table_name,op,before->'buy_under_aud',after->'buy_under_aud' from audit.row_change "
-                "where change_set_id=(select max(id) from audit.change_set)").fetchall()
-        self.assertEqual(str(stored), "1.25")
-        self.assertEqual(audit, [("watchlist_item", "UPDATE", None, 1.25)])
-
     def test_one_audit_each_roundtrip_and_no_collection_order_or_intent_changes(self):
         before = self.persisted()
         shown = self.case.preview()
         self.assertEqual(self.persisted(), before)
         self.case.apply(shown)
-        target = self.case.preview([{"row": 1, "value": "2.50"}], kind="target")
-        self.case.apply(target, kind="target")
         after = self.persisted()
-        self.assertEqual(len(after["audit.change_set"]), len(before["audit.change_set"]) + 2)
+        self.assertEqual(len(after["audit.change_set"]), len(before["audit.change_set"]) + 1)
         for table in ("collection_card", "purchase_order", "deck", "deck_text", "decks_revision"):
             self.assertEqual(after[table], before[table], table)
         row = self.fresh().watchlist.rows[0]
         self.assertEqual((row.listed_aud, row.checked, row.buy_under_aud, row.state, row.quantity),
-                         ("3.00", "2026-11-11", "2.50", "ready", "3"))
+                         ("3.00", "2026-11-11", "", "ready", "3"))
         with self.connect("ro") as connection:
             copied = files.build(export.inventory_files(connection))
             self.assertEqual(copied.watchlist.rows[0].as_dict(), row.as_dict())
@@ -99,35 +75,29 @@ class ShopReferencePgTests(db_support.DbTestCase):
                                          "(select max(id) from audit.change_set)").fetchall()
             self.assertEqual(touched, [("watchlist_item",)])
 
-    def test_late_transaction_failure_rolls_back_reference_and_target_revision_and_audit(self):
+    def test_late_transaction_failure_rolls_back_reference_revision_and_audit(self):
         original = pg._diff
         def fail(*args):
             original(*args)
             raise RuntimeError("Injected reference transaction failure")
-        for kind in ("reference", "target"):
-            shown = self.case.preview() if kind == "reference" else self.case.preview([{"row": 1, "value": "2.50"}], kind=kind)
-            before = self.persisted()
-            with mock.patch.object(pg, "_diff", side_effect=fail), self.assertRaisesRegex(RuntimeError, "Injected reference transaction"):
-                self.case.apply(shown, kind=kind)
-            self.assertEqual(self.persisted(), before)
-            self.case.apply(shown, kind=kind)
+        shown = self.case.preview()
+        before = self.persisted()
+        with mock.patch.object(pg, "_diff", side_effect=fail), self.assertRaisesRegex(RuntimeError, "Injected reference transaction"):
+            self.case.apply(shown)
+        self.assertEqual(self.persisted(), before)
+        self.case.apply(shown)
 
-    def test_before_0026_blank_reads_and_reference_writes_survive_target_refusal_then_migrate(self):
+    def test_reference_saved_before_0026_survives_migration(self):
         with self.connect("owner") as connection:
             db_support.roll_back_schema(connection, 25)
         self.assertFalse(self.fresh().targets_ready)
         self.assertEqual(self.fresh().watchlist.rows[0].buy_under_aud, "")
         shown = self.case.preview()
         self.case.apply(shown)
-        before = self.persisted()
-        self.case.assertApiError(400, self.case.preview, [{"row": 1, "value": "2.50"}], kind="target", contains="0026")
-        self.assertEqual(self.persisted(), before)
         migrate.apply(dbname=self.dbname)
         fresh = self.fresh()
         self.assertTrue(fresh.targets_ready)
         self.assertEqual((fresh.watchlist.rows[0].listed_aud, fresh.watchlist.rows[0].buy_under_aud), ("3.00", ""))
-        self.case.apply(self.case.preview([{"row": 1, "value": "2.50"}], kind="target"), kind="target")
-        self.assertEqual(self.fresh().watchlist.rows[0].buy_under_aud, "2.50")
 
     def test_review_reads_fresh_preferences_from_another_store_without_erasing_verified_fallback(self):
         first = state_pg.PgStore(dbname=self.dbname, breaker=state_pg.Breaker())

@@ -98,8 +98,8 @@ function cardAuditDifferences(title, items) {
   if (!items.length) return null;
   const quantity = items.reduce((sum, item) => sum + Math.abs(item.expected - item.observed), 0);
   return el("section", {}, el("h3", { text: `${title} (${num(quantity)})` }),
-    el("ul", { class: "col-trade-list" }, items.map(item => el("li", { class: "col-trade-line" },
-      el("strong", { class: "col-trade-what", text: item.label }),
+    el("ul", { class: "col-scan-list" }, items.map(item => el("li", { class: "col-scan-line" },
+      el("strong", { class: "col-scan-what", text: item.label }),
       el("span", { text: `${num(item.expected)} expected${item.estimated ? " (estimate)" : ""} · ${num(item.observed)} counted` })))));
 }
 

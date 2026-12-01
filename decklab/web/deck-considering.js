@@ -30,12 +30,7 @@ function deckConsideringSection(data) {
     section.append(emptyBox("No cards being considered.", edit));
     return section;
   }
-  const token = routeToken, profile = state.profile?.id;
-  if (typeof smallSwapSuggestionsOffered === "function" && smallSwapSuggestionsOffered(data)) {
-    const suggest = el("button", { type: "button", class: "btn btn-quiet", text: "Suggest a small swap…",
-      onclick: () => { if (token === routeToken && profile === state.profile?.id && suggest.isConnected) openSmallSwapSuggestions(data); } });
-    section.append(el("div", { class: "actions" }, suggest, edit));
-  } else if (edit) section.append(edit);
+  if (edit) section.append(edit);
   section.append(el("p", { class: "sub", text: "Saved ideas for later. The editor can move them into the planned list or sideboard for review." }),
     el("div", {}, info.lines.map(line => {
       const availability = consideringFreeWords(line);

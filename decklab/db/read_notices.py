@@ -57,7 +57,7 @@ class Reporter:
             if pair not in found:
                 return "private"
             # A stored orphan switch cannot publish a removed space.
-            if thing in rules.SPACE_THINGS and not spaces.exists(owner):
+            if not spaces.exists(owner):
                 return "unknown"
             return "public"
         except Exception:               # noqa: BLE001 - no raw configuration or DB errors
@@ -76,19 +76,17 @@ class Reporter:
     def decks(self, owners):
         for owner in sorted(set(owners)):
             self.space("decks", owner)
-        _say("the decks switch does not publish inventory-derived table status/errors or kit shown by a CLI read; "
+        _say("the decks switch does not publish private inventory details, errors or kit shown by a CLI read; "
              "keep those Private to their space or accessory owner.")
 
     def accessories(self, rows):
         for number, row in enumerate(rows, 1):
             owner = row.get("owner")
-            subject = f"accessory row {number}, " + ("shared home kit" if owner == "shared"
-                                                    else f"owner {_owner(owner)}")
+            subject = f"accessory row {number}, collection {_owner(owner)}"
             status = self._status(owner, "accessories")
             if status == "public":
                 _say(f"{subject}: kit Public, {PUBLIC_AUDIENCE}, when checked for this command.")
             elif status == "private":
-                scope = "the shared home kit" if owner == "shared" else "that owner"
-                _say(f"{subject}: Private to {scope}. Do not relay it outside that scope.")
+                _say(f"{subject}: Private to that collection. Do not relay it outside that collection.")
             else:
                 _say(f"{subject}: visibility could not be verified; treat this row as Private.")

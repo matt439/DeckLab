@@ -4,17 +4,13 @@ inventory backends, and their command lines (decklab/db/inv_orders.py).
 Every operation test runs twice: on the files backend over a temp magic/ tree, and on the
 database backend with the same tree imported into a throwaway database (skipped without one:
 db_support.py). A last test runs one sequence of operations on both and compares the files each
-would leave, byte for byte. The command-line tests run on the files backend, with the deck-table
-refresh (inventory/refresh.py, another area's) replaced by a fake, and once more in git mode
-(production's backend until the cutover): the commits, a reason in the commit's body, and
-outside edits refused.
+would leave, byte for byte. The command-line tests use the files backend.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_inventory_orders
 The fixture runner disables configured PostgreSQL and real Forge; named native
 runtime cases also need separate qualification (see AGENTS.md, Tests).
 """
 import contextlib
-import dataclasses
 import io
 import json
 import unittest
@@ -22,7 +18,7 @@ from unittest import mock
 
 from decklab.lib import cards as card_index
 from decklab.lib import inventory
-from decklab.lib.inventory import files, orders, refresh, rules
+from decklab.lib.inventory import files, orders, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import QUEUE_FIELDS
 from decklab.lib.state import Actor, Invalid
@@ -446,8 +442,6 @@ class OrderOps:
             "stem": "eta-kit", "columns": PRODUCT_COLUMNS, "rows": product_rows(("Main", "Sol Ring", "ecc", "57", 1))})
 
     def test_a_product_list_the_pool_cant_read_as_decks_is_refused(self):
-        # decks._product_lines' rules: the pool would list it with an error, and an incomplete pool
-        # refuses every deck table refresh and receipt (and nothing could change it on the database).
         columns = ["section", *PRODUCT_COLUMNS[1:]]
         for section, said in (("maindeck", "Row 1 of product theta-kit's card list: unknown section 'maindeck'"),
                               ("Deck", None)):
@@ -563,7 +557,6 @@ class FileOrderOpsTests(OrderOps, unittest.TestCase):
             self.op("order.add", **self.add_params(fulfils=[{"select": "Elvish Mystic", "quantity": 1}]))
 
     def test_a_product_with_no_deck_lists_isnt_kept_intact(self):
-        # pool.load_pool's "marked intact but has no deck lists" would stop every refresh and receipt.
         (self.root / "magic/products/loose.csv").write_text(
             "name,set,collector_number,finish,quantity,rarity,notes\nSol Ring,ecc,57,nonfoil,1,uncommon,\n",
             encoding="utf-8", newline="\n")
@@ -656,39 +649,17 @@ class PgOrderOpsTests(OrderOps, db_support.DbTestCase):
 
 # ------------------------------------------------------------------ the command lines
 
-def fake_refresh(stack, tables, plan):
-    """Stand in for the deck tables' refresh inside a refreshing operation: refresh.in_op puts
-    tables() (a Mock's answer: {written, skipped, commit, error}) in the Summary, and
-    refresh.plan_refresh (the refusal's check of the inventory as it is) is plan."""
-    def in_op(before, after, summary):
-        return after, dataclasses.replace(summary, extra={**(summary.extra or {}), "tables": tables()})
-    stack.enter_context(mock.patch.object(refresh, "in_op", in_op))
-    stack.enter_context(mock.patch.object(refresh, "preload", lambda: None))
-    stack.enter_context(mock.patch.object(refresh, "plan_refresh", plan))
-
-
-def tables_answer(written=(), skipped=(), error=None):
-    return {"written": list(written), "skipped": list(skipped), "error": error}
-
-
-ELVES = {"id": "casual/elves", "title": "Elves"}
-
-
 class CommandLineTests(unittest.TestCase):
-    """python -m decklab.db order / product / watchlist on the files backend. A refreshing write
-    runs its refresh twice: in the preview its refusal check makes, then in the apply."""
+    """Exercise the order, product and watchlist commands on the files backend."""
 
     def setUp(self):
         case = contract.build_tree(orders_tree, adapted=True)
         self.addCleanup(case.doCleanups)
         self.root = case.inventory.root
         self.backend = FileInventory(self.root)
-        self.refresh = mock.Mock(return_value=tables_answer([ELVES]))
-        self.plan = mock.Mock(return_value=[])
         stack = contextlib.ExitStack()
         stack.enter_context(contract.fixture_world())
         stack.enter_context(inventory.use(self.backend))
-        fake_refresh(stack, self.refresh, self.plan)
         from decklab.lib import config
         stack.enter_context(mock.patch.object(config, "REPO", self.root))
         self.addCleanup(stack.close)
@@ -717,8 +688,6 @@ class CommandLineTests(unittest.TestCase):
                                       "--fulfils", "Elvish Mystic=2", "-m", "Order from Good Games")
         self.assertEqual(code, 0, err)
         self.assertIn("Recorded order 2026-10-12-goodgames: 2 cards, the product kit (1 card)", out)
-        self.assertIn("Deck tables refreshed: Elves", out)
-        self.assertEqual(self.refresh.call_count, 2)        # the refusal check's preview, then the apply
         inv = self.backend.load()
         self.assertEqual([(c.id, c.checks) for c in inv.order("2026-10-12-goodgames").components],
                          [("cards", ["Record conditions"]), ("kit", ["Count the tokens"])])
@@ -736,7 +705,6 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("missing columns", err)
         self.assertEqual(files.tree_files(self.root), before)
-        self.refresh.assert_not_called()
 
     def test_dry_run_saves_nothing(self):
         before = files.tree_files(self.root)
@@ -760,7 +728,6 @@ class CommandLineTests(unittest.TestCase):
         code, out, err = self.run_cli("order", "edit", "2026-10-07-shop-a", "cards", "--csv", edited,
                                       "-m", "Conditions")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.refresh.call_count, 2)
         code, _, err = self.run_cli("order", "checks", "2026-10-07-shop-a", "cards", "--resolve", "1",
                                     "-m", "Recorded")
         self.assertEqual(code, 1)                           # the receipt verifies them: receive --verified
@@ -768,7 +735,6 @@ class CommandLineTests(unittest.TestCase):
         code, _, err = self.run_cli("order", "checks", "2026-10-07-shop-a", "cards", "--withdraw", "2",
                                     "-m", "Added by mistake")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.refresh.call_count, 2)        # checks change no deck table
         part = self.backend.load().order("2026-10-07-shop-a").components[0]
         self.assertEqual(part.checks, ["Record conditions"])
         self.assertIn(b"NM,en", files.render(self.backend.load())["magic/orders/2026-10-07-shop-a.csv"])
@@ -780,12 +746,9 @@ class CommandLineTests(unittest.TestCase):
         self.assertEqual(code, 0, err)
         self.assertIn("Dry run: nothing saved.", out)
         self.assertEqual(files.render(self.backend.load()), before)
-        self.refresh.reset_mock()
         code, out, err = self.run_cli("order", "extra-copies", oid, "cards", "-m", "A second copy")
         self.assertEqual(code, 0, err)
         self.assertIn(f"Order {oid} cards: marked as extra copies of owned printings", out)
-        self.assertIn("Deck tables refreshed: Elves", out)
-        self.assertEqual(self.refresh.call_count, 2)        # the refusal check's preview, then the apply
         self.assertEqual(self.backend.load().order(oid).audit_notes, "Extra copies of owned printings: cards.")
         code, out, err = self.run_cli("order", "extra-copies", oid, "cards", "--undo", "-m", "Not extra after all")
         self.assertEqual(code, 0, err)
@@ -840,10 +803,49 @@ class CommandLineTests(unittest.TestCase):
         code, _, err = self.run_cli("product", "add", "kit", "--order", "2026-10-07-shop-a", "--csv", kit,
                                     "-m", "Add the kit")
         self.assertEqual(code, 0, err)
-        self.assertEqual(self.refresh.call_count, 10)       # five saved writes, each previewed then applied
         code, out, _ = self.run_cli("order", "list", "--pending")
         self.assertIn("2026-10-07-shop-a  pending  MTGMate", out)
         self.assertNotIn("2026-10-01-shop", out)
+
+    def test_add_product_of_owned_printings_requires_confirmation(self):
+        product = self.file("another.csv", ",".join(PRODUCT_COLUMNS) + "\nMain,Llanowar Elves,fdn,227,nonfoil,1,,\n")
+        args = ("product", "add", "another", "--order", "2026-10-07-shop-a", "--csv", product, "-m", "Additional copy")
+        before = self.backend.load()
+        code, _, err = self.run_cli(*args)
+        self.assertEqual(code, 1)
+        self.assertIn("extra copies", err)
+        self.assertEqual(self.backend.load(), before)
+        code, _, err = self.run_cli(*args, "--extra-copies")
+        self.assertEqual(code, 0, err)
+        after = self.backend.load()
+        self.assertEqual(rules.extra_copies(after.order("2026-10-07-shop-a").audit_notes), ("another",))
+        self.assertEqual(after.decks, before.decks)
+
+    def test_force_records_suspected_duplicates_with_warning_and_preserves_validation(self):
+        cards = self.file("extra.csv", CARD_HEADER + "Llanowar Elves,fdn,227,nonfoil,1,,,\n")
+        oid = "2026-10-20-extra"
+        args = ("order", "add", "--id", oid, "--cards", cards, "-m", "Review possible duplicate")
+        before = self.backend.load()
+        code, _, err = self.run_cli(*args)
+        self.assertEqual(code, 1)
+        self.assertIn("already in the collection", err)
+        code, _, err = self.run_cli(*args, "--dry-run", "--force")
+        self.assertEqual(code, 0, err)
+        self.assertIn("already in the collection", err)
+        self.assertEqual(self.backend.load(), before)
+        code, _, err = self.run_cli(*args, "--force")
+        self.assertEqual(code, 0, err)
+        self.assertIn("already in the collection", err)
+        after = self.backend.load()
+        self.assertNotIn("cards", rules.extra_copies(after.order(oid).audit_notes))
+        self.assertEqual(after.collection(), before.collection())
+        code, _, err = self.run_cli(*args, "--force")
+        self.assertEqual(code, 1)
+        self.assertIn("already exists", err)
+        code, _, err = self.run_cli("product", "set-intact", "precon", "yes", "-m", "Keep intact", "--force")
+        self.assertEqual(code, 1)
+        self.assertIn("only an owned product", err)
+        self.assertEqual(self.backend.load(), after)
 
     def test_watchlist_commands(self):
         code, out, _ = self.run_cli("watchlist", "list")
@@ -864,122 +866,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("Watchlist: 0 added, 1 changed, 0 removed (5 rows)", out)
         code, _, err = self.run_cli("watchlist", "remove", "#5", "-m", "Not needed", "--reason", "changed plan")
         self.assertEqual(code, 0, err)
-        self.refresh.assert_not_called()
         self.assertEqual([r.text("quantity") for r in self.backend.load().watchlist.rows], ["5", "1", "2", "1"])
-
-    def test_a_refresh_failure_leaves_the_change_and_says_so(self):
-        # The preview plans fine; the refresh inside the apply fails: the change is saved anyway.
-        self.refresh.side_effect = [tables_answer([ELVES]),
-                                    tables_answer(error="Cannot refresh from an incomplete card pool")]
-        code, _, err = self.run_cli("product", "set-intact", "fdn-beginner-box", "no", "-m", "Broken up")
-        self.assertEqual(code, 3)                   # saved, but the follow-up didn't finish (as receive's)
-        self.assertIn("the deck tables weren't refreshed: Cannot refresh", err)
-        self.assertEqual(self.backend.load().status.rows[0].text("intact"), "no")
-        # A deck skipped by the refresh is only a note.
-        self.refresh.side_effect = None
-        self.refresh.return_value = tables_answer(skipped=[dict(ELVES, why="kit")])
-        code, _, err = self.run_cli("product", "set-intact", "fdn-beginner-box", "yes", "-m", "Kept")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Elves's table wasn't refreshed (its Sleeves or Deck box would change)", err)
-
-    def test_a_change_that_would_stop_the_refresh_is_refused_unless_forced(self):
-        # The refresh is planned now (fine) and inside the change's preview (refused): nothing is saved.
-        self.refresh.return_value = tables_answer(error="Cannot refresh from an incomplete card pool: every card "
-                                                        "in magic/orders/2026-10-07-shop-a-late.csv is already "
-                                                        "in the collection")
-        argv = ("order", "split", "2026-10-07-shop-a", "cards", "--new-id", "late", "--take", "2", "-m", "Late")
-        before = files.render(self.backend.load())
-        code, _, err = self.run_cli(*argv)
-        self.assertEqual(code, 1)
-        self.assertIn("Refused: after this change the deck tables couldn't be refreshed", err)
-        self.assertIn("is already in the collection", err)
-        self.assertIn("--force", err)
-        self.assertEqual(files.render(self.backend.load()), before)
-        self.assertEqual(self.refresh.call_count, 1)        # the preview's only: nothing was applied
-        code, _, err = self.run_cli(*argv, "--dry-run")
-        self.assertEqual(code, 1)
-        self.assertEqual(files.render(self.backend.load()), before)
-        # --force saves it anyway, with the refresh skipped (neither planned nor run).
-        self.refresh.reset_mock()
-        self.plan.reset_mock()
-        code, out, err = self.run_cli(*argv, "--force", "--dry-run")
-        self.assertEqual(code, 0, err)
-        self.assertIn("--force: the deck tables wouldn't be refreshed", err)
-        self.assertEqual(files.render(self.backend.load()), before)
-        code, out, err = self.run_cli(*argv, "--force")
-        self.assertEqual(code, 0, err)
-        self.assertIn("into late", out)
-        self.assertIn("--force: the deck tables weren't refreshed, so some may be stale", err)
-        self.assertIn("deck tables --apply", err)
-        self.plan.assert_not_called()
-        self.refresh.assert_not_called()
-        # A refresh that already fails before the change (in the spaces it touches) doesn't stop
-        # it: it's saved, and the failed refresh is said (exit 3).
-        self.refresh.reset_mock()
-        self.plan.side_effect = ValueError("Cannot refresh from an incomplete card pool")
-        self.refresh.return_value = tables_answer(error="Cannot refresh from an incomplete card pool")
-        code, _, err = self.run_cli("order", "cancel", "2026-10-07-shop-a", "late", "-m", "Refunded",
-                                    "--reason", "out of stock")
-        self.assertEqual(code, 3, err)
-        self.assertEqual(self.plan.call_count, 1)
-        self.assertEqual(self.plan.call_args.args, ({"home"},))     # only the spaces the change touches
-        self.assertEqual(self.refresh.call_count, 2)        # the refusal check's preview, then the apply
-        self.plan.side_effect = None
-        # A write that doesn't refresh the tables never plans them.
-        self.plan.reset_mock()
-        self.refresh.reset_mock()
-        code, _, err = self.run_cli("watchlist", "remove", "#4", "-m", "Not needed", "--reason", "changed plan")
-        self.assertEqual(code, 0, err)
-        self.plan.assert_not_called()
-        self.refresh.assert_not_called()
-
-    def test_while_deck_saves_are_paused_a_change_goes_ahead_and_exits_3(self):
-        self.refresh.return_value = tables_answer(error=inventory.DECK_SAVES_PAUSED)
-        argv = ("product", "set-intact", "fdn-beginner-box", "no", "-m", "Broken up")
-        code, out, err = self.run_cli(*argv, "--dry-run")
-        self.assertEqual(code, 0, err)                      # not refused: a change can't make it worse
-        self.assertIn(f"the deck tables wouldn't be refreshed: {inventory.DECK_SAVES_PAUSED}", err)
-        self.plan.assert_not_called()
-        code, out, err = self.run_cli(*argv)
-        self.assertEqual(code, 3)                           # saved, the tables left stale
-        self.assertIn(f"the deck tables weren't refreshed: {inventory.DECK_SAVES_PAUSED}", err)
-        self.assertEqual(self.backend.load().status.rows[0].text("intact"), "no")
-
-    def test_the_refreshing_kinds_are_registered_with_refresh(self):
-        from decklab.lib.inventory import receive
-        mine = [kind for kind in inventory.kinds() if kind.split(".")[0] in ("order", "product", "receipt",
-                                                                                "watchlist")]
-        self.assertEqual({kind for kind in mine if inventory.refreshes(kind)},
-                         {"order.add", "order.edit", "order.split", "order.cancel", "order.remove", "order.extra_copies",
-                          "product.add", "product.edit", "product.set_intact", receive.KIND})
-        self.assertIn("order.checks", mine)                 # checks and the watchlist change no table
-
-
-class TableFollowUpWordingTests(unittest.TestCase):
-    """The order, product and receive commands' follow-up lines name the Decks page's real list."""
-
-    def said(self, call, *args):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            result = call(*args)
-        return result, out.getvalue() + err.getvalue()
-
-    def test_they_point_at_the_tables_out_of_date_list(self):
-        from decklab.db import inv_orders, inv_receive
-        listed = "Update all on the Decks page's Tables out of date list (or python -m decklab.db deck tables --apply)"
-        result, text = self.said(inv_orders.say_tables, {"error": "an unknown card"})
-        self.assertFalse(result)
-        self.assertIn(listed, text)
-        self.assertIn(listed, self.said(inv_orders._say_forced, True)[1])
-        result, text = self.said(inv_receive._say_tables, dict(inv_receive.NO_TABLES, error="an unknown card"))
-        self.assertFalse(result)
-        self.assertIn(listed, text)
-        _, text = self.said(inv_orders.say_tables, {"skipped": [{"id": "casual/x", "title": "X", "why": "kit"}]})
-        self.assertIn("X's table wasn't refreshed (its Sleeves or Deck box would change); the Decks page's "
-                      "Tables out of date list has it.", text)
-        for words in (text, inv_orders.say_tables.__doc__, inv_receive.__doc__):
-            self.assertNotIn("Library", words)
-
 
 if __name__ == "__main__":
     unittest.main()

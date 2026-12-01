@@ -68,7 +68,7 @@ class RoleCardsTests(RoleCardsTestCase):
         counter = next(r for r in answer["roles"] if r["role"] == "counterspell")
         self.assertEqual((counter["tagged"], counter["cards"]), (False, []))
 
-    def test_a_wider_identity_and_the_play_now_list(self):
+    def test_wider_identity_uses_only_the_current_list(self):
         deck = "Commander\n1 Abaddon the Despoiler (40K) 319\n\nDeck\n1 Rhystic Study (WOT) 25\n98 Island"
         rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
                 "Commander\n1 Abaddon the Despoiler (40K) 319\n\nDeck\n1 Fire // Ice (APC) 128\n98 Island\n```\n")
@@ -77,20 +77,7 @@ class RoleCardsTests(RoleCardsTestCase):
         self.assertEqual(answer["colours"], ["U", "B", "R"])
         self.assertEqual(self.listed(answer), {"ramp": [("Sol Ring", 1, 0)], "removal": [("Fire // Ice", 1, 1)],
                                                "draw": [("Fire // Ice", 1, 1)], "burn": [("Fire // Ice", 1, 1)]})
-        # The Play-now list plays Fire // Ice and not the Rhystic Study, so the Study is offered instead.
-        owned = role_cards.role_cards("commander/abaddon", "owned")
-        self.assertEqual(self.listed(owned), {"ramp": [("Sol Ring", 1, 0)], "draw": [("Rhystic Study", 1, 1)]})
-
-    def test_a_play_now_list_without_its_commander_never_offers_the_planned_commander(self):
-        # The Planned list's commander (a ramp card here, so it would fit its own role) gives the identity
-        # of a Play-now list with no Commander section, and counts as in that list too.
-        deck = "Commander\n1 Llanowar Elves (FDN) 227\n\nDeck\n1 Elvish Mystic (CMM) 648\n98 Forest"
-        rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
-                "Deck\n1 Pick Your Poison (MKM) 170\n98 Forest\n```\n")
-        self.write("elves", base.deck_text(deck, title="Elves", fmt="Commander", rest=rest), kind="commander")
-        owned = role_cards.role_cards("commander/elves", "owned")
-        self.assertEqual(owned["colours"], ["G"])
-        self.assertEqual(self.listed(owned), {"ramp": [("Sol Ring", 1, 0)]})
+        self.assertApiError(400, role_cards.role_cards, "commander/abaddon", "owned")
 
     def test_copies_other_built_decks_hold_are_left_out(self):
         self.write("holder", base.deck_text("Deck\n1 Pick Your Poison (MKM) 170\n20 Forest", title="Holder",
@@ -109,7 +96,7 @@ class RoleCardsTests(RoleCardsTestCase):
     def test_bad_requests(self):
         self.assertApiError(400, role_cards.role_cards, None, contains="id is required")
         self.assertApiError(400, role_cards.role_cards, GHALTA_ID, "both")
-        self.assertApiError(404, role_cards.role_cards, GHALTA_ID, "owned")
+        self.assertApiError(400, role_cards.role_cards, GHALTA_ID, "owned")
         self.assertEqual(role_cards.role_cards(base.SWAP_ID)["kind"], "casual")
         self.write("no-commander", commander_text("Deck\n1 Llanowar Elves (FDN) 227\n98 Forest", "No Commander"),
                    kind="commander")

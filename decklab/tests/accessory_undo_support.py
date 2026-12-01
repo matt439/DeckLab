@@ -7,13 +7,13 @@ from decklab.lib.inventory import files, model, paths, rules
 CHANGE_ID = 17
 ROW_ID = 101
 NEW_ROW_ID = 110
-OWNERS = frozenset({"matt", "shared"})
+OWNERS = frozenset({"home"})
 FIELDS = ("brand", "name", "colour", "notes", "link", "image_source", "capacity")
 META = ("id", "kind", "owner", *FIELDS)
 
 
 def row(**extra):
-    return {"id": "a-sleeves", "kind": "sleeves", "owner": "matt", "brand": "Fixture brand",
+    return {"id": "a-sleeves", "kind": "sleeves", "owner": "home", "brand": "Fixture brand",
             "name": "Current sleeves", "colour": "red", "quantity": "100", "capacity": "",
             "image": "a-sleeves.jpg", "crop": "0.1,0.1,0.8,0.8", "link": "https://example.com/product",
             "image_source": "https://example.com/image", "notes": "Current fixture note", **extra}
@@ -25,8 +25,8 @@ def meta(value):
 
 def build_snapshot(rows=None):
     if rows is None:
-        rows = [row(), row(id="b-shared", owner="shared", name="Shared sleeves", image="", crop=""),
-                row(id="c-hidden", owner="user1", name="Private sleeves", image="c-hidden.jpg")]
+        rows = [row(), row(id="b-shared", owner="home", name="Shared sleeves", image="", crop=""),
+                row(id="c-hidden", owner="user3", name="Private sleeves", image="c-hidden.jpg")]
     contents = {
         paths.ACCESSORIES: accessories.csv_bytes(rows),
         paths.image("a-sleeves.jpg"): b"synthetic fixture picture",
@@ -53,7 +53,7 @@ class AuditAccessoryInventory:
         self.audit, self.writes, self.latest = {}, [], ROW_ID
         self.seed()
 
-    def seed(self, owner="matt"):
+    def seed(self, owner="home"):
         current = row(owner=owner)
         restored = {**current, "brand": "Original brand", "name": "Original sleeves",
                     "colour": "blue", "notes": "Original fixture note",
@@ -75,6 +75,9 @@ class AuditAccessoryInventory:
     def undo_audit(self, change_id):
         return copy.deepcopy(self.audit.get(change_id, [])[:2])
 
+    def accessory_owner_at(self, owner, row_id):
+        return owner in ("home", "user2", "user3", "user4", "user5")
+
     def undo_latest(self, table, key):
         return self.latest
 
@@ -85,7 +88,7 @@ def actual_source(plan, id=NEW_ROW_ID):
              "before": copy.deepcopy(source["after"]), "after": copy.deepcopy(source["before"])}]
 
 
-def seed_insert(store, owner="matt", only=False):
+def seed_insert(store, owner="home", only=False):
     """An unused photo-free insertion; leave the UPDATE fixture's initial state intact."""
     current = row(owner=owner, image="", crop="")
     rows = [current] if only else [current if found.accessory_id == current["id"] else found.as_dict()
@@ -103,7 +106,7 @@ def seed_insert(store, owner="matt", only=False):
     return current
 
 
-def seed_delete(store, owner="matt", only=False, *, id=None, row=None, taken=()):
+def seed_delete(store, owner="home", only=False, *, id=None, row=None, taken=()):
     """An image-free deletion whose ID the ordinary add can derive again."""
     from dataclasses import replace
     historical = globals()["row"](owner=owner, image="", crop="")

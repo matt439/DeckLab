@@ -55,7 +55,6 @@ def _main(argv):
     parser = argparse.ArgumentParser(prog="python -m decklab.lib.goldfish",
                                      description="Practice-hand simulation for a Deck Lab deck.")
     parser.add_argument("deck_id", nargs="?", help='e.g. casual/gruul-ramp, "pairing/cats+elves"')
-    parser.add_argument("--owned", action="store_true", help="the owned-only list")
     parser.add_argument("--games", type=int, default=DEFAULT_GAMES, help="games per setup")
     parser.add_argument("--turns", type=int, default=DEFAULT_TURNS)
     parser.add_argument("--seed", type=int, default=None)
@@ -134,7 +133,7 @@ def _run(args):
         if summary.get("error"):
             print(f"{args.deck_id} can't be read: {summary['error']}", file=sys.stderr)
             return 1
-        result = run(summary, "owned" if args.owned else "target")
+        result = run(summary, "target")
     except _DECK_ERRORS as e:
         print(e, file=sys.stderr)
         return 1

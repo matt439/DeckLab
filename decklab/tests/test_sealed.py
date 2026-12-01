@@ -509,6 +509,7 @@ class CommandLineTests(unittest.TestCase):
         with self.published():
             code, out, err = self.run_cli("order", "add", "--id", "2026-11-10-drop", "--product", "farm-drop",
                                           "--from-mtgjson", "FarmDrop_TST", "--no-bonus-cards", "--name", "Mine",
+                                          "--extra-copies", "farm-drop",
                                           "-m", "Order the drop")
         self.assertEqual(code, 0, err)
         self.assertIn("Left out (--no-bonus-cards): 1 Pick Your Poison (MKM 170)", out)
@@ -559,7 +560,7 @@ class CommandLineTests(unittest.TestCase):
         self.assertIn("collection precons --products", err)
 
     def test_a_hand_written_list_without_its_bonus_card_gets_a_note(self):
-        csv = self.file("p.csv", "name,set,collector_number,finish,quantity\nLlanowar Elves,fdn,227,nonfoil,1\n")
+        csv = self.file("p.csv", "name,set,collector_number,finish,quantity\nLlanowar Elves,fdn,227,nonfoil,3\n")
         words = "Farm Drop is expected to come with a bonus card, 1 Pick Your Poison (MKM 170), ..."
         with mock.patch.object(sealed, "missing_bonus", return_value=[words]) as missing:
             code, _, err = self.run_cli("order", "add", "--id", "2026-11-10-x", "--product", "p",

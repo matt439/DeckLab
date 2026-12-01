@@ -55,7 +55,7 @@ function suspendEditorSearchDock(dock) {
 }
 
 function mountEditorSearchDock(ed = editor) {
-  if (!ed?.dom?.page?.isConnected || ed.quick || noOwnedList() || ed.dom.searchDock) return;
+  if (!ed?.dom?.page?.isConnected || ed.quick || ed.dom.searchDock) return;
   createEditorSearchDock(ed, ed.dom.panes?.search);
   projectEditorPanes(ed.dom.panes);
 }
@@ -161,7 +161,7 @@ function projectEditorSearchDock(dock = editor?.dom?.searchDock) {
 
 function openEditorSearchDock(scope = "all") {
   const ed = editor;
-  if (!editorKeyboardCurrent(ed) || ed.leaving || ed.asking || ed.saving || noOwnedList()
+  if (!editorKeyboardCurrent(ed) || ed.leaving || ed.asking || ed.saving
     || keyboardMenuOpen() || document.querySelector("dialog[open]")) return;
   let dock = ed.dom.searchDock;
   if (!dock) dock = createEditorSearchDock(ed, ed.dom.panes?.search);

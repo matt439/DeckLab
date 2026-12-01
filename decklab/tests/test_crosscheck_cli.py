@@ -51,11 +51,11 @@ class CrosscheckCliTests(unittest.TestCase):
         with mock.patch.object(cli, "deck_entry", side_effect=[a, b]) as entries, \
                 mock.patch.object(cli, "plan", return_value={"schema": 1}) as plan, \
                 mock.patch.object(cli, "run", side_effect=AssertionError("plan cannot play")):
-            code, output, _ = self.invoke(["plan", "casual/a", "casual/b", "--version", "owned",
+            code, output, _ = self.invoke(["plan", "casual/a", "casual/b", "--version", "target",
                 "--games", "20", "--remove", "1 Shock", "--add", "1 Lightning Bolt"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(output), {"schema": 1})
-        self.assertEqual(entries.call_args_list, [mock.call("casual/a", "owned"), mock.call("casual/b", "target")])
+        self.assertEqual(entries.call_args_list, [mock.call("casual/a", "target"), mock.call("casual/b", "target")])
         self.assertEqual(plan.call_args.args, (a, b))
         self.assertEqual(plan.call_args.kwargs["remove"], ["1 Shock"])
         self.assertEqual(plan.call_args.kwargs["add"], ["1 Lightning Bolt"])

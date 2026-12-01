@@ -66,7 +66,7 @@ class AssemblyRenameProgressUiTests(unittest.TestCase):
           clear(main); root=open(make('casual/b',1)); await settle(); same(checked(root),['false']);
           tiles(root)[0].click(); await settle();
           clear(main); root=open(make('casual/a',2)); await settle(); same(checked(root),['false']);
-          assert(server.has(original),'rename never deletes historical opaque ticks');
+          assert(!server.has(original),'the saved checklist contains only its current tasks');
           tiles(root)[0].click(); await settle();
           clear(main); root=open(make('casual/a',3,'Changed title, same id')); await settle();
           same(checked(root),['false'],'a title-only rename also needs confirmation');

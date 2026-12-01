@@ -8,7 +8,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 SETUP = SHELL + r'''
-  showFooter=()=>{};loadServerRestart=()=>{};settingsSimulations=()=>{};loadCommanderNightSettings=()=>{};loadPostageSettings=()=>{};
+  showFooter=()=>{};loadServerRestart=()=>{};settingsSimulations=()=>{};loadCommanderNightSettings=()=>{};
   loadPricingSettings=()=>{};loadSettingsMembers=()=>{};loadVisits=()=>{};loadReferenceFacts=()=>{};loadSettingsMaintenance=()=>{};
   state.status=null;state.simulations=null;
   let reads=[],writes=0,fetches=0;

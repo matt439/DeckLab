@@ -1,14 +1,12 @@
 """E5-S33: a wrong or cut-short shop match says so.
 
-A price history read for the queue row's own printing and finish, Games Portal's first-page-only
+Games Portal's first-page-only
 flag, an exact row's printing matched with a little tolerance and "listed, but not matched to your
 printing" with the shop's sets when it still doesn't, and a token row the shops are never asked for.
 
 Run: python scripts/test_fixtures.py decklab.tests.test_shop_snapshot_accuracy
 Nothing here reaches the network, a real snapshot file, the card data or a database.
 """
-import contextlib
-import io
 import json
 import re
 import unittest
@@ -16,25 +14,17 @@ from datetime import datetime, timedelta, timezone
 from unittest import mock
 
 from decklab.lib import cards, shops
-from decklab.lib.api import guard, shop_baskets, shop_history
-from decklab.lib.api.common import ApiError
-from decklab.lib.shops import base, gamesportal, history, mtgmate, rows
+from decklab.lib.shops import base, gamesportal, mtgmate, rows
 from decklab.tests.test_shop_adapters import games_portal_fixture, saved
 from decklab.tests.test_shop_adapters import session as saved_session
-from decklab.tests.test_shop_baskets import GP_AT, entry, games_portal, listing, row
-from decklab.tests.test_shop_baskets import mtgmate as mtgmate_snapshot
-from decklab.tests.test_shops_two_shops import TwoShopTestCase
+from decklab.tests.shop_snapshots import GP_AT, entry, games_portal, listing
+from decklab.tests.shop_snapshots import mtgmate as mtgmate_snapshot
 
 TZ = timezone(timedelta(hours=10))
-EXACT = dict(printing="exact", set="ltc", collector_number="12", finish="foil")
 
 
 def item(set_code, number, finish, price, stock):
     return {"set": set_code, "number": number, "finish": finish, "condition": "Near Mint", "price": price, "stock": stock}
-
-
-def reading(on, *listings, **extra):
-    return {"on": on, "at": f"{on}T03:00:00+10:00", "listings": list(listings), **extra}
 
 
 class ToleranceTests(unittest.TestCase):
@@ -123,7 +113,6 @@ class FirstPageTests(unittest.TestCase):
                          [("Sol Ring", "ok", True), ("Nothing Such", "not_listed", True)])
         self.assertIs(type(data["cards"]["Sol Ring"]["listings"]), list)
         json.dumps(data)
-        self.assertEqual([day.get("partial") for day in data["history"]["Sol Ring"]], [True])
         listed = shops.match({"name": "Sol Ring", "printing": "any"}, data)
         self.assertEqual((listed["status"], listed["partial"]), ("in_stock", True))
         self.assertTrue(shops._describe(listed).endswith("; first page only, more results not read"))
@@ -195,155 +184,6 @@ class TokenRowTests(unittest.TestCase):
             self.assertFalse(rows.is_token({"name": "Treasure", "set": "tltc", "collector_number": "5"}))
             self.assertFalse(rows.is_token({"name": "Treasure"}))
         self.assertTrue(rows.is_token({"name": "Treasure", "is_token": True}))
-
-
-class RowHistoryTests(unittest.TestCase):
-    DAYS = [reading("2026-11-01", item("c16", "272", "nonfoil", "1.00", 5), item("ltc", "12", "foil", "9.00", 1),
-                    item("ltc", "12", "nonfoil", "2.00", 3)),
-            reading("2026-11-02", item("c16", "272", "nonfoil", "0.50", 5), item("ltc", "012", "foil", "7.00", 0),
-                    item("sld", "1011", "foil", "4.00", 2)),
-            reading("2026-11-03", item("c16", "272", "nonfoil", "0.75", 5), partial=True)]
-
-    def report(self, asked=None):
-        return history.report("Sol Ring", [(mtgmate.ADAPTER, {"history": {"Sol Ring": self.DAYS}})], shops.pick, row=asked)
-
-    def days(self, asked=None):
-        return self.report(asked)["shops"][0]["days"]
-
-    def test_an_exact_rows_days_and_lowest_are_its_own_printing_and_finish(self):
-        days = self.days({"name": "Sol Ring", **EXACT})
-        self.assertEqual([(day["price"], day["in_stock"], day["listed"], day["lowest"], day["elsewhere"]) for day in days],
-                         [("9.00", True, True, True, False), ("7.00", False, True, False, False),
-                          (None, False, False, False, True)])
-        self.assertEqual([(day["set"], day["finish"]) for day in days[:2]], [("ltc", "foil"), ("ltc", "foil")])
-        self.assertEqual(self.report({"name": "Sol Ring", **EXACT})["scope"], "LTC 12 foil")
-
-    def test_a_foil_row_of_any_printing_reads_only_foil_listings(self):
-        days = self.days({"name": "Sol Ring", "printing": "any", "finish": "foil"})
-        self.assertEqual([(day["price"], day["set"], day["in_stock"], day["lowest"]) for day in days],
-                         [("9.00", "ltc", True, False), ("4.00", "sld", True, True), (None, None, False, False)])
-        self.assertTrue(days[2]["elsewhere"])
-        self.assertEqual(self.report({"name": "Sol Ring", "finish": "etched"})["scope"], "any etched printing")
-        self.assertEqual([day["listed"] for day in self.days({"name": "Sol Ring", "finish": "etched"})], [False] * 3)
-
-    def test_a_plain_row_and_no_row_read_as_any_printing(self):
-        for asked in (None, {"name": "Sol Ring", "printing": "any", "finish": ""},
-                      {"name": "Sol Ring", "printing": "exact", "set": "", "collector_number": "", "finish": "nonfoil"}):
-            with self.subTest(asked=asked):
-                days = self.days(asked)
-                self.assertEqual([(day["price"], day["set"], day["lowest"]) for day in days],
-                                 [("1.00", "c16", False), ("0.50", "c16", True), ("0.75", "c16", False)])
-                self.assertEqual(self.report(asked)["scope"], "any printing")
-
-    def test_a_first_page_only_day_says_so(self):
-        self.assertEqual([day["partial"] for day in self.days()], [False, False, True])
-        said = history.lines(self.report({"name": "Sol Ring", **EXACT}))
-        self.assertEqual(said[0], "Read for LTC 12 foil.")
-        self.assertEqual(said[2], "  2026-11-01  A$9.00, 1 in stock (LTC 12 foil; Near Mint, language unknown)  lowest in stock")
-        self.assertEqual(said[4], "  2026-11-03  listed, but not in this printing; first page only, more results not read")
-        self.assertNotIn("Read for", history.lines(self.report())[0])
-
-
-class PriceHistoryRowTests(unittest.TestCase):
-    QUEUE = [{"name": "Sol Ring", "printing": "any", "finish": ""}, {"name": "Sol Ring", **EXACT},
-             {"name": "Opt", "printing": "any", "finish": ""}, {"name": "Treasure", "is_token": True}]
-
-    def setUp(self):
-        for target, name, value in (
-                (guard, "require_sees_home_records", lambda: None),
-                (shops, "_queue", lambda: [dict(found) for found in self.QUEUE]),
-                (shops, "load_history", lambda adapter=None, path=None:
-                    {"Sol Ring": RowHistoryTests.DAYS} if adapter.key == "mtgmate" else {}),
-                (shops, "enabled_adapters", lambda settings=None: shops.SNAPSHOT_ADAPTERS)):
-            patcher = mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def test_the_row_selector_reads_that_rows_own_printing(self):
-        answer = shop_history.price_history_view("sol ring", row="2")
-        self.assertEqual((answer["queued"], answer["scope"]), (True, "LTC 12 foil"))
-        self.assertEqual([day["price"] for day in answer["shops"][0]["days"]], ["9.00", "7.00", None])
-        plain = shop_history.price_history_view("Sol Ring", row=1)
-        self.assertEqual((plain["scope"], [day["price"] for day in plain["shops"][0]["days"]]),
-                         ("any printing", ["1.00", "0.50", "0.75"]))
-        self.assertEqual(shop_history.price_history_view("Sol Ring")["scope"], "any printing")
-
-    def test_a_row_that_is_no_longer_that_cards_is_refused_not_read_as_another(self):
-        for number in (3, 9, "4"):
-            with self.subTest(number=number), self.assertRaises(ApiError) as caught:
-                shop_history.price_history_view("Sol Ring", row=number)
-            self.assertEqual(caught.exception.status, 409)
-
-    def test_a_bad_row_is_refused(self):
-        for bad in ("0", "-1", "two", "1.5", True, [1], "1234567", "²"):
-            with self.subTest(bad=bad), self.assertRaises(ApiError) as caught:
-                shop_history.price_history_view("Sol Ring", row=bad)
-            self.assertEqual(caught.exception.status, 400)
-
-    def test_a_token_rows_name_has_no_history(self):
-        self.assertEqual(shop_history.price_history_view("Treasure", row="4"),
-                         {"name": "Treasure", "queued": False, "shops": []})
-
-    def test_the_route_takes_the_row(self):
-        from decklab.lib import feature_routes
-        source = "".join(open(feature_routes.__file__, encoding="utf-8"))
-        self.assertIn('("shopping", "price-history"): (_price_history, ("name", "row"))', source)
-
-
-class HistoryCommandRowTests(TwoShopTestCase):
-    def run_history(self, *argv, code=0):
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            self.assertEqual(shops.main(["history", *argv]), code)
-        return out.getvalue(), err.getvalue()
-
-    def test_row_reads_the_queue_rows_own_printing_and_a_wrong_row_is_refused(self):
-        shops._write({"version": 1, "shop": "MTGMate", "cards": {}, "history": {"Sol Ring": RowHistoryTests.DAYS}},
-                     shops.snapshot_path(mtgmate.ADAPTER))
-        with mock.patch.object(shops, "_queue", return_value=[{"name": "Opt"}, {"name": "Sol Ring", **EXACT}]):
-            out, _ = self.run_history("Sol Ring", "--row", "2", "--shop", "mtgmate")
-            self.assertEqual(out.splitlines()[:3], ["Read for LTC 12 foil.", "MTGMate: 3 days",
-                                                    "  2026-11-01  A$9.00, 1 in stock (LTC 12 foil; Near Mint, language unknown)  lowest in stock"])
-            out, err = self.run_history("Sol Ring", "--row", "1", "--shop", "mtgmate", code=1)
-            self.assertEqual(out, "")
-            self.assertIn("Row #1 of the purchase queue isn't Sol Ring", err)
-        with mock.patch.object(shops, "_queue", side_effect=AssertionError("the queue isn't read without --row")):
-            out, _ = self.run_history("Sol Ring", "--shop", "mtgmate")
-        self.assertEqual(out.splitlines()[1], "  2026-11-01  A$1.00, 5 in stock (C16 272 nonfoil; Near Mint, language unknown)")
-
-
-class BasketAccuracyTests(unittest.TestCase):
-    def build(self, queue, mtg=None, gp=None):
-        captured = {key: value for key, value in (("mtgmate", mtg), ("gamesportal", gp)) if value}
-        return shop_baskets.build(queue, captured, "rev-1", adapters=shops.SNAPSHOT_ADAPTERS)
-
-    def test_a_first_page_only_line_is_marked_in_the_basket_and_in_the_reasons(self):
-        queue = [row("Sol Ring", 1), row("Rare Thing", 2)]
-        built = self.build(queue, mtgmate_snapshot({"Sol Ring": entry(listing()), "Rare Thing": entry(status="not_listed")}),
-                           games_portal({"Sol Ring": entry(listing(), at=GP_AT, partial=True),
-                                         "Rare Thing": entry(status="not_listed", at=GP_AT, partial=True)}))
-        mtg, gp = built["shops"]
-        self.assertEqual((mtg["rows"][0]["partial"], mtg["partial"]), (False, 0))
-        self.assertEqual((gp["rows"][0]["partial"], gp["partial"]), (True, 1))
-        reasons = built["unavailable"][0]["shops"]
-        self.assertEqual([(shop["status"], shop["partial"]) for shop in reasons], [("not_listed", False), ("not_listed", True)])
-
-    def test_an_unmatched_exact_row_names_the_shops_sets_and_claims_no_stock(self):
-        wanted = row("Sol Ring", 1, printing="exact", set="ltc", collector_number="284", finish="nonfoil")
-        built = self.build([wanted], mtgmate_snapshot({"Sol Ring": entry(listing(set_code="c16"), listing(set_code="cmm"))}))
-        self.assertEqual(built["shops"][0]["rows"], [])
-        shop = built["unavailable"][0]["shops"][0]
-        self.assertEqual((shop["status"], shop["shop_sets"]), ("not_matched", ["c16", "cmm"]))
-
-    def test_a_token_row_is_in_no_basket_and_says_tokens_arent_checked(self):
-        token = row("Treasure", 1, is_token=True, printing="exact", set="", collector_number="")
-        built = self.build([token, row("Sol Ring", 2)],
-                           mtgmate_snapshot({"Treasure": entry(listing()), "Sol Ring": entry(listing())}))
-        mtg = built["shops"][0]
-        self.assertEqual([found["name"] for found in mtg["rows"]], ["Sol Ring"])
-        self.assertEqual((mtg["unconfirmed"], mtg["not_checked"]), ([], []))
-        self.assertEqual([(found["name"], [shop["status"] for shop in found["shops"]]) for found in built["unavailable"]],
-                         [("Treasure", ["token", "unread"])])
 
 
 if __name__ == "__main__":

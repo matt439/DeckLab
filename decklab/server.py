@@ -105,8 +105,7 @@ inventory writes answer 503 with "reason": "database":
                                          the answer adds "saved" and "changed" (the person's own list only)
     PUT  /api/profiles/<id>/settings     body {"theme": "system"|"light"|"dark",
                                          "matchup_games": "800"|"200"|"400"|"1600"|"3200",
-                                         "matchup_mode": "assess"|"ahead"|"fixed",
-                                         "field_budget": "standard"|"quick"|"thorough"}, any of them
+                                         "matchup_mode": "assess"|"ahead"|"fixed"}, any of them
     GET  /api/decks                      the library, with missing-card counts and each deck's cover card
                                          (only the decks the viewer may see: its own space's, E10-S30)
     GET  /api/shopping                   shared purchases, deliveries and arrival checks (home's:
@@ -114,9 +113,9 @@ inventory writes answer 503 with "reason": "database":
     POST /api/shopping/check             body {"profile", "order", "component", "check"}: a received
                                          delivery's open check marked done (order.checks resolve, one
                                          change); an admin's, who sees home (lib/api/shopping.py)
-    GET  /api/shopping/combined?decks=a,b two or more home decks' missing cards built together, each free
-                                         copy counted once (read-only, Shopping's readers only;
-                                         lib/api/shopping_combined.py)
+    GET  /api/shopping/combined          deck choices in the viewer's own collection. With ?decks=a,b,
+                                         calculate the purchases for 1–12 selected decks, sharing free
+                                         and incoming copies across them (lib/api/shopping_combined.py).
     POST /api/shopping/queue/combined    body {"profile", "decks": [ID, ...]}: Queue these' review of
                                          that shortfall less what's queued for the decks (nothing
                                          written; a home admin's; POST /api/shopping/queue's
@@ -125,15 +124,15 @@ inventory writes answer 503 with "reason": "database":
                                          revision as "fingerprint" (lib/api/receipts.py; home's)
     POST /api/receipt/preview            body {"profile", "order", "fingerprint", "received_on",
                                          "components"}: what the receipt would change, run in memory
-                                         (409 when the inventory moved on; 400 when the deck tables
-                                         couldn't be refreshed after it); kept 30 minutes, used once
-    POST /api/receipt/apply              body {"profile", "preview"}: save it, with the deck tables it
-                                         refreshes ("tables"), as one change; an admin's, who sees home
+                                         (409 when the inventory moved on); kept 30 minutes, used once
+    POST /api/receipt/apply              body {"profile", "preview"}: record the arrival in one change.
+                                         Includes remaining deliveries and live readiness for matching decks.
     GET  /api/arrivals                   the viewer's arrival notices (E6-S19, lib/api/arrivals.py): the
                                          decks a receipt brought cards for, a home player's own only
     POST /api/arrivals/dismiss           body {"profile", "ids"}: dismiss the writer's own notices
     GET  /api/assembly[?deck=<id>&version=], POST /api/assembly/preview   the packing plan
-                                         (lib/api/assembly.py; home's pool, so home's)
+                                         for the viewer's editable collection (lib/api/assembly.py)
+    GET, POST /api/assembly/checklist    resume or save the collector's own packing checklist
     POST /api/decks                      create a deck, one change (201; 409 + "conflict" if its
                                          name is taken in the space); "space" defaults to the
                                          profile's own
@@ -170,38 +169,17 @@ inventory writes answer 503 with "reason": "database":
     GET  /api/tokens/plan[?space=]       every built deck's Token cards line as planned (lib/api/token_plan.py)
     POST /api/tokens/plan                body {"profile", "space", "sha256"}: save that plan, one change
     POST /api/decklist/parse             review pasted text or a public Moxfield/Archidekt deck link
-    GET  /api/tables/stale               decks whose owned-vs-needed table is out of date (of the
-                                         spaces the visitor may see)
-    POST /api/tables/update              rewrite those tables, in one change (only decks the profile
-                                         may change: the rest are "skipped_not_allowed")
     GET  /api/goldfish?id=<deck id>&version=target|owned[&retry=1]
                                          practice hands: a saved result (200), or the run
                                          started or joined (202: ask again in a second)
     GET  /api/matchups                   Forge matchups: saved results, runs waiting or playing
-    GET  /api/rankings?format=Constructed|Commander
-                                         read-only field rankings, uncertainty and excluded lists
-    GET  /api/library/forge              each visible casual list's field average and when it was
-                                         tested (the library's Forge line; cached)
     GET  /api/matchup?a=<deck id>&av=target|owned&b=<deck id>&bv=target|owned[&profile=<id>]
     GET  /api/matchup?key=<64 hex>[&profile=<id>]
                                          one matchup: 202 while its run waits or plays, else 200
-    POST /api/matchup/run                body {"profile", "a", "av", "b", "bv", "games"}: play it
-                                         (or join the run already going); 202 while it waits or plays
     POST /api/matchup/stop               body {"profile", "key"} (+ "a", "av", "b", "bv" for the
                                          answer's point of view): Stop; a no-op when nothing plays
-    GET  /api/field?id=<deck id>&version=target|owned[&profile=<id>]
-                                         the deck against the field (wave 3); 202 while a field run
-                                         of it waits or plays
-    POST /api/field/run, /api/field/stop body {"profile", "id", "version", "budget"}: play the field
-                                         (or join the run going), or Stop it
-    GET  /api/field/membership?id=&version=   who's in the field now, with "can_edit" for a home admin
-    POST /api/field/policy/preview       body {"profile", "id", "version", "mode"}: a home admin's preview of
-                                         one home list's saved field choice (E3-S23); writes nothing
-    POST /api/field/policy               body {"profile", "format", "revision", "proof", "mode", "reason"?}:
-                                         save that preview as one audited change (409 when it changed,
-                                         503 naming the migrate command before migration 0017)
     GET  /api/variant?test=<id>          a test of a change (wave 3); 202 while it waits or plays
-    GET  /api/variant/estimate?id=&version=&against=<deck id>|field|gauntlet[:<sample>][&av=]   its rough time
+    GET  /api/variant/estimate?id=&version=&against=gauntlet   its rough time
     GET  /api/variants?id=&version=      the tests of a deck's list
     POST /api/variant/run, /api/variant/stop, /api/variant/more
                                          body {"profile", ...}: start a test, Stop it, play more
@@ -241,11 +219,8 @@ inventory writes answer 503 with "reason": "database":
                                          merge it and keep the upload as a raw import, in one change
     POST /api/collection/scan            body {"profile", "space", "photo"} (a JPEG or PNG's base64, at most 4 MiB): read
                                          one card's photo on the PC and propose its printings (E7-S32); nothing is written
-    POST /api/collection/trade/preview   body {"profile", "space", "sha256", "gave": [{"set", "collector_number",
-                                         "finish", "quantity"}], "got": [rows], "with"?, "message"?}: what a
-                                         trade would do (E7-S22: held copies, tables left out of date)
-    POST /api/collection/trade           the same body and "confirm_in_use"?: the trade as one change set
     GET  /api/precons?q=<words>          paper precons MTGJSON lists, newest first (lib/api/precons.py)
+    GET  /api/precons/list?file=<f>      the published list for a new deck idea
     GET  /api/precons/preview?file=<f>&space=<id>   what adding one would do: its cards, list and tokens
     POST /api/precons/add                body {"profile", "space", "file", "title", "sha256", "fields"?}: add
                                          its cards to the collection and make its built deck, as one
@@ -255,25 +230,10 @@ inventory writes answer 503 with "reason": "database":
     GET  /api/precons/coverage/deck?file=<f>&space=<id>   one precon's missing cards, with estimated AUD costs
     POST /api/precons/start              body {"profile", "space", "file", "title"}: a new idea deck from
                                          its list, as POST /api/decks makes one (nothing is added)
-    GET  /api/precons/trial?file=<f>&space=<id>   whether a precon can be tried in Forge before it's bought
-                                         (E3-S39, lib/api/precon_trial.py), and its trial deck in the space
-    POST /api/precons/trial              body {"profile", "space"?, "file", "title"?}: its trial deck, an idea
-                                         deck with a Trial line (409 {"existing"} when there's one)
     POST /api/precons/trial/keep         body {"profile", "id", "expected_sha"}: a trial deck kept as an
                                          ordinary idea (its Trial line removed)
-    GET  /api/play[?id=<deck id>]        list snapshots, and the played games and sideboard plans the
-                                         viewer may see (permissions.sees_play_record: those with a deck
-                                         of their own space; an admin or a script every one)
-                                         (each {"record", "sha256"}), with "warnings" and "today"
-    GET  /api/play/pairs                 tonight's pairs: up to 3 ready home pairs, evenest and least lately
-                                         played first, with reasons (home profiles only; lib/api/play_tonight.py)
-    GET  /api/commander-night/lineup     home's Commander decks sorted into fits, above the aim (naming the
-                                         cards that decide it) and unknown against the recorded Commander
-                                         night, each with built, stand-ins, box checked and last played (home
-                                         profiles only; E9-S34, lib/api/commander_lineup.py)
-    POST /api/play/game, /api/play/sideboard   body {"profile", "id", "sha256", <the record's fields>,
-                                         "preview", "review_sha256"?}: preview, then save a game or a
-                                         sideboard plan (409 when it changed since it was read)
+    GET  /api/play/download              historical duels, pods and sideboard plans as versioned JSON,
+                                         filtered by current record, deck and private-note visibility
     GET  /api/activity?before=<id>&limit=<1-100>&kind=<kind>&actor=<profile id>   the Activity page: the
                                          database's change sets this viewer may see, newest first, each
                                          with a plain headline, and "next" (lib/api/activity.py)
@@ -338,22 +298,21 @@ tunnel's host names are accepted. That request then acts as that profile:
 Handler.identity (and access.current(), for the code it calls) is
 {"profile", "email", "remote": True}, a "profile" in a JSON body or the
 query is replaced by the login's, and changing another profile's settings or
-wishlist is 403. What that profile may change is checked on every write
-route (lib/api/guard.py over lib/permissions.py: 403 with the reason in plain
-words otherwise): an admin everything; a member their own space's decks,
-collection and tokens (or, for a home member, the home decks Played by them),
-their wishlist and settings, and play records with one of their decks;
-anyone may run and stop matchups, field runs and tests. Four rules are about
-reading: a wishlist is its owner's only (permissions.sees_wishlist), so
+wishlist is 403. Every write route checks the profile's permissions through
+lib/api/guard.py and lib/permissions.py. The collection account edits the decks
+in its own space. Starting a simulation
+also follows the server's simulations setting. A wishlist is its owner's
+only (permissions.sees_wishlist), so
 GET /api/profiles/<id>/wishlist is 403 for anyone else, an admin included,
 and on the home listener too (the viewer the page's chooser names; none
-named is 403). Sleeves, deck boxes, playmats and their pictures follow accessory-owner
-visibility, including a member's own kit; another owner's Public kit is read-only.
+named is 403). Sleeves, deck boxes, playmats and their pictures follow the collection's
+kit visibility. The original home login can recover its former individual accessory
+notes from GET /api/accessories/original-notes.
 Private kit stays out of deck and packing projections. The inventory is read by space (permissions.sees_inventory): home's
-collection and tokens, and the shopping list, orders, checks and receipts that
+collection and tokens, and the purchase queue, orders, checks and receipts that
 are home's alone, only by the home profiles, and a person's own collection and
 tokens only by that space's people, with no admin override, so /api/shopping, /api/receipt (and
-its preview and apply), /api/assembly (and its preview), and /api/collection,
+its preview and apply), and /api/collection,
 /api/collection/rows, /api/tokens, /api/precons/preview and /api/precons/coverage for such a space
 answer 403 to anyone else, the collection's "spaces" lists only the ones the
 viewer sees, and the printing picker's copy counts (/api/cards/printings,
@@ -373,8 +332,7 @@ nobody: its API requests per day, and the pages its page's beacon reports (the r
 deck's id, nothing else). On the home listener identity is None and the page's
 chooser names the profile, as before, and that profile has the same rights
 there as through the tunnel: a write acts as the body's "profile" with its
-own rights (User1 can edit home's collection and tokens and home decks Played by her,
-but not Matt's decks), and when the X-Deck-Lab-Viewer
+own rights, and when the X-Deck-Lab-Viewer
 header names a profile the body must name the same one (403 "You can only
 make changes as yourself"); the three reading rules about accessories,
 wishlists and the inventory follow the header's profile (and an accessory
@@ -443,15 +401,13 @@ the tunnel it's always the login's).
 The server writes inside decklab/data/ (the image cache, saved practice-hand
 and matchup results, and collection import previews for an hour in
 decklab/data/collection-imports/), into the database (wishlists, profile
-settings, the simulations mode and play records through lib/state/, and the
+settings and the simulations mode through lib/state/, and the
 inventory through lib/inventory/: every space's collection, token cards and
 raw imports, the orders, the products with their status (an intact product's
 sleeves and deck box too) and the watchlist; each write one change set in the
 audit trail, never a git commit), and through the same inventory the decks
 (home's and every person's), the accessories list and its pictures: each deck,
-accessory, picture or kit change is one change set too, and the deck-table
-refresh that follows an inventory write is part of that write's change
-(lib/inventory/refresh.py). With the files backend (the tests only: phase 4
+accessory, picture or kit change is one change set too. With the files backend (the tests only: phase 4
 deleted its git mode, so config.json's "files" is refused) the inventory is
 plain files in a test's magic/ folder, written without commits.
 Simulations run in a background thread, one at a time, with at most 20 waiting

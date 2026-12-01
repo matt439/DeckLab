@@ -16,7 +16,7 @@ LISTED = r"""
     page.owned.totals = {...page.owned.totals, as_listed: listed, aud_missing_as_listed: total};
     return page;
   };
-  const bannerOf = (page) => availabilityBanner(page, {view: {tab: 'overview'}});
+  const bannerOf = (page) => availabilityBanner(page, {view: {tab: 'cards'}});
 """
 
 

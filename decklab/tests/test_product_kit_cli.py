@@ -25,9 +25,9 @@ class _Fixture(AccessoriesTestCase):
         self.product()
         self.status("test-product.csv,owned,yes,old red,old box,Keep this note\n")
         self.inventory(BLACK.format(qty=100),
-                       "hers,sleeves,user1,DS,Matte,pink,100,,,,,,\n",
-                       "mine,sleeves,matt,DS,Matte,red,100,,,,,,\n",
-                       "empty-box,deck_box,shared,UG,Empty,grey,0,100,,,,,\n", BOX.format(qty=1))
+                       "hers,sleeves,user2,DS,Matte,pink,100,,,,,,\n",
+                       "mine,sleeves,user2,DS,Matte,red,100,,,,,,\n",
+                       "empty-box,deck_box,home,UG,Empty,grey,0,100,,,,,\n", BOX.format(qty=1))
         self.deck("unchanged", "Unchanged", status="idea")
         self.backend = inventory.backend()
 

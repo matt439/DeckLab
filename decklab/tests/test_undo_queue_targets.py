@@ -1,4 +1,4 @@
-"""Nullable numeric target/legacy audit parity and fresh reviewed target Undo context."""
+"""Queue Undo restores archived targets from the audit record, including legacy nullable values."""
 import copy
 from unittest import mock
 
@@ -26,18 +26,11 @@ class QueueTargetUndoTests(fixture.WatchlistUndoFixture):
         self.assertTrue(all(row.buy_under_aud == "" for row in self.store.snapshot.watchlist.rows))
         self.assertTrue(undo_queue_schema.same(original[0]["before"], {key: value for key, value in original[0]["before"].items() if key != "buy_under_aud"}))
 
-    def test_target_restore_binds_fresh_current_policy_and_source_then_restores_canonical_cents(self):
+    def test_target_restore_uses_the_audited_cents_even_when_market_data_is_unavailable(self):
         self.seed([self.target_pair()])
-        source = {"preference": None, "data": {}, "adapters": {}}
-        with mock.patch.object(shop_reference_source, "context", side_effect=lambda **kwargs: source):
+        with mock.patch.object(shop_reference_source, "context", side_effect=AssertionError("Unexpected market read")):
             shown = self.review()
             self.assertIn("buy_under_aud", [field["field"] for field in shown["rows"][0]["fields"]])
-            before = self.store.snapshot
-            source["preference"] = {"minimum_condition": "NM", "english_only": True}
-            with self.assertRaises(inventory.Conflict):
-                self.run_undo(shown["expect"])
-            self.assertEqual(self.store.snapshot, before)
-            source["preference"] = None
             self.run_undo(shown["expect"])
         self.assertEqual(self.store.snapshot.watchlist.rows[-1].buy_under_aud, "2.50")
         self.assertEqual(len(self.store.writes), 1)
@@ -52,13 +45,12 @@ class QueueTargetUndoTests(fixture.WatchlistUndoFixture):
 
     def test_transaction_confirmation_cannot_lose_or_change_the_restored_target(self):
         self.seed([self.target_pair()])
-        source = {"preference": None, "data": {}, "adapters": {}}
         def lose_target(after, actual):
             actual[0]["after"]["buy_under_aud"] = None
             return after, actual
         self.mutate = lose_target
         before = self.store.snapshot
-        with mock.patch.object(shop_reference_source, "context", return_value=source), self.assertRaises(inventory.Conflict):
+        with self.assertRaises(inventory.Conflict):
             self.run_undo()
         self.assertEqual(self.store.snapshot, before)
         self.assertEqual(self.store.writes, [])
@@ -73,6 +65,7 @@ class QueueTargetUndoTests(fixture.WatchlistUndoFixture):
         self.assertEqual(self.store.snapshot.collection("user2").rows[0].text("notes"), "Private member fixture note")
 
     def test_own_unrelated_queue_change_still_invalidates_the_frozen_receipt(self):
+        self.seed([self.target_pair()])
         shown = self.review()
         rows = list(self.store.snapshot.watchlist.rows)
         rows[0] = rows[0].replace(notes="A changed current queue survivor")

@@ -71,11 +71,11 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertTrue(result["availability_problem"])
         self.assertTrue(all(row[field] is None for row in result["rows"] for field in AVAILABILITY_FIELDS))
 
-    def saved_view(self):
+    def saved_view(self, viewer_space="home"):
         test = self.summary()
         test.update(looks=[{}], outcome="better", against={"id": support.RED_ID})
         saved = {"test": test, "opponents": [], "verdict": "better", "words": "Fixture verdict"}
-        seen = SimpleNamespace(deck=lambda deck_id: True, sides=lambda sides: True, mask=lambda answer: answer,
+        seen = SimpleNamespace(space=viewer_space, deck=lambda deck_id: True, sides=lambda sides: True, mask=lambda answer: answer,
                                coordinator=lambda job: True, can_stop=lambda job, visible: True)
         return saved, seen
 
@@ -138,7 +138,7 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertEqual((self.one(result)["ready_added"], self.one(result)["missing_added"]), (1, 0))
         self.assertEqual(test["base"]["id"], support.GREEN_ID)
 
-    def test_play_now_uses_its_own_recipe_and_preserves_its_sideboard(self):
+    def test_archived_test_is_not_a_current_purchase_need(self):
         path = self.box.magic / "decks" / f"{support.GREEN_ID}.md"
         parsed = decks.parse_deck(path.read_bytes(), "green-test", "casual")
         owned = decks.parse_decklist(support.test_forge.GREEN.replace("2 Lightning Bolt", "2 Giant Growth"))
@@ -146,9 +146,9 @@ class VariantBuyingTests(support.VariantApiCase):
         support._write(path, decks.render_deck_file(parsed))
         test = self.summary(version="owned")
         result = variant_buying.build(test)
-        self.assertTrue(result["availability_ready"])
-        self.assertEqual(self.one(result)["need"], 5)
-        self.assertEqual(self.one(result)["added"], 1)
+        self.assertFalse(result["availability_ready"])
+        self.assertIsNone(self.one(result)["need"])
+        self.assertIsNone(self.one(result)["missing_added"])
 
     def test_double_faced_forge_names_resolve_to_one_full_card_name(self):
         variant = support.test_forge.RED.replace("4 Lightning Bolt", "3 Lightning Bolt").replace("2 Fire // Ice", "3 Fire // Ice")
@@ -288,7 +288,7 @@ class VariantBuyingTests(support.VariantApiCase):
     def test_positive_token_classification_excludes_a_same_name_queue_row(self):
         self.queue_read.return_value = [{"name": GROWTH, "quantity": 5, "state": "ready", "printing": "exact",
                                          "set": "ttsr", "collector_number": "12", "finish": "nonfoil"}]
-        with mock.patch.object(variant_buying.shopping_missing, "is_token", return_value=True) as classifier:
+        with mock.patch.object(variant_buying, "is_token", return_value=True) as classifier:
             row = self.one(variant_buying.build(self.summary()))
         classifier.assert_called_once()
         self.assertEqual((row["queued"], row["references"]), ([], []))
@@ -367,7 +367,7 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertEqual((result["omitted"]["queued"], result["omitted"]["references"]), (0, 0))
 
     def test_variant_view_keeps_buying_absent_for_viewers_without_home_records(self):
-        saved, seen = self.saved_view()
+        saved, seen = self.saved_view("user2")
         with mock.patch.object(support.real_forge.variants, "view", return_value=saved), \
                 mock.patch.object(guard, "sees_home_records", return_value=False), \
                 mock.patch.object(variant_buying, "build", side_effect=AssertionError("No buying reader")) as buying:

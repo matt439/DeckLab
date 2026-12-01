@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import inventory
-from decklab.lib.inventory import files, order_records, refresh, rules
+from decklab.lib.inventory import files, order_records, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import Deck, Order
 from decklab.lib.state import Invalid
@@ -40,12 +40,10 @@ class RecordOps:
         values = {"seller": "Correct shop", "ordered_on": "2026-10-08", "notes": "Order reference 42",
                   "sources": [SOURCE]}
         op = inventory.Op("order.record", {"order": OID, "values": values, "repo": str(self.root)})
-        with mock.patch.object(refresh, "in_op", side_effect=AssertionError("must not refresh tables")), \
-                mock.patch.object(refresh, "preload", side_effect=AssertionError("must not load cards")):
-            preview, summary = inventory.preview(op)
-            self.assertFalse(preview.persisted)
-            self.assertEqual(files.render(before), files.render(self.load()))
-            after, saved = inventory.apply(op, fixture.CLAUDE, "Fix order record")
+        preview, summary = inventory.preview(op)
+        self.assertFalse(preview.persisted)
+        self.assertEqual(files.render(before), files.render(self.load()))
+        after, saved = inventory.apply(op, fixture.CLAUDE, "Fix order record")
         self.assertEqual(saved.text, summary.text)
         self.assertEqual(inventory.changed_paths(before, after), [f"magic/orders/records/{OID}.json"])
         self.assertEqual(after.order(OID).record(), before.order(OID).record() | values)
@@ -185,8 +183,6 @@ class RecordCommandTests(unittest.TestCase):
         after = self.backend.load()
         self.assertEqual(after.order(OID).record(), before.order(OID).record() | {
             "seller": "Correct shop", "ordered_on": "2026-10-08", "notes": "Reference 42", "sources": [SOURCE]})
-        self.refresh.assert_not_called()
-        self.plan.assert_not_called()
 
     def test_sources_replace_in_the_given_order_and_can_be_cleared(self):
         source2 = "magic/reports/order-correction.md"

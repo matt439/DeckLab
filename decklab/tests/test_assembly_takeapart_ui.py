@@ -33,7 +33,7 @@ class AssemblyTakeApartUiTests(unittest.TestCase):
           const openTake=async(info=contents())=>{const data=takePlan(info),view=drawAssembly(data,routeToken);await settle();
             takeButton(view).click();return {data,view,sheet:[...assemblySheets].at(-1)};};
           const capture=handler=>{const calls=[];mockApi((path,body)=>{calls.push([path,body]);return handler(path,body);});return calls;};
-          const accepted=()=>({saved:true,id:'casual/a',stale_tables:[]});
+          const accepted=()=>({saved:true,id:'casual/a'});
           const closeHeader=sheet=>sheet.dialog.querySelector('.sheet-close');
           const reset=()=>{closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',plays_as:'user',role:'admin',space:'home'};location.hash='#/assembly';};
         ''' + scenario)
@@ -114,7 +114,7 @@ class AssemblyTakeApartUiTests(unittest.TestCase):
           const view=drawAssembly(takePlan(),routeToken);await settle();const p=view.progress;
           for(const mode of ['loaded','busy','pending','error']){
             if(mode==='loaded')p.loaded=false;if(mode==='busy')p.busy=true;if(mode==='pending')p.pending.set('fixture',{done:true});if(mode==='error')p.error='Fixture outage';
-            takeButton(view).click();assert.equal(assemblySheets.size,0,mode);assert(view.message.textContent.includes('shared packing ticks'));
+            takeButton(view).click();assert.equal(assemblySheets.size,0,mode);assert(view.message.textContent.includes('packing checklist'));
             p.loaded=true;p.busy=false;p.pending.clear();p.error=null;
           }
         ''')

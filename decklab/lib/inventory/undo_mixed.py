@@ -2,8 +2,8 @@
 
 These changes touch several kinds of data at once. An import writes collection rows and keeps
 the raw upload; a receipt marks order parts received, adds cards and token cards, may set a
-product owned, and refreshes the deck tables; a trade (collection.trade) lowers or removes the
-rows whose copies left and adds the copies that came in. Undo is offered only for the complete
+product owned; a historical trade lowered or removed the
+rows whose copies left and added the copies that came in. Undo is offered only for the complete
 original change, never part of it, and only when:
 
 - the change is exactly one of those shapes (a receipt of whole parts: no new components or
@@ -21,8 +21,7 @@ original change, never part of it, and only when:
   aren't packed, as the narrower Undo actions check. The copies a trade gave come back as they
   were, so they need no such check.
 
-The deck rows a receipt's table refresh wrote are derived: they aren't restored, and the
-inverse refreshes the tables again (as it does after a trade, which left them out of date). The raw upload of an import stays kept as a record of what
+Older receipts may include derived deck rows. Undo leaves the current decks intact. The raw upload of an import stays kept as a record of what
 was sent. Removing copies needs a reason, as removing an added row does.
 """
 import copy
@@ -66,7 +65,7 @@ CHECKED = "This changed after the selected change. Nothing was undone."
 def trade_change(reason, message):
     """Whether a change set was saved by collection.trade: its reason is a trade's ("Traded",
     "Traded with T") and its message ends in the trade's words for that same T ("Trade with T:
-    gave ...; got ...", after the caller's words and a ". "), as trade_message writes them. The
+    gave ...; got ...", after the caller's words and a ". "), as the former trade entry recorded them. The
     reason alone isn't enough: a `collection apply` or an Undo may be saved with it."""
     if not isinstance(reason, str) or not isinstance(message, str):
         return False
@@ -781,7 +780,7 @@ def removed_state(snapshot, plan):
     return confirmed
 
 
-@register("inventory.undo_mixed", refresh=True)
+@register("inventory.undo_mixed")
 def apply_mixed(snapshot, *, change_id, space, expect, reason=None):
     """Called inside the backend's write lock; the source and latest audit share its connection."""
     if not isinstance(expect, str) or not SHA.fullmatch(expect):

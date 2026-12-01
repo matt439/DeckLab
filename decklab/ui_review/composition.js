@@ -4,49 +4,27 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const { run } = require('./common.js');
+const { adaptChecklist } = require('./checklist-adapter.js');
 
-async function checkPlayNowShortages(review, page, context, spec) {
+async function checkListShortages(review, page, context, spec) {
   const id = new URLSearchParams(spec.route.split('?')[1]).get('id');
   const base = await review.readFixture(context, '/api/deck?id=' + encodeURIComponent(id));
-  const line = base.sections.Deck[0];
-  const playNow = {...base, version:'owned', versions:['target','owned'],
-    sections:{Deck:[{...line, name:'Opt', qty:4, card:{...line.card, name:'Opt'}}]},
-    owned:{...base.owned, rows:[{...base.owned.rows[0], name:'Opt', need:4, missing:3}],
-      totals:{...base.owned.totals, missing:3}}};
-  const rows = [['Elvish Mystic',4],['Llanowar Elves',1]].map(([name,copies]) =>
-    ({name,missing:copies,copies,queued:0,joins:null}));
-  await page.route('**/api/deck?*', route => route.fulfill({json:playNow}));
+  const missing = {'Elvish Mystic':4, 'Llanowar Elves':1};
+  const current = {...base, owned:{...base.owned,
+    rows:base.owned.rows.map(row => ({...row, missing:missing[row.name] || 0})),
+    totals:{...base.owned.totals, missing:5}}};
+  await page.route('**/api/deck?*', route => route.fulfill({json:current}));
   await page.route('**/api/deck/swaps?*', route => route.fulfill({json:{cards:[]}}));
-  await page.route('**/api/shopping/queue/missing', route => route.fulfill({json:{
-    ready:true, deck:{id,title:base.summary.title}, revision:'fixture', rows, totals:{copies:5,cards:2}}}));
-  await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(id)+'&v=owned&tab=cards&filter=missing',spec.theme));
-  const buy = page.getByRole('button',{name:'Find and buy cards',exact:true});
+  await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(id)+'&tab=cards&filter=missing',spec.theme));
+  const buy = page.getByRole('link', {name:'Find and buy cards', exact:true});
   await buy.waitFor();
+  const target = '#/shopping?deck=' + encodeURIComponent(id);
+  assert.equal(await buy.getAttribute('href'), target);
   const widths = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
-  assert.deepEqual(widths, [spec.width, spec.width], 'Alternative Cards must fit its viewport before opening the buying sheet');
+  assert.deepEqual(widths, [spec.width, spec.width], 'Deck Cards must fit the viewport');
   await buy.click();
-  await page.getByRole('button',{name:'Use recorded collection',exact:true}).click();
-  const copy = page.getByRole('button',{name:'Copy missing for this list',exact:true});
-  await copy.waitFor();
-  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:{writeText:async text => { window.copiedMissing = text; }}}));
-  await copy.click();
-  assert.equal(await page.evaluate(() => window.copiedMissing), '3 Opt\n');
-  assert.equal(await page.getByRole('button',{name:'Queue missing cards…',exact:true}).count(),0);
-  await page.getByRole('button',{name:'Review Planned list for the shared queue',exact:true}).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('checkbox',{name:'Queue Elvish Mystic'}).uncheck();
-  assert(!await dialog.getByRole('checkbox',{name:'Queue Opt'}).count());
-  assert(await dialog.getByRole('button',{name:'Queue 1 copy (Ready to buy)',exact:true}).isEnabled());
-  const cancel = dialog.getByRole('button',{name:'Cancel',exact:true});
-  if (spec.coarse) {
-    const point = await cancel.evaluate(button => {
-      const box = button.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
-      return { x, y, reachable:button.contains(document.elementFromPoint(x, y)) };
-    });
-    assert(point.reachable, 'Queue footer is obscured');
-    await page.touchscreen.tap(point.x, point.y);
-  } else await cancel.click();
-  await dialog.waitFor({state:'hidden'});
+  await page.waitForURL(url => url.hash === target);
+  await page.getByRole('heading', {name:'Shopping', exact:true}).waitFor();
 }
 
 async function measure(page) {
@@ -74,11 +52,11 @@ async function measure(page) {
       bodyFont: getComputedStyle(document.body).fontSize,
       title: document.querySelector('#main h1')?.textContent,
       elements: Object.fromEntries(['.deck-page-head','.deck-title-row','.deck-avail','.deck-meta','.deck-top',
-        '.deck-tabs','.deck-overview-played','.deck-played','.lib-detail','.lib-detail-body',
+        '.deck-tabs','.lib-detail','.lib-detail-body',
         '.lib-detail h2','.lib-glance-facts','.lib-key-cards','.deck-row-main','.deck-row-title','#sec-guide']
         .map(selector => [selector, box(document.querySelector(selector))])),
       typeSamples: ['#main h1', '.deck-section h2', '.deck-section h3', '.deck-meta', '.deck-avail',
-        '.deck-tabs a', '.deck-overview-played', '.deck-played', '.lib-detail h2', '.lib-detail h3',
+        '.deck-tabs [role="tab"]', '.lib-detail h2', '.lib-detail h3',
         '.lib-glance-facts', '.lib-key-cards', '.deck-row-title', '.deck-row .deck-availability',
         '.deck-card-title', '.deck-group h2', '.deck-group h3', '.btn-primary', '.btn-quiet',
         '#main input:not([type="checkbox"],[type="radio"],[type="hidden"])', '.nav-item', '.tabbar a',
@@ -86,7 +64,6 @@ async function measure(page) {
       headings: [...document.querySelectorAll('#main h1,#main h2,#main h3')].map(n => n.textContent.trim()),
       libraryRows: document.querySelectorAll('.deck-row,.deck-card').length,
       selected: document.querySelector('.lib-detail')?.dataset.id,
-      playedText: document.querySelector('.deck-overview-played')?.textContent.trim(),
       stateText: [...document.querySelectorAll('#main .load-failed,#main .box-crit,#main .empty')].map(n => n.textContent.trim()),
       links: [...document.querySelectorAll('#main a')].slice(0, 30).map(n => ({ text: n.textContent.trim(), href: n.getAttribute('href') })),
     };
@@ -119,8 +96,6 @@ run('composition', async review => {
         ready: '.deck-tabs', width:393, height:700, coarse:true, theme });
       specs.push({ name: `commander-guide-393-${theme}`, route: routes.commander_guide,
         ready:'#sec-guide', width:393, height:700, coarse:true, theme, scrollTo:'#sec-guide' });
-      specs.push({ name: `commander-history-393-${theme}`, route: routes.commander,
-        ready:'.deck-overview-played', width:393, height:700, coarse:true, theme, scrollTo:'.deck-overview-played' });
       specs.push({ name: `library-filter-empty-393-${theme}`, route:routes.populated_library + '&q=NoSuchSyntheticDeck',
         ready:'.empty', width:393, height:700, coarse:true, theme });
       specs.push({ name: `library-failed-1470-${theme}`, route:routes.populated_library,
@@ -128,7 +103,7 @@ run('composition', async review => {
     }
   }
   review.report.expected_captures = specs.length;
-  review.report.scope = 'Invented populated Commander, casual with no history, empty idea and multi-deck library; no final writes, real-art or device acceptance.';
+  review.report.scope = 'Invented populated Commander, casual deck, empty idea and multi-deck library; no final writes, real-art or device acceptance.';
   for (const spec of specs) {
     let context, page;
     const result = { spec, status:'failed', page_errors:[], http_errors:[] };
@@ -167,14 +142,14 @@ run('composition', async review => {
         assert.equal(await action.count(), 1);
         assert.equal(await action.innerText(), 'Add cards');
         assert.equal(await page.getByRole('link', {name:'Build deck', exact:true}).count(), 0);
-        assert(await page.getByText('This list has no main-deck cards yet.', {exact:true}).isVisible());
-        await page.getByRole('tab', {name:'Cards', exact:true}).click();
+        assert.equal(await page.getByRole('tab', {name:'Cards', exact:true}).getAttribute('aria-selected'), 'true');
         assert(await page.getByText('This list has no cards yet.', {exact:true}).isVisible());
         assert.equal(await page.locator('#sec-owned').count(), 0);
         const id = new URLSearchParams(spec.route.split('?')[1]).get('id');
         await action.click();
         await page.waitForSelector('.edit-page');
         assert.equal(new URLSearchParams(new URL(page.url()).hash.split('?')[1]).get('id'), id);
+        await adaptChecklist(page);
         await page.goto(review.pageUrl('/#/assembly?deck=' + encodeURIComponent(id),spec.theme));
         const finish = page.locator('.pack-built');
         await page.waitForSelector('.pack-completion-message');
@@ -183,8 +158,8 @@ run('composition', async review => {
         assert(!/Every card is here|Cards checked/.test(await page.locator('#main').innerText()));
       }
       if (spec.route === routes.casual && spec.theme === 'light') {
-        await checkPlayNowShortages(review,page,context,spec);
-        result.checkedPlayNowShortages = true;
+        await checkListShortages(review,page,context,spec);
+        result.checkedListShortages = true;
       }
       assert.equal(result.metrics.innerWidth,spec.width);
       assert(result.metrics.scrollWidth <= result.metrics.clientWidth, 'Document-wide overflow');
@@ -192,17 +167,18 @@ run('composition', async review => {
         const cover = page.locator('.deck-head-cover');
         const key = page.locator('#h-key');
         assert(await cover.isVisible());
-        result.overviewKeyCardsY = await key.evaluate(node => scrollY + node.getBoundingClientRect().top);
-        assert(result.overviewKeyCardsY < 1400, 'Overview buries the key cards');
-        await page.getByRole('tab', {name:'Check deck', exact:true}).click();
+        const firstCard = page.locator('#sec-cards .card-row').first();
+        result.firstCardY = await firstCard.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.firstCardY < 1400, 'Cards buries the deck list');
+        assert(await key.isVisible(), 'Cards lost the illustrated key cards');
+        await page.getByRole('tab', {name:'Analysis', exact:true}).click();
         const curve = page.locator('#h-curve');
-        result.checkDeckCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
-        assert(result.checkDeckCurveY < 1600, 'Check deck buries the mana curve');
+        result.analysisCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.analysisCurveY < 1600, 'Analysis buries the mana curve');
         assert(await page.locator('#sec-stats .passed-checks > summary').isVisible());
-        await page.getByRole('tab', {name:'Overview', exact:true}).click();
         await page.setViewportSize({ width: 320, height: spec.height });
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-        const rules = page.locator('.deck-overview-stats .verdict').filter({ hasText: 'Deck rules' });
+        const rules = page.locator('#sec-stats .verdict').filter({ hasText: 'Deck rules' });
         result.enlargedVerdict = await rules.evaluate(tile => ({
           label: tile.querySelector('.verdict-value').textContent,
           clientWidth: tile.clientWidth, scrollWidth: tile.scrollWidth,
@@ -212,22 +188,22 @@ run('composition', async review => {
         assert.equal(v.label, 'Followed');
         assert(v.scrollWidth <= v.clientWidth && v.pageWidth <= v.viewport,
           'Commander verdict overflows at 320px with doubled text');
-        // Exercise the live hand controls without starting a goldfish simulation.
+        await page.locator('.colour-list details > summary').first().click();
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+          'Expanded colour requirements overflow at 320px with doubled text');
+        // A saved Practice bookmark opens this list's opening-hand model on Analysis.
         await page.route('**/api/goldfish?*', route => route.fulfill({json:{
           status:'error', error:'Simulation unavailable in the hand fixture.'}}));
         await page.goto(review.pageUrl(spec.route + '&tab=practice',spec.theme));
-        await page.waitForFunction(() => document.activeElement?.id === 'sec-hands');
-        const deal = page.getByRole('button', {name:'Deal seven',exact:true});
-        const practice = await deal.evaluate(button => {
-          const rect = button.getBoundingClientRect();
-          const bottom = document.querySelector('.tabbar')?.getBoundingClientRect().top || innerHeight;
-          return {top:rect.top, bottom:rect.bottom, available:bottom, width:document.documentElement.scrollWidth};
-        });
-        result.practiceAt320 = practice;
-        assert(practice.top >= 0 && practice.bottom <= practice.available && practice.width === 320,
-          'A fresh Practice link must put Deal seven within the phone viewport');
-        await deal.click();
-        assert.equal(await page.locator('#sec-hands .hands-cards > li').count(), 7);
+        await page.locator('#sec-practice[open]').waitFor({state:'visible'});
+        assert.equal(await page.getByRole('tab', {name:'Analysis',exact:true}).getAttribute('aria-selected'), 'true');
+        const summary = page.locator('#sec-practice > summary');
+        assert.match(await summary.innerText(), /Opening hands and land drops/i);
+        result.openingAt320 = await summary.evaluate(node => ({
+          width:document.documentElement.scrollWidth, summaryWidth:node.getBoundingClientRect().width,
+          viewport:document.documentElement.clientWidth,
+        }));
+        assert.equal(result.openingAt320.width, result.openingAt320.viewport);
       }
       if (spec.case === 'library-failed' && review.options.strictConsole) {
         const expected = result.http_errors.filter(e => e.url === '/api/decks' && e.status === 503 && e.category === 'expected_failure_state');

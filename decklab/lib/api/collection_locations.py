@@ -9,16 +9,15 @@ apart from the rows like their prices and storage counts, in every answer that s
 
 locations' ready is False while the database lacks migration 0016: the page then shows locations
 as unavailable and the card sheet can't set one (the rows and every other edit still work). The
-rows' keys are collection_edit._picture_key's. Only the space's own people get these answers
-(rows_view and every write check guard.require_sees_inventory / require_space_write first).
+rows' keys are collection_edit._picture_key's. Readers need access to the space's inventory.
+Writes require edit access to that space.
 
 Both counts follow the space's storage setup (E8-S25, lib/storage_setting.py): its containers,
-each row's free copies after deducting deck, product and loan counts (collection_edit._storage)
+each row's free copies after deducting deck and product counts (collection_edit._storage)
 going to the container its recorded location matches (state/space_storage.match), or with none
 recorded to the default container. With nothing saved, home has its built-in 4-row storage box
 (capacity config.json's "storage_box_capacity", CAPACITY when it isn't set) and any other space
-no containers. storage_box is home's default container's fill (E8-S19's first slice, kept for the
-page's older code and the pending scenario's baseline). Basic lands aren't counted (their copies
+no containers. storage_box gives the current fill of home's default container. Basic lands aren't counted (their copies
 in decks aren't tracked), and a count that can't be worked out (the pool can't be read) is None
 rather than a guess.
 """
@@ -102,7 +101,7 @@ def bulk_set(body):
     rows, now = ce._view(sheet)
     shown = ce._rows_json(rows)
     return {"ok": True, "sha256": now, "rows": shown, **ce._extras(space, shown),
-            "changed": summary.counts["changed"], "stale_tables": []}
+            "changed": summary.counts["changed"]}
 
 
 def capacity():
@@ -149,7 +148,7 @@ def _counts(space, rows, storage, key, record):
         if "held" in held and held["held"] is None:          # a basic land: its copies in decks aren't known
             out["_basic"] += copies
             continue
-        free = max(0, copies - (held.get("held") or 0) - held.get("lent", 0))
+        free = max(0, copies - (held.get("held") or 0))
         location = found.get((row["set"], row["collector_number"], row["finish"]), "")
         ident = space_storage.match(record, location)
         if ident is not None:
@@ -171,7 +170,7 @@ def storage_setup(space, rows, storage, key, view=None, *, location_view=None):
     cards and the totals are None when the copies in decks can't be worked out; over is None for
     a container without a capacity. For a Card list with readable locations, placements maps its
     distinct recorded location texts to [container id, section name]. A row with no location uses
-    the default. Storage previews and Shopping do not include recorded locations."""
+    the default. Storage setup previews do not include recorded locations."""
     view = view or setup_view(space)
     record = view["storage"]
     counts = _counts(space, rows, storage, key, record)

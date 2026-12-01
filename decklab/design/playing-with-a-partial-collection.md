@@ -16,7 +16,7 @@ A player is considering eight upgrades for Commander night. On their phone, they
 2. The player finds four cards in a box and marks them **Set aside**. This records the copies physically pulled for this deck. The player can leave the printing and total owned unknown.
 3. The player chooses **Buy** for two cards and leaves the last two to check later. At the shop they see **2 to buy · 2 still to check · 4 set aside**. They can copy the two they want or correct a choice if they find another copy.
 
-Picking a card for an upgrade expresses intent. Pulling one copy establishes that the player has set it aside for this build. That distinction matters if two decks want the same card, or a 60-card deck needs three copies and the player finds only one. Each choice belongs to the checklist. The Cards tab still offers its deck-level copy action based on recorded inventory. [Member deck and buying views](../README.md#peoples-own-collections-spaces)
+Picking a card for an upgrade expresses intent. Pulling one copy establishes that the player has set it aside for this build. That distinction matters if two decks want the same card, or a 60-card deck needs three copies and the player finds only one. Each choice belongs to the checklist. From the deck, Shopping starts with its saved list. A collector can include other decks to buy for them together, or copy chosen quantities from the private checklist after checking the physical cards. [Member deck and buying views](../README.md#peoples-own-collections-spaces)
 
 ## Other ways to reduce upkeep
 

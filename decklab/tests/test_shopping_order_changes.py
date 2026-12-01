@@ -9,7 +9,7 @@ from unittest import mock
 from decklab.lib import access, config, inventory
 from decklab.lib.api import carddata, settings, shopping_order_changes as api
 from decklab.lib.api.common import ApiError
-from decklab.lib.inventory import files, orders, refresh
+from decklab.lib.inventory import files, orders
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
 from decklab.tests.test_inventory_orders import CLAUDE
@@ -17,7 +17,6 @@ from decklab.tests.test_shopping_orders import order_tree
 
 
 ORDER = "2026-10-07-shop-a"
-EMPTY_TABLES = {"written": [], "skipped": [], "error": None}
 
 
 def changes_tree(case):
@@ -75,7 +74,7 @@ class OrderChangeApiTests:
         self.assertEqual(result["record"], self.request()["values"])
         self.assertEqual(result["checks"], [{"component": "cards", "checks": ["Record conditions", "Check languages"]},
                                             {"component": "tokens", "checks": []}])
-        self.assertEqual(result["tables"], EMPTY_TABLES)
+        self.assertNotIn("tables", result)
         self.assertEqual(files.render(self.backend.load()), files.render(before))
         real_apply = inventory.apply
         with mock.patch.object(inventory, "apply", wraps=real_apply) as apply:
@@ -122,8 +121,7 @@ class OrderChangeApiTests:
 
     def test_metadata_and_checks_do_not_need_card_data_or_refresh_deck_tables(self):
         with mock.patch.object(carddata, "_require_cards", side_effect=AssertionError("card data needed")), \
-                mock.patch.object(orders, "check_card_rows", side_effect=AssertionError("card rows checked")), \
-                mock.patch.object(refresh, "plan_refresh", side_effect=AssertionError("tables refreshed")):
+                mock.patch.object(orders, "check_card_rows", side_effect=AssertionError("card rows checked")):
             self.save(self.preview(values={"notes": "No card changes"})["preview"])
             self.save(self.checks(add=["Inspect finish"])["preview"])
 
@@ -203,11 +201,11 @@ class OrderChangeApiTests:
 
     def test_preview_tokens_are_bound_to_writer_and_listener_and_consumed_once(self):
         preview = self.preview()["preview"]
-        for identity, viewer, writer in (({"profile": "user1", "remote": True}, None, "user1"),
-                                         (None, "matt", "matt")):
+        for identity, viewer, writer, status in (({"profile": "user1", "remote": True}, None, "user1", 403),
+                                                 (None, "matt", "matt", 409)):
             with access.using(identity), access.viewing(viewer), self.assertRaises(ApiError) as caught:
                 self.save(preview, profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         self.save(preview)
         with self.assertRaises(ApiError) as caught:
             self.save(preview)

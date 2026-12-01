@@ -47,7 +47,7 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
           assert(main.querySelectorAll('.shop-store-radio').every((radio, index) => radio === radios[index]));
         """)
 
-    def test_copy_includes_all_queue_states_and_hidden_long_term_rows_but_no_orders_or_missing_demand(self):
+    def test_copy_includes_all_queue_states_and_hidden_long_term_rows_but_no_orders(self):
         self.run_copy_js(r"""
           const queue = [queued('Ready', 1, {quantity: 2}), queued('Waiting', 2, {state: 'waiting_for_stock', quantity: 3}),
             queued('Reprint', 3, {state: 'waiting_for_reprint', quantity: 4}), queued('Deferred', 4, {state: 'deferred', quantity: 5}),
@@ -55,8 +55,7 @@ class ShoppingCopyInteractionTests(unittest.TestCase):
             queued('Other shop', 19, {listed_at: 'Other', quantity: 99})];
           const before = JSON.stringify(queue);
           drawShopping(shopping(queue, {orders: [order({components: [component({items: [{name: 'Already ordered', quantity: 8}]})]}),
-            { ...order({id: 'received', status: 'received'}), components: [component({status: 'received'})]}],
-            missing_cards: {ready: true, rows: [{name: 'Unqueued missing demand', missing: 20, decks: []}], errors: [], warnings: []}}));
+            { ...order({id: 'received', status: 'received'}), components: [component({status: 'received'})]}]}));
           const long = main.querySelector('#shop-long-term').closest('.shop-later');
           assert.equal(long.querySelectorAll('[data-shop-queue]').length, 12);
           copyButton('Shop').click(); await settle();

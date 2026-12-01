@@ -96,7 +96,7 @@ function storageAuditCorrectionPanel(correction, view, content) {
     el("p", {}, el("strong", { text: correction.label }), " · ",
       row.manualLabel || [row.name, colPrinting(row), row.finish === "nonfoil" ? "Non-foil" : null].filter(Boolean).join(" · ")),
     el("p", { text: `${row.expected} expected${row.estimated ? " (estimate)" : ""} · ${row.observed} counted` }),
-    el("p", { text: "Check the printing and finish, nearby sections, packed cards and loans before editing owned copies." }),
+    el("p", { text: "Check the printing and finish, nearby sections and packed cards before editing owned copies." }),
     content,
     el("p", {}, el("a", { class: "btn btn-quiet", href: correction.origin, text: "Back to audit" })));
   if (previous) {

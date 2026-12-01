@@ -22,8 +22,8 @@ class ActivityUndoUiTests(unittest.TestCase):
           const candidate=(id=42,extra={})=>change(id,{headline:'User1 edited a fixture row',kinds:['collection'],undo:{review:true},
             rows:[{table:'collection_card',op:'UPDATE',summary:'A displayed audit row',
               before:{name:'Displayed old name',quantity:999},after:{name:'Displayed current name',quantity:888}}],...extra});
-          const mount=(changes=[candidate()],next=null,filter={kind:null,actor:null})=>{
-            routeToken++;colCloseSheets();clear(main);state.profile=state.profiles[0];state.may=null;location.hash=activityHref(filter);
+          const mount=(changes=[candidate()],next=null,filter={kind:null,actor:null},profile=state.profiles[0])=>{
+            routeToken++;colCloseSheets();clear(main);state.profile=profile;state.may=deriveMay(profile);location.hash=activityHref(filter);
             const view=activityDraw(page(changes,next),routeToken,filter);return{view,trigger:view.days.querySelector('.activity-review-undo')};
           };
           const open=async(p=preview())=>{const made=mount();api=async()=>p;made.trigger.click();await settle();return{...made,sheet:[...colSheets].at(-1),p};};

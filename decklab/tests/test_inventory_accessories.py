@@ -26,13 +26,13 @@ from decklab.tests.test_accessory_fetch import jpeg, png
 MATT = Actor("matt", "Matt", "home")
 HEADER = ",".join(accessories.FIELDS) + "\n"
 ACCESSORIES = (HEADER
-               + "a-sleeves,sleeves,matt,DS,Matte,red,100,,a-sleeves.jpg,,,,\n"
-               + "c-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n"
-               + "d-sleeves,sleeves,user1,DS,Matte,pink,100,,,,,,\n"
-               + "b-box,deck_box,shared,UG,Boulder,black,1,100,,,,,\n"
-               + "e-box,deck_box,shared,UG,Empty,grey,0,,,,,,\n")
+               + "a-sleeves,sleeves,home,DS,Matte,red,100,,a-sleeves.jpg,,,,\n"
+               + "c-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n"
+               + "d-sleeves,sleeves,user2,DS,Matte,pink,100,,,,,,\n"
+               + "b-box,deck_box,home,UG,Boulder,black,1,100,,,,,\n"
+               + "e-box,deck_box,home,UG,Empty,grey,0,,,,,,\n")
 PRODUCT = "deck,section,name,quantity,finish,set,collector_number\nRed,deck,Lightning Bolt,60,nonfoil,lea,161\n"
-MATT_OWNERS = frozenset({"matt", "shared"})
+MATT_OWNERS = frozenset({"home"})
 
 
 class _Ops:
@@ -96,21 +96,21 @@ class _Ops:
     # ---- the rows
 
     def test_add_edit_and_remove_with_pictures(self):
-        after, summary = self.apply("accessory.add", row={"kind": "playmat", "owner": "matt", "name": "Mat", "quantity": 1},
+        after, summary = self.apply("accessory.add", row={"kind": "playmat", "owner": "home", "name": "Mat", "quantity": 1},
                                     sha256=self.token(MATT_OWNERS), owners=MATT_OWNERS, image=png())
-        self.assertEqual(summary.extra["id"], "matt-mat")
-        self.assertEqual(self.rows()["matt-mat"]["image"], "matt-mat.png")
-        self.assertEqual(inventory.image("matt-mat.png"), png())
-        self.apply("accessory.edit", id="matt-mat", row={"quantity": 2}, sha256=self.token(MATT_OWNERS),
+        self.assertEqual(summary.extra["id"], "mat")
+        self.assertEqual(self.rows()["mat"]["image"], "mat.png")
+        self.assertEqual(inventory.image("mat.png"), png())
+        self.apply("accessory.edit", id="mat", row={"quantity": 2}, sha256=self.token(MATT_OWNERS),
                    owners=MATT_OWNERS, image=jpeg())
-        self.assertIsNone(inventory.current().image_meta("matt-mat.png"))
-        self.assertEqual(inventory.image("matt-mat.jpg"), jpeg())
-        self.apply("accessory.remove", id="matt-mat", sha256=self.token(MATT_OWNERS), owners=MATT_OWNERS)
-        self.assertNotIn("matt-mat", self.rows())
-        self.assertIsNone(inventory.current().image_meta("matt-mat.jpg"))
+        self.assertIsNone(inventory.current().image_meta("mat.png"))
+        self.assertEqual(inventory.image("mat.jpg"), jpeg())
+        self.apply("accessory.remove", id="mat", sha256=self.token(MATT_OWNERS), owners=MATT_OWNERS)
+        self.assertNotIn("mat", self.rows())
+        self.assertIsNone(inventory.current().image_meta("mat.jpg"))
 
     def test_a_token_is_the_viewers_and_a_stale_one_refuses(self):
-        user1 = frozenset({"user1", "shared"})
+        user1 = frozenset({"user2"})
         mine = self.token(MATT_OWNERS)
         self.apply("accessory.edit", id="d-sleeves", row={"quantity": 50}, sha256=self.token(user1), owners=user1)
         self.assertEqual(self.token(MATT_OWNERS), mine)          # her row: nothing Matt sees changed
@@ -128,7 +128,7 @@ class _Ops:
     def test_a_picture_must_be_a_picture(self):
         for content in (b"<svg/>", "text", b"\x89PNG\r\n\x1a\n" + b"0" * (5 * 1024 * 1024)):
             with self.subTest(content=content[:8]), self.assertRaises(Invalid):
-                self.apply("accessory.add", row={"kind": "playmat", "owner": "matt", "name": "Mat", "quantity": 1},
+                self.apply("accessory.add", row={"kind": "playmat", "owner": "home", "name": "Mat", "quantity": 1},
                            sha256=self.token(None), owners=None, image=content)
 
     # ---- pictures
@@ -171,12 +171,8 @@ class _Ops:
         cases = [
             ({"holders": [{"id": "casual/nope", "expected": None}], "changes": []}, 404, None),
             ({"holders": [{**mine, "expected": "0" * 64}], "changes": []}, 409, "changed"),
-            ({"holders": [self.holder("casual/hers")],
-              "changes": [{"holder": "casual/hers", "field": "sleeves", "value": "c-sleeves"}]}, 403, None),
             ({"holders": [mine], "changes": [{"holder": "casual/mine", "field": "sleeves", "value": "d-sleeves"}]},
              400, None),                                        # User1's: Matt doesn't see it
-            ({"holders": [self.holder("casual/either")],
-              "changes": [{"holder": "casual/either", "field": "sleeves", "value": "a-sleeves"}]}, 400, None),
             ({"holders": [mine], "changes": [{"holder": "casual/mine", "field": "sleeves", "value": "b-box"}]},
              400, None),                                        # the wrong kind
             ({"holders": [self.holder("casual/idea")],
@@ -205,10 +201,10 @@ class _Ops:
                             {"holder": "casual/mine", "field": "sleeves", "value": "c-sleeves"}], owners=None)
         either = self.holder("casual/either")
         # A deck box every one of which is held is taken; sleeves another holder has never are (E8-S20).
-        e = self.refused("kit.set", 409, "taken", holders=[either], owners=frozenset({"user1", "shared"}),
+        e = self.refused("kit.set", 409, "taken", holders=[either], owners=MATT_OWNERS,
                          changes=[{"holder": "casual/either", "field": "deck_box", "value": "b-box"}])
-        self.assertEqual(e.extra["taken_by"], [{"holder": None, "title": "one of Matt's decks"}])
-        self.apply("kit.set", holders=[either], owners=frozenset({"user1", "shared"}),
+        self.assertEqual(e.extra["taken_by"], [{"holder": "casual/mine", "title": "Mine"}])
+        self.apply("kit.set", holders=[either], owners=MATT_OWNERS,
                    changes=[{"holder": "casual/either", "field": "sleeves", "value": "c-sleeves"}])
         self.assertIn("- **Sleeves:** c-sleeves\n", self.text("casual/either"))
         self.assertIn("- **Sleeves:** c-sleeves\n", self.text("casual/mine"))
@@ -237,14 +233,14 @@ class _Ops:
         self.apply("kit.set", holders=[self.holder("casual/mine")], owners=MATT_OWNERS, changes=[
             {"holder": "casual/mine", "field": "deck_box", "value": "a-sleeves", "loose": True}])
         # Still refused: an id the asker doesn't see, one the deck may not use, a deck idea.
-        for holder, value, code in (("casual/mine", "d-sleeves", 400), ("casual/either", "a-sleeves", 400),
+        for holder, value, code in (("casual/mine", "d-sleeves", 400),
                                     ("casual/idea", "Green", 400)):
             with self.subTest(holder=holder, value=value):
                 self.refused("kit.set", code, holders=[self.holder(holder)], owners=MATT_OWNERS, changes=[
                     {"holder": holder, "field": "sleeves", "value": value, "loose": True}])
 
     def test_a_building_deck_holds_kit_and_its_deck_box(self):
-        text = deck_md("Wip", status="building", deck="60 Shock\n", sideboard="15 Shock\n", owned="40 Shock\n")
+        text = deck_md("Wip", status="building", deck="60 Shock\n", sideboard="15 Shock\n", owned="40 Shock\n").replace("- **Played by:** either\n", "")
         inventory.apply(Op("deck.create", {"space": "home", "kind": "casual", "slug": "wip", "text": text}), MATT,
                         "new deck Wip")
         self.apply("kit.set", holders=[self.holder("casual/wip")], owners=MATT_OWNERS, changes=[
@@ -271,11 +267,11 @@ class _Ops:
         self.apply("kit.set", holders=[self.holder("casual/either")],
                    changes=[{"holder": "casual/either", "field": "sleeves", "value": "c-sleeves"}], owners=None)
         token = self.token(None)
-        for kind, params in (("accessory.remove", {}), ("accessory.edit", {"row": {"kind": "playmat"}}),
-                             ("accessory.edit", {"row": {"owner": "matt"}})):
+        for kind, params in (("accessory.remove", {}), ("accessory.edit", {"row": {"kind": "playmat"}})):
             with self.subTest(kind=kind, params=params):
                 e = self.refused(kind, 409, "blocks", id="c-sleeves", sha256=token, owners=None, **params)
                 self.assertEqual(e.extra["blocks"], [{"id": "casual/either", "title": "Either"}])
+        self.refused("accessory.edit", 403, id="c-sleeves", row={"owner": "user2"}, sha256=token, owners=None)
 
     def test_a_preview_writes_nothing(self):
         before = self.text("casual/mine")

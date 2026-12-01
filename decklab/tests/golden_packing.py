@@ -14,6 +14,9 @@ At the Library index, only a clean null check date on a readable ordinary home
 built summary is omitted, for the fixture's home viewers and top-level script.
 Build decks' printing_choices (the "Which printing?" offers) are omitted only when
 well formed, and a deck page's printings_in_box only when it records nothing.
+The historical packing scenarios use the home collection. Only their home-space
+marker and a well-formed checklist receipt are additive.
+The member's refusal for a home deck now names the packing workflow.
 """
 import copy
 import hashlib
@@ -34,6 +37,38 @@ ART_KEYS = {"name", "mana_cost", "cmc", "type_line", "colors", "color_identity",
             "oracle_text", "power", "toughness", "loyalty", "defense", "produced_mana"}
 FACE_KEYS = {"name", "mana_cost", "type_line", "oracle_text", "colors", "power", "toughness", "loyalty", "defense",
              "img", "img_small"}
+
+
+def collection_ownership(expected):
+    """Update recorded pre-conversion expectations. Current reader output compares in full."""
+    def home_holder(row):
+        if (isinstance(row, dict) and row.get("holder") and row["holder"].split("/", 1)[0] in ("casual", "commander", "product", "pairing")
+                and row.get("owner") in ("shared", "matt", "user1")):
+            row["owner"] = "home"
+
+    def summary(row):
+        if isinstance(row, dict) and row.get("id"):
+            row.pop("player", None)
+            home_holder(row.get("kit"))
+
+    for mine in [expected, *(expected.get("by_viewer") or {}).values()]:
+        for key in ("list_decks", "beginner_box_pairings"):
+            for row in mine.get(key, []):
+                summary(row)
+        for row in mine.get("decks_index", {}).get("decks", []):
+            summary(row)
+        for view in mine.get("deck_view", {}).values():
+            if isinstance(view, dict):
+                summary(view.get("summary"))
+        for plan in mine.get("assembly", {}).values():
+            for deck in plan.get("decks", []):
+                home_holder(deck.get("kit"))
+        accessories = mine.get("accessories", {})
+        for row in accessories.get("scan", {}).get("found", []):
+            home_holder(row)
+        for holders in accessories.get("holders", {}).get("holders", {}).values():
+            for row in holders:
+                home_holder(row)
 
 
 def _hash(value):
@@ -227,7 +262,7 @@ def _default_take_along(plan):
                 or deck.get("version") not in ("target", "owned") or not _hash(physical.get("sha256"))
                 or physical.get("version") not in ("target", "owned")):
             return False
-    if value == {"available": False, "reason": assembly_takealong.PHYSICAL_REQUIRED}:
+    if value == {"available": False, "reason": "Choose each deck's built list to use its take-along list."}:
         return any(deck["version"] != deck["take_apart"]["version"] for deck in participants)
     expected = {"available": True, "decks": [], "counters": [], "counter_note": assembly_counters.NOTE,
                 "counter_error": None, "playmats": [], "playmats_error": None}
@@ -255,9 +290,16 @@ def normalise(dump):
                 for summary in summaries:
                     if _default_library_box_check(summary):
                         summary.pop("box_check")
-        for plan in (mine.get("assembly") or {}).values():
+        for deck_id, plan in (mine.get("assembly") or {}).items():
             if not isinstance(plan, dict):
                 continue
+            if (viewer == "user2" and deck_id.startswith(("casual/", "commander/", "product/", "pairing/"))
+                    and plan == {"__error__": "ApiError: The shopping list, deliveries and packing plan are private."}):
+                plan["__error__"] = "ApiError: You can only pack decks in your own collection."
+            if (viewer in (None, "matt", "user1", "(local)") and plan.get("space") == "home"
+                    and _hash(plan.get("plan_key")) and isinstance(plan.get("decks"), list)):
+                plan.pop("space")
+                plan.pop("plan_key")
             if _default_take_along(plan):
                 plan.pop("take_along", None)
             default_boxes, names, all_default = 0, set(), True

@@ -1,14 +1,10 @@
-/* Shared Build decks progress. Each task describes one physical action, independent of the other
- * selected decks. The server hashes these descriptions before storing them and only returns checks
- * for the tasks requested here, so another person's kit cannot be read through progress.
- * Writes patch individual tasks, never replace a stale device's entire checklist. */
+/* Physical task checks in the collector's current packing checklist. */
 "use strict";
 
-const PACK_SYNC_MS = 3000;
 let packingProgressView = null;
 
 function packProgressOwner(view) {
-  return view.progress?.profile === state.profile?.id;
+  return Boolean(view.profile && view.profile === state.profile?.id && view.progress?.profile === view.profile);
 }
 
 /** Renames reset physical confirmations, including a title-only change or a return to an old id.
@@ -24,14 +20,18 @@ function packTaskPlace(view, where, task) {
   return version || donorVersion ? [where, version, donorVersion] : where;
 }
 
+function packCheckedIds(view) {
+  return [...new Set((view.ticks || []).filter(tick => tick.done).map(tick => tick.id))];
+}
+
 function wirePackTicks(view) {
   if (!view.progress) {
-    if (packingProgressView?.progress) clearTimeout(packingProgressView.progress.timer);
     packingProgressView = view;
-    view.progress = { profile: state.profile?.id, remote: new Set(), pending: new Map(),
-      loaded: false, busy: false, error: null, serial: 0, edits: new Map(), timer: null, again: false };
+    view.progress = { profile: view.profile, loaded: true, busy: false, error: null,
+      pending: new Map(), serial: 0, edits: new Map() };
   }
-  const previous = view.progress.scope;
+  const checked = new Set(view.restoredTicks ?? packCheckedIds(view));
+  view.restoredTicks = null;
   view.ticks = Array.from(view.results.querySelectorAll("[data-pack-tick]")).map(node => {
     const deck = node.closest("[data-pack-deck]");
     const count = Number(node.getAttribute("data-pack-count")) || 1;
@@ -53,153 +53,55 @@ function wirePackTicks(view) {
       } else node.checked = done;
     };
     node.addEventListener(pictured ? "click" : "change", () => {
-      if (!assemblyActive(view) || !packProgressOwner(view) || view.saving || view.previewing) return;
+      if (!packTickEditable(view) || !node.isConnected || !view.results.contains(node)) {
+        tick.set(tick.done);
+        return;
+      }
       packQueueTicks(view, [{ id, done: pictured ? !tick.done : Boolean(node.checked) }]);
     });
+    tick.set(checked.has(id));
     return tick;
   });
   view.progress.scope = JSON.stringify(view.ticks.map(t => t.id).sort());
-  if (previous !== view.progress.scope) view.progress.activity = null;
-  packApplyTicks(view);
-  if (previous !== view.progress.scope) packSync(view);
-}
-
-function packApplyTicks(view) {
-  const progress = view.progress;
-  for (const tick of view.ticks || []) {
-    tick.set(progress.pending.get(tick.id)?.done ?? progress.remote.has(tick.id));
-  }
-  packProgressNotice(view);
   packProgress(view);
 }
 
-/** A small visible status, including a retry when a tick couldn't be shared. */
-function packProgressNotice(view) {
-  if (!view.progressNote) return;
-  const p = view.progress;
-  if (p.note !== view.progressNote) {
-    p.note = view.progressNote;
-    p.message = el("div");
-    p.activityNode = el("div", { class: "pack-last-activity", hidden: true });
-    clear(p.note).append(p.message, p.activityNode);
-    p.messageKey = null; p.activityKey = null;
-  }
-  view.progressNote.hidden = !view.ticks?.length;
-  if (view.progressNote.hidden) return;
-  const words = p.error
-    ? `${p.pending.size ? "These ticks haven't been saved. " : "Shared ticks couldn't be checked. "}${p.error}`
-    : p.pending.size ? "Saving ticks…" : !p.loaded ? "Loading shared ticks…" : "Ticks saved for both of you.";
-  if (p.messageKey !== words) {
-    p.messageKey = words;
-    // Waiting words get the small spinner (the .loading-small piece); the saved line stays plain.
-    const waiting = !p.error && (p.pending.size || !p.loaded);
-    clear(p.message).append(waiting
-      ? el("span", { class: "loading loading-small" }, el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), words)
-      : el("span", { class: p.error ? "box box-warn" : "sub", text: words }));
-    if (p.error) p.message.append(el("button", { type: "button", class: "btn btn-quiet", text: "Retry",
-      onclick: () => packSync(view) }));
-  }
-  const a = p.activity, date = a && new Date(a.at);
-  const valid = a && typeof a.by === "string" && a.by.trim() && Number.isSafeInteger(a.checks) && a.checks > 0
-    && typeof a.at === "string" && Number.isFinite(date.getTime());
-  const key = valid ? JSON.stringify([a.profile, a.by, a.at, a.checks]) : "";
-  if (p.activityKey !== key) {
-    p.activityKey = key;
-    clear(p.activityNode);
-    p.activityNode.hidden = !valid;
-    if (valid) {
-      const index = typeof a.profile === "string" ? state.profiles.findIndex(person => person.id === a.profile) : -1;
-      p.activityNode.append(el("span", { class: `avatar pack-activity-avatar ${index >= 0 ? `avatar-${index % 4}` : "is-unknown"}`,
-        "aria-hidden": "true", text: index >= 0 ? a.by.trim().slice(0, 1).toUpperCase() : "?" }),
-        el("span", {}, el("span", { text: `Last recorded update: ${a.by} · ${plural(a.checks, "check update")}. ` }),
-          el("time", { datetime: a.at, text: date.toLocaleString(LOCALE, {
-            day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) })));
-    }
-  }
+function packTickEditable(view) {
+  return assemblyActive(view) && view.hash === location.hash && packProgressOwner(view) && packChecklistWritable(view)
+    && !view.saving && !view.reviewing && !view.previewing && !view.builtMessage;
+}
+
+function packTickControls(view) {
+  const editable = packTickEditable(view);
+  const ticks = view.ticks || [];
+  for (const tick of ticks) tick.node.disabled = !editable;
+  const clearButton = view.bar?.node.querySelector(".pack-clear");
+  if (clearButton) clearButton.disabled = !editable || !ticks.some(tick => tick.done);
 }
 
 function packQueueTicks(view, changes) {
-  if (!packProgressOwner(view)) return;
+  if (!packTickEditable(view)) return;
   const p = view.progress;
-  for (const { id, done } of changes) {
-    const serial = ++p.serial;
-    p.pending.set(id, { done, serial });
-    p.edits.set(id, serial);
+  const changed = new Map(changes.map(({ id, done }) => [id, done]));
+  for (const tick of view.ticks) {
+    if (!changed.has(tick.id)) continue;
+    tick.set(changed.get(tick.id));
+    p.pending.set(tick.id, { serial: ++p.serial });
+    p.edits.set(tick.id, p.serial);
   }
-  p.error = null;
-  packApplyTicks(view);
-  packSync(view);
+  packSaveChecklist(view);
+  packProgress(view);
 }
 
-/** Requests are serial within a device. Newer local toggles overlay each response until saved;
- * a late poll therefore cannot undo a click, and two devices patching different tasks both survive.
- * resync: the timer's or a resumed phone's check, not the viewer's; one carrying no tick changes is
- * marked as a poll, so it doesn't count as use (wake-on-request). */
-async function packSync(view, { resync = false } = {}) {
-  const p = view.progress;
-  if (!p || !packProgressOwner(view)) return;
-  if (p.busy) { p.again = true; if (!resync) p.againUse = true; return; }
-  if (!assemblyActive(view) && !p.pending.size) return;
-  clearTimeout(p.timer);
-  const changes = [...p.pending].map(([id, change]) => ({ id, ...change }));
-  const activityScope = p.scope;
-  const ids = [...new Set([...(view.ticks || []).map(t => t.id), ...changes.map(t => t.id)])];
-  const currentIds = new Set((view.ticks || []).map(t => t.id));
-  const exactActivityScope = ids.every(id => currentIds.has(id));
-  if (!ids.length) {
-    p.loaded = true;
-    packApplyTicks(view);
-    return;
-  }
-  p.busy = true;
-  p.again = false;
-  p.againUse = false;
-  packBulkProgress(view);
-  try {
-    const body = { ids };
-    if (changes.length) body.changes = changes.map(({ id, done }) => ({ id, done }));
-    const answer = await apiWrite("/api/assembly/ticks", body, "POST", { poll: resync && !changes.length });
-    if (!packProgressOwner(view)) return;
-    if (!Array.isArray(answer.ticks)) throw new Error("The shared ticks couldn't be read. Try again.");
-    if (p.scope === activityScope) p.activity = exactActivityScope ? answer.activity || null : null;
-    ids.forEach(id => p.remote.delete(id));
-    answer.ticks.filter(id => ids.includes(id)).forEach(id => p.remote.add(id));
-    for (const change of changes) {
-      if (p.pending.get(change.id)?.serial === change.serial) p.pending.delete(change.id);
-    }
-    p.loaded = true;
-    p.error = null;
-  } catch (problem) {
-    if (packProgressOwner(view)) { p.error = problem.message; p.activity = null; }
-  } finally {
-    p.busy = false;
-    if (packProgressOwner(view)) {
-      if (assemblyActive(view)) packApplyTicks(view);
-      if (!p.error && (p.pending.size || p.again)) {
-        packSync(view, { resync: !p.pending.size && !p.againUse });
-      } else if (assemblyActive(view) && packingProgressView === view) packScheduleTicks(view);
-    }
-  }
-}
-
-function packScheduleTicks(view) {
-  clearTimeout(view.progress.timer);
-  view.progress.timer = setTimeout(() => {
-    if (!assemblyActive(view) || !packProgressOwner(view)) return;
-    if (!document.hidden && !view.saving) packSync(view, { resync: true });
-    else packScheduleTicks(view);
-  }, PACK_SYNC_MS);
-}
-
-/** Clear and Undo touch only this checklist's checked tasks. Other decks keep their progress. */
+/** Clear and Undo apply to the current checklist's checked tasks. */
 function packClearTicks(view) {
-  if (!assemblyActive(view) || view.saving || !packProgressOwner(view)) return;
-  const were = (view.ticks || []).filter(t => t.done).map(t => t.id);
+  if (!packTickEditable(view)) return;
+  const were = packCheckedIds(view);
   if (!were.length) return;
   packQueueTicks(view, were.map(id => ({ id, done: false })));
   const scope = view.progress.scope;
   showToast(`Cleared ${plural(were.length, "tick")}.`, { undo: () => {
-    if (!assemblyActive(view) || !packProgressOwner(view) || view.progress.scope !== scope || view.saving) return;
+    if (!packTickEditable(view) || view.progress.scope !== scope) return;
     packQueueTicks(view, were.map(id => ({ id, done: true })));
   } });
 }
@@ -223,10 +125,9 @@ function packBulkTasks(view, group) {
 }
 
 function packBulkCurrent(view, group) {
-  return Boolean(assemblyActive(view) && packProgressOwner(view) && group.node.isConnected
+  return Boolean(packTickEditable(view) && group.node.isConnected
     && view.bulk?.includes(group) && view.data === group.data && view.data?.decks.includes(group.deck)
-    && group.scope === view.progress.scope && view.progress.loaded && !view.progress.error
-    && !view.previewing && !view.reviewing && !view.saving);
+    && group.scope === view.progress.scope && view.progress.loaded && !view.progress.error);
 }
 
 function packBulkProgress(view) {
@@ -261,9 +162,3 @@ function packBulkTicks(view, group) {
     if (undo.length) packQueueTicks(view, undo.map(([id]) => ({ id, done: false })));
   } });
 }
-
-// A locked phone resumes with the server's latest checks, without waiting for the next poll.
-document.addEventListener("visibilitychange", () => {
-  const view = packingProgressView;
-  if (!document.hidden && view && assemblyActive(view) && !view.saving) packSync(view, { resync: true });
-});

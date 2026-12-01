@@ -2,7 +2,7 @@
 
 The authoritative unfiltered audit source must contain one order add/remove or
 pending/cancelled transition together with queue rows. Derived deck audit rows
-are acknowledged, never restored; the ordinary refresh uses the current texts.
+are acknowledged without changing current deck texts.
 """
 import copy
 import hashlib
@@ -19,7 +19,7 @@ ACTION = "order_queue_restore"
 KIND = "order_queue"
 CHANGED = "The order or purchase queue changed after this source. Nothing was undone."
 UNCONFIRMED = "The complete order and queue inverse could not be confirmed. Nothing was saved."
-UNTOUCHED = ("collections", "tokens", "locations", "imports", "accessories", "accessory_images", "dice", "loans", "deck_aliases")
+UNTOUCHED = ("collections", "tokens", "locations", "imports", "accessories", "accessory_images", "dice", "deck_aliases")
 
 
 def _encode(value):
@@ -321,12 +321,12 @@ def review(change_id, space, snapshot, store):
     return _plan(change_id, space, snapshot, store)[0]
 
 
-@register("inventory.undo_order_queue", refresh=True)
+@register("inventory.undo_order_queue")
 def apply(snapshot, *, change_id, space, expect, reason):
     reason = removal_reason(reason)
     plan, after = _plan(change_id, space, snapshot, backend())
     if expect != plan["expect"]:
-        raise UndoConflict("The order, queue or decks changed after this review. Review Activity again.")
+        raise UndoConflict("The order, queue or collection changed after this review. Review Activity again.")
     return after, Summary(f"Undo change #{change_id}: restore the recorded order and its purchase-queue intent",
         {"undo": 1, "order": 1, "queue_rows": plan["queue_count"]},
         {paths.WATCHLIST: ["undo"], paths.record(plan["order_id"]): ["undo"]},

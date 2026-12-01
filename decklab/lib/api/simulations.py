@@ -10,9 +10,8 @@ at once, so an admin can keep the PC free while it's busy (a game, a build).
 - mode (permissions.RUN_MODES): "admins" (the default: only admins may start a run),
   "everyone" or "paused" (nobody may). It's kept in the state store (decklab.lib.state's
   simulation_mode table) with who set it and when. Starting a run is permissions'
-  "run.start": a matchup, a field run, a variant test and its "Play more"
-  (guard.require_start). Practice hands and the assembly plan stay open to everyone, and runs
-  already waiting or playing go on; stopping one is "run.stop", only an admin's for now (E10-S30).
+  "run.start" (guard.require_start) for deck benchmarks, paired changes, pods and cross-checks.
+  Changing the mode leaves existing runs active. Stopping a run follows its viewer and owner checks.
 - While the database can't be read, the mode is the last one this server read or wrote (so a
   pause holds), else the default; the answer says "unavailable". A change needs the database.
 - workers: the PC's worker limit (forge/slots.py's limit(), None: none), at most max_workers

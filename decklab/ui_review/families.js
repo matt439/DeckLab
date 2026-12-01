@@ -10,7 +10,6 @@ const PAGES = [
   {name:'shopping', route:'/#/shopping', endpoint:'/api/shopping', ready:'.shop-page'},
   {name:'tokens', route:'/#/tokens', endpoint:'/api/tokens', ready:'.tok-page'},
   {name:'accessories', route:'/#/accessories', endpoint:'/api/accessories', ready:'.acc-page'},
-  {name:'play', route:'/#/play', endpoint:'/api/play', ready:'#play-games-title'},
   {name:'activity', route:'/#/activity', endpoint:'/api/activity', ready:'.activity-layout'},
   {name:'settings', route:'/#/settings', endpoint:'/api/settings/maintenance', ready:'.settings-group:not([hidden]) .settings-part'},
   {name:'wishlist', route:'/#/wishlist', endpoint:'/api/profiles/matt/wishlist', ready:'.wishlist-page'},
@@ -43,7 +42,7 @@ async function measure(page) {
         '#main table.data td','#main .group-row','#main .card-name','#main .btn-primary',
         '#main .btn','#main .box-crit','#main .empty','#main [role=status]',
         '.shop-jumps','.activity-change','.col-find-name','.col-detail-code','.col-results',
-        '.col-storage-forecast','.col-forecast-summary','.field-hint','.field > span:not(.field-hint)'].map(s=>[s,sample(s)])),
+        '.col-storage-box','.col-storage-details > summary','.field-hint','.field > span:not(.field-hint)'].map(s=>[s,sample(s)])),
       text:document.querySelector('#main')?.innerText.slice(0,6000),
       overflow:[...document.querySelectorAll('#main *')].filter(visible).filter(n=>{
         const b=n.getBoundingClientRect();return b.right>innerWidth+1 || b.left < -1;
@@ -53,7 +52,7 @@ async function measure(page) {
 
 async function settingsLayout(page) {
   return page.evaluate(() => {
-    const shown = node => {const b=node.getBoundingClientRect();return b.width>0&&b.height>0&&getComputedStyle(node).visibility!=='hidden';};
+    const shown = node => node.checkVisibility({visibilityProperty:true}) && node.getClientRects().length>0;
     const panels=[...document.querySelectorAll('.settings-part')];
     const rows=panels.flatMap(panel=>[panel,...panel.querySelectorAll('input,select,textarea,button,fieldset,summary,a[href]')]
       .filter(shown).map(node=>{
@@ -63,11 +62,12 @@ async function settingsLayout(page) {
       }));
     const controls=panels.flatMap(panel=>[...panel.querySelectorAll('input,select,textarea,button,summary,a[href]')])
       .filter(node=>shown(node)&&!node.disabled);
-    let horizontalScroll=false,focusFailures=0;
+    let horizontalScroll=false;
+    const focusFailures=[];
     for(const control of controls) {
       control.focus();
       horizontalScroll ||= Math.abs(scrollX)>1;
-      if(document.activeElement!==control) focusFailures++;
+      if(document.activeElement!==control) focusFailures.push(control.id || control.outerHTML.slice(0, 120));
     }
     document.activeElement?.blur();
     scrollTo(innerWidth, innerHeight);
@@ -81,7 +81,7 @@ async function settingsLayout(page) {
 
 async function settingsSections(page, width) {
   const sections = [
-    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['.postage-shop', '#pricing-minimum-condition']],
+    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['#pricing-minimum-condition']],
     ['people', ['#settings-member-id']], ['service', ['#settings-maintenance-refresh']],
   ];
   const layouts = {};
@@ -104,7 +104,9 @@ async function settingsSections(page, width) {
     if (layout.needsVerticalScroll) assert(layout.attemptedScroll.y>0,'Settings can no longer scroll vertically');
     assert(layout.rows.every(row=>row.left>=-1&&row.right<=layout.clientWidth+1),'Settings content extends beyond the viewport');
     assert(layout.rows.every(row=>row.left>=row.panelLeft-1&&row.right<=row.panelRight+1),'Settings controls extend beyond their panel');
-    assert(layout.controls>0&&!layout.horizontalScroll&&layout.focusFailures===0,'Settings controls need horizontal scrolling to receive focus');
+    assert(layout.controls>0,`No focusable controls in Settings ${part}`);
+    assert(!layout.horizontalScroll,`Focusing a control in Settings ${part} scrolls horizontally`);
+    assert.deepEqual(layout.focusFailures, [], `Settings ${part} controls that did not receive focus`);
     layouts[part] = layout;
   }
   await select('deck-settings').click();
@@ -200,23 +202,16 @@ run('families', async review => {
       }
       result.png=`${spec.name}-${spec.state}-${spec.width}-${spec.theme}${spec.root200?'-root200':''}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
-      const forecast=page.locator('.col-forecast-details');
-      if(spec.state==='populated'&&await forecast.count()) {
+      if(spec.state==='populated'&&spec.name==='collection-rows') {
         const storage=page.locator('.col-storage-details');
         assert.equal(await storage.evaluate(node=>node.open),false);
-        await storage.locator(':scope > summary').click();
-        assert(await storage.getByText(/does not predict final occupancy/).isVisible(),'Conditional assumptions are inaccessible');
-        assert.equal(await forecast.getAttribute('open'),null);
-        await forecast.locator(':scope > summary').click();
-        assert.equal(await forecast.getAttribute('open'),'');
-        assert(await forecast.getByText(/^Basic lands excluded:/).isVisible(),'The forecast exclusions are inaccessible');
-        result.forecastPng=`${spec.name}-${spec.width}-${spec.theme}-forecast.png`;
-        await page.screenshot({path:path.join(review.out,result.forecastPng),fullPage:false,animations:'disabled'});
-        await forecast.locator(':scope > summary').click();
-        assert.equal(await forecast.getAttribute('open'),null);
+        await storage.getByText('Storage capacity',{exact:true}).click();
+        assert.match(await storage.locator('.col-storage-box').innerText(),/2 of 2,400 places/);
+        result.capacityPng=`${spec.name}-${spec.width}-${spec.theme}-storage.png`;
+        await page.screenshot({path:path.join(review.out,result.capacityPng),fullPage:false,animations:'disabled'});
         await storage.locator(':scope > summary').click();
         assert.equal(await storage.evaluate(node=>node.open),false);
-        result.forecastDisclosure=true;
+        result.capacityDisclosure=true;
       }
       if(spec.name==='tokens'&&spec.state==='populated') {
         await page.locator('#tok-search').fill('Dog');

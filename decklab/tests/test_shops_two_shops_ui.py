@@ -27,7 +27,6 @@ class TwoShopQueueTests(unittest.TestCase):
           state.may = {admin: true, orders: true, see_inventory: ["home"]};
         """ + SNAPS + """
           const draw = queue => drawShopping({...empty, queue_revision: "q1", to_buy: queue, queue_decks: [],
-            missing_cards: {ready: true, rows: [], errors: [], warnings: [], totals: {}},
             shop_snapshot: {shop: "MTGMate", fetched_at: "2026-10-31T03:40:00+11:00"},
             shop_snapshots: [{shop: "MTGMate", fetched_at: "2026-10-31T03:40:00+11:00"},
                              {shop: "Games Portal", fetched_at: "2026-10-31T03:41:00+11:00"}]});

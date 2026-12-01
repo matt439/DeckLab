@@ -37,13 +37,15 @@ engine_kind = decks.engine_kind
 
 
 def _cli_list(deck_id, owned):
-    """(summary, version, kind, sections) of a deck id's target or owned-only list."""
+    """(summary, version, kind, sections) of the current list, or its archive for historical results."""
     summary = decks.find_summary(deck_id)
     if summary is None or summary.get("error"):
         raise _CliError(f"No deck {deck_id!r}")
     version = "owned" if owned else "target"
-    if version not in summary["versions"]:
-        raise _CliError(f"{deck_id} has no owned-only list")
+    if owned and not summary.get("legacy_alternative"):
+        raise _CliError(f"{deck_id} has no archived Alternative list")
+    if not owned and version not in summary["versions"]:
+        raise _CliError(f"{deck_id} has no current list")
     try:
         sections = decks.load_deck(summary["id"], version)
     except (decks.DeckNotFound, decks.DeckFileError) as e:

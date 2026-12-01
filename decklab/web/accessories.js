@@ -19,8 +19,8 @@ const ACC_KINDS = {
   playmat: { title: "Playmats", one: "Playmat", unit: ["playmat", "playmats"], add: "+ Add a new playmat" },
 };
 const ACC_FILTERS = [["all", "All"], ["sleeves", "Sleeves"], ["deck_box", "Deck boxes"], ["playmat", "Playmats"]];
-const ACC_ROW_KEYS = ["kind", "owner", "brand", "name", "colour", "quantity", "capacity", "crop", "link", "image_source", "notes"];
-const ACC_FIELD_WORDS = { kind: "Kind", owner: "Whose", brand: "Brand", name: "Name", colour: "Colour", quantity: "Quantity", capacity: "Holds", crop: "Crop",
+const ACC_ROW_KEYS = ["kind", "brand", "name", "colour", "quantity", "capacity", "crop", "link", "image_source", "notes"];
+const ACC_FIELD_WORDS = { kind: "Kind", brand: "Brand", name: "Name", colour: "Colour", quantity: "Quantity", capacity: "Holds", crop: "Crop",
   link: "Link", image_source: "Picture address", notes: "Notes" };
 const ACC_LIMITS = { brand: 40, name: 80, colour: 40, notes: 300, link: 500 };     // the server's limits
 const ACC_SLEEVE_PACKS = [50, 60, 100];
@@ -57,7 +57,7 @@ function accWithCrop(url, crop = "") {
 
 /** The address an <img> loads an /accessory-img/ picture from: url without its crop, and on the home network
  * with the profile chosen as &viewer=<id>. An <img> sends no X-Deck-Lab-Viewer header, so this is how the
- * server knows whose pictures to show (a person with their own space their own, a home member their own and the shared ones); an address per
+ * server checks collection visibility for this viewer; an address per
  * viewer also keeps a shared iPad's browser cache from showing one profile's picture to another. Through the
  * tunnel the login decides, so nothing is added. Comparisons of two pictures use accWithCrop, not this. */
 function accImgSrc(url, thumbnail = false) {
@@ -187,18 +187,11 @@ function accProductKit(product) {
     spare: linked ? Math.max(0, ref.quantity - product.need) : 0 };
 }
 
-/** The words for whose an accessory is, from a GET item or {owner}: "Shared", or null for the viewer's own
- * (the only other kind it's shown). */
-function accOwnerWords(item) {
-  return item.owner === "shared" ? "Shared" : state.profile && item.owner === state.profile.id ? null
-    : item.owner_name || item.owner || null;
-}
-
-/** The owners a new or edited row may have ([{id, name}], GET's "owners"): the viewer and Shared. */
-function accOwnerChoices(data) {
-  const listed = data && Array.isArray(data.owners) ? data.owners : [];
-  if (listed.length) return listed;
-  return [...(state.profile ? [{ id: state.profile.id, name: state.profile.name }] : []), { id: "shared", name: "shared" }];
+/** Distinguish a read-only collection's kit when it appears alongside the collector's own. */
+function accCollectionLabel(item) {
+  if (item.editable !== false) return null;
+  if (item.owner === HOME_SPACE) return "Home collection";
+  return item.owner_name ? `${item.owner_name}’s collection` : "Read only";
 }
 
 /** The other holders of a row ([{holder, title}]; holder null for one the viewer can't see) and whether that
@@ -237,14 +230,12 @@ function showAccessories(token) {
 }
 
 function accessoriesActive(view) {
-  return view.token === routeToken && view.root.isConnected && state.profile && state.profile.id === view.profile;
+  return view.token === routeToken && view.root.isConnected && state.profile?.id === view.profile;
 }
 
 function drawAccessories(data, token) {
   const root = el("div", { class: "acc-page" });
-  // Each home profile sees and changes its own accessories and the shared ones, a member their own (E8-S25;
-  // lib/permissions.py).
-  const view = { root, token, profile: state.profile.id, seq: 0, data, busy: false, canEdit: mayDo("accessories"),
+  const view = { root, token, profile: state.profile?.id, seq: 0, data, busy: false, canEdit: Boolean(state.profile) && mayDo("accessories"),
     filter: local.get("accessories.filter") || "all" };
   if (!ACC_FILTERS.some(([key]) => key === view.filter)) view.filter = "all";
   view.message = el("div", { class: "acc-message", role: "status", "aria-live": "polite" });
@@ -255,11 +246,11 @@ function drawAccessories(data, token) {
     "aria-pressed": String(view.filter === key), text,
     onclick: () => { view.filter = key; local.set("accessories.filter", key); updateAccessories(view); } }));
   add(root, [
-    ...pageHead({ title: routeH1("accessories"),
+    ...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("accessories"),
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary acc-mutate", text: "Add",
         "data-focus": "add", onclick: () => addAccessory(view) }) : null,
       more: [{ label: "Refresh", onclick: () => refreshAccessories(view) }] }),
-    view.canEdit ? null : el("p", { class: "sub acc-read-only", text: "Read only: you can change only your own and shared accessories." }),
+    view.canEdit ? null : el("p", { class: "sub acc-read-only", text: "You have read-only access to these accessories." }),
     view.notices, view.message,
     el("div", { class: "segmented acc-filter", role: "group", "aria-label": "Show" }, view.filterButtons),
     view.lists, view.products,
@@ -287,25 +278,16 @@ function updateAccessories(view) {
   const addButton = () => view.canEdit
     ? el("button", { type: "button", class: "btn acc-mutate", text: "Add", onclick: () => addAccessory(view) }) : null;
   if (!items.length) view.lists.append(emptyBox("No sleeves, deck boxes or playmats yet.", addButton()));
-  const owners = [...new Set(items.map((item) => item.owner || "shared"))];
-  for (const owner of owners) {
-    const owned = items.filter((item) => (item.owner || "shared") === owner);
-    if (!owned.some((item) => view.filter === "all" || item.kind === view.filter)) continue;
-    // Each owner's kinds are h3s under the owner's h2, and each part is named "Matt Sleeves (1)", so two owners'
-    // Sleeves parts aren't two landmarks of the same name (E11-S55).
-    const ownerId = `acc-${owner}-title`;
-    view.lists.append(el("h2", { class: "acc-owner-title", id: ownerId, text: owner === "shared" ? "Shared" : owned[0].owner_name || capitalise(owner) }));
-    for (const [kind, words] of Object.entries(ACC_KINDS)) {
+  for (const [kind, words] of Object.entries(ACC_KINDS)) {
     if (view.filter !== "all" && view.filter !== kind) continue;
-    const mine = owned.filter((item) => item.kind === kind);
-    if (!mine.length) continue;
-    const id = `acc-${owner}-${kind}-title`;
+    const rows = items.filter((item) => item.kind === kind);
+    if (!rows.length) continue;
+    const id = `acc-${kind}-title`;
     const folded = kind === "playmat" && view.filter === "all";
-    const heading = el("h3", { id, text: `${words.title} (${mine.length})` });
-    view.lists.append(el(folded ? "details" : "section", { class: "acc-section", "aria-labelledby": `${ownerId} ${id}` },
+    const heading = el("h2", { id, text: `${words.title} (${rows.length})` });
+    view.lists.append(el(folded ? "details" : "section", { class: "acc-section", "aria-labelledby": id },
       folded ? el("summary", {}, heading) : heading,
-      el("ul", { class: "acc-grid" }, mine.map((item) => accCard(view, item)))));
-    }
+      el("ul", { class: "acc-grid" }, rows.map((item) => accCard(view, item)))));
   }
   // Rows, but none of the kind the filter shows.
   if (items.length && !view.lists.children.length) {
@@ -330,9 +312,9 @@ function accMetaWords(item) {
 function accCard(view, item) {
   const users = item.used_by || [];
   const name = [item.brand, item.name].filter(Boolean).join(" ");
-  const owner = accOwnerWords(item);
+  const collection = accCollectionLabel(item);
   const chips = [
-    owner ? status("plain", owner) : null,       // whose it is: a plain tag, not the on-the-way arrow
+    collection ? status("plain", collection) : null,
     item.short ? status("warn", item.kind === "sleeves" ? `${plural(item.short, "sleeve")} short` : `${plural(item.short, "box", "boxes")} short`) : null,
     ...users.map((h) => {
       const over = item.kind === "deck_box" && item.capacity != null && h.need > item.capacity;
@@ -458,14 +440,14 @@ async function refreshAccessories(view) {
 function addAccessory(view) {
   if (!accessoriesActive(view) || view.busy) return;
   const kind = view.filter !== "all" ? view.filter : "sleeves";
-  openAccessorySheet({ kind, sha256: view.data.sha256, owners: accOwnerChoices(view.data), ...accSheetHooks(view) });
+  openAccessorySheet({ kind, sha256: view.data.sha256, ...accSheetHooks(view) });
 }
 
 function editAccessory(view, item) {
   if (!accessoriesActive(view) || view.busy || item.editable === false) return;
   const users = item.used_by || [];
   const words = ACC_KINDS[item.kind] || ACC_KINDS.playmat;
-  openAccessorySheet({ kind: item.kind, row: item, sha256: view.data.sha256, owners: accOwnerChoices(view.data),
+  openAccessorySheet({ kind: item.kind, row: item, sha256: view.data.sha256,
     ...accSheetHooks(view), onRemove: () => removeAccessory(view, item),
     removeBlocked: users.length ? `In use, so it can't be removed. Choose ${item.kind === "sleeves" ? "other sleeves"
       : `another ${words.one.toLowerCase()}`} for ${users.map((h) => h.title).join(" and ")} first.` : null });
@@ -479,11 +461,11 @@ function accDetails(view, item) {
   const sheet = openAccessoryDialog({ title: name || item.label || item.id, wide: true });
   const users = item.used_by || [];
   const link = accLink(item);
-  const owner = accOwnerWords(item);
+  const collection = accCollectionLabel(item);
   add(sheet.body, [el("div", { class: "acc-details" },
     accessoryThumb(item, null),
     el("div", { class: "acc-details-words" },
-      el("p", { text: [accMetaWords(item), owner].filter(Boolean).join(" · ") || (ACC_KINDS[item.kind] || ACC_KINDS.playmat).one }),
+      el("p", { text: [accMetaWords(item), collection].filter(Boolean).join(" · ") || (ACC_KINDS[item.kind] || ACC_KINDS.playmat).one }),
       item.notes ? el("p", { class: "acc-details-notes", text: item.notes }) : null,
       link ? el("p", {}, link) : null,
       el("h3", { text: users.length ? "Used by" : "Not used by a deck" }),
@@ -559,18 +541,15 @@ function accKeptPicture(row) {
 /** Add an accessory ({kind}: the kind to start with), or edit one ({row}: a GET item). sha256: the list's,
  * as the caller loaded it (left out: it's fetched first). onSaved(answer, words) gets the save's answer;
  * onLatest(latest) the list as it is now, when a conflict's changes are discarded. lockKind: a page's
- * guess never changes the kind (a picker for one kind opened it). owners: who it may belong to ([{id,
- * name}]: the viewer and shared), owner the one a new row starts with (the viewer's own by default).
- * Returns the sheet. */
+ * guess never changes the kind (a picker for one kind opened it). Returns the sheet. */
 function openAccessorySheet({ kind = "sleeves", onSaved, onLatest, row = null, sha256, lockKind = false,
-  owners = null, owner = null, onRemove = null, removeBlocked = null } = {}) {
+  onRemove = null, removeBlocked = null } = {}) {
   const editing = Boolean(row);
   let ctx;
   const sheet = openAccessoryDialog(editing ? `Edit ${row.label || row.name}` : "Add accessory",
     { wide: true, onClose: () => accDisposeSheet(ctx) });
   ctx = { sheet, row, editing, lockKind, sha256, onSaved, onLatest, busy: false, touched: new Set(), inputs: {},
     profile: state.profile?.id, token: routeToken,
-    owners: owners || accOwnerChoices(null), owner,
     base: row ? accBase(row) : null,
     pic: accKeptPicture(row) };
   accessorySheets.add(ctx);
@@ -622,20 +601,12 @@ function accFields(ctx, row, kind) {
   const kindSelect = el("select", { id: id("kind") }, Object.entries(ACC_KINDS).map(([value, w]) =>
     el("option", { value, text: w.one })));
   kindSelect.value = kind;
-  const mine = state.profile ? state.profile.id : null;
-  const ownerSelect = el("select", { id: id("owner"), "aria-describedby": id("owner-hint") },
-    ctx.owners.map((o) => el("option", { value: o.id, text: o.id === "shared" ? "Shared (both of us)"
-      : o.id === mine ? `Mine (${o.name})` : o.name })));
-  const start = row ? row.owner : ctx.owner || mine;
-  // A member owns only their own (E8-S25): no shared choice to fall back on.
-  ownerSelect.value = ctx.owners.some((o) => o.id === start) ? start
-    : ctx.owners.some((o) => o.id === "shared") ? "shared" : (ctx.owners[0] || {}).id || "";
   const quantity = el("input", { id: id("quantity"), type: "number", inputmode: "numeric", min: 0, max: 9999, step: 1,
     value: row ? String(row.quantity) : "", "aria-describedby": id("quantity-hint") });
   const capacity = el("input", { id: id("capacity"), type: "number", inputmode: "numeric", min: 1, max: 9999, step: 1,
     value: row && row.capacity != null ? String(row.capacity) : "", placeholder: "Not known",
     "aria-describedby": id("capacity-hint") });
-  ctx.inputs = { ...ctx.inputs, kind: kindSelect, owner: ownerSelect, brand: text("brand"), name: text("name", { required: true }),
+  ctx.inputs = { ...ctx.inputs, kind: kindSelect, brand: text("brand"), name: text("name", { required: true }),
     colour: text("colour", { placeholder: "The colour or design of the backs" }), quantity, capacity, notes: text("notes") };
   for (const [key, input] of Object.entries(ctx.inputs)) {
     if (key === "link") continue;
@@ -653,10 +624,6 @@ function accFields(ctx, row, kind) {
     el("span", { text: label }), input, ...after);
   add(grid, [
     field("kind", "Kind", kindSelect),
-    field("owner", "Whose", ownerSelect,
-      el("span", { id: id("owner-hint"), class: "field-hint", text: ctx.owners.some((o) => o.id === "shared")
-        ? "Only its owner sees it; shared ones are seen by both of you. A deck uses its player's or shared ones; an “either” deck or a product only shared ones."
-        : "Only you see it, unless you make your kit public. Your decks use your own sleeves and deck boxes." })),
     field("brand", "Brand", ctx.inputs.brand),
     field("name", "Name", ctx.inputs.name),
     field("colour", "Colour", ctx.inputs.colour),
@@ -737,7 +704,7 @@ function accFormRow(ctx) {
     return null;
   }
   const pic = ctx.pic;
-  return { kind: ctx.inputs.kind.value, owner: ctx.inputs.owner.value, brand: value("brand"), name: value("name"), colour: value("colour"), quantity,
+  return { kind: ctx.inputs.kind.value, brand: value("brand"), name: value("name"), colour: value("colour"), quantity,
     capacity: capacityText === "" ? null : capacity, link: value("link"), notes: value("notes"),
     image_source: pic.mode === "staged" ? pic.image_source : pic.mode === "keep" ? (ctx.row.image_source || "") : "",
     crop: pic.mode === "none" ? "" : pic.crop || "" };
@@ -908,12 +875,11 @@ async function loadKitPicker(ctx) {
     }
     ctx.data = data;
     const option = (data.holders_options || []).find((o) => o.id === ctx.holder);
-    if (option?.editable === false) {
+    if (!mayDo("accessories") || option?.editable === false || (!option && !ctx.legacyHolders)) {
       clear(ctx.grid).append(note("You can no longer change this holder's sleeves or deck box."));
       return;
     }
     if (option) {
-      ctx.owner = option.owner || null;
       ctx.current = option[ctx.field] || "";
       if (!ctx.holderSha) ctx.holderSha = option.holder_sha256;
       if (ctx.need == null) ctx.need = option.need;
@@ -948,9 +914,7 @@ function kitMoveSources(ctx, others) {
 }
 
 function drawKitPicker(ctx) {
-  // Only its owner's or shared ones (lib/accessories.py's usable); the server refuses the rest.
-  const items = (ctx.data.items || []).filter((item) => item.editable !== false && item.kind === ctx.field
-    && (!ctx.owner || accessoryUsable(item, ctx.owner)));
+  const items = (ctx.data.items || []).filter((item) => item.editable !== false && item.kind === ctx.field);
   const linked = items.some((item) => item.id === ctx.current);
   const tiles = [el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
     "aria-pressed": String(!ctx.current), onclick: () => pickKit(ctx, null) },
@@ -1073,8 +1037,7 @@ async function sendKit(ctx, id, moveFrom) {
 /** "+ Add new sleeves": add a row, and choose it for this holder at once. */
 function addFromPicker(ctx) {
   if (ctx.busy || !accDialogHere(ctx.sheet)) return;
-  openAccessorySheet({ kind: ctx.field, lockKind: true, sha256: ctx.data.sha256, owners: accOwnerChoices(ctx.data),
-    owner: ctx.owner,
+  openAccessorySheet({ kind: ctx.field, lockKind: true, sha256: ctx.data.sha256,
     onSaved: (answer, words) => {
       if (!accDialogHere(ctx.sheet)) return;
       toast(words);

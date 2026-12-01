@@ -107,6 +107,12 @@ class RecordTransformTests(unittest.TestCase):
         self.assertEqual(next(r for r in rows if r["table"] == "play_record")["action"], "redact")
         self.assertEqual(len(retained), 1)
 
+    def test_packing_checklist_is_listed_by_key_without_its_contents(self):
+        checklist = {"profile_id": SPACE, "space_id": SPACE, "revision": 2, "content": {"ticks": [SECRET]}}
+        rows, _ = space_remove.row_plan(SPACE, {"packing_checklists": [checklist]})
+        self.assertEqual(rows, [{"table": "packing_checklist", "action": "delete",
+                                 "key": {"profile_id": SPACE, "space_id": SPACE}}])
+
     def test_drafts_kept_for_later_are_listed_by_key_without_their_contents(self):
         draft = {"profile_id": SPACE, "deck_id": "sample/casual/own", "version": "target", "revision": 2,
                  "device": "iPad", "content": {"notes": SECRET}}
@@ -129,7 +135,7 @@ class RecordTransformTests(unittest.TestCase):
         for path in sorted(migrate.MIGRATIONS.glob("*.sql")):
             sql = re.sub(r"--[^\n]*", "", path.read_text(encoding="utf-8"))
             for name, body in re.findall(r"(?is)create table\s+([\w.]+)\s*\((.*?)\n\);", sql):
-                if re.search(r"(?i)references\s+(profile|deck)\b(?!_)", body):
+                if re.search(r"(?i)references\s+(?:public\.)?(profile|deck)\b(?!_)", body):
                     found.add(name if "." in name else f"public.{name}")
             for name in re.findall(r"(?i)alter table\s+([\w.]+)\s+add foreign key[^;]*references\s+(?:profile|deck)\b(?!_)", sql):
                 found.add(name if "." in name else f"public.{name}")
@@ -142,6 +148,7 @@ class RecordTransformTests(unittest.TestCase):
                 self.assertIn(bare, tables)
                 self.assertIn(bare, space_apply.DELETE_ORDER)
         self.assertIn("public.new_deck_draft", found)
+        self.assertIn("public.packing_checklist", found)
         order = space_apply.DELETE_ORDER
         self.assertLess(order.index("deck_draft"), order.index("deck"))
         self.assertLess(order.index("deck_draft"), order.index("profile"))

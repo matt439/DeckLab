@@ -12,7 +12,6 @@ from unittest import mock
 
 from decklab.lib import access, config, inventory, purchases
 from decklab.lib.api import shopping, shopping_queue
-from decklab.lib.api import reprints as reprint_api
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files
 from decklab.lib.inventory.files import FileInventory
@@ -83,7 +82,9 @@ class QueueStateTests:
         self.assertEqual(result["action"], "add")
         self.assertEqual(result["revision"], after.revision)
         item = {key: after.watchlist.rows[-1].text(key) for key in QUEUE_FIELDS}
-        self.assertEqual({key: result["item"][key] for key in QUEUE_FIELDS}, {**item, "quantity": 3})
+        public_item = {key: value for key, value in item.items() if key != "buy_under_aud"}
+        self.assertEqual({key: result["item"][key] for key in public_item}, {**public_item, "quantity": 3})
+        self.assertNotIn("buy_under_aud", result["item"])
         self.assertEqual(result["item"]["card"]["name"], "Pick Your Poison")
         self.assertEqual((item["name"], item["state"], item["printing"], item["finish"]),
                          ("Pick Your Poison", "ready", "any", "nonfoil"))
@@ -94,15 +95,13 @@ class QueueStateTests:
 
     def test_edit_quantity_and_notes_keeps_printing_research_identity_and_other_variants(self):
         before = self.backend.load()
-        evidence = {"fixture": "reprint evidence"}
-        with mock.patch.object(shopping_queue, "_require_cards", side_effect=AssertionError("No lookup needed")), \
-                mock.patch.object(reprint_api, "evidence", return_value=evidence):
+        with mock.patch.object(shopping_queue, "_require_cards", side_effect=AssertionError("No lookup needed")):
             result = self.change("edit", row=2, values={"quantity": "4", "notes": "Buy together"})
         after = self.backend.load()
         expected = {key: before.watchlist.rows[1].text(key) for key in QUEUE_FIELDS}
         expected.update(quantity="4", notes="Buy together")
-        self.assertEqual(result["item"], {**expected, "quantity": 4, "reprints": evidence})
-        self.assertEqual(result["reprints"], evidence)
+        self.assertEqual(result["item"], {**{key: value for key, value in expected.items() if key != "buy_under_aud"},
+                                          "quantity": 4})
         self.assertEqual(after.watchlist.rows[0], before.watchlist.rows[0])
         self.assertEqual(after.watchlist.rows[1].id, before.watchlist.rows[1].id)
         self.assertEqual({key: after.watchlist.rows[1].text(key) for key in QUEUE_FIELDS}, expected)
@@ -217,13 +216,11 @@ class QueueStateTests:
         for state in purchases.STATES:
             with self.subTest(state=state):
                 before = self.backend.load()
-                evidence = {"fixture": state}
-                with mock.patch.object(reprint_api, "evidence", return_value=evidence):
-                    result = self.save(state=state)
+                result = self.save(state=state)
                 after = self.backend.load()
                 expected_rows[1]["state"] = state
                 self.assertEqual(result, {"saved": True, "row": 2, "state": state,
-                                          "revision": after.revision, "reprints": evidence})
+                                          "revision": after.revision})
                 self.assertEqual([{key: row.text(key) for key in QUEUE_FIELDS} for row in after.watchlist.rows],
                                  expected_rows)
                 self.assertEqual([row.id for row in after.watchlist.rows], identities)

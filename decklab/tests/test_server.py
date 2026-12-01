@@ -26,7 +26,6 @@ import io
 import json
 import os
 import re
-import shutil
 import socket
 import subprocess
 import sys
@@ -39,11 +38,12 @@ from pathlib import Path
 from unittest import mock
 
 from decklab import server
-from decklab.lib import access, api, config, control, server_http
+from decklab.lib import api, config, control, server_http
 from decklab.lib.forge import overrides as forge_overrides
 from decklab.lib.forge import pool as forge_pool
 from decklab.lib.forge import slots as forge_slots
 from decklab.tests.test_api import W3_SETTINGS, Sandbox
+from decklab.tests.test_matchups_api import seed_matchup
 from decklab.tests.test_control import NO_WINDOW, WINDOWS, free_port, now_iso, sleeper, wait_until
 
 if WINDOWS:
@@ -337,14 +337,6 @@ class ApiEndpointTests(ServerTestCase):
         self.assertEqual(self.get_json("/api/profiles"), api.profiles())
         self.assertEqual([p["id"] for p in self.get_json("/api/profiles")["profiles"]], ["matt", "user1"])
 
-    def test_me_gives_the_tunnels_address_for_printed_links(self):
-        # E8-S21: a box label's QR code opens the deck page at the tunnel's address, when there is one.
-        from decklab.lib import config
-        with mock.patch.object(config, "load", return_value={}):
-            self.assertIsNone(self.get_json("/api/me")["address"])
-        with mock.patch.object(config, "load", return_value={"tunnel": {"config": "x", "hostname": "decklab.example.com"}}):
-            self.assertEqual(self.get_json("/api/me")["address"], "https://decklab.example.com")
-
     def test_status_says_how_the_database_is(self):
         # lib/dbstatus.py's snapshot, answered at once; its own tests cover who sees what.
         from decklab.lib import dbstatus
@@ -385,24 +377,10 @@ class ApiEndpointTests(ServerTestCase):
     def test_wave_3s_routes_answer_501_until_built(self):
         # forge-trial/sim-wave3-contract.md sections 10.5 and 11.5: the base's stubs (V builds them).
         for path in ("/api/variant?test=" + "0" * 64,
-                     "/api/variant/estimate?id=casual/gruul-ramp&against=field", "/api/variants?id=casual/gruul-ramp"):
+                     "/api/variant/estimate?id=casual/gruul-ramp&against=gauntlet", "/api/variants?id=casual/gruul-ramp"):
             self.assertEqual(self.assertError(path, 501), api.variant_page.NOT_BUILT)
         for path in ("/api/variant/run", "/api/variant/stop", "/api/variant/more"):
             self.assertError(path, 501, "POST", b'{"profile": "user1"}', WRITE)
-
-    def test_the_field_routes(self):
-        # Package F built them (section 10.5): the deck must exist, and a write names its deck.
-        self.assertIn("No deck", self.assertError("/api/field?id=casual/gruul-ramp&version=target", 404))
-        # The Overview's pilot=1 (E1-S12) is a known parameter, passed on only as "1".
-        self.assertIn("No deck", self.assertError("/api/field?id=casual/gruul-ramp&version=target&pilot=1", 404))
-        with mock.patch.object(api, "field_view", return_value={"status": "none"}) as view:
-            self.get_json("/api/field?id=casual/gruul-ramp&version=owned&pilot=1")
-            self.get_json("/api/field?id=casual/gruul-ramp&version=owned")
-        self.assertEqual([c.kwargs for c in view.call_args_list], [{"pilot": True}, {"pilot": False}])
-        self.assertEqual(view.call_args_list[0].args[:2], ("casual/gruul-ramp", "owned"))
-        for path in ("/api/field/run", "/api/field/stop"):
-            self.assertIn("needs id", self.assertError(path, 400, "POST", b'{"profile": "user1"}', WRITE))
-        self.assertError("/api/field/run", 405)
 
     def test_settings_round_trip(self):
         self.assertEqual(self.get_json("/api/profiles/user1/settings"), {"theme": "system", "matchup_games": "800", **W3_SETTINGS})
@@ -474,10 +452,10 @@ class ApiEndpointTests(ServerTestCase):
         self.assertEqual(deck_page.parse_omit(""), frozenset())
 
     def test_deck(self):
-        view = self.get_json("/api/deck?id=casual/gruul-test&version=owned")
-        self.assertEqual((view["summary"]["id"], view["version"]), ("casual/gruul-test", "owned"))
+        self.assertError("/api/deck?id=casual/gruul-test&version=owned", 404)
         view = self.get_json("/api/deck?id=casual%2Fgruul-test")
         self.assertEqual(view["version"], "target")
+        self.assertIn("Llanowar Elves", view["legacy_alternative"]["list"])
         self.assertEqual(view["sections"]["Deck"][0]["card"]["img"], "/img/fdn/227/normal")
         # A pairing id's "+", encoded or not (a bare "+" in a query means a space).
         for query in ("id=pairing/cats+elves", "id=pairing%2Fcats%2Belves", "id=pairing/elves%2Bcats"):
@@ -565,8 +543,8 @@ class GoldfishEndpointTests(ServerTestCase):
                          ("done", "constructed", True))
         self.assertEqual(len(self.fake.runs), 1)
 
-    def test_a_pairing_id_and_the_owned_list(self):
-        for query in ("id=pairing/cats+elves", "id=pairing%2Felves%2Bcats", "id=casual/gruul-test&version=owned"):
+    def test_a_pairing_id_and_the_current_deck_list(self):
+        for query in ("id=pairing/cats+elves", "id=pairing%2Felves%2Bcats", "id=casual/gruul-test&version=target"):
             with self.subTest(query=query):
                 code, _, body = self.request("GET", "/api/goldfish?" + query)
                 self.assertIn(code, (200, 202), body)
@@ -602,8 +580,8 @@ class GoldfishEndpointTests(ServerTestCase):
 class MatchupEndpointTests(ServerTestCase):
     """The Forge matchup endpoints with the Sandbox's stand-in forge module."""
 
-    A_B = "a=casual/gruul-test&av=target&b=casual/gruul-test&bv=owned"
-    RUN = {"profile": "matt", "a": "casual/gruul-test", "av": "target", "b": "casual/gruul-test", "bv": "owned",
+    A_B = "a=casual/gruul-test&av=target&b=pairing/cats%2Belves&bv=target"
+    RUN = {"profile": "matt", "a": "casual/gruul-test", "av": "target", "b": "pairing/cats+elves", "bv": "target",
            "mode": "fixed"}     # wave 3: without a mode or games, a run plays the profile's matchup_mode ("assess")
 
     def setUp(self):
@@ -623,7 +601,7 @@ class MatchupEndpointTests(ServerTestCase):
         self.assertEqual((data["status"], data["result"]), ("none", None))
         self.fake.gate.clear()
         self.fake.started.clear()
-        data = self.post("/api/matchup/run", dict(self.RUN, games=400), 202)
+        data = seed_matchup(**self.RUN, games=400)
         self.assertIn(data["status"], ("queued", "running"))
         self.assertTrue(self.fake.started.wait(5))
         data = self.get_json("/api/matchup?" + self.A_B, 202)
@@ -639,7 +617,7 @@ class MatchupEndpointTests(ServerTestCase):
     def test_stop(self):
         self.fake.gate.clear()
         self.fake.started.clear()
-        key = self.post("/api/matchup/run", self.RUN, 202)["key"]
+        key = seed_matchup(**self.RUN)["key"]
         self.assertTrue(self.fake.started.wait(5))
         data = self.post("/api/matchup/stop", {"profile": "user1", "key": key}, 200)
         self.assertEqual((data["status"], data["notice"]), ("done", "Stopped by User1 after 200 of 800 games."))
@@ -668,33 +646,29 @@ class MatchupEndpointTests(ServerTestCase):
         self.assertError("/api/matchups?running=yes", 400)
         self.assertEqual(set(self.get_json("/api/matchups?running=1")), {"running", "forge"})   # the top bar's pill
         self.assertError("/api/matchups", 405, "POST", b"{}")
-        self.assertError("/api/matchup/run?x=1", 400, "POST", b"{}")
-        for method, path, allow in (("GET", "/api/matchup/run", "POST"), ("GET", "/api/matchup/stop", "POST"),
+        for method, path, allow in (("GET", "/api/matchup/stop", "POST"),
                                     ("POST", "/api/matchup?" + self.A_B, "GET, HEAD")):
             with self.subTest(method=method, path=path):
                 code, headers, _ = self.request(method, path, b"{}")
                 self.assertEqual((code, headers["Allow"]), (405, allow))
-        self.assertIn("games must be one of", self.post("/api/matchup/run", dict(self.RUN, games=100), 400)["error"])
-        self.assertIn("Choose who you are", self.post("/api/matchup/run", dict(self.RUN, profile="nobody"), 403)["error"])
         self.assertEqual(self.fake.runs, [])
 
     def test_both_posts_need_the_write_header_and_json(self):
-        for path, data in (("/api/matchup/run", self.RUN), ("/api/matchup/stop", {"profile": "matt", "key": "0" * 64})):
-            body = json.dumps(data).encode()
-            for headers, status in (({}, 403), ({"Content-Type": "application/json"}, 403),
-                                    ({"Content-Type": "text/plain", "X-Deck-Lab": "1"}, 415),
-                                    (dict(WRITE, Origin="http://evil.example"), 403)):
-                with self.subTest(path=path, headers=headers):
-                    code, answer_headers, answer = self.request("POST", path, body, headers)
-                    self.assertEqual(code, status, answer[:200])
-                    self.assertEqual(answer_headers["Connection"], "close")
-            self.assertError(path, 413, "POST", b"{" + b" " * 5000 + b"}", WRITE)
+        path, data = "/api/matchup/stop", {"profile": "matt", "key": "0" * 64}
+        body = json.dumps(data).encode()
+        for headers, status in (({}, 403), ({"Content-Type": "application/json"}, 403),
+                                ({"Content-Type": "text/plain", "X-Deck-Lab": "1"}, 415),
+                                (dict(WRITE, Origin="http://evil.example"), 403)):
+            with self.subTest(path=path, headers=headers):
+                code, answer_headers, answer = self.request("POST", path, body, headers)
+                self.assertEqual(code, status, answer[:200])
+                self.assertEqual(answer_headers["Connection"], "close")
+        self.assertError(path, 413, "POST", b"{" + b" " * 5000 + b"}", WRITE)
         self.assertEqual(self.fake.runs, [])
 
     def test_forge_not_ready_and_no_matchup_code(self):
         self.fake.ready = False
         try:
-            self.assertIn("isn't installed", self.post("/api/matchup/run", self.RUN, 503)["error"])
             self.assertEqual(self.get_json("/api/matchups")["forge"]["ready"], False)
         finally:
             self.fake.ready = True
@@ -727,148 +701,6 @@ class ImageEndpointTests(ServerTestCase):
                 self.assertError(path, 404)
         self.assertError("/img/fdn/227/small?size=big", 400)
         self.assertError("/img/fdn/227/small", 405, "PUT", b"x")
-
-
-class AccessoryImageTests(ServerTestCase):
-    """/accessory-img/: a picture accessories.csv names, or a staged one."""
-
-    def setUp(self):
-        from decklab.lib import accessories, accessory_fetch
-        from decklab.tests.test_accessory_fetch import jpeg, png
-        self.images = self.box.magic / "accessories" / "images"
-        self.images.mkdir(parents=True, exist_ok=True)
-        staged = self.box.data / "accessories" / "staged"
-        for target, name, value in ((accessories, "PATH", self.box.magic / "accessories.csv"),
-                                    (accessories, "IMAGES", self.images),
-                                    (accessory_fetch, "STAGED", staged)):
-            patcher = mock.patch.object(target, name, value)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-        self.png = png()
-        (self.images / "dragon-shield-matte-black.png").write_bytes(self.png)
-        (self.images / "orphan.png").write_bytes(self.png)
-        (self.images / "fake.png").write_bytes(b"<svg xmlns='http://www.w3.org/2000/svg'/>")
-        (self.box.magic / "accessories.csv").write_text(
-            ",".join(accessories.FIELDS) + "\n"
-            "dragon-shield-matte-black,sleeves,shared,Dragon Shield,Matte,black,100,,dragon-shield-matte-black.png,,,,\n"
-            "fake,sleeves,shared,,Fake,,1,,fake.png,,,,\n", encoding="utf-8")
-        self.jpeg = jpeg()
-        self.token = accessory_fetch.stage(self.jpeg, "jpg")
-        self.addCleanup(shutil.rmtree, self.box.magic / "accessories", True)
-        self.addCleanup(shutil.rmtree, staged, True)
-        self.addCleanup((self.box.magic / "accessories.csv").unlink, missing_ok=True)
-
-    def url(self, name="dragon-shield-matte-black.png", data=None):
-        """The current picture-address epoch, distinct from the old cacheable URL."""
-        from decklab.lib import accessories
-        from decklab.lib.inventory.model import ImageMeta
-        return f"/accessory-img/{name}?v={accessories.image_version(ImageMeta.of(name, self.png if data is None else data))}"
-
-    def test_a_listed_picture(self):
-        status, headers, body = self.request("GET", self.url())
-        self.assertEqual((status, body), (200, self.png))
-        self.assertEqual(headers["Content-Type"], "image/png")
-        self.assertEqual(headers["X-Content-Type-Options"], "nosniff")
-        # Private: whether a picture may be seen depends on who asks, so no shared cache may keep it.
-        self.assertEqual(headers["Cache-Control"], "private, no-cache")
-        self.assertIn("ETag", headers)
-        self.assertEqual(self.request("HEAD", self.url())[:3:2], (200, b""))
-
-    def test_public_picture_revalidation_checks_permission_before_returning_304(self):
-        from decklab.lib.api import guard
-        csv_path = self.box.magic / "accessories.csv"
-        csv_path.write_text(csv_path.read_text(encoding="utf-8").replace(
-            ",sleeves,shared,Dragon", ",sleeves,user1,Dragon"), encoding="utf-8")
-        headers = {"X-Deck-Lab-Viewer": "matt"}
-        with mock.patch.object(guard, "public_owners", return_value={"user1"}):
-            status, reply, body = self.request("GET", self.url(), headers=headers)
-            self.assertEqual((status, body), (200, self.png))
-            headers["If-None-Match"] = reply["ETag"]
-            status, reply, body = self.request("GET", self.url(), headers=headers)
-            self.assertEqual((status, body, reply["Cache-Control"]), (304, b"", "private, no-cache"))
-        # The same cache validator must not turn a now-private image into a 304.
-        self.assertEqual(self.request("GET", self.url(), headers=headers)[0], 404)
-
-    def test_v_is_required_and_must_be_the_pictures(self):
-        # Without v, or with another picture's, an address names no picture (the edge-cache rule).
-        for path in ("/accessory-img/dragon-shield-matte-black.png",
-                     "/accessory-img/dragon-shield-matte-black.png?v=0123abcd"):
-            with self.subTest(path=path):
-                self.assertError(path, 404)
-        self.assertError("/accessory-img/dragon-shield-matte-black.png?v=0123abc", 400)
-
-    def test_the_home_networks_viewer_header_picks_whose_pictures(self):
-        csv_path = self.box.magic / "accessories.csv"
-        csv_path.write_text(csv_path.read_text(encoding="utf-8").replace(",sleeves,shared,Dragon",
-                                                                          ",sleeves,user1,Dragon"), encoding="utf-8")
-        url = self.url()
-        self.assertEqual(self.request("GET", url)[0], 200)                                     # nobody named
-        self.assertEqual(self.request("GET", url, headers={"X-Deck-Lab-Viewer": "user1"})[0], 200)
-        self.assertEqual(self.request("GET", url, headers={"X-Deck-Lab-Viewer": "matt"})[0], 404)
-        status, _, body = self.request("GET", "/api/accessories", headers={"X-Deck-Lab-Viewer": "matt"})
-        self.assertEqual(status, 200)
-        self.assertEqual([i["id"] for i in json.loads(body)["items"]], ["fake"])
-
-    def test_an_img_names_its_viewer_in_the_address(self):
-        # E8-S16: an <img> sends no header, so on the home network ?viewer= (or &viewer=) names who's
-        # looking: User2 (his own space) gets 403 for every picture, User1 only hers and the shared ones,
-        # nobody named everything. A header, when sent, wins over it.
-        listed = [{"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
-                  {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "space": "home"},
-                  {"id": "user2", "name": "User2", "plays_as": None, "role": "member", "space": "user2"}]
-        patcher = mock.patch.object(api.settings, "_config_profiles", lambda emails=False: listed)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        csv_path = self.box.magic / "accessories.csv"
-        csv_path.write_text(csv_path.read_text(encoding="utf-8").replace(",sleeves,shared,Dragon",
-                                                                          ",sleeves,user1,Dragon"), encoding="utf-8")
-        user1s, staged = self.url(), f"/accessory-img/staged/{self.token}.jpg"
-        for path, viewer, status in ((user1s, None, 200), (user1s, "user1", 200), (user1s, "matt", 404),
-                                     (user1s, "user2", 403), (staged, None, 200), (staged, "user1", 200),
-                                     (staged, "matt", 200), (staged, "user2", 403)):
-            with self.subTest(path=path, viewer=viewer):
-                url = path if viewer is None else f"{path}{'&' if '?' in path else '?'}viewer={viewer}"
-                got, _, body = self.request("GET", url)
-                self.assertEqual(got, status, body[:200])
-        status, _, body = self.request("GET", "/accessory-img/missing.png?v=0123abcd&viewer=user2")
-        # Before the name is looked at; outside /api/ the refusal is a short page (Refused).
-        self.assertEqual(status, 403)
-        self.assertIn(access.SIGN_IN_OUTSIDE.encode(), body)
-        # The header wins: User1's header with Matt's address sees hers, Matt's header with hers doesn't.
-        self.assertEqual(self.request("GET", user1s + "&viewer=matt", headers={"X-Deck-Lab-Viewer": "user1"})[0], 200)
-        self.assertEqual(self.request("GET", user1s + "&viewer=user1", headers={"X-Deck-Lab-Viewer": "matt"})[0], 404)
-        self.assertEqual(self.request("GET", staged + "?viewer=user1",
-                                      headers={"X-Deck-Lab-Viewer": "user2"})[0], 403)
-        self.assertError(user1s + "&viewer=user1&viewer=matt", 400)
-        self.assertError(staged + "?viewer=user1&v=1", 400)
-
-    def test_a_staged_picture(self):
-        status, headers, body = self.request("GET", f"/accessory-img/staged/{self.token}.jpg")
-        self.assertEqual((status, body), (200, self.jpeg))
-        self.assertEqual(headers["Content-Type"], "image/jpeg")
-        self.assertEqual(headers["Cache-Control"], "no-store")
-
-    def test_refusals(self):
-        for path in ("/accessory-img/orphan.png", "/accessory-img/fake.png", "/accessory-img/missing.png",
-                     self.url("orphan.png"), self.url("fake.png", b"<svg xmlns='http://www.w3.org/2000/svg'/>"),
-                     "/accessory-img/dragon-shield-matte-black.gif", "/accessory-img/dragon-shield-matte-black.svg",
-                     "/accessory-img/..", "/accessory-img/..%2faccessories.csv",
-                     "/accessory-img/%2e%2e%2f%2e%2e%2fconfig.json", "/accessory-img/x%2fdragon-shield-matte-black.png",
-                     "/accessory-img/Dragon-Shield-Matte-Black.png", "/accessory-img/", "/accessory-img",
-                     f"/accessory-img/staged/{self.token}.png", f"/accessory-img/staged/{'0' * 32}.jpg",
-                     f"/accessory-img/staged/..%2f{self.token}.jpg", "/accessory-img/other/x.png",
-                     "/accessory-img/staged/x/y.png"):
-            with self.subTest(path=path):
-                self.assertError(path, 404)
-        for path in ("/accessory-img/dragon-shield-matte-black.png?size=big",
-                     "/accessory-img/dragon-shield-matte-black.png?v=1&v=2",
-                     "/accessory-img/dragon-shield-matte-black.png?v=<script>",
-                     f"/accessory-img/staged/{self.token}.jpg?v=1"):
-            with self.subTest(path=path):
-                self.assertError(path, 400)
-        for method in ("PUT", "POST", "DELETE"):
-            with self.subTest(method=method):
-                self.assertError("/accessory-img/dragon-shield-matte-black.png", 405, method, b"x")
 
 
 class ProtocolTests(ServerTestCase):
@@ -1099,7 +931,7 @@ class WriteTests(ServerTestCase):
         self.assertEqual(self.settings(), before)
 
     def test_a_preflight_is_never_approved(self):
-        for path in ("/api/deck/save", "/api/decks", "/api/profiles/matt/settings", "/api/tables/update"):
+        for path in ("/api/deck/save", "/api/decks", "/api/profiles/matt/settings"):
             with self.subTest(path=path):
                 code, headers, _ = self.request("OPTIONS", path, headers={
                     "Origin": "http://evil.example", "Access-Control-Request-Method": "POST",
@@ -1181,14 +1013,13 @@ class WriteTests(ServerTestCase):
         self.assertEqual((found["name"], set(found)), ("Llanowar Elves", {"name", "available", "updated", "rulings"}))
         self.assertError("/api/cards/rulings?name=Nonsense%20Card", 404)
         self.assertError("/api/cards/rulings?name=x&extra=1", 400)
-        self.assertIn("stale", self.get_json("/api/tables/stale"))
+        self.assertError("/api/tables/stale", 404)
         parsed = self.post("/api/decklist/parse", {"text": "4 Llanowar Elves\n"})
         self.assertEqual(parsed["count"], {"cards": 4, "lines": 1})
-        self.post("/api/tables/update", {"decks": []}, 400)
+        self.post("/api/tables/update", {"decks": []}, 404)
         for method, path, allow in (("GET", "/api/deck/save", "POST"), ("PUT", "/api/deck/check", "POST"),
                                     ("POST", "/api/deck/edit?id=casual/gruul-test", "GET, HEAD"),
-                                    ("DELETE", "/api/decks", "GET, HEAD, POST"),
-                                    ("POST", "/api/tables/stale", "GET, HEAD")):
+                                    ("DELETE", "/api/decks", "GET, HEAD, POST")):
             with self.subTest(method=method, path=path):
                 code, headers, _ = self.request(method, path, b"{}")
                 self.assertEqual((code, headers["Allow"]), (405, allow))

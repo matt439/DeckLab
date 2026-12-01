@@ -149,18 +149,16 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         self.assertFalse(supplies[1].warnings)
         self.assertEqual(sum(qty for _, qty in supplies[1].on_the_way["Llanowar Elves"]), 3)
 
-    def test_newly_received_copy_explains_the_clean_pending_remainder_without_blocking_tables(self):
+    def test_newly_received_copy_explains_the_clean_pending_remainder(self):
         self.case.cards_csv("collection.csv")
         self.case.cards_csv("orders/partial.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 2))
         before = self.backend.load()
         with inventory.pinned(before):
             self.assertFalse(pool.load_pool().warnings)
-        after, summary = self.apply({"id": "cards", "verified": True, "take": [{"row": 1, "quantity": 1}]})
+        after, _ = self.apply({"id": "cards", "verified": True, "take": [{"row": 1, "quantity": 1}]})
         self.assertEqual(self.quantity(after, "Llanowar Elves"), 1)
         self.assertEqual(self.rows(after)[0]["quantity"], "1")
         self.assertIn("cards", rules.extra_copies(after.order("partial").audit_notes))
-        self.assertIsNone(summary.extra["tables"]["error"])
-        self.assertIn("casual/partial", [row["id"] for row in summary.extra["tables"]["written"]])
         with inventory.pinned(after):
             supply = pool.load_pool()
         self.assertEqual(supply.owned["Llanowar Elves"], 2)  # one physical copy plus one incoming
@@ -173,12 +171,11 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         before = self.backend.load()
         with inventory.pinned(before):
             self.assertTrue(any("every card in" in warning for warning in pool.load_pool().warnings))
-        preview, summary = inventory.preview(self.operation({"id": "cards", "verified": True,
+        preview, _ = inventory.preview(self.operation({"id": "cards", "verified": True,
                                                            "take": [{"row": 1, "quantity": 1}]}))
         self.assertNotIn("cards", rules.extra_copies(preview.order("partial").audit_notes))
         with inventory.pinned(preview):
             self.assertTrue(any("every card in" in warning for warning in pool.load_pool().warnings))
-        self.assertTrue(summary.extra["tables"]["error"])
         self.unchanged(before)
 
     def test_matching_arrival_explains_remainder_when_one_copy_was_already_owned(self):
@@ -186,11 +183,10 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         self.case.cards_csv("orders/partial.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 2))
         with inventory.pinned(self.backend.load()):
             self.assertFalse(pool.load_pool().warnings)
-        after, summary = self.apply({"id": "cards", "verified": True, "take": [{"row": 1, "quantity": 1}]})
+        after, _ = self.apply({"id": "cards", "verified": True, "take": [{"row": 1, "quantity": 1}]})
         self.assertEqual(self.quantity(after, "Llanowar Elves"), 2)
         self.assertEqual(self.rows(after)[0]["quantity"], "1")
         self.assertIn("cards", rules.extra_copies(after.order("partial").audit_notes))
-        self.assertIsNone(summary.extra["tables"]["error"])
         with inventory.pinned(after):
             supply = pool.load_pool()
         self.assertEqual(supply.owned["Llanowar Elves"], 3)
@@ -205,12 +201,11 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         with inventory.pinned(before):
             self.assertFalse(pool.load_pool().warnings)
         index = next(index for index, row in enumerate(self.rows(before), 1) if row["name"] == "Elvish Mystic")
-        preview, summary = inventory.preview(self.operation({"id": "cards", "verified": True, "take": [{"row": index}]}))
+        preview, _ = inventory.preview(self.operation({"id": "cards", "verified": True, "take": [{"row": index}]}))
         self.assertNotIn("cards", rules.extra_copies(preview.order("partial").audit_notes))
         self.assertEqual(self.quantity(preview, "Elvish Mystic"), 1)
         with inventory.pinned(preview):
             self.assertTrue(any("every card in" in warning for warning in pool.load_pool().warnings))
-        self.assertTrue(summary.extra["tables"]["error"])
         self.unchanged(before)
 
     def test_reordered_rows_and_split_printings_select_submitted_indexes_before_sorting(self):
@@ -390,23 +385,23 @@ class PgPartialReceiptTests(_Fixture, db_support.DbTestCase):
         FilePartialReceiptTests.test_all_copies_marks_scale_for_arrived_and_remaining_rows(self)
         self.assertEqual(self.count(), count + 1)
 
-    def test_received_copies_pending_remainder_tables_revisions_and_audit_save_together(self):
+    def test_received_copies_remainder_and_audit_save_together_without_new_deck_revisions(self):
         before, count = self.backend.load(), self.count()
-        after, summary = self.apply({"id": "cards", "verified": True, "take": [{"row": 2, "quantity": 1}]})
+        after, _ = self.apply({"id": "cards", "verified": True, "take": [{"row": 2, "quantity": 1}]})
         self.assertEqual(self.count(), count + 1)
         self.assertEqual(self.quantity(after, "Llanowar Elves"), 1)
         self.assertEqual(self.component(after).status, "pending")
         self.assertEqual(self.component(after, "cards-received-1").status, "received")
         self.assertNotEqual(after.revision, before.revision)
-        self.assertNotEqual(after.decks_revision, before.decks_revision)
-        self.assertEqual(after.decks["casual/partial"].revision, before.decks["casual/partial"].revision + 1)
-        self.assertIsNone(summary.extra["tables"]["error"])
+        self.assertEqual(after.decks_revision, before.decks_revision)
+        self.assertEqual(after.decks["casual/partial"].revision, before.decks["casual/partial"].revision)
         with self.connect() as connection:
             self.assertEqual(connection.execute("select actor, source from audit.change_set order by id desc limit 1").fetchone(),
                              ("matt", "receipt"))
             tables = {row[0] for row in connection.execute("select table_name from audit.row_change "
                       "where change_set_id=(select max(id) from audit.change_set)")}
-        self.assertTrue({"collection_card", "order_component", "order_card_item", "deck"} <= tables, tables)
+        self.assertTrue({"collection_card", "order_component", "order_card_item"} <= tables, tables)
+        self.assertNotIn("deck", tables)
 
     def test_database_refusal_after_row_writes_rolls_back_split_receipt_revision_and_audit(self):
         from decklab.lib.inventory import pg

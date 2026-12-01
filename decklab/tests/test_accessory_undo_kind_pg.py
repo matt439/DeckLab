@@ -68,7 +68,7 @@ class AccessoryKindUndoPgTests(db_support.DbTestCase):
     def add(self, kind, quantity=1, name=None):
         from decklab.tests.test_accessory_fetch import jpeg
         listing = accessories.from_sheet(self.fresh().accessories, strict=True)
-        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "matt",
+        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "home",
             "name": name or "Kind fixture " + kind, "quantity": quantity, "capacity": "100" if kind == "deck_box" else "",
             "crop": "0.1,0.1,0.8,0.8", "notes": "Historical kind note"},
             "owners": fixture.OWNERS, "image": jpeg(), "sha256": accessories.view_sha256(listing, fixture.OWNERS)}),
@@ -161,9 +161,9 @@ class AccessoryKindUndoPgTests(db_support.DbTestCase):
                     self.apply(cid, preview, **{flag: value})
                 self.assertEqual(error.exception.status, 400)
                 self.assertEqual(self.persisted(), before)
-        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}), \
+        with access.using({"profile": "user3", "email": "user3@example.com", "remote": True}), \
                 self.assertRaises(api.ApiError) as hidden:
-            api.apply_accessory_undo(json.dumps({"profile": "user1", "id": cid, "expect": "bad", "confirm_kind": None}).encode())
+            api.apply_accessory_undo(json.dumps({"profile": "user3", "id": cid, "expect": "bad", "confirm_kind": None}).encode())
         self.assertEqual((hidden.exception.status, hidden.exception.message), (404, api.NO_CHANGE))
         self.assertEqual(self.persisted(), before)
         cid = self.edit({"notes": "Metadata only"})
@@ -176,7 +176,7 @@ class AccessoryKindUndoPgTests(db_support.DbTestCase):
 
     def test_mixed_owner_or_quantity_and_noncanonical_historical_capacity_never_restore_partly(self):
         for fields in ({"kind": "playmat", "quantity": "99"},
-                       {"kind": "deck_box", "capacity": "100", "owner": "shared"}):
+                       {"kind": "deck_box", "capacity": "100", "quantity": "10"}):
             cid = self.edit(fields)
             before = self.persisted()
             preview = api.accessory_undo_view(cid)
@@ -229,7 +229,7 @@ class AccessoryKindUndoPgTests(db_support.DbTestCase):
     def test_hidden_owner_sort_movement_does_not_stale_but_visible_change_and_target_aba_do(self):
         cid = self.edit({"kind": "playmat"})
         preview = api.accessory_undo_view(cid)
-        self.edit({"kind": "playmat"}, "c-hidden", frozenset({"user1", "shared"}))
+        self.edit({"kind": "playmat"}, "c-hidden", frozenset({"user3"}))
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         self.edit({"kind": "deck_box", "capacity": "100"}, "b-shared")
         before = self.persisted()

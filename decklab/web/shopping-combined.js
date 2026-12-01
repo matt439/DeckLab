@@ -1,247 +1,254 @@
-/* Shopping's combined shortages (E5-S28): choose two or more home decks, then see what to buy so all
- * of them can be built at once (GET /api/shopping/combined), each card with its matching purchase queue rows
- * (any purpose or state, from Shopping's current local queue). A home admin's Queue these… opens the reviewed
- * queue sheet (deck-queue-missing.js's openQueueCombinedSheet): the shortfall less the copies already queued
- * for any chosen deck, saved as one change with "for" naming the decks. After that save Shopping reloads with
- * the same decks chosen (shopCombinedCarry). Otherwise the choice and its answer live on Shopping's view, so a
- * local queue redraw keeps them; navigation and reload start again. A late answer checks its original view,
- * route and profile before drawing. */
+/* Plan purchases from the current lists in one collection. Quantities are review choices on
+ * this page. Only the separate queue, checklist and order reviews can write records. */
 "use strict";
 
-const SHOP_COMBINED_MIN = 2, SHOP_COMBINED_MAX = 12;
-/** The decks chosen when Queue these saved: the reloaded Shopping (same profile) chooses them again, once. */
-let shopCombinedCarry = null;
-
-/** The decks offered: Shopping's visible home decks, each with its own shortfall when it has one. */
-function shopCombinedChoices(view) {
-  const missing = new Map((view.data.decks_missing || []).map(deck => [deck.id, deck]));
-  return (view.data.queue_decks || []).map(deck => ({...deck, missing: missing.get(deck.id)?.missing || 0,
-    status: missing.get(deck.id)?.status || null}));
-}
+const SHOP_COMBINED_MAX = 12;
 
 function shopCombinedState(view) {
-  if (!view.combined) {
-    view.combined = {chosen: [], result: null, error: null, busy: false};
-    const carry = shopCombinedCarry;
-    shopCombinedCarry = null;
-    if (carry && carry.profile === view.profile && carry.chosen.length >= SHOP_COMBINED_MIN) {
-      const offered = new Set(shopCombinedChoices(view).map(deck => deck.id));
-      const ids = carry.chosen.filter(id => offered.has(id));
-      if (ids.length >= SHOP_COMBINED_MIN) Promise.resolve().then(() => shopCombinedLoad(view, ids));
-    }
-  }
-  return view.combined;
+  return view.combined ||= {chosen: [], result: null, error: null, busy: false, quantities: new Map()};
 }
 
-/** True when this viewer may queue the combined list: a home admin with the queue's revision. */
-function shopCombinedQueueOffered(view) {
-  return isAdminProfile() && mayDo("orders") && Boolean(view.data.queue_revision);
+function shopCombinedChecklist(view, seed = []) {
+  const {chosen, result} = shopCombinedState(view);
+  const single = chosen.length === 1 && view.data.shopping_decks?.find(deck => deck.id === chosen[0]);
+  const cards = (result?.rows || []).map(row => ({name: row.name, qty: row.need}));
+  const deck = single ? {summary: single, version: "target", sections: {cards}} : null;
+  return openUpgradeChecklist(() => shopQueueActive(view), deck, seed);
 }
 
-/** Queue these…: the reviewed sheet; a save reloads Shopping with the same decks chosen. */
-function shopCombinedQueue(view) {
-  const combined = shopCombinedState(view);
-  const result = combined.result;
-  if (!shopQueueActive(view) || view.busy || view.stale || !result || !result.ready) return null;
-  return openQueueCombinedSheet(result.decks || [], () => {
-    if (!shopQueueActive(view)) return;
-    shopCombinedCarry = {profile: view.profile, chosen: [...combined.chosen]};
-    route();
-  }, view);
-}
-
-/** The section under Missing cards across decks; absent with fewer than two decks to choose from. */
 function shopCombinedSection(view) {
-  const choices = shopCombinedChoices(view);
-  if (choices.length < SHOP_COMBINED_MIN) return null;
   const combined = shopCombinedState(view);
-  const content = el("div", {class: "shop-combined-content"});
-  const choose = el("button", {type: "button", class: "btn btn-primary shop-combined-choose",
-    text: combined.chosen.length ? "Change decks…" : "Choose decks…", onclick: () => shopCombinedSheet(view)});
-  content.append(el("div", {class: "actions"}, choose, shopCompareButton(view)));
+  view.syncPurchaseReview = null;
+  const choices = view.data.shopping_decks || [];
+  const choose = choices.length ? el("button", {type: "button",
+    class: "btn shop-combined-choose" + (combined.chosen.length ? "" : " btn-primary"),
+    text: combined.chosen.length ? "Change decks…" : "Choose decks…", onclick: () => shopCombinedSheet(view)}) : null;
+  const check = el("button", {type: "button", class: "btn shop-combined-check", text: "Check copies at home…",
+    onclick: event => {
+      if (!event.currentTarget.isConnected || !shopQueueActive(view)) return;
+      shopCombinedChecklist(view);
+    }});
+  const content = el("div", {class: "shop-combined-content"},
+    el("div", {class: "actions"}, choose, check));
   if (combined.busy) content.append(loadingBox("Working out what to buy…", {small: true}));
   else if (combined.error) content.append(loadFailed("What to buy for these decks", combined.error,
     () => shopCombinedLoad(view, combined.chosen)));
   else if (combined.result) add(content, [shopCombinedResult(combined.result, view)]);
-  add(content, [shopCompareContent(view)]);
-  return shopSection("shop-combined", "Combined shortages", 0,
-    "Build these Planned lists together. Each physical copy goes into one selected deck. Incoming copies reduce what you need to buy.", content);
+  else if (!choices.length) content.append(emptyBox("Add a deck to calculate what it needs.",
+    el("a", {class: "btn", href: "#/library", text: "Open Decks"})));
+  return shopSection("shop-combined", "Cards to buy", 0,
+    choices.length ? "Choose one deck or several. Each recorded copy counts once." : null, content);
 }
 
-/** Tick two or more decks, then Show what to buy. */
+/** Use the sheet's history entry for the chosen decks so Refresh and Back restore the right list. */
+function shopCombinedAddress(ids, sheet) {
+  const hash = "#/shopping?" + (ids.length === 1 ? "deck=" : "decks=") + encodeURIComponent(ids.join(","));
+  if (hash === location.hash || typeof history === "undefined" || !history.replaceState) return;
+  const state = {...history.state};
+  if (sheet.entry && state.sheet === sheet.entry.token) delete state.sheet;
+  history.replaceState(state, "", hash);
+}
+
 function shopCombinedSheet(view) {
   if (!shopQueueActive(view)) return null;
-  const combined = shopCombinedState(view);
-  const chosen = new Set(combined.chosen);
-  const sheet = shopTrackQueueSheet(openSheet({title: "Enough to build these decks together?"}), view);
-  sheet.body.append(el("p", {text: `Tick ${SHOP_COMBINED_MIN} to ${SHOP_COMBINED_MAX} decks to build at the same time.`}));
-  const count = el("p", {class: "field-hint shop-combined-count", role: "status"});
+  const chosen = new Set(shopCombinedState(view).chosen);
+  const choices = view.data.shopping_decks || [];
+  const offered = new Set(choices.map(deck => deck.id));
+  for (const id of chosen) if (!offered.has(id)) chosen.delete(id);
+  const sheet = shopTrackQueueSheet(openSheet({title: "Choose decks"}), view);
   const list = el("div", {class: "shop-combined-choices"});
-  const show = () => {
-    const ids = [...chosen];
-    if (ids.length < SHOP_COMBINED_MIN || ids.length > SHOP_COMBINED_MAX) {
-      // A primary that can't act yet moves focus to what's in the way: the first deck left to tick.
-      const box = Array.from(list.querySelectorAll("input")).find(input => input.checked === (ids.length > SHOP_COMBINED_MAX));
-      if (box) box.focus();
-      return;
-    }
-    sheet.close();
-    shopCombinedLoad(view, ids);
-  };
-  const sync = () => {
-    const n = chosen.size, ready = n >= SHOP_COMBINED_MIN && n <= SHOP_COMBINED_MAX;
-    count.textContent = n < SHOP_COMBINED_MIN ? `${plural(n, "deck")} ticked: tick at least ${SHOP_COMBINED_MIN}.`
-      : n > SHOP_COMBINED_MAX ? `${plural(n, "deck")} ticked: at most ${SHOP_COMBINED_MAX}.` : `${plural(n, "deck")} ticked.`;
-    sheetActions(sheet, [{text: "Cancel", onclick: () => sheet.close()},
-      {text: "Show what to buy", kind: "primary", value: "show", onclick: show}]);
-    const primary = sheet.foot.querySelector(".btn-primary");
-    if (!ready) primary.setAttribute("aria-disabled", "true");
-  };
-  shopCombinedChecklist(view, list, chosen, sync);
-  sheet.body.append(list, count);
-  sync();
+  const count = el("p", {class: "field-hint shop-combined-count", role: "status"});
+  sheet.body.append(el("p", {text: `Choose up to ${SHOP_COMBINED_MAX} decks to build together.`}), list, count);
+  sheetActions(sheet, [{text: "Cancel", onclick: () => sheet.close()},
+    {text: "Show what to buy", kind: "primary", onclick: event => {
+      if (!event.currentTarget.isConnected || !shopQueueActive(view) || chosen.size < 1 || chosen.size > SHOP_COMBINED_MAX) return;
+      const ids = [...chosen];
+      shopCombinedAddress(ids, sheet);
+      sheet.close();
+      shopCombinedLoad(view, ids);
+    }}]);
+  const confirm = sheet.foot.querySelector(".btn-primary");
+  function update() {
+    count.textContent = chosen.size > SHOP_COMBINED_MAX ? `Choose at most ${SHOP_COMBINED_MAX} decks.` : `${plural(chosen.size, "deck")} selected.`;
+    confirm.disabled = chosen.size < 1 || chosen.size > SHOP_COMBINED_MAX;
+  }
+  for (const deck of choices) {
+    const box = el("input", {type: "checkbox", value: deck.id, "data-combined-deck": deck.id,
+      onchange: () => { if (box.checked) chosen.add(deck.id); else chosen.delete(deck.id); update(); }});
+    box.checked = chosen.has(deck.id);
+    list.append(el("label", {class: "choice"}, box, el("span", {text: deck.title})));
+  }
+  update();
   return sheet;
 }
 
-function shopCombinedChecklist(view, list, chosen, sync) {
-  for (const deck of shopCombinedChoices(view)) {
-    const input = el("input", {type: "checkbox", value: deck.id, "data-combined-deck": deck.id});
-    input.checked = chosen.has(deck.id);
-    input.addEventListener("change", () => {
-      if (input.checked) chosen.add(deck.id); else chosen.delete(deck.id);
-      sync();
-    });
-    list.append(el("label", {class: "choice"}, input, el("span", {text: deck.title}),
-      deck.missing ? el("small", {text: ` · ${plural(deck.missing, "card")} missing on its own`}) : null));
-  }
-}
-
-/** Ask for the combined answer and draw it, unless Shopping has moved on meanwhile. */
-async function shopCombinedLoad(view, ids) {
+async function shopCombinedLoad(view, ids, focus = true) {
   if (!shopQueueActive(view)) return;
   const combined = shopCombinedState(view);
   combined.chosen = [...ids];
   combined.result = combined.error = null;
   combined.busy = true;
-  const ask = combined.request = {};
-  // Show what to buy and Retry act from a control the redraw replaces: focus moves to the new Change decks….
-  shopCombinedRedraw(view, true);
-  let result = null, error = null;
-  try {
-    result = await api(`/api/shopping/combined?decks=${encodeURIComponent(ids.join(","))}`);
-  } catch (e) {
-    error = e;
-  }
-  if (combined.request !== ask || !shopQueueActive(view)) return;
-  combined.busy = false;
-  combined.result = result;
-  combined.error = error;
-  shopCombinedRedraw(view, shopCombinedOwnsFocus());
-}
-
-/** True while focus is still on this section's controls (or was lost with a replaced one): not elsewhere. */
-function shopCombinedOwnsFocus() {
-  const active = document.activeElement;
-  if (!active || active === document.body || !active.isConnected) return true;
-  return Boolean(active.closest && (active.closest(".shop-combined-content") || active.closest(".shop-combined-start")));
-}
-
-/** Redraw Shopping and, when the section had focus, put it on the redrawn Choose/Change decks… button. */
-function shopCombinedRedraw(view, keepFocus) {
+  combined.quantities.clear();
+  const request = combined.request = {};
   view.redraw();
-  if (!keepFocus) return;
-  const target = (view.root || document.body).querySelector(".shop-combined-choose");
-  if (target && target.isConnected) target.focus();
+  if (focus) view.root.querySelector(".shop-combined-choose")?.focus();
+  try {
+    const result = await api(`/api/shopping/combined?decks=${encodeURIComponent(ids.join(","))}`);
+    if (combined.request !== request || !shopQueueActive(view)) return;
+    combined.result = result;
+    for (const row of result.rows || []) if (row.missing > 0) combined.quantities.set(row.name, String(row.missing));
+  } catch (error) {
+    if (combined.request !== request || !shopQueueActive(view)) return;
+    combined.error = error;
+  }
+  combined.busy = false;
+  const focused = document.activeElement === view.root.querySelector(".shop-combined-choose");
+  view.redraw();
+  if (focused) view.root.querySelector(".shop-combined-choose")?.focus();
 }
 
-/** True once decks are chosen: only then does the section count as Shopping's content (an empty page
- * keeps its own empty state, with shopCombinedStart's button, until a choice is made). */
-function shopCombinedChosen(view) {
-  return Boolean(view.combined?.chosen.length || view.compare);
-}
-
-/** The empty page's way into the combined calculation. */
-function shopCombinedStart(view) {
-  if (shopCombinedChoices(view).length < SHOP_COMBINED_MIN) return null;
-  return el("div", {class: "shop-combined-start-line"},
-    el("p", {text: "Check combined shortages. Each physical copy goes into one selected deck."}),
-    el("div", {class: "actions"}, el("button", {type: "button", class: "btn btn-primary shop-combined-start",
-      text: "Choose decks…", onclick: () => shopCombinedSheet(view)}), shopCompareButton(view)));
-}
-
-/** A deck's Cards tab, filtered to Missing only when that deck misses something on its own (a card
- * short only because the chosen decks share it isn't in the deck's own Missing filter). */
 function shopCombinedDeckHref(deck) {
-  return `${deckHref(deck.id)}&tab=cards${deck.missing_alone > 0 ? "&filter=missing" : ""}`;
+  return deckHref(deck.id) + "&tab=cards";
 }
 
-/** The result leads, followed by the chosen decks and one row per card still to buy. */
 function shopCombinedResult(result, view) {
-  const out = [];
-  const decks = result.decks || [];
-  const selected = el("p", {class: "shop-combined-decks"}, "For ", ...decks.flatMap((deck, i) => [
-    i ? (i === decks.length - 1 ? " and " : ", ") : null,
-    el("a", {href: shopCombinedDeckHref(deck), text: deck.title})]).filter(Boolean), ".");
-  if (!result.ready) {
-    out.push(el("div", {class: "note note-warn", role: "status"},
-      el("p", {text: "These decks could not be counted together."}),
-      el("ul", {class: "shop-count-errors"}, (result.errors || []).map(error => el("li", {},
-        error.id ? el("a", {href: deckHref(error.id), text: error.title || error.id}) : null,
-        el("span", {text: `${error.id ? ": " : ""}${error.message}`}))))));
-    if ((result.warnings || []).length) add(out, [warningsBox(result.warnings, "The home card pool needs review")]);
-    return [...out, selected];
-  }
-  const totals = result.totals || {};
-  const pack = el("a", {class: "btn", href: `#/assembly?decks=${encodeURIComponent(decks.map(deck => deck.id).join(","))}`,
-    text: "Pack these decks"});
-  if (!(result.rows || []).length) {
-    out.push(emptyBox(totals.on_the_way
-      ? `Nothing to buy. Wait for ${plural(totals.on_the_way, "incoming copy", "incoming copies")} before building these decks together.`
-      : "Nothing to buy. These decks can all be built at the same time.", pack));
-    return [...out, selected];
-  }
-  const extra = (totals.copies || 0) - (totals.copies_alone || 0);
-  out.push(el("p", {class: "shop-combined-totals"},
-    el("strong", {text: `${plural(totals.copies, "copy", "copies")} to buy`}),
-    ` of ${plural(totals.cards, "card")}` + (extra > 0
-      ? `, ${extra} more than the decks miss one at a time (${totals.copies_alone}), because they need the same copies.`
-      : "."),
-    totals.on_the_way ? el("span", {class: "chips"}, status("info", `${totals.on_the_way} on the way counted`)) : null));
-  out.push(selected, el("div", {class: "actions shop-combined-queue-line"}, pack,
-    view && shopCombinedQueueOffered(view)
-      ? el("button", {type: "button", class: "btn shop-combined-queue shop-queue-write", text: "Review combined queue…",
-        disabled: view.busy || view.stale, onclick: () => shopCombinedQueue(view)}) : null));
-  const queue = (view && view.data.to_buy) || [];
-  out.push(el("div", {class: "shop-missing-rows shop-combined-rows"}, result.rows.map(item => shopCombinedRow(item, queue))));
-  return out;
+  const decks = result.decks || [], rows = result.rows || [], totals = result.totals || {};
+  const forDecks = el("p", {class: "shop-combined-decks"}, "For ",
+    ...decks.flatMap((deck, i) => [i ? (i === decks.length - 1 ? " and " : ", ") : null,
+      el("a", {href: shopCombinedDeckHref(deck), text: deck.title})]).filter(Boolean), ".");
+  if (!result.ready) return [forDecks, el("div", {class: "note note-warn", role: "status"},
+    el("p", {text: "The selected lists could not be counted."}),
+    el("ul", {class: "shop-count-errors"}, (result.errors || []).map(error => el("li", {},
+      error.id ? el("a", {href: deckHref(error.id), text: error.title || error.id}) : null,
+      el("span", {text: (error.id ? " · " : "") + error.message}))))),
+    warningsBox(result.warnings, "The collection needs review")];
+  const needed = totals.copies || 0;
+  const summary = el("p", {class: "shop-combined-totals", role: "status"}, el("strong",
+    {text: needed ? `${plural(needed, "copy", "copies")} to buy.` : "Nothing to buy."}),
+    totals.on_the_way ? ` ${plural(totals.on_the_way, "copy is", "copies are")} on the way. Wait for delivery before packing those copies.` : null);
+  const pack = el("a", {class: "btn", href: "#/assembly?decks=" + encodeURIComponent(decks.map(deck => deck.id).join(",")),
+    text: decks.length === 1 ? "Pack this deck" : "Pack these decks"});
+  const canPack = canPackCollection();
+  const review = needed ? shopCombinedReview(view, result) : null;
+  const estimate = rows.find(row => row.estimate)?.estimate;
+  const estimateDetails = estimate?.rate && estimate.rate_date && estimate.price_date
+    ? el("details", {class: "more"}, el("summary", {text: "How prices were estimated"}),
+      el("p", {class: "sub", text: `Scryfall prices from ${estimate.price_date}. The cheapest nonfoil printing is used when priced, otherwise the cheapest foil or etched printing.`}),
+      ansCurrency(estimate) === "USD" ? null : el("p", {class: "sub", text:
+        `1 USD = ${num(estimate.rate, 4)} ${ansCurrency(estimate)} (ECB rate of ${estimate.rate_date}).`})) : null;
+  return [summary, warningsBox(result.warnings, "Check the physical copies"), forDecks,
+    needed ? el("p", {class: "sub", text: "Review the quantities below. Set a quantity to zero to leave that card out."}) : null,
+    rows.length ? el("div", {class: "shop-missing-rows shop-combined-rows"},
+      rows.map(row => shopCombinedRow(row, view, review?.update))) : null,
+    review?.actions, estimateDetails, canPack ? pack : null];
 }
 
-function shopCombinedRow(item, queue = []) {
-  const queued = shopMissingQueue(item, queue);
-  const competing = item.missing - (item.missing_alone || 0);
-  const incoming = (item.on_the_way || []).reduce((sum, source) => sum + source.copies, 0);
-  const freeNow = Math.max(0, item.need - item.missing - incoming);
-  const inputs = [`${item.need} wanted`, `${freeNow} available now`];
-  if (incoming) inputs.push(`${incoming} incoming`);
+function shopCombinedRow(item, view, onChange) {
+  const queued = view.home ? shopMissingQueue(item, view.data.to_buy) : [];
+  const incoming = (item.on_the_way || []).reduce((n, source) => n + source.copies, 0);
+  const available = Math.max(0, item.need - item.missing - incoming);
   const row = cardRow(item.card || null, {name: item.name, meta: null, aside: null, viewerGroup: "shopping-combined"});
-  row.querySelector(".name").append(
-    el("strong", {class: "shop-combined-shortage"}, el("span", {text: item.missing}),
-      item.missing === 1 ? " copy to buy" : " copies to buy"),
-    el("small", {class: "shop-combined-inputs"}, inputs.map((value, i) =>
-      el("span", {}, i ? " · " : "", value))),
-    el("small", {text: queued.length
-      ? `${plural(shopQueuedCopies(queued), "copy", "copies")} in purchase queue` : "Not queued"}));
-  const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
-    (item.decks || []).map(deck => el("li", {},
-      el("a", {href: shopCombinedDeckHref(deck)}, el("span", {class: "shop-missing-deck-label"}, deck.title,
-        el("span", {class: "shop-missing-count", text: ` ×${deck.need}`}))))));
-  const chips = [competing > 0 ? status("warn", `${competing} more because the decks share it`) : null,
-    item.lent_out ? status("warn", `${item.lent_out} lent out`) : null,
-    ...(item.on_the_way || []).map(way => status("info", `${way.copies} on the way (${way.source})`))].filter(Boolean);
-  const held = (item.held_elsewhere || []).length ? el("small", {class: "shop-combined-held",
-    text: "Held by " + item.held_elsewhere.map(h => `${h.title} ×${h.copies}`).join(", ")}) : null;
+  const facts = [`${item.need} needed`, `${available} available now`];
+  if (incoming) facts.push(`${incoming} incoming`);
+  if (queued.length) facts.push(`${shopQueuedCopies(queued)} queued`);
+  row.querySelector(".name").append(el("small", {class: "shop-combined-inputs", text: facts.join(" · ")}));
+  const estimate = item.estimate;
+  const unit = Number(estimate?.aud);
+  const price = estimate?.aud != null && Number.isFinite(unit)
+    ? `About ${ansMoney(unit, estimate)} each · ${[estimate.set?.toUpperCase(), estimate.collector_number,
+        estimate.finish, estimate.price_date].filter(Boolean).join(" ")}`
+    : "Cheapest-printing estimate unavailable";
+  const qty = !item.missing ? null : el("input", {type: "number", inputmode: "numeric", min: 0, max: item.missing,
+    step: 1, required: true, value: view.combined.quantities.get(item.name), "aria-label": `Copies to buy of ${item.name}`,
+    oninput: event => {
+      if (!event.currentTarget.isConnected || !shopQueueActive(view)) return;
+      view.combined.quantities.set(item.name, event.currentTarget.value);
+      onChange();
+    }});
+  const held = (item.held_elsewhere || []).map(h => `${h.title} ×${h.copies}`).join(", ");
   return el("article", {class: "shop-missing-card shop-combined-card", "data-combined-card": item.name}, row,
+    qty ? el("label", {class: "shop-combined-quantity"}, "Copies to buy", qty) : null,
+    qty ? el("small", {class: "sub shop-combined-estimate", text: price}) : null,
     el("details", {class: "shop-missing-details"},
       el("summary", {text: "Decks and available copies", "aria-label": `Decks and available copies for ${item.name}`}),
-      wants, el("div", {class: "shop-missing-facts"}, chips), shopQueuedList(queued), held));
+      el("ul", {class: "shop-missing-decks"}, (item.decks || []).map(deck => el("li", {},
+        el("a", {href: shopCombinedDeckHref(deck)}, deck.title, el("span", {class: "shop-missing-count", text: ` ×${deck.need}` }))))),
+      held ? el("small", {text: "Held by " + held}) : null,
+      ...(item.on_the_way || []).map(source => el("small", {text: `${source.copies} on the way (${source.source})`})),
+      shopQueuedList(queued)));
+}
+
+function shopCombinedReview(view, result) {
+  const status = el("p", {class: "shop-combined-review-total", role: "status"});
+  const chosen = () => {
+    const rows = [];
+    for (const row of result.rows.filter(row => row.missing > 0)) {
+      const raw = view.combined.quantities.get(row.name), quantity = Number(raw);
+      if (!raw?.trim() || !Number.isSafeInteger(quantity) || quantity < 0 || quantity > row.missing) return null;
+      if (quantity > 0) rows.push({name: row.name, quantity, estimate: row.estimate});
+    }
+    return rows;
+  };
+  const action = (text, kind, fn) => el("button", {type: "button", class: "btn " + kind, text, onclick: event => {
+    const button = event.currentTarget;
+    const selected = chosen();
+    if (!button.isConnected || button.disabled || !shopQueueActive(view) || !selected?.length) return;
+    fn(selected, button);
+  }});
+  const copy = action("Copy list", "btn-primary shop-combined-copy", (rows, button) => shopCopyPurchaseList(view, rows, button));
+  const checklist = action("Check selected copies…", "shop-combined-check-selected", rows => {
+    shopCombinedChecklist(view, rows.flatMap(row => Array(row.quantity).fill(row.name)));
+  });
+  const checklistLimit = el("small", {class: "sub", text: `The private checklist holds up to ${UPGRADE_MAX_COPIES} copies.`});
+  const writer = view.home && mayDo("orders") && Boolean(view.data.queue_revision);
+  const queue = writer ? action("Review queue…", "shop-combined-queue shop-queue-write", rows => {
+    if (!view.busy && !view.stale) openQueueCombinedSheet(result.decks, () => {
+      if (shopQueueActive(view)) route();
+    }, view, Object.fromEntries(rows.map(row => [row.name, row.quantity])));
+  }) : null;
+  const order = writer ? action("Record ordered cards…", "shop-queue-write", rows => {
+    if (!view.busy && !view.stale) shopOrderSheet(view, rows.map(({name, quantity}) => ({name, quantity})));
+  }) : null;
+  function update() {
+    const rows = chosen();
+    const copies = rows?.reduce((n, row) => n + row.quantity, 0) || 0;
+    let cost = 0, priced = 0, currency;
+    for (const {estimate, quantity} of rows || []) {
+      if (estimate?.aud == null || !Number.isFinite(Number(estimate.aud))) continue;
+      cost += Number(estimate.aud) * quantity;
+      priced += quantity;
+      currency = estimate;
+    }
+    status.textContent = !rows ? "Enter a whole number from zero to the missing quantity for each card."
+      : `${plural(copies, "copy", "copies")} selected` + (priced
+        ? ` · About ${ansMoney(cost, currency)} for ${priced === copies ? "all selected copies" : plural(priced, "priced copy", "priced copies")}.`
+        : copies ? " · No cheapest-printing estimates available." : ".");
+    copy.disabled = !copies;
+    checklist.disabled = !copies || copies > UPGRADE_MAX_COPIES;
+    checklistLimit.hidden = copies <= UPGRADE_MAX_COPIES;
+    for (const button of [queue, order]) if (button) button.disabled = !copies || view.busy || view.stale;
+  }
+  view.syncPurchaseReview = update;
+  update();
+  return {update, actions: el("div", {class: "shop-combined-review"}, status, el("div", {class: "actions"}, copy, queue, order, checklist), checklistLimit)};
+}
+
+async function shopCopyPurchaseList(view, rows, button) {
+  const text = rows.map(row => `${row.quantity} ${row.name}`).join("\n");
+  const request = view.purchaseCopyRequest = {};
+  const current = () => view.purchaseCopyRequest === request && button.isConnected && !button.disabled && shopQueueActive(view)
+    && rows.every(row => Number(view.combined.quantities.get(row.name)) === row.quantity)
+    && [...view.combined.quantities.values()].filter(value => Number(value) > 0).length === rows.length;
+  try {
+    await navigator.clipboard.writeText(text);
+    if (current()) toast("Purchase list copied.");
+  } catch (_) {
+    if (!current()) return;
+    const sheet = shopTrackQueueSheet(openSheet({title: "Copy purchase list"}), view);
+    const area = el("textarea", {readonly: true, rows: 10, "aria-label": "Purchase list to copy", class: "export-copy"});
+    area.value = text;
+    sheet.body.append(el("p", {text: "Select and copy these cards."}), area);
+    sheetActions(sheet, [{text: "Done", kind: "primary", onclick: () => sheet.close()}]);
+    area.focus(); area.select();
+  }
 }

@@ -181,19 +181,16 @@ class DualLandTests(DualLandsTestCase):
             answer = api.swaps.suggest_dual_lands("commander/xenagos")
         self.assertEqual((len(answer["lands"]), answer["more"]), (1, 2))
 
-    def test_the_play_now_list_and_bad_requests(self):
+    def test_refuses_archived_list_and_bad_requests(self):
         rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
                 "Deck\n4 Llanowar Elves (FDN) 227\n4 Shock (M21) 159\n1 Rootbound Crag (XLN) 256\n11 Forest\n"
                 "4 Mountain\n```\n")
         self.write("gruul-short", base.deck_text(GRUUL, title="Gruul Short", rest=rest))
-        answer = api.swaps.suggest_dual_lands(DECK_ID, "owned")
-        self.assertEqual(answer["version"], "owned")
-        self.assertEqual(self.names(answer)[0], ("Rootbound Crag", 2, 2, 2, "Forest"))
-        self.assertEqual(answer["lands"][0]["replaces"], {"name": "Forest", "qty": 11})
+        self.assertApiError(400, api.swaps.suggest_dual_lands, DECK_ID, "owned")
         self.assertApiError(400, api.swaps.suggest_dual_lands, DECK_ID, "both")
         self.assertApiError(400, api.swaps.suggest_dual_lands, None)
         self.write("gruul-short", base.deck_text(GRUUL, title="Gruul Short"))
-        self.assertApiError(404, api.swaps.suggest_dual_lands, DECK_ID, "owned")
+        self.assertApiError(400, api.swaps.suggest_dual_lands, DECK_ID, "owned")
         for deck_id in ("product/fdc-test-precon", "pairing/cats+elves"):
             with self.subTest(deck_id):
                 self.assertApiError(400, api.swaps.suggest_dual_lands, deck_id, contains="Only a deck")

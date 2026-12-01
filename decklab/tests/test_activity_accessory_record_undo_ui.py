@@ -23,33 +23,29 @@ class AccessoryRecordUndoUiTests(unittest.TestCase):
           const confirmRecord=(sheet,value=true)=>{const input=recordConsent(sheet);input.checked=value;input.fire('change');return input;};
         ''' + scenario)
 
-    def test_all_four_category_sets_review_both_complete_records_units_and_conditional_sharing(self):
+    def test_kind_and_quantity_change_reviews_both_complete_records_and_units(self):
         self.run_js(r'''
-          for(const categories of [['owner','kind'],['owner','quantity'],['kind','quantity'],['owner','kind','quantity']]){
-            const p=recordPreview(categories),{sheet}=await openRecord(p),text=sheet.body.textContent,panels=sheet.body.querySelector('.panels').querySelectorAll('.panel');
-            assert.equal(panels.length,2);for(const panel of panels){assert.equal(panel.querySelectorAll('dt').length,11);assert.equal(panel.querySelectorAll('dd').length,11);}
-            for(const words of ['Current','Restored by Undo','Accessory kind','Whose','Recorded quantity','2 items',
-              p.restored.kind==='sleeves'?'individual sleeves':'items','Undo restores this whole recorded correction together',
-              "restored quantity replaces this record's current total",'Current photos, crop and kit assignments stay as they are','Only an unused record',
-              'references are checked again','still physically owned','loose ones included','Historical <img src=x onerror=alert(1)>'])assert(text.includes(words),words);
-            assert.equal(text.includes('Both people at home can see and change Shared accessories'),categories.includes('owner'));
-            assert.equal(text.includes("destination owner's existing Public/Private kit setting"),categories.includes('owner'));
-            assert.equal(sheet.body.querySelectorAll('input').length,1);assert.equal(sheet.body.querySelector('input[type=number],input[type=text],select,textarea,img,a'),null);
-            assert.equal(recordConsent(sheet).checked,false);assert(save(sheet).disabled);assert(!text.includes('Reason for removing'));
-          }
+          const p=recordPreview(),{sheet}=await openRecord(p),text=sheet.body.textContent,panels=sheet.body.querySelector('.panels').querySelectorAll('.panel');
+          assert.equal(panels.length,2);for(const panel of panels){assert.equal(panel.querySelectorAll('dt').length,10);assert.equal(panel.querySelectorAll('dd').length,10);}
+          for(const words of ['Current','Restored by Undo','Accessory kind','Recorded quantity','2 items',
+            p.restored.kind==='sleeves'?'individual sleeves':'items','Undo restores this whole recorded correction together',
+            "restored quantity replaces this record's current total",'Current photos, crop and kit assignments stay as they are','Only an unused record',
+            'references are checked again','still physically owned','loose ones included','Historical <img src=x onerror=alert(1)>'])assert(text.includes(words),words);
+          assert.equal(sheet.body.querySelectorAll('input').length,1);assert.equal(sheet.body.querySelector('input[type=number],input[type=text],select,textarea,img,a'),null);
+          assert.equal(recordConsent(sheet).checked,false);assert(save(sheet).disabled);assert(!text.includes('Reason for removing'));
         ''')
 
-    def test_zero_restored_count_confirms_reference_kind_and_owner_without_owned_stock_claim(self):
+    def test_zero_restored_count_confirms_reference_kind_without_owned_stock_claim(self):
         self.run_js(r'''
-          const p=recordPreview(['owner','kind','quantity']);p.restored.quantity='0';recordFields(p);const {sheet}=await openRecord(p),text=sheet.body.textContent;
-          for(const words of ['zero-quantity reference record','No owned items are added','should be Sleeves and Shared (both people at home)'])assert(text.includes(words),words);
+          const p=recordPreview(['kind','quantity']);p.restored.quantity='0';recordFields(p);const {sheet}=await openRecord(p),text=sheet.body.textContent;
+          for(const words of ['zero-quantity reference record','No owned items are added','should be Sleeves.'])assert(text.includes(words),words);
           assert(!text.includes('still physically owned'));assert(save(sheet).disabled);let writes=0;apiWrite=async()=>{writes++;return recordSaved(p);};
           save(sheet).fire('click');await settle();assert.equal(writes,0);confirmRecord(sheet);save(sheet).click();await settle();assert.equal(writes,1);assert(button(sheet.dialog,'Done'));
         ''')
 
     def test_record_protocol_requires_two_categories_and_its_own_exact_confirmation_flag(self):
         self.run_js(r'''
-          for(const categories of [[],['owner'],['kind'],['quantity']])assert.equal(activityUndoEvidence(recordPreview(categories),42,'home',state.profiles[0].id),null);
+          for(const categories of [[],['owner'],['kind'],['quantity'],['owner','kind'],['owner','kind','quantity']])assert.equal(activityUndoEvidence(recordPreview(categories),42,'home',state.profiles[0].id),null);
           const p=recordPreview(),bad=[{record_confirmation_required:false},{record_confirmation_required:undefined},{record_confirmation_required:1},
             {owner_confirmation_required:true},{kind_confirmation_required:true},{stock_confirmation_required:true},{confirmation_required:true},{reason_required:true},
             {action:'accessory_update'},{action:'accessory_stock_update'},{action:'accessory_owner_update'},{action:'accessory_kind_update'},{action:'accessory_add'},
@@ -62,15 +58,15 @@ class AccessoryRecordUndoUiTests(unittest.TestCase):
         self.run_js(r'''
           for(const side of ['current','restored'])for(const [field,value] of [['kind','box'],['kind','deck_box\n'],['owner',state.profiles[1].id],['owner','user2'],
             ['quantity',0],['quantity','00'],['quantity','10000'],['quantity','1\n'],['quantity','1\r'],['quantity','1\u2028'],['quantity','1\u2029']]){
-            const p=recordPreview(['owner','kind','quantity']);p[side][field]=value;recordFields(p);assert.equal(activityUndoEvidence(p,42,'home',state.profiles[0].id),null,side+field+value);}
-          for(const capacity of ['0','0100','100\n','100\r','100\u2028','100\u2029']){const p=recordPreview(['owner','quantity']);p.restored.capacity=capacity;recordFields(p);
+            const p=recordPreview(['kind','quantity']);p[side][field]=value;recordFields(p);assert.equal(activityUndoEvidence(p,42,'home',state.profiles[0].id),null,side+field+value);}
+          for(const capacity of ['0','0100','100\n','100\r','100\u2028','100\u2029']){const p=recordPreview();p.restored.capacity=capacity;recordFields(p);
             assert.equal(activityUndoEvidence(p,42,'home',state.profiles[0].id),null);}
           const nonbox=recordPreview();nonbox.restored.capacity='100';recordFields(nonbox);assert.equal(activityUndoEvidence(nonbox,42,'home',state.profiles[0].id),null);
         ''')
 
     def test_full_metadata_is_literal_and_whole_record_cannot_be_partially_selected(self):
         self.run_js(r'''
-          const p=recordPreview(['owner','kind','quantity']);p.restored.link='https://example.com/<literal>';p.restored.image_source='HTTPS://example.com/picture/<literal>';
+          const p=recordPreview(['kind','quantity']);p.restored.link='https://example.com/<literal>';p.restored.image_source='HTTPS://example.com/picture/<literal>';
           p.restored.name='Historical <b>literal</b> name';recordFields(p);const {sheet}=await openRecord(p),text=sheet.body.textContent;
           for(const value of [p.restored.name,p.restored.link,p.restored.image_source])assert(text.includes(value),value);
           assert.equal(sheet.body.querySelector('img,a'),null);assert.equal(sheet.body.querySelectorAll('input').length,1);
@@ -97,7 +93,7 @@ class AccessoryRecordUndoUiTests(unittest.TestCase):
 
     def test_every_actual_meta11_fact_and_exact_combined_action_must_confirm_the_receipt(self):
         self.run_js(r'''
-          const p=recordPreview(['owner','kind','quantity']),missing=recordSaved(p);delete missing.restored.quantity;
+          const p=recordPreview(['kind','quantity']),missing=recordSaved(p);delete missing.restored.quantity;
           const bad=[{restored:missing.restored},{restored:{...p.restored,quantity:100}},{restored:{...p.restored,image:''}},
             ...ACTIVITY_UNDO_ACCESSORY_QUANTITY_FIELDS.map(field=>({restored:{...p.restored,[field]:'Wrong'}})),
             {action:'accessory_update'},{action:'accessory_stock_update'},{action:'accessory_owner_update'},{action:'accessory_kind_update'},{added_id:p.current.id},{removed_id:p.current.id},

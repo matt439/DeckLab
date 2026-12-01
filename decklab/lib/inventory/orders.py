@@ -50,20 +50,18 @@ preview can be run again at apply). An operation never opens a file, except that
 record's, a watchlist row's) must be files in the repository, checked under params["repo"]; a
 source naming a deck file must be one of the snapshot's decks instead (purchases.source_exists).
 
-The operations that can change the deck tables' labels (order.add, edit, split, cancel and
-extra_copies, product.add and set_intact) are registered with refresh=True: inventory.apply() and preview()
-refresh the deck tables in the same change (refresh.in_op), their outcome in
-Summary.extra["tables"].
+Deck availability reads the current inventory after each change.
 """
 import csv
 import io
 from collections import Counter
+from dataclasses import dataclass, replace
 from pathlib import Path, PurePosixPath
 
 from decklab.lib import purchases
 from decklab.lib.state import Invalid
 
-from . import Summary, paths, register, rules
+from . import Op, Summary, paths, register, rules
 from .model import QUEUE_FIELDS, Component, Order, Product, ProductItem
 from . import watchlist_targets
 
@@ -73,6 +71,58 @@ WHOLE = "Receive a whole component. Split partial arrivals on the PC first; tota
 EDIT_FIELDS = "The received rows need exactly the component's CSV fields"
 NAMES_CHANGED = "Card names and total copies must match the recorded component"
 NEEDS_ATTENTION = "Shopping records need attention: "
+
+
+@dataclass(frozen=True)
+class _PendingChange(Op):
+    """Check the changed order's incoming printings within the same inventory revision as its write."""
+
+    warn_only: bool = False
+
+    def run(self, inv):
+        after, summary = super().run(inv)
+        if after is inv or not inv.collection().readable:
+            return after, summary
+        from decklab.lib.pool import read_printings
+        owned = read_printings(inv.collection())
+        if owned and (covered := self.covered(after, owned)):
+            new = sorted(covered - self.covered(inv, owned))
+            if new:
+                warnings = [f"Every printing in order {order_id}'s {component} is already in the collection. "
+                            "Check whether it was received, or mark this component as extra copies."
+                            for order_id, component in new]
+                if not self.warn_only:
+                    raise Invalid(" ".join(warnings))
+                extra = dict(summary.extra or {})
+                summary = replace(summary, extra={**extra, "warnings": [*extra.get("warnings", ()), *warnings]})
+        return after, summary
+
+    def covered(self, snapshot, owned):
+        from decklab.lib.pool import read_printings
+        found = set()
+        order_id = self.params.get("order") or self.params.get("record", {}).get("id")
+        for order, part in snapshot.components():
+            if order_id and order.id != order_id:
+                continue
+            if not order_id and (part.kind != "product" or part.product_stem != self.params["stem"]):
+                continue
+            if (part.status != "pending" or part.kind not in EXTRA_KINDS
+                    or part.id in rules.extra_copies(order.audit_notes)):
+                continue
+            source = snapshot.payloads.get(part.path) if part.kind == "cards" else snapshot.product(part.product_stem)
+            if source is None or source.error or not getattr(source, "exists", True):
+                continue
+            listed = read_printings(source)
+            if listed and listed <= owned:
+                found.add((order.id, part.id))
+        return found
+
+
+def check_pending(op, *, force=False):
+    """Apply the user-facing duplicate-order check only to writes that can introduce incoming copies."""
+    if op.kind in ("order.add", "order.edit", "order.split", "order.extra_copies", "product.add", "product.edit"):
+        return _PendingChange(op.kind, op.params, warn_only=force or op.kind == "order.extra_copies")
+    return op
 
 
 def _invalid(error):
@@ -223,10 +273,9 @@ def index_ready():
 
 def check_card_rows(rows, printings=True, names_only=False):
     """Each card row's name against the card index, and with printings (not names_only, as for a
-    product's list) its printing and finish too (check_printings). A name the index doesn't know
-    is always refused, since one stops every deck's table refresh: printings False (--no-check)
-    skips only the printing checks, and lets the rows through unchecked, with a warning, only
-    when there's no card index at all. Returns the warnings."""
+    product's list) its printing and finish too (check_printings). With --no-check, only
+    the printing checks are skipped. When the index is unavailable, --no-check allows the
+    rows through with a warning. Returns the warnings."""
     if not index_ready():
         if printings:
             raise Invalid(NO_INDEX)
@@ -384,8 +433,7 @@ def _extras_checks(rows):
 
 def _deck_lines(product):
     """decks._product_lines(product) (None: not a deck list), refused as Invalid in its words when
-    a deck list can't be read (an unknown section, a bad finish or quantity): the pool lists such a
-    product with its error, and an incomplete pool stops every deck table refresh and receipt."""
+    a deck list can't be read (an unknown section, a bad finish or quantity)."""
     from decklab.lib import decks
     try:
         return decks._product_lines(product)
@@ -548,7 +596,7 @@ def _fulfil(inv, fulfils, ordered, exact):
 
 # ------------------------------------------------------------------ order.add
 
-@register("order.add", refresh=True)
+@register("order.add")
 def add_order(inv, *, record, cards=None, tokens=None, product=None, fulfils=(), repo=".", check_cards=True,
               extra_copies=()):
     """A new order (see the module docstring). record: {id, seller, ordered_on, sources, notes,
@@ -646,7 +694,7 @@ def add_order(inv, *, record, cards=None, tokens=None, product=None, fulfils=(),
 
 # ------------------------------------------------------------------ order.edit
 
-@register("order.edit", refresh=True)
+@register("order.edit")
 def edit_order(inv, *, order, component, rows, check_cards=True):
     """A pending cards or tokens component's rows replaced (the Receipts page's rules)."""
     before = inv
@@ -747,7 +795,7 @@ def order_checks(inv, *, order, component, add=None, resolve=None, clear=False, 
 
 # ------------------------------------------------------------------ order.split
 
-@register("order.split", refresh=True)
+@register("order.split")
 def split_order(inv, *, order, component, new_id, take, move_checks=(), copy_checks=(), keep_checks=(),
                 _arrived_first=False):
     """Part of a pending cards or tokens component moved to a new pending component new_id of the
@@ -832,7 +880,7 @@ def split_order(inv, *, order, component, new_id, take, move_checks=(), copy_che
 
 # ------------------------------------------------------------------ order.cancel
 
-@register("order.cancel", refresh=True)
+@register("order.cancel")
 def cancel_order(inv, *, order, component, reason=None, restore_queue=False):
     """Cancel one pending component through the shared lifecycle rules."""
     from .order_lifecycle import cancel
@@ -844,13 +892,12 @@ def cancel_order(inv, *, order, component, reason=None, restore_queue=False):
 EXTRA_KINDS = ("cards", "product")      # the components pool's already-in-the-collection guard reads
 
 
-@register("order.extra_copies", refresh=True)
+@register("order.extra_copies")
 def extra_copies(inv, *, order, component, undo=False):
     """A pending cards or product component marked (undo: no longer marked) as extra copies of
     printings already owned, in the record's audit_notes (rules.with_extra_copies: only that
     sentence changes; every other field and word stays). While it's marked, pool._load_pool doesn't
-    warn that every card in it is already in the collection, so that warning (which stops every
-    deck table refresh and receipt) is left for orders that may really have been merged early.
+    warn that every card in it is already in the collection, so that warning is left for orders that may really have been merged early.
     Refused for a component that isn't pending (the guard only reads pending ones) or is a tokens
     one (the guard doesn't read those). A receipt or cancellation leaves the marker in the record
     as a record of what was said; nothing reads it then."""
@@ -880,8 +927,8 @@ def extra_copies(inv, *, order, component, undo=False):
 
 # ------------------------------------------------------------------ products
 
-@register("product.add", refresh=True)
-def add_product(inv, *, order, product, check_cards=True):
+@register("product.add")
+def add_product(inv, *, order, product, check_cards=True, extra_copies=False):
     """A product added to an existing order: its card list, its status row (ordered or
     preordered) and a pending product component, in one change."""
     before = inv
@@ -890,13 +937,16 @@ def add_product(inv, *, order, product, check_cards=True):
     made, status_row, component, warnings = _product_parts(inv, {**product, "order": order}, taken, check_cards)
     record = o.record()
     record["components"].append(component.record())
+    if extra_copies:
+        marks = [*rules.extra_copies(o.audit_notes), component.id]
+        record["audit_notes"] = rules.with_extra_copies(o.audit_notes, marks)
     inv = _with_status_row(inv.with_order(Order(o.file, record)).with_product(made), status_row)
     n = sum(int(item.text("quantity")) for item in made.items)
     return _done(before, inv, Summary(f"Added the product {made.stem} ({_plural(n, 'card')}) to order {order}",
                                       {"product": n}, extra={"warnings": warnings}))
 
 
-@register("product.set_intact", refresh=True)
+@register("product.set_intact")
 def set_intact(inv, *, stem, intact):
     """An owned product kept intact (yes) or broken up (no: its sleeves and deck box are cleared,
     as a receipt's --intact no does)."""
@@ -915,8 +965,6 @@ def set_intact(inv, *, stem, intact):
     if row["intact"] == intact:
         return inv, Summary(f"Product {stem} is already {'kept intact' if intact == 'yes' else 'broken up'}")
     if intact == "yes":
-        # The pool's own refusal (pool.load_pool): an intact product with no deck lists holds
-        # nothing, and its warning stops every deck table refresh and receipt.
         product = inv.product(stem)
         if product is None:
             raise Invalid(f"Product {stem} has no card list, so it can't be kept intact")
@@ -925,6 +973,9 @@ def set_intact(inv, *, stem, intact):
         if _deck_lines(product) is None:
             raise Invalid(f"Product {stem} has no deck lists, so keeping it intact would hold nothing; "
                           "only a product with deck lists is kept intact")
+        if index_ready():
+            check_product_names(row for row in product.items
+                                if row["name"] not in rules.BASIC_LANDS and not rules.extras_row(row))
     rules.set_intact(row, intact)
     inv = inv.with_status_rows(rows)
     return _done(before, inv, Summary(f"Product {stem}: {'kept intact' if intact == 'yes' else 'broken up'}"))

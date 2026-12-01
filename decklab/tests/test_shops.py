@@ -233,6 +233,19 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(shops.load(self.path)["cards"]["Sol Ring"]["status"], "not_listed")
         self.assertEqual(shops.load(self.path)["previous"]["Sol Ring"]["listings"][0]["set"], "40k")
 
+    def test_refresh_preserves_a_retired_history_file_and_saves_only_current_snapshot_fields(self):
+        history = self.path.with_suffix(".history.json")
+        history.parent.mkdir()
+        history.write_bytes(b'{"version":1,"history":{"Sol Ring":[]}}')
+        original = history.read_bytes()
+        shop = FakeShop({"Sol%20Ring": SOL_RING})
+        self.assertEqual(shops.refresh(force=True, say=lambda _: None, session=session(shop)), 0)
+        self.assertEqual(history.read_bytes(), original)
+        self.assertNotIn("history", json.loads(self.path.read_text(encoding="utf-8")))
+        with mock.patch.object(shops, "_queue", return_value=[]):
+            self.assertEqual(shops.refresh(force=True, say=lambda _: None, session=session(shop)), 0)
+        self.assertEqual(history.read_bytes(), original)
+
     def test_a_run_cut_short_saves_what_it_read_and_says_so(self):
         said, shop = [], FakeShop({"Sol%20Ring": SOL_RING})
         with mock.patch.object(shops, "_queue", return_value=[{"name": "Sol Ring"}, {"name": "Other"}]):

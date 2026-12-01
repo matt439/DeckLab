@@ -49,7 +49,13 @@ def _owner(space, data=None):
     if data is not None and _writer(data)["id"] != profile["id"]:
         raise ApiError(403, "You can only change your own collection batches.")
     space = space_param(space)
-    guard.require_space_write(profile, "collection.edit", space)
+    if data is None:
+        # Recovery reads are keyed by both the original profile and its space in
+        # PostgreSQL. A former collector can still read its own draft/receipt.
+        if space != (profile.get("space") or "home"):
+            raise ApiError(403, OWN_ONLY)
+    else:
+        guard.require_space_write(profile, "collection.edit", space)
     return profile, space
 
 
@@ -107,7 +113,7 @@ def change(body):
         if action == "complete":
             with saving.inventory_write_lock():
                 _, summary = inventory.apply(batch_import.BatchImport(space, bid, data["review"]),
-                                             _web_actor(profile), "Add a reviewed collection batch", refresh=False)
+                                             _web_actor(profile), "Add a reviewed collection batch")
             return {"available": True, "draft_contract": batches.DRAFT_CONTRACT_VERSION, "space": space,
                     "batch_id": batches._identity(bid), "status": "committed", "receipt": summary.extra["collection_batch"]}
         def work(cur):

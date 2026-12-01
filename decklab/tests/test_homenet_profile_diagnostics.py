@@ -58,7 +58,7 @@ class HomenetProfileDiagnosticsTests(Guarded):
         self.schtasks.assert_not_called()
 
     def test_main_install_refuses_generically_and_status_has_each_rejected_entry(self):
-        self.settings = {"profiles": [home("claude"), home("user1", space="other"), home("user2", plays_as=None)]}
+        self.settings = {"profiles": [home("claude"), home("user1", space="other"), home("user2", plays_as="bad")]}
         with Quiet() as output:
             self.assertEqual(commands.main(["install", "--no-start"]), 1)
         self.assertIn("local diagnostics", output.text)

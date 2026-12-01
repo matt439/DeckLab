@@ -324,7 +324,7 @@ function rcptServerBlocker(view, text) {
   return { text: `${rcptTitle(comp.c, view.data)}: ${rest.join(": ")}`, target: comp.section };
 }
 
-/** The outcome in plain words, the decks whose tables update, then Record arrival. */
+/** Review the receipt before recording the arrival. */
 function rcptPreviewSheet(view, answer) {
   const sheet = openReceiptSheet(view, { title: "Record this arrival?", wide: true, onClose: () => { if (view.previewSheet === sheet) view.previewSheet = null; } });
   view.previewSheet = sheet;
@@ -333,10 +333,9 @@ function rcptPreviewSheet(view, answer) {
     rcptOutcome(answer.totals), rcptAssignments(answer),
     p.blanks ? el("div", { class: "box box-warn rcpt-blank-warn" }, el("p", { class: "box-head",
       text: `${plural(p.blanks, "card")} ${p.blanks === 1 ? "goes" : "go"} in with no condition or language recorded: they stay blank.` })) : null,
-    receiptPlannedTables(answer.tables),
     el("details", { class: "rcpt-changes" }, el("summary", { text: `What this changes (${(answer.changes || []).length})` }),
       el("ul", {}, (answer.changes || []).map((text) => el("li", { text })))),
-    el("p", { class: "sub", text: rcptFootnote(view, answer) })]);
+    el("p", { class: "sub", text: rcptFootnote(view) })]);
   view.applyButton = null;
   sheetActions(sheet, [
     { text: "Record arrival", kind: "primary", value: "apply", onclick: () => applyDelivery(view) },
@@ -346,14 +345,11 @@ function rcptPreviewSheet(view, answer) {
   sheet.body.append(view.sheetError);
 }
 
-/** The preview's last line, from what it will do: "Recording it adds these to your collection, marks them
- * arrived and updates those decks' tables, all in one change." */
-function rcptFootnote(view, answer) {
+function rcptFootnote(view) {
   const kinds = new Set(view.comps.filter((c) => c.selected).map((c) => c.kind));
   const where = [kinds.has("cards") || kinds.has("product") ? "your collection" : null, kinds.has("tokens") ? "your token cards" : null]
     .filter(Boolean).join(" and ");
-  const tables = answer.tables && answer.tables.written && answer.tables.written.length ? " and updates those decks' tables" : "";
-  return `Recording it adds these to ${where || "the inventory"}, marks them arrived${tables}, all in one change.`;
+  return `Recording it adds these to ${where || "the inventory"} and marks them arrived in one change.`;
 }
 
 /** The totals in plain words: "15 cards go into your collection (13 new to it, 2 added to ones you had)". */
@@ -437,25 +433,21 @@ function receiptBusy(view, on) {
 // ------------------------------------------------------------------ after it's recorded
 
 /** The page after a receipt: what was recorded, where each card goes (the decks counting on it, by their
- * sleeves; the rest to storage), what became of the deck tables, and the ways on. */
+ * sleeves; the rest to storage), and the ways on. */
 function rcptSuccess(view, answer) {
   const received = view.received || rcptReceived(view);
-  const tables = receiptTables(answer.tables);
-  const written = (answer.tables && answer.tables.written) || [];
   add(clear(view.root), [pageHead({ crumb: ["#/shopping?view=orders", "Orders & deliveries"], title: "Arrival recorded",
     description: `${view.data.seller || view.data.order} · arrived ${rcptDate(view.date.value)}` }),
   el("div", { class: "box box-good rcpt-recorded", role: "status" },
     el("h2", { text: rcptAddedWords(answer.totals) }), rcptOutcome(answer.totals)),
   rcptWhereTheyGo(view, received, answer.readiness, storageAdviceLocations(answer.storage_locations)), rcptAssignments(answer, true),
   answer.remaining?.length ? el("p", { text: `Still on the way: ${answer.remaining.map(part => `${part.id} (${part.quantity})`).join(", ")}. Unticked cards are still pending.` }) : null,
-  tables,
   el("div", { class: "actions rcpt-after" },
     answer.remaining?.length ? el("button", { type: "button", class: "btn btn-primary", text: "Continue pending delivery", onclick: () => {
       if (receiptActive(view)) route();
     } }) : null,
     el("a", { class: answer.remaining?.length ? "btn" : "btn btn-primary", href: "#/shopping?view=orders", text: "Back to orders & deliveries" }),
-    el("a", { class: "btn", href: "#/activity?kind=shopping", text: "Changes & undo" }),
-    written.slice(0, 6).map((d) => el("a", { class: "btn", href: deckHref(d.id), text: d.title })))]);
+    el("a", { class: "btn", href: "#/activity?kind=shopping", text: "Changes & undo" }))]);
   const head = view.root.querySelector("h1");
   if (head && head.focus) { head.setAttribute("tabindex", "-1"); head.focus(); }
 }
@@ -539,7 +531,7 @@ function rcptBrokenUpWords(place) {
 }
 
 /** One deck's Planned list after the receipt: "Ready to build" (to Build decks), "Ready once N cards
- * arrive" or "Still N to get". Nothing when the answer has no counts for it (not refreshed, unconfirmed, or a
+ * arrive" or "Still N to get". Nothing when the answer has no counts for it (unconfirmed, or a
  * viewer without home's inventory). */
 function rcptReadyLine(deck, readiness) {
   const r = readiness && Object.prototype.hasOwnProperty.call(readiness, deck.id) ? readiness[deck.id] : null;
@@ -550,32 +542,6 @@ function rcptReadyLine(deck, readiness) {
   return el("p", { class: "rcpt-where-ready is-ready" }, el("a", { href: `#/assembly?deck=${encodeURIComponent(deck.id)}`,
     text: deck.status === "built" ? "Every card is here: Build decks" : "Ready to build" }));
 }
-
-const TABLE_SKIPS = { changed: "the receipt changes it itself", kit: "its Sleeves or Deck box would change" };
-const tableSkips = (items) => items.map(item => `${item.title} (${TABLE_SKIPS[item.why] || item.why})`).join(", ");
-
-/** The decks whose tables the previewed receipt refreshes in the same change, as links. */
-function receiptPlannedTables(tables) {
-  if (!tables) return null;
-  const parts = [tables.written.length
-    ? el("p", { class: "rcpt-tables" }, "These decks' tables update: ", el("span", { class: "chips" }, tables.written.map((d) =>
-      el("a", { class: "chip chip-plain", href: deckHref(d.id), text: d.title }))))
-    : el("p", { text: "No deck's table needs updating." })];
-  if (tables.skipped.length) parts.push(tablesLaterNote(`Not updated: ${tableSkips(tables.skipped)}.`));
-  if (tables.error) parts.push(el("p", { class: "note note-warn", text: `The deck tables won't be updated: ${tables.error}` }));
-  return el("div", { class: "receipt-tables" }, parts);
-}
-
-/** What became of the deck tables in the receipt's change: updated, skipped, or left for the Decks page. */
-function receiptTables(tables) {
-  if (!tables) return null;
-  if (tables.error) return tablesLaterNote(`The deck tables weren't updated: ${tables.error}`);
-  const parts = [el("p", { text: tables.written.length ? `Deck tables updated: ${tables.written.map((d) => d.title).join(", ")}.`
-    : "No deck's table needed updating." })];
-  if (tables.skipped.length) parts.push(tablesLaterNote(`Not updated: ${tableSkips(tables.skipped)}.`));
-  return el("div", { class: "receipt-tables" }, parts);
-}
-
 
 // ------------------------------------------------------------------ the draft
 

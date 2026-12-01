@@ -1,5 +1,4 @@
 """Pending Shopping shipment splits over fixtures and disposable PostgreSQL."""
-import contextlib
 import json
 import unittest
 from unittest import mock
@@ -10,7 +9,7 @@ from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files, orders, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
-from decklab.tests.test_inventory_orders import CLAUDE, card, fake_refresh, tables_answer, token
+from decklab.tests.test_inventory_orders import CLAUDE, card, token
 from decklab.tests.test_shopping_order_changes import ORDER, OrderChangeApiTests, changes_tree
 
 
@@ -66,7 +65,7 @@ class OrderSplitApiTests:
             {"component": "cards", "checks": ["Record conditions", "Inspect packaging"]},
             {"component": "later", "checks": ["Record conditions", "Check languages"]}])
         self.assertEqual(preview["summary"], summary.text)
-        self.assertEqual(preview["tables"], summary.extra["tables"])
+        self.assertNotIn("tables", preview)
         self.assertTrue(any("later is marked too" in message for message in preview["warnings"]))
         self.assertIn("later is marked as extra copies of owned printings too", preview["summary"])
         self.assertEqual(files.render(self.backend.load()), files.render(before))
@@ -74,7 +73,8 @@ class OrderSplitApiTests:
         with mock.patch.object(inventory, "apply", wraps=real_apply) as apply:
             saved = self.save(preview["preview"])
         apply.assert_called_once()
-        self.assertEqual(apply.call_args.args[0], operation)
+        saved_op = apply.call_args.args[0]
+        self.assertEqual((saved_op.kind, saved_op.params), (operation.kind, operation.params))
         self.assertEqual(apply.call_args.kwargs["expected_revision"], before.revision)
         self.assertEqual(saved["components"], preview["components"])
         self.assertEqual(saved["checks"], preview["checks"])
@@ -151,17 +151,6 @@ class OrderSplitApiTests:
                         CLAUDE, "Cancel fixture", reason="Not sent")
         self.refused(400, self.request())
 
-    def test_new_refresh_failure_refuses_split_but_existing_failure_is_reported(self):
-        with contextlib.ExitStack() as stack:
-            tables = mock.Mock(return_value=tables_answer(error="New pool problem"))
-            plan = mock.Mock(return_value=[])
-            fake_refresh(stack, tables, plan)
-            self.refused(400, self.request())
-            plan.side_effect = ValueError("Existing pool problem")
-            preview = self.preview()
-            self.assertEqual(preview["tables"]["error"], "New pool problem")
-            self.assertEqual(self.save(preview["preview"])["tables"]["error"], "New pool problem")
-
     def test_split_of_marked_component_passes_the_mark_so_owned_printings_add_no_blocker(self):
         from decklab.lib.inventory import ops_collection  # noqa: F401 (register collection.import)
         inventory.apply(inventory.Op("order.extra_copies", {"order": "2026-10-02-precon",
@@ -173,19 +162,19 @@ class OrderSplitApiTests:
         self.assertEqual([part["extra_copies"] for part in preview["components"]], [True, True])
         self.save(preview["preview"])
         self.assertEqual(rules.extra_copies(self.backend.load().order(ORDER).audit_notes), ("cards", "later"))
-        # Unmarking the new part alone would bring its blocker back, so it's refused, marks unchanged.
-        self.refused(400, {"profile": "matt", "expect": self.backend.load().revision, "order": ORDER,
-                           "action": "extra_copies", "component": "later", "undo": True})
-        self.assertEqual(rules.extra_copies(self.backend.load().order(ORDER).audit_notes), ("cards", "later"))
+        unmark = api.preview_order_change(json.dumps({"profile": "matt", "expect": self.backend.load().revision,
+                              "order": ORDER, "action": "extra_copies", "component": "later", "undo": True}))
+        self.save(unmark["preview"])
+        self.assertEqual(rules.extra_copies(self.backend.load().order(ORDER).audit_notes), ("cards",))
 
     def test_exact_revision_and_preview_identity_protect_row_and_check_numbers(self):
         preview = self.preview(move_checks=[1])
         self.refused(409, self.request(expect=preview["revision"] + "stale", order="missing"))
-        for identity, viewer, writer in (({"profile": "user1", "remote": True}, None, "user1"),
-                                         (None, "matt", "matt")):
+        for identity, viewer, writer, status in (({"profile": "user1", "remote": True}, None, "user1", 403),
+                                                 (None, "matt", "matt", 409)):
             with access.using(identity), access.viewing(viewer), self.assertRaises(ApiError) as caught:
                 self.save(preview["preview"], profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         inventory.apply(inventory.Op("order.checks", {"order": ORDER, "component": "cards", "withdraw": 1}),
                         CLAUDE, "Change numbered fixture checks")
         before = self.backend.load()
@@ -257,7 +246,7 @@ class PgOrderSplitApiTests(OrderSplitApiTests, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_split_and_refreshed_table_commit_atomically_in_one_audited_change(self):
+    def test_split_commits_atomically_in_one_audited_change(self):
         from decklab.lib.inventory import pg
         preview = self.preview(move_checks=[2])
         before = self.backend.load()
@@ -282,4 +271,5 @@ class PgOrderSplitApiTests(OrderSplitApiTests, db_support.DbTestCase):
                 "select table_name from audit.row_change where change_set_id = %s", (changes[-1][0],)).fetchall()}
         self.assertEqual(len(changes), count + 1)
         self.assertEqual(changes[-1][1:], ("matt", "web", "tunnel"))
-        self.assertTrue({"order_card_item", "order_component", "deck"} <= tables, tables)
+        self.assertTrue({"order_card_item", "order_component"} <= tables, tables)
+        self.assertNotIn("deck", tables)

@@ -6,15 +6,15 @@ from decklab.lib.inventory import files, model, paths, rules, product_kit_undo a
 from decklab.tests import accessory_undo_support as accessory
 
 CID = 42
-OWNERS = frozenset({"matt", "shared"})
+OWNERS = frozenset({"home"})
 
 
 def snapshot():
-    listing = [accessory.row(id="shared-sleeves-a", owner="shared", image="", crop=""),
-               accessory.row(id="shared-sleeves-b", owner="shared", image="", crop=""),
-               accessory.row(id="shared-box-a", owner="shared", kind="deck_box", quantity="1", capacity="100", image="", crop=""),
-               accessory.row(id="shared-box-b", owner="shared", kind="deck_box", quantity="1", capacity="100", image="", crop=""),
-               accessory.row(id="private-sleeves", owner="user1", image="", crop="")]
+    listing = [accessory.row(id="shared-sleeves-a", owner="home", image="", crop=""),
+               accessory.row(id="shared-sleeves-b", owner="home", image="", crop=""),
+               accessory.row(id="shared-box-a", owner="home", kind="deck_box", quantity="1", capacity="100", image="", crop=""),
+               accessory.row(id="shared-box-b", owner="home", kind="deck_box", quantity="1", capacity="100", image="", crop=""),
+               accessory.row(id="private-sleeves", owner="user3", image="", crop="")]
     tree = {paths.ACCESSORIES: accessories.csv_bytes(listing), paths.WATCHLIST: (",".join(model.QUEUE_FIELDS) + "\n").encode(),
         paths.STATUS: (",".join(rules.STATUS_FIELDS) + "\n" +
         "alpha.csv,owned,yes,shared-sleeves-b,shared-box-b,Keep alpha,\n" +

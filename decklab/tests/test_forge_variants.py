@@ -648,6 +648,21 @@ class CommandLineTests(CoordinatorCase):
         self.assertRegex(out, r"test [0-9a-f]{64}")
         self.assertEqual([c["kind"] for c in self.runs.calls], [None, "paired"])
 
+    def test_household_field_and_group_starts_are_retired(self):
+        for args in (["field", "casual/base", "--group", "casual/red"],
+                     ["variant", "casual/base", "--field"],
+                     ["variant", "casual/base", "--opponents", "casual/red"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as caught:
+                self.main(*args)
+            self.assertEqual(caught.exception.code, 2)
+        base = self.dck("green", GREEN)
+        summary = {"base": forge.cli._cli_entry(base, False), "against": "field:Constructed", "variant": {}}
+        with mock.patch.object(variants, "load_summary", return_value=summary):
+            code, _, error = self.main("variant", base, "--more", "a" * 64)
+        self.assertEqual(code, 1)
+        self.assertIn("--gauntlet standard", error)
+        self.assertEqual(self.runs.calls, [])
+
     def test_a_list_file_and_json(self):
         green, red = self.dck("green", GREEN), self.dck("red", RED)
         listed = self.tmp / "variant-1.txt"

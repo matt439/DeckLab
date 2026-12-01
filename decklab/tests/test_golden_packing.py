@@ -53,6 +53,26 @@ def library_summary(**changes):
 
 
 class GoldenPackingTests(unittest.TestCase):
+    def test_home_checklist_receipt_is_additive_only_for_home_goldens(self):
+        previous = {"decks": [], "totals": {"missing": 1}}
+        current = {**previous, "space": "home", "plan_key": "a" * 64}
+        sample = {"assembly": {"a": current}, "by_viewer": {"user2": {"assembly": {"a": dict(current)}}}}
+        normalised = golden_packing.normalise(sample)
+        self.assertEqual(normalised["assembly"]["a"], previous)
+        self.assertEqual(normalised["by_viewer"], sample["by_viewer"])
+        for fields in ({"space": "user2"}, {"plan_key": "unexpected"}):
+            plan = {**current, **fields}
+            self.assertEqual(golden_packing.normalise({"assembly": {"a": plan}})["assembly"]["a"], plan)
+
+    def test_historical_member_refusal_maps_only_the_exact_message_for_a_home_deck(self):
+        old = {"__error__": "ApiError: The shopping list, deliveries and packing plan are private."}
+        sample = {"by_viewer": {"user2": {"assembly": {"casual/a": old, "user2/casual/b": dict(old),
+                                                       "casual/c": {**old, "detail": "unexpected"}}}}}
+        plans = golden_packing.normalise(sample)["by_viewer"]["user2"]["assembly"]
+        self.assertEqual(plans["casual/a"], {"__error__": "ApiError: You can only pack decks in your own collection."})
+        self.assertEqual(plans["user2/casual/b"], old)
+        self.assertEqual(plans["casual/c"], {**old, "detail": "unexpected"})
+
     def test_library_default_date_omission_is_exact_and_preserves_metadata_scope_and_input(self):
         index = {"decks_index": {"decks": [library_summary()], "warnings": ["Keep warning"], "halves": [], "decks_revision": "keep"}}
         original = {**copy.deepcopy(index), "by_viewer": {viewer: copy.deepcopy(index) for viewer in ("matt", "user1", "(local)", "user2", "unknown")},

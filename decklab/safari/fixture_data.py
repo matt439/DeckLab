@@ -22,7 +22,6 @@ DECK = """# Safari Fixture
 
 - **Format:** Casual 60-card, 1v1
 - **Archetype:** Disposable Safari test
-- **Played by:** user
 - **Status:** building
 
 ## Decklist

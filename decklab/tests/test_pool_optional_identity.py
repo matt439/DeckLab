@@ -7,7 +7,7 @@ from collections import Counter
 from unittest import mock
 
 from decklab.lib import access, cards, config, decks, inventory, pool
-from decklab.lib.api import carddata, collection_edit as ce, shopping_storage
+from decklab.lib.api import carddata, collection_edit as ce, shopping_combined
 from decklab.tests import test_collection_holder_colors as color_fixtures
 from decklab.tests import test_collection_sources as source_fixtures
 from decklab.tests.test_api import ApiTestCase, _write
@@ -140,18 +140,17 @@ class ShoppingBuiltPoolIdentityTests(MissingFixture, unittest.TestCase):
             result = real(*args, **kwargs)
             built.append(result)
             return result
-        # Shopping's storage fill (E8-S25 slice 7) reads the Card list's own pools; this counts the missing part's.
-        with mock.patch.object(shopping_storage, "enrich", side_effect=lambda answer: answer), \
-                mock.patch.object(self.backend, "load", wraps=self.backend.load) as inventory_read, \
+        with mock.patch.object(self.backend, "load", wraps=self.backend.load) as inventory_read, \
                 mock.patch.object(pool, "load_pool", side_effect=load) as pool_read:
-            answer = self.overview()
+            answer = shopping_combined.combined_view("casual/alpha,casual/beta")
         self.assertEqual(inventory_read.call_count, 1)
         self.assertEqual(pool_read.call_count, 1)
         return answer, built[0]
 
     def test_real_shopping_missing_counts_stay_ready_with_damaged_built_planned_identity(self):
         before_answer, before_pool = self.read_with_pool()
-        self.expected_baseline(before_answer)
+        self.assertTrue(before_answer["ready"])
+        self.assertGreater(before_answer["totals"]["copies"], 0)
         self.assertTrue(any(holder.id == "casual/holding" for holder in before_pool.in_use))
         for value in (_MISSING, None, [["G"]]):
             with self.subTest(identity=value), damaged_identity(source_fixtures.NAME, value):
@@ -159,19 +158,10 @@ class ShoppingBuiltPoolIdentityTests(MissingFixture, unittest.TestCase):
                 answer, supply = self.read_with_pool()
             self.assertEqual(pool_facts(supply), pool_facts(before_pool))
             self.assertIsNone(next(holder for holder in supply.in_use if holder.id == "casual/holding").planned_colors)
-            result = answer["missing_cards"]
-            self.assertEqual((result["ready"], result["warnings"], result["errors"]), (True, [], []))
-            self.assertEqual(result["totals"], before_answer["missing_cards"]["totals"])
-            self.assertEqual({row["name"]: row["missing"] for row in result["rows"]},
-                             {row["name"]: row["missing"] for row in before_answer["missing_cards"]["rows"]})
-            self.assertEqual(answer["queue_revision"], before_answer["queue_revision"])
-            self.assertEqual([row["queue_row"] for row in answer["to_buy"]], [row["queue_row"] for row in before_answer["to_buy"]])
-            for old, current in zip(before_answer["to_buy"], answer["to_buy"]):
-                self.assertEqual({key: value for key, value in current.items() if key not in ("card", "deck", "reprints")},
-                                 {key: value for key, value in old.items() if key not in ("card", "deck", "reprints")})
-                if old["deck"] is not None:
-                    self.assertEqual({key: current["deck"][key] for key in ("id", "title")},
-                                     {key: old["deck"][key] for key in ("id", "title")})
+            self.assertTrue(answer["ready"])
+            self.assertEqual(answer["totals"], before_answer["totals"])
+            self.assertEqual({r["name"]: r["missing"] for r in answer["rows"]},
+                             {r["name"]: r["missing"] for r in before_answer["rows"]})
 
 
 if __name__ == "__main__":

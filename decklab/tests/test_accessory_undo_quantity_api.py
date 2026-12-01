@@ -26,7 +26,7 @@ class AccessoryQuantityUndoApiTests(ApiTestCase):
     def identity(self, profile):
         return access.using({"profile": profile, "email": profile + "@example.com", "remote": True})
 
-    def seed(self, current="100", historical="40", *, kind="sleeves", owner="matt", mixed=False):
+    def seed(self, current="100", historical="40", *, kind="sleeves", owner="home", mixed=False):
         new = support.row(kind=kind, owner=owner, quantity=current, capacity="100" if kind == "deck_box" else "")
         old = {**new, "quantity": historical}
         if mixed:
@@ -117,22 +117,22 @@ class AccessoryQuantityUndoApiTests(ApiTestCase):
             elif mode == "mixed":
                 self.store.audit[support.CHANGE_ID].append({"table": "accessory_image", "op": "UPDATE"})
             else:
-                source["before"].update(owner="user1", name="Private fixture label")
+                source["before"].update(owner="user3", name="Private fixture label")
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user3"
             with self.subTest(mode=mode), mock.patch.object(undo, "raw_row", side_effect=AssertionError("No raw row validation")):
                 error = self.refused(404, self.apply, expect="bad", confirm_stock="wrong")
                 self.assertEqual((error.message, error.extra), (api.NO_CHANGE, {}))
             self.assertEqual(self.store.writes, [])
 
-    def test_shared_stock_uses_ordinary_owner_scope_and_mixed_details_remain_literal(self):
-        _, old = self.seed(owner="shared", mixed=True)
-        with self.identity("user1"):
+    def test_personal_stock_uses_ordinary_owner_scope_and_mixed_details_remain_literal(self):
+        _, old = self.seed(owner="user3", mixed=True)
+        with self.identity("user3"):
             preview = self.view()
-            result = self.apply(profile="user1", confirm_stock=True)
+            result = self.apply(profile="user3", confirm_stock=True)
         self.assertEqual([item["field"] for item in preview["fields"]], ["notes", "link", "quantity"])
         self.assertEqual(result["restored"], undo.stock_meta(old))
-        self.assertEqual(self.store.writes[-1][0].id, "user1")
+        self.assertEqual(self.store.writes[-1][0].id, "user3")
         self.assertEqual(result["restored"]["notes"], "Historical <script>literal</script> note")
 
     def test_noncanonical_quantities_on_either_source_side_make_review_unavailable_without_writes(self):

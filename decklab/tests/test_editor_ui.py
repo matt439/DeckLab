@@ -168,7 +168,7 @@ class EditorPageTests(unittest.TestCase):
           const latest = {...editor.view, sha256: "b".repeat(64), prose: {notes: "Theirs.", substitutes: ""}};
           const notes = rebase(editor, latest, mine, editor.base);
           assert.equal(editor.prose.notes, "### Plan\\n\\nAttack early.\\n\\n");
-          assert.ok(notes.some(n => n.includes("Notes write-up changed")));
+          assert.ok(notes.some(n => n.includes("Notes changed")));
           assert.equal(editor.markCurrent, true);
         """)
 

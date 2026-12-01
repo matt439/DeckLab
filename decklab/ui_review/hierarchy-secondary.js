@@ -32,17 +32,6 @@ function mountFixtures(spec) {
       el('ul', {class:lab ? 'deck-rows' : 'deck-grid'}, decks.slice(0,2).map(deck => el('li', {},
         lab ? deckRow(deck,context) : deckCard(deck,null,false,false,context)))));
   }
-  block('rankings', 'Rankings', el('div', {class:'mu-rankings'}, el('ul', {class:'mu-ranking-list'},
-    muRankingRow({...decks[0], games:120, version:'target', unsettled:true,
-      rating:{value:.61, low:.54, high:.68, rank:3, of:8, rank_low:2, rank_high:6}}),
-    muRankingRow({...decks[1], version:'target', in_field:false, exclusion:'Excluded from the current field.'}))));
-  const entries = [{item:{games:120, updated:'2026-10-30'}, muted:false, side:{
-    them:{...decks[1], version:'target'}, me:{current:true}, href:'#/matchup?id=synthetic',
-    rate:{value:.61, low:.54, high:.68},
-  }}];
-  block('opponents','Deck vs deck',el('div', {},matchupOpponentLinks(entries),matchupOpponentTable(entries)));
-  block('real-pods','Real games',podResultsPart({status:'ready', minimum_games:8, decided:12, wins:4, draws:1,
-    fair_share:.29, range:{low:.13,high:.61}, excluded:2, outside_winners:[]}));
   block('sim-pods','Simulated games',fpResultPart({result:{sides:decks, planned:16, completed:12, state:'stopped',
     summary:{counted:10, draws:1, clock_stops:2, failed_batches:0,
       by_deck:Object.fromEntries(decks.map((deck,i) => [deck.id,{wins:[4,3,2,0][i],rate:[.4,.3,.2,0][i],
@@ -79,16 +68,6 @@ async function verifyHierarchy(page) {
   const strength = await text('library-popular');
   assert.match(strength, /partly tested/i);
   assert.match(strength, /earlier list/i);
-  const rankings = await text('rankings');
-  const rank = rankings.search(/rank 3 of 8/i), rating = rankings.search(/rating/i);
-  assert(rank >= 0 && rank < rating);
-  assert.match(rankings, /likely rank 2–6/i);
-  assert.match(rankings, /Unsettled/);
-  assert.match(await text('opponents'), /95% range/i);
-  const real = await text('real-pods');
-  assert.match(real, /won 4 of 12 decided pods\s+1 draw counted separately/i);
-  assert.match(real, /for these table sizes\s+29.0%/i);
-  assert.match(real, /2 ambiguous or incomplete pods left out/);
   assert.equal(await page.locator('.fp-share').count(), 4);
   const simulated = await text('sim-pods');
   assert.equal(simulated.match(/95%/g)?.length, 1);

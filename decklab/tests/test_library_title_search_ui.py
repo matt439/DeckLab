@@ -55,11 +55,11 @@ class LibraryTitleSearchTests(_Shelf):
           as('matt',MAY.admin);
           const match=extra=>libVisibleDecks(DATA,{...libraryFilters(new URLSearchParams()),...extra}).map(d=>d.title);
           same(match({q:'GRUUL',status:'built',format:'casual',readiness:'ready'}),['Gruul']);
-          same(match({q:'gruul',status:'idea'}),[]);same(match({q:'giada'}),[]);same(match({q:'giada',all:true}),['Giada']);
+          same(match({q:'gruul',status:'idea'}),[]);same(match({q:'giada'}),['Giada']);same(match({q:'giada',all:true}),['Giada']);
           drawLibrary(DATA,libraryFilters(new URLSearchParams('q=otters')));
           assert(!main.textContent.includes('played only by someone else'));
           clear(main);drawLibrary(DATA,libraryFilters(new URLSearchParams('q=giada')));
-          assert(main.textContent.includes('1 deck played only by someone else is hidden.'));
+          same(titles(), ['Giada']);
           assert.equal(libVisibleProducts(DATA,{q:'foundations'}).length,2);
           assert.equal(libVisibleProducts(DATA,{q:'foundations',status:'built'}).length,0);
           assert.equal(libVisibleProducts(DATA,{q:'foundations',format:'commander'}).length,0);
@@ -86,8 +86,8 @@ class LibraryTitleSearchTests(_Shelf):
     def test_lab_detail_uses_matching_selection_and_clear_restores_prior_deck(self):
         self.run_js(r'''
           as('matt',MAY.admin);window.matchMedia(LIB_LAB_QUERY).matches=true;
-          const asked=[];api=async path=>{asked.push(path);if(path==='/api/library/forge')return {decks:{}};
-            if(path==='/api/tables/stale')return {stale:[],blocked:[],held:[]};if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
+          const asked=[];api=async path=>{asked.push(path);if(path==='/api/library/gauntlet')return {decks:{}, formats:{}};
+            if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
           const filters=libraryFilters(new URLSearchParams('all=1&deck=casual/gruul'));drawLibrary(DATA,filters);await flush();
           const initial=asked.length,input=typeTitle('Ott');await flush();
           assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/otters');
@@ -96,8 +96,8 @@ class LibraryTitleSearchTests(_Shelf):
           const readCount=asked.length;typeTitle('Otters');await flush();assert.equal(asked.length,readCount);
           typeTitle('No matching title');await flush();assert.equal(main.querySelector('.lib-detail'),null);assert.equal(asked.length,readCount);
           clearTitle().click();await flush();assert.equal(search(),input);assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/gruul');
-          assert.equal(asked.length,readCount);assert.equal(asked.filter(path=>path==='/api/library/forge').length,1);
-          assert.equal(asked.filter(path=>path==='/api/tables/stale').length,1);assert.equal(pushes,0);
+          assert.equal(asked.length,readCount);assert.equal(asked.filter(path=>path==='/api/library/gauntlet').length,1);
+          assert.equal(asked.filter(path=>path==='/api/tables/stale').length,0);assert.equal(pushes,0);
         ''')
 
     def test_empty_recovery_clears_query_and_select_filters_but_preserves_sort(self):

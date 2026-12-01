@@ -1,14 +1,17 @@
-/* Deck Lab's page: the deck page's tools and its Matchups tab.
-
-The More menu's exports (copy, download and print the list shown; no deck or inventory writes), the
-library's readiness filter, the play guide's card names (as viewer links, with symbols in the prose), and
-the deck page's Matchups tab (deckMatchupsPart): the matchup screens' results
-for this list, one row per opponent, best first, with the rest folded and "Not played yet against: …"
-(matchups-overview.js deckResultParts), the runs going now, Play a matchup, what Forge's AI can't play and how
-the cards played. "Against the field" (field.js) leaves an opponent met head to head out of its own
-"Not played yet against" (headToHead).
-*/
+/* Deck exports, the play guide and historical Forge duel evidence on the deck. */
 "use strict";
+
+/** The text saved with this deck or revision. It may contain a list, substitution notes, or both. */
+function legacyAlternativeSection(archive, { id = null, open = false, drafts = false } = {}) {
+  if (!archive && !open) return null;
+  return el("details", { id, class: "more legacy-alternative", open: open || null },
+    el("summary", { text: archive && archive.list == null ? "Archived substitution notes" : "Archived Alternative list" }),
+    archive?.list != null ? el("pre", { text: archive.list }) : null,
+    archive?.substitutes ? [archive.list != null ? el("h3", { text: "Substitution notes" }) : null,
+      el("pre", { text: archive.substitutes })] : null,
+    archive ? null : el("p", { text: "No archived list or substitution notes are available here." }),
+    drafts && state.profile ? el("a", { href: "#/help", text: "Recover an unsaved deck draft in Help" }) : null);
+}
 
 function matchesReadiness(deck, filter) {
   if (!filter) return true;
@@ -82,7 +85,8 @@ function playSheet(data) {
   const guide = data.guide;
   if (guide?.changed_on) sheet.append(el("p", {class: "print-warning", text:
     `Guide needs review: the list changed on ${guide.changed_on}. Check its advice against this list.`}));
-  sheet.append(el("p", {text: "Guide notes may discuss both lists; follow their labels."}));
+  if (data.legacy_alternative?.list && guide?.sections?.length) sheet.append(el("p", {
+    text: "Older guide notes may refer to the archived Alternative list." }));
   for (const part of guide?.sections || []) sheet.append(el("h2", {text: part.title}), guideMarkdown(part.markdown));
   return sheet;
 }
@@ -156,11 +160,7 @@ function guideCardText(text) {
 
 // ------------------------------------------------------- the Matchups tab
 
-/** The deck page's Matchups tab: Forge's results for this list, one row per opponent (the pair's best result,
- * best matchup first; the rest folded), the decks it hasn't met yet in one line, the runs going now, Play a
- * matchup, then what Forge's AI can't play in it and how its cards played. The deck page asks for its matchups
- * (/api/deck's slowest part) only now, unless the address opened on this tab. A Beginner Box half links to
- * its pairings instead. */
+/** Saved Forge duels, including earlier lists. A Beginner Box half links to its playable pairings. */
 function deckMatchupsPart(data) {
   const s = data.summary;
   const section = el("section", {class: "deck-section deck-mu", id: "sec-matchups", "aria-labelledby": "h-matchups"},
@@ -186,6 +186,9 @@ function deckMatchupsPart(data) {
     section.append(updates.node);
     watchMatchupUpdates({token, host: () => section, url, view: updates,
       active: () => (m?.running || []).length > 0,
+      onLost(error) {
+        if (token === routeToken && [403, 404].includes(error.status)) route();
+      },
       onFresh(fresh) {
         if (JSON.stringify(fresh.matchups) === JSON.stringify(m)) return;
         m = data.matchups = fresh.matchups;
@@ -203,6 +206,7 @@ function deckMatchupsPart(data) {
       watch();
     }).catch((e) => {
       if (token !== routeToken) return;
+      if ([403, 404].includes(e.status)) { route(); return; }
       place(() => clear(content).append(loadFailed("This list's matchups", e, load)));
     });
   }
@@ -229,21 +233,6 @@ function drawDeckMatchups(host, data, m, retry = null) {
   }
   const version = data.versions.length > 1 ? listName(data.version, true) : "list";
   const running = m.running || [];
-  // "Not played yet against" needs the library's decks: get it once, then draw again with them.
-  if (!state.library) {
-    const token = routeToken;
-    api("/api/decks").then((library) => {
-      if (token !== routeToken) return;           // the page was left: nothing to draw
-      if (!cacheLibrary(state.library || library)) return;
-      if (host.isConnected) {
-        const redraw = () => drawDeckMatchups(host, data, m, retry);
-        if (typeof keepPlace === "function") keepPlace(redraw); else redraw();
-      }
-    }).catch(() => {});
-  }
-  // The tab's one primary action, for a viewer who may start runs (the field's Play is an outlined button).
-  const play = runsAllowed() ? el("div", {class: "actions mu-deck-actions"}, el("a", {class: "btn btn-primary",
-    href: `#/matchups?a=${encodeURIComponent(s.id)}&av=${data.version}`, text: "Simulate a 1v1 matchup"})) : null;
   const flag = pilotFlag(m.ai, s.title, {deckPage: true});
   const otherLine = earlierEngineLine(m);
   const earlier = earlierFlags(m);
@@ -255,9 +244,8 @@ function drawDeckMatchups(host, data, m, retry = null) {
       el("ul", {class: "mu-list"}, running.map((r) => runningRow(r, {against: true})))) : null,
     el("section", {class: "deck-mu-part", "aria-labelledby": "h-mu-results"},
       el("h2", {id: "h-mu-results", text: "Simulated 1v1 matchups"}),
-      el("p", {class: "sub", text: `Forge simulation · ${listName(data.version)}`}),
-      deckResultParts(m, s, version, state.library || null, data.version),
-      play),
+      el("p", {class: "sub", text: "Saved Forge duels against other decks."}),
+      deckResultParts(m, version)),
     otherLine,
     // Folded, unless the earlier games found something to warn about.
     m.ai ? el("details", {class: "more deck-mu-ai", open: earlier ? true : null},
@@ -265,13 +253,4 @@ function drawDeckMatchups(host, data, m, retry = null) {
       aiLimitsParts(m.ai, s.title, {deckPage: true, otherSaid: !!otherLine, earlier})) : null,
     deckCardStats(m, version, {otherSaid: !!otherLine, data}),
     deckDevelopmentPart(data)]);
-}
-
-/** This deck's latest head-to-head result against an opponent (any list), from the deck on screen's
- * matchups, or null. The field part leaves such an opponent out of its "Not played yet against". */
-function headToHead(id) {
-  const m = typeof deckScreen !== "undefined" && deckScreen && deckScreen.data.matchups;
-  if (!m || !m.results) return null;
-  const want = sameDeckId(id || "");
-  return m.results.find((item) => sameDeckId((item.sides[1] || {}).id || "") === want) || null;
 }

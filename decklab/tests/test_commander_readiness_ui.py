@@ -27,8 +27,13 @@ SETUP = PAGE + """
     return data;
   };
   const showReadiness = (data) => {
-    clear(main); location.hash = '#/deck?id=commander/test'; drawDeck(data);
-    return panel('overview').querySelector('.commander-readiness');
+    clear(main);
+    location.hash = versionHref(data, data.version, {tab: 'analysis'});
+    state.cards = new Map(Object.values(data.sections).flat().filter(line => line.card)
+      .map(line => [line.name, line.card]));
+    const section = commanderReadiness(data);
+    if (section) main.append(section);
+    return section;
   };
   const summaryText = (node) => node.querySelector('.commander-brackets').textContent;
   const combo = (names, changes = {}) => ({names, results:['Infinite damage','Infinite lifegain','Infinite storm count'],
@@ -46,13 +51,9 @@ class CommanderReadinessUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_verdict_and_key_cards_lead_and_the_summary_distinguishes_aim_from_certification(self):
+    def test_summary_distinguishes_the_declared_aim_and_detected_minimum(self):
         self.run_js("""
           const node = showReadiness(readinessPage());
-          const overview = panel('overview').children;
-          assert(overview[0].matches('.deck-overview-stats'));
-          assert(overview[1].matches('.deck-key'));
-          assert(overview.indexOf(node) > 1);
           const brackets = node.querySelector('.commander-brackets');
           same(brackets.querySelectorAll('dt').map(n => n.textContent), ['Declared bracket aim', 'Detected minimum']);
           same(brackets.querySelectorAll('dd').map(n => n.textContent), ['Bracket 2', 'Bracket 1 or 2 (theme and intent decide)']);
@@ -108,19 +109,21 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(issue.textContent.startsWith('Deck rules need attention before play99 cards'));
           assert(issue.textContent.includes('bracket checks are also incomplete'));
           assert(unknown.querySelector('details').textContent.includes('Cards without data: Mystery Card'));
-          assert.equal(issue.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=stats');
+          assert.equal(issue.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=analysis');
           const partial = readinessPage({unknown_cards:['Mystery Card']});
           assert(showReadiness(partial).children[1].textContent.startsWith('Deck rules are only partly checked'));
-          const missing = readinessPage(); missing.stats = null; missing.version = 'owned';
-          const unavailable = showReadiness(missing);
+          const missing = readinessPage(); missing.stats = null;
+          clear(main); location.hash = versionHref(missing, 'target', {tab: 'analysis'});
+          drawDeck(missing, deckViewOf(parseHash().params));
+          const unavailable = panel('analysis').querySelector('.commander-readiness');
           assert(unavailable.children[1].textContent.startsWith('Commander checks are unavailable'));
           assert(summaryText(unavailable).includes('Declared bracket aimBracket 2Detected minimumUnknown'));
           const check = unavailable.querySelector('a');
-          assert.equal(check.textContent, 'Check deck');
-          assert.equal(check.getAttribute('href'), '#/deck?id=commander%2Ftest&v=owned&tab=stats');
+          assert.equal(check.textContent, 'Review rules');
+          assert.equal(check.getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=analysis');
           check.click();
-          assert.equal(tab('stats').getAttribute('aria-selected'), 'true');
-          assert.equal(document.activeElement, panel('stats').querySelector('#sec-stats'));
+          assert.equal(tab('analysis').getAttribute('aria-selected'), 'true');
+          assert.equal(document.activeElement, panel('analysis').querySelector('#sec-stats'));
         """)
 
     def test_a_raising_combo_qualifies_the_floor_and_is_named_once_in_the_evidence(self):
@@ -357,8 +360,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           const planned = readinessPage({minimum:3,game_changers:[{name:'Bolt',qty:1}]});
           planned.owned = null;  // the list's checks remain visible without inventory permission
           assert(showReadiness(planned).querySelector('details').textContent.includes('Game Changers: Bolt'));
-          const now = readinessPage(); now.version = 'owned';
+          const now = readinessPage();
           assert(showReadiness(now).querySelector('details').textContent.includes('Game Changers: none found'));
           assert.equal(commanderReadiness(makePage()),null);
-          assert.equal(overviewParts(makePage()).filter(Boolean).some(n => n.classList.contains('commander-readiness')),false);
+          assert.equal(showReadiness(makePage()),null);
         """)

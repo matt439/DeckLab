@@ -46,10 +46,6 @@ class EditorTests(unittest.TestCase):
         # Identity and badge each get a full line; tools no longer consume the name's remaining width.
         self.assertIn('"card card card"', row)
         self.assertIn('"badge badge badge"', row)
-        # The list switch stays one row while it fits, and wraps its words rather than widening the page.
-        switch = _rule(css, ".edit-head .version-pick .segmented > *")
-        self.assertIn("white-space: normal", switch)
-        self.assertIn("min-width: 0", switch)
 
 
 class NamesAndLandmarksTests(unittest.TestCase):
@@ -59,11 +55,11 @@ class NamesAndLandmarksTests(unittest.TestCase):
         self.assertNotIn("aria-expanded", _function(_text("global-search.js"), "gsBox"))
         self.assertNotIn('setAttribute("aria-expanded"', _function(_text("global-search.js"), "gsShow"))
 
-    def test_accessory_parts_are_named_with_their_owner(self):
+    def test_accessory_kind_sections_are_named_by_their_headings(self):
         update = _function(_text("accessories.js"), "updateAccessories")
-        self.assertIn('"aria-labelledby": `${ownerId} ${id}`', update)
-        self.assertIn('el("h3", { id, text:', update)
-        self.assertIn("font-size", _rule(_text("accessories.css"), ".acc-section > h3"))
+        self.assertIn('"aria-labelledby": id', update)
+        self.assertIn('el("h2", { id, text:', update)
+        self.assertIn("font-size", _rule(_text("accessories.css"), ".acc-section > h2"))
 
     def test_each_queue_table_region_has_its_own_name(self):
         present = _function(_text("shopping-queue.js"), "shopQueuePresentation")

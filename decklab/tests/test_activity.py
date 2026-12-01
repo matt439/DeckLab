@@ -25,7 +25,7 @@ from decklab.lib.state.memory import MemoryStore
 from decklab.tests import db_support
 
 PROFILES = [
-    {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
+    {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": True},
     {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "space": "home"},
     {"id": "user2", "name": "User2", "plays_as": None, "role": "member", "space": "user2"},
 ]
@@ -305,6 +305,17 @@ class WishlistPrivacyTests(_Store):
 
 class SummaryTests(_Store):
 
+    def test_archived_loan_activity_keeps_borrowers_and_notes_private(self):
+        key = {"space_id": "user2", "id": "a" * 32}
+        record = {**key, "name": "Llanowar Elves", "set_code": "fdn", "collector_number": "227",
+                  "finish": "nonfoil", "quantity": 1, "borrower": "PRIVATE BORROWER", "notes": "PRIVATE NOTE",
+                  "lent_on": "2026-11-11", "returned_on": None}
+        change = _change([_row("card_loan", "INSERT", key, after=record)], actor="user2")
+        own = activity.visible_change(change, USER2S, BY_ID)
+        self.assertIsNotNone(own)
+        self.assertNotIn("PRIVATE", json.dumps(own))
+        self.assertIsNone(activity.visible_change(change, {"space": "home", "profile": "matt", "system": True}, BY_ID))
+
     def test_summaries_in_plain_words(self):
         s = self.store
         s.settings_put("matt", {"theme": "system"}, MATT, "Set")
@@ -414,7 +425,7 @@ class FixtureRowTests(unittest.TestCase):
                     self.assertNotIn("Otters", json.dumps(shown))
         self.assertIsNone(activity.visible_change(change, {"space": "user3", "profile": "user3"}, BY_ID))
         # Who saved it goes only to the space that recorded it (home's, a game saved before
-        # E10-S32 with a home side), as the Game log's updated_by: User2 is told "someone".
+        # E10-S32 with a home side), as in the historical download: User2 is told "someone".
         self.assertEqual({k: activity.visible_change(change, USER2S, BY_ID)[k] for k in ("actor", "actor_name")},
                          {"actor": None, "actor_name": activity.SOMEONE})
         self.assertNotIn("Matt", json.dumps(activity.visible_change(change, USER2S, BY_ID)))
@@ -473,8 +484,7 @@ class FixtureRowTests(unittest.TestCase):
         for scope in (HOME, USER2S):
             self.assertIsNone(activity.visible_change(change, scope, BY_ID))
 
-    def test_play_records_ask_the_game_logs_rule(self):
-        # One rule for the Game log and the Activity page (permissions.sees_play_record).
+    def test_play_records_use_the_common_ownership_rule(self):
         row = _row("play_record", "INSERT", {"id": "a" * 32, "kind": "games"},
                    after={"id": "a" * 32, "kind": "games", "content": {}, "revision": 1,
                           "deck_ids": ["casual/gruul", "user2/casual/elves"]})

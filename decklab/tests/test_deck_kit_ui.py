@@ -29,20 +29,21 @@ class DeckKitUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_an_idea_overview_explains_when_and_where_kit_is_chosen(self):
+    def test_an_idea_explains_when_and_where_kit_is_chosen(self):
         self.run_js("""
           api = async () => ({lists: [], sideboards: [], games: [], warnings: [], decks: {}});
-          const page = withKit(); page.version = 'owned'; page.summary.status = 'idea';
-          clear(main); drawDeck(page);
-          const kit = panel('overview').querySelector('.deck-kit');
+          const page = withKit(); page.summary.status = 'idea';
+          page.legacy_alternative = {list:'2 Archived Elf', substitutes:null};
+          clear(main); drawDeck(page, {tab:'cards', filter:'all', part:'legacy'});
+          const kit = panel('cards').querySelector('.deck-kit');
           assert(kit.textContent.includes('Choose sleeves and a deck box when you start building'));
           assert(kit.textContent.includes('finish packing this deck in Build deck.'));
-          assert.equal(kit.querySelector('a').getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=owned');
+          assert.equal(kit.querySelector('a').getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=target');
           assert.equal(kit.querySelectorAll('button').length, 0, 'the hint does not choose kit early');
           assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 0);
         """)
 
-    def test_member_idea_guidance_uses_the_editor_not_home_build_decks(self):
+    def test_member_idea_guidance_opens_its_own_packing_list(self):
         self.run_js("""
           state.profile = {id: 'user2', name: 'User2', role: 'member', space: 'user2'};
           state.profiles = [state.profile];
@@ -50,20 +51,18 @@ class DeckKitUiTests(unittest.TestCase):
             spaces: ['user2'], deck_spaces: ['user2']};
           const page = withKit(); page.summary.status = 'idea';
           page.summary.id = 'user2/casual/test'; page.summary.space = 'user2';
-          for (const version of ['target', 'owned']) {
-            page.version = version;
+          for (const archive of [null, {list:'2 Archived Elf', substitutes:null}]) {
+            page.legacy_alternative = archive;
             const kit = deckKit(page);
-            assert(kit.textContent.includes('Set Status to Building in Edit cards and save'));
-            assert(kit.textContent.includes('Then choose its sleeves and deck box here.'));
+            assert(kit.textContent.includes('Choose sleeves and a deck box when you start building'));
             assert.equal(kit.querySelector('a').getAttribute('href'),
-              `#/edit?id=user2%2Fcasual%2Ftest&v=${version}`);
-            assert(!kit.textContent.includes('Build deck'));
+              '#/assembly?deck=user2%2Fcasual%2Ftest&version=target');
             assert.equal(kit.querySelectorAll('button').length, 0);
             assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 0);
           }
           delete page.summary.space;
-          assert(deckKit(page).querySelector('a').getAttribute('href').startsWith('#/edit?'),
-            'older summaries still use the member editor');
+          assert(deckKit(page).querySelector('a').getAttribute('href').startsWith('#/assembly?deck=user2%2F'),
+            'older summaries still use the member deck space');
           page.summary.read_only = true;
           assert.equal(deckKit(page), null);
           page.summary.read_only = false; state.may.deck_spaces = [];
@@ -84,9 +83,9 @@ class DeckKitUiTests(unittest.TestCase):
           delete page.summary.space;
           assert.equal(deckKit(page), null, 'old summaries use the deck id to check space');
           page.summary = withKit().summary; page.summary.status = 'idea';
-          state.may = {see_accessories: true, deck_spaces: [], home_player: 'wife'};
+          state.may = {see_accessories: true, deck_spaces: []};
           assert.equal(deckKit(page), null, 'someone unable to mark this deck built gets no action hint');
-          state.may.home_player = 'user';
+          state.may.deck_spaces = ['home'];
           assert(deckKit(page));
           page.summary.read_only = true;
           assert.equal(deckKit(page), null);
@@ -107,7 +106,7 @@ class DeckKitUiTests(unittest.TestCase):
           const page = withKit(); page.summary.holder_sha256 = 'a'.repeat(64);
           assert.equal(page.summary.status, 'building');
           clear(main); drawDeck(page);
-          let kit = panel('overview').querySelector('.deck-kit');
+          let kit = panel('cards').querySelector('.deck-kit');
           assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 2);
           assert.equal(kit.querySelectorAll('.deck-kit-choose').length, 2, 'Choose… for sleeves and the deck box');
           assert(!kit.textContent.includes('An idea has no sleeves'));

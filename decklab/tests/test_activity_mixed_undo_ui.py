@@ -21,7 +21,7 @@ class ActivityMixedUndoUiTests(unittest.TestCase):
             tokens:{removed:[tokenRow({front:'Treasure',back:'',quantity:2})],reduced:[]},...extra});
           const mixedSaved=(p,extra={})=>({saved:true,source_id:p.id,expect:p.expect,kind:'mixed',space:p.space,action:p.action,cards:p.cards,
             removed_rows:p.collection.removed.length,restored_rows:p.collection.reduced.length,components:p.components.length,products:p.products.length,
-            tables_refreshed:2,tables_error:false,revision:'9',summary:'Undo change #42: '+p.label,...extra});
+            revision:'9',summary:'Undo change #42: '+p.label,...extra});
           const openMixed=async(p=mixedPreview())=>{const made=mount([candidate(42,{undo:{review:true,kind:'mixed'}})]);const asked=[];
             api=async path=>{asked.push(path);return p;};made.trigger.click();await settle();return{...made,sheet:[...colSheets].at(-1),p,asked};};
           const reason=sheet=>sheet.body.querySelector('input');
@@ -62,13 +62,13 @@ class ActivityMixedUndoUiTests(unittest.TestCase):
           giveReason(sheet,'  Imported\t the wrong file ');assert(sheet.body.textContent.includes('Reason to be saved: Imported the wrong file'));
           save(sheet).click();await settle();
           same(sent,[['/api/activity/mixed-undo',{id:42,expect:'a'.repeat(64),reason:'Imported the wrong file'}]]);
-          assert(sheet.body.textContent.includes('Undo saved as a new change.'));assert(sheet.body.textContent.includes('Updated availability for 2 decks.'));
+          assert(sheet.body.textContent.includes('Undo saved as a new change. '+mixedSaved(p).summary));
           assert(button(sheet.dialog,'Done'));
         ''')
 
     def test_an_answer_that_does_not_match_the_preview_needs_a_reload(self):
         self.run_js(r'''
-          for(const extra of [{removed_rows:0},{action:'receipt_undo'},{cards:4},{tables_refreshed:-1},{kind:'collection'},{saved:false}]){
+          for(const extra of [{removed_rows:0},{action:'receipt_undo'},{cards:4},{revision:''},{kind:'collection'},{saved:false}]){
             const {sheet,p}=await openMixed();apiWrite=async()=>mixedSaved(p,extra);giveReason(sheet);save(sheet).click();await settle();
             assert(button(sheet.dialog,'Reload Activity'),JSON.stringify(extra));assert(!sheet.body.textContent.includes('Undo saved'));
           }

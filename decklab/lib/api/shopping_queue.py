@@ -11,6 +11,7 @@ snapshots say about it.
 """
 from decklab.lib import cards, config, inventory, purchases
 from decklab.lib.inventory import orders as order_ops  # registers watchlist.set/remove
+from decklab.lib.shops.rows import is_token
 
 from . import guard
 from .card_lookup import _pickable
@@ -182,14 +183,10 @@ def save_queue_state(body):
         result["warnings"] = common._scrub(warnings)
     if action != "remove":
         current_item = after.watchlist.rows[row - 1]
-        from .reprints import evidence
-        result["reprints"] = evidence({key: current_item.text(key) for key in purchases.QUEUE_FIELDS}, queued=True)
         from .shop_prices import capture, for_row, for_row_shops
         captured, queued = capture(), {key: current_item.text(key) for key in purchases.QUEUE_FIELDS}
-        if captured:
-            from .shopping_missing import is_token as _is_token
-            if _is_token(queued):       # a token row's shop lines say tokens aren't checked (E5-S33)
-                queued["is_token"] = True
+        if captured and is_token(queued):
+            queued["is_token"] = True
         shown = for_row(queued, captured) if captured else None
         if shown is not None:
             result["shop_snapshot"] = shown
@@ -201,14 +198,11 @@ def save_queue_state(body):
     result["action"] = action
     if action != "remove":
         item = after.watchlist.rows[row - 1]
-        result["item"] = {key: item.text(key) for key in purchases.QUEUE_FIELDS}
+        result["item"] = {key: item.text(key) for key in purchases.QUEUE_FIELDS if key != "buy_under_aud"}
         result["item"]["quantity"] = int(item.text("quantity"))
-        if result["reprints"] is not None:
-            result["item"]["reprints"] = result["reprints"]
         for key in ("shop_snapshot", "shop_snapshots"):
             if key in result:
                 result["item"][key] = result[key]
-        from .shopping_missing import is_token
         if is_token(result["item"]):
             result["item"]["is_token"] = True
         result["state"] = item.state

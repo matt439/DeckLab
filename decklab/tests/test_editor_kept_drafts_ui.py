@@ -43,6 +43,28 @@ class KeptDraftUiTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, keyboard.FIXTURE + SERVER + scenario)
 
+    def test_kept_private_substitution_draft_stays_recoverable_until_explicit_download(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          const draft=draftRecord(ed);draft.base.prose.substitutes='Original';
+          draft.prose={notes:'My updated plan',substitutes:'Private swap memo'};
+          const record={content:draft,saved_at:'2026-11-02T01:00:00Z',device:'iPad',started:{revision:4,current:true}};
+          server.rev=2;server.draft=record;await loadKeptDraft(ed);
+          setQty(ed.lists.Deck[0].uid,6);ask=async()=>'resume';
+          await resumeKeptDraft(ed);assert.equal(editor,null);
+          const key=draftKey(ed), deviceDraft=local.get(key);
+          assert.equal(JSON.parse(deviceDraft).lists.Deck[0].qty,6);
+          assert(!text().includes('Private swap memo'));assert.equal(server.posts.length,0);
+          closeEditor();assert.equal(local.get(key),deviceDraft);assert.equal(JSON.stringify(server.draft),JSON.stringify(record));
+          const downloads=[];downloadJsonFile=data=>downloads.push(structuredClone(data));
+          button(main,'Download original draft and resume').click();
+          assert.equal(JSON.stringify(downloads[0].kept),JSON.stringify(record));assert.equal(editor.prose.notes,'My updated plan');
+          assert(!JSON.stringify(draftBody()).includes('Private swap memo'));assert.equal(server.posts.length,0);
+          // Another device replaced this draft after it was opened. A later save cannot clear that copy.
+          server.rev++;server.draft={...record,device:'Second device'};
+          await discardKeptAfterSave(editor);assert.equal(server.draft.device,'Second device');
+        ''')
+
     def test_kept_on_one_device_resumed_on_the_other_and_published_by_saving(self):
         self.run_js(r'''
           let ed=full();await flush();
@@ -259,15 +281,17 @@ class KeptDraftUiTests(unittest.TestCase):
           assert.equal(editor.mode,'edit');
         """)
 
-    def test_a_new_decks_draft_follows_the_space_chosen(self):
+    def test_new_deck_drafts_follow_only_the_current_profile_and_collection(self):
         self.run_js(r"""
           const reads=[];
           api=async path=>{reads.push(path);return {available:true,space:'x',source:null,revision:0,draft:null};};
-          state.may={...state.may,create:[{space:'home',player:'wife'},{space:'other',player:null}]};
-          startEditor({mode:'new',kind:'casual',restoreDraft:false});await flush();
-          assert.equal(reads.at(-1),'/api/deck/new-draft?space=home');
-          main.querySelectorAll('button').find(node=>node.dataset&&node.dataset.space==='other').click();await flush();
-          assert.equal(reads.at(-1),'/api/deck/new-draft?space=other');same(editor.kept.at.body,{space:'other'});
+          for (const profile of [state.profiles[1],state.profiles[2]]) {
+            state.profile=profile; state.may={...state.may,create:[{space:profile.space}]};
+            startEditor({mode:'new',kind:'casual',space:'elsewhere',restoreDraft:false});await flush();
+            assert.equal(reads.at(-1),'/api/deck/new-draft?space='+profile.space);
+            same(editor.kept.at.body,{space:profile.space});assert.equal(editor.profile,profile.id);
+            assert(!main.querySelector('button[data-space]'));
+          }
         """)
 
 

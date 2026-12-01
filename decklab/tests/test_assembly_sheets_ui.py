@@ -8,7 +8,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 CHOICES = SETUP + """
-  state.may = {admin:true, accessories:true, see_accessories:true, see_inventory:['home']};
+  state.may = {spaces:['home'], admin:true, accessories:true, see_accessories:true, see_inventory:['home']};
   let view;
   const renderPlan = renderAssemblyPlan;
   renderAssemblyPlan = (current, data) => { view = current; renderPlan(current, data); };
@@ -17,14 +17,14 @@ CHOICES = SETUP + """
   const select = label => sheet().body.querySelectorAll('select').find(input => input.getAttribute('aria-label') === label);
   const kitReview = data => {
     data.completion.review = true;
-    data.completion.decks.forEach(deck => Object.assign(deck, {versions:['target','owned'],owner:'matt',
+    data.completion.decks.forEach(deck => Object.assign(deck, {versions:['target','owned'],
       kit:{sleeves:null,deck_box:null,need:75,editable:true}}));
     return data;
   };
-  const accessory = (id, kind, quantity=100, owner='matt') => ({id,kind,quantity,owner,label:id,used_by:[],capacity:80});
+  const accessory = (id, kind, quantity=100, editable=true) => ({id,kind,quantity,editable,label:id,used_by:[],capacity:80});
   api = async path => { assert.equal(path,'/api/accessories'); return {items:[
-    accessory('Sleeves','sleeves'),accessory('Shared','sleeves',75,'shared'),
-    accessory('Private','sleeves',100,'user1'),accessory('Box','deck_box',1)]}; };
+    accessory('Sleeves','sleeves'),accessory('Shared','sleeves',75),
+    accessory('Public kit from another collection','sleeves',100,false),accessory('Box','deck_box',1)]}; };
   const withStandins = (data, rows=[], retired=[]) => {
     data.decks[0].standins = {rows,retired,choices:rows,version:'target',editable:true,sha256:'s'.repeat(64),
       needs:[{for:'Beta',qty:1,suggestion:'Alpha'}],candidates:[{name:'Alpha',free:2}],warnings:[]};
@@ -49,7 +49,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
           builtButton().click(); builtButton().click(); await settle();
           assert.equal(assemblySheets.size,1); assert.equal(posts.length,0);
-          assert(!sheet().body.textContent.includes('Private'));
+          assert(!sheet().body.textContent.includes('Public kit from another collection'));
           assert(sheet().body.textContent.includes('25 spare'));
           action('Cancel').click(); await settle(); assert.equal(posts.length,0);
           assert.equal(builtBlocked(),false); same(checked(),['true']);
@@ -63,11 +63,28 @@ class AssemblySheetsUiTests(unittest.TestCase):
           same(checked(),['true']); assert.equal(assemblySheets.size,0);
         """)
 
+    def test_transfer_review_names_both_boxes_and_cancel_keeps_them_as_they_were(self):
+        self.run_js("""
+          const donor=item('casual/b'),recipient=item();
+          donor.title=recipient.title='Same title';
+          recipient.steps[0].storage=0;
+          recipient.steps[0].transfers=[{from:donor.id,from_title:donor.title,quantity:1,
+            printings:[{quantity:1,label:'FDN 227 foil'}]}];
+          const data=kitReview(plan([donor,recipient])),posts=[];
+          mockApi(async(path,body)=>{posts.push(path);return {built:data.completion.decks,plan:completed(data),warnings:[],tables:{}};});
+          drawAssembly(data,routeToken);await settle();checkCards();await settle();
+          builtButton().click();await settle();
+          assert(sheet().body.textContent.includes('1 × Alpha from Same title (casual/b) to Same title (casual/a) · 1 × FDN 227 foil'));
+          action('Cancel').click();await settle();same(posts,[]);
+          builtButton().click();await settle();action('Mark 2 decks built').click();await settle();
+          same(posts,['/api/assembly/built']);
+        """)
+
     def test_sleeves_another_deck_has_are_warned_about_before_marking_built(self):
         # Matt, 2026-10-19: choosing sleeves already in use warns first; Cancel saves nothing.
         self.run_js("""
           const data = kitReview(plan()); const posts=[];
-          api = async () => ({items:[{...accessory('Shared','sleeves',100,'shared'),
+          api = async () => ({items:[{...accessory('Shared','sleeves',100),
             used_by:[{holder:'casual/other',title:'Other Deck'}]}]});
           mockApi(async(path,body)=>{posts.push([path,body]);return {built:data.completion.decks,plan:completed(data),warnings:[],tables:{}};});
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
@@ -100,17 +117,14 @@ class AssemblySheetsUiTests(unittest.TestCase):
           action('Cancel').click(); await settle();
         """)
 
-    def test_changing_built_list_returns_to_the_plan_without_a_write(self):
+    def test_legacy_lists_cannot_be_chosen_in_the_final_physical_review(self):
         self.run_js("""
-          const data=kitReview(plan()); const posts=[];
-          mockApi(async(path,body)=>{posts.push([path,body]);return plan([item('casual/a','owned')]);});
-          drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
+          drawAssembly(kitReview(plan()),routeToken); await settle(); checkCards(); await settle();
           builtButton().click(); await settle();
-          const input=select('Elves: built list'); input.value='owned'; input.fire('change'); await settle();
-          assert.equal(assemblySheets.size,0); assert.equal(posts.length,0);
-          assert(builtBlocked()); flushTimers(); await settle();
-          same(posts,[['/api/assembly/preview',{decks:[{id:'casual/a',version:'owned'}]}]]);
-          same(checked(),['false']);
+          assert(sheet().dialog.isConnected);
+          assert(!select('Elves: built list'));
+          assert(select('Elves: sleeves'));
+          action('Cancel').click(); await settle();
         """)
 
     def test_a_selected_holder_can_release_its_box_for_another_selected_deck(self):
@@ -138,7 +152,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
           builtButton().click(); await settle(); const old=sheet();
           state.profile={id:'user1',space:'home'}; closeAssemblySheets();
           receive({items:[accessory('Private','sleeves')]}); await settle();
-          assert(old.closed); assert(!old.body.textContent.includes('Private'));
+          assert(old.closed); assert(!old.body.textContent.includes('Public kit from another collection'));
           assert.equal(posts.length,0); assert.equal(view.reviewing,false);
         """)
 

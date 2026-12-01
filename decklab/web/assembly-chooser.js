@@ -4,7 +4,7 @@
 const packingChoosers = new Set();
 
 function packChooserHere(view) {
-  return !view.chooserState?.disposed && assemblyActive(view) && seesHomeInventory(state.may);
+  return !view.chooserState?.disposed && assemblyActive(view) && canPackCollection();
 }
 
 function packChooserCanChange(view, node) {

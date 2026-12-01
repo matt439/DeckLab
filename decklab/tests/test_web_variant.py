@@ -112,6 +112,20 @@ class VariantScriptTests(unittest.TestCase):
         self.assertEqual(found[3], {"show": True, "ok": False, "why": "Keep the same number of cards to test a change"})
         self.assertEqual(found[4], {"show": False})
 
+    def test_switching_commanders_within_the_list_is_a_playable_change(self):
+        old = {"qty": 1, "name": "Old leader"}
+        new = {"qty": 1, "name": "New leader"}
+        saved = {"Commander": [old], "Deck": [new]}
+        moved = {"Commander": [new], "Deck": [old]}
+        both = {"Commander": [new, old], "Deck": []}
+        ok, chips, resized = _run_page([self.state(saved, moved, "commander"),
+                                       "vtDraftChips(editor)", self.state(saved, both, "commander")], self.NAMES)
+        self.assertEqual(json.loads(ok), {"show": True, "ok": True, "why": None})
+        self.assertIn("Commander change−1 Old leader+1 New leader", chips)
+        self.assertIn("Main deck change−1 New leader+1 Old leader", chips)
+        self.assertEqual(json.loads(resized), {"show": True, "ok": False,
+                                              "why": "Keep the same number of commanders to test a change"})
+
     def test_words_and_the_change(self):
         calls = ["vtChangeWords({remove: [[1, 'Fiery Annihilation']], add: [[1, 'Rabid Gnaw']]}).join(', ')",
                  "vtPoints(0.024) + ' ' + vtPoints(-0.006) + ' ' + vtPoints(0)",
@@ -149,7 +163,7 @@ class VariantScriptTests(unittest.TestCase):
         self.assertIn("Better against the field", verdict)
         self.assertIn("Pairing the games saved about 50%", verdict)
         self.assertIn("didn't get the same games (30 of 1,800", verdict)
-        self.assertIn("Simulate more games", verdict)
+        self.assertNotIn("Simulate more games", verdict)
         self.assertIn("Save this change", verdict)
         self.assertIn("1,800 of up to 14,400 games", playing)
         self.assertIn("Next check at 400 games a deck", playing)
@@ -243,7 +257,7 @@ class VariantScriptTests(unittest.TestCase):
                      paired={"saved_share": 0.8, "n": 200}),
                 dict(other, paired={"saved_share": 0.2, "n": 0}),
                 dict(other, title="Dropped", dropped="Unavailable", paired={"saved_share": 1})]
-        data = json.dumps(dict(self.POPULAR, opponents=rows, distinct_matchups=2,
+        data = json.dumps(dict(self.POPULAR, may_extend=True, opponents=rows, distinct_matchups=2,
                                test=dict(self.POPULAR["test"], looks=[], outcome=None, needs_recheck=True)))
         rendered, how, verdict = _run_page([f"vtRows({data})", f"vtHowItWorks({data})",
                                             f"vtVerdictPanel({{}}, {data})"], self.NAMES)
@@ -252,19 +266,6 @@ class VariantScriptTests(unittest.TestCase):
             self.assertIn(label, rendered)
         self.assertIn("saved about 50%", how)
         self.assertIn("Simulate more games", verdict)
-
-    def test_the_sheet_offers_popular_decks(self):
-        sheet = _function(SCRIPT, "vtOpenTestSheet")
-        # Asked once as it opens; offered only when the server says the sample is available, with its size.
-        self.assertIn("estimateFor(VT_POPULAR).then(", sheet)
-        self.assertIn("if (!current() || !est?.available || !est.opponents) return;", sheet)
-        self.assertIn('popular ? radio("vt-against", VT_POPULAR, `Against popular decks (${size(popular)})`',
-                      sheet)
-        # Start sends "gauntlet" itself (the server resolves the standard sample); a deck stays {id, version}.
-        self.assertIn('const against = named(pick.against) ? { id: pick.against, version: "target" } : pick.against;', sheet)
-        # A late estimate answer for an earlier choice never redraws the sheet.
-        self.assertIn("const selected = () => current() && request === asked;", sheet)
-        self.assertIn('const VT_POPULAR = "gauntlet";', SCRIPT)
 
     def test_one_scale_coloured_by_verdict(self):
         # Every difference bar on the page shares one span (the widest end, rounded up to 5 points) and its axis;
@@ -279,153 +280,105 @@ class VariantScriptTests(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "needs Node.js")
-class VariantSavedSampleSheetTests(unittest.TestCase):
+class VariantStandardSampleSheetTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, r'''
-          const sid='sample:000000000039', custom='gauntlet:'+sid;
           const requests=[],writes=[];
-          const estimate=(against,opponents,extra={})=>({against,opponents,available:opponents>0,...extra});
-          let savedEstimate=async()=>estimate(custom,1);
-          let standardEstimate=async()=>estimate('gauntlet',2);
-          let fieldEstimate=async()=>estimate('field',3);
-          let launched=async()=>({test:{test:'a'.repeat(64)}});
+          const estimate=(opponents,extra={})=>({against:'gauntlet',opponents,available:opponents>0,...extra});
+          let read=async()=>estimate(2), launch=async()=>({test:{test:'a'.repeat(64)}});
           api=async path=>{
             if(!path.startsWith('/api/variant/estimate?'))return {};
             const q=new URLSearchParams(path.split('?')[1]);
-            const against=q.get('against');
-            requests.push([q.get('id'),q.get('version'),against]);
-            if(against===custom)return savedEstimate();
-            if(against==='gauntlet')return standardEstimate();
-            if(against==='field')return fieldEstimate();
-            return estimate(against,2);
+            requests.push([q.get('id'),q.get('version'),q.get('against')]);
+            return read();
           };
-          apiWrite=async (path,body)=>{writes.push({path,body});return launched();};
-          load=(path,token,show)=>{assert.equal(path,'/api/deck/edit?id=casual%2Fsample');show(view());};
-          state.library={decks:[]};state.simulations={may_start:true};syncRunsPill=()=>{};
+          apiWrite=async (path,body)=>{writes.push({path,body});return launch();};
+          const fingerprint='b'.repeat(64);
+          load=(path,token,show)=>{assert.equal(path,'/api/deck/edit?id=casual%2Fsample');
+            show(view({forge_lists:{target:fingerprint}}));};
+          state.library=null;state.simulations={may_start:true};syncRunsPill=()=>{};
           const drain=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
-          const data={catalogue:{},sample:{id:sid,saved:true,decks:2},is_standard:false};
-          const context={id:'casual/sample',version:'owned',canTestChange:true};
-          function openTest(useSaved=true) {
-            const handoff=gtTrySampleChange(context,data);
-            assert(handoff.textContent.includes('Try a change against this sample'));
-            location.hash=useSaved?handoff.querySelector('a').getAttribute('href'):editHref(context.id,context.version);
+          function openTest(suffix='') {
+            location.hash=editHref('casual/sample','target')+suffix;
             showEditor(parseHash().params,routeToken);
             const ed=editor;
             setQty(ed.lists.Deck[0].uid,3);
             setQty(ed.lists.Deck[1].uid,57);
             const draft=JSON.stringify(draftBody());
             ed.dom.forgeTest.vt.button.click();
-            const dialog=document.querySelector('.vt-sheet')||document.querySelector('dialog');
+            const dialog=document.querySelector('dialog');
             return {ed,draft,dialog,start:button(dialog,'Start')};
           }
         ''' + scenario)
 
-    def test_standard_sample_leads_when_available_without_overriding_an_explicit_choice(self):
+    def test_first_deck_can_start_only_after_the_standard_opponents_are_confirmed(self):
         self.run_js(r'''
           let release;
-          standardEstimate=()=>new Promise(resolve=>{release=resolve;});
-          let {dialog,start}=openTest(false);
-          assert(start.disabled);await drain();assert(start.disabled);
-          standardEstimate=async()=>estimate('gauntlet',2);
-          release(estimate('gauntlet',2));await drain();
-          assert(dialog.querySelector('input[value="gauntlet"]').getAttribute('checked')!==null);
-          start.click();await drain();assert.equal(writes[0].body.against,'gauntlet');
-          closeAllSheets();
-
-          standardEstimate=()=>new Promise(resolve=>{release=resolve;});
-          ({dialog,start}=openTest(false));await drain();
-          const field=dialog.querySelector('input[value="field"]');
-          assert(field.getAttribute('checked')!==null);
-          field.click();await drain();
-          release(estimate('gauntlet',2));await drain();
-          assert(dialog.querySelector('input[value="field"]').getAttribute('checked')!==null);
-          start.click();await drain();assert.equal(writes[1].body.against,'field');
-        ''')
-
-    def test_unavailable_explicit_field_requires_a_new_choice(self):
-        self.run_js(r'''
-          let releaseField;
-          fieldEstimate=()=>new Promise(resolve=>{releaseField=resolve;});
-          const {dialog,start}=openTest(false);
-          dialog.querySelector('input[value="field"]').click();
-          releaseField(estimate('field',0));await drain();
-          assert(dialog.querySelector('input[value="field"]').getAttribute('checked')!==null);
-          assert(dialog.textContent.includes('The household field is unavailable.'));
-          assert(start.disabled);start.click();assert.equal(writes.length,0);
-          dialog.querySelector('input[value="gauntlet"]').fire('change');await drain();
-          assert(!start.disabled);start.click();await drain();
-          assert.equal(writes[0].body.against,'gauntlet');
-        ''')
-
-    def test_the_current_testing_sample_is_selected_and_only_start_sends_it(self):
-        self.run_js(r'''
-          assert.equal(gtTrySampleChange(context,{...data,is_standard:true}),null);
-          assert.equal(gtTrySampleChange(context,{...data,sample:{id:sid,saved:false}}),null);
-          assert.equal(gtTrySampleChange({...context,canTestChange:false},data),null);
-          const {ed,draft,dialog,start}=openTest();
-          assert(start.disabled);assert.equal(writes.length,0);await drain();
-          assert.equal(ed.version,'owned');
-          same(requests.map(r=>r.slice(0,2)),[['casual/sample','owned'],['casual/sample','owned'],['casual/sample','owned']]);
-          same(requests.map(r=>r[2]),['field','gauntlet',custom]);
-          assert(dialog.querySelector('input[value="'+custom+'"]').getAttribute('checked')!==null);
-          assert(dialog.textContent.includes('Saved popular-deck sample (1 deck)'));
-          assert(!start.disabled);assert.equal(writes.length,0);
-          start.click();start.click();await drain();
-          assert.equal(writes.length,1);
+          read=()=>new Promise(resolve=>{release=resolve;});
+          const {ed,draft,dialog,start}=openTest('&gsample=sample:000000000039');
+          assert(start.disabled);await drain();assert(start.disabled);same(writes,[]);
+          release(estimate(3,{distinct_matchups:2}));await drain();
+          assert(dialog.textContent.includes('Standard outside opponents'));
+          assert(dialog.textContent.includes('3 decks (2 distinct matchups)'));
+          assert(!dialog.querySelector('input[value="field"]'));
+          assert(!dialog.querySelector('select'));same(requests,[['casual/sample','target','gauntlet']]);
+          start.click();start.click();await drain();assert.equal(writes.length,1);
           assert.equal(writes[0].path,'/api/variant/run');
-          assert.equal(writes[0].body.id,ed.id);
-          assert.equal(writes[0].body.version,'owned');
-          assert.equal(writes[0].body.against,custom);
+          assert.equal(writes[0].body.against,'gauntlet');
+          assert.equal(writes[0].body.expected_card_sha,fingerprint);
+          assert.equal(writes[0].body.id,ed.id);assert.equal(writes[0].body.version,'target');
           assert.equal(JSON.stringify(draftBody()),draft);
           assert(dialog.textContent.includes('The test has started'));
           const see=button(dialog,'See the test'),hash=location.hash;
           start.fire('click');await drain();assert.equal(writes.length,1);
-          closeAllSheets();
-          assert(!dialog.isConnected);
-          see.fire('click');assert.equal(location.hash,hash);
+          closeAllSheets();see.fire('click');assert.equal(location.hash,hash);
         ''')
 
-    def test_sample_with_shared_lists_shows_its_distinct_matchup_count(self):
+    def test_unavailable_standard_opponents_never_start_another_workflow(self):
         self.run_js(r'''
-          savedEstimate=async()=>estimate(custom,3,{distinct_matchups:2});
-          const {dialog,start}=openTest(); await drain();
-          assert(dialog.textContent.includes('Saved popular-deck sample (3 decks, 2 distinct matchups)'));
-          assert(!start.disabled);
-        ''')
-
-    def test_unavailable_sample_or_estimate_keeps_the_draft_and_blocks_start(self):
-        self.run_js(r'''
-          for(const message of ["There's no saved gauntlet sample with that id.",
-              "That popular-decks sample is for commander decks, not constructed.", "Fixture estimate request failed."]) {
-            savedEstimate=async()=>{
-              if(message.startsWith('Fixture'))throw Error(message);
-              return estimate(custom,0,{problem:message});
-            };
-            const {ed,draft,dialog,start}=openTest();
-            await drain();
-            assert(dialog.textContent.includes(message));
-            assert(start.disabled);start.fire('click');
-            assert.equal(writes.length,0);assert.equal(editor,ed);
-            assert.equal(JSON.stringify(draftBody()),draft);
+          for(const reply of [estimate(0,{problem:'Build the outside catalogue first.'}),
+              {available:true,opponents:3,against:'field'}]) {
+            read=async()=>reply;
+            const {ed,draft,dialog,start}=openTest();await drain();
+            assert(dialog.textContent.includes(reply.problem || 'did not confirm'));
+            assert(start.disabled);start.fire('click');await drain();
+            assert.equal(editor,ed);assert.equal(JSON.stringify(draftBody()),draft);
             button(dialog,'Cancel').click();
           }
+          same(requests.map(r=>r[2]),['gauntlet','gauntlet']);same(writes,[]);
         ''')
 
-    def test_refused_start_keeps_the_draft_and_drops_an_earlier_estimate(self):
+    def test_policy_changes_while_the_estimate_is_loading_and_while_ready(self):
         self.run_js(r'''
-          let initial;
-          savedEstimate=()=>new Promise(resolve=>{initial=resolve;});
-          const {ed,draft,dialog,start}=openTest();
-          await drain();
-          dialog.querySelector('input[value="gauntlet"]').fire('change');await drain();
-          savedEstimate=async()=>estimate(custom,1);
-          dialog.querySelector('input[value="'+custom+'"]').fire('change');await drain();
-          initial(estimate(custom,0,{problem:'Old estimate'}));await drain();
-          assert(!dialog.textContent.includes('Old estimate'));assert(!start.disabled);
-          launched=async()=>{throw new ApiError(403,'Fixture start refusal');};
-          start.click();await drain();
-          assert(dialog.textContent.includes('Fixture start refusal'));assert(!start.disabled);
-          assert.equal(writes.length,1);assert.equal(writes[0].body.against,custom);
+          let release;read=()=>new Promise(resolve=>{release=resolve;});
+          const {start,dialog}=openTest();
+          renderSimulations({may_start:false,why_not:'Paused for now.'});
+          assert(start.disabled);assert(dialog.textContent.includes('Paused for now.'));
+          release(estimate(2));await drain();assert(start.disabled);
+          renderSimulations({may_start:true});assert(!start.disabled);
+          renderSimulations({may_start:false,why_not:'Paused again.'});
+          assert(start.disabled);start.fire('click');await drain();same(writes,[]);
+        ''')
+
+    def test_previewing_another_collections_edit_cannot_start_a_paired_test(self):
+        self.run_js(r'''
+          const {ed,dialog}=openTest();await drain();button(dialog,'Cancel').click();
+          state.profile={id:'user2',space:'user2'};ed.profile='user2';ed.readOnly=true;
+          same(vtTestState(ed),{show:false});await vtOpenTestSheet();
+          assert(!document.querySelector('dialog'));same(writes,[]);
+          assert.equal(requests.length,1);
+        ''')
+
+    def test_retry_and_refused_or_stale_start_keep_the_draft(self):
+        self.run_js(r'''
+          read=async()=>{throw Error('Estimate unavailable');};
+          const {ed,draft,dialog,start}=openTest();await drain();
+          assert(start.disabled);assert(dialog.textContent.includes('Estimate unavailable'));
+          read=async()=>estimate(2);
+          button(dialog,'Try again').click();await drain();assert(!start.disabled);
+          launch=async()=>{throw new ApiError(409,'The saved list changed');};
+          start.click();await drain();assert(dialog.textContent.includes('The saved list changed'));
+          assert.equal(writes.length,1);assert.equal(writes[0].body.expected_card_sha,fingerprint);
           assert.equal(editor,ed);assert.equal(JSON.stringify(draftBody()),draft);
           location.hash='#/library';routeToken++;
           start.fire('click');await drain();assert.equal(writes.length,1);

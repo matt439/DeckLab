@@ -4,8 +4,7 @@ A trade lowers or removes the rows whose copies left and adds the copies that ca
 change saved with the reason "Traded" (or "Traded with T") and a message ending in the trade's
 words ("Trade with T: gave ...; got ..."). Undo puts every row back as one new
 change, refused when anything the trade touched has changed since or the cards that came in may
-be held. No PostgreSQL, household data or network is used; test_collection_trade.py runs it
-through the real audit trail.
+be held. test_inventory_undo_mixed_pg.py checks archived trades through the real audit trail.
 """
 import copy
 import unittest
@@ -20,8 +19,8 @@ MYSTIC = {"name": "Elvish Mystic", "set": "cmm", "collector_number": "648", "fin
 M19 = {**mixed.NEW, "quantity": "1"}                    # 1 Llanowar Elves (M19 314)
 SOL = {"name": "Sol Ring", "set": "ecc", "collector_number": "57", "finish": "nonfoil",
        "quantity": "1", "condition": "LP", "language": "ja", "notes": ""}
-GAVE = [["fdn", "227", "nonfoil", 1], ["cmm", "648", "nonfoil", 1]]
-GOT = [SOL, {**M19, "quantity": "2"}]
+ONE_ELF = {**CARD, "quantity": "1"}
+AFTER_TRADE = (ONE_ELF, {**M19, "quantity": "3"}, SOL)
 
 
 class TradeUndoCase(mixed.MixedUndoCase):
@@ -29,14 +28,15 @@ class TradeUndoCase(mixed.MixedUndoCase):
         super().setUp()
         self.store.snapshot = self.store.snapshot.with_collection("home", [CARD, MYSTIC, M19])
 
-    def trade(self, gave=GAVE, got=GOT, space="home", reason="Traded with User3", message=None):
-        inventory.apply(inventory.Op("collection.trade", {"space": space, "gave": gave, "got": got}),
+    def trade(self, rows=AFTER_TRADE, *, space="home", reason="Traded with User3", message=None):
+        """Replay the stored row images and audit words from a historical trade."""
+        inventory.apply(mixed._Set(lambda inv: inv.with_collection(space, rows)),
                         mixed.ACTOR, words(reason) if message is None else message, reason=reason)
         return self.store.next_change
 
 
 def words(reason):
-    """A message as collection.trade's callers save it for reason (trade_message's shape)."""
+    """The message format recorded by the retired trade workflow."""
     who = reason[len("Traded with "):] if isinstance(reason, str) and reason.startswith("Traded with ") else ""
     return f"Fixture trade. Trade{' with ' + who if who else ''}: gave the fixture's cards; got the fixture's cards"
 
@@ -61,6 +61,7 @@ class TradeUndoTests(TradeUndoCase):
 
     def test_undo_puts_the_collection_back_as_one_change(self):
         before = self.collection()
+        decks_before = self.store.snapshot.decks
         change = self.trade()
         source = copy.deepcopy(self.store.audit[change])
         self.undo(change)
@@ -72,7 +73,8 @@ class TradeUndoTests(TradeUndoCase):
         self.assertEqual((summary.counts["removed"], summary.counts["edited"], summary.counts["returned"],
                           summary.counts["returned_cards"]), (1, 1, 2, 2))
         self.assertEqual(summary.extra["action"], "trade_undo")
-        self.assertIn("tables", summary.extra)          # the deck tables are worked out again
+        self.assertNotIn("tables", summary.extra)
+        self.assertEqual(self.store.snapshot.decks, decks_before)
 
     def test_a_plain_reason_traded_counts_too(self):
         before = self.collection()
@@ -89,7 +91,7 @@ class TradeUndoTests(TradeUndoCase):
 
     def test_a_trades_reason_on_a_change_without_the_trades_words_is_not_a_trade(self):
         # `collection apply --reason "Traded with Bob"` (or an Undo saved with such a reason) has
-        # the reason but not the message collection.trade writes: never offered as a trade.
+        # the reason but lacks the historical message format.
         for reason, message in (("Traded with User3", "Remove the cards traded at the shop"),
                                 ("Traded with User3", "Fixture trade. Trade with Bob: gave 1 card; got 1 card"),
                                 ("Traded with User3", "Fixture trade. Trade with User3: gave 1 card"),
@@ -145,25 +147,25 @@ class TradeUndoTests(TradeUndoCase):
     def test_given_copies_a_built_deck_holds_come_back_freely(self):
         self.built("2 Llanowar Elves\n58 Forest")
         before = self.collection()
-        change = self.trade(gave=[["fdn", "227", "nonfoil", 1]], got=[SOL])
+        change = self.trade([ONE_ELF, MYSTIC, M19, SOL])
         self.undo(change)
         self.assertEqual(self.collection(), before)
 
     def test_a_tracked_basic_land_that_came_in_refuses_but_one_given_comes_back(self):
         forest = {**MYSTIC, "name": "Forest", "set": "unf", "collector_number": "239", "finish": "foil", "notes": ""}
         self.store.snapshot = self.store.snapshot.with_collection("home", [CARD, MYSTIC, M19, forest])
-        got_basic = self.trade(gave=[["fdn", "227", "nonfoil", 1]], got=[{**forest, "quantity": "2"}])
+        got_basic = self.trade([ONE_ELF, MYSTIC, M19, {**forest, "quantity": "3"}])
         with self.assertRaises(undo.UndoUnsupported):
             self.review(got_basic)
         before = self.collection()
-        gave_basic = self.trade(gave=[["unf", "239", "foil", 3]], got=[SOL])
+        gave_basic = self.trade([ONE_ELF, MYSTIC, M19, SOL])
         self.undo(gave_basic)
         self.assertEqual(self.collection(), before)
 
     def test_another_space_is_missing_and_a_members_trade_undoes_in_its_own_space(self):
         self.store.snapshot = self.store.snapshot.with_collection("user2", [CARD, MYSTIC])
         before = self.collection("user2")
-        change = self.trade(gave=[["cmm", "648", "nonfoil", 1]], got=[SOL], space="user2")
+        change = self.trade([CARD, SOL], space="user2")
         with self.assertRaises(undo.UndoMissing):
             self.review(change, "home")
         self.undo(change, space="user2")

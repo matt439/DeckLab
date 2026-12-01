@@ -1,4 +1,4 @@
-"""Real coupled-order trigger receipts, current-text table refresh and rollback in disposable DBs."""
+"""Real coupled-order trigger receipts, preservation of deck text and rollback in disposable DBs."""
 import json
 import os
 from pathlib import Path
@@ -18,7 +18,6 @@ DECK_ID = "casual/queue-fixture"
 TEXT = """# Queue fixture
 
 - **Format:** Casual 60-card, 1v1
-- **Played by:** wife
 - **Status:** building
 - **Sleeves:** private-legacy-sleeves
 - **Deck box:** private-legacy-box
@@ -94,7 +93,7 @@ class OrderQueueUndoPgTests(db_support.DbTestCase):
     def add(self, quantity=3):
         after, summary = inventory.apply(inventory.Op("order.add", {"record": {"id": facts.OID, "seller": "Fixture shop", "ordered_on": "2026-11-11"},
             "cards": {"rows": [facts.card(quantity)]}, "fulfils": [{"select": "#1", "quantity": quantity}]}), ACTOR, "Record synthetic fulfilling order")
-        self.assertIsNone(summary.extra["tables"]["error"])
+        self.assertNotIn("tables", summary.extra)
         return self.latest(), after
 
     def undo(self, source, plan=None):
@@ -102,13 +101,12 @@ class OrderQueueUndoPgTests(db_support.DbTestCase):
         return inventory.apply(inventory.Op("inventory.undo_order_queue", {"change_id": source, "space": "home", "expect": plan["expect"],
             "reason": facts.REASON}), ACTOR, "Undo synthetic order and queue", reason=facts.REASON)
 
-    def test_add_fulfilment_inverse_has_fresh_queue_id_real_order_and_deck_audit_and_keeps_current_text(self):
+    def test_add_fulfilment_inverse_has_fresh_queue_id_real_order_audit_and_keeps_current_text(self):
         source, ordered = self.add()
         self.assertEqual({row[0] for row in self.sql("select distinct table_name from audit.row_change where change_set_id=%s", (source,))},
-                         {"purchase_order", "order_component", "order_card_item", "watchlist_item", "deck"})
+                         {"purchase_order", "order_component", "order_card_item", "watchlist_item"})
         original_audit = self.sql("select row_to_json(t)::text from audit.row_change t where change_set_id=%s order by id", (source,))
         old_id = self.sql("select (before->>'id')::int from audit.row_change where change_set_id=%s and table_name='watchlist_item'", (source,))[0][0]
-        # A later authored edit is retained; only its live availability table is recomputed.
         current = ordered.deck(DECK_ID)
         inventory.apply(inventory.Op("deck.save", {"deck_id": DECK_ID, "text": current.text.replace("Current authored game plan.", "Later authored game plan."),
                          "base_sha256": current.sha256}), ACTOR, "Edit the synthetic prose later")
@@ -119,7 +117,7 @@ class OrderQueueUndoPgTests(db_support.DbTestCase):
         self.assertNotEqual(after.watchlist.rows[0].id, old_id)
         for text in ("Later authored game plan.", "#Ramp", "private-legacy-sleeves", "private-legacy-box", "Keep this handwritten note", "Keep the total note"):
             self.assertIn(text, after.deck(DECK_ID).text)
-        self.assertIn("| Llanowar Elves | 4 | 1 | **3** |", after.deck(DECK_ID).text)
+        self.assertEqual(after.deck(DECK_ID).text, TEXT.replace("Current authored", "Later authored"))
         self.assertEqual(self.sql("select row_to_json(t)::text from audit.row_change t where change_set_id=%s order by id", (source,)), original_audit)
         saved = self.persisted()
         self.assertEqual(saved["collection_card"], before["collection_card"])

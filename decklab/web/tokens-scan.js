@@ -41,7 +41,7 @@ function openTokenScan(view, pending = []) {
   ctx.name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addTypedToken(ctx); } });
   ctx.message = el("div", { class: "tok-sheet-message", role: "status", "aria-live": "polite" });
   ctx.result = el("div", { class: "col-scan-result" });
-  ctx.list = el("ul", { class: "col-trade-list tok-scan-pending" });
+  ctx.list = el("ul", { class: "col-scan-list tok-scan-pending" });
   ctx.picking = el("div", {},
     ctx.reads ? el("p", { text: "Photograph one token card at a time, filling the frame with it. Each photo is read on the PC and "
       + "never kept. Nothing is added until you review the list." })
@@ -112,7 +112,7 @@ function drawTokenScanResult(ctx, answer) {
   const others = sure ? proposals.slice(1) : proposals;
   if (!others.length) return;
   const seq = ctx.seq;
-  const choices = rows => el("div", { class: "col-trade-choices", role: "group", "aria-label": "Token cards" }, rows.map(p =>
+  const choices = rows => el("div", { class: "col-scan-choices", role: "group", "aria-label": "Token cards" }, rows.map(p =>
       el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => {
         if (ctx.busy || ctx.reviewing || !tokScanHere(ctx, seq) || !ctx.result.contains(event.currentTarget)) return;
         if (sure && ctx.last) takeScanToken(ctx, ctx.last);
@@ -271,8 +271,8 @@ function drawTokenScanPending(ctx) {
       value: String(card.quantity), "aria-label": `Copies of ${card.front}`,
       onchange: () => { card.quantity = Math.min(9999, Math.max(1, parseInt(qty.value, 10) || 1)); qty.value = String(card.quantity); drawTokenScanFoot(ctx); } });
     const problem = tokScanProblem(ctx, card);
-    ctx.list.append(el("li", { class: "col-trade-line" },
-      el("span", { class: "col-trade-what", text: tokScanLabel(card) }),
+    ctx.list.append(el("li", { class: "col-scan-line" },
+      el("span", { class: "col-scan-what", text: tokScanLabel(card) }),
       tokScanPrinting(ctx, card), ...tokScanBack(ctx, card), qty,
       el("button", { type: "button", class: "btn btn-quiet", text: "Take out", "aria-label": `Take ${card.front} off the list`,
         onclick: () => { if (ctx.busy) return; ctx.pending.splice(ctx.pending.indexOf(card), 1); if (ctx.last === card) ctx.last = null; drawTokenScanPending(ctx); } }),
@@ -316,7 +316,7 @@ function reviewTokenScan(ctx, note = null) {
   clear(ctx.review).append(
     el("p", { text: `These ${plural(rows.reduce((n, r) => n + r.quantity, 0), "token card")} are added as one change. `
       + "Details and finish aren't recorded; a blank back stays to check unless you ticked it single-sided." }),
-    el("ul", { class: "col-trade-list" }, rows.map((r) => {
+    el("ul", { class: "col-scan-list" }, rows.map((r) => {
       const same = listed.some((row) => tokFold(row.front) === tokFold(r.front) && tokFold(row.back) === tokFold(r.back));
       return el("li", {}, `${r.back ? `${r.front} / ${r.back}` : r.front} ×${r.quantity}`,
         r.set ? ` (${r.set.toUpperCase()} ${r.front_collector_number})` : "",

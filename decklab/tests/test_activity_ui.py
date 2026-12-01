@@ -12,8 +12,10 @@ class ActivityInteractionTests(unittest.TestCase):
     def run_js(self, scenario):
         setup = """
           clear(main);
-          state.profiles = [{id: "user1", name: "User1"}, {id: "matt", name: "Matt"}];
-          state.profile = state.profiles[0];
+          state.profiles = [{id: "matt", name: "Matt", role: "admin", space: "home", collector: true},
+                            {id: "user1", name: "User1", role: "member", space: "home", collector: false}];
+          state.profile = state.profiles[1];   // These private setting changes belong to this account.
+          state.may = deriveMay(state.profile);
           location.hash = "#/activity";
           closeEditor = () => {}; stopMatchupRefresh = () => {};
           const now = new Date();
@@ -127,7 +129,7 @@ class ActivityInteractionTests(unittest.TestCase):
     def test_kinds_a_viewer_cannot_have_are_not_offered(self):
         self.run_js("""
           state.profile = {id: "user2", name: "User2", space: "user2", role: "member"};
-          state.may = {see_inventory: ["user2"]};
+          state.may = deriveMay(state.profile);
           api = async () => page([change(1, {actor: "user2", actor_name: "User2"})]);
           await route();
           const labels = chips('"Kind of change"').map(a => a.textContent);

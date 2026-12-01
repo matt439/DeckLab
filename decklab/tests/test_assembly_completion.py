@@ -10,9 +10,9 @@ from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 
 
-PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user"},
-            {"id": "user1", "name": "User1", "role": "member", "space": "home", "plays_as": "wife"},
-            {"id": "user2", "name": "User2", "role": "member", "space": "user2"}]
+PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user", "collector": True},
+            {"id": "user1", "name": "User1", "role": "member", "space": "home", "plays_as": "wife", "collector": False},
+            {"id": "user2", "name": "User2", "role": "member", "space": "user2", "collector": True}]
 TABLE = "| Llanowar Elves | 1 | 0 | 1 | | | Keep this note |\n"
 
 
@@ -45,11 +45,11 @@ class AssemblyCompletionTests(PreparationCase):
                                                 "- **Archetype:** Elves\n- **Sleeves:** green")
                         + "\n## Notes\n\nKeep this prose.\n", encoding="utf-8")
         before = self.parsed("a")
-        plan, body = self.request(("a", "owned"))
+        plan, body = self.request(("a", "target"))
         self.assertTrue(plan["completion"]["can_mark_built"])
         answer = self.mark(body)
         after = self.parsed("a")
-        self.assertEqual((after.status, after.built_version, after.sleeves), ("built", "owned", "green"))
+        self.assertEqual((after.status, after.built_version, after.sleeves), ("built", "target", "green"))
         self.assertEqual(after.target, before.target)
         self.assertEqual(after.owned, before.owned)
         self.assertIn("Keep this prose.", after.text)
@@ -57,9 +57,9 @@ class AssemblyCompletionTests(PreparationCase):
         self.assertIsNone(after.changed_on)
         self.assertTrue(answer["plan"]["decks"][0]["completion"]["already_built"])
         self.assertEqual(answer["plan"]["completion"]["decks"], [])
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
 
-    def test_mutual_transfers_are_one_operation_and_tables_use_final_pool(self):
+    def test_mutual_transfers_are_one_operation_and_preserve_archived_tables(self):
         self.deck("a", "A", "built", "Deck\n4 Llanowar Elves\n", owned="Deck\n4 Elvish Mystic\n",
                   built_version="owned-only", table=TABLE)
         self.deck("b", "B", "built", "Deck\n4 Elvish Mystic\n", owned="Deck\n4 Llanowar Elves\n",
@@ -67,13 +67,17 @@ class AssemblyCompletionTests(PreparationCase):
         plan, body = self.request(("a", "target"), ("b", "target"))
         self.assertEqual(plan["totals"]["transfers"], 8)
         self.assertTrue(plan["ready"])
+        old_receipt = completion._fingerprint(inventory.current(), body["decks"])
+        with self.assertRaises(ApiError) as caught:
+            self.mark({**body, "fingerprint": old_receipt})
+        self.assertEqual(caught.exception.status, 409)
         with mock.patch.object(self.inventory, "apply", wraps=self.inventory.apply) as apply:
             answer = self.mark(body)
         self.assertEqual(apply.call_count, 1)
         self.assertEqual([self.parsed(s).built_version for s in ("a", "b")], ["target", "target"])
-        self.assertEqual({item["id"] for item in answer["tables"]["written"]}, {"casual/a", "casual/b"})
+        self.assertTrue(all(TABLE in self.parsed(slug).text for slug in ("a", "b")))
         self.assertFalse(pool.load_pool().warnings)
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
 
     def test_single_list_has_no_unnecessary_built_version_and_repeat_does_not_write(self):
         self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n", table=TABLE)
@@ -151,7 +155,7 @@ class AssemblyCompletionTests(PreparationCase):
                         self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 3))
                 with self.assertRaises(ApiError) as caught:
                     self.mark(request)
-                self.assertEqual(caught.exception.status, 409)
+                self.assertEqual(caught.exception.status, 404 if change == "version" else 409)
         self.assertEqual(self.parsed("a").status, "building")
 
     def test_permissions_apply_to_every_changed_deck_and_inventory_reader(self):
@@ -162,9 +166,9 @@ class AssemblyCompletionTests(PreparationCase):
                 with self.assertRaises(ApiError) as caught:
                     self.mark({**request, "profile": who})
                 self.assertEqual(caught.exception.status, 403)
-        plan, _ = self.request(("a", "target"), profile="user1")
-        self.assertFalse(plan["completion"]["can_mark_built"])
-        self.assertFalse(plan["decks"][0]["completion"]["editable"])
+        with self.assertRaises(ApiError) as caught:
+            self.request(("a", "target"), profile="user1")
+        self.assertEqual(caught.exception.status, 403)
 
     def test_lock_checks_inventory_and_separate_database_deck_revisions(self):
         snapshot = inventory.current()
@@ -202,3 +206,21 @@ class AssemblyCompletionTests(PreparationCase):
                                 "fingerprint": plan["completion"]["fingerprint"]})
         self.assertEqual([item["id"] for item in answer["built"]], ["casual/a"])
         self.assertEqual(self.parsed("a").status, "built")
+
+    def test_a_transfer_into_a_read_only_product_cannot_release_the_donor_copy(self):
+        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 1))
+        self.product("test.csv", ("Deck", "Llanowar Elves", 1), column="section")
+        self.status(("test.csv", "owned", "no"))
+        self.deck("a", "A", "built", "Deck\n1 Forest\n", owned="Deck\n1 Llanowar Elves\n",
+                  built_version="owned-only", table=TABLE)
+        selected = [{"id": deck, "version": "target"} for deck in ("casual/a", "product/test")]
+        plan = assembly.assembly_preview(json.dumps({"profile": "matt", "decks": selected}))
+        self.assertEqual(plan["totals"]["transfers"], 1)
+        self.assertFalse(plan["ready"])
+        self.assertFalse(plan["completion"]["can_mark_built"])
+        self.assertIn("two editable deck boxes", plan["transfer_issue"])
+        initial = inventory.current().decks
+        with self.assertRaises(ApiError) as caught:
+            self.mark({"profile": "matt", "decks": selected, "confirmed": True, "fingerprint": plan["completion"]["fingerprint"]})
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(inventory.current().decks, initial)

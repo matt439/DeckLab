@@ -4,7 +4,7 @@
 
 
 /** The price table (the owned-vs-needed numbers): folded behind one line, "Price table: 32 missing, about
- * A$40.26 at the cheapest printings", or the on-the-way copies; just "Nothing to buy" when all are here. Then the table being out of date,
+ * A$40.26 at the cheapest printings", or the on-the-way copies; just "Nothing to buy" when all are here. Below it,
  * the cards other decks hold, names that aren't Scryfall's and the collection's warnings. null when the
  * answer has no "owned" at all: the server leaves it out for a visitor who may not see the collection. */
 function ownedSection(data) {
@@ -41,7 +41,7 @@ function ownedSection(data) {
     const summary = t.missing ? `${t.missing} missing${cost}` : `${coming} on the way`;
     const details = el("details", { class: "more deck-price-table" },
       el("summary", { text: `Price table: ${summary}` }),
-      el("p", { class: "sub", text: "Incoming copies reduce shortages. Cards held elsewhere and loans reduce what you can use. Basic lands are outside this count." }));
+      el("p", { class: "sub", text: "Incoming copies reduce shortages. Copies held in another deck or product reduce what you can use. Basic lands are outside this count." }));
     details.append(ownedTable(o, { frame: details, owner: section, data }), priceNote);
     add(details, [asListedLine(o)]);
     section.append(details);
@@ -82,7 +82,7 @@ function ownedCurrency(o) {
 
 function ownedTable(o, ownership = {}) {
   // Only the cards worth a look: missing, on the way or held by another deck. The rest are simply owned.
-  const rows = [...o.rows].filter((r) => r.missing > 0 || rowLabels(r).on_the_way.length || rowLabels(r).in_use.length || rowLabels(r).lent_out)
+  const rows = [...o.rows].filter((r) => r.missing > 0 || rowLabels(r).on_the_way.length || rowLabels(r).in_use.length)
     .sort((a, b) => rowOrder(a) - rowOrder(b) || b.missing - a.missing || a.name.localeCompare(b.name));
   // "Can use" is capped at Need, as in the decks' tables (PLAN.md part 2).
   const usable = (r) => Math.min(r.available, r.need);
@@ -156,14 +156,12 @@ function ownedRow(r, usable, priceError = false, o = null) {
   if (r.missing > 0) labels.push(status("crit", `${r.missing} missing`));
   labels.push(...rowIncomingSources(r).map(incomingSourceChip));
   for (const [deck, n] of own.in_use) labels.push(status("warn", `${n} in use in ${deck}`));
-  if (own.lent_out) labels.push(status("warn", `${own.lent_out} lent out`));
   const priced = !priceError && Number.isFinite(r.aud_each) && r.aud_each >= 0;
   if (r.priced_finish && r.priced_finish !== "nonfoil" && priced) labels.push(status("plain", `${r.priced_finish} price`));
   const listed = !priceError && listedPriceWords(r, o);
   if (listed) labels.push(status(r.listed_material ? "warn" : "plain", listed));
   const ownPrinting = ownPrintingWords(r);       // deck-availability.js: which printing the space has (E2-S30)
   if (ownPrinting) labels.push(status("plain", ownPrinting));
-  const reprints = r.missing > 0 ? reprintInfo(r) : null;
   const savedShop = Number.isSafeInteger(r.missing) && r.missing > 0 && Object.hasOwn(r, "shop_snapshot") && typeof shopMissingSnapshotLine === "function"
     ? shopMissingSnapshotLine(r) : null;
   // One <tbody> per card: its numbers, then its labels across the whole width.
@@ -177,7 +175,6 @@ function ownedRow(r, usable, priceError = false, o = null) {
       el("td", { class: "num", text: ownedMissingPrice(r, priceError) === null ? "-" : ownedMissingPrice(r, priceError).toFixed(2) })),
     labels.length ? el("tr", { class: "label-row" },
       el("td", { colspan: 5 }, el("div", { class: "row-labels" }, labels))) : null,
-    reprints ? el("tr", {class: "label-row reprint-row"}, el("td", {colspan: 5}, reprints)) : null,
     savedShop ? el("tr", {class: "label-row deck-shop-row"}, el("td", {colspan: 5},
       el("p", {class: "sub", text: "Saved shop checks: any nonfoil printing, maybe not yours. Price per card." }),
       savedShop)) : null);
@@ -195,15 +192,15 @@ function conflictsBox(owned, sections) {
   const cards = new Map(Object.values(sections || {}).flat().filter(line => line.card).map(line => [line.card.name, line.card]));
   const heldList = conflicts => el("ul", { class: "held-card-list" }, conflicts.map(c => {
     const row = rows.get(c.name);
-    const incoming = row?.on_the_way || 0, lent = row?.lent_out || 0;
+    const incoming = row?.on_the_way || 0;
     const waitingFor = row ? rowLabels(row).on_the_way.reduce((sum, [, n]) => sum + n, 0) : 0;
     const held = c.decks.reduce((sum, [, n]) => sum + n, 0);
     const chips = [];
     if (c.missing > 0) chips.push(status("warn", `${c.missing} missing`));
     if (waitingFor) chips.push(status("info", `Counting on ${waitingFor} incoming`));
     const facts = [`${c.need} needed`, `${c.owned - incoming} owned here`, incoming ? `${incoming} on the way` : "",
-      `${held} held`, lent ? `${lent} lent out` : ""].filter(Boolean).join(" · ");
-    const fromHolders = c.missing - Math.max(c.need - Math.max(c.owned - lent, 0), 0);
+      `${held} held`].filter(Boolean).join(" · ");
+    const fromHolders = c.missing - Math.max(c.need - c.owned, 0);
     const holders = c.decks.map(([deck, n]) => `${n} in ${deck}`).join(", ");
     return el("li", {}, deckArtRow(cards.get(c.name), { name: c.name, meta: facts, chips, aside: null,
       viewerGroup: "deck-held", caption: facts }),

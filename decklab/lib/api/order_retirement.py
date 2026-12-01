@@ -2,7 +2,7 @@
 
 The command line's inventory operations own cancellation, removal and queue
 restoration. This wrapper adds the web viewer's private-kit boundary and binds
-the table preview to both inventory and deck revisions inside the write lock.
+the preview to both inventory and kit revisions inside the write lock.
 """
 from dataclasses import dataclass
 
@@ -24,7 +24,7 @@ class Change:
 
     def run(self, snapshot):
         if (snapshot.revision, snapshot.decks_revision) != self.expected:
-            raise inventory.Conflict("Shopping or its deck tables changed after the preview.")
+            raise inventory.Conflict("Shopping or its kit changed after the preview.")
         order = orders._order(snapshot, self.params["order"])
         components = order.components
         if self.kind == "order.cancel":

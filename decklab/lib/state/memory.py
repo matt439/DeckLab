@@ -78,13 +78,13 @@ class MemoryStore:
         self.down = False
         self._wishlists = {}        # profile id -> [wishlist_entry rows] in position order
         self._checklists = {}       # (profile id, optional deck id) -> private working checklist and revision
+        self._packing_checklists = {}  # (profile id, space id) -> private packing progress and revision
         self._settings = {}         # profile id -> {key: value}
         self._mode = None           # the simulation_mode row, or None
         self._seeded_mode = None    # MemoryStore(mode=...)'s, shown until a write replaces it
         self._play = {}             # (kind, id) -> play_record row
         self._packing = set()       # checked physical-task hashes, shared by the home
         self._commander_night = None  # singleton row, kept with a revision when notes are cleared
-        self._shop_postage = None   # singleton row of the shops' postage (E5-S27), or None
         self._pricing = None        # singleton row of the price settings (E11-S53), or None
         self.pricing_ready = True   # False: as before migration 0022
         self._space_storage = {}    # space id -> space_storage row (E8-S25)
@@ -101,6 +101,7 @@ class MemoryStore:
         self._visibility_when = None
         self._clock = time.monotonic
         self._changes = []          # the audit trail, oldest first
+        self._original_kit_notes = {}  # fixture copies of the notes archived by migration 0033
         self._batch = None          # the open batch()'s rows, or None
         if mode is not None:
             self._seeded_mode = {"mode": rules.mode(mode), "by": None, "by_id": None, "since": None}
@@ -144,14 +145,14 @@ class MemoryStore:
             if self._batch is not None:
                 raise ValueError("a batch is already open in this thread (batches don't nest)")
             saved = _copy((self._wishlists, self._settings, self._mode, self._seeded_mode, self._play,
-                           self._packing, self._commander_night, self._shop_postage, self._pricing, self._space_storage, self._field_policies, self._visibility,
+                           self._packing, self._commander_night, self._pricing, self._space_storage, self._field_policies, self._visibility,
                            self._visibility_last, self._visibility_when))
             self._batch = rows = []
             try:
                 yield self
             except BaseException:
                 (self._wishlists, self._settings, self._mode, self._seeded_mode, self._play,
-                 self._packing, self._commander_night, self._shop_postage, self._pricing, self._space_storage, self._field_policies, self._visibility,
+                 self._packing, self._commander_night, self._pricing, self._space_storage, self._field_policies, self._visibility,
                  self._visibility_last, self._visibility_when) = saved
                 raise
             finally:
@@ -302,7 +303,24 @@ class MemoryStore:
                 self._log(actor, message, None, rows)
             return dict(sorted(saved.items()))
 
-    # ------------------------------------------------------------------ shared packing progress
+    def packing_checklist(self, profile, space):
+        from . import packing_checklist
+        with self._lock:
+            self._check()
+            return copy.deepcopy(self._packing_checklists.get((profile, space), packing_checklist.record()))
+
+    def packing_checklist_put(self, profile, space, expect, content):
+        from . import packing_checklist
+        with self._lock:
+            if self._batch is not None:
+                raise Invalid(packing_checklist.INDEPENDENT)
+            before = self.packing_checklist(profile, space)
+            after = packing_checklist.transition(before, expect, content)
+            if after is not before:
+                self._packing_checklists[profile, space] = copy.deepcopy(after)
+            return after
+
+    # ------------------------------------------------------------------ historical shared packing progress
 
     def packing_ticks(self, ids):
         ids = rules.packing_ids(ids)
@@ -425,32 +443,6 @@ class MemoryStore:
             self._log(actor, message, reason, [("commander_night", "UPDATE" if before else "INSERT",
                                                ("id",), before, after)])
             return self.commander_night()
-
-    # ------------------------------------------------------------------ the shops' postage (E5-S27)
-
-    def shop_postage(self):
-        with self._lock:
-            self._check()
-            row = self._shop_postage
-            return ({"revision": row["revision"], "postage": _copy(row["content"])} if row
-                    else {"revision": 0, "postage": {"v": 1, "shops": {}}})
-
-    def shop_postage_put(self, postage, expected_revision, actor, message, *, known=None):
-        from . import shop_postage as rules_postage
-        postage = rules_postage.normalize(postage, known)
-        expected_revision = rules_postage.expectation(expected_revision)
-        rules.check_write(actor, message)
-        with self._lock:
-            self._check()
-            before = self._shop_postage
-            if (before["revision"] if before else 0) != expected_revision:
-                raise Conflict(rules_postage.CHANGED)
-            if before and before["content"] == postage or not before and not postage["shops"]:
-                return self.shop_postage()
-            after = {"id": True, "revision": expected_revision + 1, "content": _copy(postage)}
-            self._shop_postage = after
-            self._log(actor, message, None, [("shop_postage", "UPDATE" if before else "INSERT", ("id",), before, after)])
-            return self.shop_postage()
 
     # ------------------------------------------------------------------ the price settings (E11-S53)
 
@@ -784,6 +776,11 @@ class MemoryStore:
             self._check()
             return [self._record(self._play[key]) for key in sorted(k for k in self._play if k[0] == kind)]
 
+    def play_history_snapshot(self):
+        with self._lock:
+            self._check()
+            return self._visibility_view(), [self._record(self._play[key]) for key in sorted(self._play)]
+
     def play_put(self, kind, record, expected_sha, actor, message):
         kind = rules.play_kind(kind)
         header, content, deck_ids = rules.split_record(kind, record)
@@ -831,6 +828,11 @@ class MemoryStore:
         with self._lock:
             self._check()
             return rules.activity_page(fetch, before, limit, visible)
+
+    def original_kit_notes(self, profile_id):
+        with self._lock:
+            self._check()
+            return _copy(self._original_kit_notes.get(profile_id, []))
 
     def changes(self):
         """The whole audit trail, oldest first (copies): for tests."""

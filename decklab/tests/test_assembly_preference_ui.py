@@ -91,14 +91,11 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           same(packSelectedChoice({id:'casual/a',version:'owned'}),{id:'casual/a',version:'owned'});
         """)
 
-    def test_changed_version_or_sideboard_clears_that_choice_only(self):
+    def test_changed_sideboard_clears_that_choice_only(self):
         self.run_js("""
           const make=()=>{const data=preferredPlan('casual/a');data.selections[1].prefer=['Beta'];
             data.choices[0].sideboards={target:[{name:'Gamma',quantity:2}],owned:[{name:'Gamma',quantity:1}]};return data;};
-          let view=await openPreferences(make()),picked=view.selected[0];
-          packChooseVersion(view,picked,'target');same(picked.prefer,['Alpha']);
-          view.picks.querySelectorAll('button').find(n=>n.textContent==='Alternative list').click();
-          assert(!('prefer' in picked));same(view.selected[1].prefer,['Beta']);
+          let view;
           for(const mode of ['main','custom','all']){view=await openPreferences(make());
             if(mode==='all'){view.selected[0].sideboard={};drawPackPicks(view);}
             const scope=view.picks.querySelector('.pack-sideboard-choice').querySelector('select');scope.value=mode;scope.fire('change');
@@ -129,7 +126,7 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           const mutations=[v=>state.profile={id:'user1',space:'home'},v=>++routeToken,
             v=>location.hash='#/assembly?deck=casual/other',v=>v.root.remove(),v=>v.data=clone(v.data),
             v=>v.playableOverlap={...v.playableOverlap},v=>v.selected[0].sideboard={},
-            v=>preferenceSelect(v).remove(),v=>state.may={...state.may,see_home_records:false}];
+            v=>preferenceSelect(v).remove(),v=>state.may={...state.may,spaces:[]}];
           for(const mutate of mutations){const view=await openPreferences(preferredPlan('casual/a')),select=preferenceSelect(view);
             const before=JSON.stringify(view.selected),seq=view.seq;mutate(view);const current=JSON.stringify(view.selected);
             select.value='casual/b';select.fire('change');assert.equal(view.seq,seq,String(mutate));
@@ -185,18 +182,6 @@ class AssemblyPreferenceUiTests(unittest.TestCase):
           const sheet=[...assemblySheets][0];assert(sheet);document.querySelectorAll('dialog[open]')[0].querySelectorAll('button').find(n=>n.textContent==='Save placeholder choices').click();
           await settle();assert.equal(calls[0][0],'/api/assembly/standins');same(calls[0][1].decks,data.selections);
           assert.equal(calls[1][0],'/api/assembly/preview');same(calls[1][1].decks,data.selections);
-        """)
-
-    def test_actual_build_review_version_change_clears_its_priorities_only(self):
-        self.run_js("""
-          const data=plan([item('casual/a'),item('casual/b','owned')]);data.completion.review=true;
-          data.completion.decks.forEach(d=>d.versions=['target','owned']);
-          data.selections=[{id:'casual/a',version:'target',prefer:['Alpha']},{id:'casual/b',version:'owned',prefer:['Beta']}];
-          const view=await openPreferences(data);checkCards();await settle();builtButton().click();await settle();
-          const sheet=[...assemblySheets][0],select=sheet.body.querySelectorAll('select').find(n=>n.getAttribute('aria-label')==='Elves: built list');
-          assert(select);select.value='owned';select.fire('change');await settle();
-          assert.equal(view.selected[0].version,'owned');assert(!('prefer' in view.selected[0]));same(view.selected[1].prefer,['Beta']);
-          assert.equal(assemblySheets.size,0);assert(view.previewing);
         """)
 
     def test_current_owned_preference_focus_returns_to_the_fresh_control(self):

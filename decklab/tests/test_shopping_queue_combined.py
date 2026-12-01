@@ -93,8 +93,8 @@ class QueueTheseTests(_Queue, unittest.TestCase):
             alone = sqm.review_missing(json.dumps({"profile": "matt", "deck": "casual/beta"}))
         elves = next(row for row in alone["rows"] if row["name"] == "Llanowar Elves")
         self.assertEqual(elves["queued"], 3)
-        self.assertTrue(sqm.names_title("Beta + Gamma", "gamma"))
-        self.assertFalse(sqm.names_title("Beta + Gamma", "Gam"))
+        self.assertTrue(sqc.names_title("Beta + Gamma", "gamma"))
+        self.assertFalse(sqc.names_title("Beta + Gamma", "Gam"))
 
     def test_an_identical_request_is_raised_and_keeps_its_state(self):
         review = self.review(BETA_GAMMA)
@@ -131,7 +131,7 @@ class QueueTheseTests(_Queue, unittest.TestCase):
         review = self.review(ALPHA_BETA)
         self.refused(400, lambda: self.save(review, ALPHA_BETA, state="deferred"))
         self.refused(400, lambda: self.save(review, "casual/alpha,casual/beta"))
-        self.refused(400, lambda: self.save(review, ["casual/alpha"]))
+        self.refused(409, lambda: self.save(review, ["casual/beta"]))
         self.refused(400, lambda: self.save(review, ALPHA_BETA, cards=[]))
         self.refused(400, lambda: self.review(["casual/alpha", "casual/alpha"]))
         self.refused(400, lambda: self.review(["casual/alpha", "product/fdn-beginner-box/elves"]))
@@ -139,11 +139,33 @@ class QueueTheseTests(_Queue, unittest.TestCase):
         missing = self.refused(404, lambda: self.review(["casual/alpha", "user2/casual/private"]))
         self.assertNotIn("User2 secret", str(missing))
 
+    def test_single_deck_keeps_its_source_and_only_the_requested_copies_are_queued(self):
+        decks = ["casual/beta"]
+        review = self.review(decks)
+        name = "Llanowar Elves"
+        before = counts(review)[name]
+        self.assertGreater(before[2], 1)
+        for invalid in (0, True, before[2] + 1, "1"):
+            with self.subTest(invalid=invalid):
+                self.refused(400, lambda: self.save(review, decks, selected={name: invalid}))
+        result = self.save(review, decks, selected={name: 1})
+        self.assertEqual((result["cards"], result["copies"]), (1, 1))
+        row = next(row for row in self.queued("Beta") if row["name"] == name)
+        self.assertEqual((row["source"], row["quantity"]), ("magic/decks/casual/beta.md", "1"))
+        self.assertEqual(counts(self.review(decks))[name], (before[0], before[1] + 1, before[2] - 1))
+
+    def test_a_large_list_can_queue_a_smaller_reviewed_selection(self):
+        cards = [{"name": f"Card {n}", "copies": 1001, "joins": None} for n in range(sqc.MAX_ROWS + 1)]
+        reviewed, selected = sqc.reviewed_selection({"cards": cards, "selected": {"Card 0": 2}})
+        self.assertEqual(len(reviewed), len(cards))
+        self.assertEqual(selected, {"Card 0": 2})
+        with self.assertRaisesRegex(ApiError, "different cards per queue change"):
+            sqc.reviewed_selection({"cards": cards})
+
     def test_an_uncountable_set_is_not_ready_and_offers_nothing(self):
-        with mock.patch.object(shopping_combined, "_combined", return_value=shopping_combined._unavailable(
-                "Missing cards cannot be counted until the home card pool is complete.",
-                [{"id": "casual/alpha", "title": "Alpha"}, {"id": "casual/beta", "title": "Beta"}],
-                warnings=["Unknown cards in the home pool: Not A Card"])):
+        with mock.patch.object(shopping_combined, "_combined", return_value={
+                "ready": False, "decks": [{"id": "casual/alpha", "title": "Alpha"}, {"id": "casual/beta", "title": "Beta"}],
+                "warnings": ["Unknown cards in the home pool: Not A Card"]}):
             review = self.review(ALPHA_BETA)
         self.assertFalse(review["ready"])
         self.assertIn("Not A Card", review["reason"])

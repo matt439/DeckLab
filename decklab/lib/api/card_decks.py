@@ -6,8 +6,7 @@ anyone else gets the Collection page's 403, word for word (space_param and guard
 nothing tells a hidden space from a missing one. Inside it, a deck the viewer may not see (E10-S30's
 guard.deck_reader; a product deck's name to a viewer outside home's records, inventory_views.named_holder) is
 never named or counted: it is left out of both lists, with no "one of the home decks" line. Its copies still
-leave the shelf. "Free" deducts built decks, intact products and active loans. Loans contribute a
-lent count only and are never included in the deck lists.
+leave the shelf. "Free" deducts copies in built decks and intact products.
 
 Nothing is written.
 """
@@ -29,23 +28,17 @@ def _name(name):
     return name.strip()
 
 
-def _lists(summary, unresolved):
-    """Each saved list's copies of every non-basic card, the Planned list first, then the Play-now list (the
-    Considering list is neither), and whether every list could be read."""
+def _wanted(summary, unresolved):
+    """Current planned copies, or None when the list cannot be read."""
     if summary.get("error"):
-        return [], False
-    found = []
-    complete = True
-    for version in ("target", "owned"):
-        if version not in summary.get("versions", ()):
-            continue
-        try:
-            sections = decks.load_deck(summary["id"], version)
-        except (decks.DeckNotFound, decks.DeckFileError, OSError):
-            complete = False
-            continue
-        found.append(pool._count_sections(sections, summary["id"], unresolved))
-    return found, complete
+        return None
+    if "target" not in summary.get("versions", ()):
+        return {}
+    try:
+        sections = decks.load_deck(summary["id"], "target")
+    except (decks.DeckNotFound, decks.DeckFileError, OSError):
+        return None
+    return pool._count_sections(sections, summary["id"], unresolved)
 
 
 def deck_use(p, summaries, names, space, sees=None, records=None):
@@ -61,15 +54,12 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
     records = guard.sees_home_records() if records is None else records
     use, holding, unresolved = {}, {}, {}
     for name in names:
-        holds, held, lent = [], 0, 0
+        holds, held = [], 0
         for deck in p.in_use:
             copies = deck.cards[name]
             if not copies:
                 continue
             held += copies
-            if deck.why == "lent out":
-                lent += copies
-                continue
             holding.setdefault(name, set()).add(deck.id)
             if named_holder(deck.id, sees, records):
                 holds.append({"id": deck.id, "title": deck.title, "why": deck.why, "copies": copies})
@@ -77,7 +67,7 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
         incoming = sum(qty for _, qty in p.on_the_way.get(name, []))
         owned = max(0, p.owned[name] - incoming)
         use[name] = {"holds": holds, "wants": [], "owned": owned, "incoming": incoming,
-                     "free": max(0, owned - held), **({"lent": lent} if lent else {})}
+                     "free": max(0, owned - held)}
     order = {"building": 0, "idea": 1}
     decks_complete = True
     for summary in summaries:
@@ -90,12 +80,14 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
         # A trial deck (E3-S39) is a precon not owned: trying it out wants nothing of the shelf.
         if deck_space != space or kind not in decks.KINDS or summary.get("trial") or not sees(summary):
             continue
-        lists, complete = _lists(summary, unresolved)
-        decks_complete = decks_complete and complete
+        counts = _wanted(summary, unresolved)
+        if counts is None:
+            decks_complete = False
+            continue
         for name in use:
             if deck_id in holding.get(name, ()):
                 continue
-            copies = next((counts[name] for counts in lists if counts[name]), 0)
+            copies = counts.get(name, 0)
             if copies:
                 use[name]["wants"].append({"id": deck_id, "title": summary.get("title") or deck_id,
                                            "status": summary.get("status"), "copies": copies})
@@ -108,11 +100,11 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
 def card_decks(name, space=None):
     """{"name" (exact), "space", "basic", "holds": [{"id", "title", "why" ("built" or "intact product"),
     "copies"}], "wants": [{"id", "title", "status", "copies"}], "more" (a list was cut at MAX_DECKS),
-    "owned", "incoming", "free", "lent" (active loan copies, if any),
+    "owned", "incoming", "free",
     "decks_complete" (all eligible visible lists could be read)}.
 
     holds: the decks whose physical copies are the card's (built decks first, then intact products, each by
-    title), as the pool counts them; wants: the space's other decks whose Planned list (else its Play-now list)
+    title), as the pool counts them; wants: the space's other decks whose planned list
     has the card (building first, then ideas, then built decks whose built list doesn't hold it). A basic land
     gives basic true, empty lists and null counts: its copies in decks aren't tracked, as the Card list says.
     400 for a bad name, 404 for one that isn't a card, 403 for a space whose inventory the viewer may not see
@@ -143,6 +135,4 @@ def card_decks(name, space=None):
                   decks_complete=found["decks_complete"],
                   more=len(holds) > MAX_DECKS or len(wants) > MAX_DECKS,
                   owned=found["owned"], incoming=found["incoming"], free=found["free"])
-    if "lent" in found:
-        answer["lent"] = found["lent"]
     return answer

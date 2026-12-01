@@ -8,8 +8,8 @@ import dataclasses
 import unittest
 from unittest import mock
 
-from decklab.lib import inventory
-from decklab.lib.inventory import changes, files, product_ops, refresh
+from decklab.lib import inventory, pool
+from decklab.lib.inventory import changes, files, product_ops
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import Order
 from decklab.lib.state import Conflict, Invalid
@@ -50,11 +50,11 @@ class ProductOps:
         self.assertEqual(after.tokens, before.tokens)
         self.assertEqual(after.watchlist, before.watchlist)
         self.assertEqual(summary.counts, {"product": 3})
-        self.assertIsNone(summary.extra["tables"]["error"])
-        self.assertEqual(summary.extra["tables"]["written"], [{"id": "casual/product-edit", "title": "Product edit"}])
-        self.assertNotEqual(after.deck("casual/product-edit").text, before.deck("casual/product-edit").text)
-        self.assertIn("2 on the way", after.deck("casual/product-edit").text)
+        self.assertEqual(after.decks, before.decks)
         self.assertIn("keep this note", after.deck("casual/product-edit").text)
+        with inventory.pinned(after):
+            incoming = pool.load_pool().incoming_sources["Sol Ring"]
+        self.assertEqual([(row["product_id"], row["quantity"]) for row in incoming], [(STEM, 3)])
 
     def test_preview_metadata_is_lossless_and_writes_nothing(self):
         before = self.load()
@@ -70,17 +70,16 @@ class ProductOps:
         self.assertEqual(files.render(self.load()), files.render(before))
         self.assertFalse(after.persisted)
 
-    def test_name_only_correction_is_visible_in_preview_and_refreshes_product_labels(self):
+    def test_name_only_correction_is_visible_in_preview(self):
         self.op("product.edit", stem=STEM, columns=COLUMNS, rows=ROWS)
         before = self.load()
         op = inventory.Op("product.edit", {"stem": STEM, "values": {"name": "Renamed precon"}})
         after, summary = inventory.preview(op)
         self.assertIn("magic/products/precon.csv", changes.changed_paths(before, after))
         self.assertIn("Product Renamed precon", changes.changed_labels(before, after))
-        self.assertIsNone(summary.extra["tables"]["error"])
-        self.assertEqual(summary.extra["tables"]["written"], [{"id": "casual/product-edit", "title": "Product edit"}])
-        self.assertIn("Renamed precon", after.deck("casual/product-edit").text)
-        self.assertNotIn("Renamed precon", before.deck("casual/product-edit").text)
+        self.assertEqual(after.decks, before.decks)
+        with inventory.pinned(after):
+            self.assertEqual(pool.load_pool().incoming_sources["Sol Ring"][0]["source"], "Renamed precon")
         self.assertEqual(files.render(self.load()), files.render(before))
 
     def test_only_supplied_fields_change_and_empty_text_clears(self):
@@ -129,10 +128,9 @@ class ProductOps:
             inventory.apply(op, fixture.CLAUDE, "Correct product", expected_revision=before.revision)
         self.assertEqual(self.load(), latest)
 
-    def test_noop_does_not_refresh_tables_or_create_a_revision(self):
+    def test_noop_does_not_create_a_revision(self):
         before = self.load()
-        with mock.patch.object(refresh, "plan_refresh", side_effect=AssertionError("no-op")):
-            after, summary = self.op("product.edit", stem=STEM, values={"status": "preordered"})
+        after, summary = self.op("product.edit", stem=STEM, values={"status": "preordered"})
         self.assertEqual(after.revision, before.revision)
         self.assertNotIn("tables", summary.extra or {})
         self.assertIn("nothing to change", summary.text)
@@ -173,24 +171,23 @@ class PgProductTests(ProductOps, db_support.DbTestCase):
         after = self.load()
         self.assertEqual((after.product(STEM).name, after.product(STEM).format), (values["name"], values["format"]))
         self.assertEqual(after.order(ORDER), before.order(ORDER))
-        self.assertEqual(after.deck("casual/product-edit").revision, before.deck("casual/product-edit").revision + 1)
+        self.assertEqual(after.deck("casual/product-edit").revision, before.deck("casual/product-edit").revision)
         with self.connect() as c:
             sets = c.execute("select id, message from audit.change_set order by id").fetchall()
             rows = c.execute("select table_name from audit.row_change where change_set_id = %s", (sets[-1][0],)).fetchall()
         self.assertEqual(len(sets), count + 1)
         self.assertEqual(sets[-1][1], "test product.edit")
         self.assertEqual({row[0] for row in rows},
-                         {"product", "product_item", "product_status", "deck"})
+                         {"product", "product_item", "product_status"})
 
-    def test_name_only_correction_saves_label_and_table_together(self):
+    def test_name_only_correction_keeps_stored_deck_text(self):
         self.op("product.edit", stem=STEM, columns=COLUMNS, rows=ROWS)
         before = self.load()
         self.op("product.edit", stem=STEM, values={"name": "Renamed precon"})
         after = self.load()
         self.assertEqual(after.product(STEM).name, "Renamed precon")
         self.assertEqual(after.product(STEM).items, before.product(STEM).items)
-        self.assertIn("Renamed precon", after.deck("casual/product-edit").text)
-        self.assertEqual(after.deck("casual/product-edit").revision, before.deck("casual/product-edit").revision + 1)
+        self.assertEqual(after.deck("casual/product-edit").revision, before.deck("casual/product-edit").revision)
 
 
 class ProductCommandTests(unittest.TestCase):
@@ -198,7 +195,7 @@ class ProductCommandTests(unittest.TestCase):
     run_cli = fixture.CommandLineTests.run_cli
     file = fixture.CommandLineTests.file
 
-    def test_dry_run_then_save_preserves_columns_and_refreshes_tables(self):
+    def test_dry_run_then_save_preserves_columns_and_decks(self):
         before = self.backend.load()
         csv = self.file("product.csv", ",".join(COLUMNS) + "\n" + ",".join(ROWS[0][key] for key in COLUMNS) + "\n")
         args = ("product", "edit", STEM, "--csv", csv, "--status", "ordered", "--notes", "Confirmed", "-m", "Correct list")
@@ -208,7 +205,7 @@ class ProductCommandTests(unittest.TestCase):
         self.assertEqual(self.backend.load(), before)
         code, out, err = self.run_cli(*args)
         self.assertEqual((code, err), (0, ""))
-        self.assertIn("Deck tables refreshed: Elves", out)
+        self.assertEqual(self.backend.load().decks, before.decks)
         product = self.backend.load().product(STEM)
         self.assertEqual((product.columns, [row.as_dict() for row in product.items]), (tuple(COLUMNS), ROWS))
         self.assertEqual(self.backend.load().order(ORDER), before.order(ORDER))

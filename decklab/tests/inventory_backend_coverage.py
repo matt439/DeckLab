@@ -19,10 +19,8 @@ _lock = threading.Lock()
 # Each claim names a module whose DbTestCase tests complete that operation.
 GROUPS = {
     "test_collection_ops": ("collection.add", "collection.edit", "collection.remove", "collection.apply", "collection.import"),
-    "test_collection_trade": ("collection.trade",),
-    "test_loans_pg": ("collection.lend", "collection.return"),
     "test_inventory_accessories": ("accessory.add", "accessory.edit", "accessory.remove", "image.put", "image.remove", "kit.set"),
-    "test_deck_saving_db": ("deck.save", "deck.create", "deck.delete", "deck.update_tables", "precon.add"),
+    "test_deck_saving_db": ("deck.save", "deck.create", "deck.delete", "precon.add"),
     "test_inventory_rename": ("deck.rename",),
     "test_inventory_kit": ("product.set-kit",),
     "test_product_tokens_pg": ("product.set_tokens",),
@@ -35,7 +33,7 @@ GROUPS = {
     "test_order_lifecycle": ("order.remove",),
     "test_order_merge": ("order.merge",),
     "test_pending_products": ("product.edit",),
-    "test_shop_reference_pg": ("watchlist.reference_review", "watchlist.target_edit"),
+    "test_shop_reference_pg": ("watchlist.reference_review",),
     "test_inventory_undo_pg": ("inventory.undo",),
     "test_inventory_undo_mixed_pg": ("inventory.undo_mixed",),
     "test_undo_collection_changes_pg": ("collection.locations",),

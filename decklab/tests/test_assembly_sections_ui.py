@@ -51,16 +51,6 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert.equal(scopeSelect().value,'custom');
         """)
 
-    def test_version_change_discards_counts_from_the_previous_sideboard(self):
-        self.run_js("""
-          drawAssembly(withSections(),routeToken); await settle(); scopeMode('custom');
-          main.querySelector('.pack-version').querySelectorAll('button').find(n => n.textContent==='Alternative list').click();
-          assert.equal(recipe().version,'owned'); assert(!('sideboard' in recipe()));
-          assert.equal(scopeSelect().value,'all');
-          assert(main.querySelector('.pack-sideboard-choice').textContent.includes('1 of 1 intended sideboard cards'));
-          assert(!main.querySelector('.pack-sideboard-quantities'));
-        """)
-
     def test_initial_normalized_selection_and_preview_preserve_exact_recipe(self):
         self.run_js("""
           const data=withSections(); data.selections=[{id:'casual/a',version:'target',sideboard:{Beta:1}}];
@@ -160,7 +150,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
 
     def test_saved_build_refreshes_box_actions_even_while_holding_checked_pulls(self):
         self.run_js("""
-          state.may = {see_home_records:true};
+          state.may = {spaces:['home'],see_home_records:true};
           const data = withSections(plan());
           mockApi(async () => {
             const next = completed(data);
@@ -190,7 +180,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert(node.textContent.includes('packed cards differ from the planned list'));
           assert(node.textContent.includes('availability needs checking'));
           assert(!node.textContent.includes('0 to get'));
-          assert.equal(node.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=owned');
+          assert.equal(node.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=target');
           const withoutAlternative=deckAssemblySection({...data,versions:['target'],owned:{},assembled});
           assert(withoutAlternative.textContent.includes('Alternative list'));
           assert.equal(withoutAlternative.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=target');
@@ -201,18 +191,26 @@ class AssemblySectionsUiTests(unittest.TestCase):
           const data={summary:{status:'built'},versions:['target'],version:'target',
             owned:{rows:[],totals:{missing:2,aud_missing:1,unpriced:[]}},
             assembled:{main_count:60,sideboard_count:0,sideboard_intended:3,remaining_count:3,changed:true,intended_version:'target'}};
-          const node=availabilityBanner(data,{view:{tab:'overview'}});
+          const node=availabilityBanner(data,{view:{tab:'cards'}});
           assert(node.querySelector('.deck-avail-head').textContent.includes('Planned list'));
           assert(node.textContent.includes('2 missing from recorded copies'));
           assert.equal(node.querySelector('.deck-box-mismatch').textContent, 'Recorded box differs from the planned list.');
           assert(node.querySelector('.deck-avail-assembled').textContent.includes('Packed in this box: 60 main-deck cards + 0 of 3 sideboard'));
-          data.version = 'owned';
-          data.play_list = {packed_match:true};
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch'), null);
-          data.play_list.packed_match = false;
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch').textContent,
-                       'Recorded box differs from the alternative list.');
-          data.version = 'target';
           delete data.owned;
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).textContent,'Planned list');
+          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).textContent,'Planned list');
+        """)
+
+    def test_provisional_box_qualifies_readiness_only_when_the_inventory_is_visible(self):
+        self.run_js("""
+          const data={summary:{status:'built'},versions:['target'],version:'target',
+            owned:{provisional_box:true,availability_confirmed:false,rows:[],totals:{missing:0}},
+            assembled:{version:'owned',main_count:60,sideboard_count:0,provisional:true}};
+          const words=()=>availabilityBanner(data,{view:{tab:'cards'}}).textContent;
+          assert(words().includes('Provisional availability'));
+          assert(words().includes('only record of this box'));
+          assert(!words().includes('All counted copies are here'));
+          delete data.assembled;
+          assert(words().includes('Some copies are counted in a box'));
+          delete data.owned;
+          assert(!words().includes('box'));
         """)

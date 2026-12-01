@@ -2,15 +2,14 @@
 "use strict";
 
 const ACTIVITY_UNDO_PHOTO_RECORD_ACTION = "accessory_photo_record_update";
-const ACTIVITY_UNDO_PHOTO_RECORD_FIELDS = ["owner", "kind", "quantity", ...ACTIVITY_UNDO_EDITABLE.accessory, "crop"];
+const ACTIVITY_UNDO_PHOTO_RECORD_FIELDS = ["kind", "quantity", ...ACTIVITY_UNDO_EDITABLE.accessory, "crop"];
 
 function activityUndoAccessoryPhotoRecordEvidence(data, space, profile) {
-  const owners = space === "home" ? [profile, "shared"] : space === profile ? [profile] : [];
-  if (data.action !== ACTIVITY_UNDO_PHOTO_RECORD_ACTION || typeof profile !== "string" || !profile || !owners.length
+  if (data.action !== ACTIVITY_UNDO_PHOTO_RECORD_ACTION || !activityUndoAccessoryScope(space, profile)
       || Object.keys(data).sort().join(",") !== "action,available,current,expect,fields,id,kind,label,photo,photo_confirmation_required,record_confirmation_required,restored"
       || data.photo_confirmation_required !== true || data.record_confirmation_required !== true
       || !activityUndoAccessoryPhotoRow(data.current) || !activityUndoAccessoryPhotoRow(data.restored)
-      || !owners.includes(data.current.owner) || !owners.includes(data.restored.owner)
+      || data.current.owner !== space || data.restored.owner !== space
       || data.current.id !== data.restored.id || data.current.image !== data.restored.image
       || data.current.crop === data.restored.crop || data.label !== data.current.name
       || !activityUndoAccessoryPhoto(data.photo, data.current)) return false;
@@ -36,12 +35,11 @@ function activityUndoAccessoryPhotoRecordShow(ctx) {
   const current = () => ctx.here() && state.profile === profile && ctx.preview === preview && JSON.stringify(preview) === signature
     && activityUndoEvidence(preview, ctx.id, ctx.space, ctx.profile);
   const kind = row => ({sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat"})[row.kind];
-  const owner = value => value === "shared" ? "Shared" : profile?.name || value;
   const count = row => `${row.quantity} ${row.kind === "sleeves" ? row.quantity === "1" ? "individual sleeve" : "individual sleeves" : row.quantity === "1" ? "item" : "items"}`;
-  const words = {id: "Record ID", owner: "Owner", kind: "Kind", quantity: "Recorded count", image_source: "Image-source URL", link: "Product link", image: "Current image file", capacity: "Box capacity", crop: "Crop coordinates"};
-  const literal = row => el("dl", {}, ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.flatMap(field => [
+  const words = {id: "Record ID", kind: "Kind", quantity: "Recorded count", image_source: "Image-source URL", link: "Product link", image: "Current image file", capacity: "Box capacity", crop: "Crop coordinates"};
+  const literal = row => el("dl", {}, ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.filter(field => field !== "owner").flatMap(field => [
     el("dt", {text: words[field] || capitalise(field)}), el("dd", {class: "activity-undo-note", text: field === "kind" ? kind(row)
-      : field === "owner" ? owner(row.owner) : field === "quantity" ? count(row) : row[field] || "Not recorded"})]));
+      : field === "quantity" ? count(row) : row[field] || "Not recorded"})]));
   const frames = [["Current record and crop", preview.current], ["Restored record and crop", preview.restored]].map(([title, row]) => {
     const box = el("span", {class: "acc-thumb acc-thumb-fill"});
     return {box, crop: row.crop, label: title + " on the current photo", panel: el("figure", {class: "panel"},
@@ -50,16 +48,16 @@ function activityUndoAccessoryPhotoRecordShow(ctx) {
   let photo, confirmedPhoto = false, confirmedRecord = false;
   const status = el("p", {class: "sub", role: "status", "aria-live": "polite", text: "Checking the current photo before reviewing both crops."});
   clear(sheet.body).append(el("p", {class: "box box-warn", text: "Undo restores this whole recorded correction and crop together on the photo saved now. It cannot recover an earlier photo. Both views use the same verified current bytes; the photo and all kit assignments are kept."}),
-    el("p", {class: "sub", text: "Review both complete records. The restored count replaces this record's current total; sleeves count individual sleeves, boxes and playmats count items. If the facts differ from what you own, cancel and use Sleeves & boxes. Sharing or kind changes require an unused record and are checked again when saving."}),
-    el("p", {class: "sub", text: "Saved links restore as literal text. An image-source URL is not verified against the current photo. Read access follows the restored owner's existing Public/Private setting; Undo does not change that setting. Saving creates one new audited change and keeps the original in Activity."}),
+    el("p", {class: "sub", text: "Review both complete records. The restored count replaces this record's current total; sleeves count individual sleeves, boxes and playmats count items. If the facts differ from what you own, cancel and use Sleeves & boxes. Kind changes require an unused record and are checked again when saving."}),
+    el("p", {class: "sub", text: "Saved links restore as literal text. An image-source URL is not verified against the current photo. Saving creates one new audited change and keeps the original in Activity."}),
     status, el("div", {class: "panels activity-undo-photos"}, frames.map(frame => frame.panel)));
   const photoInput = el("input", {type: "checkbox", disabled: true}), recordInput = el("input", {type: "checkbox"});
   photoInput.checked = recordInput.checked = false;
   const row = preview.restored;
   sheet.body.append(el("label", {class: "choice"}, photoInput, el("span", {text: "I have checked both views and want this recorded crop on the current photo."})),
     el("label", {class: "choice"}, recordInput, el("span", {text: row.quantity === "0"
-      ? `I confirm this zero-quantity reference record should have all the restored details, be ${kind(row)}, and be ${owner(row.owner)}.`
-      : `I confirm all restored details, the full count of ${count(row)} still physically owned as ${kind(row)}, and that this record should be ${owner(row.owner)}.`})));
+      ? `I confirm this zero-quantity reference record should have all the restored details and be ${kind(row)}.`
+      : `I confirm all restored details and the full count of ${count(row)} still physically owned as ${kind(row)}.`})));
   const error = el("p", {class: "form-error", role: "alert", tabindex: "-1"}); sheet.body.append(error);
   const attached = input => input.isConnected && sheet.body.contains(input);
   for (const input of [photoInput, recordInput]) input.addEventListener("change", () => {

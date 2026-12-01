@@ -116,7 +116,7 @@ class VariantQueueUiTests(unittest.TestCase):
     def test_late_preview_does_not_enter_closed_or_other_profile_route_or_new_data(self):
         self.run_js("""
           for (const change of ['close','profile','route','data']) {
-            state.profile = {id:'matt',role:'admin',space:'home'}; state.may = deriveMay(state.profile,false);
+            state.profile = {id:'matt',role:'admin',space:'home',collector:true}; state.may = deriveMay(state.profile,false);
             const pending = deferred(); apiWrite = () => pending.promise;
             const {page,sheet} = opened(); find(sheet.foot,'Review request').fire('click');
             if (change === 'close') sheet.close();
@@ -169,7 +169,7 @@ class VariantQueueUiTests(unittest.TestCase):
     def test_apply_response_after_profile_switch_or_close_is_not_shown(self):
         self.run_js("""
           for (const change of ['profile','close','route']) {
-            state.profile = {id:'matt',role:'admin',space:'home'}; state.may = deriveMay(state.profile,false);
+            state.profile = {id:'matt',role:'admin',space:'home',collector:true}; state.may = deriveMay(state.profile,false);
             const pending = deferred(); apiWrite = async path => path.endsWith('/preview') ? reviewed() : pending.promise;
             const {page,sheet,trigger} = opened(); await reviewNow(sheet); find(sheet.foot,'Add to Shopping').fire('click');
             if (change === 'profile') state.profile = {id:'user2',role:'member',space:'user2'};

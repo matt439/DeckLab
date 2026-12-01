@@ -1,4 +1,4 @@
-"""One household preference reaches matching, stock mixtures, plans and historical lows."""
+"""One household preference reaches matching, stock mixtures and plans."""
 import copy
 import contextlib
 import io
@@ -6,11 +6,10 @@ from types import SimpleNamespace
 from unittest import mock
 
 from decklab.lib import access, listing_preference, pricing_setting, shops, state
-from decklab.lib.api import pricing_setting as pricing_api, shop_baskets, shop_missing_prices, shop_prices
-from decklab.lib.shops import history
+from decklab.lib.api import pricing_setting as pricing_api, shop_missing_prices, shop_prices
 from decklab.tests import test_pricing_setting as pricing_fixture
 from decklab.tests.test_pricing_setting import MATT, _Fresh, configured
-from decklab.tests.test_shop_baskets import entry, listing, mtgmate, row
+from decklab.tests.shop_snapshots import entry, listing, mtgmate, row
 from decklab.tests.test_shops import entry as page_entry, page
 
 PREFERENCE = {"minimum_condition": "LP", "english_only": True}
@@ -49,38 +48,23 @@ class QualityMatchingTests(_Fresh):
         parsed = shops.mtgmate.parse_name_page(page(raw), "Llanowar Elves")
         self.assertEqual(parsed[0]["language"], "JA")
 
-    def test_preference_filters_picks_basket_remaining_copies_and_fewest_shops_plan(self):
+    def test_exact_rows_use_the_cheapest_qualifying_listing(self):
         self.preference()
         data = sample()
         asked = row("Llanowar Elves", 1, quantity="3", printing="exact", set="fdn", collector_number="227", finish="nonfoil")
         chosen = shops.match(asked, data)
         self.assertEqual((chosen["price_aud"], chosen["condition"], chosen["language"]), ("3.00", "Near Mint", "English"))
         self.assertTrue(chosen["skipped_cheaper"])
-        with configured():
-            baskets = shop_baskets.build([asked], {"mtgmate": data}, adapters=[shops.ADAPTER], rules={"mtgmate": {"postage_aud": "0"}})
-        line = baskets["shops"][0]["rows"][0]
-        self.assertEqual((line["copies"], line["line_aud"], line["short"]), (3, "11.00", False))
-        self.assertEqual(line["listing"]["condition"], "Near Mint")
-        self.assertEqual([(item["condition"], item["language"], item["copies"]) for item in line["more"]], [("Lightly Played", "English", 2)])
-        self.assertEqual(baskets["plan"]["recommended"]["cards_aud"], "11.00")
 
-    def test_history_lowest_and_strict_deck_projection_follow_the_same_preference(self):
+    def test_strict_deck_projection_follows_the_preference(self):
         self.preference()
         data = sample()
-        readings = {"Llanowar Elves": [
-            {"on": "2026-11-01", "at": "2026-11-01T12:00:00Z", "listings": [offer("0.50", "DMG", "en"), offer("5.00", "NM", "en")]},
-            {"on": "2026-11-02", "at": "2026-11-02T12:00:00Z", "listings": [offer("4.00", "LP", "en")]},
-            {"on": "2026-11-03", "at": "2026-11-03T12:00:00Z", "listings": [offer("0.25", "NM", "")]}]}
-        shown = history.report("Llanowar Elves", [(shops.ADAPTER, {"history": readings})], shops.pick, details=shops.selection_reader())
-        self.assertEqual([day["lowest"] for day in shown["shops"][0]["days"]], [False, True, False])
-        self.assertTrue(shown["shops"][0]["days"][0]["skipped_cheaper"])
-        self.assertTrue(shown["shops"][0]["days"][2]["preference_excluded"])
         projected = shop_missing_prices.Projection(data, lambda name: name).for_row({"name": "Llanowar Elves"})
         self.assertEqual((projected["price_aud"], projected["condition"], projected["language"]), ("3.00", "Near Mint", "English"))
         self.assertTrue(projected["skipped_cheaper"])
         self.assertNotIn("listing_preferences", projected)  # public unit-price facts don't publish home settings
 
-    def test_a_capture_pins_the_preference_for_both_lines_and_baskets(self):
+    def test_a_capture_pins_the_preference_for_shopping_lines(self):
         store = self.install()
         captured = shop_prices.Captured({"mtgmate": sample()})
         store.pricing_setting_put({"listing_preferences": PREFERENCE}, 0, MATT, "Change after the capture")
@@ -88,9 +72,7 @@ class QualityMatchingTests(_Fresh):
         asked = row("Llanowar Elves", 1)
         with configured(shops=["mtgmate"]):
             answer = shop_prices.enrich({"to_buy": [dict(asked)]}, data=captured)
-            baskets = shop_baskets.build([asked], captured, rules={})
         self.assertEqual(answer["to_buy"][0]["shop_snapshot"]["price_aud"], "1.00")
-        self.assertEqual(baskets["shops"][0]["rows"][0]["listing"]["price_aud"], "1.00")
         self.assertEqual(shops.match(asked, sample())["price_aud"], "3.00")
 
     def test_no_qualifying_listing_is_distinct_from_not_listed_or_wrong_printing(self):

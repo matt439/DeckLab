@@ -21,7 +21,7 @@ class ScopeTests(unittest.TestCase):
                 self.queries.append((text, params))
                 rows = self.rows
                 if " where owner in" in text:
-                    rows = [row for row in rows if row["owner"] in ("shared", "", "matt", "user1") and params == ("home",)]
+                    rows = [row for row in rows if row["owner"] == "home" and params == ("home",)]
                 elif " where space_id = %s" in text:
                     rows = [row for row in rows if row["space_id"] == params[0]]
                 elif " where split_part(deck_id" in text:
@@ -35,8 +35,8 @@ class ScopeTests(unittest.TestCase):
                  ("public.collection_card", "name", [{"name": "HOME", "space_id": "home"}, {"name": "PRIVATE", "space_id": "user2"}]),
                  ("public.deck_revision", "deck_id", [{"deck_id": "casual/retired", "text": "HOME"},
                                                        {"deck_id": "user2/casual/retired", "text": "PRIVATE"}]),
-                 ("public.accessory", "id", [{"id": "home", "owner": "matt", "name": "HOME"},
-                                              {"id": "other", "owner": "user2", "name": "PRIVATE"}]),
+                 ("public.accessory", "id", [{"id": "household", "owner": "home", "name": "HOME"},
+                                              {"id": "other", "owner": "shared", "name": "PRIVATE"}]),
                  ("public.play_record", "id", [
                      {"id": "home", "kind": "games", "deck_ids": ["casual/home"],
                       "content": '{"space":"home","notes":"HOME","sides":[{"id":"casual/home"},{"id":"commander/home"}]}'},
@@ -64,6 +64,7 @@ class ScopeTests(unittest.TestCase):
         self.assertFalse(set(scope.FILTERS) & scope.EXCLUDED)
         self.assertIn("public.upgrade_checklist", scope.EXCLUDED)
         self.assertIn("public.deck_upgrade_checklist", scope.EXCLUDED)
+        self.assertNotIn("public.packing_checklist", dict(export.TABLES))
         with self.assertRaises(ValueError):
             scope.included("public.future_private_table")
         for name in ("public.profile_email", "public.wishlist_entry", "audit.change_set"):
@@ -72,10 +73,10 @@ class ScopeTests(unittest.TestCase):
     def test_member_files_and_other_owners_pictures_never_enter_the_output(self):
         files = {"magic/collection.csv": b"HOME_CARDS", "magic/people/user2/collection.csv": b"PRIVATE_CARDS",
                  "magic/people/user2/decks/casual/private.md": b"PRIVATE_DECK",
-                 "magic/accessories.csv": b"id,owner,image,name\nhome-kit,matt,home.jpg,Home\nother,user2,other.jpg,PRIVATE\n",
+                 "magic/accessories.csv": b"id,owner,image,name\nhome-kit,home,home.jpg,Home\nother,shared,other.jpg,PRIVATE\n",
                  "magic/accessories/images/home.jpg": b"HOME_IMAGE", "magic/accessories/images/other.jpg": b"PRIVATE_IMAGE",
                  "magic/accessories/images/orphan.jpg": b"PRIVATE_ORPHAN"}
-        found = scope.files_home(files, {"matt", "shared"})
+        found = scope.files_home(files, {"home"})
         self.assertEqual(set(found), {"magic/collection.csv", "magic/accessories.csv", "magic/accessories/images/home.jpg"})
         self.assertNotIn(b"PRIVATE", b"".join(found.values()))
         self.assertIn(b"PRIVATE", files["magic/accessories.csv"], "cached input is never mutated")

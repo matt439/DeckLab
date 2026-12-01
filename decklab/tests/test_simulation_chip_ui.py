@@ -3,6 +3,7 @@ import json
 import subprocess
 import unittest
 
+from decklab.tests.test_gauntlet_ui import SETUP
 from decklab.tests.test_workspace_ui import NODE, WEB, RUNNER
 
 
@@ -28,25 +29,22 @@ class SimulationChipUiTests(unittest.TestCase):
           assert.equal(summary.hidden, true); assert.equal(summary.textContent, '');
         """)
 
-    def test_policy_changes_in_place_beside_the_action_and_keeps_pods_separate(self):
-        self.run_js("""
-          clear(main); state.simulations=null;
-          state.profile={id:'matt'};api=async()=>({format:'Constructed',rows:[],groups:[]});
-          drawMatchups({decks:[],halves:[]},{running:[],results:[]},new URLSearchParams('view=rankings'),routeToken);
-          const control=main.querySelector('.mu-run-control');
-          assert(!control.querySelector('button').disabled);
+    def test_deck_analysis_updates_policy_and_the_benchmark_control_in_place(self):
+        self.run_js(SETUP + """
+          state.simulations=null;
+          api=async path => path.startsWith('/api/gauntlet?') ? base() : {tests:[], decks:[]};
+          open('#/deck?id=casual%2Ftest&tab=analysis&part=gauntlet'); await settle();
+          const section=panel('analysis');
+          const control=section.querySelector('#sec-gauntlet').querySelector('[data-run]');
+          const summary=section.querySelector('[data-simulation-policy]');
+          assert(control && summary);
           renderSimulations({mode:'paused',may_start:false,why_not:'Simulations are paused.'});
-          assert(main.querySelector('.page-head-title').textContent.includes('Simulations: Paused'));
-          assert(control.hidden);assert(main.querySelector('.mu-rankings'));
-          const tab=main.querySelectorAll('button').find(b=>b.textContent==='Deck vs deck');tab.click();
-          assert(!control.hidden);assert(control.querySelector('button').disabled);
-          assert.equal(control.querySelector('.run-blocked').textContent,'Simulations are paused.');
-          assert(main.querySelectorAll('a').some(a=>a.getAttribute('href')==='#/forge-pods'&&!control.contains(a)));
+          assert.equal(summary.textContent,'Simulations: Paused');
+          assert(control.disabled); assert(section.querySelector('.run-blocked').textContent.includes('paused'));
           renderSimulations({mode:'admins',unavailable:true,may_edit:false,may_start:false,why_not:'Only an admin can start simulations.'});
-          const summary=main.querySelector('[data-simulation-policy]');
           assert(summary.getAttribute('title').includes('fallback setting'));
-          assert(control.querySelector('.run-blocked').textContent.includes('Only an admin'));
+          assert(section.querySelector('.run-blocked').textContent.includes('Only an admin'));
           renderSimulations({mode:'everyone',may_edit:false,may_start:true});
-          assert(!control.querySelector('button').disabled);assert(!control.querySelector('.run-blocked'));
-          assert(!summary.textContent.includes('Matt'));stopMatchupRefresh();
+          assert(!control.disabled); assert(!summary.textContent.includes('Matt'));
+          same(writes,[]); stopMatchupRefresh();
         """)

@@ -75,7 +75,7 @@ def cancel(inv, *, order, component, reason=None, restore_queue=False):
                                       extra={"queue": queue}))
 
 
-@register("order.remove", refresh=True)
+@register("order.remove")
 def remove(inv, *, order, reason=None, restore_queue=True):
     """Remove an unreceived order, its exclusive products/payloads, and restore known intent."""
     from . import order_fulfilment

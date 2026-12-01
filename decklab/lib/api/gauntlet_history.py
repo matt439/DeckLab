@@ -149,7 +149,7 @@ def _timeline(forge, g, summary, sections, entry, standard, cat):
     if not int(now_view.get("played") or 0):
         now_older = gauntlet_before._older(g, entry, standard, cat, now_view, gauntlet_page._keep)
     now = {"entry": entry, "sections": sections, "view": now_view,
-           "row": _row(now_view, saved, current=True, older=now_older)}
+           "row": _row(now_view, saved, current=entry["version"] == "target", older=now_older)}
     chain = [now] + list(items)
     steps = [_step(g, standard, cat, chain[i], chain[i + 1]) for i in range(len(chain) - 1)]
     notes = ([note] if note else []) + ([] if complete else [NOT_EVERY])
@@ -158,19 +158,25 @@ def _timeline(forge, g, summary, sections, entry, standard, cat):
             "complete": complete, "notes": notes}
 
 
-def history_view(deck_id, version="target", profile=None):
+def history_view(deck_id, version="target", profile=None, archive=None, list_sha=None):
     """GET /api/gauntlet/history?id=&version=[&profile=]: the module docstring's answer. ApiError 404
     first for a deck the viewer may not see (the raw id, an alias included), then deck_view's for the
     id or version, 400 for a Beginner Box half, 500 when the gauntlet can't be loaded or worked out.
-    profile is accepted for the page's usual query and changes nothing."""
+    archive=samples lists this deck's recorded outside runs; archive=<sample>&list_sha=<sha>
+    reads the original pair results. profile is accepted for the page's usual query."""
     if deck_id is None:
         raise ApiError(400, "The request needs id")
     check_deck_id(deck_id)
     guard.require_sees_deck(deck_id)
     forge = forge_runs._forge_module()
-    summary, sections, entry = field_page._field_list(forge, deck_id, version or "target")
+    summary, sections, entry = field_page._field_list(forge, deck_id, version or "target", archived=True)
     g = gauntlet_page._gauntlet(forge)
     fmt = gauntlet_page._format(entry)
+    if archive is not None:
+        from . import gauntlet_archive
+        return gauntlet_archive.view(g, entry, fmt, archive, list_sha)
+    if list_sha is not None:
+        raise ApiError(400, "Choose a saved sample and its tested list.")
     out = {"deck": {"id": entry["id"], "version": entry["version"]}, "format": fmt, "state": "no_catalogue",
            "sample": None, "lists": [], "steps": [], "complete": True, "notes": [], "max_lists": MAX_SHOWN}
     try:

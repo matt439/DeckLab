@@ -33,7 +33,7 @@ from decklab.tests import test_inventory_pg_decks as pg_decks_tests
 from decklab.tests import test_pool as support
 from decklab.tests.test_api_permissions import PermissionTestCase
 
-HIDDEN_PAGE = ("owned", "tokens", "table")
+HIDDEN_PAGE = ("owned", "tokens")
 HIDDEN_INDEX = ("missing", "on_the_way", "availability_confirmed", "tokens")
 
 
@@ -66,11 +66,26 @@ class PrivacyTests(PermissionTestCase):
                     self.assertIn(key, view)
                 self.assertTrue(view["sections"]["Deck"])
 
-    def test_the_substitute_list_s_availability_is_hidden_too(self):
-        with _as("user2"):
-            view = api.deck_view("casual/gruul-test", "owned")
-        self.assertTrue(view["sections"])
-        self.assertFalse(set(HIDDEN_PAGE) & set(view))
+    def test_public_deck_readers_get_the_archived_cards_without_collection_notes(self):
+        deck_id = "casual/gruul-test"
+        inv = inventory.current()
+        deck = inv.deck(deck_id)
+        note = "Look for the spare by its home box label."
+        public = "Use the extra Elves for their mana."
+        changed = deck.replace(text=deck.text.replace("## Substitutes", "## Substitutes\n\n" + public)
+                               + "\n" + note + "\n")
+        with inventory.pinned(inv.with_deck(changed)):
+            with _as("user1"):
+                saved = api.deck_view(deck_id)["legacy_alternative"]
+                self.assertIn(note, saved["substitutes"])
+                self.assertIn(public, saved["substitutes"])
+            with _as("user2"):
+                shown = api.deck_view(deck_id)
+                self.assertEqual(shown["versions"], ["target"])
+                self.assertEqual(shown["legacy_alternative"], {"list": saved["list"], "substitutes": public})
+                self.assertNotIn(note, json.dumps(shown))
+                self.assertFalse(set(HIDDEN_PAGE) & set(shown))
+                self.assertApiError(404, api.deck_view, deck_id, "owned")
 
     def test_a_hidden_space_s_pool_and_tokens_are_never_read(self):
         real = pool.load_pool
@@ -96,22 +111,6 @@ class PrivacyTests(PermissionTestCase):
         self.assertEqual(picked("user1"), ("fdn", "227"))
         self.assertEqual(picked("user2"), ("m19", "314"))     # the cheapest: home's copies are hidden
 
-    def test_updating_a_table_doesnt_show_home_s_pool_warnings(self):
-        real = pool.load_pool
-        warning = "magic/orders/2026-10-05-secret.csv can't be read"
-
-        def load_pool(*args, **kwargs):
-            p = real(*args, **kwargs)
-            p.warnings.append(warning)
-            return p
-        # Each updates a deck of their own space (E10-S29: Matt, an admin, no longer User2's).
-        for who, deck_id, sees in (("user2", "user2/casual/r-elves", False), ("matt", "casual/gruul-test", True)):
-            with self.subTest(who=who), mock.patch.object(pool, "load_pool", side_effect=load_pool), _as(who):
-                sha = api.edit_view(deck_id)["sha256"]
-                answer = api.update_tables(json.dumps({"profile": who, "decks": [
-                    {"id": deck_id, "sha256": sha}]}).encode("utf-8"))
-                self.assertEqual(warning in json.dumps(answer["warnings"]), sees)
-
     def test_the_library_never_reads_a_hidden_space_s_tokens(self):
         real = tokens.for_space
         read = []
@@ -124,43 +123,6 @@ class PrivacyTests(PermissionTestCase):
         self.assertEqual(set(read), {"user2"})
         self.assertIn("tokens", index["user2/casual/r-elves"])
 
-    def test_the_out_of_date_tables_list_only_the_visitor_s_spaces(self):
-        listed = [{"id": deck_id, "title": deck_id, "sha256": "0" * 64, "count": 1,
-                   "changes": [{"card": "Opt", "was": None, "now": {"need": 1, "missing": 1, "labels": []}}]}
-                  for deck_id in ("casual/gruul-test", "user2/casual/r-elves")]
-        root = str(api.config.REPO)
-        blockers = {"decks": [{"id": f"{space}/casual/{space}-deck".removeprefix("home/"), "title": "T",
-                               "space": space, "reason": "no_table", "version": None, "cards": [],
-                               "why": f"{space} deck has no table ({root}/x.md)"} for space in ("home", "user2")],
-                    "spaces": [{"space": space, "warnings": [f"order {root}/o.json"],
-                                "unknown": [{"name": "Opt", "where": [f"{root}/c.csv"]}],
-                                "why": f"{space}'s pool is incomplete"} for space in ("home", "user2")]}
-        for who, shown in (("user2", ["user2/casual/r-elves"]),
-                           ("user1", ["casual/gruul-test"]),
-                           ("matt", ["casual/gruul-test"])):             # an admin: his own space (E10-S29)
-            spaces_ = {"user2": ["user2"], "user1": ["home"], "matt": ["home"]}[who]
-            with self.subTest(who=who), _as(who), \
-                    mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in listed]), \
-                    mock.patch.object(pool, "table_blockers", return_value=json.loads(json.dumps(blockers))):
-                view = api.stale_view()
-                self.assertEqual([e["id"] for e in view["stale"]], shown)
-                # What blocks an update, and the pools that hold receipts back, follow the same rule.
-                self.assertEqual([e["space"] for e in view["blocked"]], spaces_)
-                self.assertEqual([e["space"] for e in view["held"]], spaces_)
-                self.assertNotIn(root, json.dumps(view))
-                self.assertEqual(view["held"][0]["unknown"], [{"name": "Opt", "where": ["c.csv"]}])
-
-    def test_a_blocked_deck_isn_t_listed_as_one_to_update(self):
-        listed = [{"id": "casual/gruul-test", "title": "Gruul Test", "sha256": "0" * 64, "count": 1, "changes": []}]
-        blocked = {"decks": [{"id": "casual/gruul-test", "title": "Gruul Test", "space": "home",
-                              "reason": "unknown_cards", "version": "owned", "cards": ["Opt"], "why": "w"}],
-                   "spaces": []}
-        with _as("matt"), mock.patch.object(pool, "stale_tables", return_value=listed), \
-                mock.patch.object(pool, "table_blockers", return_value=blocked):
-            view = api.stale_view()
-        self.assertEqual(view["stale"], [])
-        self.assertEqual(view["blocked"], blocked["decks"])
-
     def test_the_library_hides_counts_and_token_chips(self):
         with _as("user2"):
             index = api.decks_index()
@@ -172,15 +134,8 @@ class PrivacyTests(PermissionTestCase):
                     self.assertEqual(key in summary, sees, key)
         with _as("matt"):
             every = {d["id"]: d for d in api.decks_index()["decks"]}
-        self.assertEqual(every["casual/gruul-test"]["missing"].keys(), {"target", "owned"})
+        self.assertEqual(every["casual/gruul-test"]["missing"].keys(), {"target"})
         self.assertNotIn("missing", every["user2/casual/r-elves"])     # an admin's role opens no space (E10-S29)
-
-    def test_the_editor_hides_the_table_note(self):
-        with _as("user2"):
-            self.assertNotIn("table", api.edit_view("casual/gruul-test"))
-            self.assertIn("table", api.edit_view("user2/casual/r-elves"))
-        with _as("user1"):
-            self.assertIn("table", api.edit_view("casual/gruul-test"))
 
     def test_the_views_read_the_snapshot_not_the_files(self):
         inv = inventory.current()

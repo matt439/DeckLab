@@ -305,7 +305,7 @@ def parser():
     sp.add_argument("--repo", metavar="DIR", help="the export repo to use instead of the settings' one")
     sp.add_argument("--no-push", action="store_true", help="commit but don't push")
     sp = command("check", _check, "Check the data in one snapshot: accessories, every space's token cards, the "
-                                  "orders and queue, the deck tables, the decks' invariants and a files round "
+                                  "orders and queue, the decks' invariants and a files round "
                                   "trip; recorded in ops.backup_run.")
     sp.add_argument("--history", action="store_true", help="print the recent runs instead of checking")
     sp.add_argument("--limit", type=int, default=14, metavar="N", help="with --history: how many runs (default 14)")

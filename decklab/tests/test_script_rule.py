@@ -247,9 +247,11 @@ class HomeListenerTests(unittest.TestCase):
         status, me = self.home_get("/api/me", {access.VIEWER_HEADER: "user1"})
         self.assertEqual((status, me["profile"], me["name"], me["remote"]), (200, "user1", "User1", False))
         self.assertEqual((me["may"]["admin"], me["may"]["see_inventory"], me["may"]["accessory_owners"]),
-                         (False, ["home"], ["shared", "user1"]))
+                         (False, ["home"], []))
+        self.assertEqual((me["may"]["spaces"], me["may"]["create"]), ([], []))
         status, me = self.home_get("/api/me", {access.VIEWER_HEADER: "matt"})
         self.assertEqual((status, me["profile"], me["may"]["admin"]), (200, "matt", True))
+        self.assertEqual((me["may"]["spaces"], me["may"]["accessory_owners"]), (["home"], ["home"]))
         status, me = self.home_get("/api/me", {access.VIEWER_HEADER: "stranger"})
         self.assertEqual((status, me["profile"], me["may"]["admin"]), (200, None, False))
 

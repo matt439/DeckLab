@@ -51,7 +51,7 @@ from pathlib import Path, PurePosixPath
 from unittest import mock
 
 from decklab.tests import golden_dump as gate
-from decklab.lib import cards, config, inventory
+from decklab.lib import cards, config, inventory, profiles
 from decklab.lib.inventory import files, model, paths, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import Component, Order, Sheet, StatusRow
@@ -66,13 +66,13 @@ STATUS_HEADER = ",".join(rules.STATUS_FIELDS) + "\n"
 WATCH_HEADER = ",".join(model.QUEUE_FIELDS) + "\n"
 # The fixture profiles synced into each throwaway database before an import (no foreign key
 # needs them, but write_model refuses a space the database doesn't have, as the import did).
-FIXTURE_PROFILES = [
+FIXTURE_PROFILES = profiles.parse([
     {"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user", "emails": []},
     {"id": "user1", "name": "User1", "role": "admin", "space": "home", "plays_as": "wife", "emails": []},
     {"id": "user2", "name": "User2", "role": "member", "space": "user2", "plays_as": None, "emails": []},
     {"id": "user3", "name": "User3", "role": "member", "space": "user3", "plays_as": None, "emails": []},
     {"id": "user4", "name": "User4", "role": "member", "space": "user4", "plays_as": None, "emails": []},
-]
+])
 
 
 # ------------------------------------------------------------------ the fixture adapter
@@ -255,9 +255,9 @@ def built_decks_and_kits(t):
     t.beginner_box()
     t.write("products/status.csv", STATUS_HEADER + "fdn-beginner-box.csv,owned,yes,black-sleeves,shared-box,,\n"
                                                    "lost-precon.csv,owned,yes,,,,\n")
-    t.write("accessories.csv", ACCESSORIES_HEADER + "black-sleeves,sleeves,shared,,Matte,black,100,,,,,,\n"
-                                                    "red-sleeves,sleeves,matt,,Matte,red,60,,,,,,\n"
-                                                    "shared-box,deck_box,shared,,Box,grey,2,100,,,,,\n")
+    t.write("accessories.csv", ACCESSORIES_HEADER + "black-sleeves,sleeves,home,,Matte,black,100,,,,,,\n"
+                                                    "red-sleeves,sleeves,home,,Matte,red,60,,,,,,\n"
+                                                    "shared-box,deck_box,home,,Box,grey,2,100,,,,,\n")
     t.write("decks/casual/elves.md", "# Elves\n\n- **Format:** Casual 60-card, 1v1\n- **Played by:** user\n"
                                      "- **Status:** built\n- **Sleeves:** red-sleeves\n- **Deck box:** shared-box\n\n"
                                      "## Decklist\n\n```\nDeck\n2 Llanowar Elves (FDN) 227\n1 Elvish Mystic\n"
@@ -300,8 +300,7 @@ SANDBOX = "the test sandbox"
 PORTED = {
     # A: the pool, the product decks, Shopping, the Forge field, the collection and other pages.
     "pools", "printing_counts", "read_status", "list_decks", "beginner_box_pairings", "load_deck",
-    "owned_vs_needed", "owned_vs_needed_priced", "deck_table", "deck_table_priced", "stale_tables",
-    "plan_refresh", "purchases", "field", "collection", "decks_index", "printings",
+    "owned_vs_needed", "owned_vs_needed_priced", "purchases", "field", "collection", "decks_index", "printings",
     "wishlist_view",
     # B: the token cards and the decks' token needs.
     "tokens",
@@ -320,11 +319,26 @@ def golden_path(name, adapted=False):
 def load_golden(name, adapted=False):
     """A golden as recorded, normalised (as every dump compared with it is) by gate_p4.EXPECTED_P4:
     the differences phase 4 makes on purpose (no git, deck ids, hidden inventory)."""
+    from decklab.tests import golden_packing
     expected = expected_p4(json.loads(golden_path(name, adapted).read_text(encoding="utf-8")))
+    golden_packing.collection_ownership(expected)
+    # These outputs from the former maintenance commands have no reader now.
+    for field in ("deck_table", "deck_table_priced", "stale_tables", "plan_refresh", "refresh_plan", "receipt_refresh_plan"):
+        expected.pop(field, None)
     for view in [expected, *(expected.get("by_viewer") or {}).values()]:
+        if name == SANDBOX:
+            _sandbox_alternative_archive(view)
+        # The old home pools hold intact products and just one ordinary box, Elves,
+        # whose only list is Planned. None relies on an inferred Alternative list.
+        for holder in view.get("pools", {}).get("home", {}).get("in_use", []):
+            if holder["why"] == "intact product" or (SCENARIOS.get(name) is built_decks_and_kits
+                    and holder["id"] == "casual/elves" and holder["why"] == "built"):
+                holder.setdefault("provisional", False)
         for page in (view.get("deck_view") or {}).values():
-            if not isinstance(page, dict):
+            if not isinstance(page, dict) or "summary" not in page:
                 continue
+            page.pop("table", None)
+            page.setdefault("legacy_alternative", None)
             owned = page.get("owned")
             if isinstance(owned, dict):
                 owned.setdefault("availability_confirmed", not owned.get("warnings") and not owned.get("unresolved"))
@@ -345,6 +359,29 @@ def load_golden(name, adapted=False):
         page.setdefault("scan_audit", {"scan": {"available": True},
                                       "rows": [{"name": row["name"], "quantity": row["qty"]} for row in rows]})
     return expected
+
+
+def _sandbox_alternative_archive(view):
+    """The one fixture with a second list now exposes its cards on the saved list's page."""
+    deck_id = "casual/gruul-test"
+    for key in ("owned_vs_needed", "owned_vs_needed_priced", "deck_view"):
+        view.get(key, {}).pop(f"{deck_id}@owned", None)
+    page = view.get("deck_view", {}).get(f"{deck_id}@target")
+    if page and "summary" in page:
+        page["versions"] = ["target"]
+        page["legacy_alternative"] = {"list": "Deck\n4 Llanowar Elves (FDN) 227\n", "substitutes": None}
+        page["summary"].update(versions=["target"], legacy_alternative=True)
+    index = (view.get("decks_index") or {}).get("decks", [])
+    for deck in [*index, *view.get("list_decks", [])]:
+        if deck["id"] == deck_id:
+            deck.update(versions=["target"], legacy_alternative=True)
+            for field in ("missing", "on_the_way", "availability_confirmed"):
+                if field in deck:
+                    deck[field].pop("owned", None)
+    for answer in view.get("assembly", {}).values():
+        for choice in answer.get("choices", []):
+            if choice["id"] == deck_id:
+                choice["versions"] = ["target"]
 
 
 def expected_p4(dump):

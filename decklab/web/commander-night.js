@@ -31,7 +31,8 @@ function commanderNightPart(data) {
     comparison ? el("p", { class: "commander-night-comparison", text: comparison }) : null,
     night.house_rules ? el("p", { class: "commander-night-rules", text: night.house_rules }) : null,
     el("p", { class: "sub", text: night.checked_on ? `Last checked: ${night.checked_on}.` : "Checked date unknown." }),
-    el("p", { class: "sub", text: "These are notes for the pregame conversation. Deck Lab does not enforce house rules or establish that the deck meets the night's expectations." }));
+    el("p", { class: "sub", text: "These are notes for the pregame conversation. Deck Lab does not enforce house rules or establish that the deck meets the night's expectations." }),
+    saved.can_edit && commanderNightAdmin() ? el("a", { href: "#/settings?part=commander-night", text: "Edit venue notes" }) : null);
 }
 
 function commanderNightSettings() {

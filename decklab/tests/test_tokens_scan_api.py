@@ -133,14 +133,14 @@ class ScanTests(TokenScanTestCase):
 
     def test_only_the_space_s_own_people_may_scan_its_tokens(self):
         with self.as_("user1"):
-            self.assertTrue(self.scan(profile="user1")["ok"])
+            self.assertApiError(403, self.scan, profile="user1")
         with self.as_("user2"):
             self.assertTrue(self.scan("user2", "user2")["ok"])
             self.assertApiError(403, self.scan, "home", "user2", contains="That collection isn't public.")
             self.assertApiError(403, self.scan, "user3", "user2", contains="That collection isn't public.")
             self.assertApiError(403, self.scan, "nobody", "user2", contains="That collection isn't public.")
         self.assertApiError(403, self.scan, "user2", "matt", contains="That collection isn't public.")
-        self.assertEqual(len(self.read), 2)         # no refusal read the photo
+        self.assertEqual(len(self.read), 1)         # no refusal read the photo
         self.assertEqual(self.writes, [])
 
     def test_an_engine_that_cant_read_says_to_type_the_token_s_name(self):

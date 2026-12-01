@@ -17,14 +17,13 @@ class BoxEditorDraftUiTests(unittest.TestCase):
           const openWithDraft=async(view,version='target')=>{const made=await loadChoices(view);versionButton(made.sheet,version).click();enterChosen(view,version);return made;};
         ''' + scenario)
 
-    def test_existing_current_address_draft_bytes_and_values_are_preserved_for_both_versions(self):
+    def test_existing_current_address_draft_bytes_and_values_are_preserved(self):
         self.run_js(r'''
-          for(const version of ['target','owned']){
+          const version = 'target';
             const view=editorView(),raw=draftText(view,version,7);local.set(key('casual/a',version),raw);await openWithDraft(view,version);
             assert(editor);assert.equal(editor.lists.Deck[0].qty,7);assert.equal(editor.addSection,'Sideboard');assert.equal(local.get(key('casual/a',version)),raw);
             assert.equal(editor.notice.kind,'draft');assert(main.querySelector('.box-editor-note'));assert(main.textContent.includes('Unsaved changes from'));
             assert(editor.dirty);assert(!JSON.stringify(editor.fields).includes('Recorded Elf'));assert(!editor.prose.notes.includes('Recorded Elf'));
-          }
         ''')
 
     def test_changed_source_draft_rebases_normally_and_retains_its_normal_warning_separately(self):

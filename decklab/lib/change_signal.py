@@ -43,11 +43,12 @@ def _kit_rows(inv, owners):
 
 
 def _inventory(inv, space, owners):
-    out = {name: _rows(getattr(inv, name).get(space)) for name in ("collections", "tokens", "locations", "dice", "loans")}
+    out = {name: _rows(getattr(inv, name).get(space)) for name in ("collections", "tokens", "locations", "dice")}
     out["imports"] = sorted((item.name, item.size, item.sha256) for item in inv.imports.get(space, ()))
     out["kit"] = _kit_rows(inv, owners)
     if space == spaces.HOME:
-        out["status"] = _rows(inv.status)
+        out["status"] = _rows(inv.status, omit=() if space in owners else ("sleeves", "deck_box"),
+                              strict=space in owners)
         out["watchlist"] = _rows(inv.watchlist)
         out["products"] = [(product.file, product.name, product.format, _rows(product)) for product in inv.products]
         out["orders"] = []
@@ -60,32 +61,27 @@ def _inventory(inv, space, owners):
     return out
 
 
-def _kit_owner(parsed, home_players):
-    if parsed.space != spaces.HOME:
-        return parsed.space
-    return "shared" if parsed.player == "either" else home_players.get(parsed.player)
-
-
-def _deck(record, *, own, readers, home_players):
+def _deck(record, *, own, readers):
     if record.error or record.text is None:
         raise Unverified("A visible deck cannot be read")
     try:
         parsed = decks.parse_deck(record.data, record.slug, record.kind, space=record.space)
     except (ValueError, decks.DeckFileError):
         raise Unverified("A visible deck cannot be read") from None
-    shown = readers is None or _kit_owner(parsed, home_players) in readers
+    shown = readers is None or record.space in readers
     kit = {"sleeves": parsed.sleeves, "deck_box": parsed.deck_box} if shown else None
     if own:
         # Rebuild just the header, avoiding an added/removed private kit line or
         # its line ending shifting an otherwise identical visible-text digest.
         start, end = parsed.spans["header"]
-        fields = [(key, value) for key, value in parsed.fields if key.casefold() not in ("sleeves", "deck box")]
+        fields = [(key, value) for key, value in parsed.fields
+                  if key.casefold() not in ("sleeves", "deck box", "played by")]
         value = (parsed.text[:start].rstrip("\r\n"), fields, parsed.text[end:].lstrip("\r\n"))
     else:
         # An outside Public reader sees intrinsic deck data and gameplay prose,
         # never the raw owned-vs-needed table, purchase text or private headers.
         fields = {key.casefold(): value for key, value in parsed.fields if key.casefold() in
-                  {"format", "archetype", "played by", "status", "built version", "target bracket", "cover card"}}
+                  {"format", "archetype", "status", "built version", "target bracket", "cover card"}}
         value = {"title": parsed.title, "fields": fields, "target": parsed.target,
                  "owned": parsed.owned, "considering": parsed.considering, "guide": playing_guide(parsed)}
         value = _plain(value)
@@ -106,28 +102,21 @@ def project(inv, profile, visibility, listed):
     """No I/O, writes or mutation; callers supply one fresh inventory/visibility view."""
     if inv.stale or not inv.persisted:
         raise Unverified("The current inventory is not fresh")
-    if inv.backend == "db" and not all((inv.locations_ready, inv.dice_ready, inv.loans_ready)):
+    if inv.backend == "db" and not (inv.locations_ready and inv.dice_ready):
         raise Unverified("An inventory source is not available on this schema")
     own_space = permissions._space_of(profile)
     configured = {permissions._space_of(person) for person in listed}
     public = {owner for owner, thing in visibility if thing == "decks" and owner in configured}
     public_kit = {owner for owner, thing in visibility if thing == "accessories"}
     readers = permissions.accessory_readers(profile, public=public_kit)
-    namespace_owners = {person["id"] for person in listed if permissions._space_of(person) == own_space}
-    if own_space == spaces.HOME:
-        namespace_owners.add("shared")
-    own_readers = readers & namespace_owners
-    home_players = {}
-    for person in listed:
-        if permissions._space_of(person) == spaces.HOME and person.get("plays_as"):
-            home_players.setdefault(person["plays_as"], person["id"])
+    own_readers = readers & {own_space}
     own, visible = [], []
     referenced = set()
     for deck_id, record in sorted(inv.decks.items()):
         same = record.space == own_space
         if not same and record.space not in public:
             continue                    # hidden decks are never parsed or inspected
-        value = _deck(record, own=same, readers=readers, home_players=home_players)
+        value = _deck(record, own=same, readers=readers)
         visible.append((deck_id, value))
         if same:
             own.append((deck_id, value))

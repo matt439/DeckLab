@@ -15,7 +15,7 @@ with matchups, and live only in experiment folders.
     report(found)           report.md's text
 
 The spec (section 12.1). "pairs" are [deck a, deck b], each a deck id ("casual/gruul-ramp",
-the target list) or "<deck id>@owned". "games" is each pair's games in every arm. An arm is any
+optionally followed by "@target"). "games" is each pair's games in every arm. An arm is any
 of: "overrides" (set names, added to the adopted sets, or in their place with
 "replace_adopted": true), "pilots" ({deck: {"profile", "switches"}}, with "sides": "a" or "b"
 to change only that element of a pair: a mirror's side a), "seeds" ({"stream_from": [deck,
@@ -347,8 +347,8 @@ def _arm_cards(spec, how, adopted):
 # ============================================================ lists, pilots and seats
 
 def _entry(ref):
-    """The entry (lists.entry, with its pilot) of a deck reference: "<deck id>" (its target
-    list) or "<deck id>@owned" / "@target". ForgeError when there's no such list."""
+    """The playable entry and pilot for a current deck id, optionally followed by @target.
+    Raise ForgeError when that list cannot be found."""
     with lists.one_snapshot():
         return _entry_read(ref)
 

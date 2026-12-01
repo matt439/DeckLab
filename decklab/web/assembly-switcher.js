@@ -5,7 +5,7 @@ const packingSwitchers = new Set();
 const packParticipantKey = deck => JSON.stringify([deck.id, deck.version]);
 
 function packSwitcherHere(view) {
-  return Boolean(view.switcher && !view.switcher.disposed && assemblyActive(view) && seesHomeInventory(state.may));
+  return Boolean(view.switcher && !view.switcher.disposed && assemblyActive(view) && canPackCollection());
 }
 
 function packSwitcherColours(colors) {
@@ -35,7 +35,7 @@ function packViewerTick(view, entry) {
 
 /** A tile tick's own guards, so the big view shows when its press would do nothing. */
 function packViewerMay(view) {
-  return Boolean(assemblyActive(view) && packProgressOwner(view) && !view.saving && !view.previewing);
+  return packTickEditable(view);
 }
 
 function packViewerNote(view, tick) {
@@ -44,13 +44,13 @@ function packViewerNote(view, tick) {
   if (view.saving) return "Saving the decks…";
   if (view.previewing) return "Working out the plan…";
   if (p?.error) return p.pending.size ? "These ticks haven't been saved. Close this view to retry."
-    : p.loaded ? "Shared ticks couldn't be checked." : "Shared ticks couldn't load, so this card may be ticked already.";
-  return p?.loaded ? "" : "Loading shared ticks…";
+    : p.loaded ? "Your saved ticks couldn't be checked." : "Your saved ticks couldn't load, so this card may be ticked already.";
+  return p?.loaded ? "" : "Loading your checklist…";
 }
 
 /** The big view's tick and printing for the card shown: they hold no state of their own. A press clicks the
  * current tile's tick (the same id, guards and shared queue), and everything is drawn from the plan's ticks and
- * picks here, which runs with every tick, poll, Clear, Undo, save and re-render (packProgress). */
+ * picks here, which runs with every tick, Clear, Undo, save and re-render (packProgress). */
 function packViewerPanel(view) {
   const panel = { entry: null, source: null, printing: null };
   panel.task = el("p", { class: "pack-viewer-task" });

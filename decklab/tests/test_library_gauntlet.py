@@ -1,5 +1,5 @@
 """Tests for the library's popular-decks line (E3-S36): GET /api/library/gauntlet
-(api/library_gauntlet.library_gauntlet_view), the Testing page's board rows (gauntlet_board.standing)
+(api/library_gauntlet.library_gauntlet_view), the cached result rows (gauntlet_board.standing)
 cut down to what the library shows.
 
 They run in test_gauntlet_board's sandbox (home's casual Gruul Test and Gruul Two, User2's own R Elves, a
@@ -67,13 +67,13 @@ class LibraryGauntletTests(BoardTestCase):
         self.assertEqual(found["decks"], {})
         log.assert_called_once()
 
-    def test_the_board_and_the_library_build_once_for_one_viewer(self):
+    def test_the_library_reuses_the_cached_results_for_one_viewer(self):
         self.g.per = {self.sha(GRUUL): {IDS[0]: 0.4}}
         board = self.board("matt")
         viewed = len(self.g.viewed)
         self.assertTrue(viewed)
         found = self.library("matt")
-        self.assertEqual(len(self.g.viewed), viewed)                 # the board's kept answer
+        self.assertEqual(len(self.g.viewed), viewed)                 # the viewer's cached rows
         row = next(r for r in board["rows"] if r["deck"]["id"] == GRUUL)
         self.assertEqual((found["decks"][GRUUL]["state"], found["decks"][GRUUL]["overall"]),
                          (row["state"], row["overall"]))

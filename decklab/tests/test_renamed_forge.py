@@ -15,7 +15,7 @@ from unittest import mock
 
 from decklab.lib import decks, inventory
 from decklab.lib.api import forge_runs, variant_page
-from decklab.lib.forge import cli_evaluate, deck_identity, field, pilots, rankings, variants
+from decklab.lib.forge import cli_evaluate, deck_identity, field, pilots, variants
 
 OLD, CURRENT = "casual/old-name", "casual/new-name"
 OLD_OTHER, OTHER = "casual/old-opponent", "casual/opponent"
@@ -100,16 +100,6 @@ class ConfigurationTests(RenameFixture):
         with self.assertRaisesRegex(ValueError, "Not in the"):
             field._opponents(base, [OLD], [base, other])
 
-    def test_historical_rankings_associate_captured_old_identity(self):
-        result = {"key": "saved", "format": "Constructed", "sides": [
-            {"seen_as": [{"id": OLD, "version": "target"}], "card_sha": "old cards"}]}
-        rows = [{"id": CURRENT, "version": "target", "versions": ["target"], "card_sha": "new cards",
-                 "_entry": None}]
-        with mock.patch.object(rankings.saved, "_stored", return_value=[result]), \
-                mock.patch.object(field, "_games", return_value=[{}, {}]):
-            stale = rankings._historical(rows, "Constructed", None, {"complete": False})
-        self.assertEqual(stale[(CURRENT, "target")], 2)
-
     def test_inventory_outage_keeps_captured_identity_usable(self):
         with mock.patch.object(inventory, "current", side_effect=inventory.Unavailable("Unavailable")):
             self.assertEqual(deck_identity.canonical(OLD), OLD)
@@ -184,7 +174,7 @@ class SavedVariantTests(RenameFixture):
     def test_cli_play_more_accepts_current_id_for_captured_old_base(self):
         summary = self.summary()
         summary["variant"]["cards"] = {"Main": [[60, "Forest"]]}
-        args = SimpleNamespace(field=False, against=None, opponents=None, until=None, games=None, quick=False,
+        args = SimpleNamespace(against=None, until=None, games=None, quick=False,
                                more=summary["test"], results_dir=None, deck=CURRENT, owned=False,
                                by="Fixture", local=False, json=True)
         with mock.patch.object(cli_evaluate.shared, "_cli_entry", side_effect=[self.entry(CURRENT),

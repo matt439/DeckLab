@@ -135,7 +135,7 @@ function shopOrderEndSheet(order, view, component = null) {
   if (restore) form.append(el("label", {class: "choice"}, restore,
     el("span", {text: "Put this part's recorded fulfilled quantities back on To buy."})));
   else form.append(el("p", {text: "Its recorded fulfilled quantities will return to To buy in the same change."}));
-  form.append(el("p", {class: "field-hint", text: "Preview shows the exact queue rows and deck tables affected. Older orders without fulfilment records need a manual queue review; no quantities are guessed."}));
+  form.append(el("p", {class: "field-hint", text: "Preview shows the exact queue rows affected. Older orders without fulfilment records need a manual queue review; no quantities are guessed."}));
   edit.bind();
   return edit.sheet;
 }
@@ -274,7 +274,7 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
         actions(); return;
       }
       shopCloseQueueSheets(view);
-      toast(answer.tables && answer.tables.error ? `Order updated. Deck tables need attention: ${answer.tables.error}` : "Order updated.");
+      toast("Order updated.");
       route();
     } catch (failure) {
       if (alive()) {
@@ -350,12 +350,6 @@ function shopOrderChangePreview(answer, body = null, saved = false, targetContex
     box.append(el("h4", {text: `Checks on arrival: ${part.component}`}),
     part.checks.length ? el("ol", {}, part.checks.map(text => el("li", {text}))) : el("p", {text: "No checks recorded."}));
   }
-  const tables = answer.tables || {};
-  if ((tables.written || []).length) box.append(el("h4", {text: "Deck tables"}), el("ul", {}, tables.written.map(deck =>
-    el("li", {}, el("a", {href: deckHref(deck.id), text: deck.title || deck.id})))));
-  if ((tables.skipped || []).length) box.append(el("p", {class: "note note-warn", text: `Not updated: ${tables.skipped.map(deck => deck.title || deck.id).join(", ")}.`}));
-  if (tables.error) box.append(el("p", {class: "note note-warn", text: tables.error}));
-  if ((tables.skipped || []).length || tables.error) box.append(el("a", {href: TABLES_HREF, text: TABLES_TITLE}));
   if ((answer.warnings || []).length) add(box, [warningsBox(answer.warnings, saved ? "Saved, with notes" : "Check before saving")]);
   return box;
 }

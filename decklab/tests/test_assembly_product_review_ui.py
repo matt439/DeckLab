@@ -32,7 +32,7 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           assert.equal(part.querySelectorAll('a').length,1);assert(part.textContent.includes('2 x Alpha held in this product'));
           assert(part.textContent.includes('4 x Beta held in this product'));assert(!part.textContent.includes('Ready'));
           assert(!part.textContent.includes('Unverified'));assert(part.textContent.includes("browser's Back"));
-          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id));
           for(const intact_product of [null,[],{}, {...product,title:''},{...product,deck_id:'casual/guess'},
             {...product,deck_id:'product/a?extra=1'},{...product,id:12},{...product,title:'Bad\nname'}]) {
             assert.equal(packIntactProduct(holder({intact_product})),null);
@@ -41,12 +41,12 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           assert.equal(view.results.querySelectorAll('.pack-intact-products').length,1);
         ''')
 
-    def test_primary_review_arms_only_a_deep_copied_recipe_and_navigates_to_supplied_overview(self):
+    def test_primary_review_arms_only_a_deep_copied_recipe_and_navigates_to_product_cards(self):
         self.run_js(r'''
           location.hash='#/assembly?deck=casual%2Fa&version=owned';const origin=location.hash;
           const data=chosenPlan(),view=await openProductPlan(data),expected=recipe(),before=JSON.stringify(data);
           const event=primary(reviewLink(view));assert(event.defaultPrevented);
-          assert.equal(location.hash,deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(location.hash,deckHref(product.deck_id));
           same(packProductReviewReturn,{profile:'matt',hash:origin,recipe:expected});
           assert.notEqual(packProductReviewReturn.recipe,view.selected);assert.notEqual(packProductReviewReturn.recipe[0].sideboard,view.selected[0].sideboard);
           view.selected[0].sideboard.Beta=3;assert.equal(packProductReviewReturn.recipe[0].sideboard.Beta,1);
@@ -59,7 +59,7 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           const view=await openProductPlan(productPlan({rows:[row({held_elsewhere:[holder(),holder({intact_product:other})]})]}));
           const part=view.results.querySelector('.pack-intact-products');assert.equal(part.querySelectorAll('a').length,1);
           assert(part.textContent.includes('4 x Alpha held in this product'));
-          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id));
         ''')
 
     def test_back_fetches_fresh_choices_then_preview_once_without_showing_get_default_allocations(self):
@@ -71,13 +71,13 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           mockApi((path,body)=>{assert.equal(path,'/api/assembly/preview');previews.push(body);return new Promise(done=>resolve=done);});
           showAssembly(parseHash().params,routeToken);assert.equal(gets.length,1);assert.equal(previews.length,0);
           const initial=plan([item('casual/default')]);initial.choices=chosenPlan().choices;
-          const restored=ready(initial);assert(packProductReviewReturn===null);same(restored.selected,recipe());
+          const restored=ready([initial,record]);assert(packProductReviewReturn===null);same(restored.selected,recipe());
           assert(restored.previewing);assert.equal(restored.results.querySelector('.pack-deck'),null);assert.equal(restored.bar,undefined);
           assert(restored.message.textContent.includes('Working out'));same(previews,[{decks:recipe()}]);
           resolve({...chosenPlan(),rows:[],ready:true,totals:{waiting:0,missing:0}});await settle();
           assert(!restored.previewing);assert.equal(restored.data.rows.length,0);
           same(restored.results.querySelectorAll('.pack-deck').map(node=>node.getAttribute('data-pack-deck')),['casual/a:owned','casual/b:target']);
-          clear(main);routeToken++;showAssembly(parseHash().params,routeToken);const ordinary=ready(initial);
+          clear(main);routeToken++;showAssembly(parseHash().params,routeToken);const ordinary=ready([initial,record]);
           same(ordinary.selected,[{id:'casual/default',version:'target'}]);assert.equal(previews.length,1);
         ''')
 
@@ -111,7 +111,7 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           }
           for(const change of [()=>{p.loaded=false;},()=>{p.busy=true;},()=>{p.pending.set('uncertain',{done:true,serial:1});},()=>{p.error='Fixture outage';}]) {
             change();primary(reviewLink(view));assert.equal(location.hash,hash);assert.equal(packProductReviewReturn,null);
-            assert(view.message.textContent.includes('shared packing checks'));p.loaded=true;p.busy=false;p.pending.clear();p.error=null;
+            assert(view.message.textContent.includes('packing checklist'));p.loaded=true;p.busy=false;p.pending.clear();p.error=null;
           }
           assert.equal(JSON.stringify(view.selected),selected);
         ''')
@@ -130,10 +130,10 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
         self.run_js(r'''
           const view=await openProductPlan();primary(reviewLink(view));location.hash='#/assembly';routeToken++;clear(main);
           let ready;load=(path,token,callback)=>{ready=callback;};showAssembly(parseHash().params,routeToken);
-          state.profile={...state.profile,id:'other'};ready(chosenPlan());assert.equal(main.children.length,0);
+          state.profile={...state.profile,id:'other'};ready([chosenPlan(),record]);assert.equal(main.children.length,0);
           state.profile={id:'matt',name:'Matt',space:'home',role:'admin',plays_as:'user'};
           location.hash='#/assembly';routeToken++;showAssembly(parseHash().params,routeToken);
-          let resolve;mockApi((path,body)=>new Promise(done=>resolve=done));const restored=ready(chosenPlan());
+          let resolve;mockApi((path,body)=>new Promise(done=>resolve=done));const restored=ready([chosenPlan(),record]);
           assert(restored.previewing);routeToken++;clear(main);main.append(el('p',{text:'New page'}));resolve(chosenPlan());await settle();
           assert.equal(main.textContent,'New page');assert.equal(restored.results.querySelector('.pack-deck'),null);
         ''')

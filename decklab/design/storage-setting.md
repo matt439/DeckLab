@@ -1,6 +1,6 @@
 # A space's storage as a setting: inventory and proposal (E8-S25)
 
-Written 2026-11-05 against `09ec735`, as E8-S25's first slice. It changes no code. Part 1 lists every place that assumes the household's storage; part 2 proposes the setting's shape; part 3 is the build order; part 4 is the questions for Matt, which he answered on 2026-11-13 (all as proposed). Part 2 follows his answers.
+Written 2026-11-05 against `09ec735`, as E8-S25's first slice. It changes no code. Part 1 lists every place that assumes the household's storage; part 2 proposes the setting's shape; part 3 is the build order; part 4 is the questions for Matt, which he answered on 2026-11-13 (all as proposed). Part 2 follows his answers. The [1 December simplification](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection) retired the pending-delivery scenario described in this November inventory. The Card list shows current occupancy.
 
 ## 0. What "storage" means today
 
@@ -25,7 +25,7 @@ Line numbers are at `09ec735`.
 | `collection_locations.py:124-127` `in_box()` | No location means "in the box"; a "Row N" location means in the box; anything else is "elsewhere" | No location means the space's default container (if it has one); a location is matched to a container by its sections |
 | `collection_locations.py:130-150` `storage_box()` | `space != spaces.HOME` gets None: only home has a box. One box, one count | Any space with a saved setting gets one count per container that has a capacity; a space with none still gets None |
 | `decklab/lib/api/collection_edit.py:355-363` `_extras` | One `storage_box` answer beside the rows | Becomes a list (or a keyed object) of containers' counts; keep `storage_box` for home's default container until the page has moved (an older page reads it) |
-| `decklab/web/storage-locations.js:89-102` `drawColStorageBox` | "Storage box: about N of 2,400 cards"; "The storage box is over capacity"; "Cards kept outside the box's rows (… such as in a binder) aren't counted" | One line per container, by its name ("Binder: about 310 of 360 cards"); "outside the box's rows" becomes "not in a container with a capacity" |
+| `decklab/web/storage-locations.js:89-102` `drawColStorageBox` | "Storage box: about N of 2,400 cards"; "The storage box is over capacity"; "Cards kept outside the box's rows (… such as in a binder) aren't counted" | One line per container, by its name ("Binder: about 310 of 360 places"); "outside the box's rows" becomes "not in a container with a capacity" |
 | `decklab/web/collection-rows.js:53` `cv.boxNote` (one `<p>`) | One box line | A short list when there are several containers |
 | `decklab/web/collection.js:256` comment of `colInStorage` | "may be in the storage box" | Comment only: "loose (not in a deck)" |
 
@@ -129,7 +129,7 @@ One record per space, saved whole with a revision, as Commander-night notes and 
 
 - **`containers`**: 0 to 20 of them, in the order the space lists them.
   - `id`: a slug made once from the name (as accessory ids are), so a rename keeps it.
-  - `name`: 1-40 characters, one line, unique in the space ignoring case. It's what the pages say ("Binder: about 310 of 360 cards").
+  - `name`: 1-40 characters, one line, unique in the space ignoring case. It's what the pages say ("Binder: about 310 of 360 places").
   - `kind`: `box`, `binder`, `shelf` or `other`. It only changes words and an icon; Deck Lab doesn't treat kinds differently.
   - `capacity`: how many cards it holds, 1-100,000, or blank when not known (then it gets no count line, only a card total).
   - `sections`: 0 to 50 short names (each 1-40 characters), such as `Row 1` or `Page 1-20`. They're the location suggestions, and a recorded location starting with one belongs to this container.
@@ -196,11 +196,11 @@ The sheet:
 | Feature | With a setting |
 |---|---|
 | Card list's count (1.1) | One line per container with a capacity, by name; "not in a container with a capacity" for the rest; basic lands still left out |
-| Pending scenario (1.2) | Each pending copy routed to the container its printing's location matches, else the default; home's only, as now |
+| Pending scenario (1.2) | Retired on 1 December 2026. Incoming copies appear in Shopping. |
 | Location suggestions (1.3) | The containers' sections and names, then the space's used locations |
 | Build decks' order (1.4) | The default container's rule. With two or more containers (built 2026-11-13, slice 7): grouped by container first, each card under the first of its recorded locations, in collection row order, that matches a container; "Somewhere else" when its locations match none; the default container when none is recorded. Each container then uses its own rule (and its own sections). With one container nothing changes |
 | Where these go and Receive delivery (1.5) | "To <default container>" (slice 6) and each card's section (slice 7), both built 2026-11-13 |
-| Shopping (built 2026-11-13, slice 7) | Home's containers with a capacity, about how full now and once the pending orders arrive (the pending scenario's `by_container`); home-record readers only |
+| Current occupancy | The Card list shows each configured container’s current loose copies, its recorded capacity and over-capacity warnings. |
 
 ## 3. Build order
 

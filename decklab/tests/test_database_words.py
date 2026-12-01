@@ -12,7 +12,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import cards, inventory, pool, purchases
-from decklab.lib.api import guard, library, saving
+from decklab.lib.api import guard, library
 from decklab.lib.inventory import files, paths
 from decklab.lib.inventory.model import Order
 from decklab.lib.state import Invalid
@@ -159,11 +159,6 @@ class PoolAndShoppingWordsTests(PoolTestCase):
         with mock.patch.object(guard, "deck_reader", lambda profile=False: (lambda d: False)), \
                 mock.patch.object(guard, "sees_home_records", lambda profile=False: False):
             self.assertEqual(library.visible_warnings(p), [])        # a member sees none of them
-        # The Tables out of date list's held spaces decide by a warning's first word (a deck id, or
-        # home's records): none of the new words reads as a deck id.
-        for text in p.warnings:
-            self.assertFalse(saving._seen_warning(text, "home", lambda d: True, False), text)
-            self.assertTrue(saving._seen_warning(text, "home", lambda d: False, True), text)
         with mock.patch.object(guard, "deck_reader", lambda profile=False: (lambda d: True)), \
                 mock.patch.object(guard, "sees_home_records", lambda profile=False: True):
             self.assertEqual(library.visible_warnings(p), p.warnings)

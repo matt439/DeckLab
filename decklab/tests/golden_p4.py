@@ -106,15 +106,6 @@ older code (the committed tests/fixtures/inventory_goldens):
   (BUILT_IN_ORDER: {"rule": "colour-type", "container": "Storage box", "sleeved": False, "sections":
   its rows' groups}, slices 6 and 7; one container, so no slice 7 "containers") is dropped. test_assembly_storage_order
   checks its values.
-- "played-defaults": E1-S27 adds each library summary's "played" (when it was last played at
-  home and its games). No golden scenario records a game, so only the no-games answer
-  ({"last": None, "games": 0}) or the unread one (None) is dropped from decks_index summaries;
-  a recorded game still compares. test_library_played checks its values. Its second slice adds
-  deck_view's "played" too, dropped only as {"last": None, "games": 0, "since": None} or None
-  (E11-S61's "can_record" and the exact empty pod counts beside it ignored).
-- "keep-rule-defaults": E4-S09 adds deck_view's "keep_rule" (the practice games' keep rule, the
-  same constant for every deck and viewer) and each Deck line's "keep_land"; both are dropped
-  (test_keep_rule checks their values).
 - "departed-defaults": E2-S27 adds deck_view's guide "departed", the cards its How to play guide
   names that have left the deck. No golden deck's guide names a former card, so only the empty
   answer ({"names": [], "count": 0}) or the unread one (None) is dropped; a departed card still
@@ -175,7 +166,6 @@ from decklab.tests import golden_dump as gate
 from decklab.tests import golden_shop_prices
 
 LOCAL = "(local)"                    # the viewer key of a request on the home network naming nobody
-RECEIVED_ON = "2026-12-31"           # the date a receipt preview receives every pending component on
 NO_GIT = ("uncommitted", "commit_pending", "commit", "committed")
 HIDDEN_PAGE = ("owned", "table", "tokens")
 HIDDEN_INDEX = ("missing", "on_the_way", "availability_confirmed", "tokens")
@@ -508,14 +498,19 @@ def assembly_completion(dump):
 
 
 def assembly_progress(dump):
-    """E4-S02's additive task hashes and shared-progress wording; allocations stay unchanged."""
+    """E4-S02's additive task hashes and the packing checklist's current save wording."""
     for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
         plans = mine.get("assembly") if isinstance(mine, dict) else None
         for plan in plans.values() if isinstance(plans, dict) else []:
             if not isinstance(plan, dict):
                 continue
-            if isinstance(plan.get("note"), str):
-                plan["note"] = plan["note"].replace("keeps progress in this browser", "saves shared progress")
+            if plan.get("note") in (
+                    "Checking cards keeps progress in this browser. Mark as built saves the assembled lists; "
+                    "other built decks stay reserved.",
+                    "Checking cards saves shared progress. Mark as built saves the assembled lists; "
+                    "other built decks stay reserved."):
+                plan["note"] = ("Checking cards saves your checklist. Mark as built saves the assembled lists; "
+                                "other built decks stay reserved.")
             for deck in plan.get("decks") or []:
                 for need in (deck.get("tokens") or {}).get("needs", []):
                     need.pop("packing_key", None)
@@ -657,44 +652,6 @@ def storage_location_defaults(dump):
                 plan.pop("storage_locations")
             if isinstance(plan, dict) and plan.get("storage_order") in (BUILT_IN_ORDER, BUILT_IN_SECTION_ORDER):
                 plan.pop("storage_order")
-
-
-def played_defaults(dump):
-    """Drop no-games defaults and the additive, separately tested Game log link metadata."""
-    for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
-        index = mine.get("decks_index") if isinstance(mine, dict) else None
-        for summary in (index.get("decks") or []) if isinstance(index, dict) else []:
-            if isinstance(summary, dict) and summary.get("played", 0) in (None, {"last": None, "games": 0}):
-                summary.pop("played")
-        views = mine.get("deck_view") if isinstance(mine, dict) else None
-        for view in views.values() if isinstance(views, dict) else []:
-            if not isinstance(view, dict):
-                continue
-            played = view.get("played", 0)
-            if isinstance(played, dict):    # E11-S61's can_record, the viewer's play.record answer, compares nowhere
-                played = {k: v for k, v in played.items() if k != "can_record"}
-                if played.get("pods") == {"last": None, "three_player": 0, "four_player": 0}:
-                    played.pop("pods")
-            if played in (None, {"last": None, "games": 0, "since": None}):
-                view.pop("played")
-            link = view.get("play_list", False)
-            if link is None or (isinstance(link, dict) and link.keys() <= {"sha256", "packed_match"}
-                                and isinstance(link.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", link["sha256"])
-                                and ("packed_match" not in link or ("owned" in view and type(link["packed_match"]) is bool))):
-                view.pop("play_list")
-
-
-def keep_rule_defaults(dump):
-    """Drop E4-S09's deck_view "keep_rule" and its Deck lines' "keep_land"."""
-    for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
-        views = mine.get("deck_view") if isinstance(mine, dict) else None
-        for view in views.values() if isinstance(views, dict) else []:
-            if not isinstance(view, dict):
-                continue
-            view.pop("keep_rule", None)
-            for line in ((view.get("sections") or {}).get("Deck") or []) if isinstance(view.get("sections"), dict) else []:
-                if isinstance(line, dict):
-                    line.pop("keep_land", None)
 
 
 def departed_defaults(dump):
@@ -1113,14 +1070,14 @@ EXPECTED_P5 = (("intrinsic-card-defaults", golden_card_defaults.normalise),
                ("assembly-colors", assembly_colors), ("assembly-token-pictures", assembly_token_pictures),
                ("considering-defaults", considering_defaults),
                ("box-label-defaults", box_label_defaults), ("category-defaults", category_defaults),
-               ("storage-location-defaults", storage_location_defaults), ("played-defaults", played_defaults),
+               ("storage-location-defaults", storage_location_defaults),
                ("departed-defaults", departed_defaults), ("counter-defaults", counter_defaults),
                ("opponent-token-defaults", opponent_token_defaults), ("token-peak-defaults", token_peak_defaults),
                ("absent-shop-prices", absent_shop_prices), ("role-target-defaults", role_target_defaults),
                ("game-changer-flags", game_changer_flags),
                ("listed-printings", listed_printings), ("owned-printings", owned_printings),
                ("trial-defaults", trial_defaults), ("stat-source-defaults", stat_source_defaults), ("card-reference-urls", card_reference_urls),
-               ("building-holders", building_holders), ("keep-rule-defaults", keep_rule_defaults))
+               ("building-holders", building_holders))
 
 
 def normalise(dump):
@@ -1133,49 +1090,6 @@ def normalise(dump):
 
 
 # ------------------------------------------------------------------ the extra items
-
-def receipt_refresh_plan(root):
-    """{received: [order ids], skipped: [[order id, why]], plan: {deck id: sha256}}: the refresh
-    plan after a pinned preview of receiving every pending component of every order (in name
-    order, each preview on the one before; products kept whole: no), as plan_refresh gives it."""
-    import hashlib
-
-    from decklab.lib import inventory
-    from decklab.lib.inventory import receive
-    snapshot = inventory.current()
-    received, skipped = [], []
-    for order in snapshot.orders:
-        if order.error is not None:
-            continue
-        pending = [c for c in order.components if c.status == "pending"]
-        if not pending:
-            continue
-        chosen = [{"id": c.id, "verified": True, **({"intact": "no"} if c.kind == "product" else {})}
-                  for c in pending]
-        try:
-            with inventory.pinned(snapshot):
-                snapshot = gate.reader("inventory.preview", root, receive.op(order.id, chosen, RECEIVED_ON))
-        except Exception as e:     # noqa: BLE001 - a refusal is part of what's compared
-            skipped.append([order.id, gate._plain(f"{type(e).__name__}: {e}", root)])
-            continue
-        received.append(order.id)
-    with inventory.pinned(snapshot):
-        planned = gate.reader("decks.refresh_plan", root)
-    ids = {rel: deck_id_of(rel) or rel for rel, _ in planned}
-    return {"received": received, "skipped": skipped,
-            "plan": {ids[rel]: hashlib.sha256(new).hexdigest() for rel, new in planned}}
-
-
-def preview_snapshot(op):
-    """inventory.preview(op)'s snapshot, without the in-op table refresh where preview has one
-    (so the plan after it is the refresh's, as before phase 4)."""
-    import inspect
-
-    from decklab.lib import inventory
-    if "refresh" in inspect.signature(inventory.preview).parameters:
-        return inventory.preview(op, refresh=False)[0]
-    return inventory.preview(op)[0]
-
 
 def image_answer(name):
     """What a viewer's GET /accessory-img/<name>?v=<version> gives: {type, size, sha256} of the

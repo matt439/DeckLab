@@ -1,6 +1,6 @@
 """Intrinsic list-only Compare sides: no collection, kit, simulation or state-store reads."""
-from decklab.lib import decks, precons, spaces
-from . import deck_aliases, guard
+from decklab.lib import decks, precons
+from . import deck_aliases
 from .card_lookup import _lines_json
 from .carddata import _require_cards
 from .common import ApiError, _public
@@ -38,12 +38,6 @@ def current_view(deck_id=None, version="target"):
             raise ApiError(500, "This deck's list couldn't be read safely.") from None
         raise
     answer = snapshot(sections, summary, version)
-    answer["versions"] = list(summary.get("versions") or [version])
-    viewer = guard.viewer()
-    space, kind, _slug = spaces.split_deck_id(summary["id"])
-    if (version == "target" and kind == "commander" and viewer is not None
-            and (viewer.get("space") or spaces.HOME) == space and guard.allowed(viewer, "deck.edit", summary)):
-        answer["may_upgrade_precon"] = True
     return deck_aliases.metadata(answer, requested, summary["id"])
 
 

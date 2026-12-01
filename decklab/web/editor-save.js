@@ -3,8 +3,7 @@
 Loaded after editor.js, editor-screen.js, editor-details.js, editor-lines.js and editor-cards.js and
 before editor-deckpage.js (then matchups.js and the page's other scripts, core.js to app.js). It uses
 editor.js's constants, `editor`, the list and field model, rebase(), drafts and sheets, editor-lines.js's
-sectionTitle and drawLines, and editor-screen.js's drawing (drawEditor, drawBanners, drawBar, changed,
-noOwnedList), its question before
+sectionTitle and drawLines, and editor-screen.js's drawing (drawEditor, drawBanners, drawBar, changed), its question before
 discarding (askDiscardChanges) and its words and buttons for a deck deleted since it was loaded (GONE_TITLE,
 GONE_WORDS, goneActions, goneFrom).
 
@@ -13,12 +12,10 @@ blocks a save, a Commander deck's bracket and the owned-vs-needed preview. The r
 worked out on the page, so it follows every tap at once.
 
 Saving: Save (or Ctrl/Cmd+S) checks the draft and, when nothing blocks it and the deck hasn't changed
-since, POSTs /api/deck/save (or /api/decks for a new deck) at once and stays in the editor, with a toast
-(and a note listing other decks whose tables are now out of date, with "Update their tables"). The
+since, POSTs /api/deck/save (or /api/decks for a new deck) and stays in the editor. The
 review sheet (what changes, the warnings and what saving does) comes up only for blocks, a deck that
 changed since, or an error. "Save & view deck" (the split button's menu) opens the deck afterwards,
-with a box saying what was saved (savedBox, in editor-deckpage.js). The server rewrites the deck's
-owned-vs-needed table and saves it in Deck Lab. The write-up (the Notes tab) and "Mark write-up as
+with a box saying what was saved (savedBox, in editor-deckpage.js). The write-up (the Notes tab) and "Mark write-up as
 current" go with the same save (prose, mark_current). A 409 means the deck changed after it was loaded (or was
 deleted): the page offers to load the latest version and re-apply the changes made here (per-card
 quantity differences by section and printing, and the header fields changed), or to discard them
@@ -37,6 +34,103 @@ function editorWriteOwner(ed, sheet = null) {
     && (!sheet || !sheet.closed && (!sheet.dialog || sheet.dialog.isConnected && keyboardDialog() === sheet.dialog)));
 }
 
+/** Compare the proposed list on this device with a fresh read of the saved list. The source
+ * may have changed since this draft started, including on a second device. */
+async function compareEditorLists(ed) {
+  const sheet = openSheet("Saved list and proposed edit", { wide: true });
+  const frame = keyboardEditorFrame(ed), proposed = sendList(ed.lists);
+  const current = () => editorKeyboardCurrent(ed) && !ed.leaving && keyboardEditorFrame(ed) === frame
+    && !sheet.closed && keyboardDialog() === sheet.dialog;
+  const back = { text: "Keep editing", onclick: () => sheet.close() };
+  async function loadSaved() {
+    clear(sheet.body).append(loadingBox("Loading the saved list…"));
+    sheetActions(sheet, [back]);
+    let view;
+    try {
+      view = await api(`/api/deck/edit?id=${encodeURIComponent(ed.id)}`);
+    } catch (e) {
+      if (current()) clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+      return;
+    }
+    if (!current()) return;
+    const saved = view.lists.target || {};
+    const cards = listChanges(saved, proposed), categories = categoryChanges(saved, proposed);
+    clear(sheet.body);
+    if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
+      text: "The deck changed since this draft started. The comparison uses the latest saved list. Reload the editor to reapply your draft before testing it." }));
+    if (cards.length) {
+      const cell = (count, printing) => el("td", { class: "num" }, String(count),
+        printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
+      sheet.body.append(el("table", { class: "data proposal-differences" },
+        el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
+        el("thead", {}, el("tr", {}, ["Section", "Card", "Saved list", "Proposed edit"].map(
+          (label, i) => el("th", { scope: "col", class: i >= 2 ? "num" : null, text: label })))),
+        el("tbody", {}, cards.map(c => el("tr", {}, el("td", { text: c.section }), el("th", { scope: "row", text: c.name }),
+          cell(c.before, c.from), cell(c.after, c.to))))));
+    }
+    if (categories.length) sheet.body.append(el("h3", { text: "Changed categories" }),
+      el("ul", {}, categories.map(c => el("li", { text: `${c.section} · ${categoryChangeWords(c)}` }))));
+    if (!cards.length && !categories.length) sheet.body.append(el("p", { text: listSignature(saved) === listSignature(proposed)
+      ? "The two lists match." : "The card quantities, printings and categories match. The lines are arranged differently." }));
+    if (view.fields?.status === "built") sheet.body.append(el("p", { class: "sub",
+      text: "The cards recorded in the box stay reserved until you confirm a physical change." }));
+    const canCreate = () => createTargets().some(t => t.space === ownSpace());
+    const test = view.sha256 === ed.sha256 && vtTestState(ed);
+    if (test?.why) sheet.body.append(el("p", { class: "sub", text: test.why }));
+    sheetActions(sheet, [back, test?.show ? { text: "Test this change", disabled: !test.ok,
+      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } } : null,
+      canCreate() ? { text: "Keep as separate idea",
+      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } } : null]);
+  }
+  await loadSaved();
+}
+
+/** Reuse ordinary deck creation with the proposed cards and their format. A separate idea
+ * carries no physical assignments or private draft metadata from the source. */
+function nameProposedIdea(ed, proposed, sheet, current, canCreate) {
+  sheet.heading.textContent = "Keep as separate idea";
+  const input = el("input", { type: "text", maxlength: MAX_TITLE, required: true, autocomplete: "off" });
+  const error = el("p", { class: "form-error", role: "alert" });
+  const fields = { status: "idea" };
+  const archetype = norm("archetype", ed.fields.archetype);
+  if (archetype) fields.archetype = archetype;
+  if (ed.kind === "commander" && ed.fields.target_bracket) fields.target_bracket = ed.fields.target_bracket;
+  let saving = false;
+  async function create() {
+    if (!current() || !canCreate() || saving) return;
+    const title = input.value.trim();
+    if (!title) { error.textContent = "Enter a title for the new idea."; input.focus(); return; }
+    saving = true;
+    const submit = sheet.foot.querySelector('[data-action="create"]');
+    busy(submit, "Creating…");
+    input.disabled = true;
+    sheet.beforeDismiss = () => !saving;
+    let answer;
+    try {
+      answer = await apiWrite("/api/decks", { space: ownSpace(), from: ed.id, from_version: "target",
+        title, fields, lists: { target: proposed } });
+    } catch (e) {
+      saving = false;
+      if (current()) { unbusy(submit); input.disabled = false; error.textContent = e.message; input.focus(); }
+      return;
+    }
+    if (!current()) return;
+    invalidateLibrary();
+    sheet.beforeDismiss = null;
+    sheet.heading.textContent = "Separate idea saved";
+    const link = el("a", { href: deckHref(answer.id, "target"), text: answer.title });
+    clear(sheet.body).append(el("p", {}, link,
+      " is in Decks. Your proposed edit is still open here."));
+    sheetActions(sheet, [{ text: "Keep editing", onclick: () => sheet.close() }]);
+    link.focus();
+  }
+  clear(sheet.body).append(el("p", { text: "Create a new deck idea in your collection with the proposed card list." }),
+    el("form", { onsubmit: e => { e.preventDefault(); create(); } }, el("label", {}, "Deck title", input), error));
+  sheetActions(sheet, [{ text: "Create idea", kind: "primary", value: "create", onclick: create },
+    { text: "Keep editing", onclick: () => { if (!saving) sheet.close(); } }]);
+  input.focus();
+}
+
 
 // Checking ---------------------------------------------------------------------------
 
@@ -51,18 +145,18 @@ function draftBody() {
     return body;
   }
   const body = { id: ed.id, sha256: ed.sha256 };
-  if (listChanged()) body.lists = { [ed.version]: sendList(ed.lists) };
+  if (listChanged()) body.lists = { target: sendList(ed.lists) };
   if (editorConsideringSupported(ed) && editorConsideringChanged(ed)) {
     (body.lists || (body.lists = {})).considering = ed.considering.map(sendLine);
   }
-  addEditorPromotionBody(body, ed);
-  const fields = editorPlayerKitFields(ed, changedFields(), body);
+  const fields = changedFields();
+  includeEditorKitRows(ed, fields, body);
   if (Object.keys(fields).length) body.fields = fields;
   const prose = changedProse();
   if (Object.keys(prose).length) body.prose = prose;
   if (ed.markCurrent) body.mark_current = true;
   // Taking every card out of a deck is a block until the person says it's meant ("Empty the deck anyway").
-  if (ed.confirmEmpty && body.lists?.target && ed.version === "target" && !Object.keys(body.lists.target).length) {
+  if (ed.confirmEmpty && body.lists?.target && !Object.keys(body.lists.target).length) {
     body.confirm_empty = true;
   }
   return body;
@@ -70,12 +164,9 @@ function draftBody() {
 
 /** {section: [uid]} in the order a body's list sends them, to find the line a block is about. */
 function sentUids(body) {
-  const list = body.lists && (body.lists[editor.mode === "new" ? "target" : editor.version]);
+  const list = body.lists?.target;
   const out = {};
   if (body.lists?.considering) out.considering = editor.considering.map(l => l.uid);
-  if (editor.version === "owned" && body.lists?.target && editor.planned) {
-    out.planned = Object.fromEntries(Object.entries(editor.planned).map(([s, lines]) => [s, lines.map(l => l.uid)]));
-  }
   if (!list) return out;
   for (const section of Object.keys(list)) out[section] = editor.lists[section].map((l) => l.uid);
   return out;
@@ -143,7 +234,7 @@ async function runCheck(ed = editor, info = {}) {
 function fillCards(answer, sent) {
   const ed = editor;
   fillEditorConsideringCards(answer, sent);
-  const lists = answer.lists && answer.lists[ed.mode === "new" ? "target" : ed.version];
+  const lists = answer.lists?.target;
   if (!lists) return;
   let filled = false;
   for (const [section, uids] of Object.entries(sent || {})) {
@@ -166,8 +257,7 @@ function currentAvailability() {
   const ed = editor;
   const a = ed && ed.check;
   if (!a || ed.checkError) return null;
-  const version = ed.mode === "new" ? "target" : ed.version;
-  return a.availability ? a.availability[version] : version === "target" ? a.owned : null;
+  return a.availability ? a.availability.target : a.owned;
 }
 
 function drawCheckingState() {
@@ -212,7 +302,7 @@ function drawCheck() {
   } else {
     const summary = empty ? "Nothing to check yet." : a.warnings.length || availability?.totals.missing
       ? "No blocking list problems." : availability
-        ? "Every card is here or on the way, and the list follows the deck-building rules."
+        && !availability.provisional_box ? "Every card is here or on the way, and the list follows the deck-building rules."
         : "The list follows the deck-building rules.";
     host.append(el("p", { class: "check-summary", text: summary }));
   }
@@ -220,10 +310,8 @@ function drawCheck() {
     host.append(el("div", { class: "box" },
       el("h3", { text: `${plural(a.warnings.length, "advisory", "advisories")} about the list` }),
       warningList(a)));
-  } else if (!empty && noOwnedList()) {
-    host.append(el("p", { class: "sub", text: `There's no ${listName("owned", true)} to check yet.` }));
   }
-  if (!empty && availability?.totals.missing) host.append(ownedPreview(availability, version));
+  if (!empty && (availability?.provisional_box || availability?.totals.missing)) host.append(ownedPreview(availability, version));
   if (a.bracket) host.append(bracketBox(a.bracket));
   showRowAvailability(availability);
   drawSideTabs();
@@ -243,7 +331,10 @@ function showRowAvailability(availability) {
     const held = supply.in_use_elsewhere.reduce((n, [, qty]) => n + qty, 0);
     const where = supply.in_use_elsewhere.map(([deck, qty]) => `${qty} in use in ${deck}`).join("; ");
     let badge = null;
-    if (supply.missing > 0) {
+    if (supply.missing > 0 && availability.provisional_box) {
+      badge = status("warn", `${supply.missing} possibly missing`);
+      badge.title = "Some copies are counted in a box that still needs a physical check.";
+    } else if (supply.missing > 0) {
       badge = status("warn", held && supply.missing <= held ? `${supply.missing} in other decks` : `${supply.missing} missing`);
       badge.title = [`${supply.missing} missing for this list`, where].filter(Boolean).join("; ");
     } else if (supply.on_the_way > 0 && supply.owned - supply.on_the_way - held < supply.need) {
@@ -257,46 +348,25 @@ function showRowAvailability(availability) {
   }
 }
 
-const OWNED_PREFIX = "Play-now list: ";      // how the server (api/drafts.py) starts the play-now list's warnings
-
-/** The check's warnings, each with the cards it's about ({text, names, mine}): "warning_cards" gives the
- * exact names ([] for a warning about the deck as a whole). mine: the warning is about the list being
- * edited (the play-now list's start with "Play-now list: ", which comes off the text there). */
+/** The check's warnings and the exact names of affected cards. */
 function checkWarnings(a) {
-  const ed = editor;
   const warnings = a.warnings || [];
   const cards = Array.isArray(a.warning_cards) && a.warning_cards.length === warnings.length ? a.warning_cards : null;
-  const owned = ed && ed.mode === "edit" && ed.version === "owned";
-  return warnings.map((w, i) => {
-    const forOwned = w.startsWith(OWNED_PREFIX);
-    const detail = forOwned ? w.slice(OWNED_PREFIX.length) : w;
-    return { text: forOwned ? owned ? capitalise(detail) : `${listName("owned")}: ${detail}` : detail,
-      names: (cards && Array.isArray(cards[i]) ? cards[i] : []).filter((n) => typeof n === "string"),
-      mine: owned === forOwned };
-  });
+  return warnings.map((text, i) => ({ text,
+    names: (cards && Array.isArray(cards[i]) ? cards[i] : []).filter((n) => typeof n === "string") }));
 }
 
-/** The check's warnings as a list, each with buttons that jump to the cards it's about in the list being
- * edited. The owned-only editor groups them by the list they're about; the rest are about the target list
- * or the deck as a whole. onJump: what a jump does first (the review closes its sheet). */
+/** Each warning links to the affected cards. The review closes its sheet before jumping. */
 function warningList(a, onJump) {
   const warnings = checkWarnings(a);
   const item = (w) => {
-    const names = w.mine ? w.names.filter((name) => rowsNamed(name).length) : [];
+    const names = w.names.filter((name) => rowsNamed(name).length);
     return el("li", {}, w.text, names.length ? el("span", { class: "warn-jumps" },
       el("span", { class: "warn-jumps-label", text: "Show in the list:" }),
       names.map((name) => el("button", { type: "button", class: "chip-btn warn-jump", "aria-label": `Show ${name} in the list`,
         onclick: () => { if (onJump) onJump(); jumpToCard(name); } }, name))) : null);
   };
-  const items = (list) => el("ul", { class: "warn-list" }, list.map(item));
-  const ed = editor;
-  if (!ed || ed.mode !== "edit" || ed.version !== "owned") return items(warnings);
-  const mine = warnings.filter((w) => w.mine);
-  const rest = warnings.filter((w) => !w.mine);
-  if (!rest.length) return items(mine);
-  return el("div", { class: "warn-groups" },
-    mine.length ? [el("h4", { class: "warn-group", text: `This list (the ${listName("owned", true)})` }), items(mine)] : null,
-    el("h4", { class: "warn-group", text: `The ${listName("target", true)}, and the deck as a whole` }), items(rest));
+  return el("ul", { class: "warn-list" }, warnings.map(item));
 }
 
 /** The rows on the page for a card name, in the order they're shown. */
@@ -361,7 +431,6 @@ function markRows() {
     row.append(el("p", { class: "edit-block", text: b.problem }));
   }
   for (const w of checkWarnings(ed.check)) {
-    if (!w.mine) continue;
     for (const name of new Set(w.names)) {
       for (const row of rowsNamed(name)) {
         row.classList.add("is-warned");
@@ -392,6 +461,12 @@ function ownedPreview(o, version = "target") {
   const t = o.totals;
   const missing = o.rows.filter((r) => r.missing > 0).sort((a, b) => b.missing - a.missing || a.name.localeCompare(b.name));
   const coming = o.rows.filter((r) => r.labels && r.labels.on_the_way && r.labels.on_the_way.length).length;
+  if (o.provisional_box) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Provisional availability" }),
+    el("p", { text: "Some copies are counted in a box that still needs a physical check." }),
+    missing.length ? el("details", { class: "more" },
+      el("summary", { text: `${plural(t.missing, "copy", "copies")} possibly missing` }),
+      el("ul", { class: "sources-list" }, missing.map(r => el("li", { text: `${r.missing} × ${r.name}` })))) : null);
   if (!o.rows.length) {
     return el("div", { class: "box" }, el("h3", { text: "Owned vs needed" }),
       el("p", { class: "sub", text: "Only basic lands so far: they aren't counted." }));
@@ -471,7 +546,7 @@ async function saveNow({ viewAfter = false } = {}) {
  * saveNow already has (else it checks again). */
 async function reviewSave(answer = undefined) {
   const ed = editor;
-  if (ed.readOnly) return;            // someone else's deck: tried and tested, never saved here
+  if (ed.readOnly) return;
   const sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
   const current = editorWriteOwner(ed, sheet);
   sheet.body.append(loadingBox("Checking the deck…"));
@@ -485,7 +560,6 @@ async function reviewSave(answer = undefined) {
   }
   if (!answer) {
     if (ed.checkError && renamedEditorConflict(sheet, ed.checkError)) return;
-    if (showEditorKitOwnership(sheet, ed.checkError)) return;
     clear(sheet.body).append(el("div", { class: "box box-crit" }, el("p", {
       text: `The deck couldn't be checked, so it can't be saved yet: ${ed.checkError ? ed.checkError.message : "try again."}` })));
     sheetActions(sheet, [{ text: "Try again", kind: "primary", onclick: () => { sheet.close(); reviewSave(); } },
@@ -495,39 +569,12 @@ async function reviewSave(answer = undefined) {
   drawReview(sheet, answer);
 }
 
-/** A real ownership refusal offers a hand-off path, without inferring private kit from hidden fields. */
-function showEditorKitOwnership(sheet, error) {
-  const ed = editor;
-  if (ed?.mode !== "edit" || !(error instanceof ApiError) || error.status !== 403 || error.data?.reason !== "kit_ownership") return false;
-  const current = editorWriteOwner(ed, sheet);
-  if (!current()) return true;
-  clear(sheet.body).append(el("div", {class: "box box-info"},
-    el("h3", {text: "The kit's owner needs to prepare this hand-off"}),
-    el("p", {text: "Nothing was saved. Your changes are still in this open editor."}),
-    el("p", {text: "Kit choices belong to their owner. Ask the owner to prepare the hand-off before trying this player change again."}),
-    el("p", {text: "Once that is done, refresh the deck and reapply your draft. You can review it before saving."})));
-  let refreshing = false;
-  const owns = button => current() && !button.disabled && button.isConnected && sheet.foot.contains(button);
-  sheetActions(sheet, [{text: "Keep editing", kind: "primary", onclick: event => {
-    if (owns(event.currentTarget)) sheet.close();
-  }}, {text: "Refresh and reapply draft", onclick: async event => {
-    const button = event.currentTarget;
-    if (refreshing || !owns(button)) return;
-    refreshing = true;
-    try { await reapplyLatest(sheet, null, button, () => button.isConnected && sheet.foot.contains(button)); }
-    finally { refreshing = false; }
-  }}]);
-  return true;
-}
-
 /** A new deck's header fields as the review lists them ([label, words]): what creating it writes. */
 function newDeckFacts() {
   const f = editor.fields;
-  const home = !editor.space || editor.space === HOME_SPACE;
   const kitShown = holdsKit(f.status) && mayDo("see_accessories");     // a member's deck too (E8-S25)
   return [["Title", norm("title", f.title) || "(none yet)"], ["Format", KIND_WORDS[f.kind]],
-    home ? null : ["Whose deck", spaceName(editor.space)],
-    home ? ["Played by", fieldValueWords("player", f.player)] : null, ["Status", STATUS_WORDS[f.status]],
+    ["Status", STATUS_WORDS[f.status]],
     ["Archetype", norm("archetype", f.archetype) || "not set"],
     kitShown ? ["Sleeves", kitName("sleeves", f.sleeves) || "not set"] : null,
     kitShown ? ["Deck box", kitName("deck_box", f.deck_box) || "not set"] : null,
@@ -546,7 +593,7 @@ function drawReview(sheet, a) {
     if (problem) blocks.unshift({ field: "title", problem });
   }
   // What changes: the cards, then the header.
-  const reference = ed.starting ? ed.view.lists.target : ed.base.lists;
+  const reference = ed.base.lists;
   const cardChanges = listChanges(reference, ed.lists);
   // A Sleeves or Deck box line a person-space profile can't see isn't named (taking a deck apart clears it).
   const fieldChanges = isNew ? [] : Object.entries(changedFields())
@@ -554,7 +601,7 @@ function drawReview(sheet, a) {
   const proseChanges = isNew ? [] : (a.changes.prose || []);
   const marker = !isNew && !!a.changes.marker;
   // The lines' own categories (E2-S24): a change of them alone is a save, though not a decklist change.
-  const categoryEdits = isNew || ed.starting ? [] : categoryChanges(reference, ed.lists);
+  const categoryEdits = isNew ? [] : categoryChanges(reference, ed.lists);
   // A draft with blocks isn't applied, so its changes can read as none: show the blocks then.
   const nothing = !isNew && !a.blocks.length && !a.changes.decklist && !a.changes.categories && !a.changes.fields.length
     && !proseChanges.length && !marker && !a.changes.considering;
@@ -597,11 +644,8 @@ function drawReview(sheet, a) {
           el("span", { class: "review-mark", "aria-hidden": "true", text: "+" }),
           `${l.qty} ${l.name}` + (l.set ? ` (${printingText(l)})` : "") + (section !== "Deck" ? ` (${sectionWords(section)})` : "")))))
       : el("p", { text: "No cards yet: you can add them after it's created." }));
-  } else if (cardChanges.length || ed.starting) {
-    const target = ed.starting ? sectionCount(ed.view.lists.target, Object.keys(ed.view.lists.target)) : 0;
-    const heading = ed.starting ? `Starts the ${listName("owned", true)} as a copy of the ${listName("target", true)} (${plural(target, "card")})` +
-      (cardChanges.length ? ", with these changes:" : ".")
-      : isNew ? `Changes from ${ed.view.title}:` : `Changes to the ${listName(ed.version, true)}:`;
+  } else if (cardChanges.length) {
+    const heading = isNew ? `Changes from ${ed.view.title}:` : "Changes to the planned list:";
     body.append(el("h3", { text: heading }));
     const bySection = new Map();
     for (const c of cardChanges) {
@@ -627,8 +671,8 @@ function drawReview(sheet, a) {
   if (proseChanges.length || marker) {
     body.append(el("h3", { text: "Changes to the write-up:" }),
       el("ul", { class: "review-list" },
-        proseChanges.map((key) => el("li", { class: "review-changed" }, el("span", { class: "review-mark", "aria-hidden": "true", text: "~" }),
-          key === "notes" ? "Notes" : "Substitutes")),
+        proseChanges.length ? el("li", { class: "review-changed" },
+          el("span", { class: "review-mark", "aria-hidden": "true", text: "~" }), "Notes") : null,
         marker ? el("li", { class: "review-removed" }, el("span", { class: "review-mark", "aria-hidden": "true", text: "−" }),
           "The “Decklist changed” line: the write-up is current") : null));
   }
@@ -657,14 +701,10 @@ function drawReview(sheet, a) {
     el("h3", { text: "Saving" }),
     el("ul", { class: "sources-list" },
       el("li", { text: !isNew ? `Saves ${ed.title} in Deck Lab. Only the parts Deck Lab looks after change; the write-up around them stays as it is.`
-        : newId ? `Creates the deck ${newId} in Deck Lab, with the list, the details and empty Substitutes and Notes sections.`
-          : "Creates the deck in Deck Lab, named after the title, with the list, the details and empty Substitutes and Notes sections." }),
+        : newId ? `Creates the deck ${newId} in Deck Lab with this list and its details.`
+          : "Creates the deck in Deck Lab with this title, list and details." }),
       !isNew && a.changes.decklist && !marker ? el("li", { text: "Adds a line saying the list changed in Deck Lab today, so the write-up (the Notes tab) can be brought up to date later." }) : null,
-      isNew || a.changes.decklist || a.changes.fields.length ? el("li", { text: isNew ? "Works out the deck's owned-vs-needed table from the list, with today's prices."
-        : `Works out the deck's owned-vs-needed table again, from the ${listName("target", true)}, with today's prices.` }) : null,
-      el("li", { text: `The change is kept in the deck's history, under your name (${who}).` }),
-      !isNew && typeof editorPopularReviewLine === "function" && editorPopularReviewLine(ed)
-        ? el("li", { text: editorPopularReviewLine(ed) }) : null)));
+      el("li", { text: `The change is kept in the deck's history, under your name (${who}).` }))));
   sheetActions(sheet, [
     { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0 || promotionAck, value: "save",
       onclick: (e) => doSave(sheet, e.currentTarget, { viewAfter: !!ed.viewAfter }) },
@@ -677,7 +717,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   const ed = editor;
   const current = editorWriteOwner(ed, sheet);
   if (!current() || ed.consideringUnavailable || ed.promotionUnavailable || ed.promoting || editorPromotionReviewNeeded(ed)) return;
-  const retest = typeof editorRetestIntent === "function" ? editorRetestIntent(ed) : null;
   if (button) busy(button, "Saving...");
   let answer;
   try {
@@ -693,7 +732,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
       sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
     }
     if (e.status === 409 && ed.mode === "edit") return showConflict(sheet, e);
-    if (showEditorKitOwnership(sheet, e)) return;
     const blocks = e.data && e.data.blocks;
     clear(sheet.body).append(el("div", { class: "box box-crit" },
       el("h3", { text: ed.mode === "new" && e.status === 409 ? "That title is taken" : "It wasn't saved" }),
@@ -708,20 +746,11 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
     if (blocks) { ed.check = { warnings: [], ...(ed.check || {}), blocks }; drawCheck(); markRows(); drawBar(); }
     return;
   }
-  // A stale save response must not start a run or replace another page/person's editor.
-  if (!current() || (retest && !editorForgeSummaryCurrent(retest.context))) {
+  // A stale save response belongs to the page and profile that requested it.
+  if (!current()) {
     ed.confirmedSave = answer;
     if (button) unbusy(button);
     return;
-  }
-  let retestTask = null, popularTask = null;
-  if (retest?.field) {
-    answer.after_save_test = { kind: "info", text: "The deck was saved. Requesting its field re-test..." };
-    retestTask = queueEditorRetest(retest, answer);
-  }
-  if (retest?.popular) {
-    answer.after_save_popular = { kind: "info", text: "The deck was saved. Starting its popular-decks test..." };
-    popularTask = queueEditorPopularTest(retest, answer);
   }
   if (button) unbusy(button);
   invalidateLibrary();               // the library's counts changed
@@ -737,8 +766,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
     state.scroll.delete(hash);          // open the deck at the top, where the box about the save is
     if (sheet) sheet.close();
     location.hash = hash;
-    if (retestTask) observeEditorRetest(retestTask, answer, { saved: state.saved });
-    if (popularTask) observeEditorRetest(popularTask, answer, { saved: state.saved }, "popular");
     return;
   }
   // Stay in the editor, on the saved deck. When this browser couldn't remove the old draft, continue from
@@ -755,14 +782,8 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   ed.leaving = true;
   startEditor({ mode: "edit", view: answer.deck, version, restoreDraft: false, pendingDraftKey: oldKey,
     keptAfter: published });
-  const now = editor;
-  Object.assign(now, keep);
-  now.afterSaveTest = answer.after_save_test || null;
-  now.afterSavePopular = answer.after_save_popular || null;
-  if (answer.stale_tables && answer.stale_tables.length) now.notice = { kind: "saved", stale: answer.stale_tables };
+  Object.assign(editor, keep);
   drawEditor();
-  if (retestTask) observeEditorRetest(retestTask, answer, { ed: now });
-  if (popularTask) observeEditorRetest(popularTask, answer, { ed: now }, "popular");
   if (!removed) {
     toast("The deck was saved in Deck Lab. This browser couldn't remove its old draft; the saved version is open below.");
     return;
@@ -799,10 +820,9 @@ function showConflict(sheet, error) {
     { text: "Discard my changes", kind: "discard", onclick: () => askDiscardChanges(sheet) }]);
 }
 
-async function reapplyLatest(sheet, error, button, requestCurrent = null) {
+async function reapplyLatest(sheet, error, button) {
   const ed = editor;
-  const owned = editorWriteOwner(ed, sheet);
-  const current = () => owned() && (!requestCurrent || requestCurrent());
+  const current = editorWriteOwner(ed, sheet);
   if (!current()) return;
   if (button) busy(button, "Loading the latest...");
   let view;
@@ -827,7 +847,7 @@ async function reapplyLatest(sheet, error, button, requestCurrent = null) {
     toast(view.why_not || "This deck can't be edited any more.");
     return;
   }
-  const mine = { lists: ed.lists, fields: ed.fields, starting: ed.starting, ...editorPlayerKitSnapshot(ed),
+  const mine = { lists: ed.lists, fields: ed.fields, ...editorKitSnapshot(ed),
     prose: ed.prose, markCurrent: ed.markCurrent, ...editorConsideringSnapshot(ed) };
   const notes = rebase(ed, view, mine, ed.base);
   ed.notice = { kind: "reapplied", why: error ? error.message : null, notes };

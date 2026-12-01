@@ -24,7 +24,7 @@ function editorCategoryHere(owner, control = null) {
 
 function editorCategorySuggestButton() {
   const ed = editor;
-  if (ed.readOnly || noOwnedList()) return null;
+  if (ed.readOnly) return null;
   const button = el("button", {type: "button", class: "btn btn-quiet edit-category-suggest", text: "Suggest categories…",
     onclick: event => {
       if (event.currentTarget.isConnected && ed === editor && editorKeyboardCurrent(ed) && ed.dom.page.contains(event.currentTarget)
@@ -38,12 +38,12 @@ function updateEditorCategorySuggest() {
   const ed = editor, button = ed?.dom?.categorySuggest;
   if (button) {
     button.hidden = ed.tab !== "cards";
-    button.disabled = !!(ed.readOnly || ed.saving || ed.asking || ed.leaving || noOwnedList());
+    button.disabled = !!(ed.readOnly || ed.saving || ed.asking || ed.leaving);
   }
 }
 
 function openCategorySuggestions(ed = editor) {
-  if (!editorKeyboardCurrent(ed) || ed.readOnly || ed.saving || ed.asking || ed.leaving || noOwnedList()) return null;
+  if (!editorKeyboardCurrent(ed) || ed.readOnly || ed.saving || ed.asking || ed.leaving) return null;
   const signature = listSignature(ed.lists), proposals = [];
   for (const [section, lines] of Object.entries(ed.lists)) for (const line of lines) {
     const category = !line.category && editorRoleCategory(line.card);

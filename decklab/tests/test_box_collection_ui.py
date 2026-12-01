@@ -26,7 +26,7 @@ class BoxCollectionUiTests(unittest.TestCase):
             throw Error('Unexpected read '+path);};};
           const arrive=async(diff=difference(),before={})=>{
             boxCollectionNavigate(Object.freeze(diff));routeToken++;boxCollectionRoute('collection',routeToken);clear(main);
-            const cv=drawCollection({space:'home',editable:true,cards:[],total:0,page:1,pages:1,filters:{},...before},new URLSearchParams(),'home',routeToken);
+            const cv=drawCollection({space:ownSpace(),editable:true,cards:[],total:0,page:1,pages:1,filters:{},...before},new URLSearchParams(),ownSpace(),routeToken);
             await settle();return cv;
           };
           const chooser=()=>[...colSheets].at(-1);
@@ -48,12 +48,12 @@ class BoxCollectionUiTests(unittest.TestCase):
 
     def test_handoff_closes_local_review_without_saving_or_changing_recipe_kit_ticks(self):
         self.run_js(r'''
-          const {sheet,view,data}=await openBox();const before=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},ticksBefore=JSON.stringify([...serverTicks]);
+          const {sheet,view,data}=await openBox();const before=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},ticksBefore=JSON.stringify(packCheckedIds(view));
           allFound(sheet);found(sheet,4,'0');reviewButton(sheet).click();writes=[];apiWrite=async(path,body)=>{writes.push([path,body]);};
           repairs(sheet)[0].click();assert(sheet.closed);assert(!view.reviewing);assert.equal(location.hash,'#/collection');assert.equal(writes.length,0);
           same(boxCollectionHandoff.difference,difference({name:'Named physical marker',kind:'marker',for:'Represented spell'}));
           assert(Object.isFrozen(boxCollectionHandoff.difference));assert.equal(JSON.stringify(view.selected),before);assert.equal(view.buildKit,kit);
-          assert.equal(JSON.stringify([...serverTicks]),ticksBefore);assert.equal(data.decks[0].box_check.checked_on,null);assert(!location.hash.includes('marker'));
+          assert.equal(JSON.stringify(packCheckedIds(view)),ticksBefore);assert.equal(data.decks[0].box_check.checked_on,null);assert(!location.hash.includes('marker'));
           assert(!JSON.stringify(saved).includes('Named physical marker'));
           assert.equal(pausedBoxCheck.rows[4].quantity,0);assert.equal(boxCollectionHandoff.returnHash,boxCheckAddress('casual/a','owned'));
         ''')
@@ -75,6 +75,23 @@ class BoxCollectionUiTests(unittest.TestCase):
           }
           installReads(async()=>{throw Error('private backend detail');});const cv=await arrive();assert(cv.message.textContent.includes("source deck couldn't be checked"));
           assert(!cv.message.textContent.includes('private backend detail'));assert.equal(colSheets.size,0);
+        ''')
+
+    def test_personal_box_difference_opens_only_its_own_collection_rows(self):
+        self.run_js(r'''
+          state.profile={id:'user2',space:'user2'};state.may={spaces:['user2'],see_inventory:['home','user2']};
+          const id='user2/casual/a';
+          installReads(path=>{
+            if(path.startsWith('/api/deck/edit?'))return {id,sha256:sourceHash};
+            if(path==='/api/collection/rows?space=user2')return rowReply({space:'user2'});
+            if(path.startsWith('/api/printings?'))return prints();
+            throw Error('Unexpected read '+path);
+          });
+          await arrive(difference({id}));
+          same(reads,['/api/deck/edit?id=user2%2Fcasual%2Fa','/api/collection/rows?space=user2','/api/printings?name=Recorded%20Elf']);
+          assert(chooser().body.querySelector('.col-copy-rows'));
+          colCloseSheets();reads=[];
+          await arrive(difference({id:'casual/a'}));same(reads,[]);assert.equal(colSheets.size,0);
         ''')
 
     def test_cancel_other_profile_wrong_route_and_second_arrival_discard_memory(self):

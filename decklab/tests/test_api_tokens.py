@@ -71,7 +71,8 @@ class TokensApiTestCase(unittest.TestCase):
                 (decks, "DECKS_DIR", self.magic / "decks"),
                 (cards, "INDEX_FILE", self.root / "no-index.json.gz"), (cards, "_index", self.index()),
                 (common, "_log", self.logs.append),
-                (api_tok, "_writer", lambda data: {"id": data.get("profile"), "name": "Matt", "role": "admin"})):
+                (api_tok, "_writer", lambda data: {"id": data.get("profile"), "name": "Matt",
+                                                "role": "admin", "collector": data.get("profile") == "matt"})):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

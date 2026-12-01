@@ -668,7 +668,8 @@ class VisitsUiTests(unittest.TestCase):
               { profile: "user2", name: "User2", seen: true, first_seen: "2026-10-01",
                 last_seen: "2026-10-13T09:30:00+10:00", last_channel: "remote", days: 3, requests: 40,
                 recent: [{ route: "deck", deck: "user2/casual/elves", title: "Elves", at: "2026-10-13T09:30:00+10:00" }],
-                often: [{ route: "library", deck: null, title: null, opens: 7 }] },
+                often: [{ route: "library", deck: null, title: null, opens: 7 },
+                       { route: "play", deck: null, title: null, opens: 3 }] },
               { profile: "user1", name: "User1", seen: false, first_seen: null, last_seen: null, last_channel: null,
                 days: 0, requests: 0, recent: [], often: [] }] };
             return plain(path);
@@ -681,7 +682,7 @@ class VisitsUiTests(unittest.TestCase):
           assert(user2.includes("from outside the home"), user2);
           assert(user2.includes("3 of the last 30 days"), user2);
           assert(user2.includes("Recently: Deck: Elves"), user2);
-          assert(user2.includes("Most opened: Decks (7)"), user2);
+          assert(user2.includes("Most opened: Decks (7), At the table (retired) (3)"), user2);
           assert(people[1].textContent.includes("Not seen yet"));
           // A refusal (or the database down) is said in the part, not across the page.
           api = async (path) => { if (path.startsWith("/api/visits")) throw new ApiError(403, "Visits are for admins"); return plain(path); };

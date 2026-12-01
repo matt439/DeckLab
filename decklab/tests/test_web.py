@@ -42,21 +42,21 @@ from html.parser import HTMLParser
 from decklab import server
 
 WEB = server.WEB_DIR
-MATCHUP_SCRIPTS = ("sim-ui.js", "matchups.js", "matchups-overview.js", "forge-pods.js", "deck-picker.js", "matchups-summary.js", "matchups-detail.js", "matchups-results.js", "matchups-play.js",
+MATCHUP_SCRIPTS = ("sim-ui.js", "matchups.js", "matchups-overview.js", "forge-pods.js", "matchups-detail.js", "matchups-results.js",
                    "matchups-cards.js")
-PLAY_SCRIPTS = ("deck-tools.js", "deck-print.js", "qr.js", "deck-label.js", "collection.js", "member-tools.js", "collection-import-groups.js", "collection-filing.js", "precon-add.js", "precon-token-choices.js", "precon-coverage.js", "precon-trial.js", "commander-candidates.js", "storage-order.js", "collection-storage-map.js", "storage-audit-correction.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js", "collection-guards.js", "collection-trade.js", "collection-loans.js", "collection-scan.js", "collection-scan-live.js", "collection-scan-grid.js", "card-audit.js", "storage-locations.js", "storage-setup.js", "assembly.js", "assembly-chooser.js", "assembly-switcher.js", "assembly-finish.js", "assembly-steps.js", "assembly-tokens.js", "assembly-takealong.js", "assembly-overlap.js", "assembly-sections.js", "assembly-progress.js", "assembly-sheets.js", "assembly-boxcheck.js", "box-check-printings.js", "box-collection.js", "box-editor.js", "box-repair.js", "hands.js", "play.js", "play-delete.js", "play-counter-details.js", "play-pods.js", "play-tonight.js", "commander-lineup.js", "pod-life-model.js", "life-counter-tools.js", "pod-life-counter.js", "sideboard-preview.js", "life-source-model.js", "life-counter.js", "deck-sideboard.js", "deck-opponents.js", "deck-standins.js", "printings-in-box.js", "deck-swaps.js", "deck-queue-missing.js", "deck-considering.js", "deck-small-swaps.js", "deck-edhrec.js", "deck-cuts.js", "deck-categories.js", "editor-category-suggest.js", "product-storage.js", "history.js", "compare-baselines.js", "compare.js", "precon-upgrades.js", "activity.js", "activity-undo.js", "activity-undo-watchlist.js", "activity-undo-tokens.js", "activity-undo-collection.js", "activity-undo-accessory-photo.js", "activity-undo-product-kit.js", "activity-undo-order-queue.js",
+PLAY_SCRIPTS = ("deck-tools.js", "deck-print.js", "deck-label.js", "collection.js", "member-tools.js", "collection-import-groups.js", "collection-filing.js", "precon-add.js", "precon-token-choices.js", "precon-coverage.js", "precon-trial.js", "commander-candidates.js", "storage-order.js", "collection-storage-map.js", "storage-audit-correction.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js", "collection-guards.js", "collection-scan.js", "collection-scan-live.js", "collection-scan-grid.js", "card-audit.js", "storage-locations.js", "storage-setup.js", "assembly.js", "assembly-checklist.js", "assembly-chooser.js", "assembly-switcher.js", "assembly-finish.js", "assembly-steps.js", "assembly-tokens.js", "assembly-takealong.js", "assembly-overlap.js", "assembly-sections.js", "assembly-progress.js", "assembly-sheets.js", "assembly-boxcheck.js", "box-check-printings.js", "box-collection.js", "box-editor.js", "box-repair.js", "deck-opponents.js", "deck-standins.js", "printings-in-box.js", "deck-swaps.js", "deck-queue-missing.js", "deck-considering.js", "deck-edhrec.js", "deck-cuts.js", "deck-categories.js", "editor-category-suggest.js", "product-storage.js", "history.js", "compare-baselines.js", "compare.js", "activity.js", "activity-undo.js", "activity-undo-watchlist.js", "activity-undo-tokens.js", "activity-undo-collection.js", "activity-undo-accessory-photo.js", "activity-undo-product-kit.js", "activity-undo-order-queue.js",
                 "order-check-targets.js", "receipts.js", "receipt-tiles.js", "receipt-layout.js", "receipt-workflow.js", "receipt-bulk.js", "accessories.js", "accessory-pictures.js", "tokens.js", "tokens-edit.js", "token-plan.js", "product-tokens.js", "token-peaks.js", "tokens-scan.js", "dice.js", "deck-tokens.js")
-SHELL_SCRIPTS = ("keyboard-help.js", "shell.js", "global-search.js", "settings.js", "settings-observability.js", "settings-members.js", "settings-restart.js", "settings-postage.js", "settings-pricing.js", "visibility.js", "arrival-notices.js")  # account pages, just before app.js
+SHELL_SCRIPTS = ("keyboard-help.js", "shell.js", "global-search.js", "settings.js", "settings-observability.js", "settings-members.js", "settings-restart.js", "settings-pricing.js", "visibility.js", "arrival-notices.js")  # account pages, just before app.js
 BOOT_SCRIPT = "theme-boot.js"      # index.html's one script that isn't deferred: the theme, before the first paint
 CARD_SCRIPTS = ("ui.js", "symbols.js", "cards-ui.js", "card-viewer-details.js", "card-viewer.js")     # the shared card pieces (UI-KIT.md)
-SCRIPTS = ("error-references.js", "core.js", *CARD_SCRIPTS, "library.js", "upgrade-checklist.js", "library-boxchecks.js", "library-glance.js", "library-tables.js", "library-official.js", "library-gauntlet.js", "cover.js", "deck-availability.js", "deck.js", "deck-header.js", "deck-overview.js", "deck-retirement.js", "deck-rename.js", "deck-prices.js", "guide.js", "stats.js", "commander-readiness.js", "bracket-fixes.js", "deck-near-combos.js", "deck-answers.js", "commander-night.js", "practice.js", "practice-insights.js", "version.js", "wishlist.js", "shopping.js", "shopping-buying.js", "shopping-combined.js", "shopping-compare.js", "shopping-queue.js", "shopping-reprints.js", "shopping-snapshot.js", "shopping-history.js", "shopping-references.js", "shopping-baskets.js", "shopping-plan.js", "shopping-orders.js", "shopping-basket-order.js", "shopping-order-edit.js", "shopping-order-rows.js", "shopping-order-split.js", "shopping-storage.js", "app.js",
-           "editor.js", "editor-drafts.js", "editor-kept-drafts.js", "editor-considering.js", "editor-screen.js", "editor-details.js", "editor-lines.js", "editor-forge.js", "editor-cards.js", "editor-edhrec.js", "editor-wishlist.js", "editor-import.js", "editor-import-review.js", "editor-search-quantity.js", "editor-search-dock.js", "editor-swaps.js", "editor-play-now.js", "editor-save.js", "editor-deckpage.js",
-           *MATCHUP_SCRIPTS, "field.js", "field-membership.js", "gauntlet.js", "gauntlet-board.js", "field-group.js", "crosscheck.js", "variant.js", "runs-pill.js", "changes.js", "run-recovery.js", *PLAY_SCRIPTS, *SHELL_SCRIPTS)    # every script the page loads
+SCRIPTS = ("error-references.js", "core.js", *CARD_SCRIPTS, "library.js", "upgrade-checklist.js", "library-boxchecks.js", "library-glance.js", "library-official.js", "library-gauntlet.js", "cover.js", "deck-availability.js", "deck.js", "deck-header.js", "deck-retirement.js", "deck-rename.js", "deck-prices.js", "guide.js", "stats.js", "commander-readiness.js", "bracket-fixes.js", "deck-near-combos.js", "deck-answers.js", "commander-night.js", "practice.js", "practice-insights.js", "version.js", "wishlist.js", "shopping.js", "shopping-buying.js", "shopping-combined.js", "shopping-queue.js", "shopping-snapshot.js", "shopping-references.js", "shopping-orders.js", "shopping-order-edit.js", "shopping-order-rows.js", "shopping-order-split.js", "app.js",
+           "editor.js", "editor-drafts.js", "editor-kept-drafts.js", "editor-considering.js", "editor-screen.js", "editor-details.js", "editor-lines.js", "editor-cards.js", "editor-edhrec.js", "editor-wishlist.js", "editor-import.js", "editor-import-review.js", "editor-search-quantity.js", "editor-search-dock.js", "editor-swaps.js", "editor-save.js", "editor-deckpage.js",
+           *MATCHUP_SCRIPTS, "gauntlet.js", "crosscheck.js", "variant.js", "runs-pill.js", "changes.js", "run-recovery.js", *PLAY_SCRIPTS, *SHELL_SCRIPTS)    # every script the page loads
 # The design tokens, the base and the shared components first (decklab/UI-REVIEW.md 2.1-2.3), then the shell
 # and the page files, which only lay the components out.
 FOUNDATION = ("tokens.css", "base.css", "components.css")
-STYLES = (*FOUNDATION, "sim-ui.css", "cards-ui.css", "shell.css", "library.css", "deck.css", "deck-overview.css", "stats.css", "matchups.css", "forge-pods.css", "field.css", "gauntlet.css", "gauntlet-board.css", "variant.css",
-          "editor.css", "guide.css", "wishlist.css", "shopping.css", "shopping-orders.css", "collection.css", "collection-storage-map.css", "collection-scan-grid.css", "play.css", "assembly.css", "assembly-steps.css", "assembly-tokens.css", "assembly-overlap.css",
+STYLES = (*FOUNDATION, "sim-ui.css", "cards-ui.css", "shell.css", "library.css", "deck.css", "stats.css", "matchups.css", "forge-pods.css", "gauntlet.css", "variant.css",
+          "editor.css", "guide.css", "wishlist.css", "shopping.css", "shopping-orders.css", "collection.css", "collection-storage-map.css", "collection-scan-grid.css", "assembly.css", "assembly-steps.css", "assembly-tokens.css", "assembly-overlap.css",
           "deck-tools.css", "receipts.css", "accessories.css", "tokens-page.css", "activity.css", "history.css", "compare.css")
 SVG_NAMESPACE = "http://www.w3.org/2000/svg"     # a name, not something loaded
 
@@ -437,9 +437,9 @@ class WebFileTests(unittest.TestCase):
         # before the first paint, from a file since the page's policy runs no inline script (E11-S63).
         self.assertEqual(scripts.pop(0), "/" + BOOT_SCRIPT)
         self.assertEqual(scripts, ["/editor.js", "/editor-drafts.js", "/editor-kept-drafts.js", "/editor-considering.js", "/editor-screen.js", "/editor-details.js", "/editor-lines.js",
-                         "/editor-forge.js", "/editor-cards.js", "/editor-edhrec.js", "/editor-wishlist.js", "/editor-import.js", "/editor-import-review.js", "/editor-search-quantity.js", "/editor-search-dock.js", "/editor-swaps.js", "/editor-play-now.js", "/editor-save.js", "/editor-deckpage.js", *["/" + name for name in MATCHUP_SCRIPTS], "/field.js", "/field-membership.js", "/gauntlet.js", "/gauntlet-board.js", "/field-group.js", "/crosscheck.js",
+                         "/editor-cards.js", "/editor-edhrec.js", "/editor-wishlist.js", "/editor-import.js", "/editor-import-review.js", "/editor-search-quantity.js", "/editor-search-dock.js", "/editor-swaps.js", "/editor-save.js", "/editor-deckpage.js", *["/" + name for name in MATCHUP_SCRIPTS], "/gauntlet.js", "/crosscheck.js",
                                    "/variant.js", "/runs-pill.js", "/changes.js", "/run-recovery.js", "/error-references.js", "/core.js", *["/" + name for name in CARD_SCRIPTS],
-                               "/library.js", "/upgrade-checklist.js", "/library-boxchecks.js", "/library-glance.js", "/library-tables.js", "/library-official.js", "/library-gauntlet.js", "/cover.js", "/deck-availability.js", "/deck.js", "/deck-header.js", "/deck-overview.js", "/deck-retirement.js", "/deck-rename.js", "/deck-prices.js", "/guide.js", "/stats.js", "/commander-readiness.js", "/bracket-fixes.js", "/deck-near-combos.js", "/deck-answers.js", "/commander-night.js", "/practice.js", "/practice-insights.js", "/version.js", "/wishlist.js", "/shopping.js", "/shopping-buying.js", "/shopping-combined.js", "/shopping-compare.js", "/shopping-queue.js", "/shopping-reprints.js", "/shopping-snapshot.js", "/shopping-history.js", "/shopping-references.js", "/shopping-baskets.js", "/shopping-plan.js", "/shopping-orders.js", "/shopping-basket-order.js", "/shopping-order-edit.js", "/shopping-order-rows.js", "/shopping-order-split.js", "/shopping-storage.js",
+                               "/library.js", "/upgrade-checklist.js", "/library-boxchecks.js", "/library-glance.js", "/library-official.js", "/library-gauntlet.js", "/cover.js", "/deck-availability.js", "/deck.js", "/deck-header.js", "/deck-retirement.js", "/deck-rename.js", "/deck-prices.js", "/guide.js", "/stats.js", "/commander-readiness.js", "/bracket-fixes.js", "/deck-near-combos.js", "/deck-answers.js", "/commander-night.js", "/practice.js", "/practice-insights.js", "/version.js", "/wishlist.js", "/shopping.js", "/shopping-buying.js", "/shopping-combined.js", "/shopping-queue.js", "/shopping-snapshot.js", "/shopping-references.js", "/shopping-orders.js", "/shopping-order-edit.js", "/shopping-order-rows.js", "/shopping-order-split.js",
                                *["/" + name for name in PLAY_SCRIPTS], *["/" + name for name in SHELL_SCRIPTS], "/app.js"])
         self.assertEqual(sorted(s.lstrip("/") for s in scripts), sorted(SCRIPTS))
         # Tokens keeps shared row/parser helpers before its sheets and both before packing workflows.
@@ -645,21 +645,6 @@ class WebFileTests(unittest.TestCase):
                 self.assertTrue("askDiscardChanges(" in line or 'value: "discard"' in line
                                 or ("onclick: async" in line and line in gone), line)
 
-    def test_table_updates_say_nothing_about_git(self):
-        # Phase 4 (R8): a table update is one save in Deck Lab, so the page sends only the decks and
-        # words nothing about commits or changes made outside Deck Lab.
-        script = _scripts()
-        writes = [m.start() for m in re.finditer(r'apiWrite\("/api/tables/update"', script)]
-        self.assertEqual(len(writes), 2)       # "Update their tables" and the deck page's own table
-        for pos in writes:
-            body = _enclosing_function(script, pos)
-            with self.subTest(function=body.split("(")[0]):
-                self.assertNotIn("include_outside", body)
-                self.assertNotIn("commit", body.lower())
-        for name in ("savedBox", "staleTablesPart", "updatedWords", "staleTableBox", "tableConflictWords"):
-            with self.subTest(function=name):
-                self.assertNotRegex(_function(script, name), r"(?i)commit|git\b|outside Deck Lab")
-
     def test_the_page_reads_the_contract_additions(self):
         # Milestone 4's final round added keys both sides must spell the same way: the search's close
         # spellings and the cards each warning is about. The page falls back when one is missing (an
@@ -694,16 +679,11 @@ class WebFileTests(unittest.TestCase):
         # Review findings from the phone review (390 px wide).
         css = _styles()
         script = _scripts()
-        # "Target list | Owned-only version (none yet)" stays one row; "(none yet)" wraps inside its button, and at
-        # 200 % text the words wrap too rather than widening the page (E11-S55).
-        self.assertRegex(css, r"\.edit-head \.version-pick \.segmented \{[^}]*flex-wrap: nowrap")
-        self.assertRegex(css, r"\.edit-head \.version-pick \.segmented > \* \{[^}]*flex-wrap: wrap[^}]*white-space: normal")
         # The collapsed "Deck details": chevron and words in the middle of its 44 px; the words wrap together.
         summary = re.search(r"details\.edit-details > summary \{([^}]*)\}", css).group(1)
         self.assertIn("align-items: center", summary)
         self.assertIn('class: "details-line"', _function(script, "detailsPart"))
         # What an update did (or its error) doesn't run into the next heading.
-        self.assertRegex(css, r"\.stale-part > h3:not\(:first-child\) \{ margin-top: var\(--s-\d\); \}")
 
     def test_no_name_is_defined_twice(self):
         # The scripts share one global scope (classic scripts), so a function or constant defined in two of
@@ -726,9 +706,9 @@ class WebFileTests(unittest.TestCase):
         scoped = {"shopCloseCopySheets"}
         families = {row["name"] for row in found["sheetClosers"]} - {"closeAllSheets"} - scoped
         self.assertEqual(families - set(found["closeCalls"]), set())
-        self.assertEqual(found["closeCalls"], ["shopCloseQueueSheets", "closeReprintSheets", "colCloseSheets",
+        self.assertEqual(found["closeCalls"], ["shopCloseQueueSheets", "colCloseSheets",
             "closeDeckOpponentSheets", "closeVariantTestSheets", "closeDeckRetirementSheets", "closeAssemblySheets", "closeProductStorageSheets",
-            "closeTokenPlanSheets", "closePlayDeleteSheets", "closeLifeCounter", "closePodLifeCounter", "closeAccessorySheets",
+            "closeTokenPlanSheets", "closeAccessorySheets",
             "closeReceiptSheets", "closeWishlistSheets", "closeEdhrecSheets"])
         for name in ("chooseProfile", "drawWho", "route"):
             body = _function(_text("app.js"), name)

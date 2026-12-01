@@ -27,6 +27,19 @@ class BoxEditorUiTests(unittest.TestCase):
     def run_js(self, scenario):
         boxes.BoxCheckUiTests.run_js(self, SETUP + scenario)
 
+    def test_personal_box_opens_the_chosen_editor_and_refuses_a_public_box(self):
+        self.run_js(r'''
+          state.profile={id:'user2',space:'user2'};state.may={spaces:['user2'],deck_spaces:['user2'],see_inventory:['home','user2']};
+          const id='user2/casual/a', row={section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1};
+          const evidence={meta:boxMeta()};
+          const obs=boxEditorObservation({id,title:'Elves'},evidence,row,'missing');assert(obs);
+          assert.equal(boxEditorObservation({id:'casual/a',title:'Elves'},evidence,row,'missing'),null);
+          const view=editorView({id,space:'user2',fields:{title:'Elves',status:'built'}});
+          boxEditorNavigate(obs,'target');const ed=enterChosen(view,'target');
+          assert.equal(ed.id,id);assert.equal(ed.boxObservation.observation,obs);
+          assert(!boxEditorViewAllowed({...view,space:'home'},obs));
+        ''')
+
     def test_only_named_physical_differences_offer_list_review_without_anonymous_target_lookup(self):
         self.run_js(r'''
           const {sheet}=await openBox();allFound(sheet);found(sheet,2,'1');found(sheet,4,'0');found(sheet,5,'0');reviewButton(sheet).click();
@@ -36,10 +49,10 @@ class BoxEditorUiTests(unittest.TestCase):
           assert.equal(boxEditorObservation({id:'casual/a',title:'Elves'},{meta:boxMeta()},{section:'Deck',kind:'marker',name:null,for:'Target',quantity:1},'missing'),null);
         ''')
 
-    def test_fresh_source_offers_both_existing_versions_without_default_destination_or_write(self):
+    def test_fresh_source_offers_only_current_list_without_default_destination_or_write(self):
         self.run_js(r'''
           const {sheet,reads}=await loadChoices();let writes=0;apiWrite=async()=>{writes++;};same(reads,['/api/deck/edit?id=casual%2Fa']);
-          assert(versionButton(sheet,'target'));assert(versionButton(sheet,'owned'));assert(sheet.body.textContent.includes('Opening a list keeps this count for your return'));
+          assert(versionButton(sheet,'target'));assert(!versionButton(sheet,'owned'));assert(sheet.body.textContent.includes('Opening a list keeps this count for your return'));
           assert(sheet.body.textContent.includes('Use Save check date in the box review'));assert.equal(location.hash,'#/assembly');assert.equal(boxEditorHandoff,null);assert.equal(writes,0);
         ''')
 
@@ -70,10 +83,10 @@ class BoxEditorUiTests(unittest.TestCase):
 
     def test_choice_carries_one_frozen_observation_and_preserves_recipe_kit_ticks_and_date(self):
         self.run_js(r'''
-          const {sheet,view,data}=await loadChoices(),recipe=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},keptTicks=JSON.stringify([...serverTicks]);let writes=0;
-          apiWrite=async()=>{writes++;};versionButton(sheet,'owned').click();assert(sheet.closed);assert.equal(location.hash,editHref('casual/a','owned'));
-          same(boxEditorHandoff.observation,observation());assert(Object.isFrozen(boxEditorHandoff.observation));assert.equal(boxEditorHandoff.version,'owned');
-          assert.equal(JSON.stringify(view.selected),recipe);assert.equal(view.buildKit,kit);assert.equal(JSON.stringify([...serverTicks]),keptTicks);assert.equal(data.decks[0].box_check.checked_on,null);
+          const {sheet,view,data}=await loadChoices(),recipe=JSON.stringify(view.selected),kit=view.buildKit={fixture:'keep'},keptTicks=JSON.stringify(packCheckedIds(view));let writes=0;
+          apiWrite=async()=>{writes++;};versionButton(sheet,'target').click();assert(sheet.closed);assert.equal(location.hash,editHref('casual/a','target'));
+          same(boxEditorHandoff.observation,observation());assert(Object.isFrozen(boxEditorHandoff.observation));assert.equal(boxEditorHandoff.version,'target');
+          assert.equal(JSON.stringify(view.selected),recipe);assert.equal(view.buildKit,kit);assert.equal(JSON.stringify(packCheckedIds(view)),keptTicks);assert.equal(data.decks[0].box_check.checked_on,null);
           assert.equal(writes,0);assert(!location.hash.includes('Recorded'));assert(!location.hash.includes('missing'));
         ''')
 
@@ -116,7 +129,7 @@ class BoxEditorUiTests(unittest.TestCase):
         self.run_js(r'''
           const {sheet}=await loadChoices(),old=versionButton(sheet,'target');button(sheet.dialog,'Back to counts').click();found(sheet,2,'0');reviewButton(sheet).click();
           old.fire('click');assert.equal(boxEditorHandoff,null);assert(!old.isConnected);assert.equal(sheet.body.querySelectorAll('.box-editor-version').length,0);
-          api=async()=>editorView();listActions(sheet)[0].click();await settle();versionButton(sheet,'owned').click();assert.equal(boxEditorHandoff.observation.quantity,2);
+          api=async()=>editorView();listActions(sheet)[0].click();await settle();versionButton(sheet,'target').click();assert.equal(boxEditorHandoff.observation.quantity,2);
         ''')
 
     def test_ignored_preflight_after_nested_modal_still_releases_original_busy_controls_for_retry(self):
@@ -151,8 +164,8 @@ class BoxEditorUiTests(unittest.TestCase):
           const {sheet}=await loadChoices(),old=versionButton(sheet,'target');apiWrite=async()=>boxAnswer({found_cards:28,
             missing:[{section:'Deck',kind:'card',name:'Recorded Elf',for:null,quantity:1}]});dateButton(sheet).click();await settle();
           assert(button(sheet.dialog,'Done'));old.fire('click');assert.equal(boxEditorHandoff,null);assert.equal(location.hash,'#/assembly');
-          api=async()=>editorView({sha256:'c'.repeat(64)});listActions(sheet)[0].click();await settle();versionButton(sheet,'owned').click();
-          assert.equal(boxEditorHandoff.observation.deck_sha256,'c'.repeat(64));assert.equal(boxEditorHandoff.version,'owned');
+          api=async()=>editorView({sha256:'c'.repeat(64)});listActions(sheet)[0].click();await settle();versionButton(sheet,'target').click();
+          assert.equal(boxEditorHandoff.observation.deck_sha256,'c'.repeat(64));assert.equal(boxEditorHandoff.version,'target');
         ''')
 
 

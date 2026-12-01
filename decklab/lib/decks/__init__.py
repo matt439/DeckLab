@@ -44,11 +44,10 @@ the formatters.
 
 Usage:
 
-    from decklab.lib import decks, inventory, pool
+    from decklab.lib import decks, inventory
     path = decks.find_deck_file("casual", "gruul-ramp")   # a logical compatibility key
     deck = decks.read_deck_file(path)                     # parses the snapshot's stored text
     decks.set_status(deck, "building")
-    decks.set_table(deck, *pool.deck_table(deck))
     text = decks.render_deck_file(deck)
     inventory.apply(inventory.Op("deck.save", {"deck_id": deck.deck_id, "text": text,
                                                "base_sha256": deck.sha256}), actor, message)
@@ -70,9 +69,7 @@ metadata; library_cache.py keeps the library's reads on their inventory snapshot
 handing each caller a copy. This module retains the public library/read bindings and the logical
 path/slug compatibility adapters. Tests patch these bindings here.
 
-This module never computes table quantities or prices: pool.py supplies TableRows.
-The editor's apply_edit() handles reviewed list/header changes; table_changes()
-compares a saved table with the same snapshot's current pool.
+The editor applies reviewed list and header changes. Existing availability tables are archived text.
 """
 import errno
 import hashlib
@@ -94,7 +91,7 @@ from .printings import (PRINTINGS_FIELD, PrintingLine, format_printings, has_pri
                         set_printings)
 from .opponents import USUAL_OPPONENTS_FIELD, parse_usual_opponents, set_usual_opponents
 from .considering import format_considering, parse_considering
-from .trial import TRIAL_FIELD, format_trial, parse_trial, set_trial, trial_of
+from .trial import parse_trial, remove_trial, trial_of
 from .deckfile import (
     _ABOUT, _AMOUNT_AFTER_RE, _AMOUNT_BEFORE_RE, _CONTEXT_START_RE, _CUR, _NUM, _ONE, _QUOTE_CUT_RE,
     BUILT_VERSIONS, COUNT_RE, DATE_RE, FIELD_RE, FORMATS, HEADING_RE, HOLDER_STATUSES, KINDS, MARKER, MARKER_RE,
@@ -405,7 +402,7 @@ def _summary(deck, **extra):
     sections = deck["sections"]
     summary = {
         "id": deck["id"], "space": spaces.HOME, "title": deck["title"], "kind": deck["kind"],
-        "format": deck["format"], "player": None, "status": None, "built_version": None,
+        "format": deck["format"], "status": None, "built_version": None,
         "source": deck["source"], "read_only": True, "trial": None,
         "card_count": card_count(sections),
         "sideboard_count": card_count(sections, ("Sideboard",)),
@@ -497,14 +494,15 @@ def list_decks(only_space=None):
 
     Each summary is a dict: id, space (lib/spaces.py: "home", or the
     person whose decks folder holds it; products and pairings are home's),
-    title, kind, format, player, status,
+    title, kind, format, status,
     built_version ("target", "owned" or None) and built_version_text (the
     field as written, or None), sleeves and deck_box (the fields as written,
     or None; present once the file is read), cover_card (the Cover card field as written, or
     None; present once the file is read: see cover.py), source (what messages name it by:
     the deck's id; a product deck's is its products' file), read_only, card_count
-    (Commander + Deck), sideboard_count and versions ("target", plus "owned"
-    when the file has an owned-only list). A deck file or product file that can't be read is
+    (Commander + Deck), sideboard_count and versions ("target" for the current
+    saved list). legacy_alternative identifies an archived list in an older deck.
+    A deck file or product file that can't be read is
     still listed, with an "error" and no versions; so is a deck file with no
     fenced block under a "## Decklist" heading, whose target list can't be
     found. A deck file whose name isn't a valid slug (Gruul_Ramp.md) is
@@ -572,7 +570,7 @@ def _read_library(only_space):
         summary = {
             "id": deck_id, "space": space, "title": slug, "kind": kind,
             "format": None,
-            "player": None, "status": None, "built_version": None, "built_version_text": None,
+            "status": None, "built_version": None, "built_version_text": None,
             "source": deck_id, "trial": None,
             "read_only": not valid_slug(slug), "card_count": 0, "sideboard_count": 0,
             "versions": [],
@@ -583,7 +581,7 @@ def _read_library(only_space):
             summary["error"] = str(e)
         else:
             summary.update(
-                title=deck.title, format=deck.format, player=deck.player, status=deck.status,
+                title=deck.title, format=deck.format, status=deck.status,
                 built_version=deck.built_version, built_version_text=deck.get_field("Built version"),
                 sleeves=deck.get_field("Sleeves"), deck_box=deck.get_field("Deck box"),
                 cover_card=deck.get_field(COVER_FIELD), trial=trial_of(deck))
@@ -593,7 +591,9 @@ def _read_library(only_space):
                 summary.update(
                     card_count=card_count(deck.target),
                     sideboard_count=card_count(deck.target, ("Sideboard",)),
-                    versions=["target"] + (["owned"] if deck.owned else []))
+                    versions=["target"])
+                if deck.owned:
+                    summary["legacy_alternative"] = True
             else:
                 summary["error"] = NO_DECKLIST
         out.append(summary)

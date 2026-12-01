@@ -159,20 +159,21 @@ class RetiredPurchaseSourceDatabaseTests(db_support.DbTestCase):
             before = inventory.current().deck(deck_id)
             self.assertTrue(purchases.source_exists(root, path))
             inventory.apply(inventory.Op("deck.delete", {"deck_id": deck_id, "base_sha256": before.sha256}),
-                            actor, "Retire isolated idea", refresh=False)
+                            actor, "Retire isolated idea")
             self.assertIsNone(inventory.current().deck(deck_id))
             self.assertEqual(inventory.last_revision(deck_id).op, "D")
             self.assertTrue(purchases.source_exists(root, path))
             self.assertTrue(purchases.source_exists(root, "magic/decks/commander/gone.md"))
             self.assertFalse(purchases.source_exists(root, "magic/decks/casual/never-existed.md"))
             inventory.apply(inventory.Op("deck.create", {"space": "home", "kind": "casual", "slug": "alpha",
-                                                          "text": before.text}), actor, "Recreate isolated idea", refresh=False)
+                                                          "text": TEXT.replace("# Elves", "# Alpha")}),
+                            actor, "Recreate isolated idea")
             self.assertEqual(inventory.last_revision(deck_id).op, "A")
             with mock.patch.object(backend, "last_revision", side_effect=AssertionError("Current deck needs no history")):
                 self.assertTrue(purchases.source_exists(root, path))
             current = inventory.current().deck(deck_id)
             inventory.apply(inventory.Op("deck.delete", {"deck_id": deck_id, "base_sha256": current.sha256}),
-                            actor, "Retire isolated idea again", refresh=False)
+                            actor, "Retire isolated idea again")
             self.assertTrue(purchases.source_exists(root, path))
             self.assertEqual([r.op for r in inventory.deck_revisions(deck_id)[:3]], ["D", "A", "D"])
 

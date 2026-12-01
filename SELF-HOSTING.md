@@ -120,19 +120,20 @@ In PowerShell, `Copy-Item decklab/config.example.json decklab/config.json` works
 {
   "timezone": "",
   "profiles": [
-    {"id": "alex", "name": "Alex", "plays_as": "first", "role": "admin", "space": "home", "emails": []}
+    {"id": "alex", "name": "Alex", "role": "admin", "space": "home", "emails": []}
   ]
 }
 ```
 
 - `id` is lowercase letters, digits and hyphens, and `name` is what the page shows.
-- `role` `admin` may change everything at home. Give the first profile that role.
-- `space` `home` is the household's shared collection and decks.
-- `plays_as` identifies one of the two supported home player slots: `first` or `second`. They normalize to the older `user`/`wife` values in saved records; existing configs still work. A profile using `either` can edit home decks marked **Played by: either** (an admin can also edit the other home decks). It does not grant both personal slots to a member. Use a separate space for someone with their own collection.
+- Give the household collector the `admin` role for access to orders, receipts and server settings.
+- `space` `home` holds the household's cards, decks and kit. Everyone who records changes to those items uses the household collector's account.
 - `emails` is used only for logins from outside the home (step 10). Leave it empty.
 - `timezone` is the household's time zone as an IANA name, such as `"Australia/Brisbane"` or `"Europe/London"` (`timedatectl list-timezones` lists them on Linux; Wikipedia's "List of tz database time zones" too). Blank means this PC's own zone, which is right when the PC's clock already keeps the household's time. Fill it in anyway on a server: the Linux nightly timer runs at 03:30 in it, a receipt's arrival date and a game's date are worked out in it, and the smoke test and doctor warn when this PC's own clock keeps another zone.
 
-To add a second person who shares your cards, add another profile with `"space": "home"`, `"role": "member"` and `"plays_as": "second"`. Someone with a collection of their own gets `"space"` set to their own `id` and no `plays_as`. The reference’s [People's own collections (spaces)](decklab/README.md#peoples-own-collections-spaces) explains what each can see and change.
+Someone who keeps a separate physical collection gets a profile with `space` set to their own `id`. [People's own collections](decklab/README.md#peoples-own-collections-spaces)
+
+If you are upgrading a multi-player installation, keep the existing profile IDs and logins. Each person can still open their own private records. Deck Lab uses the only home profile as the collector. With several home profiles it uses the sole home admin, then the unique legacy `plays_as` value of `first` or `user` if there is no sole admin. If neither identifies a single collector, make the intended household account the sole home admin in the configuration.
 
 `config.json` is gitignored, so your names and addresses never end up in a commit. The other settings all have defaults. [decklab/config.full.example.json](decklab/config.full.example.json) shows the optional blocks for a backup folder, outside access through Cloudflare and a records repo. Its `backup_dir` and `records_repo` are Windows paths; Linux refuses those, so on Linux give absolute paths such as `/mnt/nas-backups/DeckLab` and `/home/<you>/MyCardRecords`.
 
@@ -145,7 +146,7 @@ Two optional settings matter most on Linux:
 - **`"timezone"`:** the household's time zone, such as `"Australia/Sydney"`. The Linux nightly timer runs at 03:30 in that zone, a receipt's arrival date and a game's date are worked out in it, and the smoke test and doctor warn when the PC's own clock keeps another zone. Without it (or blank) everything follows the PC's own zone, so set the PC's zone too (`timedatectl`, above). With a zone this PC has no data for, only the receipt and game dates fall back to the PC's own date: the timer still names the zone (systemd needs the system's zone data for it, the `tzdata` package), and the smoke test and doctor warn that it can't be compared.
 - **Folders:** on Linux and macOS, `records_repo` and the `"database"` block's `backup_dir`, `staging_dir`, `export_repo` and `pg_bin` must be absolute paths such as `/mnt/nas-backups/DeckLab`; `~` works on every system. A Windows path (`\\NAS\...`, `D:\...`, any backslash) is refused with a message naming the setting: the backup and export fail and say so, and so does the smoke test. Give `forge_dir`, `forge_java` and the tunnel's `config` as absolute paths too.
 
-**Price checks** use MTGMate by default and show its prices in AUD. Set `"shops": []` to turn the nightly check off. Games Portal is disabled, and a saved `gamesportal` selection is ignored. [Price checks in Deck Lab](decklab/README.md#shopping-and-deliveries)
+**Shop price checks** use MTGMate by default for the household purchase queue and known home shortages. Its listings are in AUD. A home admin can turn checks off in **Settings → Prices**, or set `"shops": []` when using the configuration file. Games Portal checks are disabled. [Prices and shop references](decklab/README.md#prices-and-shop-references)
 
 **Currency:** prices are estimates in AUD unless you set `"currency"` to an ISO code the ECB publishes a USD rate for (`"EUR"`, `"GBP"`, `"CAD"`, ...). Once Deck Lab is running, an admin can choose both the currency and the price-check shops on Settings' **Prices** part instead, without editing this file or restarting; a choice made there wins, and this file's values apply to any field left to "Use config.json's".
 
@@ -243,7 +244,7 @@ Some first steps:
 
 ## 8. Forge simulations (optional)
 
-Matchups play full games with [Forge](https://github.com/Card-Forge/forge)'s computer players. Deck Lab needs its own build of Forge, from the fork [matt439/forge](https://github.com/matt439/forge), branch `decklab`, which adds the hooks the card log and game patches use. Deck Lab works without it: only the Matchups and Lab pages need it.
+The tests on a deck’s **Analysis** tab play games with Forge’s computer players. Install Deck Lab’s Forge fork for the supported engine and card log. The collection, editor and list-based analysis work without an engine. [Deck Lab’s Forge fork](https://github.com/matt439/forge)
 
 You need a **Java JDK 21 or later** (a full JDK, with `javac` and `jar`: the card log is compiled on your PC), such as [Eclipse Temurin](https://adoptium.net/). Then get Deck Lab's Forge one of two ways.
 
@@ -290,6 +291,8 @@ Only if you want to change Forge itself, or no release fits your Deck Lab. It ne
 
    On Linux a distribution's JDK under `/usr/lib/jvm` is found without `forge_java`, by the background service too. Set it for a JDK installed elsewhere and found only through `JAVA_HOME` or a PATH set in a shell profile (the service sees neither), or so that `python -m decklab.doctor` can check Java (it never searches for one, so without `forge_java` its Java check says "not verified"). Give the JDK's real path, as `readlink -f $(which java)` prints it (such as `/usr/lib/jvm/java-21-openjdk-amd64/bin/java`), not `/usr/bin/java`, which is a link the doctor won't follow; `forge status`'s `java:` line prints the real path too. Without `forge_dir`, Deck Lab looks in `~/tools/forge-decklab` on Linux and macOS (`C:\Tools\forge-decklab` on Windows).
 2. **Check it:** `python -m decklab.lib.forge status` says whether Forge is ready, and its `build:` line whether it's the build this Deck Lab expects (and what to download if not). Then run `python -m decklab.lib.forge cardlog-check` once: it builds the card-log jar with this PC's JDK and plays a few games several ways, to confirm the card log here. The release Deck Lab expects already has the card log on (`status` says `card log: on`); for another build, cardlog-check is what turns it on when the games match.
+
+3. **Prepare the outside opponents.** On the server PC, run `python -m decklab.lib.forge gauntlet build` to build the local catalogue. Open a saved deck’s **Analysis → Deck tests → Test this deck** to see its standard opponents and the run estimate. A first deck can use this benchmark before any other decks exist in its collection. [Catalogue setup and refresh](decklab/README.md#the-gauntlet)
 
 Deck Lab runs up to 16 Forge workers at once, each with up to 1 GB of memory. Unless `config.json` sets `"forge_workers"`, it sizes that to the PC: about one a physical core, and 1.5 GB of memory each after 6 GB left for everything else (an 8-core PC with 16 GB gets 4; a 16-core PC with 32 GB, 8). Set `"forge_workers"` to choose another number, or admins can lower it on the Settings page.
 

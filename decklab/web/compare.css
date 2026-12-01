@@ -1,5 +1,5 @@
 /* Compare two decks (compare.js, E1-S13, E1-S26): the two sides' heads, then In brief, the curves, colours, card types and roles,
-   list differences, the cards both use and head to head.
+   list differences, shared cards and the latest Forge result.
    Phone first: the heads and the tables keep their two columns at every width (a figure beside its rival), and
    the two curves stack until 600px, where they sit side by side on one scale. Only the theme's tokens. */
 .compare-heads { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); margin: var(--s-3) 0; }
@@ -28,7 +28,7 @@
 .compare-chart > h3 { margin: 0 0 var(--s-1); font-size: var(--fs-md); overflow-wrap: anywhere; }
 @media (min-width: 600px) { .compare-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* Cards both use (a card link a row, then each list's copies and, for a viewer who sees the collection, the free
-   copies) and Head to head (Forge's latest result, the Game log's count). */
+   copies). */
 .compare-shared-table th[scope="row"] { color: var(--ink); font-weight: var(--fw-regular); overflow-wrap: anywhere; }
 .compare-shared-table td .compare-hint { display: block; }
 .compare-verdict { margin: 0 0 var(--s-2); }

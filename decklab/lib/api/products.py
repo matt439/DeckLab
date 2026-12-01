@@ -3,7 +3,7 @@
 GET /api/product?stem=... exposes home inventory state without needing card data.
 POST /api/product/intact/preview takes {profile,stem,intact,fingerprint}; apply
 takes {profile,preview}. Opaque previews bind the writer/listener and both inventory
-and deck revisions. Product cards, kit removal and deck tables save atomically.
+and deck revisions. The storage state and any cleared kit save together.
 """
 from contextlib import contextmanager
 import hashlib
@@ -12,14 +12,13 @@ import threading
 import time
 import uuid
 
-from decklab.lib import accessories, decks, inventory, spaces
-from decklab.lib.inventory import orders, refresh, rules
+from decklab.lib import accessories, inventory
+from decklab.lib.inventory import orders, rules
 
 from . import common, guard
 from .carddata import _require_cards
 from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .settings import _web_actor, _writer
-from .shopping_orders import _tables
 
 CHANGED = "The product, collection or decks changed. Reload the product and preview again."
 KIT_PRIVATE = "Only the owner of this product's sleeves and deck box can clear them."
@@ -60,6 +59,8 @@ def _intact(row):
 
 def _kit(snapshot, row, owners, activating=False):
     """Old private accessory references never become readable through product metadata."""
+    if not accessories.visible(accessories.HOME, owners):
+        return None, KIT_PRIVATE
     values = {field: row.text(field).strip() or None for field in accessories.HOLDER_FIELDS}
     if not any(values.values()):
         return values, None
@@ -69,13 +70,12 @@ def _kit(snapshot, row, owners, activating=False):
         return None, "The product's kit cannot be checked until the accessories list can be read."
     for value in values.values():
         accessory = listed.rows_by_id.get(value)
-        if accessory is not None and not accessories.visible(accessory["owner"], owners):
+        if accessory is not None and accessory["owner"] != accessories.HOME:
             return None, KIT_PRIVATE
     if activating:
         for field, value in values.items():
             accessory = listed.rows_by_id.get(value)
-            if accessory is not None and (accessory["kind"] != field
-                                         or not accessories.usable(accessory["owner"], accessories.SHARED)):
+            if accessory is not None and accessory["kind"] != field:
                 return values, KIT_UNUSABLE
     return values, None
 
@@ -89,7 +89,7 @@ def _details(snapshot, stem, profile):
         has_decks = orders._deck_lines(product) is not None
     except inventory.Invalid as error:
         list_error = _public(error)
-    kit, kit_error = _kit(snapshot, row, guard.accessory_owners(profile), activating=_intact(row) != "yes")
+    kit, kit_error = _kit(snapshot, row, guard.accessory_readers(profile), activating=_intact(row) != "yes")
     why = None
     try:
         guard.require(profile, "products.edit")
@@ -162,21 +162,6 @@ class _StorageChange:
         return inventory.Op(self.kind, self.params).run(snapshot)
 
 
-def _prepare(before, operation):
-    """Use the CLI's policy: refuse new refresh failures, report pre-existing ones."""
-    after, summary = inventory.preview(operation)
-    error = _tables(summary).get("error")
-    if error and error != inventory.DECK_SAVES_PAUSED:
-        try:
-            with inventory.pinned(before):
-                refresh.plan_refresh({spaces.HOME})
-        except (OSError, ValueError, RuntimeError, decks.DeckFileError, inventory.StateError):
-            pass
-        else:
-            raise ApiError(400, "After this product change the deck tables could not be refreshed: " + _public(error))
-    return after, summary
-
-
 def _result(before, after, summary, operation):
     stem, intact = operation.params["stem"], operation.params["intact"]
     product, was = _product(before, stem)
@@ -185,7 +170,7 @@ def _result(before, after, summary, operation):
             "before": {"intact": _intact(was)}, "after": {"intact": _intact(now)},
             "kit_cleared": intact == "no" and any(was.text(field) and not now.text(field)
                                                      for field in accessories.HOLDER_FIELDS),
-            "changes": inventory.changed_labels(before, after), "tables": _tables(summary),
+            "changes": inventory.changed_labels(before, after),
             "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
 
 
@@ -211,8 +196,9 @@ def preview_storage(body):
             return {"ready": False, "unchanged": True, "reason": "This product already has that storage state.",
                     **result}
         operation.check(before)
-        _require_cards()
-        after, summary = _prepare(before, operation)
+        if data["intact"] == "yes":
+            _require_cards()
+        after, summary = inventory.preview(operation)
         result = _result(before, after, summary, operation)
     token, now = uuid.uuid4().hex, time.monotonic()
     with _preview_lock:

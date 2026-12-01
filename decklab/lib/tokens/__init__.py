@@ -28,7 +28,7 @@ names.py so tests patch that binding there.
     tokens.deck_tokens(decks.load_deck("casual/x"), owned, incoming)
 
     python -m decklab.lib.tokens --check [--space user2]
-    python -m decklab.lib.tokens commander/example [--owned]
+    python -m decklab.lib.tokens commander/example
 """
 import argparse
 import collections
@@ -424,30 +424,6 @@ def gaps(inv, incoming_rows, warnings, space=spaces.HOME):
     return sorted(out.values(), key=lambda g: (STATES.index(g["state"]), cards.fold(g["name"]), g["key"]))
 
 
-def built_gaps(inv, incoming_rows, warnings, space=spaces.HOME):
-    """[{key, name, kind, decks: [{id, title}]}]: the tokens space's built holders (built_ids,
-    and at home owned products kept intact) make with no card at all for them: state none, so
-    nothing owned fits or stands in and nothing is on the way. A token only the opponent gets
-    (sides.side "opponent", E7-S23) is left out; one that may be either player's stays. Shopping's
-    token add-ons (E5-S38) read it; decks being built don't count. Raises RuntimeError when the
-    card index isn't ready."""
-    built, out = built_ids(space), {}
-    all_holds = reserve.holds(inv, space, warnings)
-    for deck_id, title, version, sections, _link in _holders(warnings, space):
-        if not _is_built(deck_id, built):
-            continue
-        result = _held_tokens(deck_id, version, sections, inv, incoming_rows,
-                              reserve.held_elsewhere(all_holds, deck_id))
-        for need in result["needs"]:
-            if need["state"] != "none" or need.get("side") == "opponent":
-                continue
-            gap = out.setdefault(need["key"], {"key": need["key"], "name": need["name"],
-                                               "kind": need["kind"], "decks": []})
-            if all(d["id"] != deck_id for d in gap["decks"]):
-                gap["decks"].append({"id": deck_id, "title": title})
-    return sorted(out.values(), key=lambda g: (cards.fold(g["name"]), g["key"]))
-
-
 def plan_token_cards(space=spaces.HOME, warnings=None):
     """Plan built decks and home's eligible intact products from one snapshot.
 
@@ -682,16 +658,16 @@ def _shared_warnings(inv, space, file_label):
 
 
 
-def _print_deck(deck_id, owned):
+def _print_deck(deck_id):
     summary = decks.find_summary(deck_id)
     if summary is None:
         print(f"No deck {deck_id!r}.")
         return 1
-    sections = decks.load_deck(deck_id, "owned" if owned else "target")
+    sections = decks.load_deck(deck_id, "target")
     inv, inc, inc_problems = for_space(summary.get("space", spaces.HOME))
     result = deck_tokens(sections, inv, inc)
     c = result["counts"]
-    print(f"{summary['title']}{' (owned-only list)' if owned else ''}: "
+    print(f"{summary['title']}: "
           f"{_plural(c['kinds'], 'kind')} of token · {c['ready']} ready · {c['check']} to check · "
           f"{c['differs']} different · {c['incoming']} on the way · {c['none']} none owned")
     for problem in inv.problems + inc_problems:
@@ -737,7 +713,6 @@ def main(argv=None):
                                      description="Check the token inventory, or show a deck's tokens.")
     parser.add_argument("deck", nargs="?", help="a deck id, such as commander/gandalf-and-the-valley "
                                                 "or user2/casual/elves")
-    parser.add_argument("--owned", action="store_true", help="the deck's owned-only list")
     parser.add_argument("--check", action="store_true", help="report broken rules; exit 1 if there are any")
     parser.add_argument("--space", default=spaces.HOME, help="with --check: whose token cards (default home)")
     args = parser.parse_args(argv)
@@ -770,7 +745,7 @@ def _main(parser, args):
         parser.print_help()
         return 0
     try:
-        return _print_deck(args.deck, args.owned)
+        return _print_deck(args.deck)
     except RuntimeError as e:
         print(f"The card data isn't ready: {e}")
         return 1

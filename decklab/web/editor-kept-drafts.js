@@ -193,18 +193,22 @@ async function resumeKeptDraft(ed) {
     const choice = await ask("Use the draft kept for later?", [
       "The unsaved changes in this editor are replaced by it. This device's own draft is replaced too."],
     [{ value: "resume", text: "Use the kept draft", kind: "danger" }, { value: "keep", text: "Keep this device's", kind: "primary" }]);
-    if (choice !== "resume" || editor !== ed) return;
+    if (choice !== "resume" || editor !== ed || ed.kept !== k || ed.profile !== state.profile?.id) return;
+  }
+  if (ed.dirty && draftHasPrivateSubstitutionEdit(k.draft.content) && !saveDraft(ed)) {
+    toast("This browser could not keep your current edits. Save them before recovering the older draft.");
+    return;
   }
   clearTimeout(ed.checkTimer);
   clearTimeout(ed.draftTimer);
   ed.leaving = true;
   const kept = { ...k, ours: k.revision, resumed: true };
   if (ed.mode === "new") {
-    startEditor({ mode: "new", kind: ed.kind, view: ed.view, from: ed.from, space: ed.space, keptDraft: k.draft.content, kept });
+    startEditor({ mode: "new", kind: ed.kind, view: ed.view, from: ed.from, keptDraft: k.draft.content, kept });
   } else {
     startEditor({ mode: "edit", view: ed.view, version: ed.version, keptDraft: k.draft.content, kept });
   }
-  saveDraft(editor);                  // and kept on this device, as any other unsaved change
+  if (editor) saveDraft(editor);       // recovery may first offer a private download
 }
 
 async function discardKeptDraft(ed) {

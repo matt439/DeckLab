@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import config, inventory
+from decklab.lib import config, inventory, pool
 from decklab.lib.api import precons as api
 from decklab.lib.inventory import Op, model, paths, pg, rules
 from decklab.lib.state import Actor
@@ -102,7 +102,8 @@ class PreconTokensPgTests(db_support.DbTestCase):
         deck = saved.deck(deck_id)
         self.assertEqual(deck_id, "user2/commander/ghalta-test-dinos")
         self.assertIn("- **Status:** built", deck.text)
-        self.assertIn("| Sol Ring | 1 | 1 | 0 |", deck.text)
+        with inventory.pinned(saved):
+            self.assertEqual(pool.owned_vs_needed(deck_id, prices=False)["totals"]["missing"], 0)
         self.assertEqual(self.sql("select revision, op, change_set_id from deck_revision where deck_id = %s", (deck_id,)),
                          [(1, "A", change_set)])
 

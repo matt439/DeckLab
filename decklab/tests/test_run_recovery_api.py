@@ -1,16 +1,15 @@
 """Explicit recovery over fake coordinators and synthetic checkpoints, never a Forge game."""
 import contextlib
-import json
 from unittest import mock
 
 from decklab.lib import access, api, jobs, state
-from decklab.lib.api import field_page, run_recovery as recovery
+from decklab.lib.api import gauntlet_page, run_recovery as recovery
 from decklab.lib.forge import run_journal
-from decklab.tests.test_field_api import ELVES, WAIT, FieldApiTestCase, body
+from decklab.tests.test_gauntlet_api import GRUUL, WAIT, GauntletApiTestCase, body
 from decklab.tests.test_api import _write
 
 
-class RecoveryTests(FieldApiTestCase):
+class RecoveryTests(GauntletApiTestCase):
     @contextlib.contextmanager
     def who(self, name):
         with access.using({"profile": name, "email": "", "remote": True} if name else None), \
@@ -18,10 +17,11 @@ class RecoveryTests(FieldApiTestCase):
             yield
 
     def interrupted(self, starter="matt"):
-        self.field.gate.clear()
+        self.set_mode("everyone")
+        self.g.gate.clear()
         with self.who(starter):
-            field_page.run_field(body(profile=starter, id=ELVES, budget="quick"))
-        self.assertTrue(self.field.started.wait(WAIT))
+            gauntlet_page.run_gauntlet(body(starter, id=GRUUL, budget="fixed:200"))
+        self.assertTrue(self.g.started.wait(WAIT))
         runner = api.forge_runs.COORD_JOBS
         job = runner.active()[0]
         runner.stop()
@@ -75,35 +75,6 @@ class RecoveryTests(FieldApiTestCase):
             self.assertEqual(recovery.dismiss(body(profile="matt", id=record["id"])), {"dismissed": True})
         self.assertEqual(journal.records("matt"), [])
 
-    def test_resume_replans_from_fake_saved_games_with_original_resolved_budget_and_keeps_all_saved_work(self):
-        record, runner = self.interrupted()
-        self.field.games = 75                 # synthetic checkpoint, not a real played game
-        original = self.field.plan
-        def checkpoint_plan(entry, budget, **options):
-            plan = original(entry, budget, **options)
-            target = plan["per_opponent"]
-            for pair in plan["pairs"]:
-                pair.update(have=self.field.games, floor=max(0, target - self.field.games),
-                            games=max(0, target - self.field.games))
-            plan["new_games"] = sum(pair["games"] for pair in plan["pairs"])
-            return plan
-        asked = []
-        def finish(entry, budget, *, by, progress, **options):
-            plan = checkpoint_plan(entry, budget, **options)
-            asked.append((budget, self.field.games, plan["new_games"]))
-            progress(0, plan["new_games"])
-            self.field.games += plan["new_games"]
-            return {"played": plan["new_games"]}
-        with mock.patch.object(self.field, "plan", side_effect=checkpoint_plan), \
-                mock.patch.object(self.field, "run_field", side_effect=finish), \
-                mock.patch.object(field_page, "_field_budget", return_value="thorough"):
-            with self.who("matt"):
-                self.assertEqual(recovery.resume(body(profile="matt", id=record["id"])), {"resumed": True, "complete": False})
-            self.assertTrue(runner.get(next(iter(runner._jobs))).wait(WAIT))
-        self.assertEqual(asked, [("quick", 75, 125)])
-        self.assertEqual(self.field.games, 200)
-        self.assertEqual(run_journal.store().records("matt"), [])
-
     def test_list_or_engine_change_refuses_before_work_and_current_simulation_policy_is_rechecked(self):
         record, runner = self.interrupted()
         engine = self.forge.engine.today()
@@ -119,9 +90,9 @@ class RecoveryTests(FieldApiTestCase):
                 recovery.resume(body(profile="matt", id=record["id"]))
             self.assertEqual(refused.exception.status, 403)
             api.change_simulations(body(profile="matt", mode="everyone"))
-        path = self.box.magic / "decks/commander/elf-commander.md"
+        path = self.box.magic / "decks/casual/gruul-test.md"
         text = path.read_text(encoding="utf-8")
-        _write(path, text.replace("Llanowar Elves", "Elvish Mystic"))
+        _write(path, text.replace("9 Forest", "10 Forest"))
         with self.who("matt"), mock.patch.object(runner, "submit", side_effect=AssertionError("No changed-list work")):
             with self.assertRaises(api.ApiError) as refused:
                 recovery.resume(body(profile="matt", id=record["id"]))
@@ -129,14 +100,14 @@ class RecoveryTests(FieldApiTestCase):
 
     def test_finished_checkpoint_is_not_offered_dismiss_starts_nothing_and_unreadable_visibility_is_unknown(self):
         record, runner = self.interrupted()
-        original = self.field.plan
-        def complete(entry, budget, **options):
-            return {**original(entry, budget, **options), "new_games": 0}
-        with self.who("matt"), mock.patch.object(self.field, "plan", side_effect=complete), \
+        original = self.g.plan
+        def complete(entry, sample, budget):
+            return {**original(entry, sample, budget), "new_games": 0}
+        with self.who("matt"), mock.patch.object(self.g, "plan", side_effect=complete), \
                 mock.patch.object(runner, "submit", side_effect=AssertionError("No finished replay")):
             self.assertEqual(recovery.view(), {"available": True, "unfinished": []})
         self.assertEqual(run_journal.store().records("matt"), [])
-        record = run_journal.store().create("matt", "field", record["request"], record["manifest"])
+        record = run_journal.store().create("matt", "gauntlet", record["request"], record["manifest"])
         run_journal.store().transition("matt", record["id"], "interrupted")
         with self.who("matt"), mock.patch.object(self.box.state, "visibility", side_effect=state.Unavailable("PRIVATE_ERROR")), \
                 mock.patch.object(self.box.state, "visibility_cached", side_effect=AssertionError("No cached grant")):

@@ -51,16 +51,13 @@ from decklab.lib.state.memory import MemoryStore
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 RATE = (2.0, "2026-09-28")      # 1 USD = 2 AUD
 # Wave 3's profile settings (forge-trial/sim-wave3-contract.md section 17), at their defaults.
-W3_SETTINGS = {"matchup_mode": "assess", "field_budget": "standard"}
+W3_SETTINGS = {"matchup_mode": "assess"}
 BULK_DATES = {"default_cards": "2026-09-28T21:05:39.249+00:00",
               "oracle_tags": "2026-09-28T21:00:42.364+00:00"}
 
 CONFIG = {"profiles": [
     {"id": "matt", "name": "Matt", "plays_as": "user"},
     {"id": "user1", "name": "User1", "plays_as": "wife"},
-    {"id": "../evil", "name": "Evil", "plays_as": "user"},      # skipped: bad id
-    {"id": "guest", "name": "Guest", "plays_as": "nobody"},     # skipped: bad plays_as
-    {"id": "matt", "name": "Matt again", "plays_as": "user"},   # skipped: repeated id
 ]}
 
 GRUUL = """# Gruul Test
@@ -770,9 +767,15 @@ class ProfileTests(ApiTestCase):
     def test_profiles_come_from_config_skipping_bad_entries(self):
         # No profile names a role, so it's an older config: everyone is an admin, at home, and no one
         # is named as the admin to ask (E10-S38).
+        invalid = [
+            {"id": "../evil", "name": "Invalid", "plays_as": "user"},
+            {"id": "guest", "name": "Guest", "plays_as": "nobody"},
+            {"id": "matt", "name": "Matt again", "plays_as": "user"},
+        ]
+        _write(self.box.root / "config.json", json.dumps({"profiles": CONFIG["profiles"] + invalid}))
         self.assertEqual(api.profiles(), {"profiles": [
-            {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
-            {"id": "user1", "name": "User1", "plays_as": "wife", "role": "admin", "space": "home"}], "admins": []})
+            {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": False},
+            {"id": "user1", "name": "User1", "plays_as": "wife", "role": "admin", "space": "home", "collector": False}], "admins": []})
 
     def test_a_broken_config_is_a_clear_error(self):
         _write(self.box.root / "config.json", "{not json")
@@ -841,12 +844,12 @@ class ProfileTests(ApiTestCase):
         api.put_settings("user1", b'{"theme": "dark"}')                    # already so: no change
         api.put_settings("user1", b"{}")
         with access.viewing("matt"):                                        # the chooser names Matt
-            api.put_settings("user1", b'{"field_budget": "quick"}')
+            api.put_settings("user1", b'{"matchup_mode": "fixed"}')
         with access.using({"profile": "user1", "email": "", "remote": True}):
             api.put_settings("user1", b'{"theme": "light"}')
         got = [(c["actor"], c["via"], c["source"], c["message"]) for c in self.box.state.changes()]
         self.assertEqual(got, [("home", "home", "web", "Change User1's settings: theme, matchup_games"),
-                               ("matt", "home", "web", "Change User1's settings: field_budget"),
+                               ("matt", "home", "web", "Change User1's settings: matchup_mode"),
                                ("user1", "tunnel", "web", "Change User1's settings: theme")])
 
     def test_the_database_down(self):
@@ -871,7 +874,7 @@ class PackageTests(unittest.TestCase):
 
     PATCHED = {"UPDATE": "carddata", "JOBS": "practice",
                "GOLDFISH_SETTINGS": "practice", "FORGE_JOBS": "forge_runs", "STOP_WAIT": "forge_runs",
-               "_log": "common", "_read_draft": "drafts", "_today": "saving", "_stale_after": "saving"}
+               "_log": "common", "_read_draft": "drafts", "_today": "saving"}
 
     def test_each_patched_name_has_one_binding(self):
         # Feature-route modules may load on their first request. Include those

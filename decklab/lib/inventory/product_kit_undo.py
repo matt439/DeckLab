@@ -12,8 +12,8 @@ TABLE = "product_status"
 MAX_ROWS = 50
 RAW = {"file", "position", *rules.STATUS_FIELDS[1:]}
 PROOF = "_product_kit_proof"
-UNSUPPORTED = "Undo supports a complete change of 1–50 owned intact products' recognised shared kit only. Mixed deck/product changes need Deck History and a separate product-kit review."
-CHANGED = "The products or their shared kit changed. Review this Undo again."
+UNSUPPORTED = "Undo supports a complete change of 1–50 owned intact products' recognised home kit only. Mixed deck/product changes need Deck History and a separate product-kit review."
+CHANGED = "The products or their home kit changed. Review this Undo again."
 
 
 def _digest(value):
@@ -84,7 +84,7 @@ def _products(snapshot, names):
     return output, proof
 
 
-def _shared(snapshot, selected):
+def _home_kit(snapshot, selected):
     listing = accessories.from_sheet(snapshot.accessories, strict=False)
     output = {}
     for row in selected:
@@ -93,7 +93,7 @@ def _shared(snapshot, selected):
             if not value:
                 continue
             accessory = listing.rows_by_id.get(value)
-            if not accessories.valid_id(value) or accessory is None or accessory["owner"] != accessories.SHARED \
+            if not accessories.valid_id(value) or accessory is None or accessory["owner"] != accessories.HOME \
                     or accessory["kind"] != field:
                 raise UndoUnsupported(UNSUPPORTED)
             output[value] = dict(accessory)
@@ -132,7 +132,7 @@ def _unchanged(before, after):
 
 def review(change_id, owners, snapshot, store):
     _identifier(change_id)
-    if owners is not None and accessories.SHARED not in owners:
+    if owners is not None and accessories.HOME not in owners:
         raise UndoMissing()
     records = source(store.undo_audit_batch(change_id))
     if snapshot.stale or not snapshot.persisted:
@@ -146,7 +146,7 @@ def review(change_id, owners, snapshot, store):
         if type(touch) is not int or touch != row["id"] or current.get(row["after"]["file"]) != row["after"]:
             raise UndoConflict(CHANGED)
         latest.append(touch)
-    shared = _shared(snapshot, [image for row in rows for image in (row["before"], row["after"])])
+    home_kit = _home_kit(snapshot, [image for row in rows for image in (row["before"], row["after"])])
     _capacity(snapshot)
     after = _ordinary(snapshot, rows, owners)
     _capacity(after)
@@ -157,7 +157,7 @@ def review(change_id, owners, snapshot, store):
     if _status(after) != expected:
         raise UndoConflict("The whole product-kit change cannot be reproduced exactly.")
     scope = None if owners is None else sorted(owners)
-    digest = _digest([change_id, rows, latest, shared, products, scope])
+    digest = _digest([change_id, rows, latest, home_kit, products, scope])
     projected = [{"file": row["after"]["file"], "title": labels[row["after"]["file"]], "current": {field: row["after"][field] for field in kit.FIELDS},
                   "restored": {field: row["before"][field] for field in kit.FIELDS}} for row in rows]
     return {"change_id": change_id, "kind": "product_kit", "action": ACTION, "label": "Complete product-kit change",

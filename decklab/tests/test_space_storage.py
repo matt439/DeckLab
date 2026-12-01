@@ -202,10 +202,10 @@ class SettingTests(unittest.TestCase):
 
 
 class PermissionTests(unittest.TestCase):
-    def test_storage_edit_is_the_spaces_own_people_only(self):
+    def test_only_the_collector_can_edit_each_spaces_storage(self):
         matt, user1, user2 = BY_ID["matt"], BY_ID["user1"], BY_ID["user2"]
         self.assertTrue(permissions.can(matt, "storage.edit", "home"))
-        self.assertTrue(permissions.can(user1, "storage.edit", "home"))
+        self.assertFalse(permissions.can(user1, "storage.edit", "home"))
         self.assertTrue(permissions.can(user2, "storage.edit", "user2"))
         self.assertFalse(permissions.can(matt, "storage.edit", "user2"))     # no admin override
         self.assertEqual(permissions.reason(user2, "storage.edit", "home"), "You can only change your own storage setup.")
@@ -254,7 +254,7 @@ class StorageApiTests(permission_tests.PermissionTestCase):
         self.assertEqual((change["actor"], change["message"]), ("user2", "Set User2's storage setup"))
 
     def test_writing_needs_storage_edit_on_the_space(self):
-        self.check(lambda p: self.put(p, expect=0, storage={"containers": [BOX]}), {"matt", "user1", "local", "script"})
+        self.check(lambda p: self.put(p, expect=0, storage={"containers": [BOX]}), {"matt", "script"})
         self.check(lambda p: self.put(p, space="user2", expect=0, storage={"containers": []}), {"user2"})
 
     def test_a_save_before_the_migration_is_a_409_saying_so(self):

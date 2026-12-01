@@ -24,7 +24,7 @@ function openCommanderCandidates(cv) {
 function commanderCandidatesSheet(space, sheet, here, onChoose = null) {
   const whose = colWhose(space);
   const ctx = { space, sheet, here, onChoose, whose, seq: 0, detail: null };
-  ctx.intro = el("p", { class: "sub", text: `Role coverage uses ${whose} and expected deliveries. A draft for tonight uses only copies free now.` });
+  ctx.intro = el("p", { class: "sub", text: `Role coverage uses ${whose} and expected deliveries.` });
   ctx.input = el("input", { type: "search", class: "search-input", maxlength: 150, autocomplete: "off",
     "aria-label": "Find a commander by name", placeholder: "Find a commander by name" });
   ctx.search = el("form", { class: "actions", role: "search" }, ctx.input,
@@ -98,10 +98,8 @@ function candidateSource(source) {
 
 /** The decks holding a held candidate, in the server's words: "Elf Stompy and one of the home decks". */
 function candidateHolders(c) {
-  const holders = c.held_by || [];
-  const decks = holders.filter(h => h.id != null || h.title !== "lent out").map(h => h.title);
-  return [decks.length ? `in ${decks.join(" and ")}` : null,
-    holders.some(h => h.id == null && h.title === "lent out") ? "lent out" : null].filter(Boolean).join(" or ") || "held";
+  const decks = (c.held_by || []).map(h => h.title);
+  return decks.length ? `in ${decks.join(" and ")}` : "held";
 }
 
 /** One row of the ranking (or of the held list): a button opening it. */
@@ -140,8 +138,8 @@ function drawCandidates(ctx, answer) {
       text: ctx.query ? `Showing ${num(list.length)} of ${num(answer.total)} matches.` : `The best ${num(list.length)} of ${num(answer.total)}.` }) : null,
     candidatePairsNote(answer.pairs),
     held.length ? el("section", { class: "ccand-held-list" },
-      el("h3", { text: "Held or lent out" }),
-      el("p", { class: "sub", text: "To use one of these commanders, review the deck holdings or wait for a loan to come back." }),
+      el("h3", { text: "Held in decks or products" }),
+      el("p", { class: "sub", text: "To use one of these commanders, review where its copies are held." }),
       el("ol", { class: "pcov-list" }, held.map((c) => candidatePick(ctx, c))),
       answer.held_total > held.length ? el("p", { class: "result-count", text: `${num(held.length)} of ${num(answer.held_total)} held.` }) : null) : null,
     candidateSource(answer.source)]);
@@ -179,14 +177,13 @@ function candidateStock(face) {
 /** New deck from it and See EDHREC ideas. */
 function candidateActions(ctx, c) {
   const href = candidateNewDeckHref(ctx, c);
-  const tonight = c.kind !== "held" && candidateFaces(c).every(f => f.free > 0);
-  const action = (label, draft) => ctx.onChoose
-    ? el("button", { type: "button", class: draft ? "btn btn-primary" : "btn", text: label,
-      onclick: event => { if (ctx.here() && event.currentTarget.isConnected) ctx.onChoose(c, draft); } })
-    : el("a", { class: draft ? "btn" : "btn btn-primary", href: href + (draft ? "&draft=tonight" : ""), text: label });
-  return el("div", { class: "ccand-actions" },
-    href ? action(ctx.onChoose ? "Use as commander" : "New deck from it", false) : null,
-    href && tonight ? action("Build from cards free tonight", true) : null,
+  let start = null;
+  if (href) {
+    start = ctx.onChoose ? el("button", { type: "button", class: "btn btn-primary", text: "Use as commander",
+      onclick: event => { if (ctx.here() && event.currentTarget.isConnected) ctx.onChoose(c); } })
+      : el("a", { class: "btn btn-primary", href, text: "New deck from it" });
+  }
+  return el("div", { class: "ccand-actions" }, start,
     el("button", { type: "button", class: "btn", text: "See EDHREC ideas…",
       onclick: () => openEdhrecSheet(null, { commander: (c.names || [c.name])[0], commander2: (c.names || [])[1] || null, space: ctx.space }) }));
 }
@@ -261,7 +258,7 @@ function openCandidate(ctx, c) {
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Template category" }), el("th", { scope: "col", class: "num", text: "Target" }),
         el("th", { scope: "col", class: "num", text: "Covered" }), el("th", { scope: "col", text: "" }))),
       el("tbody", {}, rows)),
-    el("p", { class: "result-count", text: "Free cards count as the Stats tab counts the roles (Scryfall's oracle tags): card advantage is the draw role only, targeted disruption is removal or counterspells that aren't board wipes." }),
+    el("p", { class: "result-count", text: "Analysis counts roles using Scryfall’s oracle tags. Card advantage counts draw. Targeted disruption counts removal and counterspells, excluding board wipes." }),
     ctx.cards = el("div", { class: "ccand-cards" }),
     candidateSource(ctx.ranking && ctx.ranking.source)]);
   sheetActions(ctx.sheet, [ctx.back]);

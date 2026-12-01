@@ -46,16 +46,18 @@ class ReceiptPreviewTests(support.PoolTestCase):
         self.assertEqual(self.tree(), before)
         self.assertEqual(inventory.current().revision, revision)
 
-    def test_unchanged_preview_applies_once_and_refreshes_its_deck(self):
+    def test_unchanged_preview_applies_once_and_preserves_its_deck(self):
         flags = ("--component", "cards", "--verified", "cards", "--date", "2026-10-08")
         before = self.tree()
+        deck_path = self.magic / "decks/casual/test.md"
+        deck = deck_path.read_bytes()
         token = self.preview(*flags)
         self.assertEqual(self.tree(), before)
         with mock.patch.object(inventory, "apply", wraps=inventory.apply) as apply:
             code, out, err = self.run_cli(*flags, "--apply", "--expect", token)
         self.assertEqual(code, 0, err)
         self.assertIn("Received.", out)
-        self.assertIn("Refreshed: casual/test", out)
+        self.assertEqual(deck_path.read_bytes(), deck)
         self.assertEqual(apply.call_args.args[2], "receive test: cards")
         self.assertEqual(inventory.current().collection().rows[-1].quantity, "2")
         saved = self.tree()

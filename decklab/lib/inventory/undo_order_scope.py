@@ -3,8 +3,6 @@ import copy
 import hashlib
 import json
 
-from decklab.lib import change_signal
-
 from . import files
 
 KIT = {"sleeves", "deck_box"}
@@ -32,14 +30,5 @@ def order_facts(images):
 def context(inv):
     def sheet(value):
         return files.rendered_sha256(value) if value is not None else None
-    decks = []
-    for record in inv.space_decks("home"):
-        try:
-            # Existing privacy projection rebuilds the header without kit fields,
-            # so adding/removing hidden kit never shifts the intrinsic text hash.
-            value = change_signal._deck(record, own=True, readers=frozenset(), home_players={})["value"]
-        except change_signal.Unverified:
-            value = "unavailable"     # no raw parse error or private text fallback
-        decks.append((record.id, value))
     return _digest({"collection": sheet(inv.collection("home")), "tokens": sheet(inv.token_set("home")),
-                    "locations": sheet(inv.locations.get("home")), "loans": sheet(inv.loans.get("home")), "decks": decks})
+                    "locations": sheet(inv.locations.get("home"))})

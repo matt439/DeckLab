@@ -4,6 +4,7 @@
 
 /* Spaces and views, and the Tokens page's space picker. */
 .col-switches { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-4); align-items: center; margin: var(--s-2) 0 var(--s-3); }
+.col-tools { margin-bottom: var(--s-3); }
 .col-spaces, .col-views, .tok-spaces { max-width: 100%; overflow-x: auto; }
 .col-spaces > a, .col-views > a, .tok-spaces > a { white-space: nowrap; }   /* 44 px on touch: components.css's floor */
 .tok-spaces { margin: var(--s-1) 0 var(--s-3); }
@@ -145,8 +146,6 @@ button.col-find-open { cursor: pointer; }
 @media (min-width: 600px) { .storage-holds-row { display: grid; grid-template-columns: 8rem 1fr; align-items: center; } }
 .storage-counts, .storage-moves-list, .storage-holds-list { display: grid; gap: var(--s-1); margin: 0; padding-left: var(--s-5); }
 
-/* Keep the Card list ahead of general storage guidance; all scenario facts remain inspectable. */
-.col-storage-forecast > h2 { font-size: var(--fs-md); }
 .col-row-disclosures { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--s-4); margin-bottom: var(--s-2); }
 .col-row-disclosures > details { min-width: 0; max-width: 100%; }
 .col-row-disclosures > details[open] { flex-basis: 100%; }
@@ -154,30 +153,14 @@ button.col-find-open { cursor: pointer; }
   min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; font-weight: var(--fw-semibold); overflow-wrap: anywhere;
 }
 .col-storage-warning { color: var(--warn-ink); background: var(--warn-soft); }
-.col-forecast-summary { margin-bottom: var(--s-2); }
-.col-forecast-details > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer;
-  font-size: var(--fs-sm); font-weight: var(--fw-medium); }
-.col-forecast-body { display: grid; gap: var(--s-3); padding-top: var(--s-2); }
-.col-forecast-body > p, .col-forecast-body > h3 { margin: 0; }
-.col-forecast-body > ul, .col-forecast-body > ol { padding-left: var(--s-5); }
 /* Set condition & language (collection-bulk.js): the button sits on the filter line, before the count; the
  * sheet's choices are a plain fieldset (disabled while saving), and its summary stands out. */
 .col-bulk-fields { display: grid; gap: var(--s-4); margin: 0; padding: 0; border: 0; min-width: 0; }
 .col-bulk-summary { font-weight: var(--fw-semibold); }
-/* Record a trade (collection-trade.js): the two sides one above the other, each a list of lines that wrap on a phone. */
-.col-trade { display: grid; gap: var(--s-4); }
-.col-trade-side { display: grid; gap: var(--s-2); min-width: 0; }
-.col-trade-side h3, .col-trade-review h3 { margin: 0; }
-.col-trade-review { display: grid; gap: var(--s-3); }
-.col-trade-review h3:focus:not(:focus-visible) { outline: none; }
-.col-trade-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
-.col-trade-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
-.col-trade-what { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
-.col-trade-choices { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
-.col-trade-pick { text-align: left; white-space: normal; }
-.col-trade-adder { display: grid; gap: var(--s-2); padding-top: var(--s-2); border-top: 1px solid var(--border); }
-.col-trade-words q { overflow-wrap: anywhere; }
-.col-trade-adder-title { margin: 0; font-weight: var(--fw-semibold); }
+.col-scan-list { display: grid; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.col-scan-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.col-scan-what { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
+.col-scan-choices { display: flex; flex-direction: column; align-items: flex-start; gap: var(--s-1); }
 /* Scan cards (collection-scan.js): the typed-name finder beside its button; picks and a pending card's printing wrap on a phone. */
 .col-scan-typed { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-2); }
 .col-scan-typed .field { flex: 1 1 14rem; min-width: 0; }
@@ -342,13 +325,6 @@ button.col-find-open { cursor: pointer; }
 .ccand-group { margin-top: var(--s-3); }
 .ccand-group h3 { margin: 0 0 var(--s-1); }
 .ccand-group h3 small { font-weight: normal; }
-/* Try a precon (precon-trial.js, E3-S39): the sheet, a trial deck's Overview notice and the saved box's offer. */
-.ptr-search { display: grid; gap: var(--s-2); }
-.ptr-search .sub, .ptr-meta { margin: 0; }
-.ptr-area { display: grid; gap: var(--s-2); }
-.ptr-area > p { margin: 0; }
-.ptr-actions { flex-wrap: wrap; gap: var(--s-2); }
-.ptr-notice .ptr-actions, .ptr-bought .ptr-actions { margin-top: var(--s-2); }
 
 @media (forced-colors: active) {
   .col-import-table tr.col-problem td { outline: 1px solid CanvasText; }
@@ -446,7 +422,6 @@ button.col-casual-open { cursor: pointer; }
   .col-row-lab .col-th-notes { width: 9rem; }
   .col-row-lab .col-type-text { display: block; overflow: hidden; text-overflow: ellipsis; }
   .col-row-lab .col-held { display: inline; font-size: inherit; line-height: inherit; white-space: nowrap; }
-  .col-row-lab .col-held-loans { white-space: normal; }
   .col-row-lab .col-td-held { font-family: var(--font); font-size: var(--fs-meta); }
   .col-row-lab .col-table tbody tr[data-selected] > .col-td-name {
     box-shadow: inset 2px 0 var(--accent), inset 0 1px 0 var(--accent-line), inset 0 -1px 0 var(--accent-line);

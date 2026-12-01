@@ -5,13 +5,13 @@ let boxEditorHandoff = null;
 let boxEditorReturn = null;
 
 function boxEditorScope() {
-  return Boolean(state.profile?.id) && ownSpace() === HOME_SPACE && seesHomeInventory(state.may);
+  return canPackCollection();
 }
 
 function boxEditorObservation(deck, evidence, row, direction) {
   const named = value => typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200
     && !/[\u0000-\u001f\u007f]/.test(value);
-  if (!boxEditorScope() || !deck || !/^(casual|commander)\/[^/]+$/.test(deck.id) || !named(deck.title)
+  if (!deck || !ownBoxDeck(deck.id) || !named(deck.title)
       || evidence?.meta?.editable !== true || !/^[a-f0-9]{64}$/.test(evidence.meta.expect || "") || !/^[a-f0-9]{64}$/.test(evidence.meta.recipe_sha256 || "")
       || !row || !BOX_CHECK_SECTIONS.includes(row.section) || !["missing", "extra"].includes(direction)
       || !["card", "marker"].includes(row.kind) || !named(row.name) || !Number.isSafeInteger(row.quantity) || row.quantity < 1 || row.quantity > 9999
@@ -23,12 +23,12 @@ function boxEditorObservation(deck, evidence, row, direction) {
 function boxEditorViewAllowed(view, observation) {
   return boxEditorScope() && view?.id === observation.id && view.sha256 === observation.deck_sha256 && view.editable === true
     && (view.may_save === undefined || view.may_save === true) && view.title === observation.title && ["casual", "commander"].includes(view.kind)
-    && observation.id.startsWith(view.kind + "/") && (view.space || deckSpaceOf(view.id)) === HOME_SPACE
-    && canEditDeck({ id: view.id, space: HOME_SPACE, player: view.fields?.player }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
+    && ownBoxDeck(view.id) && view.id.split("/").at(-2) === view.kind && (view.space || deckSpaceOf(view.id)) === ownSpace()
+    && canEditDeck({ id: view.id, space: ownSpace() }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
 }
 
 function boxEditorExistingVersion(view, version) {
-  return ["target", "owned"].includes(version) && view?.lists?.[version] !== null && typeof view?.lists?.[version] === "object" && !Array.isArray(view.lists[version]);
+  return version === "target" && view?.lists?.[version] !== null && typeof view?.lists?.[version] === "object" && !Array.isArray(view.lists[version]);
 }
 
 /** The source check leaves the original counts open; only an explicit version choice leaves them. */
@@ -37,30 +37,29 @@ async function boxEditorChoices(deck, evidence, row, direction, options) {
   const here = () => observation && options.here() && profile === state.profile && token === routeToken && hash === location.hash
     && options.sourceSha() === observation.deck_sha256 && boxEditorScope();
   if (!here()) return;
-  options.busy(true); clear(options.host).append(loadingBox("Checking the saved deck lists…"));
+  options.busy(true); clear(options.host).append(loadingBox("Checking the saved deck…"));
   try {
     const view = await api(`/api/deck/edit?id=${encodeURIComponent(observation.id)}`);
     if (!here()) return;
-    if (!boxEditorViewAllowed(view, observation)) throw new Error("The saved deck or your editing permission changed. Reload the plan before choosing a list.");
-    const versions = ["target", "owned"].filter(version => boxEditorExistingVersion(view, version));
-    if (!versions.length) throw new Error("No existing editable list could be checked. Reload the plan before choosing a list.");
+    if (!boxEditorViewAllowed(view, observation)) throw new Error("The saved deck or your editing permission changed. Reload the plan before opening the editor.");
+    if (!boxEditorExistingVersion(view, "target")) throw new Error("No existing editable list could be checked. Reload the plan before opening the editor.");
     let chosen = false;
-    clear(options.host).append(el("h4", { text: "Choose the intended list to review" }),
+    clear(options.host).append(el("h4", { text: "Review the saved list" }),
       el("p", { text: observation.section + ": " + direction + " " + observation.quantity + " x " + packBoxRowWords(observation) + "." }),
       el("p", { class: "sub", text: "Opening a list keeps this count for your return. Use Save check date in the box review to record the check, and the Editor's Save to record any list changes." }),
-      el("div", { class: "actions" }, versions.map(version => el("button", { type: "button", class: "btn btn-secondary box-editor-version",
-        "data-version": version, text: "Open " + listName(version), onclick: event => {
+      el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-secondary box-editor-version",
+        "data-version": "target", text: "Open " + listName("target"), onclick: event => {
           if (chosen || !here() || !event.currentTarget.isConnected || !options.host.contains(event.currentTarget)) return;
           chosen = true;
-          options.leave(returnHash => boxEditorNavigate(observation, version, returnHash));
-        } }))));
+          options.leave(returnHash => boxEditorNavigate(observation, "target", returnHash));
+        } })));
   } catch (failure) {
     // Not reached, or the PC failed: asking again may help. A changed deck or permission needs the plan again.
     const retry = failure instanceof ApiError && (failure.status === 0 || failure.status >= 500);
     if (here()) add(clear(options.host), [el("p", { class: "form-error", role: "alert", text: retry && failure.status
       ? "The saved deck lists couldn't be checked. Try again in a moment."
       : failure.status
-      ? "The saved deck lists couldn't be checked. Reload the plan before choosing a list."
+      ? "The saved deck lists couldn't be checked. Reload the plan before opening the editor."
       : failure.message || "The saved deck lists couldn't be checked." }),
     retry ? el("button", { type: "button", class: "btn btn-quiet", text: "Try again", onclick: event => {
       if (event.currentTarget.isConnected && options.host.contains(event.currentTarget)) boxEditorChoices(deck, evidence, row, direction, options);
@@ -95,7 +94,7 @@ function boxEditorGuardView(view, version, token) {
     boxEditorHandoff = null;
     if (owned) $("#main").append(el("div", { class: "box box-warn" },
       el("p", { text: "The saved deck or this existing list changed after the box review. Open a fresh box check before using its observation." }),
-      el("a", { class: "btn", href: handoff.returnHash || "#/assembly", text: handoff.returnHash ? "Return to box check" : "Back to Build decks" })));
+      el("a", { class: "btn", href: handoff.returnHash || "#/assembly", text: handoff.returnHash ? "Return to box check" : "Back to Pack decks" })));
     return false;
   }
   handoff.view = view;

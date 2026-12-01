@@ -12,11 +12,10 @@ lists have drafts at /api/deck/draft: a product deck or pairing is read-only.
 
 A new deck, which has no id yet, has its own at /api/deck/new-draft (new_draft_view,
 save_new_draft): one per profile, space and source (none for a deck started from nothing,
-else the deck it copies). Every read and write asks again that the viewer may add decks to
-that space, as POST /api/decks does (a space they can't see, or that doesn't exist, answers
-403 with the hidden space's words, and one they see but can't add to with deck.create's
-reason), and that they may see the deck it copies (else as a missing deck), before anything
-of a draft is read.
+else the deck it copies). Keeping a draft requires deck.create in that space.
+A profile can recover and discard its own earlier drafts in its own space.
+A hidden or missing space gives the same 403. A hidden source deck gives a
+missing-deck response before anything of the draft is read.
 
 Without migration 0018 (0019 for a new deck's) the read answers {"available": false} and the
 editor behaves as before (drafts on that device only); a save or discard then answers 503 with
@@ -29,7 +28,7 @@ sha256 (the deck text it was opened on) is the deck's text now, the server recor
 revision in the draft as deck_revision (a value the page sent is never kept), and a read says
 whether the draft still starts from the deck as saved now ("started": {revision, current}).
 """
-from decklab.lib import decks, inventory, spaces, state
+from decklab.lib import decks, inventory, permissions, spaces, state
 from decklab.lib.state import deck_drafts as rules
 
 from . import deck_aliases, guard
@@ -116,8 +115,9 @@ def draft_view(deck_id=None, version=None):
         try:
             saved = state.store().deck_draft(profile["id"], summary["id"], version)
         except rules.MissingSchema:
-            return {"available": False, "id": summary["id"], "version": version}
-    return _answer(summary, version, saved)
+            return deck_aliases.metadata({"profile": profile["id"], "available": False, "id": summary["id"],
+                                          "version": version}, deck_id)
+    return deck_aliases.metadata({"profile": profile["id"], **_answer(summary, version, saved)}, deck_id)
 
 
 def save_draft(body):
@@ -138,6 +138,8 @@ def save_draft(body):
     summary = _summary(data["id"], profile)
     if keeping:
         guard.require(profile, "deck.edit", summary)
+        if version == "owned":
+            raise ApiError(400, "This Alternative draft is read-only. Download it from Help or discard it.")
     content = _stamped(data["draft"], summary["id"])
     with state_errors():
         try:
@@ -150,13 +152,15 @@ def save_draft(body):
 
 # ------------------------------------------------------------------ a new deck's draft
 
-def _new_where(profile, space, source):
-    """(space, source) of a new deck's draft the profile may have: a space it may add decks to
-    and a source deck (or none) it may see; refused before anything of a draft is read."""
+def _new_where(profile, space, source, *, keeping=False):
+    """Authorize the collection and optional source before accessing this profile's draft."""
     space = _new_space({"space": space}, profile)      # as POST /api/decks: hidden and missing alike
     if not guard.sees_deck({"space": space}, profile):
         raise ApiError(403, guard.HIDDEN_SPACE)
-    guard.require(profile, "deck.create", {"space": space, "player": None})
+    # A former home player can recover or discard their own private draft. Creating or
+    # replacing one still requires the same collection access as publishing a deck.
+    if keeping or space != permissions._space_of(profile):
+        guard.require(profile, "deck.create", {"space": space})
     if source in (None, rules.SCRATCH):
         return space, rules.SCRATCH
     if not isinstance(source, str):
@@ -181,8 +185,8 @@ def new_draft_view(space=None, source=None):
         try:
             saved = state.store().new_deck_draft(profile["id"], space, source)
         except rules.MissingSchema:
-            return {"available": False, "space": space, "source": source or None}
-    return _new_answer(space, source, saved)
+            return {"profile": profile["id"], "available": False, "space": space, "source": source or None}
+    return {"profile": profile["id"], **_new_answer(space, source, saved)}
 
 
 def save_new_draft(body):
@@ -195,7 +199,7 @@ def save_new_draft(body):
     viewer = _owner()
     if viewer["id"] != profile["id"]:
         raise ApiError(403, OWN_ONLY)
-    space, source = _new_where(profile, data["space"], data.get("source"))
+    space, source = _new_where(profile, data["space"], data.get("source"), keeping=data["draft"] is not None)
     with state_errors():
         try:
             saved = state.store().new_deck_draft_put(profile["id"], space, source, data["draft"], data["expect"],

@@ -9,16 +9,9 @@
 
 fingerprint is the sha256 (hex) of the inventory's revision when the delivery was read. A
 preview refuses (409) when the inventory has moved on since, runs the receipt on the snapshot
-in memory (inventory.preview: nothing is written) and lists what it would change: the
-parts of the inventory and the decks whose tables the receipt refreshes, in plain words
-(inventory.changed_labels, not paths), both from the one previewed change, whose deck-table
-refresh runs inside it (the receipt is registered with refresh=True: inventory/refresh.py's
-in_op); "tables" says which decks' tables it refreshes ({written, skipped, error}). It refuses
-(400), as the receipt planner always has, when the deck tables can't be refreshed from that pool
-(unknown cards, pool warnings). The preview is kept for 30 minutes as {revision, order, date, the components as
-given}, for the profile that made it, and used once: apply runs
-the same operation again with expected_revision set to the preview's revision (409 when the
-inventory changed in between), so the browser never sends what to write.
+in memory and lists the inventory changes in plain words. Its preview token binds the selected
+components, date and inventory revision to the profile for 30 minutes. Apply runs the same
+operation with that revision, returning 409 if the inventory changed.
 
 Each selected cards/tokens component may include take: [{row, quantity?}], indexing
 the full submitted rows (or the stored rows when omitted). A proper subset is
@@ -27,16 +20,10 @@ component ids and copy counts. Products remain whole. Apply also returns every
 remaining pending component's count and the saved inventory fingerprint; the
 page reloads the delivery before continuing with those remaining copies.
 
-Apply: inventory.apply(...) saves the receipt and the deck tables it refreshes as one change
-("receive <order>", by the profile). With the database it holds only the inventory's own lock,
-so a slow database never holds up deck saves; the files backend also takes saving._save_lock
-first (the lock order: _save_lock, then the inventory lock). A preview is still used once: a
-second apply of it finds the revision moved. The deck tables' outcome is the change's own
-(Summary.extra["tables"]: {written, skipped, error}), in "tables". A refresh that
-fails leaves the decks as they were and the receipt saved, the tables on the Decks page's
-"Tables out of date" list (GET /api/tables/stale; its Update all refreshes them).
+Apply saves the selected arrivals together under the inventory lock. A second apply of the same
+preview finds the revision moved. Deck availability reads the resulting inventory directly.
 
-Apply's "readiness" ({deck id: {"missing", "coming"}}, E6-S26) is each refreshed home deck's
+Apply's "readiness" ({deck id: {"missing", "coming"}}, E6-S26) uses each matching home deck's
 Planned list in the saved snapshot (its availability banner's counts: copies missing, copies
 still on the way), for "Where these go"'s Ready to build or Still N to get. Only for a viewer who
 sees home's inventory and that deck; a deck whose counts can't be confirmed is left out, and
@@ -286,38 +273,44 @@ def _planned_colors(sections):
         return None
 
 
+def _matching_decks(wanted, sees):
+    """Readable home lists using at least one of the delivery's resolved card names."""
+    from decklab.lib import decks
+    if not wanted:
+        return []
+    matches = []
+    for summary in decks.list_decks():
+        try:
+            space, kind, _ = decks.split_id(summary.get("id"))
+        except ValueError:
+            continue
+        if (space != spaces.HOME or summary.get("space", space) != space or kind not in ("casual", "commander")
+                or summary.get("kind") != kind or summary.get("error") or summary.get("trial") or not sees(summary)):
+            continue
+        try:
+            sections = decks.load_deck(summary["id"], "target")
+        except (decks.DeckNotFound, decks.DeckFileError, OSError):
+            continue
+        if any(_exact(line.name) in wanted for lines in sections.values() for line in lines):
+            matches.append((summary, sections))
+    return matches
+
+
 def _deck_uses(inv, view, by_id):
     """Fill each cards and product component's "decks" and the view's "kits" (see receipt_view).
     Any failure leaves them None and {} (logged): the board still works without them."""
     try:
-        from decklab.lib import decks, pool
+        from decklab.lib import pool
         wanted = set()
         for item in view["components"]:
             if item["kind"] in ("cards", "product"):
                 rows = item["items"] if item["kind"] == "product" else item["rows"]
                 wanted.update(_exact(row.get("name")) for row in rows)
         wanted.discard(None)
-        summaries = []
-        if wanted:
-            sees = guard.deck_reader()
-            for summary in decks.list_decks():
-                try:
-                    space, kind, _ = decks.split_id(summary.get("id"))
-                except ValueError:
-                    continue
-                if (space == spaces.HOME and summary.get("space", space) == spaces.HOME
-                        and kind in ("casual", "commander") and summary.get("kind") == kind
-                        and not summary.get("error") and sees(summary) and not summary.get("trial")):
-                    summaries.append(summary)       # never a trial deck (E3-S39): no delivery is for it
-        found = pool.load_pool() if summaries else None
+        matches = _matching_decks(wanted, guard.deck_reader())
+        found = pool.load_pool() if matches else None
         uses = {}           # name -> [(summary, owned-vs-needed row)]
-        for summary in summaries:
-            try:
-                sections = decks.load_deck(summary["id"], "target")
-            except (decks.DeckNotFound, decks.DeckFileError, OSError):
-                continue
-            if not {_exact(line.name) for lines in sections.values() for line in lines} & wanted:
-                continue
+        for summary, sections in matches:
             result = pool.owned_vs_needed(summary["id"], "target", pool=found, prices=False)
             summary = dict(summary, colors=_planned_colors(sections))
             for r in result["rows"]:
@@ -443,7 +436,6 @@ def _validate_request(data):
 def preview_receipt(body):
     data = _parse_body(body)
     profile = _validate_request(data)
-    _require_cards()
     operation = receive.op(data["order"], data["components"], data["received_on"])
     try:
         before = inventory.current()
@@ -452,10 +444,8 @@ def preview_receipt(body):
         found = receive.blockers(before, operation)
         if found:
             return {"ready": False, "blockers": found, "totals": [], "changes": []}
+        operation = receive.prepare_preview(before, operation, _require_cards)
         after, summary = inventory.preview(operation)
-        tables = _tables(summary)
-        if tables["error"] and tables["error"] != inventory.DECK_SAVES_PAUSED:
-            raise ApiError(400, f"Receipt preview couldn't be prepared: {tables['error']}")
     except ApiError:
         raise
     except inventory.Unavailable:
@@ -475,15 +465,7 @@ def preview_receipt(body):
     return {"ready": True, "preview": token, "order": data["order"], "received_on": data["received_on"],
             "totals": summary.extra["totals"], "changes": inventory.changed_labels(before, after), "blockers": [],
             "components": summary.extra["components"],
-            "assignments": summary.extra["assignments"],
-            "tables": {key: tables[key] for key in ("written", "skipped", "error")}}
-
-
-def _tables(summary):
-    """The deck tables' outcome of a receipt's change (refresh.in_op's Summary.extra["tables"]:
-    {written, skipped, error}); one saying nothing was refreshed when there's none."""
-    found = (summary.extra or {}).get("tables")
-    return dict(found) if isinstance(found, dict) else {"written": [], "skipped": [], "error": None}
+            "assignments": summary.extra["assignments"]}
 
 
 def _load_preview(token, profile):
@@ -535,7 +517,6 @@ def apply_receipt(body):
     path, record = _load_preview(data["preview"], profile)
     operation = receive.op(record["order"], record["components"], record["received_on"])
     try:
-        # The files backend writes the refreshed deck files with it: after any deck save, as before.
         with inventory_write_lock():
             before = inventory.current()
             after, summary = inventory.apply(operation, actor, f"receive {record['order']}",
@@ -550,57 +531,50 @@ def apply_receipt(body):
     except (inventory.Invalid, ValueError, OSError, RuntimeError) as e:
         raise ApiError(409, f"The receipt couldn't finish: {_public(e)}") from None
     path.unlink(missing_ok=True)
-    tables = _tables(summary)
     # E6-S19: each home player's decks it brought cards for, told on their next visit (never fails the receipt).
     arrivals.record(before, after, record["order"], record["received_on"], actor, log=common._log)
     return {"received": True, "order": record["order"], "totals": summary.extra["totals"],
             "assignments": summary.extra["assignments"], "remaining": _remaining(after, record["order"]),
             "fingerprint": fingerprint(after.revision),
-            "tables": tables, "readiness": _readiness(after, tables, profile),
-            **_storage_locations(after, record["order"], summary.extra.get("assignments"), profile)}
+            **_destinations(after, record["order"], summary.extra["assignments"], profile)}
 
 
-def _storage_locations(after, order_id, assignments, profile):
-    """{"storage_locations": ...} for the received cards components' names (see the module
-    docstring); {} for a viewer outside home's inventory or on any failure."""
+def _destinations(after, order_id, assignments, profile):
+    """Filing advice and live readiness for the playable singles in this delivery."""
     if not guard.sees_inventory(spaces.HOME, profile):
-        return {}
+        return {"readiness": {}}
     try:
-        received = {item["received"] for item in assignments or () if isinstance(item, dict)}
+        received = {item["received"] for item in assignments}
         order = after.order(order_id)
-        names = set()
-        for component in order.components if order is not None else ():
-            if component.id in received and component.kind == "cards" and component.status == "received":
-                names.update(row["name"] for row in receive.payload_rows(after, component))
+        names = {row["name"] for component in order.components if component.id in received
+                 and component.kind == "cards" and component.status == "received"
+                 for row in receive.payload_rows(after, component)}
+    except Exception:           # optional advice must never fail an already recorded receipt
+        common._log("A receipt's cards couldn't be read:\n" + traceback.format_exc())
+        return {"readiness": {}}
+    return {"readiness": _readiness(after, names, profile), **_storage_locations(after, names)}
+
+
+def _storage_locations(after, names):
+    try:
         return {"storage_locations": storage_places.advice(after, spaces.HOME, names)}
     except Exception:           # the receipt stands; the page just leaves the locations out
         common._log("A receipt's storage locations couldn't be worked out:\n" + traceback.format_exc())
         return {}
 
 
-def _readiness(after, tables, profile):
-    """{deck id: {"missing", "coming"}} of the refreshed home decks' Planned lists in the saved
-    snapshot (see the module docstring); {} for a viewer outside home's inventory or on any failure."""
-    if not guard.sees_inventory(spaces.HOME, profile):
-        return {}
+def _readiness(after, names, profile):
+    """Current counts for the viewer's matching home decks, from the saved snapshot."""
     try:
         from decklab.lib import decks, pool
-        sees = guard.deck_reader(profile)
-        ids = []
-        for item in tables.get("written") or []:
-            deck_id = item.get("id") if isinstance(item, dict) else None
-            try:
-                space, _, _ = decks.split_id(deck_id)
-            except (ValueError, TypeError, AttributeError):
-                continue
-            if space == spaces.HOME and sees(deck_id):
-                ids.append(deck_id)
-        out = {}
-        if not ids:
-            return out
         with inventory.pinned(after):
-            found = pool.load_pool()
-            for deck_id in ids:
+            wanted = {_exact(name) for name in names}
+            wanted.discard(None)
+            matches = _matching_decks(wanted, guard.deck_reader(profile))
+            found = pool.load_pool() if matches else None
+            out = {}
+            for deck, _ in matches:
+                deck_id = deck["id"]
                 try:
                     result = pool.owned_vs_needed(deck_id, "target", pool=found, prices=False)
                 except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError):

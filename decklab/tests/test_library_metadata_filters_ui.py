@@ -89,13 +89,13 @@ class LibraryMetadataFiltersTests(_Shelf):
         self.run_js(r'''
           as('matt',MAY.admin);
           const data={...DATA,decks:[deck('casual/mine','Blue Elves',{colors:['U','B'],archetype:'Tempo',status:'built',...counts(0)}),
-            deck('casual/theirs','Other Blue Elves',{colors:['U','B','R'],archetype:'Tempo',player:'wife',status:'built',...counts(0)}),
+            deck('user2/casual/theirs','Other Blue Elves',{colors:['U','B','R'],archetype:'Tempo',space:'user2',status:'built',...counts(0)}),
             deck('casual/wrong','Wrong Blue Elves',{colors:['U'],archetype:'Tempo',status:'built',...counts(0)}),
             deck('product/fixture/blue','Blue Elves (Fixture)',{colors:['U','B'],archetype:null,status:null,player:null,...counts(0)})]};
           const f={q:'blue elves',color:'UB',archetype:'tempo',format:'casual',status:'built',readiness:'ready'};
           same(filtered(data,{...f,all:false}),['Blue Elves']);same(filtered(data,f),['Blue Elves','Other Blue Elves']);
           drawLibrary(data,{...libraryFilters(new URLSearchParams()),...f});
-          assert(main.textContent.includes('1 deck played only by someone else is hidden.'));
+          assert(main.textContent.includes('1 deck from other collections is hidden.'));
           assert.equal(libVisibleProducts(data,{color:'UB',q:'blue'}).length,1);
           assert.equal(libVisibleProducts(data,{color:'UB',archetype:'tempo'}).length,0);
           assert.equal(libVisibleProducts(data,{color:'UB',status:'built'}).length,0);
@@ -145,8 +145,8 @@ class LibraryMetadataFiltersTests(_Shelf):
     def test_lab_selection_survives_filter_fallback_and_filters_add_no_api_reads(self):
         self.run_js(r'''
           as('matt',MAY.admin);window.matchMedia(LIB_LAB_QUERY).matches=true;const asked=[];
-          api=async path=>{asked.push(path);if(path==='/api/library/forge')return {decks:{}};
-            if(path==='/api/tables/stale')return {stale:[],blocked:[],held:[]};if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
+          api=async path=>{asked.push(path);if(path==='/api/library/gauntlet')return {decks:{}, formats:{}};
+            if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
           const data={...DATA,decks:[deck('casual/red','Red',{colors:['R'],archetype:'Aggro'}),
             deck('casual/blue','Blue',{colors:['U','B'],archetype:'Control'})]};
           const filters=libraryFilters(new URLSearchParams('all=1&deck=casual/red'));drawLibrary(data,filters);await flush();
@@ -162,7 +162,7 @@ class LibraryMetadataFiltersTests(_Shelf):
           assert.equal(asked.length,before+1);
           change('#filter-color','');change('#filter-archetype','');await flush();
           assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/red');assert.equal(asked.length,before+1);
-          assert.equal(asked.filter(path=>path==='/api/library/forge').length,1);assert.equal(asked.filter(path=>path==='/api/tables/stale').length,1);
+          assert.equal(asked.filter(path=>path==='/api/library/gauntlet').length,1);assert.equal(asked.filter(path=>path==='/api/tables/stale').length,0);
         ''')
 
     def test_retired_route_profile_or_connected_old_controls_cannot_change_filter_intent(self):

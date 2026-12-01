@@ -15,7 +15,7 @@ import json
 from unittest import mock
 
 from decklab.lib import inventory
-from decklab.lib.api import gauntlet_before, gauntlet_page
+from decklab.lib.api import gauntlet_archive, gauntlet_before, gauntlet_page
 from decklab.lib.forge import engine, field, gauntlet, lists, runner
 from decklab.tests.test_api import GRUUL as GRUUL_TEXT
 from decklab.tests.test_deck_history import WithHistory, revision
@@ -111,6 +111,55 @@ class CompareTests(EngineCase):
 
 
 class NotesTests(EngineCase):
+
+    def test_custom_receipts_follow_the_recorded_deck_and_list_without_a_catalogue(self):
+        sid = self.sample["id"]
+        result = self.games(self.beta, IDS[1], 100, 0.4, eng=OLD)
+        key = result["key"]
+        mine = next(s for s in result["sides"] if s["card_sha"] == self.beta["card_sha"])
+        mine["cards"] = {"Main": [[1, "Opt"]], "notes": "Private notes"}
+        note = {"sample": sid, "standard": False, "deck": {"id": "casual/former-name", "version": "owned"},
+                "when": "2026-11-02T10:00:00", "played": 60, "per_opponent": {key: 60},
+                "by": "Private starter", "error": "Private path"}
+        field._append_note(self.beta, self.gauntlet_dir, note, space="home")
+        std = "sample:0123456789ab"
+        field._append_note(self.alpha, self.gauntlet_dir, dict(note, sample=std, standard=True, when="2026-11-03",
+                           deck={"id": "casual/alpha", "version": "target"}), space="home")
+        field._append_note(self.beta, self.gauntlet_dir, dict(note, played=777), space="user2")
+        field._append_note(self.beta, self.gauntlet_dir, dict(note, played=888, deck={"id": "casual/other",
+                           "version": "owned"}), space="home")
+        with mock.patch.object(inventory, "deck_lineage", return_value=("casual/alpha", "casual/former-name")), \
+             mock.patch.object(inventory, "deck_revisions", return_value=[]), \
+             mock.patch.object(gauntlet, "catalogue", side_effect=AssertionError("catalogue read")):
+            def read(archive="samples", sha=None):
+                return gauntlet_archive.view(gauntlet, self.alpha, "constructed", archive, sha)
+            standard, custom = read()["samples"]
+            self.assertTrue(standard["standard"] and standard["current"])
+            self.assertEqual(standard["sample"], std)
+            self.assertEqual(custom, {"sample": sid, "standard": False, "versions": ["owned"], "list_sha": self.beta["card_sha"],
+                              "when": note["when"], "games_added": 60, "runs": 1, "matchups": 1, "current": False})
+            detail = read(sid, self.beta["card_sha"])
+            row, = detail["opponents"]
+            self.assertEqual((row["games"], row["engine"], detail["unavailable"]), (100, OLD["forge"], 0))
+            self.assertLess(row["rate"]["low"], row["rate"]["high"])
+            self.assertEqual(detail["cards"], {"Main": [[1, "Opt"]]})
+            self.assertNotIn("Private", json.dumps(detail))
+            with self.assertRaises(gauntlet_page.ApiError) as err:
+                read(sid, self.alpha["card_sha"])
+            self.assertEqual(err.exception.status, 404)
+            with mock.patch.object(gauntlet_archive, "_recreated_at", return_value=2_000_000_000):
+                self.assertEqual(read(), {"samples": []})
+                with self.assertRaises(gauntlet_page.ApiError):
+                    read(sid, self.beta["card_sha"])
+
+    def test_only_a_restore_of_the_same_deck_keeps_its_previous_receipts(self):
+        captured = [revision(GRUUL, 3, "New deck", op="A"), revision(GRUUL, 2, None, op="D"),
+                    revision(GRUUL, 1, "Old deck", op="A")]
+        with mock.patch.object(inventory, "deck_revisions", return_value=captured), \
+             mock.patch.object(inventory, "deck_revision", side_effect=lambda _, n: captured[3 - n]):
+            self.assertEqual(gauntlet_archive._recreated_at(GRUUL), captured[0].at.timestamp())
+            captured[0] = revision(GRUUL, 3, "Old deck", op="A")
+            self.assertIsNone(gauntlet_archive._recreated_at(GRUUL))
 
     def test_newest_runs_first_within_the_limit_and_this_space_only(self):
         self.note(self.alpha, ["k1", "k2"])

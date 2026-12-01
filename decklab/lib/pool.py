@@ -1,16 +1,15 @@
 """Owned, incoming and reserved copies within one space's database inventory snapshot.
 
     python -m decklab.lib.pool [--space user2]
-    python -m decklab.lib.pool casual/gruul-ramp [--owned] [--no-prices]
+    python -m decklab.lib.pool casual/gruul-ramp [--no-prices]
     python -m decklab.lib.pool user2/casual/elves
 
     from decklab.lib import decks, pool
     result = pool.owned_vs_needed("casual/gruul-ramp")
     result = pool.compare(sections, pool.load_pool(), pool.self_ids(deck_id))
-    decks.set_table(deck, *pool.deck_table(deck))
 
 Every reader uses inventory.current(), normally PostgreSQL: collection_card, pending
-order components/products, saved deck text, packed tokens and loan records share one
+order components/products, saved deck text and packed tokens share one
 pinned request/command snapshot. A FileInventory is an isolated test adapter only.
 Historical path-shaped source keys are compatibility identifiers, never live files.
 No code here recreates inventory/deck directories.
@@ -20,8 +19,7 @@ home-only; a member's pool is separate, with no cross-space movement. Built deck
 reserve their selected Built version (with existing fallback warnings for malformed
 legacy metadata). Intact owned products reserve all their decks and packed tokens.
 Building decks reserve no cards. Every kept section, including sideboard/commander,
-counts; a deck excludes itself, and a pairing excludes both of its halves. Loose
-cards on an active loan remain owned but unavailable; returns release the copies.
+counts; a deck excludes itself, and a pairing excludes both of its halves.
 
 Owned and pending quantities come from database rows. Received products have already
 been merged into the collection and are not counted again. Pending printings already
@@ -29,14 +27,11 @@ fully owned warn about possible double counting unless explicitly acknowledged a
 extra copies. That acknowledgement is a person's audited statement, not inferred
 per-copy history. Cancelled/received components don't contribute incoming copies.
 Unreadable rows/sources remain explicit warnings; invalid collection counts cannot
-be trusted and refuse a complete pool/table refresh.
+be trusted when comparing a list with the pool.
 
 Names resolve through the card index and quantities combine equivalent printings and
 finishes for play. Ordinary basics are omitted, as the household has plenty.
 For each card: available=max(owned-in_use_elsewhere,0); missing=max(need-available,0).
-The target/Planned list alone owns the persisted availability table; owned/Play-now
-comparisons are views. table_rows() refuses writing a table for the owned-only list.
-
 Prices are optional cached paper-printing estimates in the configured currency,
 with the numeric FX rate, its date and Scryfall's price date. Missing verified prices
 remain unknown. The PriceStamp/table rules preserve compatible existing price cells
@@ -45,9 +40,7 @@ Notes labels explain each incoming source and visible deck holding needed copies
 row_labels() returns the same facts as structured data. Permission-filtered APIs
 redact hidden holder names and inventory-derived facts outside authorized spaces.
 
-For many decks reuse load_pool() and pass it to comparisons. table_changes(),
-stale_tables(), table_blockers() and printing_counts() all use that same snapshot;
-no reader performs an inventory mutation, source refresh or simulation.
+For many decks reuse load_pool() and pass it to comparisons.
 """
 import argparse
 import contextlib
@@ -108,6 +101,7 @@ class InUse:
     # the rest are ignored (the deck page's "Printings in box out of date")
     recorded: Counter = field(default_factory=Counter)
     recorded_stale: list = field(default_factory=list)
+    provisional: bool = False  # a home box inferred from its older Alternative list
 
 
 @dataclass
@@ -315,8 +309,6 @@ def _load_person_pool(space):
         owned = read_card_csv(collection, unresolved)
     about = {}
     in_use = _built_in_use(space.id, set(), set(), unresolved, warnings, about)
-    from .inventory import ops_loans
-    in_use.extend(ops_loans.holder(inventory.current(), space.id))
     return Pool(owned, {}, in_use, unresolved, warnings, space.id, warning_decks=about)
 
 
@@ -405,9 +397,6 @@ def _load_pool():
     for stem in sorted(intact - found):
         warnings.append(f"Product {stem} is marked intact but has no deck lists, so nothing is held")
 
-    from .inventory import ops_loans
-    in_use.extend(ops_loans.holder(inv, spaces.HOME))
-
     return Pool(owned, on_the_way, in_use, unresolved, warnings, incoming_sources=incoming_sources,
                 warning_decks=about)
 
@@ -495,7 +484,8 @@ def _built_in_use(space, intact, found, unresolved, warnings, decks_of=None):
                     records[deck_id] = lines
             in_use.append(InUse(deck_id, summary["title"], why, held, standin_warnings,
                                 _count_printings(sections, source, unresolved), standin_names,
-                                printing_version=version, planned_colors=_planned_colors(parsed, sections, why)))
+                                printing_version=version, planned_colors=_planned_colors(parsed, sections, why),
+                                provisional=parsed is not None and assembled.provisional(parsed)))
         finally:
             if decks_of is not None:      # which deck each warning is about (Pool.warning_decks)
                 decks_of.update((text, summary["id"]) for text in warnings[before:])
@@ -579,19 +569,20 @@ def printing_counts(space=spaces.HOME):
 def _built_version(summary, warnings):
     """Which list a built deck file holds: its Built version field when the
     file has that list, else the owned-only list if it has one."""
-    version, lists = summary.get("built_version"), summary["versions"]
-    if version is None and "owned" in lists:
+    version = summary.get("built_version")
+    has_alternative = summary.get("legacy_alternative") or "owned" in summary["versions"]
+    if version is None and has_alternative:
         written = summary.get("built_version_text")
         if written is None:
             problem = "has no 'Built version' field saying which list is built"
         else:
             problem = f"has 'Built version: {written}', which isn't target or owned-only"
-        # The lists by the page's names (Planned, Play-now); the field's values stay as written.
-        warnings.append(f"{summary['source']} is built but {problem}; counting its Play-now "
+        # The lists by the page's names (Planned, Alternative); the field's values stay as written.
+        warnings.append(f"{summary['source']} is built but {problem}; counting its archived Alternative "
                         f"list as in use")
         return "owned"
-    if version == "owned" and "owned" not in lists:
-        warnings.append(f"{summary['source']} has 'Built version: owned-only' but no Play-now "
+    if version == "owned" and not has_alternative:
+        warnings.append(f"{summary['source']} has 'Built version: owned-only' but no archived Alternative "
                         f"list; counting its Planned list as in use")
         return "target"
     return version or "target"
@@ -679,9 +670,8 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
     for name, needed in need.items():
         owned = pool.owned.get(name, 0)
         coming = pool.on_the_way.get(name, [])
-        used = [(d.title, d.cards[name]) for d in others if d.cards.get(name) and d.why != "lent out"]
-        lent = sum(d.cards.get(name, 0) for d in others if d.why == "lent out")
-        available = max(owned - sum(qty for _, qty in used) - lent, 0)
+        used = [(d.title, d.cards[name]) for d in others if d.cards.get(name)]
+        available = max(owned - sum(qty for _, qty in used), 0)
         missing = max(needed - available, 0)
         price = (cards.price_aud(name, rate=(result["rate"], result["rate_date"]), code=code)
                  if prices and name not in unresolved else None)
@@ -693,7 +683,6 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
             "on_the_way_from": list(coming),    # [(source, copies)]
             "incoming_sources": [dict(source) for source in pool.incoming_sources.get(name, [])],
             "in_use_elsewhere": used,           # [(deck title, copies)]
-            **({"lent_out": lent} if lent else {}),
             "available": available,
             "missing": missing,
             "aud_each": price.aud if price else None,
@@ -724,6 +713,8 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
         listed_prices.annotate(rows, totals, sections, lambda n: _canonical(n, "decklist", {}),
                                (result["rate"], result["rate_date"]), code)
     own = [d for d in pool.in_use if d.id in exclude]
+    if any(d.provisional and (d.id in exclude or not need.keys().isdisjoint(d.cards)) for d in pool.in_use):
+        result["provisional_box"] = True
     # Which printing the space has of each named one (E2-S30). None at all while the deck's own
     # Printings in box record is out of date: the names its ignored parts cover aren't kept.
     if listed and rows and not any(d.recorded_stale for d in own):
@@ -795,14 +786,9 @@ def owned_vs_needed(deck_id, version="target", pool=None, prices=True):
 
 
 def row_labels(r):
-    """What one result row's labels say, as data (see table_rows):
-    {"on_the_way": [(source, copies)], "in_use": [(deck title, copies)]}.
-    on_the_way counts only the copies this deck counts on that haven't
-    arrived; in_use is filled only when other decks leave it short. The page
-    shows these next to the owned-vs-needed table, so it agrees with the deck
-    file's Notes cells."""
+    """Incoming copies the deck still needs and other decks holding copies it lacks."""
     on_the_way = []
-    held = sum(qty for _, qty in r["in_use_elsewhere"]) + r.get("lent_out", 0)
+    held = sum(qty for _, qty in r["in_use_elsewhere"])
     arrived = max(r["owned"] - r["on_the_way"] - held, 0)   # copies here now and free
     waiting = max(r["need"] - r["missing"] - arrived, 0)     # usable copies still on the way
     for source, qty in r["on_the_way_from"]:
@@ -812,147 +798,7 @@ def row_labels(r):
         waiting -= qty
     short = r["missing"] > max(r["need"] - r["owned"], 0)     # short because of other decks
     return {"on_the_way": on_the_way,
-            "in_use": list(r["in_use_elsewhere"]) if short else [],
-            **({"lent_out": r["lent_out"]} if r.get("lent_out") else {})}
-
-
-def _labels(r):
-    """The Notes labels for one result row (see table_rows)."""
-    parts = row_labels(r)
-    return tuple([f"{qty} on the way ({source})" for source, qty in parts["on_the_way"]]
-                 + [f"{qty} in use in {title}" for title, qty in parts["in_use"]]
-                 + ([f"{parts['lent_out']} lent out"] if parts.get("lent_out") else []))
-
-
-def table_rows(result):
-    """(rows, total, prices) for decks.set_table, in the deck files' format and order.
-
-    result must be for a target list (see deck_table): the table in a deck
-    file always describes that, so an owned-only result raises ValueError.
-
-    Owned is the copies this deck can use (owned, on the way included, minus
-    copies other decks hold), capped at Need, so Missing = Need - Owned as in
-    the existing tables. Prices are filled in only for cards with something
-    missing; a foil or etched price (for a card with no non-foil price) says
-    so, one with no price says "no price", and the total row's notes name the
-    cards its total leaves out. Without prices (price_error, or prices=False)
-    the price cells of cards with something missing are None, so set_table
-    keeps the old ones that still apply.
-
-    Each row's labels say how many of its copies are still on the way, from
-    which orders or products ("1 on the way (order 2026-09-29-shop-a)"), and
-    for a card that's short because other decks hold it, how many each of
-    those decks holds ("2 in use in Gruul Ramp"); set_table puts them in
-    place of the old labels and keeps any hand-written notes.
-
-    prices is the decks.PriceStamp (rate and dates) the prices were worked
-    out with, or None when the result has no prices.
-    """
-    if result.get("version", "target") != "target":
-        raise ValueError("a deck file's owned-vs-needed table describes its target list, "
-                         f"not the {result['version']} list")
-    priced = result["rate"] is not None
-    code = result.get("currency") or currency.DEFAULT
-    rows = []
-    for r in result["rows"]:
-        if not r["missing"]:
-            each, missing = "", ""
-        elif not priced:
-            each, missing = None, None
-        elif r["aud_each"] is not None:
-            each, missing = decks.format_aud(r["aud_each"], code), decks.format_aud(r["aud_missing"], code)
-            if r["priced_finish"] != "nonfoil":
-                each += f" ({r['priced_finish']})"
-        else:
-            each, missing = "no price", ""
-        rows.append(decks.TableRow(r["name"], r["need"], r["need"] - r["missing"], r["missing"],
-                                   each, missing, labels=_labels(r)))
-    totals = result["totals"]
-    aud = totals["aud_missing"]
-    if not totals["missing"]:
-        aud = ""
-    elif priced:
-        aud = decks.format_aud(aud, code)
-    # Without prices it isn't known which cards have none: leave the old label.
-    labels = (f"not counted, no price: {', '.join(totals['unpriced'])}",) if totals["unpriced"] else ()
-    total = decks.TotalRow(totals["missing"], aud, labels=labels if priced else None)
-    stamp = decks.PriceStamp(result["rate"], result["rate_date"], result["price_date"], code) if priced else None
-    return decks.sort_table_rows(rows), total, stamp
-
-
-def deck_table(deck, pool=None, prices=True):
-    """(rows, total, prices) for decks.set_table(deck, ...), worked out from
-    deck.target as it is in memory, so an edit that isn't saved yet counts.
-    deck is a decks.DeckFile; pool defaults to load_pool() of the deck's
-    space (another space's is replaced, see for_space). Raises
-    decks.DeckFileError for a file with no "## Decklist" block."""
-    if not deck.has_decklist:
-        raise decks.DeckFileError(f"{deck.deck_id}: {decks.NO_DECKLIST}")
-    pool = for_space(deck.space, pool)
-    result = compare(deck.target, pool, self_ids(deck.deck_id), prices)
-    return table_rows(result)
-
-
-def table_changes(deck, pool=None):
-    """How a deck file's owned-vs-needed table differs from what the pool
-    gives now (decks.table_changes: Need, Owned, Missing and Deck Lab's labels;
-    prices don't count). [] when it matches, and for a file with no table or
-    no "## Decklist" block."""
-    if deck.rows is None or not deck.has_decklist:
-        return []
-    rows, _, _ = deck_table(deck, pool, prices=False)
-    return decks.table_changes(deck, rows)
-
-
-def stale_tables(pool=None, exclude=(), only=None):
-    """Deck files whose owned-vs-needed table no longer matches the pool, as
-    [{"id", "title", "sha256", "count", "changes"}] in library order (see
-    table_changes). A save can cause this in other files: a built deck's list,
-    status or built version changes what they can use. Files Deck Lab can't
-    write (a name that isn't a slug, a file that can't be read), trial decks
-    (E3-S39: a precon not owned, whose table only its own deck page updates)
-    and ids in exclude are left out. Every space's decks are checked (only: just these
-    spaces'), each against its own space's pool (pool is used for its space,
-    the others are loaded); a space whose pool can't be loaded is left out
-    (table_blockers names it)."""
-    pools = {} if pool is None else {pool.space: pool}
-    wanted = None if only is None else set(only)
-    out = []
-    with _snapshot():
-        for space, path in decks._space_files():
-            if wanted is not None and space not in wanted:
-                continue
-            deck_id = spaces.join_deck_id(space, path.parent.name, path.stem)
-            if deck_id in exclude or not decks.valid_slug(path.stem):
-                continue
-            try:
-                deck = decks.read_deck_file(path, space=space)
-            except (decks.DeckFileError, OSError):
-                continue
-            if decks.trial_of(deck) is not None:
-                continue
-            if space not in pools:
-                try:
-                    pools[space] = for_space(space)
-                except Exception:       # noqa: BLE001 - one person's unreadable pool hides only their decks
-                    pools[space] = None
-            if pools[space] is None:
-                continue
-            changes = table_changes(deck, pools[space])
-            if changes:
-                out.append({"id": deck_id, "title": deck.title, "sha256": deck.sha256,
-                            "count": len(changes), "changes": changes})
-    return out
-
-
-def table_blockers(pool=None, only=None):
-    """What stops deck tables (and an inventory change's refresh) refreshing the owned-vs-needed
-    tables: {"decks": [...], "spaces": [...]}, every problem, in library order; never raises.
-    pool: a Pool already loaded, used for its own space; only: just these spaces. The shapes
-    and checks are inventory/refresh.py's table_blockers (the refresh's own, so they can't
-    drift)."""
-    from decklab.lib.inventory import refresh
-    return refresh.table_blockers(pool, only)
+            "in_use": list(r["in_use_elsewhere"]) if short else []}
 
 
 # ------------------------------------------------------------- command line
@@ -989,7 +835,7 @@ def _print_result(r):
     sign = currency.symbol(r.get("currency") or currency.DEFAULT).strip()    # "A$", "€" or "SEK" (E11-S53)
     print(f"{'Card':<{width}}  Need  Owned  Coming  Used  Missing  {sign} each  {sign} missing")
     for row in r["rows"]:
-        used = sum(qty for _, qty in row["in_use_elsewhere"]) + row.get("lent_out", 0)
+        used = sum(qty for _, qty in row["in_use_elsewhere"])
         # A card with no non-foil price is priced in foil or etched; say so.
         finish = f"  ({row['priced_finish']} price)" if row["priced_finish"] not in (None, "nonfoil") else ""
         print(f"{row['name']:<{width}}  {row['need']:>4}  {row['owned']:>5}  {row['on_the_way']:>6}  "
@@ -1023,7 +869,6 @@ def main(argv=None):
                                      description="Owned vs needed, counting the shared card pool.")
     parser.add_argument("deck", nargs="?", help="deck id, e.g. casual/gruul-ramp, pairing/cats+elves "
                                                 "or user2/casual/elves")
-    parser.add_argument("--owned", action="store_true", help="use the owned-only list")
     parser.add_argument("--no-prices", action="store_true", help=f"skip the {currency.code()} estimates")
     parser.add_argument("--space", default=spaces.HOME,
                         help="whose pool to show with no deck: home (default) or a person's space")
@@ -1034,7 +879,7 @@ def main(argv=None):
             if not args.deck:
                 _print_pool(p)
                 return 0
-            result = owned_vs_needed(args.deck, "owned" if args.owned else "target", p,
+            result = owned_vs_needed(args.deck, "target", p,
                                      prices=not args.no_prices)
         except (decks.DeckNotFound, spaces.SpaceNotFound) as e:
             print(e)

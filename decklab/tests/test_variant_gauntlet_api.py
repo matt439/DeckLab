@@ -6,7 +6,7 @@ folder, leaving a trial's own precon out; GET /api/variant, GET /api/variants, P
 and /more find it there; its opponents (public sparring decks) are always shown; and the view keeps
 forge.variants.view's "sample", "groups" and "note".
 
-They use test_variant_api's sandbox and run_test stand-in, with test_variant_gauntlet's hand-written
+They use test_variant_api's sandbox and a run_test stand-in, with test_variant_gauntlet's hand-written
 catalogue and sample (no network call, no Forge process).
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_variant_gauntlet_api
@@ -21,9 +21,6 @@ from decklab.tests.test_variant_api import GREEN_ID, SWAPPED, VariantApiCase, bo
 from decklab.tests.test_variant_gauntlet import CATALOGUE, SAMPLE
 
 AGAINST = "gauntlet:" + SAMPLE["id"]
-CUSTOM_ID = "sample:000000000039"
-MISSING_ID = "sample:000000000040"
-COMMANDER_ID = "sample:000000000041"
 
 
 class GauntletApiCase(VariantApiCase):
@@ -57,10 +54,7 @@ class GauntletApiCase(VariantApiCase):
         and writes a tagged summary of the sample's opponents with one look."""
         v = real_forge.variants
         vg = v.gauntlet_tests
-        if not vg.is_gauntlet(against):
-            return super().fake_run_test(base_entry, variant_cards, against, mode, by=by, progress=progress,
-                                         results_dir=results_dir, opponents=opponents, extend=extend,
-                                         field_options=field_options)
+        self.assertTrue(vg.is_gauntlet(against))
         if results_dir is None:
             results_dir = vg.results_dir()
         self.calls.append({"base": base_entry["id"], "against": against, "mode": mode, "by": by, "extend": extend,
@@ -72,7 +66,8 @@ class GauntletApiCase(VariantApiCase):
             v._new_summary(tid, base_entry, variant, against, mode, entries, 0.02, by, None))
         self.started.set()
         while not self.gate.wait(0.05):
-            pass
+            if progress is not None:
+                progress(0, 400)
         summary["looks"].append({"games_per_opponent": 200 * (len(summary["looks"]) + 1), "delta": 0.03,
                                  "low": 0.01, "high": 0.05, "z": 3.0, "bound": 2.0, "interim": False,
                                  "stopped": False, "decision": "better"})
@@ -103,20 +98,16 @@ class EstimateTests(GauntletApiCase):
         self.assertTrue(loaded and all(d == self.folder for d in loaded), loaded)
         self.assertEqual(self.saved, [])            # an estimate never saves the standard sample
 
-    def test_a_saved_sample_by_id(self):
-        answer = api.variant_estimate(GREEN_ID, "target", AGAINST)
-        self.assertEqual((answer["against"], answer["available"], answer["opponents"]), (AGAINST, True, 2))
-
     def test_two_catalogue_labels_for_one_matchup_cost_the_same_work(self):
         with mock.patch.object(real_forge.estimate, "minutes",
                                side_effect=lambda pairs: (0, sum(n for _, _, n in pairs))):
-            original = api.variant_estimate(GREEN_ID, "target", AGAINST)
+            original = api.variant_estimate(GREEN_ID, "target", "gauntlet")
             red = CATALOGUE["decks"][0]
             alias = dict(red, id="gauntlet:forge/precons/another-red", title="Red Reprint")
             self.catalogue = dict(CATALOGUE, decks=[*CATALOGUE["decks"], alias])
             self.samples[SAMPLE["id"]] = dict(SAMPLE, decks=[*SAMPLE["decks"], alias["id"]])
             with mock.patch.object(real_forge, "load", wraps=real_forge.load) as reads:
-                duplicated = api.variant_estimate(GREEN_ID, "target", AGAINST)
+                duplicated = api.variant_estimate(GREEN_ID, "target", "gauntlet")
         self.assertEqual((duplicated["opponents"], duplicated["distinct_matchups"]), (3, 2))
         self.assertEqual(reads.call_count, 2)
         for key in ("quick", "ahead", "max", "default", "distinct_matchups"):
@@ -127,58 +118,23 @@ class EstimateTests(GauntletApiCase):
         answer = api.variant_estimate(GREEN_ID, "target", "gauntlet")
         self.assertEqual((answer["available"], answer["opponents"]), (False, 0))
         self.assertTrue(answer["problem"])
-        missing = api.variant_estimate(GREEN_ID, "target", "gauntlet:sample:nothing")
-        self.assertEqual(missing["available"], False)
-        self.assertIn("no saved gauntlet sample", missing["problem"])
-
-    def test_a_sample_of_the_other_format(self):
-        self.samples[COMMANDER_ID] = dict(SAMPLE, id=COMMANDER_ID, format="commander")
-        answer = api.variant_estimate(GREEN_ID, "target", "gauntlet:" + COMMANDER_ID)
-        self.assertFalse(answer["available"])
-        self.assertIn("commander", answer["problem"])
-
-    def test_another_commanders_sample_looks_missing(self):
-        self.samples[COMMANDER_ID] = dict(SAMPLE, id=COMMANDER_ID, format="commander",
-                                          commander=["Ghalta, Primal Hunger"])
-        other = api.variant_estimate(GREEN_ID, "target", "gauntlet:" + COMMANDER_ID)
-        missing = api.variant_estimate(GREEN_ID, "target", "gauntlet:" + MISSING_ID)
-        self.assertEqual((other["available"], other["opponents"], other["problem"]), (False, 0, missing["problem"]))
 
 
 class RunTests(GauntletApiCase):
-    def test_saved_custom_sample_uses_only_its_opponents_and_keeps_its_id(self):
-        self.samples[CUSTOM_ID] = dict(SAMPLE, id=CUSTOM_ID, size=1, decks=["gauntlet:forge/duels/red-burn"])
-        against = "gauntlet:" + CUSTOM_ID
-        estimate = api.variant_estimate(GREEN_ID, "target", against)
-        self.assertEqual((estimate["against"], estimate["available"], estimate["opponents"]), (against, True, 1))
-        test = self.start_popular(against)["test"]["test"]
-        done = self.wait_done(test)
-        self.assertEqual(self.calls[-1]["against"], against)
-        self.assertEqual(self.calls[-1]["results_dir"], self.folder)
-        self.assertEqual(done["sample"], CUSTOM_ID)
-        self.assertEqual([o["title"] for o in done["opponents"]], ["Red Burn"])
-        self.assertEqual(self.saved, [])
+    def test_commander_first_deck_resolves_without_a_saved_opponent(self):
+        # There is no Commander catalogue in this fixture. A missing catalogue is an ordinary
+        # unavailable estimate, including when the only requested Forge entry is a Commander list.
+        answer = api.variant_estimate("commander/elf-commander", "target", "gauntlet")
+        self.assertFalse(answer["available"])
+        self.assertIn("commander", answer["problem"])
 
-    def test_refuses_a_changed_or_missing_sample_at_start(self):
-        self.samples[CUSTOM_ID] = dict(SAMPLE, id=CUSTOM_ID)
-        against = "gauntlet:" + CUSTOM_ID
-        self.assertTrue(api.variant_estimate(GREEN_ID, "target", against)["available"])
-        self.samples[CUSTOM_ID]["format"] = "commander"
-        with self.assertRaises(api.ApiError) as raised:
-            self.start_popular(against)
-        self.assertEqual(raised.exception.status, 400)
-        self.assertIn("commander", str(raised.exception))
-
-        self.samples[CUSTOM_ID]["commander"] = ["Ghalta, Primal Hunger"]
-        with self.assertRaises(api.ApiError) as hidden:
-            self.start_popular(against)
-        del self.samples[CUSTOM_ID]
-        with self.assertRaises(api.ApiError) as missing:
-            self.start_popular(against)
-        self.assertEqual((hidden.exception.status, str(hidden.exception)), (400, str(missing.exception)))
-        self.assertEqual(self.calls, [])
-        self.assertEqual(self.saved, [])
-
+    def test_stale_or_invalid_saved_list_hash_starts_no_test(self):
+        for expected, status in (("f" * 64, 409), ("invalid", 400)):
+            with self.subTest(expected=expected), self.assertRaises(api.ApiError) as caught:
+                api.run_variant(body(profile="matt", id=GREEN_ID, version="target", list=editor_list(SWAPPED),
+                                     against="gauntlet", expected_card_sha=expected))
+            self.assertEqual(caught.exception.status, status)
+        self.assertEqual((self.saved, self.calls), ([], []))
 
     def test_a_run_is_the_command_lines_test_in_the_gauntlets_folder(self):
         view = self.start_popular()
@@ -209,8 +165,7 @@ class RunTests(GauntletApiCase):
     def test_listed_with_the_decks_other_tests(self):
         test = self.start_popular()["test"]["test"]
         self.wait_done(test)
-        other = self.start(mode="quick")["test"]["test"]
-        self.wait_done(other)
+        other = self.archived()
         listed = {t["test"]: t for t in api.variant_tests(GREEN_ID, "target")["tests"]}
         self.assertEqual(set(listed), {test, other})
         self.assertEqual(listed[test]["against"], "gauntlet")
@@ -225,7 +180,9 @@ class RunTests(GauntletApiCase):
         view = api.variant_view(test)
         self.assertIn(view["status"], ("queued", "running"))
         self.assertEqual(view["test"]["against"], AGAINST)
-        self.gate.set()
+        self.assertIsNone(view["words"])
+        stopped = api.stop_variant(body(profile="matt", test=test))
+        self.assertNotIn(stopped["status"], ("queued", "running"))
 
     def test_play_more_and_stop_find_it(self):
         test = self.start_popular()["test"]["test"]
@@ -237,6 +194,21 @@ class RunTests(GauntletApiCase):
         self.assertEqual(call["field_options"], {"exclude_ids": ()})
         stopped = api.stop_variant(body(profile="matt", test=test))
         self.assertEqual(stopped["test"]["test"], test)
+
+    def test_custom_frozen_samples_cannot_resume_or_extend(self):
+        standard_view = self.start_popular()
+        tid = standard_view["test"]["test"]
+        self.wait_done(tid)
+        # A result referencing an old nonstandard sample is still readable.
+        self.samples[SAMPLE["id"]]["size"] = 1
+        self.assertEqual(api.variant_view(tid)["status"], "done")
+        self.assertFalse(api.variant_view(tid)["may_extend"])
+        self.assertApiError(409, lambda: api.more_variant(body(profile="matt", test=tid)), contains="archived")
+        with self.assertRaises(api.ApiError) as refused:
+            variant_page.run_variant(body(profile="matt", id=GREEN_ID, version="target", list=editor_list(SWAPPED),
+                                          against=AGAINST), resume_saved=True)
+        self.assertIn("archived", str(refused.exception))
+        self.assertEqual(len(self.calls), 1)
 
     def test_a_trial_leaves_its_own_precon_out(self):
         with mock.patch("decklab.lib.gauntlet.trial_excluded", lambda summary: ("gauntlet:forge/duels/red-burn",)):
@@ -256,7 +228,7 @@ class RunTests(GauntletApiCase):
         with self.assertRaises(api.ApiError) as raised:
             self.start_popular("gauntlet:sample:nothing")
         self.assertEqual(raised.exception.status, 400)
-        self.assertIn("no saved gauntlet sample", str(raised.exception))
+        self.assertIn("standard outside", str(raised.exception))
         self.catalogue = None
         with self.assertRaises(api.ApiError) as raised:
             self.start_popular()
@@ -267,7 +239,7 @@ class RunTests(GauntletApiCase):
         self.catalogue = dict(CATALOGUE, decks=[d for d in CATALOGUE["decks"] if d["title"] == "Green Mirror"])
         self.samples[SAMPLE["id"]] = dict(SAMPLE, decks=[d["id"] for d in self.catalogue["decks"]])
         with self.assertRaises(api.ApiError) as raised:
-            self.start_popular(AGAINST)
+            self.start_popular()
         self.assertEqual(raised.exception.status, 400)
         self.assertEqual(str(raised.exception), real_forge.variants.gauntlet_tests.NO_OPPONENTS)
 

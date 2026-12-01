@@ -1,4 +1,4 @@
-/* The deck's play guide on its Overview tab: the existing playing notes from the deck's Notes, one folding
+/* The deck's play guide on its Cards tab: the existing playing notes from the deck's Notes, one folding
  * topic each (the first open). Markdown is rendered with DOM text nodes: no HTML injection, external images,
  * scripts, or invented strategy. The deck's card names are text links that open the viewer (deck-tools.js
  * guideCardText), and mana symbols ({T}, {G}) are drawn. Cards it names that have left the deck (E2-S27:

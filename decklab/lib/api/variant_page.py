@@ -1,49 +1,17 @@
-"""Paired variant tests' API (simulation wave 3's R15, forge-trial/sim-wave3-contract.md
-section 11.5): a test of an editor draft against its saved list, played as a coordinator job in
-api.forge_runs.COORD_JOBS (key "variant:<test id>") through forge.variants.run_test.
+"""Paired tests of a proposed edit against its saved list and the standard outside opponents.
 
-    variant_view(test)  GET /api/variant?test=<id>: the test view (section 15); the server
-                        answers 202 while its "status" is "queued" or "running"
-    variant_estimate(deck_id, version, against, against_version=None)
-                        GET /api/variant/estimate?id=&version=&against=<deck id, "field", "gauntlet"
-                        or "gauntlet:<sample id>">[&av=]:
-                        {"quick": [low, high], "ahead": [low, high]} minutes (None while there's no
-                        estimator), with "max" (the games a deck each plays to at most), "opponents"
-                        (selected entries), "distinct_matchups" (pairs needing separate work),
-                        "available" and "problem" (the field when it can't be tested against) and
-                        "default" (the mode the sheet offers first)
-    variant_tests(deck_id, version)
-                        GET /api/variants?id=&version=: {"tests": [...]}, newest first
-    run_variant(body)   POST /api/variant/run {"profile", "id", "version", "list", "against",
-                        "mode"?}: the test view
-    stop_variant(body)  POST /api/variant/stop {"profile", "test"}
-    more_variant(body)  POST /api/variant/more {"profile", "test"}: "Play more"
-
-Against popular decks (E3-S30): "against" may be "gauntlet" (the format's standard sample, the
-sheet's "Popular decks") or "gauntlet:<sample id>" (a saved sample). Such a test is the command
-line's (forge variant --gauntlet: the same test id), plays in the gauntlet's own results folder and
-leaves a trial deck's own precon out; every answer here finds it there too. Its opponents are public
-sparring decks, never a house deck, so they're always shown; its view adds "sample", "groups" and
-"note" (forge.variants.view).
-
-A test needs a visible base and explicit deck opponent; field opponent rows follow visibility.
-Hidden-field verdicts and job errors are discarded while visible per-opponent numbers remain.
-Starting or extending a test also requires the base's own space. Field estimates and runs use
-that space's visible field. Names from other spaces are "someone". The starter, an owner space
-or an admin may stop a visible test; an admin can stop a hidden anonymous item (E10-S31).
-
-The job's function (_VariantRun) carries what the matchup pages and the running lists show of it:
-kind "variant", title, by, link ("#/variant?test=<id>"), test, deck_id, version and started (the
-wall-clock time it started playing), next to the progress detail run_test reports (section 10.3's
-"pairs" record with "stage", "next_look" and "games_per_opponent").
+Earlier tests against saved decks, fields and custom samples retain their original evidence
+and visibility. A resumed test reuses its frozen standard sample.
 """
 from decklab.lib import decks, inventory, jobs, permissions, spaces
 
+from decklab.lib.gauntlet.sample import is_standard_sample
 from . import common, drafts, forge_runs
 from .commits import _deck_file
 from .common import MAX_BODY, _SHA_RE, ApiError, _keys, _parse_body, _public
 from .editor import _snapshot_deck
-from .forge_runs import _forge_module, _matchup_lists
+from .field_page import _field_entry
+from .forge_runs import _forge_module
 from . import guard
 from .settings import _writer
 
@@ -51,13 +19,13 @@ NOT_BUILT = "Tests of changes aren't built yet."
 WAITING = (jobs.QUEUED, jobs.RUNNING)
 TEST_BAD = "That link isn't a test's address."
 TEST_NONE = "There's no test of a change at that link."
-COORD_BUSY = "4 field runs or tests are already waiting to be played. Try again when one of them has finished."
+COORD_BUSY = "4 runs are already waiting to be played. Try again when one of them has finished."
 COORD_STOPPING = "Deck Lab is stopping on the PC, so no test can start."
 SIZE_WORDS = "Keep the same number of cards to test a change"
-FIELD_HIDDEN = "The field has decks you can't see, so this list can't be tested against it."
 QUICK_DEFAULT_MINUTES = 30      # past this worst case, the sheet offers "Quick look" first (section 11.6)
 GAUNTLET = "gauntlet"           # the sheet's "Popular decks": the format's standard sample (E3-S30)
-AGAINST_WORDS = 'against must be "field", "gauntlet", "gauntlet:<sample id>" or {"id", "version"} of a deck'
+AGAINST_WORDS = "New tests use the standard outside opponents."
+ARCHIVED = "This test is archived. Start a new test against the standard outside opponents."
 
 
 def _forge():
@@ -84,13 +52,6 @@ def _job_key(test):
 def _vg(forge):
     """forge.variants_gauntlet: a gauntlet sample's tests."""
     return forge.variants.gauntlet_tests
-
-
-def is_gauntlet_choice(value):
-    """Whether an against (a query's or a body's) asks for popular decks: "gauntlet" or
-    "gauntlet:<sample id>"."""
-    return value == GAUNTLET or (isinstance(value, str) and value.startswith(GAUNTLET + ":")
-                                 and len(value) > len(GAUNTLET) + 1)
 
 
 def _exclude_ids(base):
@@ -121,6 +82,8 @@ def _gauntlet_sample(forge, base, value, save):
                 return None, NOT_SAVED
             if not is_own_sample(chosen, commanders_of(base)):
                 return None, NOT_SAVED
+            if not is_standard_sample(chosen):
+                return None, ARCHIVED
     except (ValueError, forge.ForgeError) as e:
         return None, _public(e)
     if chosen.get("format") != fmt:
@@ -277,7 +240,7 @@ def _view(forge, test, seen=None):
     visible = _visible(seen)
     found = forge.variants.view(test, _results_of(forge, test, job.fn if job is not None else None),
                                 visible=visible)
-    snap =forge_runs.COORD_JOBS.snapshot(job) if job is not None else None
+    snap = forge_runs.COORD_JOBS.snapshot(job) if job is not None else None
     if found is None and job is None:
         raise ApiError(404, TEST_NONE)
     if found is None:
@@ -305,9 +268,13 @@ def _view(forge, test, seen=None):
                               total=sum(p.get("total") or 0 for p in shown.values()))
     if status in WAITING:
         out["words"] = None             # no verdict words while it plays (section 11.6)
-    base_id = (out["test"].get("base") or {}).get("id")
-    out["may_edit"] = _may_edit(base_id)
-    if status == "done" and isinstance(base_id, str) and base_id.startswith(("casual/", "commander/")) \
+    base = out["test"]["base"]
+    base_id = base.get("id")
+    current_list = base.get("version") == "target"
+    out["may_edit"] = current_list and _may_edit(base_id)
+    out["may_extend"] = bool(seen.space and permissions._deck_space(base_id) == seen.space
+                             and _standard_test(forge, out["test"]))
+    if status == "done" and current_list and isinstance(base_id, str) and base_id.startswith(("casual/", "commander/")) \
             and guard.sees_home_records():
         from . import variant_buying
         try:
@@ -325,35 +292,15 @@ def variant_view(test):
     return _view(forge, _test_id(test))
 
 
-def _base_and_against(forge, deck_id, version, against, against_version=None):
-    """(base entry, against: an entry or "field") as the lists are today."""
-    version = "target" if version is None else version
-    if against in (None, "field"):
-        ((_, _, _, base),) = _matchup_lists(forge, [(deck_id, version)])
-        return base, "field"
-    (_, _, _, base), (_, _, _, other) = _matchup_lists(forge, [(deck_id, version), (against, against_version)])
-    return base, other
-
-
-def _opponents(forge, base, against, seen=None):
-    """The opponents of a test, or (None, the reason) for a field that can't be tested against,
-    a field with a deck seen (a forge_runs._Seen, this request's when None) may not see included
-    (FIELD_HIDDEN)."""
-    if against != "field":
-        return [against], None
-    seen = forge_runs._Seen() if seen is None else seen
+def _standard_test(forge, summary):
+    against = summary.get("against")
+    if not _vg(forge).is_gauntlet(against) or summary["base"].get("version") != "target":
+        return False
     try:
-        found = forge.variants._opponent_entries(base, "field", None, _field_options(forge, base, seen))
-    except forge.ForgeError as e:
-        return None, _public(e)
-    if not all(seen.deck(o.get("id")) for o in found or []):
-        return None, FIELD_HIDDEN
-    return found, None
-
-
-def _field_options(forge, base, seen):
-    from .field_page import _field_options as options
-    return options(forge, base, seen)
+        chosen = _vg(forge)._g().sample(_vg(forge).sample_of(against))
+        return is_standard_sample(chosen)
+    except (OSError, ValueError, forge.ForgeError):
+        return False
 
 
 def _require_owner(base, profile):
@@ -362,26 +309,23 @@ def _require_owner(base, profile):
         raise ApiError(403, "You can only test changes to decks in your own collection.")
 
 
-def variant_estimate(deck_id, version="target", against=None, against_version=None):
+def variant_estimate(deck_id, version="target", against=None):
     """GET /api/variant/estimate (section 11.5): the sheet's times, {"quick": [low, high], "ahead":
     [low, high]} minutes (ahead's high end the worst case: every opponent to the last look, base
     top-ups included), each None when there's no estimate (forge.estimate's), plus "max", "opponents",
     "available", "problem" and "default"."""
     forge = _forge()
-    results_dir, popular = None, is_gauntlet_choice(against)
-    base, against_ = _base_and_against(forge, deck_id, version, "field" if popular else against, against_version)
-    if popular:
-        chosen, problem = _gauntlet_sample(forge, base, against, save=False)
-        opponents = None
-        if chosen is not None:
-            opponents, problem = _gauntlet_opponents(forge, base, chosen)
-            results_dir = _vg(forge).results_dir()
-    else:
-        opponents, problem = _opponents(forge, base, against_)
+    _, base = _field_entry(forge, deck_id, version)
+    if against not in (None, GAUNTLET):
+        raise ApiError(400, AGAINST_WORDS)
+    chosen, problem = _gauntlet_sample(forge, base, GAUNTLET, save=False)
+    opponents = None
+    if chosen is not None:
+        opponents, problem = _gauntlet_opponents(forge, base, chosen)
+    results_dir = _vg(forge).results_dir()
     work = forge.variants.opponent_work(base, opponents or [], matchup_key=forge.matchup_key)
-    field_test = against_ == "field"
-    looks = forge.variants._ahead_looks(field_test)
-    out = {"against": (against if popular else "field") if field_test else against_["id"],
+    looks = forge.variants._ahead_looks(True)
+    out = {"against": GAUNTLET,
            "available": opponents is not None,
            "problem": problem, "opponents": len(opponents or []), "distinct_matchups": len(work),
            "quick": None, "ahead": None,
@@ -428,11 +372,12 @@ def _tests_json(forge, deck_id, version, seen):
         run = job.fn
         if (getattr(run, "kind", None) == "variant" and
                 forge_runs._TodaysLists._id(run.deck_id) == forge_runs._TodaysLists._id(deck_id) and
-                run.version == version and seen.coordinator(job)):
+                (version == "target" or run.version == version) and seen.coordinator(job)):
             running[run.test] = (run, forge_runs.COORD_JOBS.snapshot(job))
     out = []
-    found = (forge.variants.tests_for(deck_id, version) +      # and E3-S30's, in the gauntlet's folder
-             forge.variants.tests_for(deck_id, version, _vg(forge).results_dir()))
+    requested = None if version == "target" else version
+    found = (forge.variants.tests_for(deck_id, requested) +      # and E3-S30's, in the gauntlet's folder
+             forge.variants.tests_for(deck_id, requested, _vg(forge).results_dir()))
     found.sort(key=lambda s: s.get("created") or "", reverse=True)
     for summary in found:
         live = running.pop(summary["test"], None)
@@ -450,7 +395,7 @@ def _test_item(forge, summary, today, live):
     if isinstance(against, dict):
         against = _current_reference(against)
     snap = live[1] if live else None
-    return {"test": summary["test"], "changes": (summary.get("variant") or {}).get("changes"),
+    return {"test": summary["test"], "version": summary["base"]["version"], "changes": (summary.get("variant") or {}).get("changes"),
             "against": (GAUNTLET if _vg(forge).is_gauntlet(against) else "field") if isinstance(against, str)
             else (against or {}).get("title")
             or (against or {}).get("id"),
@@ -459,7 +404,8 @@ def _test_item(forge, summary, today, live):
             "games_per_opponent": looks[-1]["games_per_opponent"] if looks else 0,
             "delta": looks[-1].get("delta") if looks else None,
             "low": looks[-1].get("low") if looks else None, "high": looks[-1].get("high") if looks else None,
-            "saved": today is not None and today == (summary.get("variant") or {}).get("card_sha"),
+            "saved": summary["base"]["version"] == "target" and today is not None
+                     and today == (summary.get("variant") or {}).get("card_sha"),
             "running": live is not None,
             "done": snap["progress"]["done"] if snap else None, "total": snap["progress"]["total"] if snap else None,
             "when": summary.get("updated") or summary.get("created")}
@@ -518,34 +464,33 @@ def _ready(forge):
         raise ApiError(503, forge.variants.NO_DECK_ORDER)
 
 
-def run_variant(body):
-    """POST /api/variant/run {"profile", "id", "version", "list", "against", "mode"?} (section
-    11.5): test the editor's draft of a list (list: its sections, as the editor sends them to
-    /api/deck/check) against one deck ({"id", "version"}) or "field"; mode "ahead" (the default) or
-    "quick". Returns the test view. ApiError 400 when the draft doesn't pass the editor's checks,
-    its size differs, only the sideboard changed, or nothing did; 403 without a profile or while the simulations setting refuses (api/simulations.py); 503 when
-    Forge isn't ready, lacks deck-order-1, or too many tests are waiting."""
+def run_variant(body, *, resume_saved=False):
+    """Play an eligible same-size editor change against the standard outside sample on paired seeds."""
     data = _parse_body(body)
     profile = _writer(data)
-    guard.require_start(profile)        # the simulations setting (api/simulations.py)
+    if isinstance(data.get("id"), str):
+        guard.require_sees_deck(data["id"], profile)
+    guard.require_start(profile)
     forge = _forge()
-    _keys(data, ("profile", "id", "version", "list", "against"), ("mode",))
+    _keys(data, ("profile", "id", "version", "list", "against"), ("mode", "expected_card_sha"))
     version = data["version"]
-    if version not in ("target", "owned"):
-        raise ApiError(400, "version must be target or owned")
+    _, base = _field_entry(forge, data["id"], version)
+    _require_owner(base, profile)
+    if version != "target":
+        raise ApiError(400, "Only the current saved list can be tested.")
     mode = data.get("mode", "ahead")
     if mode not in ("ahead", "quick"):
         raise ApiError(400, 'mode must be "ahead" or "quick"')
     against = data["against"]
-    popular = is_gauntlet_choice(against)
-    if against != "field" and not popular:
-        if not isinstance(against, dict) or not isinstance(against.get("id"), str):
-            raise ApiError(400, AGAINST_WORDS)
-        if set(against) - {"id", "version"}:
-            raise ApiError(400, AGAINST_WORDS)
-    base, against_ = (_base_and_against(forge, data["id"], version, "field") if against == "field" or popular else
-                      _base_and_against(forge, data["id"], version, against["id"], against.get("version")))
-    _require_owner(base, profile)
+    supported = _vg(forge).is_gauntlet(against) if resume_saved else against == GAUNTLET
+    if not supported:
+        raise ApiError(400, AGAINST_WORDS)
+    if "expected_card_sha" in data:
+        expected = data["expected_card_sha"]
+        if not isinstance(expected, str) or not _SHA_RE.fullmatch(expected):
+            raise ApiError(400, "expected_card_sha must be 64 lowercase hexadecimal characters")
+        if expected != base["card_sha"]:
+            raise ApiError(409, "The saved list changed. Review your proposed edit against the current list.")
     cards, sections = _draft_cards(forge, data["id"], version, data["list"])
     _, card_sha, count = forge.lists._list_text(cards, base["kind"])
     if card_sha == base["card_sha"]:
@@ -558,25 +503,17 @@ def run_variant(body):
         variant = forge.variants.variant_entry(base, cards)
     except ValueError as e:
         raise ApiError(400, str(e)) from None
-    if popular:
-        _ready(forge)               # before the standard sample is saved
-        chosen, problem = _gauntlet_sample(forge, base, against, save=True)
-        if chosen is None:
-            raise ApiError(400, problem)
-        _, problem = _gauntlet_opponents(forge, base, chosen)
-        if problem:
-            raise ApiError(400, problem)
-        against_ = _vg(forge).against_for(chosen["id"])
-    elif against_ == "field":
-        _, problem = _opponents(forge, base, "field", forge_runs._Seen(profile))
-        if problem:
-            raise ApiError(400, problem)
     _ready(forge)
-    seen = forge_runs._Seen(profile)
-    options = ({"exclude_ids": _exclude_ids(base)} if popular else
-               _field_options(forge, base, seen) if against_ == "field" else None)
-    test = forge.variants.test_id(base, variant, against_, mode, field_space=(options or {}).get("space"))
-    _submit(_VariantRun(forge, test, base, cards, against_, mode, profile["name"], field_options=options,
+    chosen, problem = _gauntlet_sample(forge, base, against, save=True)
+    if chosen is None:
+        raise ApiError(400, problem)
+    _, problem = _gauntlet_opponents(forge, base, chosen)
+    if problem:
+        raise ApiError(400, problem)
+    frozen_sample = _vg(forge).against_for(chosen["id"])
+    options = {"exclude_ids": _exclude_ids(base)}
+    test = forge.variants.test_id(base, variant, frozen_sample, mode)
+    _submit(_VariantRun(forge, test, base, cards, frozen_sample, mode, profile["name"], field_options=options,
                         by_id=profile["id"]), rerun=True, profile=profile, request=data)
     return _view(forge, test, forge_runs._Seen(profile))
 
@@ -585,8 +522,7 @@ def stop_variant(body):
     """POST /api/variant/stop {"profile", "test"} (section 11.5): Stop. A waiting test is taken off
     the queue; a playing one stops its pair runs (each saves the games it finished) and makes a look
     at what's there ("Stopped early"). A visible test may be stopped by its starter, a named
-    deck's space or an admin. A hidden test answers 404 except to an admin, whose response is
-    only {"test", "stopped", "hidden": True}."""
+    deck's space or an admin. Hidden tests answer 404. An admin can use the opaque handle from the run list."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     forge = _forge()
@@ -603,8 +539,6 @@ def stop_variant(body):
     stopped = job is not None and forge_runs.COORD_JOBS.cancel(_job_key(test), by=profile["name"])
     if stopped:
         job.wait(forge_runs.STOP_WAIT)
-    if not visible:
-        return {"test": test, "stopped": stopped, "hidden": True}
     return _view(forge, test, seen)
 
 
@@ -624,19 +558,19 @@ def more_variant(body):
         if not _sees_test(_pending(job.fn), seen):
             raise ApiError(404, TEST_NONE)
         _require_owner(job.fn.base, profile)
+        if not _standard_test(forge, _pending(job.fn)):
+            raise ApiError(409, ARCHIVED)
         return _view(forge, test, seen)     # already playing: join it
     summary = _load_summary(forge, test)
     if summary is None or not _sees_test(summary, seen):
         raise ApiError(404, TEST_NONE)
     base_ = summary["base"]
     _require_owner(base_, profile)
+    if not _standard_test(forge, summary):
+        raise ApiError(409, ARCHIVED)
     against = summary["against"]
     try:
-        if isinstance(against, str):
-            base, against_ = _base_and_against(forge, base_["id"], base_["version"], "field")
-        else:
-            base, against_ = _base_and_against(forge, base_["id"], base_["version"], against["id"],
-                                               against.get("version"))
+        _, base = _field_entry(forge, base_["id"], base_["version"])
     except ApiError as e:
         if e.status == 404:
             raise ApiError(409, forge.variants.LIST_CHANGED) from None
@@ -650,11 +584,8 @@ def more_variant(body):
     if not cards:
         raise ApiError(409, "This test's changed list wasn't saved with it, so it can't play more: start a new test.")
     _ready(forge)
-    if _vg(forge).is_gauntlet(against):
-        against_, options = against, {"exclude_ids": _exclude_ids(base)}      # E3-S30: the same sample
-    else:
-        options = _field_options(forge, base, seen) if against_ == "field" else None
-    _submit(_VariantRun(forge, test, base, cards, against_, summary.get("mode"), profile["name"], extend=test,
+    options = {"exclude_ids": _exclude_ids(base)}
+    _submit(_VariantRun(forge, test, base, cards, against, summary.get("mode"), profile["name"], extend=test,
                         opponents=summary.get("limited"), field_options=options, by_id=profile["id"]),
             rerun=True, profile=profile, request=data)
     return _view(forge, test, seen)

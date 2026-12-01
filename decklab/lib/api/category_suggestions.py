@@ -37,7 +37,7 @@ def choices_view(name=None, space=None, exclude=None):
         parsed = pg_decks.parsed(saved.id, saved.text)
         if parsed is None:
             continue
-        lines = [line for sections in (parsed.target, parsed.owned) if sections for found in sections.values() for line in found]
+        lines = [line for section in parsed.target.values() for line in section]
         lines += parsed.considering or []
         seen = set()
         for line in lines:

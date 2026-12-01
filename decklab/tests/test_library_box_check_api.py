@@ -1,4 +1,4 @@
-"""Library check dates belong only to readable ordinary home built-deck records.
+"""Library check dates belong to the collector's ordinary built-deck records.
 
 All inventory, profiles and visibility switches are disposable File/Memory fixtures.
 No PostgreSQL, real household records, Forge games or external calls are used.
@@ -55,7 +55,7 @@ class LibraryBoxCheckApiTests(support.BoxCheckCase):
                 self.with_date(value, duplicate)
                 self.assertEqual(self.index()["casual/a"]["box_check"], {"checked_on": None})
 
-    def test_only_ordinary_built_home_decks_have_the_field(self):
+    def test_ordinary_built_decks_have_the_field_in_their_collection(self):
         self.with_date()
         self.deck("building", "Building fixture", "building", support.MAIN)
         self.deck("idea", "Idea fixture", "idea", support.MAIN)
@@ -70,7 +70,7 @@ class LibraryBoxCheckApiTests(support.BoxCheckCase):
             self.assertNotIn("box_check", by_id[deck_id])
         with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
             member = self.index()["user2/casual/member"]
-        self.assertNotIn("box_check", member)
+        self.assertEqual(member["box_check"], {"checked_on": WHEN})
 
     def test_unreadable_ordinary_record_omits_metadata_rather_than_claiming_no_date(self):
         self.write("decks/casual/a.md", "# A\n\n- **Status:** built\n- **Box checked:** " + WHEN + "\n\nNo recorded list.\n")
@@ -78,19 +78,20 @@ class LibraryBoxCheckApiTests(support.BoxCheckCase):
         self.assertIn("error", answer)
         self.assertNotIn("box_check", answer)
 
-    def test_both_home_profiles_can_read_the_private_date(self):
+    def test_only_the_home_collector_can_read_the_private_date(self):
         self.with_date()
-        for profile in ("matt", "user1"):
-            with self.subTest(profile=profile), access.using({"profile": profile, "email": profile + "@example.com", "remote": True}):
-                self.assertEqual(self.index()["casual/a"]["box_check"], {"checked_on": WHEN})
+        with access.using({"profile": "matt", "email": "matt@example.com", "remote": True}):
+            self.assertEqual(self.index()["casual/a"]["box_check"], {"checked_on": WHEN})
+        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
+            self.assertNotIn("box_check", self.index()["casual/a"])
 
-    def test_anonymous_script_reads_home_dates_but_other_spaces_stay_out_of_scope(self):
+    def test_trusted_script_reads_dates_across_spaces(self):
         self.with_date()
         self.member()
         with access.using(None), access.viewing(None), access.answering(True):
             by_id = self.index()
         self.assertEqual(by_id["casual/a"]["box_check"], {"checked_on": WHEN})
-        self.assertNotIn("box_check", by_id["user2/casual/member"])
+        self.assertEqual(by_id["user2/casual/member"]["box_check"], {"checked_on": WHEN})
 
     def test_public_decks_or_public_collection_never_publish_the_historical_date(self):
         self.with_date()

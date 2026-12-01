@@ -8,7 +8,7 @@ The only files written are Forge's isolated pod cache and run-recovery journal.
 import importlib
 import traceback
 
-from decklab.lib import decks, jobs, permissions
+from decklab.lib import decks, inventory, jobs, permissions
 from decklab.lib.gauntlet import pod_lineups
 
 from . import common, forge_runs, guard, simulations
@@ -111,9 +111,10 @@ def _choices(seen):
                 or decks.engine_kind(summary) != "commander"):
             continue
         space = permissions._deck_space(summary["id"]) or permissions.HOME
-        out.append({"id": summary["id"], "version": "target", "title": summary["title"],
-                    "target_bracket": summary.get("target_bracket"),
-                    "public": seen.space is not None and space != seen.space})
+        for version in summary["versions"]:
+            out.append({"id": summary["id"], "version": version, "title": summary["title"],
+                        "target_bracket": summary.get("target_bracket"),
+                        "public": seen.space is not None and space != seen.space})
     return sorted(out, key=lambda choice: (choice["title"].casefold(), choice["id"]))
 
 
@@ -249,10 +250,28 @@ def _answer(forge, pods, seen, key=None, plan=None, precons=None):
     return seen.mask(answer)
 
 
-def pods_view(key=None):
+def pods_view(key=None, deck=None):
+    if deck:
+        check_deck_id(deck)
+        guard.require_sees_deck(deck)
     forge = forge_runs._forge_module()
     pods, seen = _pods(forge), forge_runs._Seen()
-    return _answer(forge, pods, seen, _key(key) if key else None)
+    answer = _answer(forge, pods, seen, _key(key) if key else None)
+    if not deck:
+        return answer
+    deck_ids = set(inventory.deck_lineage(deck))
+
+    def belongs(sides):
+        return any(side["id"] in deck_ids for side in sides)
+
+    if key:
+        if not belongs(answer["sides"]):
+            raise ApiError(404, MISSING)
+    else:
+        answer["results"] = [result for result in answer["results"] if belongs(result["sides"])]
+        answer["running"] = [item for item in answer["running"]
+                             if (job := _job(item["key"].removeprefix("pods:"))) and belongs(job.fn.sides)]
+    return answer
 
 
 def _precons(data):
@@ -312,15 +331,12 @@ def stop_pods(body):
     key = _key(data["key"])
     forge, seen = forge_runs._forge_module(), forge_runs._Seen(profile)
     pods, job = _pods(forge), _job(key)
-    saved = _load(pods, key)
-    visible = ((job is not None and seen.coordinator(job)) or (saved is not None and _visible(saved, seen)))
     if job is None:
-        if not visible:
+        saved = _load(pods, key)
+        if saved is None or not _visible(saved, seen):
             raise ApiError(404, MISSING)
         return _answer(forge, pods, seen, key)
-    seen.require_stop(job, visible, MISSING)
+    seen.require_stop(job, seen.coordinator(job), MISSING)
     if forge_runs.COORD_JOBS.cancel(job.key, by=profile["name"]):
         job.wait(forge_runs.STOP_WAIT)
-    if not visible:
-        return {"key": key, "stopped": True, "hidden": True}
     return _answer(forge, pods, seen, key)

@@ -1,4 +1,4 @@
-"""Personal checklist interactions through the real Decks entry point, with synthetic API answers."""
+"""Private checklists from Decks and Shopping, with synthetic API answers."""
 import json
 import subprocess
 import unittest
@@ -30,14 +30,14 @@ SETUP = SHELF + r"""
   function library(data = empty) {
     clear(main);
     drawLibrary(data, libraryFilters(new URLSearchParams()));
-    const trigger = button(main, "Find and buy cards");
+    const link = main.querySelectorAll("a").find(node => node.textContent === "Find and buy cards");
+    assert.equal(link.getAttribute("href"), "#/shopping");
+    const trigger = button(main, "Check copies at home");
     assert(trigger, "Missing checklist on Decks");
     return trigger;
   }
   async function openFrom(trigger) {
     trigger.click();
-    await flush();
-    button(openDialog(), "Check copies at home").click();
     await flush();
     const sheet = openDialog();
     assert(sheet?.isConnected, "Checklist did not open");
@@ -70,6 +70,25 @@ class UpgradeChecklistTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
+
+    def test_shopping_can_check_copies_for_its_selected_deck_without_a_full_deck_page(self):
+        self.run_js(r"""
+          location.hash = "#/shopping?deck=user2%2Fcasual%2Ftest";
+          const chosenList = {summary: {id:"user2/casual/test", title:"Test", kind:"casual", space:"user2"}};
+          const selectedPath = path + "?deck=user2%2Fcasual%2Ftest";
+          api = async request => {
+            assert.equal(request, selectedPath);
+            reads.push(request);
+            return {revision: 3, title:"", rows:[{name:"Existing", choice:"set_aside"}]};
+          };
+          const sheet = await openUpgradeChecklist(() => true, chosenList, ["Sample", "Sample"]);
+          same(sheet.body.querySelectorAll("select").map(node => node.value), ["set_aside", "check", "check"]);
+          assert.equal(writes.length, 0, "Opening Shopping must leave the private checklist intact until Save");
+          colCloseSheets();
+          chosenList.summary.space = "home"; chosenList.summary.id = "casual/home";
+          assert.equal(await openUpgradeChecklist(() => true, chosenList), null);
+          same(reads, [selectedPath]);
+        """)
 
     def test_empty_member_library_to_shop_list_save_and_reopen(self):
         self.run_js(r"""
@@ -118,7 +137,6 @@ class UpgradeChecklistTests(unittest.TestCase):
             return new Promise(done => { resolve = done; });
           };
           trigger.click(); await flush();
-          button(openDialog(), "Check copies at home").click(); await flush();
           const old = openDialog();
           assert(old?.isConnected);
           drawWho();
@@ -148,7 +166,7 @@ class UpgradeChecklistTests(unittest.TestCase):
           };
           route(); await flush();
           assert(main.textContent.includes("The card data isn't ready yet"));
-          const cold = button(main, "Find and buy cards");
+          const cold = button(main, "Check copies at home");
           assert(cold, "No checklist on the first-start card download screen");
           const sheet = await openFrom(cold);
           paste(sheet, "Alpha"); choose(sheet, 0, "buy");

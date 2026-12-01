@@ -19,17 +19,17 @@ SETUP = r"""
   document.body.append(el("a", { class: "skip" }));
   setUpDialog = () => {}; setUpPeek = () => {}; startVersionMonitor = () => {};
   const PROFILES = [
-    { id: "matt", name: "Matt", plays_as: "user", role: "admin", space: "home" },
-    { id: "user1", name: "User1", plays_as: "wife", role: "member", space: "home" },
-    { id: "user2", name: "User2", role: "member", space: "user2" },
-    { id: "user4", name: "User4", role: "member", space: "user4" }];
+    { id: "matt", name: "Matt", collector: true, role: "admin", space: "home" },
+    { id: "user1", name: "User1", collector: false, role: "member", space: "home" },
+    { id: "user2", name: "User2", collector: true, role: "member", space: "user2" },
+    { id: "user4", name: "User4", collector: true, role: "member", space: "user4" }];
   const IDS = ["home", "user2", "user4"];
   const MAY = {
-    // Matt's: an admin's rights are his own space's only (E10-S29); User1 changes home's collection (E10-S43).
+    // Each collection has one account that can edit its decks, cards and kit.
     admin: { admin: true, runs: true, accessories: true, receipts: true, products: true, orders: true, see_accessories: true,
       spaces: ["home"], deck_spaces: ["home"], home_player: null, create: [{ space: "home", player: null }] },
     user1: { admin: false, runs: true, accessories: false, receipts: false, products: false, orders: false, see_accessories: true,
-      spaces: ["home"], deck_spaces: [], home_player: "wife", create: [{ space: "home", player: "wife" }] },
+      spaces: [], deck_spaces: [], home_player: null, create: [] },
     user2: { admin: false, runs: true, accessories: true, receipts: false, products: false, orders: false, see_accessories: true,
       spaces: ["user2"], deck_spaces: ["user2"], home_player: null, create: [{ space: "user2", player: null }] },
   };
@@ -110,6 +110,8 @@ class AccountsUiTests(unittest.TestCase):
           // E10-S35: only the home's profiles are offered; members sign in through decklab.example.com.
           for (const name of ["Matt", "User1"]) assert(main.textContent.includes(name), name);
           for (const name of ["User2", "User4"]) assert(!main.textContent.includes(name), name);
+          same(main.querySelectorAll(".who-button").map(b => [b.querySelector(".who-name").textContent,
+            b.querySelector(".who-sub").textContent]), [["Matt", "Household collector"], ["User1", "Personal records"]]);
           chooseProfile(PROFILES[2]); await flush();      // a person profile (as the tunnel's login would)
           assert.equal(state.profile.id, "user2");
           // E10-S03: User2 (here only as a person profile; E10-S35's chooser never offers him) has only his
@@ -124,12 +126,12 @@ class AccountsUiTests(unittest.TestCase):
           assert.equal(isAdminProfile(), false);
           assert.equal(document.getElementById("switch-profile").hidden, false);
           assert.equal(document.getElementById("signed-in").hidden, true);
-          chooseProfile(PROFILES[1]); await flush();      // User1: her own decks, and home's collection (E10-S43)
+          chooseProfile(PROFILES[1]); await flush();      // The former second player keeps profile access.
           assert.equal(state.may.admin, false);
-          assert.equal(state.may.home_player, "wife");
-          assert.equal(canEditSpace("home"), true);
+          same(state.may.deck_spaces, []);
+          assert.equal(canEditSpace("home"), false);
           assert.equal(canEditSpace("user2"), false);
-          assert.equal(canEditDeck({ id: "casual/hers", space: "home", player: "wife" }), true);
+          assert.equal(canEditDeck({ id: "casual/hers", space: "home", player: "wife" }), false);
           assert.equal(canEditDeck({ id: "casual/his", space: "home", player: "user" }), false);
           assert.equal(mayDo("orders"), false);
           chooseProfile(PROFILES[0]); await flush();      // Matt: an admin by role, in his own space only (E10-S29)
@@ -170,7 +172,7 @@ class AccountsUiTests(unittest.TestCase):
           answer = () => { throw new ApiError(500, "down"); };
           await chooseProfile(PROFILES[1]); await flush();     // none at all: deriveMay's
           assert.equal(state.may.from, undefined);
-          assert.equal(state.may.home_player, "wife");
+          same(state.may.deck_spaces, []);
         """)
 
     def test_the_home_chooser_never_picks_a_member(self):
@@ -178,7 +180,8 @@ class AccountsUiTests(unittest.TestCase):
         # a member's name falls back to "Who are you?", which offers Matt and User1.
         self.run_js("""
           api = async (path) => {
-            if (path === "/api/profiles") return { profiles: PROFILES };
+            if (path === "/api/profiles") return { profiles: [
+              ...PROFILES.filter(p => p.space === "home"), { id: "user2", name: "User2" }] };
             if (path === "/api/me") return { profile: null, name: null, remote: false, may: MAY.admin };
             if (path.endsWith("/settings")) return { theme: "system" };
             if (path === "/api/decks") return { warnings: [], halves: [], decks: [] };
@@ -198,7 +201,7 @@ class AccountsUiTests(unittest.TestCase):
     def test_an_older_server_without_may_falls_back_to_the_same_rules(self):
         self.run_js("""
           same(deriveMay(PROFILES[2], true).deck_spaces, ["user2"]);
-          same(deriveMay(PROFILES[1], true).create, [{ space: "home", player: "wife" }]);
+          same(deriveMay(PROFILES[1], true).create, []);
           // A profile chosen on the home network has its own rights there too (E10-S03), and nobody chosen
           // has nothing anywhere, as the server answers a request that isn't a script's (E10-S35).
           assert.equal(deriveMay(PROFILES[1], false).admin, false);
@@ -220,7 +223,7 @@ class AccountsUiTests(unittest.TestCase):
           const page = (summary) => ({ summary: { read_only: false, ...summary }, versions: ["target"], version: "target" });
           const words = (node) => node ? node.textContent : "";
           as("user1", MAY.user1);
-          assert(words(deckActions(page({ id: "casual/hers", space: "home", player: "wife" }))).includes("Edit"));
+          assert(words(deckActions(page({ id: "casual/hers", space: "home", player: "wife" }))).includes("Try a change"));
           const theirs = words(deckActions(page({ id: "casual/house", space: "home", player: "either" })));
           assert(theirs.includes("Try a change") && !theirs.includes("Edit"));
           as("user2", MAY.user2);
@@ -229,10 +232,10 @@ class AccountsUiTests(unittest.TestCase):
           // A product deck is saved as a new deck only by someone who may add decks, into their own space.
           const product = deckActions({ summary: { id: "product/x/a", read_only: true }, versions: ["target"], version: "target" });
           assert.equal(product.querySelector("a").getAttribute("href"), "#/new?from=product%2Fx%2Fa&space=user2");
-          // On a phone: Edit (the Quick edit) and Save as a new deck stay; Try a change needs a tablet or bigger.
+          // Quick edit lets a personal collector compare a proposed edit to a visible home deck.
           window.matchMedia("(min-width: 600px)").matches = false;
           assert(words(deckActions(page({ id: "user2/casual/elves", space: "user2", player: null }))).includes("Edit"));
-          assert.equal(deckActions(page({ id: "casual/hers", space: "home", player: "wife" })), null);
+          assert(words(deckActions(page({ id: "casual/hers", space: "home", player: "wife" }))).includes("Try a change"));
           assert(words(deckActions({ summary: { id: "product/x/a", read_only: true }, versions: ["target"], version: "target" }))
             .includes("Save as a new deck"));
           window.matchMedia("(min-width: 600px)").matches = true;
@@ -258,7 +261,7 @@ class AccountsUiTests(unittest.TestCase):
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
           for (const text of ["Add", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
           assert.equal(edits().length, 0);
-          assert(main.textContent.includes("Read only"));
+          assert(main.textContent.includes("read-only access"));
           as("matt", MAY.admin);
           drawAccessories(data, routeToken);
           assert(button(main, "Add"));
@@ -297,15 +300,17 @@ class AccountsUiTests(unittest.TestCase):
             as(who, who === "matt" ? MAY.admin : sees ? MAY[who] : nobody);
             assert.equal(mayDo("see_accessories"), sees, who);
             drawLibrary(data, libraryFilters(new URLSearchParams("all=1")));
-            assert.equal(navRoutes("more").some((r) => r.path === "accessories"), sees, who);     // the shell's nav
+            assert.equal(routeSection("accessories").path, "collection");
             assert.equal(main.textContent.includes("Black Matte"), sees, who);
             assert.equal(deckKit(page) !== null, sees, who);
             same(deckWarnings(page), sees ? ["Too few sleeves", "Other"] : ["Other"]);
             const assembly = assemblyKit({ kit, sleeves: "Black Matte" }, 60);
             assert.equal(assembly !== null, sees, who);
-            editor = { mode: "edit", space: "home", fields: { status: "built" }, base: { fields: { status: "built" } } };
-            assert.equal(fieldOffered("sleeves"), sees, who);
-            assert.equal(fieldOffered("deck_box"), sees, who);
+            editor = { mode: "edit", space: "home", readOnly: !canEditDeck(deck),
+              fields: { status: "built" }, base: { fields: { status: "built" } } };
+            const canChooseKit = canEditDeck(deck) && mayDo("accessories");
+            assert.equal(fieldOffered("sleeves"), canChooseKit, who);
+            assert.equal(fieldOffered("deck_box"), canChooseKit, who);
             editor = null;
           }
           // The page itself says why, and never asks the server for the list.
@@ -323,7 +328,7 @@ class AccountsUiTests(unittest.TestCase):
             if (path === "/api/decks") return data;
             throw new Error("unexpected " + path);
           };
-          for (const [i, sees] of [[0, true], [1, true], [2, true], [3, true]]) {
+          for (const [i, sees] of [[0, true], [1, false], [2, true], [3, true]]) {
             await chooseProfile(PROFILES[i]); await flush();
             assert.equal(state.may.admin, i === 0, PROFILES[i].id);      // by role (E10-S03)
             assert.equal(mayDo("see_accessories"), sees, PROFILES[i].id);
@@ -332,7 +337,7 @@ class AccountsUiTests(unittest.TestCase):
           // An older server's "may" without the key: worked out the same way.
           assert.equal(deriveMay(PROFILES[2], true).see_accessories, true);
           assert.equal(deriveMay(null, true).see_accessories, false);
-          assert.equal(deriveMay(PROFILES[1], true).see_accessories, true);
+          assert.equal(deriveMay(PROFILES[1], true).see_accessories, false);
           state.may = { admin: true }; assert.equal(mayDo("see_accessories"), true);
         """)
 
@@ -382,20 +387,13 @@ class AccountsUiTests(unittest.TestCase):
           const decks = { warnings: [], halves: [], decks: [] };
           const newHref = () => main.querySelectorAll("a").find((a) => a.textContent === "New deck");
           as("user1", MAY.user1); drawLibrary(decks, libraryFilters(new URLSearchParams()));
+          assert.equal(newHref(), undefined);
+          as("matt", MAY.admin); drawLibrary(decks, libraryFilters(new URLSearchParams()));
           assert.equal(newHref().getAttribute("href"), "#/new");
           as("user2", MAY.user2); drawLibrary(decks, libraryFilters(new URLSearchParams()));
           assert.equal(newHref().getAttribute("href"), "#/new?space=user2");
           as("user4", { ...MAY.user2, create: [] }); drawLibrary(decks, libraryFilters(new URLSearchParams()));
           assert.equal(newHref(), undefined);
-          // Where a new deck goes, and its Played by.
-          as("user1", MAY.user1);
-          assert.equal(newDeckSpace("user2"), "home");
-          assert.equal(newDeckPlayer("home"), "wife");
-          same(allowedPlayers().map(([v]) => v), ["wife"]);
-          as("matt", MAY.admin);                  // only in his own space (E10-S30, E10-S29)
-          assert.equal(newDeckSpace("user2"), "home");
-          assert.equal(newDeckPlayer("user2"), null);
-          same(allowedPlayers().map(([v]) => v), ["user", "wife", "either"]);
         """)
 
     # ----------------------------------------------------------------- library
@@ -415,16 +413,16 @@ class AccountsUiTests(unittest.TestCase):
           assert.equal(user2.tag, "details");
           assert(user2.textContent.includes("User2's decks") && user2.textContent.includes("user2/casual/elves"));
           assert(main.querySelector('[data-space="user4"]').textContent.includes("Commander decks"));
-          // Matt's own: the home decks Played by him (no people's parts).
+          // Home's collector sees both home decks, including those with former player assignments.
           clear(main); drawLibrary(data, libraryFilters(new URLSearchParams()));
           assert.equal(main.querySelector('[data-space="user2"]'), null);
-          assert(main.textContent.includes("casual/gruul") && !main.textContent.includes("casual/angels"));
+          assert(main.textContent.includes("casual/gruul") && main.textContent.includes("casual/angels"));
           // User2's own: the decks in his space.
           as("user2", MAY.user2);
           clear(main); drawLibrary(data, libraryFilters(new URLSearchParams()));
           assert(main.textContent.includes("user2/casual/elves"));
           assert(!main.textContent.includes("casual/gruul"));
-          assert(main.textContent.includes("3 decks of other people are hidden"));
+          assert(main.textContent.includes("3 decks from other collections are hidden"));
           // A deck summary without "space" is placed by its id.
           assert.equal(isMyDeck({ id: "user2/casual/old" }), true);
         """)
@@ -438,6 +436,8 @@ class AccountsUiTests(unittest.TestCase):
           const spaces = [{ id: "home", name: "Home" }, { id: "user2", name: "User2" }];
           as("user1", MAY.user1);
           drawCollectionRows({ space: "user2", sha256: "s1", rows: [row], editable: false, spaces }, "user2");
+          const tools = () => main.querySelector(".col-tools").querySelectorAll("a").map(a => [a.textContent, a.getAttribute("href")]);
+          same(tools(), [["Tokens", "#/tokens?space=user2"]]);
           assert(main.textContent.includes("User2's collection") && main.textContent.includes("Llanowar Elves"));
           const edits = () => main.querySelectorAll("button").filter((b) => (b.getAttribute("aria-label") || "").startsWith("Edit "));
           for (const text of ["Add cards", "Import a list", "Add a precon", "Edit", "Remove"]) assert.equal(button(main, text), null, text);
@@ -458,12 +458,14 @@ class AccountsUiTests(unittest.TestCase):
           drawCollection({ space: "user2", spaces, editable: true, types: [], roles: [], total: 0, page: 1, pages: 1,
             note: "", warnings: [], cards: [] }, new URLSearchParams(), "user2");
           assert(button(main, "Add cards") && !button(main, "Import a list"));
-          // Home's collection: Build decks is the top bar's pill or More's now, not the Collection page's (E11-S61).
-          as("user1", MAY.user1);
+          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?space=user2&view=map"],
+            ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
+          as("matt", MAY.admin);
           drawCollectionRows({ space: "home", sha256: "s1", rows: [row], editable: true, spaces }, "home");
           assert(main.textContent.includes("Download collection (CSV)"));
           assert(!main.textContent.includes("Build decks"));
-          assert(!main.querySelectorAll("a").some((a) => a.getAttribute("href") === "#/assembly"));
+          same(tools(), [["Pack decks", "#/assembly"], ["Storage map", "#/collection?view=map"],
+            ["Tokens", "#/tokens"], ["Sleeves & boxes", "#/accessories"]]);
           assert.equal(colPath("/api/collection", "user2", new URLSearchParams("q=elf")), "/api/collection?q=elf&space=user2");
           assert.equal(colPath("/api/collection/rows", "home"), "/api/collection/rows");
         """)
@@ -636,12 +638,10 @@ class AccountsUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ stopping runs
 
-    def test_only_an_admin_is_shown_stop(self):
-        # E10-S30's interim rule ("run.stop"): the server refuses anyone else, so the page offers Stop only to
-        # an admin, on a field run (fvLive), as on a matchup and a test of a change.
+    def test_stop_for_older_jobs_without_per_run_permissions_defaults_to_admin(self):
         self.run_js(r"""
           const live = { status: "running", job: { done: 1, total: 4, pairs: {} } };
-          const stopShown = () => fvLive({}, live).some((node) => node && node.querySelectorAll &&
+          const stopShown = () => gtLive({}, live).some((node) => node && node.querySelectorAll &&
             node.querySelectorAll("button").some((b) => b.textContent.trim() === "Stop"));
           as("matt", MAY.admin);
           assert.equal(mayStopRuns(), true);

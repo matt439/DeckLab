@@ -63,7 +63,7 @@ class EditorSearchDockKeyboardTests(unittest.TestCase):
           const dockSavedValue=view({id:ed.id,title:ed.title,fields:{...ed.fields},sha256:'b'.repeat(64),
             lists:{target:structuredClone(ed.lists),owned:ed.view?.lists?.owned||null}});
           runCheck=async()=>({blocks:[],warnings:[],changes:{decklist:true,fields:[],prose:[]}});
-          apiWrite=async(path,body)=>{calls.push({path,body});return {id:ed.id,title:ed.title,deck:dockSavedValue,changed:true,stale_tables:[]};};
+          apiWrite=async(path,body)=>{calls.push({path,body});return {id:ed.id,title:ed.title,deck:dockSavedValue,changed:true};};
           const realSave=saveNow;let pending;saveNow=options=>(pending=realSave(options));
           const modal=el('dialog',{open:''});document.body.append(modal);dockSearchInput.focus();
           assert(document.fire('keydown',{key:'s',ctrlKey:true,target:dockSearchInput}).defaultPrevented);assert.equal(calls.length,0);modal.remove();

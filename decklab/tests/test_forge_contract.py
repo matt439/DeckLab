@@ -342,7 +342,7 @@ class CommandLineTests(unittest.TestCase):
 
     def test_the_commands(self):
         self.assertEqual(list(forge.cli.COMMANDS), ["status", "audit", "play", "game", "list", "cards", "cardlog-check",
-                                                    "slots", "replay", "pool", "serve-check", "field", "variant",
+                                                    "slots", "replay", "pool", "serve-check", "variant",
                                                     "experiment", "gauntlet", "pilots", "overrides", "staged-move", "soak-probe",
                                                     "engine-check", "decisions", "upgrade-check"])
         # Each wave 2 command is tested by its owner: replay by EP's test_forge_replay, pool by PP's
@@ -613,7 +613,7 @@ class Wave3BaseTests(unittest.TestCase):
         simulation = json.loads(forge.pilots.SIMULATION_FILE.read_text(encoding="utf-8"))
         self.assertEqual(simulation["pilots"]["lists"],       # the owner's decision of 2026-10-21 (AI round 1)
                          {"casual/the-free-peoples": {"profile": "Default", "switches": ["etb-harmless-1"]}})
-        self.assertEqual(simulation["field"], {fmt: {"add": [], "remove": []} for fmt in ("Constructed", "Commander")})
+        self.assertNotIn("field", simulation)
 
 
 class FakeServeTests(FakeCase):

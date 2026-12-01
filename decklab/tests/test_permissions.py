@@ -31,17 +31,14 @@ class DeckTests(unittest.TestCase):
     def test_a_script_changes_every_deck_and_an_admin_only_his_own_spaces(self):
         for d in (HIS, HERS, EITHER, NOBODYS, USER2S, USER3S):
             self.assertTrue(permissions.can(None, "deck.edit", d, script=True))
-            self.assertTrue(permissions.can(None, "tables.update", d, script=True))
         # E10-S29: the admin role opens no other space, at home as through the tunnel.
         for script in (False, True):
             for d in (HIS, HERS, EITHER, NOBODYS):
-                for action in ("deck.edit", "tables.update"):
-                    self.assertTrue(permissions.can(MATT, action, d, script=script))
+                self.assertTrue(permissions.can(MATT, "deck.edit", d, script=script))
             for d in (USER2S, USER3S):
-                for action in ("deck.edit", "tables.update"):
-                    with self.subTest(deck=d, action=action, script=script):
-                        self.assertEqual(permissions.reason(MATT, action, d, script=script),
-                                         "That deck is in someone else's collection.")
+                with self.subTest(deck=d, script=script):
+                    self.assertEqual(permissions.reason(MATT, "deck.edit", d, script=script),
+                                     "That deck is in someone else's collection.")
         # An admin of a person's space changes that space's decks, and no home deck.
         user5 = {**USER2, "role": "admin"}
         self.assertTrue(permissions.can(user5, "deck.edit", USER2S))
@@ -52,26 +49,22 @@ class DeckTests(unittest.TestCase):
         # E10-S03: the home network no longer makes whoever is picked an admin.
         for who in (USER1, USER2):
             for d in (HIS, HERS, EITHER, NOBODYS, USER2S, USER3S):
-                for action in ("deck.edit", "tables.update"):
-                    with self.subTest(who=who["id"], deck=d, action=action):
-                        self.assertEqual(permissions.reason(who, action, d, script=True),
-                                         permissions.reason(who, action, d))
+                with self.subTest(who=who["id"], deck=d):
+                    self.assertEqual(permissions.reason(who, "deck.edit", d, script=True),
+                                     permissions.reason(who, "deck.edit", d))
         self.assertEqual(permissions.reason(USER1, "deck.edit", HIS, script=True),
-                         "You can change the home decks played by you.")
-        self.assertTrue(permissions.can(USER1, "deck.edit", HERS, script=True))
+                         "Only the collection account can change its decks.")
+        self.assertFalse(permissions.can(USER1, "deck.edit", HERS, script=True))
         self.assertFalse(permissions.can(USER2, "deck.edit", HERS, script=True))
         self.assertTrue(permissions.can(USER2, "deck.edit", USER2S, script=True))
         self.assertFalse(permissions.can(USER1, "deck.create", {"space": "home", "player": "user"}, script=True))
-        self.assertFalse(permissions.can(USER1, "play.record", [HIS, EITHER], script=True))
 
-    def test_a_home_member_changes_the_home_decks_played_by_them(self):
-        self.assertTrue(permissions.can(USER1, "deck.edit", HERS))
-        self.assertTrue(permissions.can(USER1, "tables.update", HERS))
+    def test_a_former_home_player_cannot_change_a_deck_even_if_its_old_header_named_them(self):
+        self.assertFalse(permissions.can(USER1, "deck.edit", HERS))
         for d in (HIS, EITHER, NOBODYS, USER2S):
             with self.subTest(deck=d):
                 self.assertFalse(permissions.can(USER1, "deck.edit", d))
-                self.assertFalse(permissions.can(USER1, "tables.update", d))
-        self.assertEqual(permissions.reason(USER1, "deck.edit", EITHER), "You can change the home decks played by you.")
+        self.assertEqual(permissions.reason(USER1, "deck.edit", EITHER), "Only the collection account can change its decks.")
 
     def test_a_person_changes_only_their_own_space(self):
         self.assertTrue(permissions.can(USER2, "deck.edit", USER2S))
@@ -81,7 +74,7 @@ class DeckTests(unittest.TestCase):
     def test_a_deck_file_works_as_the_target(self):
         text = b"# T\n\n- **Played by:** wife\n\n## Decklist\n\n```\nDeck\n1 Sol Ring\n```\n"
         hers = parse_deck(text, "t", "casual")
-        self.assertTrue(permissions.can(USER1, "deck.edit", hers))
+        self.assertFalse(permissions.can(USER1, "deck.edit", hers))
         self.assertFalse(permissions.can(USER2, "deck.edit", hers))
         self.assertTrue(permissions.can(USER2, "deck.edit", parse_deck(text, "t", "casual", space="user2")))
 
@@ -89,32 +82,13 @@ class DeckTests(unittest.TestCase):
         self.assertFalse(permissions.can(MATT, "deck.create", {"space": "user2", "player": None}))   # E10-S29
         self.assertTrue(permissions.can(MATT, "deck.create", {"space": "home", "player": "wife"}))
         self.assertTrue(permissions.can(None, "deck.create", {"space": "user2", "player": None}, script=True))
-        self.assertTrue(permissions.can(USER1, "deck.create", {"space": "home", "player": "wife"}))
-        self.assertTrue(permissions.can(USER1, "deck.create", {"space": "home", "player": None}))
+        self.assertFalse(permissions.can(USER1, "deck.create", {"space": "home", "player": "wife"}))
+        self.assertFalse(permissions.can(USER1, "deck.create", {"space": "home", "player": None}))
         self.assertFalse(permissions.can(USER1, "deck.create", {"space": "home", "player": "either"}))
         self.assertFalse(permissions.can(USER1, "deck.create", {"space": "user2"}))
         self.assertTrue(permissions.can(USER2, "deck.create", {"space": "user2"}))
         self.assertFalse(permissions.can(USER2, "deck.create", {"space": "home", "player": None}))
         self.assertFalse(permissions.can(USER2, "deck.create", {"space": "user3"}))
-
-    def test_play_records_need_one_of_their_decks(self):
-        self.assertTrue(permissions.can(USER1, "play.record", [HIS, HERS]))
-        self.assertFalse(permissions.can(USER1, "play.record", [HIS, EITHER]))
-        self.assertTrue(permissions.can(USER2, "play.record", [HIS, USER2S]))
-        self.assertFalse(permissions.can(USER2, "play.record", [HIS, USER3S]))
-        self.assertFalse(permissions.can(USER2, "play.record", []))
-        # An admin records only games with one of his own space's decks (E10-S29).
-        self.assertFalse(permissions.can(MATT, "play.record", [USER2S, USER3S]))
-        self.assertTrue(permissions.can(MATT, "play.record", [EITHER, USER2S]))
-        self.assertTrue(permissions.can(None, "play.record", [USER2S, USER3S], script=True))
-
-    def test_a_member_picked_at_home_cant_record_a_game_of_two_home_decks(self):
-        # The write rule matches the Game log's read rule (sees_play_record): User2 would be refused
-        # seeing such a game, so he can't save one either, at home as through the tunnel (E10-S03).
-        for local in (False, True):
-            self.assertFalse(permissions.can(USER2, "play.record", [HIS, HERS], script=local))
-            self.assertTrue(permissions.can(USER2, "play.record", [HIS, USER2S], script=local))
-        self.assertTrue(permissions.can(None, "play.record", [HIS, HERS], script=True))
 
 
 class OtherActionTests(unittest.TestCase):
@@ -125,7 +99,7 @@ class OtherActionTests(unittest.TestCase):
                 with self.subTest(action=action, script=script):
                     self.assertTrue(permissions.can(MATT, action, "home", script=script))
                     self.assertFalse(permissions.can(MATT, action, "user2", script=script))   # E10-S29
-                    self.assertTrue(permissions.can(USER1, action, "home", script=script))     # E10-S43
+                    self.assertFalse(permissions.can(USER1, action, "home", script=script))
                     self.assertFalse(permissions.can(USER1, action, "user2", script=script))
                     self.assertFalse(permissions.can(USER2, action, "home", script=script))
                     self.assertTrue(permissions.can(USER2, action, "user2", script=script))
@@ -143,9 +117,9 @@ class OtherActionTests(unittest.TestCase):
             self.assertFalse(permissions.can(USER1, action, "matt"))
             self.assertTrue(permissions.can(USER2, action, "user2"))
             self.assertTrue(permissions.can(MATT, action, "matt"))
-            # An admin also his own space's profiles', none of another's (E10-S29).
+            # The page still checks the profile's read permissions independently.
             with mock.patch.object(profiles, "find", lambda pid: {"user1": USER1, "user2": USER2}.get(pid)):
-                self.assertTrue(permissions.can(MATT, action, "user1"))
+                self.assertEqual(permissions.can(MATT, action, "user1"), action == "settings.edit")
                 self.assertFalse(permissions.can(MATT, action, "user2"))
                 self.assertFalse(permissions.can(MATT, action, "nobody"))
                 self.assertFalse(permissions.can({**USER2, "role": "admin"}, action, "user1"))
@@ -182,7 +156,7 @@ class OtherActionTests(unittest.TestCase):
         # sees their own (E8-S25), even as an admin or on the home network; a local request naming
         # nobody sees all, and any other request naming nobody none.
         self.assertTrue(permissions.sees_accessories(MATT))
-        self.assertTrue(permissions.sees_accessories(USER1))
+        self.assertFalse(permissions.sees_accessories(USER1))
         self.assertTrue(permissions.sees_accessories(USER2))
         self.assertTrue(permissions.sees_accessories(USER3))
         self.assertFalse(permissions.sees_accessories(None))
@@ -190,21 +164,21 @@ class OtherActionTests(unittest.TestCase):
         self.assertTrue(permissions.sees_accessories(None, script=True))
         self.assertTrue(permissions.sees_accessories({**USER2, "role": "admin"}))
 
-    def test_each_home_profile_sees_its_own_and_the_shared_accessories(self):
+    def test_only_the_home_collector_manages_the_home_kit(self):
         for local in (False, True):
             with self.subTest(local=local):
-                self.assertEqual(permissions.accessory_owners(MATT, script=local), {"matt", "shared"})
-                self.assertEqual(permissions.accessory_owners(USER1, script=local), {"user1", "shared"})
+                self.assertEqual(permissions.accessory_owners(MATT, script=local), {"home"})
+                self.assertEqual(permissions.accessory_owners(USER1, script=local), set())
                 # A member's own only, never the shared kit (it's home's: E8-S25).
                 self.assertEqual(permissions.accessory_owners(USER2, script=local), {"user2"})
         self.assertIsNone(permissions.accessory_owners(None, script=True))
         self.assertEqual(permissions.accessory_owners(None), frozenset())
 
-    def test_every_profile_edits_its_own_accessories(self):
+    def test_every_collector_edits_its_collection_accessories(self):
         # Which rows is the route's check (the owner); the action only needs some of its own, and a
         # member has their own since E8-S25.
         self.assertTrue(permissions.can(MATT, "accessories.edit"))
-        self.assertTrue(permissions.can(USER1, "accessories.edit"))
+        self.assertFalse(permissions.can(USER1, "accessories.edit"))
         self.assertTrue(permissions.can(None, "accessories.edit", script=True))
         for who, local in ((USER2, False), (USER2, True), ({**USER2, "role": "admin"}, False)):
             with self.subTest(who=who["id"], local=local):
@@ -254,8 +228,8 @@ class SummaryTests(unittest.TestCase):
     def test_what_each_profile_may_change(self):
         # An admin's rights are his own space's only (E10-S29), with home's records.
         matts = {"admin": True, "runs": True, "accessories": True, "receipts": True, "products": True,
-                 "orders": True, "see_accessories": True, "accessory_owners": ["matt", "shared"],
-                 "accessory_readers": ["matt", "shared"], "visibility": [],
+                 "orders": True, "see_accessories": True, "accessory_owners": ["home"],
+                 "accessory_readers": ["home"], "visibility": [],
                  "see_inventory": ["home"], "see_home_records": True,
                  "spaces": ["home"], "deck_spaces": ["home"], "home_player": None,
                  "create": [{"space": "home", "player": None}]}
@@ -267,11 +241,8 @@ class SummaryTests(unittest.TestCase):
         member = {"admin": False, "runs": True, "accessories": False, "receipts": False, "products": False,
                   "orders": False, "accessory_owners": [], "accessory_readers": [], "visibility": [], "see_home_records": False}
         self.assertEqual(permissions.summary(USER1, space_ids=SPACES),
-                         {**member, "accessories": True, "accessory_owners": ["shared", "user1"], "accessory_readers": ["shared", "user1"],
-                          "see_accessories": True, "see_inventory": ["home"], "see_home_records": True,
-                          "spaces": ["home"], "deck_spaces": [],                  # home's collection (E10-S43)
-                          "home_player": "wife",
-                          "create": [{"space": "home", "player": "wife"}]})
+                         {**member, "see_inventory": ["home"], "see_accessories": False, "see_home_records": True,
+                          "spaces": [], "deck_spaces": [], "home_player": None, "create": []})
         mine = {"accessories": True, "see_accessories": True, "accessory_owners": ["user2"],
                 "accessory_readers": ["user2"]}         # a member's own kit (E8-S25)
         self.assertEqual(permissions.summary(USER2, space_ids=SPACES),
@@ -351,7 +322,7 @@ class ActivityScopeTests(unittest.TestCase):
 
 
 class PlayRecordTests(unittest.TestCase):
-    # Who sees a game or sideboard plan (the Game log, and the play_record rows on the Activity page).
+    # Who sees a game or sideboard plan (the historical download and the play_record rows on the Activity page).
     HOME_GAME = ["casual/gruul", "commander/giada-angels"]
     MIXED = ["casual/gruul", "user2/casual/elves"]
     MEMBERS = ["user2/casual/elves", "user3/commander/goblins"]

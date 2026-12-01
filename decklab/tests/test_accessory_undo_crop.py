@@ -88,9 +88,9 @@ class AccessoryCropUndoTests(unittest.TestCase):
                 self.store.snapshot = self.store.snapshot.with_accessories([
                     {**row, "crop": "0,0,1,1"} if row["id"] == "a-sleeves" else row for row in undo.raw_rows(self.store.snapshot)])
             else:
-                source["before"]["owner"] = "user1"
+                source["before"]["owner"] = "user3"
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user3"
             with self.subTest(mode=mode), mock.patch.object(self.store, "accessory_undo_photo", side_effect=AssertionError("No photo read")), \
                     self.assertRaises((undo.UndoMissing, undo.UndoUnsupported, undo.UndoConflict)):
                 self.review()

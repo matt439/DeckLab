@@ -35,18 +35,18 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 
 | Epic | Stories | Built | Partial | Missing | Not wanted |
 |---|---:|---:|---:|---:|---:|
-| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 21 | 0 | 0 | 0 |
-| [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 26 | 2 | 0 | 1 |
-| [E3: Test a deck](#e3-test-a-deck) | 46 | 42 | 4 | 0 | 0 |
-| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 26 | 2 | 0 | 3 |
-| [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
-| [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
-| [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 37 | 1 | 0 | 0 |
-| [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 22 | 0 | 0 | 2 |
-| [E9: Commander nights](#e9-commander-nights) | 35 | 32 | 2 | 0 | 1 |
-| [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 34 | 1 | 1 | 2 |
-| [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 70 | 10 | 4 | 4 |
-| **Total** | **418** | **372** | **23** | **6** | **17** |
+| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 18 | 0 | 0 | 3 |
+| [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 23 | 2 | 0 | 4 |
+| [E3: Test a deck](#e3-test-a-deck) | 46 | 34 | 3 | 0 | 9 |
+| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
+| [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 28 | 1 | 1 | 12 |
+| [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
+| [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 33 | 1 | 0 | 4 |
+| [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
+| [E9: Commander nights](#e9-commander-nights) | 35 | 29 | 1 | 0 | 5 |
+| [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
+| [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
+| **Total** | **418** | **322** | **19** | **6** | **71** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -76,22 +76,19 @@ Evidence:
 
 **E1-S02** · User1 · must · S · built
 
-As a themed-deck player, I want to narrow the library to my own decks, so that I don't have to scroll past Matt's decks to reach mine.
+As a collector browsing decks, I want to switch between decks in my collection and decks published by other collections.
 
-- Given User1 is the visitor, when "User1's decks" is chosen, then only home decks Played by wife and 'either' decks show.
-- Given User2 is the visitor and another space has public decks, when "User2's decks" is chosen, then only his own space's decks show.
-- Given either choice, when the address is bookmarked, then the same view opens again (all=1 for All decks).
+- My collection includes every visible list in my space. A former player assignment has no effect.
+- The collection switch appears when another visible space has decks. A bookmarked All collections view opens with the same scope.
 
-Evidence:
-- `decklab/web/library.js`: isMyDeck, libVisibleDecks, filtersHash
-- `decklab/tests/test_library_ui.py`: test_a_member_with_only_their_own_decks_is_told_nothing_else_is_public
+Evidence: `decklab/web/library.js`, `decklab/tests/test_library_ui.py`.
 
 **E1-S03** · Matt · must · M · built
 
 As a deck builder, I want to see at a glance which decks can be put together tonight and which are waiting on cards, so that we pick something we can actually play.
 
 - Given a deck with every Planned list card here, when its tile shows, then it has no readiness chip and Ready first puts it ahead of decks waiting on cards.
-- Given a deck missing cards, when its tile shows, then the chip says '8 to get' and, where true, '3 on the way' and 'Play-now list ready'.
+- Given a deck is short of cards, its tile shows the quantities still to get and already on the way, where the viewer has access.
 - Given a built deck, when the list it was built from misses copies, then the chip says how many are to get for that list.
 - Given availability that can't be confirmed, when the tile shows, then it says 'Availability needs checking' instead of a count.
 - Given a viewer who may not see that space's inventory, when the library loads, then no chip or token line shows for that deck.
@@ -149,37 +146,25 @@ Evidence:
 
 As a beginner, I want a short overview of what my deck is trying to do and how to play and mulligan it, so that I can play it well without reading the whole list.
 
-- Given the Overview tab, when it opens, then it shows the verdict strip (average mana value, lands, colour sources, and for Commander the rules and bracket), the commander and key cards as large pictures, and How to play.
+- Given a saved deck, when I open it, then Cards shows the decklist, key cards and How to play. Analysis shows the mana, land and colour findings and any Commander rules or bracket checks.
 - Given Notes with a game plan, mulligan or sideboard guide, when How to play draws, then each is a folding topic whose card names open the card viewer.
 - Given a list changed after the notes were written, when How to play draws, then a warning says the guide may be out of date.
-- Given a deck without Notes, when the Overview opens, then it says 'No play guide yet' and how to add one.
+- Given a deck without Notes, when I open How to play on Cards, then it says 'No play guide yet' and how to add one.
 
 Decided (Matt, 2026-10-13): Deck Lab shows the hand-written Notes; it doesn't write strategy or teach the general rules (E4-S07, not wanted).
 
 Evidence:
-- `decklab/web/deck.js`: overviewParts, keyCardsPart
+- `decklab/web/deck.js`: cardsParts, keyCardsPart
 - `decklab/web/stats.js`: statsVerdict
 - `decklab/web/guide.js`: guideSection; `decklab/web/deck-tools.js`: guideCardText
 - `decklab/lib/api/guide.py`: playing_guide
 - `decklab/tests/test_guide.py`: test_stale_warning_and_product_empty_state
 
-**E1-S12** · Matt · could · S · built
+**E1-S12** · Matt · wont · S · not_wanted
 
-As a deck builder, I want a short summary of how strong a deck is against our other decks, where I first look at the deck, so that I can choose a deck for a tougher opponent without opening the Matchups tab.
+As a deck builder, I want a field-rank summary on first opening a deck, so I can choose a deck for a tougher opponent.
 
-- Given a deck with field results, when its Overview opens, then one line gives its field rank ('3rd of 10, likely 2nd-5th') with games played and a link to Against the field.
-- Given a deck Forge is known to pilot poorly, when that line shows, then the caveat shows beside it.
-- Given no field results, when the Overview opens, then it says none have been played, without starting a run.
-
-Evidence:
-- `decklab/web/deck-overview.js`: deckOverviewForge (field headline, games, link and no-results state, asking GET /api/field with `pilot=1`), deckOverviewPilot (the caveat)
-- `decklab/lib/api/field_page.py`: field_view (`pilot`), _list_pilot (`forge.list_ai` with the entry's own pilot, counting only saved results the viewer may see)
-- `decklab/web/field.js`: fvHeadline; `decklab/web/matchups-results.js`: pilotReason (the wording Matchups uses)
-- `decklab/tests/test_deck_overview_ui.py`; `decklab/tests/test_field_api.py` FieldPilotTests; `decklab/tests/test_deck_privacy_readers.py` test_the_overview_s_pilot_counts_only_results_the_viewer_sees
-
-Now (built 2026-10-29): the Overview's single field read carries the displayed list's pilot judgement, so when Forge pilots it poorly "Forge pilots this deck poorly" and Matchups' reason show beside the field line. A normal pilot shows nothing extra, and missing or failed AI data claims nothing. It follows the Planned/Play-now switch, a late answer for a list no longer on screen draws nothing, and no Forge games start.
-
-Known low issue: the Overview judges with the list's own AI pilot (`pilots.pilot_for`), while the Matchups tab (`forge_runs._deck_matchups`) still uses the default pilot, so for a list with its own pilot in `simulation.json` the two can disagree. Aligning Matchups needs the test Sandbox's fake Forge to gain `pilots`.
+**Retired (2026-12-01).** The Cards tab opens on the list. Analysis shows the deck’s standard outside-opponent result and uncertainty (E3-S33). The household field and its rank have been retired (E3-S09).
 
 **E1-S13** · Matt · could · L · built
 
@@ -187,12 +172,12 @@ As a deck builder, I want to compare two decks side by side (curve, colours, lan
 
 - Given two lists chosen from the library or a deck page, when the comparison opens, then their stats verdicts and curves show side by side.
 - Given cards both lists use, when the comparison opens, then they are listed with how many copies the pool can cover for both.
-- Given saved Forge results or recorded games between them, when the comparison opens, then the latest result and the Head to head count are linked.
+- Given a saved Forge result for the two lists, when the comparison opens, then it links to the latest simulated matchup.
 
-Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. **Head to head** shows the latest saved Forge result of the first list against the second (from its matchups, earlier lists faded as on the deck page), linked to the matchup page, or Play a matchup; and the Game log's games between the two lists (those saved under an id either deck had before a rename too) with each side's wins and draws, linked to `#/play?id=`. Each part loads after the stats with its own Try again.
+Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. Compare links the latest saved Forge result between the two lists when one is available. Each part loads after the stats with its own Try again.
 
 Evidence:
-- `decklab/web/compare.js`: showCompare, compareDraw, compareBrief, compareCurves, compareColours, compareTypes, compareShared, compareHeadToHead, compareLatestResult, compareGameParts, openCompareChooser, openCompareFirst
+- `decklab/web/compare.js`: showCompare, compareDraw, compareBrief, compareCurves, compareColours, compareTypes, compareShared, compareHeadToHead, compareLatestResult, openCompareChooser, openCompareFirst
 - `decklab/web/compare.css`
 - `decklab/lib/api/compare.py`: shared_view; `decklab/lib/feature_routes.py` (compare, shared)
 - `decklab/web/core.js`: ROUTES (compare); `decklab/web/app.js`: route
@@ -200,7 +185,7 @@ Evidence:
 - `decklab/web/stats.js`: drawCurve (a shared scale's top)
 - `decklab/tests/test_compare_ui.py`, `decklab/tests/test_compare.py`
 
-Gap: None for the story. Head to head counts only games and results of these two lists (any revision); a Forge result between other lists of the two decks isn't shown.
+Gap: None for the story. The Forge comparison uses results between the two selected lists.
 
 **E1-S18** · User1 · could · S · built
 
@@ -305,42 +290,23 @@ Evidence:
 
 History-revision comparisons remain separate future work. Browser geometry and touch/Safari/device acceptance are unverified; the local-file browser preview was denied by URL policy. See [HISTORY.md](../HISTORY.md#compare-list-differences-2026-10-28-e1-s26).
 
-**E1-S27** · User1 · should · S · built
+**E1-S27** · User1 · wont · S · not_wanted
 
 As a player choosing tonight's 1v1 game, I want each deck to say when it was last played at home and how many games it has, and the library to sort by decks not played lately, so that we rotate through our built decks instead of reaching for the same two.
 
-- Given a deck with recorded games the viewer may see, when the library or Overview loads, then it shows 'Last played <date> · N games' from those games only.
-- Given a game whose other side is in a space the viewer can't see, when counts are made, then the game counts for the viewer's own deck but names no hidden deck.
-- Given the 'Not played lately' sort, when chosen, then never-played decks come first, then oldest last-played.
-- Given a deck with no games, then it says 'Not played at home yet'.
+**Retired (2026-12-01).** Removed last-played dates, game totals and the library sort that used them.
 
-Evidence of the gap (TODO audit, 2026-10-29): web/library.js LIB_SORTS has only ready/recent/name; no last_played anywhere in web or lib/api; journeys.md E1 stage 3 lists 'last played' as an unbuilt opportunity; play records already carry dates and per-side snapshots.
-
-Slice 1 built (2026-10-29): GET /api/decks gives each summary `played` ({last, games}, or null when the games can't be read) from `lib/api/library_played.py` `played_extras`: the Game log's own visibility and damage checks (`play_records._sees_record`, `_checked`), 1v1 records only (pods left out as `playLegacyGame` does), renamed decks' old ids resolved, a mirror counted once, and a hidden other side counted for the viewer's deck without naming it. The library's tiles and lab detail pane say "Last played <date> · N games" or "Not played at home yet", and `LIB_SORTS.played` ("Not played lately") puts never-played decks first, then the oldest last game. Tests: `decklab/tests/test_library_played.py`, `test_library_played_ui.py`. See [HISTORY.md](../HISTORY.md#last-played-in-the-library-2026-10-29-e1-s27-slice-1).
-
-Slices 2 and 3 built (2026-10-29): GET /api/deck gives `played` from `library_played.deck_played`, the same games and counts for the one deck plus `since`, what its list changed after its last game. The list a game was played with is found by the sha256 its side recorded (a sideboard plan's game by its `base_sha256`): today's list when it still matches, else the newest of the deck's own saved revisions (`inventory.deck_revisions_with_text`, the History's, up to 100) that does; the difference is the History's own comparison (`history._list_changes`) of that list and today's, sent as section, name, count change and printing change, at most 30 with the rest counted. `since` is null when no list it was played with can be found (a product or pairing that changed, a list older than the revisions read, the comparison failing), and the page then says nothing about changes. The Overview's **Played at home** part (`web/deck-overview.js` `deckOverviewPlayed`) says "Last played <date> · N games" or "Not played at home yet", then "Its list hasn't changed since that game." or each card added, taken out or reprinted (the sideboard named, the Play-now list named when that was played), with a History link for the rest on a deck that isn't a product or pairing (read-only). Only this deck's own list is described, never the other side. Tests: `test_library_played.py` (`DeckPlayedTests`), `test_deck_overview_ui.py`. See [HISTORY.md](../HISTORY.md#last-played-on-the-deck-overview-2026-10-29-e1-s27-slices-2-and-3).
-
-Known low issues: idea, building and product decks say "Not played at home yet" too; dates are raw ISO dates; on a day with several games and different lists, a game played with today's list wins, else the newest matching revision; no browser or device check.
-
-First slice (TODO audit, 2026-10-29): Server: add last_played and games per deck to the library answer (lib/api/library.py shelf extras), computed from play records through the Game log's existing visibility filter, pods excluded from 1v1 counts as playLegacyGame does. Client: one tile facts fragment and a new LIB_SORTS entry in web/library.js. Fixture tests for counts, hidden-space exclusion and sort order. Overview line and 'changed since the last game' (diff of the last snapshot via compare.py) are slices 2 and 3.
-
-**E1-S28** · Matt · could · M · built
+**E1-S28** · Matt · wont · M · not_wanted
 
 As a player choosing what to play at home tonight, I want Deck Lab to suggest a few ready pairs of decks (one for each of us) that are evenly matched and not played lately, so that we pick a fair, fresh game in seconds.
 
-- Given home's built casual decks the viewer may see, when suggestions are asked for, then up to 3 pairs are returned, one deck playable by each home player, each with plain reasons.
-- Given a pair with at least 10 real games, then the real record decides evenness, else the Forge estimate, else 'unknown'.
-- Given a deck not ready, then it isn't suggested.
-
-Built (2026-10-29): `decklab/lib/play_pairs.py` `suggest(decks, games, forge_pairs, today)` is pure: only built casual decks marked ready take part, each pair seated one deck for each home player (an `either` deck takes the seat its partner leaves; two `either` decks make one pair), evenness from the two decks' real record once they have met 10 times (play_comparison's minimum, draws counting half), else the Forge share of their built lists, else unknown, in bands (even within 10 points of 50%, fairly even within 20, then unknown, then one-sided), then the pair never met or met longest ago, then the decks played longest ago; a deck is used once while another pair without it is left. Each pair has plain reasons (the record or Forge's share and games, too few real games, when they last met). GET /api/play/pairs (`decklab/lib/api/play_tonight.py` `pairs_view`) answers home profiles (and a script naming nobody) only: home's built casual decks they see, ready when the built list (`pool._built_version`) has nothing missing in home's pool and its availability is confirmed (the library's E1-S03 rule; `unconfirmed` counts the rest), the Game log's own visible two-player games (`library_played._games`, now with each game's result), and the Constructed field's saved pair rates (`forge.field.pair_rates` through `library_forge.pair_rates`, sharing the library's per-viewer cache; never a game played), each kept only when both its lists' versions are the two decks' built lists (a field addition can put a deck's other list in the field). A member or a request naming nobody gets `{"available": false, "pairs": []}` with no count; unreadable games suggest nothing, unreadable Forge numbers leave the real record. The Game log (`decklab/web/play-tonight.js`) shows **Tonight's pairs** above Record a game for home profiles only (not on one deck's Game log): each pair's two decks, who takes which, its reasons and **Use this pair**, which puts both lists in the quick record's pickers by seat (`playQuickChoose`); nothing is saved. Tests: `decklab/tests/test_play_pairs.py`, `test_play_tonight_ui.py`, `test_library_forge.py` (pair rates). See [HISTORY.md](../HISTORY.md#tonights-pairs-on-the-game-log-2026-10-29-e1-s28).
-
-Known low issues: the real record counts every game between the two decks, whatever lists they were played with, while Forge's share is of today's built lists; Forge's point share is used without its interval; one pool warning (any unreadable deck) leaves every deck unconfirmed, as the library's chips do; no browser or device check.
+**Retired (2026-12-01).** Removed tonight’s pair suggestions.
 
 **E1-S29** · Matt · could · S · built
 
 As a deck builder sharing one pool, I want any card I open, from the card viewer or a global search result, to say which of our decks hold or want it and how many copies are free, so that I can judge a swap or a buy from wherever I see the card.
 
-- Given a card opened in the card viewer from any list, when the viewer shows it, then under the opening list's own chip it names the decks of the viewer's space whose Planned or Play-now list has the card (built decks first, each "holds" or "wants" with the copies) and the free copies in that space's collection, under the inventory rule: counts and holders show only to a viewer who may see that space's inventory.
+- Given a card opened in the card viewer from any list, when the viewer shows it, then under the opening list's own chip it names the decks of the viewer's space that want or physically hold the card (built decks first, each "holds" or "wants" with the copies) and the free copies in that space's collection, under the inventory rule: counts and holders show only to a viewer who may see that space's inventory.
 - Given a global search, when a result under "In your collection" or "Other cards" is shown, then it carries the same in short form ("in 2 decks · 1 free").
 - Given a deck the viewer may not see, then it is never named or counted (E10-S30).
 - Given a basic land, then the line says its copies in decks aren't tracked, as the Card list does.
@@ -356,11 +322,11 @@ Built (2026-11-04): the viewer's line from every page. `card-viewer.js` `viewerU
 As a deck builder about to re-test, I want Compare to take one of its History revisions, or the published precon it began as, as a side, so that I see what my changes did to its curve, colour sources, roles and bracket without making a second deck.
 
 - Given a deck I may see, when Compare opens with its revision as a side, then that side is labelled "Revision N, <date>" and card differences and stat rows show against the deck now.
-- Given a revision side, when the page shows, then Cards both use and Head to head are hidden, its bracket is labelled as judged by today's lists, with no kit, owned or missing counts.
+- Given a revision side, when the page shows, then Cards both use and saved matchup results are hidden, its bracket is labelled as judged by today's lists, with no kit, owned or missing counts.
 - Given a revision naming a card the index doesn't know, when its stats are worked out, then they say unknown; a deck I can't see answers as missing.
 - Given a precon picked from the precon search, when it is a side, then its MTGJSON list is compared, saving no deck.
 
-Gap: Compare takes only saved decks' lists (E1-S13, E1-S26); History lists a revision's cards against the deck now, without stats; E3-S39 offers a precon only as a trial deck. From the product review of 2026-11-10, compared with Archidekt's Compare Decks and EDHPowerLevel's Scan a Precon. Needs Matt's decision: whether Add a precon records its precon in a header line, or the precon is always picked.
+The 2026-11-10 product review found that Compare accepted only saved lists. The published-list comparison now accepts a precon picked from the catalogue.
 
 First slice: a same-deck revision side in `decklab/web/compare.js` reading GET /api/deck/revision, opt-in stats on that read in `decklab/lib/api/history.py`, and a link from `decklab/web/history.js`.
 
@@ -394,7 +360,7 @@ Built (2026-11-20): the card viewer and global search show **Deck check incomple
 
 ## E2: Build and edit a deck
 
-Covers making a deck and keeping it right: New deck and Start from, the full editor (from 600px) and the phone's Quick edit, Paste a list, the Planned and Play-now lists, owned vs needed against the space's pool and its other built decks, keeping the write-up current, history and undo, and the command-line route Claude Code uses (`deck pull`/`push`/`new`/`tables`). Drafts stay on the device they were started on unless the editor (full or Quick, a new deck's too) keeps one for later on the PC for the same profile (E2-S16), and the Play-now list's substitutes are hand-written (Packing's physical stand-ins, E4-S21, never change a list). Rename and retirement, with restore from History, are on the deck page (E1-S19). Legality badges on casual decks are deliberately not wanted.
+A collector can create or import a deck, compare a proposed edit against its saved list, keep a draft for later, and inspect earlier revisions. Both editors offer the same deck and notes on phones and larger screens. Availability comes from the deck’s own pool. A change to the saved list preserves the cards in its physical box. Cards keeps any earlier Alternative list, substitution notes and availability table for recovery.
 
 Open: E2-S16, E2-S22.
 
@@ -402,18 +368,18 @@ Built (2026-11-11): the existing card viewer offers server-built shown-printing 
 
 **E2-S01** · Matt · must · L · built
 
-As a deck builder, I want to start a new deck from a list I already have (a paste, a precon, another deck, a product or an old revision), so that I don't type a whole list by hand, and I start from cards we own.
+As a collector, I want to start a deck from a pasted list, a precon, another deck, a product or an old revision, so I can evaluate it before recording or buying its cards.
 
-- Given I may make a deck in my space, when I open #/new, then I can give a title and format (and, at home, who plays it: a member only herself) and choose Start from: a pasted list, a precon (only when I may see the space's inventory) or another deck.
+- Given I may make a deck in my space, when I open #/new, then I can give a title and format and start from a pasted list, a precon or another visible deck.
 - Given a product, Beginner Box pairing or History revision, when I choose Save as a new deck or Open as a draft, then the editor opens with that list and the original stays as it is.
 - Given a new deck, when it is made, then it starts as idea, and a Commander deck with Target bracket 2.
-- Given Claude at the PC, when it runs `deck new KIND SLUG --from FILE -m` and then `deck tables ID --reprice --apply`, then the deck exists with a filled, priced owned-vs-needed table.
+- Given a deck made with `deck new KIND SLUG --from FILE -m`, opening the saved deck shows current availability from its collection.
 
 Evidence:
 - `decklab/web/editor-import.js`: startFromPart, openPreconStart, openDeckStart
 - `decklab/web/editor-deckpage.js`: deckActions (Save as a new deck)
-- `decklab/web/editor.js`: newDeckSpace, newDeckPlayer, allowedPlayers
-- `decklab/lib/api/drafts.py`: _new_fields; `decklab/db/inv_decks.py`: _new, _tables
+- `decklab/web/editor.js`: showNewDeck, newDeckFields
+- `decklab/lib/api/drafts.py`: _new_fields; `decklab/db/inv_decks.py`: _new
 - `decklab/tests/test_deck_saving_db.py`: test_a_new_deck_and_a_taken_name
 
 **E2-S02** · Matt · must · L · built
@@ -447,8 +413,8 @@ Evidence:
 As a themed-deck player on my phone, I want to change my deck's cards, notes, header details and whole list from the phone, so that I can finish any edit on the device I started it on.
 
 - Given a phone under 600px (or on its side), when I tap Edit on a deck I may edit, then the Quick edit opens with compact rows and steppers, and Add cards opens a search sheet that stays open for the next card.
-- Given the Quick edit, when I open my deck, then I can edit its Notes and Substitutes and press Mark write-up as current.
-- Given the Quick edit, when I open its details, then I can set Archetype and Built version, and for a building or built home deck its Sleeves and Deck box, as on the tablet.
+- Given Quick edit, when I open Notes, then I can edit the write-up and mark it current.
+- Given Quick edit, when I open deck details, then I can set the archetype and, for a building or built deck, choose sleeves and a box from its own collection.
 - Given the Quick edit, when I choose Paste a list, then I get the same Add or Replace preview as the full editor.
 - Given I press Save, when the save succeeds, then a toast confirms it and the change shows in History under my name.
 
@@ -463,42 +429,21 @@ Evidence:
 - `decklab/tests/test_quick_editor_ui.py`: test_details_edit_the_same_fields_and_preserve_member_choices, test_add_sheet_opens_one_paste_sheet_and_add_preview_preserves_other_work
 - `decklab/tests/test_workspace_ui.py`: test_phones_get_the_quick_edit_for_saved_and_new_decks
 
-**E2-S06** · Matt · must · M · built
+**E2-S06** · Matt · wont · M · not_wanted
 
 As a deck builder, I want to keep the deck I'm aiming for apart from the deck I can put together today, so that we can play now with stand-ins while the planned version waits for cards.
 
-- Given a deck page, when I use the Planned / Play-now switch (with its 'i' explanation), then the list, marks and banner follow that list (&v=target|owned).
-- Given a deck with no Play-now list, when I edit with v=owned, then Start it begins one as a copy of the Planned list, and saving it adds the '### Substitute version (owned and incoming cards)' list.
-- Given a built deck with both lists, when I set Built version, then the pool counts that list as the one in use.
-- Given Copy decklist or Print play sheet, when I use it, then it uses the list shown.
-
-Evidence:
-- `decklab/web/deck-availability.js`: versionPicker, availabilityBanner
-- `decklab/web/editor-lines.js`: startOwned
-- `decklab/lib/pool.py`: _built_version
-- `decklab/web/deck-tools.js`: copyDeck, printDeck
-- `decklab/tests/test_accessories.py`: test_built_decks_hold_their_built_version
+**Retired (2026-12-01).** Cards keeps the older Alternative list and substitution notes for recovery. The editor compares a proposed edit against the current list. A home box inferred from the old list reserves its copies provisionally until the owner checks or repacks it.
 
 **E2-S07** · Matt · should · L · built
 
 As a deck builder, I want to know which owned cards could stand in for each missing card, and what each swap costs the deck, so that we can play a strong-enough version tonight and buy only what matters most.
 
-- Given a card missing from the Planned list, when I look at it, then I see free owned cards of the same card type, sharing a colour, with mana value within 1.
-- Given a suggested stand-in, when I pick it, then it goes into the Play-now list in place of the missing card.
-- Given a swap in the Play-now list, when I look at it, then a note says what it costs the deck in strength, and I can edit that note in Substitutes.
+- Given a shortage, I can inspect suggested replacements that fit the card’s role, mana and colours, and check the copies available to this deck.
+- Given I choose a substitute, the editor holds it as a proposed change to the saved list. I can compare the change before saving.
+- Given an older deck in my collection with written substitution notes, I can read those notes with the archived Alternative list. A public deck includes the archived cards and any previously shared substitutions in today’s write-up. Earlier revisions expose only the parsed Alternative cards.
 
-Evidence:
-- `decklab/lib/api/drafts.py`: PROSE_SECTIONS, with_prose (Substitutes prose)
-- `decklab/web/editor-cards.js`: drawSearchControls (My collection: free cards in the deck's colours, not tied to a missing card)
-- `decklab/web/editor-lines.js`: startOwned (the Play-now list starts as a copy)
-- `decklab/lib/decks/swaps.py`: primary_type, colours_of, castable, fits, basics_for, rank_key, swap_note, names_card, derive_swaps, _share
-- `decklab/lib/api/swaps.py`: suggest_swaps (GET /api/deck/swaps), suggest_draft_swaps (POST), view_swaps (deck_view's "swaps")
-- `decklab/web/editor-swaps.js`: swapsAvailableFor, openSwapSheet, applySwap, withSwapNote, swapColumns, noteNaming; `decklab/web/deck-swaps.js`: deckSwapFinder, deckSwapsSection
-- `decklab/tests/test_swaps_core.py`, `test_swaps_api.py`, `test_editor_swaps_ui.py`, `test_deck_swaps_ui.py`
-
-Decided (Matt, 2026-10-19): a stand-in "plays a similar role" when it has the same card type, shares a colour and is within 1 of the missing card's mana value.
-
-Now: Built 2026-10-20 (HISTORY.md, "Stand-ins for missing cards"). A short Play-now line's ⋯ Stand-ins… (and the deck page's Missing filter, via #/edit?…&swap=, offered only while the Play-now list is short of the card too) lists free owned cards of the same primary type, sharing a colour, mana value within 1 and castable in the deck (a land by the mana it makes and its identity; a casual deck's land makes only the deck's colours, or every colour); Use n swaps them in and adds a strength note to Substitutes once (a table row under its headings, else a bullet), which Deck Lab never rewrites; the Play-now list's swaps show with their notes to every viewer of the deck, each stand-in's copies shared out among the swaps naming it. Suggestions only for viewers who may see the space's inventory. Distinct from Packing's physical stand-ins (E4-S21).
+Evidence: [Single-card suggestions in the editor](../web/editor-swaps.js) · [Saved archive](../lib/decks/legacy_alternative.py)
 
 **E2-S08** · Matt · must · L · built
 
@@ -536,7 +481,7 @@ Evidence:
 
 As a beginner who learns a deck from its notes, I want the deck's write-up and How to play guide to match the current list, so that I don't follow a plan for cards that aren't in the deck any more.
 
-- Given a save that changed a list, when it is saved, then the text gets 'Decklist changed in Deck Lab on <date>' and the Overview's How to play warns the guide may be out of date.
+- Given a save that changed a list, when it is saved, then the text gets 'Decklist changed in Deck Lab on <date>' and How to play on Cards warns the guide may be out of date.
 - Given the Notes tab, when I update the notes and press Mark write-up as current, then the line is removed on Save.
 - Given Claude, when `deck list` shows a Decklist changed date, then it can pull the deck, update the prose, remove the line and push with `--expect`.
 - Given hand-written prose, when Deck Lab saves the deck, then that prose is kept byte for byte.
@@ -565,16 +510,18 @@ Evidence:
 
 **E2-S15** · User1 · must · M · built
 
-As one of two people (plus Claude) editing the household's decks, I want my unsaved changes kept and never overwritten by someone else's save, so that no work is lost when two of us edit the same deck.
+As a collector editing a deck, I want to recover and compare a proposed edit with the current saved list, so I can decide which changes to keep.
 
 - Given unsaved changes, when I leave and come back on the same device, then the draft is kept per person, deck and list.
+- Given an edited list, when I compare it with the saved list, then I can see the affected sections, card quantities, printings and categories. A warning appears if the saved deck changed after I started the draft.
+- Given a collector keeps the proposed list as a separate idea, then the new idea belongs to their collection. The source list, its box reservations and the open draft stay available.
 - Given storage is blocked, when I try to leave, then the editor warns and asks me to save or discard.
 - Given someone saved the deck after I opened it, when I save, then it is refused (409) naming who and when, with 'Load the latest and re-apply my changes'.
 - Given Claude, when `deck push --expect N` names an old revision, then nothing is written.
 
 Evidence:
 - `decklab/web/editor-drafts.js`: draftKey, saveDraft; `decklab/web/editor.js`: confirmLeave
-- `decklab/web/editor-save.js`: showConflict, reapplyLatest
+- `decklab/web/editor-save.js`: compareEditorLists, showConflict, reapplyLatest
 - `decklab/lib/api/commits.py`: _conflict
 - `decklab/db/inv_decks.py`: expected
 - `decklab/tests/test_deck_saving_db.py`: test_the_409_names_who_saved_it_from_the_revisions
@@ -604,7 +551,7 @@ Remaining (2026-11-11): acceptance on the household's real devices. TODO's recor
 
 **E2-S19** · User1 · could · S · built
 
-As a home player looking at a deck Played by the other person, I want to try a change without saving it, so that I can suggest an improvement or see how it would play.
+As a reader looking at a deck I cannot edit, I want to try a change without saving it, so that I can suggest an improvement or see how it would play.
 
 - Given a deck I may see but not edit and a screen 600px or wider, when I tap Try a change, then the editor opens without Save.
 - Given changes in Try a change, when the checks run, then I see the same warnings, and owned counts show only if I may see the deck's space's inventory.
@@ -618,12 +565,12 @@ Evidence:
 
 **E2-S20** · Matt · should · M · built
 
-As a deck builder finishing a deck, I want to set a deck's status, player, archetype, built version, sleeves and deck box while editing, so that the deck's header matches the physical deck.
+As a deck builder, I want to set my deck’s status, archetype, sleeves and deck box while editing, so that Deck Lab records the kit I have chosen.
 
-- Given Deck details, when I set Status, Played by (home only), Archetype and Target bracket, then they are saved in the header lines.
-- Given a building or built home deck, when I open the Sleeves or Deck box picker, then tiles show only accessories its player may use (their own and shared), with '75 needed · 100 owned · 25 spare', and a design other holders also use says "Also used by X" and can still be chosen.
+- Given Deck details, when I set Status, Archetype and Target bracket, then they are saved in the header lines.
+- Given a building or built home deck, when I open the Sleeves or Deck box picker, then tiles show only accessories in its collection, with '75 needed · 100 owned · 25 spare', and a design other holders also use says "Also used by X" and can still be chosen.
 - Given I move a deck from Built back to Building, when I save, then Built version, Sleeves and Deck box are removed.
-- Given a person's deck, when it is saved with Played by, Sleeves or Deck box, then the save is refused.
+- Given a personal deck, its collector can select sleeves and a box from their own collection.
 
 Decided (Matt, 2026-10-13): one sleeve design may sleeve several decks; it's up to the players not to play two of them at once.
 
@@ -631,7 +578,7 @@ Evidence:
 - `decklab/web/editor-details.js`: detailsPart, sleevesField, deckBoxField, kitTile
 - `decklab/web/editor.js`: kitTaken
 - `decklab/web/accessories.js`: accTakenWords, pickKit, kitChip
-- `decklab/lib/api/drafts.py`: _read_draft (clears Built version and kit on Building; refuses a person's deck's Played by, Sleeves, Deck box)
+- `decklab/lib/api/drafts.py`: _read_draft (clears Built version and kit when taking a deck apart)
 - `decklab/tests/test_editor_contracts.py`: test_a_design_or_colour_another_holder_has_is_no_warning
 
 **E2-S21** · Tournament grinder · wont · S · not_wanted
@@ -658,7 +605,7 @@ As a themed-deck player who uses Deck Lab mostly on a phone (and Matt on a table
 - Given a deck open in the Quick edit on a real iPhone, when a card count is changed and saved with the on-screen keyboard open, then the save button stays reachable, the save succeeds, and the change shows in the deck's History.
 - Given the Quick edit on a real iPhone, when I open Add cards with the keyboard up, then its search sheet stays above the keyboard; and when I use a line's ⋯ menu, then I can change the printing, move it to another section or remove it.
 - Given the card viewer or Receive delivery on a real phone or the M2 11-inch iPad, when the user swipes left and right, then it moves one card at a time without scrolling the page behind it or going back in the browser.
-- Given a Commander deck's Overview on a real iPhone, when it opens, then the bracket sentence (E9-S05) shows without scrolling.
+- Given a Commander deck on a real iPhone, when I open its bracket checks in Analysis, then the bracket aim, detected minimum and any rule problem are readable together (E9-S05).
 - Given the device pass is done, when its results are recorded, then each failed check is fixed or entered as a known issue.
 
 Decided (Matt, 2026-10-13): User1 uses Deck Lab on her phone, which makes this check matter more.
@@ -673,9 +620,9 @@ Gap: Still to check on the real devices: the receipt panel's navigation and Clos
 
 **E2-S23** · Matt · could · S · built
 
-As a deck builder, I want a Considering list kept with each deck, so that cards I might add stay with the deck without counting in its lists, tables or packing.
+As a deck builder, I want to keep candidates with the deck so that I can consider them without adding them to the playable list or reserving copies.
 
-- Given a deck, when cards are added to its Considering list, then they are saved with the deck, outside the Planned and Play-now lists, and never counted as needed, missing or in use.
+- Given a deck, when cards are added to its Considering list, then they are saved with the deck, outside the playable list, and never counted as needed, missing or in use.
 - Given a card on the Considering list, when it is moved into the Planned list, then it leaves Considering in the same save.
 - Given the Considering list, when it is shown, then each card says whether a copy is free in the pool.
 
@@ -736,14 +683,14 @@ Evidence:
 
 As a deck builder using the editor, I want to work on Considering alongside the deck's lists, so that I can collect alternatives and try them without leaving or saving my current edit.
 
-- Given the full editor or Quick edit, when Considering is chosen, then its saved cards can be added, removed and changed without counting in Planned or Play-now.
+- Given either editor, when I change Considering, those cards remain outside the playable list.
 - Given a Considering card, when it moves into Planned or its sideboard, then it leaves Considering and enters that section in the same draft change, which Undo can reverse.
 - Given an unsaved edit, when a local draft is resumed or the edit is checked and saved, then Considering is preserved alongside the other lists in the same reviewed deck save.
 - Given only Considering changes, then collection availability, packing, sleeve counts and the Decklist changed mark are unaffected; existing deck edit and inventory-read permissions still apply.
 
 Built 2026-10-28: saved decks have a separate Considering area in full and Quick edit, with CRUD, local drafts/history/Undo, rebase, discard, check/review and normal Save. Alternatives remain outside playable counts, availability, packing and Forge. Missing legacy data and explicit empty arrays retain their distinct meanings; unknown baselines survive persistence until fetched.
 
-Move to Planned or its sideboard validates the complete proposed pair before changing either list. It preserves every copy and supplied printing/finish/category, then pins checked defaults and commits one draft/Undo step. Play-now editors keep separate Planned state, so hidden Planned-only changes stay dirty and savable without starting or changing Play-now. Save/check use one existing atomic deck save.
+A move to the saved list or its sideboard checks the complete change, including quantities, printing, finish and category. It applies in one Undo step.
 
 Linked rebases compare complete pairs instead of replaying quantity deltas. Already-applied outcomes become clean; divergent latest data requires SHA/pair-bound acknowledgment of both complete replacement lists. Missing capabilities retain the local pair. Stale/detached controls, late checks/reloads/saves and replaced acknowledgment controls cannot authorize another state.
 
@@ -758,7 +705,7 @@ New-deck controls wait until its first save. Browser/device and live-runtime acc
 
 As a beginner who learns a deck from its How to play guide, I want the guide to point out cards it mentions that have since left the deck, so that I don't plan around a card that isn't in my box.
 
-- Given a deck whose saved revisions held a card now absent from both lists, when the guide text names it as a whole word, then How to play shows 'The guide mentions N cards no longer in the deck: A, B'.
+- Given a deck whose saved revisions held a card now absent from the saved deck, when the guide text names it as a whole word, then How to play shows 'The guide mentions N cards no longer in the deck: A, B'.
 - Given only current cards are named, then no note shows.
 - Given a card name that is a common word but was never in the deck, then it is never flagged.
 
@@ -836,48 +783,23 @@ Built 2026-11-11 for offline files: deck exports retain foil/etched and bare-set
 
 Evidence:235 broad export/import/group/scan/filing/deck-page checks and33 latest focused checks pass (overlap, one guarded DB skip). Disposable-PostgreSQL cases cover original raw bytes, one audit per import, no deck rows and explicit problem selection/refusal; real DB qualification awaits CI. Source links in collection_import_formats.py identify published/firsthand headers and developer presets, never personal rows. URL imports, external-ID lookup and storage-location import policy remain excluded; no outbound import, new schema or actual inventory write occurs. From the product review of 2026-11-10.
 
-**E2-S33** · Matt · could · M · built
+<a id="e2-s33"></a>
+
+**E2-S33** · Matt · wont · M · not_wanted
 
 As a player improving an existing casual 60-card deck, I want Deck Lab to suggest the smallest change that addresses my goal using cards I can play tonight, so that I can learn what the change does without rebuilding the deck.
 
-- Given an existing 60-card deck, when I ask for suggestions, then I state what I want to improve and which cards are off-limits; no suggestion cuts an off-limits card.
-- Given the deck's Considering list, when additions are suggested, then they start from that list and use only enough free copies physically on hand in the deck's own space, excluding incoming cards and copies held by other built decks or intact products. The resulting list keeps its size and follows casual deck rules (normally at most four copies except basic lands, with no format or ban-list filter).
-- Given a useful recommendation, then it proposes explicit cuts and additions with quantities: one copy out and one in by default, up to two out and two in when they test one idea or a small package. Two copies of the same card are one idea; the cap is not a target, and no suitable change is a valid answer.
-- Given a proposal, then it explains how it addresses the stated goal and what is given up, as an expectation to try rather than a measured improvement. For example, replacing two expensive spells with two free Preordains could smooth early draws at the cost of late-game punch.
-- Given a proposal, then I can try it at the table or explicitly review it through the existing editor and Test this change flow. Asking for suggestions never starts games or saves a deck; applying a reviewed draft still uses normal check/Save and existing test permissions.
-- Given a viewer who cannot see the deck's space's inventory, then no availability-based suggestion is returned; existing deck visibility, edit and inventory-read rules apply, and no other space's cards or hidden deck names are exposed.
-
-Requested 2026-11-17: "suggest two swaps I can actually play tonight", clarified as the smallest useful change, one by default and two when they work together. Three-card changes and broader deck rebuilding are outside the first scope.
-
-Dependencies already built: Considering (E2-S23, E2-S26), free-copy replacement checks (E3-S25) and the editor's explicit Test this change flow (E3-S11, E3-S30). Those provide candidates, availability and testing; none recommends goal-based cuts and additions together. Commander cut evidence (E2-S28) is a separate feature.
-
-Built (2026-11-17): the Planned list's Cards tab offers **Suggest a small swap…** under Considering on an editable saved casual deck with exactly 60 main-deck cards. Choose Get going sooner, Draw more cards or Find more answers, protect cuts with Keep these cards, then explicitly Suggest. The read-only POST `/api/deck/small-swaps` returns up to three alternative ideas, each one cut/add copy by default and optionally two copies of that same idea. Mana value, broad card type and existing role tags provide bounded reasons and trade-offs; these are hypotheses, never measured improvements. Different-card synergy packages are not inferred.
-
-The deck's own space's physical copies supply candidates after incoming cards, other built/intact holds, all selected-list sections and current physical stand-ins are accounted for. Unknown list cards or incomplete inventory withhold suggestions. Casual copy exceptions are respected without a format/ban-list filter. Public deck/collection switches do not disclose private free-copy deductions; only actual own-space viewers or scripts receive them. Each addition retains its concrete Considering printing, finish and category.
-
-Review fixes (2026-11-17): the mana gate checks cost symbols as well as card colours, so devoid cannot hide an off-colour requirement. Mandatory colourless, snow and unknown cost symbols are withheld until their sources can be qualified. Considering candidates pass the editor's new Planned-line checks before ranking and deduplication, so malformed printings, unsupported finishes and non-playable printings cannot hide valid alternatives. Setless source details stay unchanged for the linked move. Six additional regression checks pass with the 85-check focused suite; the original native/browser and physical-device boundaries remain.
-
-Review in editor and Test this change fetch the current saved deck and refuse a changed hash, then create one linked local Planned/Considering draft. Existing unsaved changes require explicit replacement, and normal draft restore, Undo, rebase, check/Save and test permissions remain in charge. Page/profile/route/sheet/footer/request/quantity guards reject stale callbacks. A suggestion never saves, starts a game or changes inventory. The initial implementation is checked with synthetic API, fixture-pool, UI and rendered-browser scenarios; no household data write, actual Forge run or deployment is used. Physical device/table acceptance remains unverified. See [HISTORY.md](../HISTORY.md#small-swaps-from-considering-2026-11-17-e2-s33).
-
-Evidence: `lib/decks/small_swaps.py`, `lib/api/small_swaps.py`, `web/deck-small-swaps.js`; `test_small_swaps.py`, `test_small_swaps_api.py`, `test_deck_small_swaps_ui.py`, `test_deck_small_swaps_draft_ui.py` and the headless `small-swaps` review suite. The 217 focused fixture checks and 12 strict native cases pass; source, story-count and public-repo audits pass.
+**Retired (2026-12-01).** Players can move cards between Considering and the list in the editor, then compare or test the proposed change from Analysis.
 
 ---
 
 <a id="e2-s34"></a>
 
-**E2-S34** · Matt · should · M · built
+**E2-S34** · Matt · wont · M · not_wanted
 
 As a Commander player waiting on a few cards, I want one draft of the deck I can sleeve tonight, so that I can decide which cards are worth buying after I have played it.
 
-- Given a saved Commander list with confirmed shortages, when I ask for a Play-now draft, then it proposes stand-ins from physically free copies in my space, counting each copy once across the list. The commanders and any cards I lock stay in place.
-- Given a proposed stand-in, then the review shows what it replaces, why it fits, and any change to the deck's roles, curve or mana. The review names any shortages it could not fill and shows the resulting Commander checks.
-- Given I accept the selection, then it opens one Play-now editor draft with one Undo step and the regular check and Save. The Planned list remains available for the intended build.
-
-**Gap.** E2-S06 starts Play-now as a copy of Planned and E2-S07 suggests a stand-in for one missing line at a time. E9-S39 starts a fresh deck from free copies. A player who already has a list still has to resolve each shortage individually.
-
-**First slice.** Reuse the existing stand-in and pool checks in one preview for a saved Commander deck. Allocate available copies across the reviewed rows and test held, lent and incoming copies, insufficient stock, locked cards and saving the reviewed draft. Use fixture lists and inventory for the first checks.
-
-**Now (2026-11-21).** Draft from free copies on a saved Commander's Play-now editor reviews shortages together, including unmatched and protected cards. Update preview applies changes to the locks. Use this draft creates one Undo step and leaves the regular check and Save available.
+**Retired (2026-12-01).** The batch alternative builder retired with the second list. A player can review a substitute for a missing card in a proposed edit, or use the owned-card finder to choose cards for a new Commander deck.
 
 <a id="e2-s35"></a>
 
@@ -897,15 +819,16 @@ As a player sent a deck link by a friend, I want to open it in Deck Lab's import
 
 ## E3: Test a deck
 
-How a player finds out whether a deck works before playing or buying cards: instant stats on the deck page's Stats tab, practice games on the Practice tab, the Testing page (#/matchups, next to Decks since E3-S35) with its Popular decks board, Forge matchups and Rankings (#/matchup for a pair), the field rank and the gauntlet against popular outside decks on the deck page's Testing tab, paired tests of a change from the editor (#/variant), trials of precons the space doesn't own (E3-S39), and the simulations setting on #/settings. Matchups, fields, rankings and tests follow deck privacy: each viewer sees only results whose every side they may see, a member's field is their own space plus Public spaces, and a run may be stopped by whoever started it, anyone whose space's deck it uses, or an admin. Not yet covered: 4-player Commander pods, sideboard testing, comparing real games with Forge's predictions, and members asking for a run while only admins may start one. Forge results are files outside the database's backups by decision, since they can be replayed.
+A player opens **Analysis** on a saved list to check its rules, mana, roles and opening consistency, even with an empty collection. They can test the deck or an eligible edit against outside opponents, inspect Forge duel evidence, and open four-player Forge or an independent XMage duel where available. A simulation uses the run permissions in Settings. Saved results are available on the relevant deck. Results respect deck visibility. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
-Open: E3-S13, E3-S23.
+Open story criteria: E3-S13, E3-S50 and E3-S55. E3-S40 records the separate installed XMage bridge qualification.
 
 **E3-S01** · Matt · must · M · built
 
-As a newer player building from the shared pool, I want to know whether a deck's land count, colour sources and curve are sound without doing the maths, so that I fix mana problems before playing or buying.
+As a player evaluating a deck, I want to know whether a deck's land count, colour sources and curve are sound without doing the maths, so that I fix mana problems before playing or buying.
 
-- Given a deck, when I open its Stats tab, then a verdict strip says in plain words whether the land count is low, slightly low, ok or high against Karsten's formula.
+- Given a deck, when I open Analysis, then a verdict strip says in plain words whether the land count is low, slightly low, ok or high against Karsten's formula.
+- Given the same list in two collections, when one has none of the cards, then both decks show the same list-quality findings. A viewer's access to the collection controls availability and replacement suggestions.
 - Given a two-colour deck, when I read the colour sources, then colours stay in WUBRG order and each colour's hardest requirement is shown first with its verdict.
 - Given the land-count formula, land-count rule of thumb, colour-source requirements or Commander bracket panel, when I open its source disclosure, then each cited source names its title and recorded date; an unknown date is labelled as unknown, never invented.
 - Given the command line, when Claude runs `python -m decklab.lib.stats <deck-id> --json`, then it gets the same numbers.
@@ -922,9 +845,9 @@ Evidence:
 
 As a deck builder, I want to know how often a deck mulligans, misses land drops or lacks a colour over many games, so that I can compare mana bases without playing hundreds of hands myself.
 
-- Given a deck, when the Practice tab opens, then practice games report mulligan rate, land drops on time, screw and flood, colours by turn and first 4-drop, on the play and on the draw.
+- Given a deck, when I open its opening and mana estimates in Analysis, then the model reports mulligan rate, land drops on time, screw and flood, colours by turn and first 4-drop, on the play and on the draw.
 - Given a Commander deck, when the results show, then a multiplayer setup is included.
-- Given the simulations setting is Paused, when I open the Practice tab, then practice games still run.
+- Given the Forge simulations setting is Paused, when I request opening and mana estimates in Analysis, then the model can still run.
 - Given a rule the simulated player follows, when I open its disclosure, then its source is named.
 
 Evidence:
@@ -935,22 +858,14 @@ Evidence:
 
 **E3-S05** · Matt · must · L · built
 
-As a player who plays 1v1 at home, I want to know which of two decks is stronger, without playing hundreds of games myself, so that I know what to improve before sitting down to play.
+As a player who plays 1v1 at home, I want to read the saved games between two decks so I can judge the pairing before changing my list.
 
-- Given two lists of the same format that I may see, when I start a run with Precise, Settle it, Quick look or a set number of games, then Forge plays them and saves the result.
-- Given a run choice, when I pick it, then one rough time is shown and my choice follows me to other devices.
-- Given four matchups are already playing, when I start another, then it queues.
-- Given my run is queued, then its waiting message gives the combined remaining game workload of the runs ahead in that queue, including private runs without naming them. Adaptive budgets say "up to"; unknown sizes stay explicit. This is workload, not an estimated wait or a total across the PC's separate queues.
-- Given #/matchups, when I look at the matrix, then each cell shows the latest win rate, with older-list results faded.
+- Given a saved Forge duel, when I open its evidence from a participant’s Analysis tab, then I can identify the lists, opponent, number of games and range.
+- Given results for a different list or engine, the page distinguishes those games from the current list’s games.
+- Given a hidden participant, its identity and private results stay out of the viewer’s deck history.
+- Given a new test, a player can benchmark a deck against the standard outside opponents (E3-S33) or cross-check a compatible saved opponent using Forge and XMage (E3-S40).
 
-Evidence:
-- `decklab/web/matchups.js`: runModeChoice, gamesChoice, roughTimeWords, saveGames, saveMode
-- `decklab/lib/api/forge_runs.py`: MATCHUPS_AT_ONCE (4, max_queued 10)
-- `decklab/web/matchups-overview.js`: matrixDecks, matchupMatrix, pairsOf
-- `decklab/lib/api/settings.py`: matchup_mode and matchup_games profile settings
-- `python -m decklab.lib.forge play`
-
-Review note: size L bundling run modes, synced choice, queueing and the matrix; could be split.
+A saved single-duel detail link opens its evidence. The standalone matchup matrix has been retired.
 
 **E3-S06** · Matt · should · M · built
 
@@ -988,46 +903,23 @@ Evidence:
 - `decklab/web/matchups-detail.js`: earlierBox
 - `decklab/tests/test_matchup_verdict.py`: test_the_page_and_the_command_line_say_the_same
 
-**E3-S09** · Matt · must · L · built
+**E3-S09** · Matt · wont · L · not_wanted
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-- Given a deck, when I open Against the field on its Matchups tab, then it shows the win rate against an average deck of its field and a rank with its likely range.
-- Given matchups that differ from what the rating predicts, when shown, then they are listed as strong or weak.
-- Given I press Play the field with a budget, when it runs, then it adds games where they narrow the answer most and the budget is saved per profile.
-- Given a deck of a person's space, when measured on the page, then its field is that space's decks plus Public spaces' decks, and it never joins home's field; the command line's `forge field` keeps home's field.
+**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Test this deck** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
 
-Now: A member's deck is measured against its own and Public spaces' decks since 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/web/field.js`: fvHeadline, fvRows, fvPlayBox, fvSaveBudget
-- `decklab/lib/api/field_page.py`: _field_options, _field_budget, _answer
-- `decklab/lib/forge/field.py`: _field, plan, _alloc_left
-- `decklab/tests/test_field_privacy.py`: test_members_field_has_own_and_public_spaces_but_home_field_does_not_auto_add_them, test_cli_default_is_still_homes_field_even_for_a_members_entry
-- `decklab/tests/test_field_api.py`: test_the_budget_follows_the_profile
-
-**E3-S10** · Matt · should · M · built
+**E3-S10** · Matt · wont · M · not_wanted
 
 As a deck builder, I want one ranking of every deck of a format, best first, with their ranges, so that I can compare all decks at a glance instead of opening each one.
 
-- Given saved results, when I open Rankings on #/matchups, then every current list of a format that I may see is listed by rating with its likely rank range, from results whose every side I may see.
-- Given a list with too few games, when listed, then it is marked unsettled.
-- Given a deck left out of the field, when listed, then it says why.
-- Given lists with no games connecting them, when ranked, then each connected group is ranked on its own.
-
-Now: Filtered by privacy since 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/web/matchups-overview.js`: muRefreshRankings, muDrawRankings, muRankingRow
-- `decklab/lib/api/rankings.py`: rankings_view (`GET /api/rankings`)
-- `decklab/lib/forge/rankings.py`: view, _excluded, _seen_result
-- `decklab/tests/test_matchup_rankings_ui.py`: test_every_current_list_remains_visible_with_uncertainty_reasons_and_notes, test_disconnected_groups_sort_only_within_each_group
+**Retired (2026-12-01).** The format-wide rankings have been retired. The library links to each deck’s outside-opponent benchmark and its uncertainty.
 
 **E3-S11** · Matt · must · L · built
 
 As a buyer who wants the most improvement per dollar, I want to find out whether swapping a card makes a deck better before I buy or move it, so that I don't spend money or sleeves on changes that do nothing.
 
-- Given a changed main deck of the same size in the editor of a deck of my space, when I tap Test this change, then I can test against the field or one deck, until it's clear or as a Quick look, with a time estimate.
+- Given a changed main deck of the same size in the editor of a deck of my space, when I tap Test this change, then I can review a paired test of the saved list and proposed change against the format’s standard outside opponents.
 - Given the test runs, when it finishes, then it says Better, Worse, Makes little difference or Not settled yet, with each opponent's difference.
 - Given a sideboard-only or size change, when I try to test it, then it is refused with the reason.
 - Given a verdict, when I press Save this change, then the editor opens with the tested list, and testing never saves on its own.
@@ -1040,7 +932,7 @@ Evidence:
 
 **E3-S13** · User1 · could · M · partial
 
-As a member who plays her own decks, I want to start a matchup for my deck, or ask for one, from my phone, so that I can see how my deck does without waiting for Matt to be at the PC.
+As a member who plays her own decks, I want to start a deck test, or ask for one, from my phone, so that I can see how my deck does without waiting for Matt to be at the PC.
 
 - Given the simulations setting is Anyone, when I press Play, then my run starts.
 - Given the setting is Only admins, when I look at Play, then the reason shows beside it ('Only an admin can start simulations right now.'), naming nobody.
@@ -1077,7 +969,7 @@ Evidence:
 
 As a player who wants to improve between games, I want to know which cards underperform or never get cast, so that I know what to cut or replace.
 
-- Given saved matchups of a list, when I open the deck's Matchups tab, then 'How its cards played' leads with spells stuck in hand and cards never cast.
+- Given saved matchups of a list, when I open its deck tests on Analysis, then 'How its cards played' leads with spells stuck in hand and cards never cast.
 - Given fewer than 800 card-log games, when shown, then the numbers are marked early.
 - Given a card without 30 games each way, when shown, then it gets no verdict; lands never do.
 - Given the card log is off, when shown, then the page says 'Per-card stats are off'.
@@ -1088,20 +980,11 @@ Evidence:
 - `decklab/web/matchups-overview.js` ('Per-card stats are off')
 - `python -m decklab.lib.forge cards`
 
-**E3-S19** · Matt · could · M · built
+**E3-S19** · Matt · wont · M · not_wanted
 
 As a player preparing for games against a much more experienced space member, I want to test my decks against a chosen group of that space member's decks, so that I know which of my decks stands up best.
 
-- Given a space member's deck is Public, when I start a matchup, then I can pick it as an opponent; a private one isn't offered.
-- Given several chosen opponents, when I start a group run, then one view shows my deck's average against them.
-- Given that space's collection is private, when I view the matchup, then only the list and results show, never its counts.
-
-Evidence:
-- `decklab/lib/permissions.py`: sees_deck (own space or Public, no admin override)
-- `decklab/web/matchups-overview.js`: matrixDecks (built from the viewer's visible library)
-- `decklab/lib/forge/cli_evaluate.py`: `forge field --opponents` (command line only)
-
-Built (2026-11-05, as E3-S31): criterion 2, the group run of chosen opponents and its averaged view, on the Testing tab's Against chosen decks part and `forge field --group`. See E3-S31.
+**Retired (2026-12-01).** Custom groups of saved opponents have been retired. The deck’s standard outside sample supplies opponents even for the first deck in a collection.
 
 **E3-S20** · Claude Code · should · L · built
 
@@ -1110,7 +993,7 @@ As an operator keeping Forge accurate for Matt, I want to replay stale results, 
 - Given an engine change, when I run `replay --dry-run`, then it lists matchups played on another engine with games needed and time.
 - Given an experiment spec, when I run `experiment`, then its arms play on the control's games and never mix with matchups.
 - Given overrides, when I run `overrides check`, then overrides that no longer match Forge's scripts are reported.
-- Given runs from the page, when they play, then at most 4 matchups and 2 field or variant runs play at once, and every Forge process, command-line runs included, takes a slot under the shared worker limit.
+- Given runs from the page, when they play, then the queue enforces its concurrency limit and every Forge process, command-line runs included, takes a slot under the shared worker limit.
 
 Now: the criteria hold. Further experiment games and the next Forge upgrade with its full replay are follow-up work in PLAN.md, not unmet criteria.
 
@@ -1121,45 +1004,11 @@ Evidence:
 - `decklab/lib/api/forge_runs.py`: MATCHUPS_AT_ONCE, COORDINATORS_AT_ONCE; `decklab/lib/forge/slots.py`: limit
 - `decklab/tests/test_forge_replay.py`: test_a_dry_run_lists_what_it_would_play
 
-**E3-S23** · Matt · could · M · partial
+**E3-S23** · Matt · wont · M · not_wanted
 
 As a deck builder who reads the field rank, I want to choose on the page which decks belong to the field for each format (for example leave out a deck Forge pilots badly), so that the average and ranking compare against the decks we actually play, without hand-editing a file.
 
-- Given an admin on a home deck's field view, when they open 'Who's in the field', then every list the rules include or leave out is shown, with why.
-- Given an admin, when they add or take out a list for Constructed or Commander, then it is saved as one change in the audit trail and the field view shows the new membership.
-- Given a list taken out of the field, when a field rank is shown, then it says how many lists were left out by hand.
-- Given a member, when they view their field, then they can see its membership but not change home's.
-
-Evidence:
-- `decklab/lib/forge/field.py`: _simulation_edits (reads `decklab/simulation.json`'s field add/remove)
-- `decklab/lib/forge/rankings.py`: _excluded (exclusion reasons shown in Rankings)
-
-Now: read-only membership slice built 2026-10-28 ([HISTORY.md](../HISTORY.md#read-only-field-membership-2026-10-28-e3-s23-slice)). Who's in the field shows current canonical lists/versions, fixed inclusion/exclusion reasons and visible manual-exclusion counts, with the assessed deck's membership separate from self-opponent eligibility. Members see only their visible field; names/counts and pairing readers follow visibility. The optional selector trace preserves legacy results and notes; incomplete/capped answers expose no partial totals. The bounded disclosure remains useful without games and keeps current membership apart from saved results. Root's 205 protected checks passed without skips, including 43 new fixtures and existing regressions; source checks and independent review pass.
-
-Further evidence: `forge/field_membership.py`, optional `field._field` trace, `api/field_membership.py`, GET/HEAD route in `feature_routes.py`, `web/field-membership.js`, `field.js` retained mount, explicit script/source-contract registrations, and the three `test_field_membership*` modules.
-
-Further slice (2026-10-28): field ranks and Rankings show how many visible current lists were actually removed by hand. A bounded observer records distinct canonical list/version removals during the same selection pass, before simulation-list deduplication. Duplicate directives and no-ops do not inflate it; incomplete reads, malformed configuration, ignored observers and overflow produce an unavailable count. The field carries the count inside its copied rating, so the existing hidden-opponent boundary removes both. Ranking mathematics, groups, game totals and current exclusion explanations stay unchanged. Rankings reuses that pass's parsed removal names instead of reading configuration again. The UI labels current-field context separately from saved games and rank denominators; it starts no request or write.
-
-Identity foundation (2026-10-29): a pure checked incarnation resolver and explicit same-transaction PostgreSQL reader distinguish ordinary edits/renames from deletion and recreation. Complete bounded history and current text must agree; imported M-start history can establish only a labelled database baseline. The fixed result relays only the epoch and current revision/hash receipt. Fake connectors qualify the transaction and failure boundaries, without configured database access. The pure per-format policy now retains Include/Exclude/Use field rules by that full epoch, with strict validation, detached copies, CAS before no-op, capacity and revision-overflow checks. [Editing design](field-membership-editing.md) records both contracts and the remaining integration; these foundations do not yet change field selection or permit writes.
-
-Persistence slice (2026-10-29): both stores now apply a policy CAS only after fresh epoch, exact text, explicit version and card-hash proof, including no-ops. PostgreSQL owns READ COMMITTED before audit insertion and obtains the shared inventory claim before its format lock; empty audits roll back. Memory uses an explicit locked fixture source with policy/audit rollback and fixed provider errors. Migration 0017 is unapplied; export/check registration and home-only Activity are built in source. Root's 402 guarded checks passed with 18 skips, including 114 new cases without skips. The loop stops after this commit as requested.
-
-Selector slice (2026-10-29): home's field selection now applies the saved policy through `forge/field_policy_overlay.py`. For each current home house deck whose incarnation is proved (`pg_deck_epoch.read_many`, one read-only transaction, receipts tied to the pinned snapshot), an entry masks that deck's legacy directives; Include pins a list, Exclude takes it out as a counted manual exclusion, Use field rules restores the automatic choice. No store, an empty policy or the missing 0017 table give today's field exactly; a failed read or unproved deck keeps legacy selection with a note naming no deck and an unavailable membership/count. Member fields don't read home's policy. 25 new fixture checks pass.
-
-Edit slice (2026-10-29): a home admin now changes the field on the page. Who's in the field's membership answer carries `can_edit` (a named home admin on a home field only), and its **Change the field** panel picks one current home house list of the format and Include this list, Leave the deck out or Follow the field rules. **Preview change** (`POST /api/field/policy/preview`, `api/field_choices.py`) writes nothing: it reads the format's policy and the list's proof (the stores' new `field_policy_review`: memory's fixture source, PostgreSQL's one read-only repeatable-read transaction, needing no 0017 table) and shows the current and proposed choice with the revision (a decimal string) and proof. **Save change** (`POST /api/field/policy`) sends exactly that back; the store's audited CAS rechecks both (409 on a stale revision or changed list), Exclude needs a reason kept only in the change history, and the membership is read again; the List, Choice and reason stay disabled while a save is in flight, so its confirmation or refusal always shows. New action `field.edit` (permissions): members, outside admins and requests naming nobody are refused before any store read, in words naming nobody; hidden decks answer as missing. Before migration 0017 the preview works and says so, and a save answers 503 with `python -m decklab.db migrate`. 23 new fixture checks (API over memory store, fake-SQL review, Node UI) pass with the neighbouring modules.
-
-Fail-closed slice (2026-10-29): saved choices that can't be read no longer lapse silently. A missing 0017 table (or no store, or an empty policy) is still today's field; any other failed read, and a missing table after the same store has read that format's policy, refuse every field run and field test (`field.opponents(fail_closed=True)`, `run_field`, `variants`) with one sentence naming nobody: `POST /api/field/run` answers 503 without a job, `GET /api/field`'s `run_refused` disables Play the field with the sentence beside it, and Who's in the field's `choices_unreadable` shows fixed words with no rows or counts. Views keep the legacy selection with a note and unavailable counts; member fields never read home's choices; an unproved deck stays noted, not refused. 12 new fixture checks pass ([HISTORY.md](../HISTORY.md#field-runs-fail-closed-on-unreadable-field-choices-2026-10-29-e3-s23-fail-closed-slice)).
-
-Remaining (2026-11-11): a saved field choice used in an actual browser and real run. TODO's recorded setup receipt lists 0017 as applied by 2026-10-30; this goal performed no live migration or policy change. Disposable PostgreSQL checks belong to required CI and do not establish that live acceptance. Existing config removals record no human reason, so the view does not invent one. The separately denied E1-S12 temporary correction/poor-AI caveat remains stopped.
-
-Acceptance prepared (2026-11-18): a temporary opponent exclusion, real run
-and restoration were authorised. Browser controls could not safely establish
-the current URL, so the policy was left untouched. The browser preview/save,
-policy-backed real run and restoration remain unqualified.
-
-Awaiting: browser
-
-First slice (reserve review, 2026-10-28): a read-only Who's in the field view using the existing membership and exclusion calculations, filtered through the viewer's deck visibility before returning names or counts. Cover current lists, explicit exclusions, poor-AI reasons and missing results with fixtures. Follow with revision-checked, audited home-admin membership changes that invalidate the field view but start no games; do not change the household's real field during development. E3-S19's chosen-opponent runs are a later dependent slice, not a second membership implementation.
+**Retired (2026-12-01).** Field membership, exclusions and their editing controls have been retired with the household field. This closes the planned live exclusion and restoration check.
 
 **E3-S24** · Matt · could · S · built
 
@@ -1181,7 +1030,7 @@ Evidence:
 
 As a deck builder improving a deck with cards we already own, I want each card Forge marks as stuck or never cast to offer free pool cards that could fill its slot, and to test that swap, so that I fix weak slots for free before buying anything.
 
-- Given a card marked 'Drawn, never cast' on the Matchups tab, when the viewer may see the deck's space's inventory, then up to 5 free, castable pool cards of a similar role are offered with a note.
+- Given a card marked 'Drawn, never cast' in its deck tests on Analysis, when the viewer may see the deck's space's inventory, then up to 5 free, castable pool cards of a similar role are offered with a note.
 - Given a copy held by a built deck or intact product, then it isn't offered.
 - Given a viewer without inventory rights, then no replacements are shown.
 - Given 'Test this swap', then the variant sheet opens prefilled with the swap.
@@ -1226,22 +1075,15 @@ Built 2026-10-29: the matchup page's live box shows `job.fallback` on its own li
 
 First slice (TODO audit, 2026-10-29): Read job.fallback in web/matchups-detail.js and matchups-overview.js progress lines; Node UI fixtures for set, null and member views.
 
-**E3-S27** · Matt · should · S · built
+**E3-S27** · Matt · wont · S · not_wanted
 
-As a deck builder reading the Matchups tab, I want the "Show matchups for" picker to show each deck's colours and a small picture, so that I can pick the deck I mean by eye instead of by a shortened name.
+As a deck builder using Simulate, I want the "Show matchups for" picker to show each deck's colours and a small picture, so that I can pick the deck I mean by eye instead of by a shortened name.
 
-- Given the Matchups tab's home view, when I open "Show matchups for", then each deck shows its colour pips and a small crop of its library picture (cover card or automatic) beside its name, and the chosen deck shows the same in the closed control.
-- Given a deck whose picture can't load, then its name and pips still show, as a library tile falls back.
-- Given a keyboard or screen reader, then the picker keeps the select's behaviour: arrow keys, type-ahead, its label and the deck's full title.
-- Given only decks the viewer may see, then the picker lists nothing else (unchanged).
-
-Evidence of the gap (Matt, 2026-10-29): `decklab/web/matchups-overview.js` drawHome builds a native `<select id="mu-deck-pick">` whose options hold only `shortNames(decks)` text, with the title as a tooltip; a native option can't show art or pips. The library already has each deck's colours and picture.
-
-Built (2026-10-29): `web/deck-picker.js` `deckListbox` replaces the select with a button and popover listbox (`aria-activedescendant`, arrows, Home/End, type-ahead, Escape), drawing each deck's picture (`library.js` `deckArtThumb`, falling back to its tint) and pips; held Enter after a choice doesn't reopen it (`keyboardMenuButton`). `HOME_DECK_KEY`, `choose()` and the decks offered are unchanged. Tests: `decklab/tests/test_matchup_deck_picker_ui.py`. The two-deck Play pickers can adopt it later. See [HISTORY.md](../HISTORY.md#matchups-deck-picker-with-pictures-and-pips-2026-10-29-e3-s27).
+**Retired (2026-12-01).** The standalone Simulate page and its deck picker have been retired. Choose a deck in the library and open its **Analysis** tab.
 
 **E3-S28** · Matt · should · L · built
 
-As a deck builder whose field holds only a handful of household decks, I want to play a deck against a balanced sample of popular outside decks and read the results by colour and style, so that I know what kinds of deck it beats and loses to, not just how it ranks at home.
+As a deck builder with only one saved deck, I want outside opponents and results by colour and style so I can see what kinds of deck it beats and loses to.
 
 - Given the command line on the PC, when I run `python -m decklab.lib.forge gauntlet build`, then a catalogue is written of EDHREC's average decks for its top commanders (`core` and `upgraded`), the newest MTGJSON Commander precons and Forge's bundled 60-card decks, each fixed, screened for the AI, tagged with its colours and style, and the build prints its counts and every deck left out with why; no page request ever fetches.
 - Given EDHREC, when the build fetches, then it asks one request a second and caches the pages (average decks 30 days), and a failed fetch keeps the older copy.
@@ -1260,9 +1102,9 @@ Evidence:
 
 **E3-S29** · Matt · should · M · built
 
-As a deck builder on the deck page, I want an "Against popular decks" part on the Matchups tab, so that I can start a gauntlet run and read its groups without the command line.
+As a deck builder on the deck page, I want a "Test this deck" section for outside opponents in Analysis, so that I can start a gauntlet run and read its groups without the command line.
 
-- Given a deck page's Matchups tab, when the format's catalogue exists, then "Against popular decks" offers a sample's size, colour, style and tier choices (in a closed disclosure that says them) and a budget (Quick look, Settle it or Precise: 50, 100 or 200 games an opponent, each with its time estimate), then **Play**; before a catalogue exists it shows the command that builds one.
+- Given the tests on Analysis, when the format's catalogue exists, then **Test this deck** offers the standard outside opponents, a game budget and an estimate before starting; before a catalogue exists it shows the command that builds one.
 - Given the simulations setting, when a viewer can't start runs, then Play is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.
@@ -1280,43 +1122,37 @@ Evidence:
 
 **E3-S30** · Matt · could · M · built
 
-As a deck builder testing a swap, I want Test this change to play against a gauntlet sample, so that I know whether the change helps against outside decks as well as the household's.
+As a deck builder testing a swap, I want the saved and proposed lists to face the same opponents, seats and seeds so I can judge the difference.
 
-- Given the editor's Test this change or `forge variant`, when I choose a saved gauntlet sample as what to test against, then the changed list plays the base list's own gauntlet games (the same seeds and seats) from the gauntlet's results folder.
-- Given the answer, when shown, then it gives the difference against the sample and by group, saying it covers those sampled opponents only.
+- Given an eligible same-size main-deck edit in my space, when I choose **Test this change**, the test uses the format’s standard outside opponents.
+- Given a completed test, the result reports the paired difference and uncertainty, the opponents and games used, and the limits of that sample.
+- Given a previous test against another saved sample, I can still read its result. Starting a fresh test from the page uses the standard sample.
 
-Built (2026-11-05): the command line. `forge variant --gauntlet <sample id>|standard` (or `--against gauntlet:<sample id>`) plays the changed list on the base list's own gauntlet games (the same seeds and seats) in the gauntlet's results folder, never the field's. Its answer gives the paired difference against the whole sample and by colour, number of colours, style and tier (an opponent the catalogue didn't tag counts as Unknown), saying it covers those sampled opponents only (`forge/variants_gauntlet.py`; `variants.view`'s `groups` and `note`). Tests: `decklab/tests/test_variant_gauntlet.py`. See [HISTORY.md](../HISTORY.md#variant-tests-against-a-gauntlet-sample-2026-11-05-e3-s30-slice).
+Evidence: `decklab/lib/forge/variants_gauntlet.py`, `decklab/lib/api/variant_page.py`, `decklab/tests/test_variant_gauntlet_api.py`.
 
-Built (2026-11-05): the page. The editor's Test this change sheet offers **Popular decks (N decks, a sample)**, the format's standard sample, once `GET /api/variant/estimate?against=gauntlet` says it's available (a catalogue built on the PC; never a mirror or a trial's own precon). `POST /api/variant/run {"against": "gauntlet"}` (or `"gauntlet:<sample id>"`) saves the standard sample and starts the command line's own test (the same id) in the gauntlet's results folder, and the view, the deck's Tests of changes list, Stop and Play more find it there (`lib/api/variant_page.py`). Its opponents are public sparring decks, always shown and never linked to the matchup page. The test page adds **By group** (`web/variant.js` `vtGroups`): a small table each for colour, number of colours, style and tier, each group's bar on the page's one scale, under the caveat that every range covers those sampled opponents only. Tests: `decklab/tests/test_variant_gauntlet_api.py`, `test_web_variant.py`. See [HISTORY.md](../HISTORY.md#test-this-change-against-popular-decks-2026-11-05-e3-s30). Known limits: no browser or device check; the sheet offers only the standard sample (a saved sample by id is the API's and the command line's).
-
-Built (2026-11-20): **Try a change against this sample** on the deck's Testing tab opens the editor for that list and offers **Saved sample from Testing**. Starting that comparison requires a current successful estimate and an explicit Start. A missing sample, wrong format, failed estimate or refused start keeps the draft. Variant estimates and starts apply the Testing view's Same commander sample rules. API and editor fixtures exercise those cases and navigation away during an estimate or start.
-
-**E3-S31** · Matt · could · M · built
+**E3-S31** · Matt · wont · M · not_wanted
 
 As a player preparing against a space member's Public decks, I want E3-S19's group run of chosen opponents to reuse the gauntlet's run and group view, so that it doesn't need a second chosen-field mechanism.
 
-- Given chosen house or Public decks the viewer may see, when a group run starts, then it plays them through `run_field`'s `opponent_entries` into the ordinary results folder, so its games count in the ratings.
-- Given the results, when shown, then one view gives the deck's average against the chosen group, as the gauntlet's view does.
-
-Built (2026-11-05): `lib/forge/group.py` checks, plans, runs and views a group of up to 12 chosen decks the viewer may see (their own space's, or a Public space's; never a trial or a Beginner Box half), played through `run_field`'s `opponent_entries` into the ordinary results folder, so the games count in Rankings and the ratings; its overall row is the gauntlet's `_group`. `GET /api/field/group`, `POST /api/field/group/run` and `/stop` (`lib/api/field_group.py`) answer a hidden chosen deck as a missing one before any 403, and a group run is shown (Running list, view, Stop's answer) only to a viewer who sees every chosen deck, while it waits too. A list plays one field or group run at a time, both ways, under one lock. The Testing tab's **Against chosen decks** part (`web/field-group.js`) and `forge field <deck> --group a,b` drive it. Tests: `test_forge_group.py`, `test_field_group_api.py`, `test_field_group_ui.py`. See [HISTORY.md](../HISTORY.md#play-a-deck-against-chosen-decks-2026-11-05-e3-s31).
+**Retired (2026-12-01).** Chosen-opponent group runs have been retired with the household field. Previously saved duels remain accessible with their visible decks.
 
 **E3-S32** · Matt · could · S · built
 
-As a deck builder reading the Matchups tab, I want the "Against popular decks" part to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
+As a deck builder reading the deck tests in Analysis, I want the "Test this deck" section to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
 
-- Given a deck page's Matchups tab on a wide screen, when "Against popular decks" is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
+- Given the deck tests on a wide screen, when "Test this deck" is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
 - Given a phone or a narrow window, then the part still fills the column as it does now.
 
 Built (2026-11-03): `.gt-content`'s children kept a grid item's automatic minimum width, so the empty state's build command could push the page sideways, and on desktop the play box, text and group bars stretched across the whole wrap. In `web/gauntlet.css` the part is now one `minmax(0, 1fr)` column whose children may shrink, the build command and long names wrap, the part stops at 1,400 px (as `.mu-pair-body`), text at 72ch, the one-column play box at 40rem and the group list at 46rem; only widths and wrapping changed, so both themes and densities are as before. A headless check of a fixture page found no overflow at 500 to 2,560 px; the sideways scroll on Matt's desktop wasn't reproduced with synthetic data, so look at the live page once deployed. Tests: `decklab/tests/test_gauntlet_width_ui.py`. See [HISTORY.md](../HISTORY.md#against-popular-decks-at-the-matchups-tabs-width-2026-11-03-e3-s32).
 
 **E3-S33** · Matt · should · M · built
 
-As a deck builder, I want every Commander deck scored against the same standard sample of popular decks, with one headline figure first on its Overview and Matchups tab, so that I can compare decks, and a deck before and after a change, without reading every group.
+As a deck builder, I want every Commander deck tested against the same standard sample of outside decks so I can compare lists before and after a change.
 
 - Given a format's catalogue, when the standard sample is drawn (seed `''`; Commander 20 opponents from `core` and `upgraded`, 60-card 24 `medium` and `hard` duels), then every deck of that format gets the same opponents, the page's default choice is the standard sample, and `gauntlet play --standard` fills exactly that sample from the command line.
 - Given saved results, when the view or `GET /api/gauntlet/summary` answers, then it gives the equal-weight average over all the sample's opponents with its range, how many opponents have games out of how many, a tally of ahead, even, behind and not settled, the newest result's date, each opponent's verdict and date, and up to three hardest opponents; the summary reads saved games of the standard sample only, and never plans, estimates, saves a sample or plays.
-- Given a deck's Overview, when it's a Commander deck, then "Against popular decks" is its first strength panel (after Forge field for a 60-card deck), in the states no catalogue, not tested, partly tested, done and playing, and its button opens the Matchups part without starting anything.
-- Given a Commander deck's Matchups tab, then Against popular decks comes first, its headline above the groups, the results before the play box once there are games, and a sample other than the standard one is kept in the address (`&gsample=`) with **Back to the standard sample**.
+- Given a Commander deck, when I open the deck’s outside-opponent tests in Analysis, then I can distinguish a missing catalogue, an untested list, a partial sample, a completed sample and a running test.
+- Given the deck’s outside-opponent test, then it shows its headline above the groups, the results before the play box once there are games, and earlier evidence for other samples remains identifiable by its own opponents.
 - Given a deck the viewer may not see, then the summary answers as the missing deck's 404 before anything else; it never names a house deck, a file path or who started a run, and only an admin gets the build command.
 
 Decided (Matt, 2026-11-03): Against popular decks is Deck Lab's lead feature. The Commander standard sample is 20 opponents from `core` and `upgraded` (seed `''`), not the page's old 12 `core`; results of other samples stay visible when chosen, but the headline and summary use only the standard sample.
@@ -1326,14 +1162,14 @@ Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#against-popular-decks-first-a-
 Evidence:
 - `decklab/lib/gauntlet/sample.py`: STANDARD, standard_sample; `decklab/lib/forge/gauntlet.py`: standard, view (`overall`, `played`, `of`, `tally`, `updated`, each opponent's `verdict`)
 - `decklab/lib/api/gauntlet_page.py`: gauntlet_summary (`GET /api/gauntlet/summary`, a lazy route in `decklab/lib/feature_routes.py`), the answer's `standard` and `is_standard`; `decklab/lib/forge/cli_gauntlet.py`: `--standard`
-- `decklab/web/deck-overview.js`: deckOverviewStrength, deckOverviewGauntlet; `decklab/web/gauntlet.js`: gtHeadline, gtStandardLine, gtAddress; `decklab/web/deck.js` (Commander's Matchups order)
+- `decklab/web/gauntlet.js`: gauntletSection, gtHeadline, gtStandardLine, gtAddress
 - `decklab/tests/test_gauntlet_sample.py`: test_standard_is_twenty_core_and_upgraded_commander_decks; `test_gauntlet_summary.py`, `test_gauntlet_api.py`, `test_gauntlet_run.py`, `test_gauntlet_ui.py`, `test_deck_overview_ui.py`, `test_web_matchup_files.py`
 
 **E3-S34** · Matt · should · M · built
 
 As a deck builder who has just changed a list, I want its old popular-decks figure kept and marked out of date, and after a re-test the before and after side by side on the same opponents, so that an edit or a Forge upgrade never silently empties the result.
 
-- Given a list changed since its last standard-sample test, when the summary, the Overview panel or the Matchups part shows, then the previous list's figure stays, muted, with "The list changed since its last test (<date>). Before: <rate> (<range>)."
+- Given a list changed since its last standard-sample test, when the summary or the test on Analysis shows, then the previous list's figure stays, muted, with "The list changed since its last test (<date>). Before: <rate> (<range>)."
 - Given results from an older Forge or an older catalogue, then they're marked as such ("Results from an older Forge aren't shown.") instead of disappearing without a word.
 - Given a re-test of the changed list, then the answer shows "Before this change <rate> (<range>) · Now <rate> (<range>), same <N> opponents", and an opponent row is marked moved only when its two ranges don't overlap; no significance is claimed.
 
@@ -1342,99 +1178,48 @@ Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#against-popular-decks-kept-thr
 Evidence:
 - `decklab/lib/api/gauntlet_before.py`: fields, previous (MAX_REVISIONS, MAX_VIEWS); `decklab/lib/api/gauntlet_page.py`: _keep, the `stale_list` and `stale_older` states
 - `decklab/lib/forge/gauntlet.py`: compare, has_notes, notes_keys, older, play's note `extra`; `decklab/lib/forge/field.py`: _row, run_field's `note_extra`
-- `decklab/web/gauntlet.js`: gtBeforeLine, gtOlderLine, the Moved chip and a row's Before; `decklab/web/deck-overview.js`: the stale states ("Test the new list", "Test it again"); `decklab/web/gauntlet.css`
+- `decklab/web/gauntlet.js`: gtBeforeLine, gtOlderLine, the Moved chip and a row's Before; `decklab/web/gauntlet.css`
 - `decklab/tests/test_gauntlet_before.py`, `test_gauntlet_summary.py`, `test_gauntlet_ui.py`, `test_deck_overview_ui.py`
 
-**E3-S35** · Matt · should · M · built
+**E3-S35** · Matt · wont · M · not_wanted
 
-As a deck builder, I want Matchups renamed Testing and moved next to Decks, with a Popular decks board beside Matchups and Rankings, so that the lead feature is one click away and every deck's standing reads on one page.
+As a deck builder, I want the Popular decks board in Simulate so I can compare the saved evidence across visible decks.
 
-- Given the top bar and the phone's tab bar, then the pages read Decks, Testing, Collection, Shopping, then More; the route stays `#/matchups`, so old links still work, and nothing new drops into More.
-- Given the Testing page, when Popular decks is chosen (kept in `?view=`, Commander first), then each deck the viewer may see has a row: its standard-sample figure and range, "N of M" opponents, games, how old it is, its hardest opponent and a Details link to its Matchups part; hidden decks are left out entirely, and the board is labelled as not a rating, apart from Rankings.
-- Given a row, then its own Play runs the standard sample through the usual simulations check; there's no Play all.
-
-Decided (Matt, 2026-11-03): yes, rename Matchups to Testing and move it next to Decks, with the Popular decks board.
-
-Current entry (2026-11-22): **Simulate** is in More. The deck and its proposed changes link to simulations in context, with **Against popular decks** as the leading choice. The board and its existing links still use `#/matchups`. [Feature focus review](feature-focus-review-2026-11-22.md)
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#testing-next-to-decks-with-the-popular-decks-board-2026-11-03-e3-s35)). The nav reads Decks, Testing, Collection, Shopping, More (a member's leaves out Shopping; `TAB_COUNT` stays 4), in the top bar and the tab bar alike; Testing is still `#/matchups`, and `#/testing` opens it with the address rewritten. Its heading, crumbs and tab title say Testing, and the deck page's Matchups tab is called Testing too (its key stays `matchups`, so `?tab=matchups`, `?tab=testing` and `?part=field|gauntlet` open it); "matchup" stays the word for one pairing. Popular decks is the page's first and default view (Popular decks, Matchups, Rankings, kept in `?view=`, else `testing.view`), Commander first (`testing.popularFormat`). `GET /api/gauntlet/board?format=commander|constructed` lists only the decks `guard.visible_decks` lets the viewer see (hidden ones never read, counted or named; Beginner Box halves and pairings left out), each its Planned list's standard-sample standing from the summary's own logic (`_summary_of`): overall and range, played of the sample, games, updated, hardest opponent, `before` and `older`, and the states `untested`, `partial`, `done`, `stale_list`, `stale_older` and `unreadable`, sorted by figure, then the out-of-date states, untested and unreadable. Rows are cached on their own result-file and run-note stamps (`forge/gauntlet.stamps`, `noted`), answers per format, viewer space and public spaces for up to 10 minutes; the history walk for an untested list runs at most 8 times a request, the rest said as "still being looked at". It never plans, estimates or plays, and carries no inventory fields, revisions or Rankings numbers. Each row has Details (the deck's Testing tab at the popular-decks part) and its own Play (`POST /api/gauntlet/run` with `expected_card_sha`, the standard sample at `fixed:100`, after a question), shown only when the simulations setting allows and nothing of that list waits or plays; there's no Play all. The intro says a figure isn't a rating and Rankings are separate. Known limits: no device check; partly tested rows rank by their figure among complete ones.
-
-Evidence:
-- `decklab/lib/api/gauntlet_board.py`: board_view, clear_cache, MAX_WALKS; `decklab/lib/api/gauntlet_page.py`: _summary_of; `decklab/lib/forge/gauntlet.py`: stamps, noted; `decklab/lib/feature_routes.py`: the `("gauntlet","board")` route
-- `decklab/web/gauntlet-board.js`, `gauntlet-board.css` (`gb-`); `decklab/web/shell.js`, `core.js` (nav order, Testing), `app.js` (`#/testing`), `deck.js` (the Testing tab), `matchups-overview.js` (the three views)
-- `decklab/tests/test_gauntlet_board.py`, `test_gauntlet_board_ui.py`, `test_shell_ui.py`, `test_feature_ui.py`, `test_deck_page_ui.py`
+**Retired (2026-12-01).** The standalone board has been retired. Find the standard outside-opponent result in the library and open **Analysis** for its opponents, games and uncertainty.
 
 **E3-S36** · Matt · could · S · built
 
-As a deck builder browsing the library, I want a Commander deck's popular-decks figure in its empty Forge slots and a sort by it, so that I can see which decks are strongest without opening each one.
+As a deck builder browsing the library, I want each deck’s outside-opponent figure and a way to sort by it so I can choose a deck to investigate.
 
-- Given a Commander deck with standard-sample results, when the library shows it (tile line, lab row, detail pane), then the figure is shown labelled "vs popular", linking to its Testing tab's popular-decks part; a 60-card deck gets it as a second line in the detail pane.
-- Given the library's sorts, then "Strongest vs popular decks" orders decks by that figure, untested decks last.
+- Given a Commander or 60-card deck with standard-sample games, the library shows the evidence against popular decks and links to that deck’s tests in Analysis.
+- Given the strength sort, the library orders tested decks by their outside-opponent figure. It distinguishes an untested deck from results for an earlier list or results that have no usable rate.
+- Given a hidden deck, the answer omits its name and result.
 
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#popular-decks-standing-in-the-library-2026-11-03-e3-s36)). `GET /api/library/gauntlet` gives each deck the viewer may see (the board's `guard.visible_decks`, no Beginner Box half) its Planned list's standard-sample standing, from the board's own rows and caches (`gauntlet_board.standing`: a library load and a board load of one viewer build once): format, state, figure and range, played of the sample, games, updated, `before` and `older`, with each format's catalogue state and sample size; no hardest opponent, playing state, title, inventory fields or revisions. A format that can't be worked out is said as an error and its decks are left out, never shown as untested. The library reads it once a draw (`web/library-gauntlet.js`): a Commander tile's Forge line and lab row's Forge cell show the figure ("vs popular decks"; the cell `—` when untested, blank while loading), a figure from before the list's last change muted with "before the last change"; the detail pane has it as a Commander deck's hero figure and a 60-card deck's second block, with **Popular decks view** (the Testing tab's popular-decks part), the board's out-of-date words, or "Not tested against popular decks yet."; the sort **Strongest vs popular decks** ranks current figures by rate, then out of date, untested and unreadable. visual-design.md 4.1 and 4.2 changed with it (the Commander cell is no longer blank). Known limits: tiles and rows have no inner link (they're links already); the order settles once the numbers arrive; no device check.
+Evidence: `decklab/lib/api/library_gauntlet.py`, `decklab/web/library-gauntlet.js`, `decklab/tests/test_library_gauntlet.py`.
 
-Evidence:
-- `decklab/lib/api/library_gauntlet.py`: library_gauntlet_view; `decklab/lib/api/gauntlet_board.py`: standing; `decklab/lib/feature_routes.py`: the `("library","gauntlet")` route
-- `decklab/web/library-gauntlet.js` (libLoadGauntlet, libGauntlet, libGauntletLine, libGauntletRowCell, libDetailGauntlet, libGauntletRank); `decklab/web/library.js` (LIB_SORTS, sortDecks, deckRowForge); `library.css` (`lib-gauntlet`)
-- `decklab/tests/test_library_gauntlet.py`, `test_library_ui.py`
-
-**E3-S37** · Matt · could · S · built
+**E3-S37** · Matt · wont · S · not_wanted
 
 As a deck builder saving an edit, I want to choose to re-test the deck against popular decks after saving, so that the before and after (E3-S34) is ready without a second visit.
 
-- Given the editor, when I save with "Test against popular decks after saving (same <N> opponents)" ticked (unticked by default), then the standard sample's run starts after the save, through the simulations setting, sending the saved list's `expected_card_sha`.
-- Given a refused run (paused, not allowed, a run already waiting), then the save still stands and the reason is shown, naming nobody.
-- Given a Commander deck, then the choice is offered too.
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#test-against-popular-decks-after-saving-2026-11-03-e3-s37)). The full editor of a saved deck's Planned list (not a new deck, Quick or the Play-now list), Commander and 60-card alike, offers "Test against popular decks after saving (same 20 opponents)" (24 for 60-card) beside the field re-test once the list is changed and `GET /api/gauntlet/catalogue` (read once then, not on a look) says the format's catalogue has a standard sample (its answer gained `standard`, drawn and never saved, with its `opponents`). It's unticked by default and remembered per profile on this device (`local` `editor.testPopular.<profile>`), outside the draft and its history; while the simulations setting refuses, it's shown unticked and disabled with the setting's reason (the remembered tick is kept for when runs are allowed again), and it's offered only once the Planned list itself changes (a prose or details edit asks for no run). Ticked, the save review says "Then tests the saved list against the same 20 popular decks (about 2,000 games)." and, after a confirmed save, one `POST /api/gauntlet/run` (the board's Play: the standard sample at `fixed:100`) is sent with the saved Planned list's `expected_card_sha`, the gate checked again. The editor's "Deck saved" box (or the deck page's saved box after Save & view) says it was requested or why not (the setting's reason, the server's own words for 403/409/503, an unconfirmed list or a lost answer), with **Popular decks view** (the deck's Testing tab at its popular-decks part); a refusal never retries, fails or undoes the save or the later draft. Known limits: a remembered tick asks for a run on every save of a changed list (one job a saved list; the server refuses a second while one waits); no device check.
-
-Evidence:
-- `decklab/web/editor-forge.js` (mountEditorPopularChoice, editorPopularCatalogue, editorPopularReviewLine, queueEditorPopularTest, editorRetestNotice, observeEditorRetest's slot); `decklab/web/editor-save.js` (doSave, drawReview); `decklab/web/editor-deckpage.js` (savedBox)
-- `decklab/lib/api/gauntlet_page.py`: catalogue_view's `standard`
-- `decklab/tests/test_editor_retest_ui.py` (8 new), `test_gauntlet_api.py`
+**Retired (2026-12-01).** Saving a deck no longer queues a field or outside-opponent test. Start the saved list’s benchmark from **Analysis**, or test an eligible proposed change before saving it.
 
 **E3-S38** · Matt · should · M · built
 
-As a deck builder, I want larger popular-decks runs, up to every playable deck of the chosen tiers for Commander, run overnight, so that the figure is as wide and as tight as the catalogue allows.
+As the operator testing a larger sample, I want to estimate the work before starting it and keep the server awake throughout the run.
 
-- Given the deck page's choices, then Commander offers 6, 12, 20, 40 or All (every playable deck of the chosen tiers, colours and styles, both of a commander's decks included) and 60-card 12, 24, 36, 72 or 144, at 50, 100 or 200 games an opponent; the API takes 1 to 300 opponents (`MAX_SIZE`), or `all` for Commander only, and refuses anything else with a 400.
-- Given a choice, then the run's opponents, new games and time estimate show above Play, and when the high estimate is over 2 hours the page says plainly it's an overnight run and that Deck Lab keeps the PC awake while it plays; drawing, planning and estimating All costs no more than a normal sample.
-- Given a gauntlet run playing, then the keep-awake check counts it as busy, holding a sleeping server PC awake until it ends.
-- Given the command line, then `gauntlet sample|plan|play|view --size all` draws All too; an All sample has its own id, never shared with a normal sample.
+- Given a Commander catalogue, the command-line `gauntlet plan`, `play` and `view` commands support a larger sample or all playable decks of the chosen tiers. Sampled decks and game budgets are explicit.
+- Given an active gauntlet run, Deck Lab counts it as busy and holds the sleeping server awake.
+- Given a new test on a deck’s Analysis tab, the benchmark uses the standard sample for its format. Historical results for other samples remain available.
 
-Decided (Matt, 2026-11-03): the page offers runs up to every playable deck of the chosen tiers for Commander (about 201 in the catalogue: 59 core, 110 upgraded, 32 precon), run overnight; 60-card has no All (about 1,280 decks).
+Evidence: `decklab/lib/forge/cli_gauntlet.py`, `decklab/lib/forge/gauntlet.py`, `decklab/lib/keepawake.py`.
 
-Now: built 2026-11-03 alongside E3-S33 ([HISTORY.md](../HISTORY.md#against-popular-decks-first-a-standard-sample-and-a-headline-2026-11-03-e3-s33-e3-s38)). Real overnight throughput isn't measured yet (TODO.md, `FG#4`).
+**E3-S39** · Matt · wont · M · not_wanted
 
-Evidence:
-- `decklab/lib/gauntlet/sample.py`: every, sample_id's `every`; `decklab/lib/forge/gauntlet.py`: draw's `size="all"`
-- `decklab/lib/api/gauntlet_page.py`: SIZES, MAX_SIZE, OVERNIGHT_MINUTES, the budgets' `overnight`
-- `decklab/lib/server_run.py`: _forge_runs_busy (the keep-awake provider)
-- `decklab/web/gauntlet.js`: gtRunTime, gtMinutesWords
-- `decklab/tests/test_gauntlet_sample.py`: test_every_is_all_the_playable_decks_and_has_its_own_id; `test_gauntlet_api.py` (sizes, `all`, overnight, the keep-awake provider), `test_gauntlet_ui.py`
+As a deck builder considering a precon, I want a separate trial deck type for testing its published list before buying the cards.
 
-**E3-S39** · Matt · should · M · built
+**Dedicated trial creation retired (2026-12-01).** A collector can use a published precon list in New deck, save it as an ordinary idea and test the list in Analysis. Recording an owned precon goes through Collection’s intake preview.
 
-As a deck builder thinking of buying a precon, I want to test a published precon my space doesn't own in Forge against our own decks and popular decks, so that I know whether it's worth buying before I buy it.
-
-- Given someone who may add decks in a space (home's Matt and User1; a member in their own space), when they choose a precon in Testing's **Try a precon…** (or **Try it in Forge** in Precons we could build), then it's saved as an ordinary `idea` deck of that space with a `- **Trial:** precon <FILE>` line and opens at its Testing tab; nothing goes into the collection, and a second trial of the same precon in that space opens the first.
-- Given a trial deck, then it's a normal private deck of its space: every deck and Forge-results privacy rule applies unchanged (a viewer outside the space gets the missing deck's 404, a space they can't see the hidden collection's 403), and starting a run follows the simulations setting, whose reason the sheet shows, naming nobody, when this viewer can't start one.
-- Given a precon whose list is too small for the 60-card field and gauntlet (not Commander, under 60 cards), then it can't be tried and the reason is shown.
-- Given a trial deck, then its own field and gauntlet runs play as any deck's, but it's never another deck's field opponent, a Rankings node, a missing card on Shopping or in the shop snapshot, an arrival notice, a Tables out of date row, or a choice in the play, Game log, Build decks or usual-opponents pickers; it stays in the library (a **Trying out** group), the Popular decks board ("Not owned"), Play a matchup's picker and search.
-- Given a trial deck's gauntlet, then its own precon's catalogue copy is left out of its sample, and no house list ever plays or counts games against an identical list.
-- Given a trial deck's Overview, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
-
-Decided (Matt, 2026-11-03): a trial is a deck, not a virtual id: an ordinary `idea` deck of its space marked by its Trial line, so no new privacy exemption is needed. Runs follow the simulations setting, with no new run permission; making a trial needs only `deck.create`. After buying, Add a precon offers to retire the trial, and the bought deck keeps its games because results follow the list.
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#try-a-precon-before-buying-it-2026-11-03-e3-s39)). A status other than idea removes the Trial line (someone is building it). A trial made with the default title leaves the bought deck "<title> 2". Known limits: no device check; the owned deck of the same precon isn't worked out (`owned_deck` is always null).
-
-Evidence:
-- `decklab/lib/decks/trial.py`: parse_trial, format_trial, set_trial, trial_of; `decklab/lib/decks/__init__.py`: list_decks's `trial`; `decklab/lib/decks/edit.py`: set_status
-- `decklab/lib/api/precon_trial.py`: trial_view, start_trial, keep_trial, trials; `decklab/lib/api/precon_coverage.py`: built_list, create_idea, kind_and_cards, why_not_testable; `decklab/lib/api/precons.py`: add_precon's and plan_add's `trials`, _free_title; `decklab/db/inv_collection.py`: the add-precon line; `decklab/lib/feature_routes.py`: the `("precons","trial")` routes
-- `decklab/lib/forge/field.py`: _field, _opponents; `decklab/lib/forge/rankings.py`: _catalog, _without_trials; `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`: _keep, job_key, _answer, run_gauntlet; `decklab/lib/api/gauntlet_board.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
-- `decklab/lib/pool.py`: stale_tables; `decklab/lib/inventory/refresh.py`: table_blockers, plan_texts; `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/play_records.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
-- `decklab/web/precon-trial.js` (openTrialSearch, openTrialPrecon, ptrTestingButton, ptrCoverageAction, ptrDeckNotice, ptrKeep, ptrTrialsPart, ptrRetireTrial); `library.js` (the Trying out group), `gauntlet-board.js`, `matchups-overview.js`, `precon-coverage.js`, `deck-overview.js`, `deck-retirement.js` (onRetired), `editor-deckpage.js`, `collection.js`
-- `decklab/tests/test_precon_trial.py`, `test_precon_trial_exclusions.py`, `test_precon_trial_gauntlet.py`, `test_precon_trial_ui.py`
+Earlier trial decks keep their IDs, lists, visibility and saved results. While marked as trials they stay outside purchase and packing plans, and the benchmark still excludes their own published precon. On Cards, a collector with edit access can choose **Keep as a deck idea** to use the list for planning. The ordinary retirement action remains available. [Published-list starter](../web/editor-import.js) · [Earlier trial decks](../lib/decks/trial.py) · [Trial exclusions](../tests/test_precon_trial_exclusions.py)
 
 **E3-S40** · Matt · should · L · built
 
@@ -1471,14 +1256,12 @@ bounded live qualification, preserving explicit unsupported-card limits.
 
 **E3-S41** · Matt · could · M · built
 
-As a deck builder tuning a mana base, I want the practice games to name the spells my mana fails and to try one-land swaps, so that I know which plain-basic change helps most.
+As a deck builder tuning a mana base, I want to see which spells wait for a colour, so I can choose a change to investigate.
 
-- Given a deck's Practice tab, when the practice games have run, then the colour panel lists the worst few spells by the share of turns each sat in hand with enough mana but unpayable colours, with the average turns waited, labelled a simulation estimate.
+- Given a deck's opening and mana results in Analysis, when the model has run, then the colour panel lists the worst few spells by the share of turns each sat in hand with enough mana but unpayable colours, with the average turns waited, labelled a simulation estimate.
 - Given the same list and seed, then the per-spell figures are identical for one worker and for many.
-- Given the Practice tab, when I ask for a what-if, then the list is replayed on the same seed with one basic of each of the deck's colours replacing a named cut, and with one always-tapped land replaced by a basic; the changes in stuck, colour screw, flood and mana used are shown.
-- Given no change beats a stated threshold, then no best change is named.
 
-Gap: the practice games report colour screw and stuck only as deck totals, and have no what-if runs. E3-S04 covers the deck-level figures, E3-S01 the land verdict and colour-source check, and E3-S25 free dual lands. From the product review of 2026-11-10, compared with Salubrious Snail's Color Analyzer and Tap Analyzer.
+The deck page retired the one-basic-land experiment on 1 December. The per-spell colour waits remain available.
 
 First slice: per-spell castability only: per-card counters in `decklab/lib/goldfish/engine.py`, a `cards.castability` list in `results.py`, a `GOLDFISH_VERSION` bump in `runs.py` and a "Spells the mana fails most" disclosure in `decklab/web/practice.js`.
 
@@ -1488,8 +1271,8 @@ Built (2026-11-11): the colour panel names up to five spells by simulated unpaya
 
 As a deck builder balancing a deck's roles, I want free owned cards by role for 60-card decks and, for Commander, the range comparable decks run beside each target, so that I fill a thin role from what we own.
 
-- Given a casual 60-card deck whose space's inventory I may see, when I open a role on its Stats tab, then free pool cards are listed, in the colours of the list's non-land cards, with no Commander-legality filter and no target claimed; anyone else gets a Commander deck's 403 or 404.
-- Given a Commander deck and a gauntlet catalogue, when I open its Stats tab, then each role shows a low, typical and high count from same-tier catalogue decks, with the catalogue's build date, deck count and "a range, not a recipe"; the cited target stays first.
+- Given a casual 60-card deck whose space's inventory I may see, when I open a role on its Analysis tab, then free pool cards are listed, in the colours of the list's non-land cards, with no Commander-legality filter and no target claimed; anyone else gets a Commander deck's 403 or 404.
+- Given a Commander deck and a gauntlet catalogue, when I open its Analysis tab, then each role shows a low, typical and high count from same-tier catalogue decks, with the catalogue's build date, deck count and "a range, not a recipe"; the cited target stays first.
 - Given no catalogue or too few comparable decks, then the page says so and shows no band.
 
 Gap: free cards by role and the role targets are Commander only (E9-S26); 60-card decks already show the role bars, and E2-S21 rules out legality checks there. From the product review of 2026-11-10, compared with Playgroup.gg's Deck Template checker. Needs Matt's decision: E9-S26's decision allows the commander's own EDHREC average beside the targets; whether a range from the gauntlet's same-tier decks, sparring partners and not advice, may sit there too.
@@ -1500,22 +1283,12 @@ Built (2026-11-11): Free cards by role supports ordinary casual lists using the 
 
 **E3-S43** · Matt · could · S · built
 
-As the person who runs the gauntlet, I want to see when the popular decks list was built and what a rebuild would change, so that a rebuild never orphans results by surprise.
+As the operator maintaining the outside-opponent catalogue, I want to know when it was built and what rebuilding it would change.
 
-- Given a built catalogue, when I open Testing's Popular decks board or a deck's Against popular decks, then one muted line reads "Popular decks list built <date>", with its short sha.
-- Given a catalogue older than a stated age, then the line adds a plain note of its age; it never asks for a rebuild.
-- Given a saved catalogue, when I run `python -m decklab.lib.forge gauntlet build`, then before saving it prints how many opponents' lists changed and whether the standard sample would change.
-- Given `gauntlet export FILE` on one PC and `gauntlet import FILE` on another, then the catalogues and saved samples arrive with a verified sha, playable decks are screened again, and no house deck's results are included.
+- Given a built catalogue, the deck’s outside-opponent test shows its build date and short hash. A catalogue at least 90 days old shows its age.
+- Given a previous catalogue, `gauntlet build` reports changed, added and removed opponents and whether the standard sample would change.
 
-Status: partial. Now: the first slice is built (2026-11-10; [HISTORY.md](../HISTORY.md#when-the-popular-decks-list-was-built-and-what-a-rebuild-would-change-2026-11-10-e3-s43-first-slice)): the muted "Popular decks list built <date> (<short sha>)" line on the Popular decks board and a deck's Against popular decks, with its age from 90 days old and never a request to rebuild (`gauntlet_page.catalogue_stamp`, `gtBuiltLine`), and `gauntlet build`'s printed difference before saving and on a dry run (opponents' lists changed, joined, left; whether the standard sample would change: `lib/gauntlet/catalogue.difference`). Left: `gauntlet export FILE` / `gauntlet import FILE` (catalogues and saved samples with a verified sha, playable decks screened again, no house results), which waits for Matt's decision on `FG#4` (copy the development PC's catalogue to the server, or build its own).
-
-Decided (Matt, 2026-11-13): each PC builds its own catalogue (`FG#4` builds the server's with `gauntlet build`), so criterion 4's `gauntlet export`/`import` isn't wanted and is withdrawn; the story is complete with criteria 1-3.
-
-Withdrawn criterion 4 (kept for the record): `gauntlet export FILE` / `gauntlet import FILE` (catalogues and saved samples with a verified sha, playable decks screened again, no house deck's results). It waits for Matt's decision on FG#4: copy the development PC's catalogue to the server, or build its own there. Criteria 1-3 (the built line on the board and Testing tab, the age note from 90 days, and gauntlet build's printed difference) are done.
-
-Gap: the catalogue already records its build date and sha (E3-S28), and E3-S34 explains results a rebuild set aside; there is no export or import yet. From the product review of 2026-11-10. Needs Matt's decision: whether `FG#4` copies the development PC's catalogue to the server or builds its own as planned.
-
-First slice: the date line and the build difference only: the catalogue's `built` date and short sha in `decklab/lib/api/gauntlet_board.py`, drawn in `decklab/web/gauntlet-board.js` and `gauntlet.js`, and the printed difference in `decklab/lib/forge/cli_gauntlet.py`.
+Each PC builds its own catalogue (Matt, 2026-11-13). See the [catalogue design](gauntlet.md).
 
 **E3-S44** · Matt · could · M · built
 
@@ -1536,7 +1309,7 @@ Built (2026-11-11): forge game A B --game N (the saved zero-based number) or --p
 
 As a deck builder reading Forge results, I want to see how a deck develops round by round in its simulated games, and a command-line check that two identical lists test as equal, so that I can tell why a deck loses and trust a tested swap's range.
 
-- Given games played after this is built, when I open a deck's Testing tab, then it shows the median and spread of lands in play and cards drawn for rounds 1 to 10, labelled as simulated Forge games; a matchup with a side I may not see is left out, as for token peaks.
+- Given games played after this is built, when I open its saved Forge results in Analysis, then it shows the median and spread of lands in play and cards drawn for rounds 1 to 10, labelled as simulated Forge games; a matchup with a side I may not see is left out, as for token peaks.
 - Given a list whose saved matchups carry no tally, when the part is shown, then it says there are no tallied games yet.
 - Given `forge variant` with a placebo option, when the unchanged list plays through the paired pipeline, then the result goes only to the experiments area, and a same-seed run is reported against the pair's engine-check noise floor, not as an exact zero.
 
@@ -1550,7 +1323,7 @@ Built (2026-11-11): versioned optional round histograms, strict protocol validat
 
 As a deck builder without statistics training, I want a result to warn me when many of its games stalled or its sample is thin, so that I don't act on a figure that rests on too little.
 
-- Given a matchup where games ending in a time limit, a draw or an error exceed a stated share, when I read it on the page or the command line, then one caution line says so with the split by who went first; its field and gauntlet rows show it too.
+- Given a matchup where games ending in a time limit, a draw or an error exceed a stated share, when I read it on the page or the command line, then one caution line says so with the split by who went first; its gauntlet rows show it too.
 - Given a popular-decks group row below a stated minimum of opponents or games, when shown, then it is muted and says it has too few.
 - Given a token suggestion resting on few games that made the token, when shown, then it says so.
 - Given the popular-decks part, when shown, then it says how many catalogue decks of each colour and style the AI screen left out, and calls its hardest opponents "lowest observed" unless their range clears 50%.
@@ -1566,7 +1339,7 @@ Built (2026-11-11): a declared10% engineering caution threshold adds one stalled
 As Matt, the household admin, I want a run that a restart cut short to be offered back to whoever started it, so that a long run isn't quietly left half played.
 
 - Given runs playing or queued, when `python -m decklab.update` reaches its restart, then it stops with a plain message naming what is busy unless `--force`.
-- Given a field, gauntlet or variant run stopped by a restart or a crash, when its starter next opens Deck Lab, then the run activity icon's details offer "Unfinished run: Play the rest" and Dismiss, only to that starter and only for decks they may still see.
+- Given a supported checkpointed deck test interrupted by a restart or a crash, when its starter next opens Deck Lab, then the run activity icon's details offer "Unfinished run: Play the rest" and Dismiss, only to that starter and only for decks they may still see.
 - Given Play the rest, when pressed, then the original request passes the usual permission and simulations-setting checks and is planned again from the saved games, so nothing is played twice.
 - Given a run that finished or that a person stopped, when its starter returns, then no offer is shown; nothing ever starts by itself.
 
@@ -1595,12 +1368,14 @@ Built (2026-11-11; Matt approved OPEN feature defaults): explicit CLI `--size-ch
 
 As a Commander deck builder, I want to test my deck head to head against the popular builds of its own commander (EDHREC's core and upgraded average decks, and a published precon with the same commander, when the catalogue has them), so that I know whether my take plays better than the common one, without treating those lists as advice.
 
-- Given a Commander deck, when I pick "Same commander" on its Testing tab, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
-- Given a 60-card deck, then the choice isn't offered and the API refuses it.
+- Given a Commander deck, when the operator selects `--same-commander` with the gauntlet CLI, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
+- Given a 60-card deck, the same-commander option is unavailable.
 - Given a trial deck (E3-S39), then its own precon is never one of its opponents.
-- Given the catalogue holds no deck with that commander, then the choice says so instead of starting an empty run.
+- Given the catalogue holds no matching deck, the operator sees that no opponents are available.
 
 Built (2026-11-12): a Commander deck's Against popular decks offers **Which decks: A balanced sample | Same commander**. Same commander plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order, a double-faced commander by its front face, case ignored), core, upgraded and precon alike, most popular first (`sample.same_commander`, `commander_key`, `commanders_of`; `forge.gauntlet.same_commander`). Its sample id hashes the commander key, so it never matches a balanced or All sample's, and once played it's saved like any other sample. `GET /api/gauntlet?commander=same` and `POST /api/gauntlet/run` read the commanders from the deck's own Commander section, never from the request; any other value, a 60-card deck, a deck without a commander, and a size, colour, style, tier or saved sample sent with it get 400, after a hidden deck's 404. A trial's own precon is left out. With no matching deck the choice says so and is disabled, and a run is refused instead of starting empty. The CLI has `gauntlet plan|play|view <deck> --same-commander`. Tests: `decklab/tests/test_gauntlet_same_commander.py` (20, sample to Node-DOM UI), with the neighbouring gauntlet modules passing. That implementation check used fixtures; live results were qualified separately below.
+
+**Current (2026-12-01).** New deck-page tests use the standard outside opponents. Read previously saved same-commander results in Analysis. The command line still supports `--same-commander`.
 
 Live coverage qualified through HomeOps (2026-11-18, after the replay gate):
 the rebuilt catalogue supplied four matching entries representing three
@@ -1618,7 +1393,7 @@ Awaiting: tested list history
 
 As a deck builder tuning a deck over many edits, I want a short timeline of the deck's popular-decks figure for each earlier list that has standard-sample games, with what changed between them, so that I can see which edits actually helped.
 
-- Given a deck with several tested earlier lists, then its Testing tab lists up to eight of them, newest first, each with its date, figure, range and opponents counted.
+- Given a deck with several tested earlier lists, then its test history in Analysis lists up to eight of them, newest first, each with its date, figure, range and opponents counted.
 - Given two neighbouring lists, then their step compares only the opponents both were tested against, with the cards added and taken out between them; a pair with no shared opponents is left uncompared.
 - Given a list tested only under an older Forge, catalogue or pilot, then it's listed muted, without a figure.
 - Given the search stops at a bound, then the timeline says it isn't every list.
@@ -1646,9 +1421,9 @@ Built (2026-11-12): `decklab/lib/forge/views.py`'s `clock(games, side)` gives th
 
 **E3-S52** · Matt · should · S · built
 
-As a deck builder reading the Popular decks board, I want to see when games were played but Forge could not give a strength figure, so I can tell whether running more games would answer my question.
+As a deck builder reading the standard outside-opponent result, I want to see when games were played but Forge could not give a strength figure, so I can tell whether running more games would answer my question.
 
-- Given 20 opponents with 100 saved games each and every result flagged as nonmeaningful, then the board and library detail report the played coverage and why the figure is unavailable. They show neither a percentage nor the invitation for an untested list.
+- Given 20 opponents with 100 saved games each and every result flagged as nonmeaningful, then Analysis and the library detail report the played coverage and why the figure is unavailable. They show neither a percentage nor the invitation for an untested list.
 - Given some usable opponents, then the figure still uses only eligible results. A new list with zero games and a list with games in only one seat each get wording that describes their own evidence.
 
 Built (2026-11-20): the Popular decks board, Library detail and deck Testing tab show saved coverage and the reason when a rate is unavailable. Results flagged by Forge, results with games in only one seat and zero-game lists have distinct messages. Mixed samples label the evidence used for the rate. Synthetic fixtures cover the 20-opponent, 2,000-game flagged result. FG#4 owns the engine investigation.
@@ -1687,9 +1462,7 @@ As a player taking a Commander deck to a social night, I want to test it against
 - Given one saved Commander deck I may see, when I choose a lineup, then the preview names three engine-supported published precons and shows their list sources, the games still to play and the estimated time. Starting follows the existing simulation policy and explicit confirmation.
 - Given the run finishes, then its results name the lineup and verified game counts, show the deck's results across the seat rotations and sit beside the other four-player simulations. The existing 1v1 Against popular decks figures stay tied to their own games.
 
-**Gap.** Against popular decks (E3-S28) uses published lists in 1v1. Four-player pods (E9-S11) take four distinct visible saved decks. A player with one deck needs to create the other three in their library to test that lineup.
-
-**First slice.** Offer a curated lineup from the existing catalogue and use the current pod preview, engine admission, rotation and result flow. Check the route, privacy and a representative lineup with fixtures. Qualify an actual run in an approved idle window.
+**Gap.** The published lineup still needs a real, rotated Forge run in an approved idle window. The catalogue and result fixtures cover players with a single saved deck.
 
 **Now (2026-11-21).** Four-player pods offers a published-precon lineup with one saved deck and three stock lists from the Forge-screened catalogue. Review the sources, remaining games and estimate before Start. Saved results include the tested deck's record by starting seat.
 
@@ -1697,53 +1470,48 @@ Awaiting: approved idle forge run
 
 ## E4: Get ready, play and learn
 
-This epic covers getting physical decks onto the table and learning from the games played: choosing the decks, pulling and sleeving the cards from home's shared pool on Build decks (#/assembly, the packing plan), reading a deck's How to play and practising opening hands, playing with sideboard plans, and recording the result on the Game log (#/play). Each game is seen only by the spaces whose decks it names, a side whose deck the viewer may not see shows only as words such as "one of the home decks", and each space changes only its own side (E10-S32). Teaching the rules is left to products like the Beginner Box, so Deck Lab keeps teaching minimal. User1 uses Deck Lab on her phone, so Build decks and the Game log on a phone matter most.
-
-Open: E4-S19.
+Players choose decks, pull and sleeve cards with the packing plan, check stand-ins, read the deck’s play guide and practise opening hands. The [simplification plan](product-simplification.md#1-retire-at-the-table) retired the real-game screens and recording APIs on 1 December 2026. Historical games and sideboard plans remain available through the viewer-scoped download (E10-S24 and E10-S32).
 
 **E4-S01** · Matt · must · L · built
 
-As a player getting ready for a game at home, I want one list of what to pull, move and put back to assemble the decks we're about to play from the shared pool, with each physical copy counted once, so that the decks can go together tonight without hunting through storage or double-booking a card.
+As a collector, I want one list of what to pull, move and put back when assembling decks from my physical collection, so I can pack them together and count each copy once.
 
-- Given one or more home decks selected (up to 12), when the plan is worked out, then each deck shows steps for sleeves, pull from storage, move from other decks, basics, tokens, put back and pack, and no physical copy is assigned twice.
-- Given a needed card held by a built deck or intact product outside the plan, then 'Copies reserved elsewhere' names the holder. A move is planned only for copies released by a donor deck whose revised saved list is also selected; selecting an unchanged donor or an intact product doesn't free its cards.
-- Given the plan is opened from a home deck page's More menu, then that deck is preselected with the list shown (Planned or Play-now).
-- Given a deck outside home's space, then the plan refuses it: as a missing deck when the viewer can't see it, else with the plain reason that Build decks is for home's decks. Anyone outside home gets 403 for the whole plan.
+- Choose one to twelve decks in the collector’s space. If two selected decks each need a card and one loose copy exists, the preview shows which deck receives it and one copy still missing.
+- A built deck or intact product outside the plan reserves its cards. A selected donor can release a physical copy when its revised list no longer needs it. The transfer identifies the card, quantity, source and destination with any recorded printing. The final build review shows the transfers before confirmation.
+- Open **Build deck** or **Review box** on a deck to preselect its current list. **Collection → Pack decks** opens the collector’s checklist.
+- A separate collection supplies its own copies, kit, tokens and storage locations. A public reader cannot use another collection’s packing controls.
 
-Now: Built 2026-10-15, with the reservation rule above. Physical-device testing remains with E2-S22.
+Built originally for home on 15 October 2026. The [Collection packing workflow](../README.md#collection-and-physical-play) now serves personal spaces too. Physical-device testing remains with E2-S22.
 
 Evidence:
-- `decklab/web/assembly.js`: packDeck, renderAssemblyPlan ('Copies reserved elsewhere')
-- `decklab/lib/api/assembly.py`: MAX_DECKS, _preview, _deck_sections, plan_counts, require_sees_home_records
-- `decklab/web/deck.js`: deckBuildLink, the head's Build deck or Review build button with the deck and list
-- `decklab/tests/test_collection_assembly.py`: AssemblyTests
+
+- `decklab/lib/api/assembly.py` works out each deck’s steps and total shortages.
+- `decklab/web/deck.js` links to the packing workflow for the deck and selected list.
+- `decklab/tests/test_collection_assembly.py` exercises allocation and the shared pool.
 
 **E4-S02** · User1 · should · M · built
 
-As a player packing a deck alongside Matt, I want my progress through the packing plan to be the same on whichever device either of us is holding, so that we can split the pulling between us and not lose our place if the phone locks or we switch to the iPad.
+As a collector, I want to reopen my packing checklist with the same profile so I can pick up the physical work where I left it.
 
-- Given a card ticked on one device, when the same plan is opened on another device, then it shows as ticked.
-- Given both people tick cards at once, then neither tick is lost.
-- Given the plan changes (a deck added or removed), then ticks for tasks still in the plan are kept, and changed tasks need checking again.
+- Reopening **Collection → Pack decks** restores this profile’s selected decks, list versions, choices and ticks against a fresh preview.
+- Each home profile has its own checklist for the shared collection. A separate collector has a checklist for their own collection.
+- When the physical plan changes, review the fresh preview and check the work against the cards in front of you. An older tab or device cannot overwrite a newer saved checklist.
+- A checked pull records progress. Confirming the build reserves the physical cards for the deck.
 
-Decided (Matt, 2026-10-13): User1 packs on her phone while Matt uses another device, so this is the usual case.
-
-Now: Built 2026-10-15 ([HISTORY.md, Share Build decks progress across devices](../HISTORY.md#share-build-decks-progress-across-devices-2026-10-15)), home profiles only. Physical-device testing remains with E2-S22.
+The 1 December 2026 [one-collector plan](product-simplification.md#start-with-one-collector) supersedes the original [live shared checks](../HISTORY.md#share-build-decks-progress-across-devices-2026-10-15). Physical-device testing remains with E2-S22.
 
 Evidence:
-- `decklab/web/assembly-progress.js`: wirePackTicks, packSync, packClearTicks
-- `decklab/lib/api/assembly_ticks.py`: packing_ticks
-- `decklab/tests/test_assembly_ticks.py`: AssemblyTicksTests
-- `decklab/tests/test_packing_state.py`: MemoryPackingTests, PgPackingTests
-- `decklab/tests/test_assembly_progress_ui.py`
+
+- `decklab/web/assembly-progress.js` wires the task controls, including clear and undo.
+- `decklab/lib/state/packing_checklist.py` checks the collector’s saved revision before replacing a checklist.
 
 **E4-S03** · Matt · should · M · built
 
 As a player who has just finished putting a deck together, I want to record from the packing plan that the deck is now physically built, with its sleeves and deck box, so that the shared pool counts its cards as in use and the library shows it as built, without a separate trip to the editor.
 
 - Given every card check of a deck in the plan is ticked, when I choose Mark as built, then a review asks for its sleeves and deck box (its owner's or shared ones; kit already chosen while it was being built is prefilled and kept unless changed), and the deck's status becomes built in the same change.
-- Given the deck has both lists, then the review asks which list was built (Built version); changing it returns to fresh card checks.
-- Given the change is saved, then the affected decks' availability tables are refreshed in the same change; if a table can't be refreshed, then the result says so and links to Tables out of date.
+- Given the box previously held a different list, the packing review accounts for those copies and changes reservations only when I confirm the build.
+- Given I confirm a physical build, the next availability read accounts for the copies now held in that deck.
 - Given I cancel the review, then nothing is written; ticks alone never change a deck's status.
 
 Now: Built 2026-10-15 ([HISTORY.md, Finish building and physical stand-ins](../HISTORY.md#finish-building-and-physical-stand-ins-2026-10-15)). Physical-device testing remains with E2-S22.
@@ -1759,7 +1527,7 @@ Evidence:
 
 As a beginner about to play a deck, I want to read how my deck is meant to win, what to look for in an opening hand and what to watch out for, in plain words with the cards' pictures a tap away, so that I can play it sensibly without asking Matt every turn.
 
-- Given a deck whose Notes have game plan, mulligan, sideboard or watch-out topics, when I open the Overview tab, then How to play shows each as a folding topic, with card names that open the card viewer.
+- Given a deck whose Notes have game plan, mulligan, sideboard or watch-out topics, when I open Cards, then How to play shows each as a folding topic, with card names that open the card viewer.
 - Given the decklist changed after the notes were written, then a warning says the guide may be out of date.
 - Given a deck with no such notes, then the page says 'No play guide yet' and what would fill it.
 - Given purchase or simulation prose in the Notes, then it isn't shown in the guide.
@@ -1785,141 +1553,59 @@ Evidence:
 - `decklab/lib/api/guide.py`: playing_guide (picks up a hand-written jargon topic)
 - `decklab/web/card-viewer.js`: no keyword or glossary handling
 
-**E4-S08** · User1 · must · S · built
+**E4-S08** · User1 · wont · S · not_wanted
 
 As a beginner learning when to mulligan, I want to deal practice opening hands from my deck and take London mulligans, so that I get a feel for what this deck's hands look like before a real game.
 
-- Given a deck page's Practice tab, when I deal a hand, then seven cards from the list shown are dealt as pictures with land and spell counts, and 'Keep or mulligan?'.
-- Given I mulligan, then a new seven is dealt and I'm asked to choose cards for the bottom before keeping.
-- Given a Commander deck, then I can choose to make the first mulligan free (off by default).
-- Given I keep, then I can draw further cards, and nothing in the deck or inventory changes.
+**Retired (2026-12-01).** The manual opening-hand and London mulligan drill left the deck page. Analysis reports the modelled opening hands and land drops for the displayed list (E3-S04).
 
-Evidence:
-- `decklab/web/hands.js`: OpeningHand, manualHandsSection, handStatus, handCounts
-- `decklab/tests/test_play_ui.py`: test_london_mulligan_draws_seven_and_bottoms_exactly_once, test_free_multiplayer_mulligan_reset_and_empty_library
-
-**E4-S09** · User1 · could · M · built
+**E4-S09** · User1 · wont · M · not_wanted
 
 As a beginner practising opening hands, I want to be told after I decide whether the hand I dealt is a keep for this deck, and why, in plain words, so that I learn this deck's mulligan decisions rather than guessing.
 
-- Given a dealt opening hand, when I choose Keep or Mulligan, then the page says what the deck's keep rule would do (for example 'Keep: 3 lands and a 2-drop'), with its source.
-- Given the deck's Notes have a mulligan topic, then that advice is shown next to the hand.
-- Given a hand the rule calls borderline, then it says so instead of giving a firm answer.
+**Retired (2026-12-01).** The deck page retired keep-or-mulligan feedback for individual hands. Written mulligan advice remains in the deck’s play guide on Cards (E4-S06).
 
-Decided (Matt, 2026-10-13): teaching in Deck Lab stays minimal, so this is a could.
-
-Evidence:
-- `decklab/lib/api/keep_rule.py`: view (the goldfish's Karsten keep rule and its sources, read-only), keep_land (lands and spell // land cards, as the simulation counts)
-- `decklab/lib/api/deck_page.py`: the practice payload's `keep_rule` and each main-deck line's `keep_land`
-- `decklab/web/hands.js`: keepVerdict, keepAgreement, handAdvice/keepVerdictBox (shown after Keep or Mulligan, linked to its source), mulliganNotes, handCounts (counted as the rule counts)
-- `decklab/tests/test_keep_rule.py`
-
-Built (2026-11-12): after **Keep hand** or **Mulligan**, Deal a hand on the Practice tab says whether the deck's keep rule agrees, and why, in plain words about lands. The rule is the practice games' goldfish rule (Karsten's): keep 7 cards with 2 to 5 lands, 6 or 5 after bottoming with 2 to 4, always keep 4 or fewer; a free multiplayer seven is kept with 3 to 5 lands, and spell // land cards count as lands. `GET /api/deck` sends it read-only as `keep_rule` with each main-deck line's `keep_land`, and the verdict links to its source. A land count at either end of the range is borderline, and the page says either choice is fair. A hand judged at Mulligan is bottomed first, as the rule does, and the hand's counts line counts lands the same way. The Notes' Mulligans or Opening hand topic shows beside any dealt hand, with the stale-guide warning. Nothing is saved. Limits, by design: the verdict judges lands only, not curve or colours, and "borderline" is Deck Lab's reading of the range's ends, not the rule's own label.
-
-**E4-S11** · User1 · must · M · built
+**E4-S11** · User1 · wont · M · not_wanted
 
 As a player who has just finished a game at home, I want to record who won in one tap, with mulligans and notes only if I want them, so that we keep a history of our games without it feeling like paperwork.
 
-- Given the Game log (or a deck's More > Game log), when I choose both decks and tap '<name> won' or Draw, then the game is reviewed by the server, shown in a toast with Undo for 8 seconds, and saved.
-- Given More details, then I can set the date (not in the future), names, mulligans, a sideboard plan and notes.
-- Given a saved game, then it keeps snapshots of both lists, and Correct this game keeps a preview step and offers only what's mine to change.
-- Given neither deck is one I may edit, then the save is refused with 'A game you record needs one of your decks in it.'
-- Given a deck I may not see, then I can't name it in a game (it answers as a missing deck), and a recorded side I may not see shows only as its space's words.
+**Retired (2026-12-01).** Retired the result form and its recording API. The game history download preserves existing results.
 
-Now: the privacy rules were built 2026-10-18 ([HISTORY.md, Mixed Game-log records](../HISTORY.md#mixed-game-log-records-2026-10-18)).
-
-Evidence:
-- `decklab/web/play.js`: playQuickRecord, playListWords
-- `decklab/lib/api/play_records.py`: _game, _snapshot, _view, save_game
-- `decklab/lib/permissions.py`: play.record
-- `decklab/tests/test_play_ui.py`: test_quick_record_undo_saves_nothing_and_hiding_the_page_saves_at_once, test_a_hidden_side_shows_its_words_only_and_goes_back_unchanged
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
-
-**E4-S12** · Matt · should · S · built
+**E4-S12** · Matt · wont · S · not_wanted
 
 As a player comparing our decks, I want to see head-to-head wins and draws between two decklists, and filter games by deck, so that we can see which of our decks has been doing well in real games.
 
-- Given recorded games, when I open the Game log, then Head to head groups games with the same two lists and counts wins and draws per side.
-- Given I filter by a deck, then only games with that deck are shown (the filter offers only decks I may see).
-- Given a deck's list changes, then games with the old list are kept and grouped separately.
+**Retired (2026-12-01).** Removed the Game log’s head-to-head standings and filters.
 
-Evidence:
-- `decklab/web/play.js`: playMatchupSummaries, playSideKey
-- `decklab/lib/api/play_records.py`: play_overview
-- `decklab/tests/test_play_ui.py`: test_session_summary_balances_seats_and_keeps_list_revisions_separate
-
-**E4-S13** · Matt · could · M · built
+**E4-S13** · Matt · wont · M · not_wanted
 
 As a player who uses Forge to judge decks, I want to see our real head-to-head record next to Forge's predicted win rate for the same two lists, so that I know how far Forge's verdicts hold up for our decks and our play.
 
-- Given recorded games between two lists that also have a Forge result, when I open the pair's matchup page or Head to head, then both are shown side by side with the number of real games.
-- Given only a few real games, then the page says the real record can't confirm or contradict Forge yet.
-- Given the lists differ from Forge's (an older list), then they aren't paired.
+**Retired (2026-12-01).** Removed human results from Forge matchup comparisons. Forge still reports the simulated games.
 
-Now (2026-10-26): [Real games is shown beside the Forge result](../HISTORY.md#real-games-beside-forge-results-2026-10-26-e4-s13) on a pair's matchup page. Only the same deck identities and historical main-deck/commander cards actually played count, with rename aliases and either recorded seat order handled. The separate human wins/draws/sample and plain wins-per-all-games share use a below-10 warning; ten or more games remain observational, not certification.
-
-Evidence:
-- `decklab/lib/api/play_comparison.py`, `forge_runs.py`: read-only aggregate over visible historical played sections, exact pair identities/cards, rename and seat mapping; printing choices and unused Sideboard/Companion sections are outside this comparison
-- `decklab/web/matchups-play.js`, `matchups-results.js`: static Real games panel beside the verdict, explicit plain human denominator versus Forge's balanced headline, matching-scope note and honest unavailable/unsupported states without false zero counts
-- `decklab/tests/test_play_comparison.py`, `test_matchups_play_ui.py`: historical changed/sideboarded cards, permissions, generic failures, strict counts/dates, reverse sides, zero/draws, 9/10 threshold, text escaping and no actions or extra reads
-
-The panel exposes only aggregate counts and dates, with no player names, notes or game-record ids. It neither starts simulations nor changes Forge field ratings.
-
-**E4-S14** · Matt · should · M · built
+**E4-S14** · Matt · wont · M · not_wanted
 
 As a player playing best of three, I want to write down which sideboard cards come in and out against a particular opponent deck, so that between games I swap the same cards each time instead of deciding again at the table.
 
-- Given a list with a sideboard and an opponent list, when I make a sideboard plan, then I set equal quantities in and out, and the deck itself never changes.
-- Given either list changes later, then the plan shows as stale.
-- Given I record a game using the plan, then the game stores the sideboarded list.
-- Given someone else saved the plan meanwhile, then my save is refused and I'm asked to review it again.
-- Given a plan, then it is only its deck's space's: the deck must be one of my space's, and an opponent I may not see is kept only as its space's words.
+**Retired (2026-12-01).** Retired editing and applying opponent-specific plans. The deck still has its ordinary sideboard and written sideboard notes. Historical plans remain in their owner’s download.
 
-Evidence:
-- `decklab/lib/api/play_records.py`: _plan_moves, _sideboard, _save, save_sideboard
-- `decklab/web/play.js`: playPlanForm
-- `decklab/tests/test_play_records.py`: PlayRecordsTests, PlayMemberRulesTests
-- `decklab/tests/test_play_ui.py`: test_sideboard_form_uses_finite_source_quantities_and_reviews
-
-**E4-S15** · User1 · should · S · built
+**E4-S15** · User1 · wont · S · not_wanted
 
 As a player between games at the table, I want to see the sideboard plan for the deck I'm facing right where my deck is, so that I can swap cards in seconds without going to another page and matching list versions.
 
-- Given my deck's page, when I pick the opponent's deck, then the matching sideboard plan shows its ins and outs as card pictures.
-- Given no plan exists for that opponent, then the deck's Sideboard notes topic shows if there is one, with a link to make a plan.
-- Given the plan is stale, then it's still shown, with a plain warning.
+**Retired (2026-12-01).** Retired opponent-specific sideboard plans on Overview. Written sideboard notes still belong to the deck.
 
-Now: Built 2026-10-15 ([HISTORY.md, Opponent sideboard plans on the deck page](../HISTORY.md#opponent-sideboard-plans-on-the-deck-page-2026-10-15)). Physical-device testing remains with E2-S22.
-
-Evidence:
-- `decklab/web/deck-sideboard.js`: deckSideboardSection, deckSideboardPlan, deckSideboardNotes
-- `decklab/lib/api/play_records.py`: play_overview, _plan_cards
-- `decklab/tests/test_deck_sideboard_ui.py`: DeckSideboardUiTests
-
-**E4-S16** · Matt · could · L · built
+**E4-S16** · Matt · wont · L · not_wanted
 
 As a player planning sideboards, I want to test a sideboard plan against its opponent in simulated games, so that I know the swap helps before relying on it in a real best of three.
 
-- Given a saved plan, when I preview it, then its exact still-visible deck snapshots produce a printing-aware post-board list and a conditional game-budget guide, without changing lists or starting games; stale or unavailable pairs refuse safely.
-- Given a sideboard plan, when I start a test, then Forge plays the sideboarded list against the opponent on the base list's games and gives a Better / Worse / Makes little difference verdict.
-- Given the simulations setting doesn't let me start runs, then the reason shows beside Start.
-- Given the plan's lists change, then the old test is marked as for an older list.
-
-Now: Built 2026-10-29 ([HISTORY.md, Sideboard-plan tests](../HISTORY.md#sideboard-plan-tests-2026-10-29-e4-s16)). The read-only preview (2026-10-28) now starts a paired test of the post-board main list on the base list's games (`POST /api/play/sideboard-test`), behind the preview's checks and the simulations setting; **Tests of this plan** lists its verdicts and marks tests of an older list.
-
-Evidence:
-- `lib/api/sideboard_preview.py` and the GET-only `feature_routes.py` registration: own-space record visibility before validation, fixed hidden/removed-opponent refusals, one pinned current inventory, bounded complete rows, authoritative plan transfers and derived snapshot digest.
-- `lib/api/sideboard_test.py`: start_sideboard_test (the preview first, so a hidden plan is a 404 before any 403; then require_start; Forge's entries bound to the record's verified snapshots; variant_page's _VariantRun, _ready and _submit), sideboard_tests (_for_plan, _today, older_list).
-- `web/sideboard-preview.js`: explicit fetch, literal section/printing comparisons and full post-board list, spvStart (the simulations setting's reason under a disabled Start), spvTestsOpen and spvTestsAnswer (whole-answer validation, older-list marks), with the original profile/page/sheet/control guards.
-- `decklab/tests/test_sideboard_test.py` (21 cases over the real forge package with test_variant_api's stand-in run_test) and `test_sideboard_test_ui.py` (10 Node DOM cases, a not-settled verdict included), with the preview's 24 backend and 22 UI cases.
-
-Gap: Forge games are still best of one, so a test measures only the post-board main list against the opponent's game-one list; the sideboard itself and the opponent's own plan aren't played. Real Forge games keep the separate authorization and idle-PC gates; browser/device and actual PostgreSQL qualification were not run.
+**Retired (2026-12-01).** Retired the post-board preview and tests of opponent-specific plans. Players can still evaluate an ordinary deck edit with Test this change.
 
 **E4-S17** · User1 · should · S · built
 
 As a player taking a deck to the table, at home now and later at a Commander night, I want a printed sheet with the decklist and its play guide, so that I can check the list and the plan without a phone at the table.
 
-- Given a deck page, when I choose More > Print play sheet, then the list shown (Planned or Play-now) and its How to play topics print.
+- Given a deck page, when I choose More → Print play sheet, then the saved list and its How to play topics print.
 - Given the list changed after the notes, then the sheet says the guide needs review, with the date.
 - Given More > Copy decklist or Download decklist, then the list comes out in Arena/MTGO form.
 
@@ -1927,45 +1613,24 @@ Evidence:
 - `decklab/web/deck-tools.js`: exportedDeck, downloadDeck, copyDeck, printDeck
 - `decklab/tests/test_deck_tools.py`: test_export_preserves_selected_cards_faces_sections_and_printing
 
-**E4-S18** · Matt · could · M · built
+**E4-S18** · Matt · wont · M · not_wanted
 
 As a player at a social Commander night, I want to record a multiplayer game, including opponents who have no deck in Deck Lab, so that our Commander decks' real results are kept alongside our games at home.
 
-- Given a 3- or 4-player pod, when I record a game, then I can name each seat with one of my space's decks or a free-text opponent and choose the winner.
-- Given an opponent with no Deck Lab deck, then no deck snapshot is needed for that seat.
-- Given these games, then Head to head keeps them apart from 1v1 games at home.
+**Retired (2026-12-01).** Retired recording Commander pod results. The archive preserves historical pods under their existing visibility rules.
 
-Now: Built 2026-10-28 ([HISTORY.md, Reviewed Commander pod records](../HISTORY.md#reviewed-commander-pod-records-2026-10-28-e4-s18-e9-s16)). Three or four stable seats, captured own-space Commander lists, private external labels, winner/draw, date and notes use explicit review/Save. Pods have their own cards and count, outside 1v1 results.
-
-Evidence:
-- `lib/state/pods.py`, `lib/state/play.py`: strict content discriminator, actual deck references and stable-seat validation, with unchanged legacy record bytes.
-- `lib/api/play_pods.py`, `lib/api/play_records.py`, `lib/feature_routes.py`: permission-checked selectors, historical snapshot reuse, reviewed saves and separate overview buckets.
-- `web/play-pods.js`, `web/play.js`, `web/compare.js`, `lib/api/play_comparison.py`: explicit form/review, literal labels, original-context guards and strict 1v1 separation.
-- `lib/api/activity.py`, `lib/api/activity_summaries.py`, `db/space_remove.py`: private generic Activity and whole-record departure handling.
-- `tests/test_pod_model.py`, `test_pod_store.py`, `test_pod_lifecycle.py`, `test_play_pods.py`, `test_play_pods_ui.py`: isolated model, fake-store, privacy, lifecycle, API and DOM fixtures. Genuine PostgreSQL, browser/device and Commander-night acceptance remain separate.
-
-Implementation boundary: the version-1 envelope is preserved; explicit pod content has its own game version and seat list. Every captured deck belongs to the recording space. New/replacement selections require a current visible Commander list; corrections keep unchanged historical snapshots. Player/external commander labels remain private even when games are Public. Closing a form never saves. No migration or Forge pod engine is needed. This bounded slice preceded cross-device editor drafts because the game store already supplies revision checks and snapshots, while drafts need a separate private store and lifecycle. E4-S26's multiplayer counter can now build on this model.
-
-**E4-S19** · Space members · could · S · partial
+**E4-S19** · Space members · wont · S · not_wanted
 
 As a space member playing my own deck against Matt or User1, I want the game record to name both players correctly without typing, so that games between spaces show up properly in the Game log.
 
-- Given home's decks are Public and I record a game of my deck against one, then the other side defaults to that deck's player's name, not 'Opponent'.
-- Given the other player isn't a profile, then I can type a name.
-- Given home's decks aren't Public, then I can't name one in a game (it answers as a missing deck; E10-S32).
-
-Evidence:
-- `decklab/web/play.js`: playPlayers (the other profile of the visitor's space, else 'Opponent'), playQuickRecord (More details name fields)
-- `decklab/lib/api/play_records.py`: _game
-
-Gap: Criterion 1 isn't met: playPlayers gives a person-space visitor 'Opponent' rather than the chosen deck's player. Home's decks can be made Public since E10-S28 (live 2026-10-19), but none is yet, so it can't be tried with real data.
+**Retired (2026-12-01).** Retired real-game recording across all spaces. The player-name follow-up closed with the recorder.
 
 **E4-S21** · User1 · should · M · built
 
 As a player whose deck is still being built, I want to know, before tonight's game, which cards in the deck are stand-ins and what each one stands for, so that we both know what the stand-ins mean at the table.
 
 - Given a deck with cards neither owned nor free, when the packing plan is made for it, then each such card gets a suggested stand-in (a free owned card), or 'Any spare card' if none fits.
-- Given the chosen stand-ins, when Overview or Build decks is opened, then it lists 'X stands for Y' with Y's picture and rules text one tap away.
+- Given the chosen stand-ins, when Cards or the packing plan is opened, then it lists 'X stands for Y' with Y's picture and rules text one tap away.
 - Given the play sheet is printed, then it records the stand-in mappings alongside the unchanged logical decklist.
 - Given a stand-in is chosen and saved for the deck, then it is kept for the next game until the real card arrives.
 - Given the real card is received, when the deck is next packed, then the plan says which stand-in to retire, and finishing that plan records the repack.
@@ -1983,7 +1648,7 @@ Evidence:
 
 As a player who plays the same opponent at home, I want each deck to say which decks it's usually played against, so that we pick a fair pair for tonight without having to remember which deck goes with which.
 
-- Given a deck with its usual opponents recorded (one or more deck ids, in the same space), when its deck page opens, then the Overview names each one with a link to its page, and the opponent's page names this deck in return.
+- Given a deck with its usual opponents recorded (one or more deck ids, in the same space), when I read its usual opponents on Analysis, then it names each one with a link to its page, and the opponent's page names this deck in return.
 - Given a viewer who may not see one of the two decks, then that link isn't shown to them.
 - Given Build decks or a new Forge matchup, when one deck is picked, then its usual opponents are offered first.
 - Given an opponent deck is deleted, then the link is dropped and no page shows a broken one.
@@ -2036,7 +1701,6 @@ As a player who wants to play a Planned list before every card has arrived, I wa
 
 - Given a deck with missing Planned-list cards, when Print proxies is chosen, then a page of card-sized images of those cards (one per missing copy) opens ready to print.
 - Given the printed page, when it is printed at 100%, then each card is 63 × 88 mm.
-- Given a card in the Play-now list's stand-ins, when proxies are printed, then the sheet notes which stand-in each proxy covers.
 
 Decided (Matt, 2026-10-27): added from the comparison with proxy sites. Proxies are for casual home games only, where legality is ignored.
 
@@ -2048,30 +1712,11 @@ Evidence:
 - `decklab/web/deck-tools.css`: the `cards` page (6 mm margin) and `.card-page`, `.proxy-card`
 - `decklab/tests/test_deck_proxies_ui.py`
 
-**E4-S26** · Matt · could · M · built
+**E4-S26** · Matt · wont · M · not_wanted
 
 As a player at the table, I want a life counter on my phone (life, poison, commander damage, a timer) that ends by recording the game, so that keeping score and logging the result are one step.
 
-- Given two decks chosen from the Game log, when the counter starts, then each player's life (20, or 40 for Commander) shows full screen with large tap targets.
-- Given a two-player game in progress, when a player reaches 0 or concedes, then Record result opens with the winner filled in.
-- Given a two-player Commander game, when commander damage is tracked, then it is kept per source commander and reaching 21 opens the result review.
-- Given E4-S18's 3–4-seat game records, when a pod counter ends, then each seat's life and commander damage have been tracked separately and its reviewed result saves as a pod, outside 1v1 totals.
-- Given a pod, when a seat is marked out, then the remaining seats continue; the result review opens when one remains or End game is chosen. Commander damage remains separate per source commander, including a player with more than one commander.
-
-Decided (Matt, 2026-10-27): added from the comparison with TopDecked. Multiplayer results remain E4-S18.
-
-Now: built 2026-10-29 ([HISTORY.md](../HISTORY.md#source-aware-two-player-life-counter-2026-10-29-e4-s26)). New two-player counters keep actual commander sources separately; the pod counter does the same for three or four seats. Counts resume locally, while results enter explicit reviewed game forms and retain the normal 1v1/pod separation.
-
-Evidence:
-- `web/life-source-model.js`: strict v2 packets, 20/40 life, independent sources including own commanders, poison, concede, Undo and source-preserving new-session transitions.
-- `web/life-counter.js`: v2 and labelled legacy launchers, scoped local storage, owned taps/holds, terminal-release handoff, wake/visibility guards and session-safe cleanup.
-- `web/play.js`: `lifeSourceReview` and the v2-only ordinary result form, explicit current list/plan replacements and verified preview/save responses; normal corrections and quick-record timing are unchanged.
-- `web/pod-life-model.js`, `web/pod-life-counter.js`, `web/play-pods.js`: three/four-seat counts, separate partner sources, first-out continuation and explicit pod result review.
-- `tests/test_life_source_model_ui.py`, `test_life_source_counter_ui.py`, `test_life_source_bridge_ui.py`, the three `test_pod_life_*_ui.py` suites and `test_life_counter_ui.py`: guarded pure-model, fake storage/DOM, gesture, ownership, stale-choice and legacy regression checks.
-
-Compatibility: existing v1 aggregate counters remain explicitly labelled legacy. Their bytes are retained until an actual user change; no positive historical total is assigned to a current commander, split between partners or silently reset. New games use v2. Changed/deleted selectors can still resume counting but need explicit current replacements before recording; changed selected sideboard plans require a current-plan or None acknowledgement. Held terminal counts open the form only on a matching foreground release, while interrupted gestures leave an explicit Record action. All result saves remain explicit.
-
-Rules: [Wizards' current Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt), checked via [the official rules page](https://magic.wizards.com/en/rules) on 2026-10-29, keep damage from each commander separate (903.10a and 702.124d); stable own-source identities also cover control changes. The counter is bookkeeping, not a card-rules engine. Actual browser/device and Commander-night acceptance remain separate; E2-S22 owns the household hardware check.
+**Retired (2026-12-01).** Removed the live duel and Commander pod counters, including their table markers and result forms.
 
 **E4-S27** · User1 · wont · S · not_wanted
 
@@ -2082,13 +1727,13 @@ As a player who packed two decks for a game at home, I want Deck Lab to offer to
 - Given the two decks aren't both the viewer's to see, then no notice is shown.
 - Given nothing was packed, then nothing changes.
 
-Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts for it. The Game log stays as it is, for whoever chooses to use it; features that read it (last played, tonight's pairs, pod records) stay empty without games.
+Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts for it. Game recording itself was retired on 1 December 2026.
 
 **E4-S28** · Matt · should · M · built
 
 As Matt, building a deck on an iPad, I want Build decks to be easy to find and to work from big pictures, so that I can put a deck together with the device propped beside the storage box.
 
-- Given a home deck, when I open its page, then **Build deck** (**Review build** once built) is on the head beside Edit, not in More; a trial of a precon not owned has neither, as Build decks doesn't offer it.
+- Given a deck in my collection, when I open its page, then **Build deck** (**Review box** once built) is on the head beside Edit, not in More; a trial of a precon not owned has neither, as Build decks doesn't offer it.
 - Given a plan at any width, then its cards are picture tiles at least 220 px wide from a tablet up, two across on a phone, and token tiles are the same size with the normal picture.
 - Given a tile opened in the big view, then the same tick is beside the card, and while the Text panel is shut it says what the tick means and for which deck.
 - Given a card with several printings, then a drop-down on the tile and in the big view chooses one, its code and number first so a closed drop-down still tells them apart, with Split between printings for a mix.
@@ -2111,8 +1756,8 @@ As Matt, packing for a Commander night, I want the counters and dice my chosen d
 
 - Given decks chosen in Build decks, when the Tokens (optional) step shows, then it lists the counter kinds and dice those decks use, merged, each naming its decks and marked covered, covered by an any-kind item, or not covered. Kinds only, never a count, labelled an estimate.
 - Given the counters can't be worked out, then the plan, its ticks and Mark as built carry on without them, as for tokens.
-- Given a viewer who may not see home's inventory, then no counter or dice line shows, and kit names show only to their owners.
-- Given every chosen home deck is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
+- Given a public reader of another collection, then its packing checklist and counter reminders are unavailable. A collector sees only the kit their profile may read.
+- Given every chosen ordinary deck in the collector’s space is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
 
 Built 2026-11-10: Build decks preserves counter estimates and merges each kind with its selected deck sources. Coverage is checked once across all selected decks; generic items are allocated deterministically across distinct kinds rather than independently per deck. Each deck's optional Tokens step shows its read-only counter/dice reminders and the whole-plan coverage wording. Failed reads/estimates show unknown coverage, and migration-not-ready stays explicit. No reminder creates a tick, reservation or required build task; existing token tick identities and Mark as built stay unchanged. Home-inventory guards and kit privacy stay as before.
 
@@ -2136,31 +1781,17 @@ First slice: split `printDeck` in `web/deck-tools.js` into a `playSheet(data)` b
 
 Built (2026-11-11): Download play sheet saves a deck-named HTML file from the exact shared print builder, including list, stand-ins, Commander facts and all guide sections/review warnings, plus a UTC saved date and stale-copy note. Its whitelist serialization retains text structure and symbol words without pictures, scripts, active attributes, links, kit or inventory extras. No further request or record/cache is made. The More callback belongs to the original page/profile.43 focused print/stand-in/web checks pass, including malicious text, no extra data, no writes and unchanged printed facts. Opening a local saved file on iOS remains an unverified platform behavior, not a claimed device receipt.
 
-**E4-S31** · Matt · could · M · built
+**E4-S31** · Matt · wont · M · not_wanted
 
 As Matt, who records a game from the life counter now and then, I want to delete a game saved by mistake and the result form to keep what the counter knew, so that the Game log holds only real games.
 
-- Given a saved 1v1 or pod game of my space, when I choose Delete this game, give a reason and confirm, then it leaves the Game log as one audited change. A game changed since I opened it is refused.
-- Given a game another space recorded, then no delete is offered and the request is refused; one I can't see answers as a missing game.
-- Given the deletion on Activity, then its row quotes neither notes nor reason outside the recording space.
-- Given a counter game ends, when the result form opens, then game length, each seat's reason and order out, and final life totals are filled in as optional fields.
+**Retired (2026-12-01).** Retired the result form and game deletion. Historical results are available read-only.
 
-Built 2026-11-11 under the all-OPEN feature approval: legacy and pod records have one audited, revision-checked delete with a reason/confirmation sheet and positive delete capability. Only the recording space may delete; hidden records answer404 first, and activity reasons/notes stay private even when deck lists are Public. Optional reviewed counter facts carry duration, final life and elimination reason/order into result forms, with explicit clearing and normal-edit preservation. New packets retain elimination order; old packet bytes and snapshot hashes remain compatible, with unknown old tie ordering left unknown. No migration or automatic game record is made.
-
-Evidence:188 comprehensive state/API/HTTP/bridge/web checks pass (one separate DB skip), plus132 overlapping activity/privacy/bridge checks. Memory/transaction-shaped PG fixtures cover CAS/audit rollback; a real-PG case is separately guarded for CI. The eight-case native-control smoke passed with clean source/cleanup and no record POST; phone result/delete layouts were inspected and new fieldsets aligned with shared styles. Hand-entered extras such as who went first/best-of-three links remain excluded. From the product review of 2026-11-10, compared with Playgroup.gg and MTG Compendium.
-
-**E4-S32** · Matt · could · M · built
+**E4-S32** · Matt · wont · M · not_wanted
 
 As Matt, keeping score for a Commander pod on my phone, I want the pod counter to keep the screen on and both counters to say when they can't, so that the phone doesn't dim mid-game without my knowing why.
 
-- Given a pod counter where the browser supports a screen wake lock, then the screen is held on while it's open, asked for again when the page comes back into view, and released on close.
-- Given either counter where the wake lock isn't available (the plain home address), then one line says "Screen may sleep on this address; your count is saved".
-- Given several mis-taps, when Undo is repeated, then each goes back through a short bounded history, and Undo never brings back an ended or recorded game.
-- Given chosen decks whose cards use poison, energy or experience counters, or make the Monarch or Initiative reminder cards, then those markers start on and can be switched off.
-
-Built 2026-11-11: both modern counters use a shared guarded wake-lock helper, re-request on visible return and release stale/acquired locks on close. Unsupported/rejected locks have honest saved/unsaved fallback wording. All counters keep up to 20 frame-local Undo steps; ended/recorded games cannot be resurrected. Validated optional marker state supports poison, energy, experience, Monarch and Initiative, defaulted from the chosen visible lists' rules only. Marker controls use the existing filter-chip states. Older local packets remain readable and old v1 bytes survive resume; no historical snapshot or play record is rewritten by these presentation hints.
-
-Evidence: `play_markers.py`, `life-counter-tools.js`, life/pod models and controls, and scoped marker/Undo/wake/privacy fixtures. 222 targeted tests pass (one DB qualification skip); smoke rendering passed 8/8 cases with simulated Wake Lock and complete cleanup. The full `life-counters` matrix has 24 synthetic cases, including supported/unavailable wake, both themes and phone/tablet/desktop controls. Real device wake/Safari acceptance remains separate. From the product review of 2026-11-10, compared with Lifetap, Playgroup.gg and Magic Life Counter.
+**Retired (2026-12-01).** Retired both counters and their screen-awake controls.
 
 **E4-S33** · Matt · wont · L · not_wanted
 
@@ -2171,53 +1802,37 @@ As Matt, learning a new deck before taking it to the table, I want to play a kep
 - Given a Commander deck, then its commander sits in a command zone with a count of times cast.
 - Given the board is closed, then nothing was saved: no deck, inventory, game record or note changes.
 
-Gap: Deal a hand (E4-S08) stops after the draw: `web/hands.js` has only hand and library. E4-S09 (keep-or-mulligan feedback) and the automated goldfish are separate. Token tiles and counters are a later slice; a saved note and a life counter are left out. From the product review of 2026-11-10, compared with Moxfield's and Archidekt's playtesters and ManaStack. Needs Matt's decision: whether a solo board with no rules engine is practice for the physical deck, or the digital play Deck Lab doesn't do.
+**Current (2026-12-01).** The manual opening-hand drills (E4-S08 and E4-S09) have been retired. Analysis shows opening-hand estimates and land drops. The decision against a manual play board stands.
 
 Decided (Matt, 2026-11-13): not wanted. Magic here is played with physical cards; Deal a hand and keep-or-mulligan cover the opening and Forge covers how a deck plays, so a manual board with no rules engine would be digital play for little gain (free playtesters such as Moxfield's already exist).
 
-**E4-S34** · Matt · could · M · built
+**E4-S34** · Matt · wont · M · not_wanted
 
 As Matt, who plays mostly Commander pods, I want each deck's recorded pod games rolled up into one line, so that I can see how it has done at the table without counting records myself.
 
-- Given a deck with at least the minimum number of recorded pod games I may see, when its Game log opens, then one line above the pod records gives pods won of pods played, the fair share for those seat counts and a Wilson range, draws counted apart.
-- Given fewer games than the minimum, then the line says only that there aren't enough pod games yet.
-- Given the pods that deck lost, then the outside commander labels that most often won are named, only to the space that recorded them.
-- Given records the viewer can't see, then they add nothing to any count; a renamed deck's games still count.
-
-Built 2026-11-11 under the all-OPEN approval: a deck-filtered Game log rolls up only pod records already admitted to that viewer. It needs 10 decided pods; draws are separate and outside the win denominator. Fair share is the mean of1/table-size, with the existing95% Wilson range. Duplicate targets, unresolved/non-results are excluded, renamed decks use pinned aliases, and below the minimum only the insufficient-games line shows. Top-three external commander winners in losses are named only for the recording space, never public outsiders. No additional inventory/card/record read or write is made.
-
-Evidence:176 broad play/pod/bridge/web fixtures pass (one DB class skip), plus67 overlapping focused checks. Tests cover varying3/4-seat baselines, draws/minimum/Wilson, repeated/ambiguous targets, aliases/no-extra-read, hidden records/private labels, optional-failure preservation and no-write audit invariance. The ordinary read-only paragraph uses existing wrapping styles; native record or device acceptance is not inferred. Seat splits/winning turn/ratings remain excluded. From the product review of 2026-11-10.
+**Retired (2026-12-01).** Removed real-game pod statistics. The historical download retains each visible pod record.
 
 ---
 
 <a id="e4-s35"></a>
 
-**E4-S35** · Matt · could · S · partial
+**E4-S35** · Matt · wont · S · not_wanted
 
 As a player whose Commander table is staying together, I want to start another game with the same seats, so that we can play again without setting up each player and deck from scratch.
 
-- Given I have saved a pod game in my space, when I choose Play another with these seats, then the new setup starts with the same seat order, players and deck choices, including external commanders. I can change any seat before starting.
-- Given a saved deck has since changed or is unavailable, then the setup asks me to confirm the current list or choose a replacement. Starting the new game resets the counters and timer. Saving its result creates a separate record.
-
-**Gap.** The Game log and pod counter already save reviewed pod games (E4-S18, E4-S26, E9-S16). A successful save returns to the Game log, and Start a pod opens a fresh setup.
-
-**First slice.** Open the existing counter setup with the roster from the just-saved pod. Exercise an external seat, a changed deck, fresh counters and the recording-space boundary in fixtures, then try two consecutive games on a phone.
-
-**Now (2026-11-21).** Play another with these seats in the Game log opens a fresh counter setup with the saved players, decks and external commanders in order. Changed lists need an explicit choice. Recording the result creates a separate game.
-
-Awaiting: phone
+**Retired (2026-12-01).** Retired starting another game with the same seats and closed its pending phone check.
 
 ## E5: Decide what to buy
 
-How Matt, with User1's wishes and Claude's research, goes from "this deck is short" to a decided purchase. On the page: each deck's sortable Prices table of converted Scryfall estimates, and Shopping's Decks still missing cards, Missing cards across decks, To buy, By shop and Long-term plan, with queue add, edit, move and remove for admins and reprint notices from cached Scryfall data. Live Australian shop checks, dated buylists and `watchlist apply` stay with Claude on the PC; recording an order, which reduces the queue rows it fulfils (Shopping's New order or `order add --fulfils`), belongs to E6. By design there are no spending totals and no collection value.
+A collector can start with one deck or select several in **Shopping → Cards to buy**. The selected lists draw on the same physical pool. The collector reviews quantities, checks uncertain copies at home and copies the list. Home also has a purchase queue, dated shop references, orders and receipts. Wishlists and checklists belong to individual profiles. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
-Open: E5-S15.
+Open: E5-S15 and physical use of the deck-linked checklist in E5-S44.
 
 **E5-S01** · Matt · must · M · built
 
-As a deck builder, I want to see what a deck is short of and roughly what those cards would cost in AUD, so that I can tell whether finishing it is worth spending on before any research.
+As a deck builder, I want to see what a deck is short of and roughly what those cards would cost, so that I can tell whether finishing it is worth spending on before any research.
 
-- Given a home deck with missing cards, when I open its Cards tab, then the Prices section's price table lists each short card with need, can use, missing and an estimated A$ for one copy, plus a total.
+- Given a deck with missing cards, its Cards tab lists each short card with the quantities needed, available and missing, and the price estimate in the configured currency.
 - Given the estimates, when I read the table, then it says they are the cheapest non-foil printing's Scryfall US price with its price date, converted at the stated ECB rate and date, and suggests checking a shop before buying.
 - Given nothing is missing, when I open the tab, then it says "Nothing to buy".
 - Given I may not see that deck's space's inventory, when I open the deck, then no counts or prices are shown.
@@ -2230,34 +1845,15 @@ Evidence:
 
 **E5-S03** · Matt · must · S · built
 
-As a buyer, I want one view of which home decks are still missing cards, so that I can choose which deck to shop for next.
+As a collector, I want to choose which decks to shop for, so I can decide what to build next.
 
-- Given home decks whose Planned list misses cards, when I open #/shopping, then "Decks still missing cards" lists them, built and being built before ideas, fewest missing first.
-- Given a deck has cards on the way or long-term rows, when it is listed, then chips show those counts.
-- Given I tap a deck, then its Cards tab opens filtered to Missing.
+Open Shopping and choose from the decks in your own collection, or start on one deck with its selection already filled in. Change the selection to check which cards you would need for a different build. E5-S28 owns the allocation rules.
 
-Evidence:
-- `decklab/lib/api/shopping_missing.py`: gather
-- `decklab/lib/api/shopping.py`: _overview
-- `decklab/web/shopping.js`: shopDecksMissing, shopDeckMissing
-- `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
-
-**E5-S04** · Matt · should · M · built
+**E5-S04** · Matt · wont · M · not_wanted
 
 As a buyer, I want the missing cards of all home decks in one list without duplicates, each naming the decks that want it and whether it's already queued, so that I can spot cards that serve several decks (and later Commander) and buy them first.
 
-- Given two home decks both miss a card, when I open Missing cards across decks on #/shopping, then the card appears once, naming both decks with each one's shortfall and the total.
-- Given a card already has a queue row, then the list shows that row's purpose, copies, state and dated reference price instead of suggesting it again.
-- Given a token or reminder card shares a playable card's name, then it is never counted as that card's purchase.
-- Given the card data isn't ready or a deck can't be read, then the list says so (naming the deck) rather than showing an empty or falsely complete list.
-
-Now: Built 2026-10-15 ([HISTORY.md, Combined buying views and sortable missing-card prices](../HISTORY.md#combined-buying-views-and-sortable-missing-card-prices-2026-10-15)). The totals add each deck's separate shortfall, so shared collection copies may count for more than one deck.
-
-Evidence:
-- `decklab/lib/api/shopping_missing.py`: gather, is_token, unavailable
-- `decklab/web/shopping-buying.js`: shopMissingCards, shopMissingCard, shopMissingQueue
-- `decklab/tests/test_shopping_missing.py`: test_canonical_aliases_share_one_row_and_every_matching_queue_purpose_and_state_is_preserved, test_missing_card_data_is_explicitly_unavailable_while_orders_and_queue_still_show
-- `decklab/tests/test_shopping_buying_ui.py`: test_same_name_token_never_annotates_a_playable_shortfall_even_after_redraw
+**Retired (2026-12-01).** E5-S28 covers a shared list for the decks the collector selects, including competition for copies that either deck could use.
 
 **E5-S05** · Matt · must · M · built
 
@@ -2283,7 +1879,7 @@ As a buyer, I want to change the purchase queue myself on the page, including fr
 - Given a queued card in To buy or Long-term plan, when I use Move, then I can choose any other purchase category; the card moves once saved, keeping its quantity, printing, purpose and research details.
 - Given I remove a row, then I'm asked for a reason, which goes into the audit trail.
 - Given I add a card on #/shopping, when I give its name, state, copies and deck (any non-foil printing by default, or an exact one), then one row is added as one audited change by me.
-- Given I'm User1, then the queue is read-only for me; a profile outside home can't open Shopping at all.
+- Given I'm User1, then the queue is read-only for me; a personal collector can use Shopping for their own decks and cannot read or edit the household queue.
 
 Decided (Matt, 2026-10-13): Matt changes the queue on the pages himself, not only through Claude at the PC, so this is a should rather than a could.
 
@@ -2316,44 +1912,7 @@ Evidence:
 
 As a buyer, I want current Australian shop prices and stock for the cards I'm considering, without asking Claude to check by hand, so that I know what a deck will really cost here today.
 
-- Given a missing or queued card, when I view it, then I see prices from named Australian shops with stock and the time they were fetched.
-- Given a shop can't be reached, then its price is marked unknown rather than replaced by a converted US price.
-- Given no Australian price is known, then any converted figure is labelled an estimate with its rate date.
-
-Now (2026-10-28): the first slice is built ([HISTORY.md](../HISTORY.md#mtgmate-daily-prices-for-the-purchase-queue-2026-10-28-e5-s08-e5-s19)): a daily MTGMate snapshot of the purchase queue's card names, shown on Shopping under each queued row's recorded reference price with its fetch time; a shop that couldn't be read shows "price unknown" (criterion 2). Criterion 3 was already met by the deck price table's labelled estimates.
-
-Now (2026-10-29): `lib/shops.py` is a package of per-shop adapters ([HISTORY.md](../HISTORY.md#shop-adapters-2026-10-29-e5-s08-slice)): `lib/shops/base.py` is the common interface (who a shop is, its name page's address and how to read it, never a fetch), `lib/shops/mtgmate.py` MTGMate's adapter, and the package keeps the session, snapshot file, matching and command unchanged. MTGMate's parsing is tested on saved synthetic pages. Remaining: research a second Australian shop (its robots.txt and page format, which needs a live check) and add its adapter; the snapshot still reads one shop.
-
-Now (2026-10-31): a second shop's adapter is built ([HISTORY.md](../HISTORY.md#a-second-shops-adapter-games-portal-2026-10-31-e5-s08-slice)): of the Australian shops checked, Games Portal's robots.txt allows its search and its search page is readable from plain HTML, so `lib/shops/gamesportal.py` reads it (set, number, finish, condition, AUD price as listed and whether it's available), tested on saved synthetic pages. It's asked only by hand (`python -m decklab.lib.shops lookup NAME --shop gamesportal`); no scheduled task contacts it, and the snapshot still reads MTGMate. Remaining: Matt decides whether the nightly snapshot reads both shops, then Shopping and deck Prices show more than one shop.
-
-Evidence:
-- `decklab/lib/shops/base.py`: Adapter (the per-shop interface: key, name, site, robots_url, name_url, parse_name_page), robots_rules/allowed (robots.txt read first, every `*` group merged, its Crawl-delay kept), fetch_page; `decklab/lib/shops/mtgmate.py`: parse_name_page (MTGMate's name page's card table); `decklab/lib/shops/gamesportal.py`: name_url (the shop's `/search?q=..&type=product`), parse_name_page (the products' `data-product-variants` JSON: the SKU's set, number, language and finish, the public title's condition and finish checked against it, `unknown` when neither says, SKU-less variants left out, AUD cents, `available` as stock 1/0), ADAPTER registered in ADAPTERS; `decklab/lib/shops/__init__.py`: ADAPTERS, Session (one adapter's requests, one a name, spaced), take/refresh (the snapshot in `decklab/data/shops/mtgmate.json`, at most once in 20 hours), pick/match (a row's printing and finish, cheapest nonfoil in stock for an any-printing row), nightly; `python -m decklab.lib.shops snapshot|show|lookup` (`lookup NAME --shop gamesportal`, by hand only)
-- `decklab/db/nightly.py`: `_shop_prices`, the nightly task's last step (never a failed night; at most 45 minutes of requests a night, the names least recently read first, the rest keeping their last result)
-- `decklab/lib/api/shop_prices.py`: enrich/for_row (GET /api/shopping's `shop_snapshot` and each queued row's; the queue write's answer again), home records viewers only through `shopping.py`'s guard
-- `decklab/lib/buying_needs.py`: shared saved-target counting, explicit no-target/unavailable/counted phases and partial proof status; Shopping retains queue annotation, pictures, ordering and early returns in its adapter. Root's 113 protected foundation tests pass without skips (2026-10-28); nightly input behavior is unchanged in this structural slice.
-- `decklab/web/shopping-snapshot.js`: shopSnapshotLine (the shop's price, stock, printing link and fetch time, or unknown/not listed)
-- `decklab/lib/cards.py`: cheapest_usd (Scryfall USD only); `decklab/web/deck-prices.js`: ownedSection (the converted-estimate note)
-- `decklab/tests/test_shops.py`, `decklab/tests/test_shop_adapters.py` (the interface, MTGMate over `decklab/tests/fixtures/shops/mtgmate/` and Games Portal over `decklab/tests/fixtures/shops/gamesportal/`), `decklab/tests/test_shopping_snapshot_ui.py`, `decklab/tests/test_db_ops.py` (NightlyTests)
-
-Further slice (2026-10-28): Shopping's combined missing rows now show saved MTGMate nonfoil evidence from the same capture as the queue. Generic needs choose the cheapest stocked nonfoil independently of exact queue requests, with no foil fallback or Back/New-in-stock chips. Unit price, selected-printing stock and original per-entry fetch time stay separate from shortfall/queue counts; carried records retain their date. Canonical/front-name aliases use captured prepared card-index maps without loading a file; ambiguous aliases, malformed facts and bounds produce fixed unknowns. No nonfoil listing and no saved check remain distinct. The display starts no request, write or refresh and creates no basket total. Existing queue matching and nested copied queue facts are unchanged.
-
-Qualification: root's protected ten-target integration passed 147 tests without skips, including 22 new backend/API and 14 new Node UI cases. Disposable HTTP/queue fixtures, one-capture/absent-cache checks, privacy-before-reader sentinels, malformed Unicode/URL/date facts and unchanged queue quantities are covered. Independent review, Node syntax, Ruff, source lengths and whitespace pass. No real shop cache, retailer request, inventory or running server was accessed for qualification; browser/device acceptance remains unrun.
-
-Further slice (2026-10-28): missing rows in home deck Prices show the same strict cached nonfoil unit-price facts, separately from their named printing/finish and converted estimates. Original-selector visibility, home inventory and home-record checks run before the single capture; Public collections/decks and member spaces never grant home cache coverage. Whole per-card bodies retain their facts through sorting, with original-profile-object and table/frame/control guards. Root's 169 protected integration tests pass without skips, including 33 new API/UI cases ([HISTORY.md](../HISTORY.md#saved-shop-checks-in-deck-prices-2026-10-28-e5-s08-slice)). No shop request, observation write, price multiplication or total change was added.
-
-Further slice (2026-10-28): nightly lookup includes proven saved-home missing names from the shared counting kernel, within its existing 45-minute global budget. One fresh persisted inventory revision supplies queue and home-only counting; member decks are excluded before parsing while home's built/intact reservations remain. Queue spellings and carried dates are preserved; canonical identity deduplicates only additional missing names. Pool uncertainty, invalid home holders/aliases, stale/preview data and limits keep the exact queue fallback, with fixed notices; proven partial targets remain explicit. Early and locked age checks use the latest saved cache. Root's 181 protected integration tests pass without skips, including 46 new helper/refresh cases ([HISTORY.md](../HISTORY.md#nightly-shop-checks-for-saved-home-shortfalls-2026-10-28-e5-s08-slice)). No live job or retailer was invoked for qualification.
-
-Decided (Matt, 2026-10-31): the nightly snapshot reads Games Portal as well as MTGMate, at the same polite pace within each shop's robots.txt, and Shopping and deck Prices show both shops.
-
-Now (2026-10-31, built): both shops are read ([HISTORY.md](../HISTORY.md#two-shops-in-the-nightly-snapshot-2026-10-31-e5-s08)). Criterion 1's "named Australian shops" is MTGMate and Games Portal: each queued row, combined missing card and home deck Prices missing card shows one line a shop with its price, stock (Games Portal's pages say only available or not, so its line never gives a count) and its own fetch time. Each shop is its own run, cache file (`decklab/data/shops/<key>.json`) and lock, so one shop that can't be read is "price unknown" on its own line beside the other's price (criterion 2). The shops are read side by side, one thread a shop on its own host at its own robots.txt pace, each within the existing 45-minute budget, so the night's shop step stays at about 45 minutes rather than doubling. The answers keep MTGMate's `shop_snapshot` and add `shop_snapshots`, every shop's in order. Tested on fixture shops only; no real snapshot of either shop was run for this.
-
-Evidence (2026-10-31): `decklab/lib/shops/__init__.py`: SNAPSHOT_ADAPTERS, snapshot_path/load/_lock per adapter, refresh(adapter=), refresh_shops (side by side, failures per shop), nightly, `snapshot [--shop KEY]`, `show`; `decklab/lib/api/shop_prices.py`: capture (every shop's file), by_shop, for_row_shops, enrich (`shop_snapshots`); `decklab/lib/api/shop_missing_prices.py`: Projection per adapter, each shop's own link pages, enrich_shops; `decklab/web/shopping-snapshot.js`: SHOP_SNAPSHOT_SHOPS, shopSnapshotList, shopSnapshotMarker (every shop's gist), shopMissingSnapshotLine (a line a shop); `decklab/tests/test_shops_two_shops.py`, `decklab/tests/test_shops_two_shops_ui.py`.
-
-Gap (not a criterion): other Australian shops have no source. Cached-name provenance is not a new Scryfall per-printing identity check. Budgeted coverage can take several nights at each shop, with original carried dates kept explicit. The first real nightly run of Games Portal hasn't been watched yet.
-
-Implementation boundary for the nightly slice: reuse the shared saved-target counting kernel, with the queue and optional needs captured from one fresh persisted inventory revision. Count under a home-only read view so member decks, Public ones included, are not parsed or sent; retain home's products and other physical reservations. Resolve raw and canonical deck identities before counting, and freeze the names before any shop request. Preserve existing queue spellings so their saved matches and carried dates still work; canonical identity prevents adding duplicate missing names. Missing-data failure leaves queue snapshots working; incomplete pools prove no missing names, while individually proven decks may supply a clearly partial scan. Keep the existing 45-minute global request budget, oldest-first ordering, crawl delay, locking, age gate and original carried timestamps. A 5,000-name union limit falls back to the complete queue rather than silently truncating. Manual snapshot/dry-run stay queue-only. No wishlist, editor draft, live job activation or real retailer request is needed for development.
-
-Review note: XL and dependent on retailers with no public API; split per shop (MTGMate first) and into fetching vs showing, and a daily snapshot may do.
+A home buyer can read the latest cached shop observation with the shop, printing, stock and check date. Unchecked, unreadable and partial listings remain identifiable. The check uses the household's configured shops and listing preferences. Opening Shopping uses the saved snapshot. A dated queue reference can be kept separately (E5-S35). [Retailer snapshots](../lib/shops/__init__.py)
 
 **E5-S09** · Matt · should · M · built
 
@@ -2382,24 +1941,11 @@ Evidence:
 - `decklab/web/shopping.js`: shopLongTerm, SHOP_LONG_TERM_SHOWN, drawShopping
 - `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
 
-**E5-S11** · Matt · should · M · built
+**E5-S11** · Matt · wont · M · not_wanted
 
 As a buyer, I want to know before buying whether a card is about to be reprinted, so that I can check whether waiting changes the buying decision.
 
-- Given a missing or queued playable card with an earlier released paper printing and an upcoming paper printing in the cached Scryfall data, when I view its buying row, then it names the upcoming set and ISO release date, with the snapshot date and coverage limits beside it.
-- Given a card is waiting for a reprint, when it is queued, then its state is waiting_for_reprint and To buy shows "Waiting for reprint"; the state changes only by an explicit queue edit.
-- Given a waiting row has a usable past price-check date and a later paper reprint's release date has passed, then the row offers "Check prices again" for a manual review.
-- Given the check date is missing, invalid or in the future, or the reprint data is unavailable, then a waiting row explains the uncertainty and offers a manual check without claiming an old printing is newly released.
-- Given I open the manual review, then it keeps my exact-printing and finish preference and dated reference price, shows dated printing sources and Scryfall's USD price, and lets me copy the exact card name; opening or closing it changes nothing saved.
-
-Now: Built 2026-10-16 ([HISTORY.md, Dated reprint details and manual price-review offers](../HISTORY.md#dated-reprint-details-and-manual-price-review-offers-2026-10-16)). It sees only paper printings already in the local Scryfall snapshot, not every announced set, and a passed release date proves neither stock nor a lower price.
-
-Evidence:
-- `decklab/lib/reprints.py`: for_card
-- `decklab/lib/api/reprints.py`: evidence, enrich
-- `decklab/web/shopping-reprints.js`: reprintInfo, openReprintPriceCheck
-- `decklab/tests/test_reprints.py`: test_waiting_row_with_unknown_or_future_check_gets_manual_review_not_old_release_claim
-- `decklab/tests/test_shopping_reprints_ui.py`: test_due_offer_opens_manual_sources_and_preserves_category_prices_and_exact_specification
+**Retired (2026-12-01).** The buyer decides when to check a fresh shop reference. Shopping no longer monitors upcoming reprints or prompts for checks after release.
 
 **E5-S12** · Claude Code · must · S · built
 
@@ -2457,18 +2003,10 @@ Review note: The second criterion bundles accept, decline and the answer back to
 
 As a themed-deck player, I want to see what is queued and on the way for my decks, so that I know which cards are coming without asking.
 
-- Given I'm User1, when I open #/shopping, then I see On the way, To buy, Decks still missing cards and the Long-term plan read-only, with delivery details but no edit, Receive or Done controls.
-- Given a queued card's purpose or source names a home deck, then the row links to that deck's title.
-- Given any profile outside home (a member such as User2 or User5), then Shopping isn't in their navigation and /api/shopping answers 403.
+- Given User1 opens Shopping, she can review the household's purchase needs, queue and deliveries.
+- Given a personal collector opens Shopping, the cards come from their own decks and collection. Household purchases, deliveries and follow-ups are private to home.
 
-Now: Built 2026-10-14 ([HISTORY.md, Milestones](../HISTORY.md#milestones), "Cards on the way and links from Shopping"); home-only since E10-S29 (2026-10-18).
-
-Evidence:
-- `decklab/lib/api/shopping.py`: shopping_overview, _link_decks
-- `decklab/lib/api/guard.py`: require_sees_home_records
-- `decklab/web/core.js`: seesHomeInventory
-- `decklab/web/shopping.js`: shopQueueRow, shopLongTerm
-- `decklab/tests/test_shopping_ui.py`: test_a_member_sees_delivery_details_not_receive_or_done, test_queue_links_deck_titles_without_interfering_with_the_card_viewer
+[Home-record access](../lib/permissions.py)
 
 **E5-S17** · Matt · could · M · built
 
@@ -2562,8 +2100,8 @@ Evidence:
 
 As a deck builder, I want intended missing cards, including an unfinished sideboard, to remain associated with their deck, so that building what I can play now does not lose what I still want for that deck.
 
-- Given a main deck built while sideboard cards remain missing or left out, when I open the built deck's Overview or the packing preview, then "Still intended for this deck" lists each unassembled card with its section and intended quantity, with missing and on-the-way copies shown separately.
-- Given the deck is taken apart, rebuilt or its build scope changes, then its saved Planned and Play-now lists keep the intended cards, the packing preview for the next build lists them again under "Still intended for this deck", and no intended copy is counted twice.
+- Given a main deck built while sideboard cards remain missing or left out, when I open the built deck's Cards tab or the packing preview, then "Still intended for this deck" lists each unassembled card with its section and intended quantity, with missing and on-the-way copies shown separately.
+- Given the deck is taken apart, rebuilt or its build scope changes, then its saved list keeps the intended cards, the packing preview for the next build lists them again under "Still intended for this deck", and no intended copy is counted twice.
 - Given intentions are shown, then they follow the deck's existing deck and inventory permissions, and no wishlist or queue row is created or changed.
 
 Now: Built 2026-10-16 ([HISTORY.md, Main-only builds, partial sideboards and retained deck intent](../HISTORY.md#main-only-builds-partial-sideboards-and-retained-deck-intent-2026-10-16)). The deck's saved lists are the lasting record of intent; building with an incomplete sideboard is E4-S24's.
@@ -2580,7 +2118,7 @@ As Matt, ordering singles from several shops, I want to copy one shop's list fro
 
 - Given By shop lists a shop's cards, when I choose Copy this shop's list, then the clipboard holds one line per card as `<quantity> <exact Scryfall name>`, the format shops' bulk search and deck import accept, and a toast says how many cards were copied.
 - Given a row whose printing is `exact`, then its line also names the set, collector number and finish, so the requested printing is preserved.
-- Given a viewer who can't see home's records, then there is no By shop and nothing to copy.
+- Given a personal collector, the home queue and its By shop list are private. They can copy the cards they need from their own Shopping list.
 
 Now (2026-10-28): every named shop in By shop has one Copy list action for its current queued rows, including all states and long-term plans. Quantities and exact printing/finish requests remain in the copied text; clipboard failure opens the same selectable text. Home viewers with read access can copy without order-edit rights.
 
@@ -2595,16 +2133,11 @@ The base format is quantity plus canonical name; explicit requests retain human-
 
 As a buyer who has decided to build a deck, I want to put its missing cards on the purchase queue (To buy or Long-term) in one reviewed action, so that planning a deck's buys doesn't mean adding rows one at a time or asking Claude at the PC.
 
-- Given a home deck with missing Planned cards and an admin viewer, when 'Queue missing cards…' is opened, then it lists each card with copies = missing minus copies already queued for that deck, any nonfoil printing, and a state choice.
-- Given Save, when the queue revision is current, then one audited watchlist change adds the rows with the deck as source.
-- Given the queue changed since the review, then nothing is saved and a new review is asked for.
-- Given User1, then the action is not offered.
+- Given a home collector has reviewed a deck or group of decks, they can select the cards and quantities to queue. The queue review accounts for requests already recorded for those decks.
+- Given the records have changed since review, the collector must review again. Saving a current review writes one audited change.
+- Given a queued copy, its purchase need and its physical shortage stay visible until supply is recorded. A personal collector can copy the list and has no home queue controls.
 
-Evidence of the gap (TODO audit, 2026-10-29): shopping_queue.py accepts only state/add/edit/remove for one row; E9-S12's long-term plan relies on Claude running watchlist set --add per row.
-
-Built (2026-10-29): a home admin's **Queue missing cards…** under the Cards tab's Missing filter (`web/deck-queue-missing.js`) reviews (`POST /api/shopping/queue/missing`, writing nothing) each missing Planned card's copies less those already queued for the deck in any state (by source, alias or `for`), any nonfoil printing, To buy or Long-term, and names any existing identical request whose state the copies would join. Save (`save_queue_state` action `add_many`, `lib/api/shopping_queue_missing.py`, inventory operation `watchlist.add_many` in `lib/inventory/queue_many.py`) works the cards out again inside the change and saves one audited watchlist change with the deck as source; a stale revision or a changed review saves nothing and asks for a new review. User1, members, products and pairings are neither offered it nor allowed; token cards are excluded. Tests: `decklab/tests/test_shopping_queue_missing.py`, `test_deck_queue_missing_ui.py`. Live audit row and phone-width checks not done. See [HISTORY.md](../HISTORY.md#queue-a-decks-missing-cards-2026-10-29-e5-s25).
-
-First slice (TODO audit, 2026-10-29): Add action 'add_many' to lib/api/shopping_queue.py save_queue_state with the existing expected-revision check, deduping against rows already queued for the deck; a review sheet on the deck's Cards tab Missing filter. Fixture tests: dedupe, conflict refusal, read-only member/User1, tokens excluded.
+[Queue review](../lib/api/shopping_queue_combined.py)
 
 **E5-S26** · Matt · should · S · built
 
@@ -2618,50 +2151,28 @@ Evidence of the gap (Matt, 2026-10-29): `decklab/web/shopping-queue.js` puts the
 
 Built (2026-10-29): in the lab layout Ref AUD holds the price and one marker (a stock dot, or a Back pill), labelled with the snapshot's gist; the full snapshot moves into the row's … extra row, offered for every row with a snapshot; unknown Ref AUD, Shop, Stock, For and Checked cells are one labelled dash; the column stays on one line. The casual layout is unchanged. Tests: `decklab/tests/test_shopping_queue_compact_ui.py`, `test_shopping_queue_table_ui.py`. See [HISTORY.md](../HISTORY.md#compact-to-buy-table-2026-10-29-e5-s26).
 
-**E5-S27** · Matt · should · M · built
+**E5-S27** · Matt · wont · M · not_wanted
 
 As a buyer ordering from several Australian shops, I want Shopping to propose the fewest-shops basket from the daily snapshot and each shop's postage rules, so that sharing postage stops being hand work in Claude's buylists.
 
-- Given the purchase queue and the latest shop snapshot (E5-S08), when I open Shopping's Baskets, then for each shop it lists the ready rows the snapshot found in stock there with their price and the basket's total, the ready rows no checked shop has, and the long-term and waiting rows in stock there that would lift the basket over the shop's free-postage threshold, each marked as an add-on.
-- Given postage rules (a flat postage and a free-postage threshold per shop, set in Settings by a home admin; blank means unknown), then each basket says its postage or that it's unknown, and the plan prefers fewer shops when the postage saved outweighs the price difference, showing both ways.
-- Given an exact-printing row, then only a listing of that printing counts; an `any` row takes the cheapest in-stock listing.
-- Given a shop the snapshot couldn't read, or a row it didn't check, then the basket says so and claims no stock.
-- Given a basket, then Copy this shop's list (E5-S24) copies exactly its rows, and nothing here changes the queue, records an order or stores a price paid.
-
-Built (2026-11-02): the first slice. GET `/api/shopping` gains a `baskets` field (`lib/api/shop_baskets.py`, home-record readers only, while some shop has a saved snapshot; no shop is contacted), drawn as Shopping's Baskets after By shop (`web/shopping-baskets.js`). Each shop (MTGMate, then Games Portal) lists its ready rows in stock with the listing found, price, stock and fetch time, MTGMate's short stock counted as only the copies it has, a total over the priced rows naming how many have no price, the rows it can't vouch for (printing not confirmed, couldn't be read, not checked) claiming no stock, and long-term and waiting rows in stock marked Add-on with their own total (deferred rows left out). A shop whose snapshot couldn't be read says so; the ready rows no checked shop has are listed with each shop's reason. An exact row counts only its printing; an `any` row takes the matcher's choice. Copy this shop's list (E5-S24) copies the basket's ready rows at the copies it counts, and is disabled after a local queue change until a refresh. Nothing is written. Tests: `decklab/tests/test_shop_baskets.py`, `test_shopping_baskets_ui.py`. See [HISTORY.md](../HISTORY.md#shoppings-baskets-from-the-daily-snapshot-2026-11-02-e5-s27-first-slice).
-
-Built (2026-11-04): the second slice. Each price-check shop's flat postage and free-postage threshold are one audited household record (migration `0021_shop_postage.sql`, `lib/state/shop_postage.py`), set in Settings' Shops' postage by a home admin (GET/PUT `/api/shop-postage`, `lib/api/shop_postage.py`, `web/settings-postage.js`; blank is unknown). Each basket says its postage, free over the threshold, or unknown (`lib/api/shop_plan.py`'s `postage`), and marks the add-ons that reach free postage at the smallest total (`reach`). The fewest-shops plan (`plan`, `web/shopping-plan.js`) tries every combination of read shops, buys each ready row at the cheapest of them, adds each shop's postage, never recommends one that covers fewer cards, prefers the lowest total then fewer shops, and shows buying each card where it's cheapest beside it; with a used shop's postage unknown it takes the fewest shops and says postage wasn't weighed. Copy this shop's list works on the plan's shops too. Tests: `test_shop_plan.py`, `test_shopping_plan_ui.py`, `test_shop_postage_db.py`. See [HISTORY.md](../HISTORY.md#shop-postage-and-the-fewest-shops-plan-2026-11-04-e5-s27).
+**Retired (2026-12-01).** The collector can copy a reviewed purchase list and choose their shop. Shopping no longer builds baskets or calculates postage.
 
 **E5-S28** · Matt · should · M · built
 
 As a buyer with several unbuilt decks drawing on one pool, I want to pick decks on Shopping and see what to buy so that all of them can be built at the same time, so that I don't buy for one deck a card another chosen deck will take.
 
-Current entry (2026-11-22): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks together** with the same lists.
+- Given two planned decks that each need one copy, and one loose copy in their collection, selecting either alone covers its need. Selecting both leaves one copy to buy. Cards reserved for other decks and intact products remain with their holders.
+- Given a home order for that copy, the list shows it as incoming. The shortage for packing lasts until it arrives. A personal collection uses only its own supply.
+- Given the result, the collector can review how many copies to buy, check uncertain cards at home and copy the selected quantities and names. At home they can queue the reviewed cards or record the cards actually ordered.
+- Given a private wishlist or checklist, another profile sharing the physical collection cannot read it.
 
-- Given two or more decks of the viewer's space, when I choose them under Missing cards across decks, then the list shows each card's shortfall with the chosen decks built together: each free copy counted once, copies held by other built decks and intact products not counted, and cards on the way counted as E5-S04 counts them.
-- Given the chosen set, then each card names which chosen decks share the shortage, and the total rises above the sum of the single-deck shortfalls where they compete.
-- Given the result, then Queue these (E5-S25's write) puts the combined shortfall on the queue in one reviewed change, each row's `for` naming the decks.
-- Given a viewer who may not see home's inventory, then the control is absent, as the rest of Shopping is.
+[Combined allocation](../lib/api/shopping_combined.py) · [Order and receipt stories](#e6-record-orders-and-receive-cards)
 
-Built (2026-11-02): the first slice. GET `/api/shopping/combined?decks=ID,ID[,...]` (`lib/api/shopping_combined.py`; the readers of GET `/api/shopping`, anyone else 403 before any read; a hidden or missing deck the usual 404; 2 to 12 home decks, no products, pairings or member decks) adds the chosen decks' Planned lists and compares them once with home's pool: each free copy counted once, other built decks' and intact products' copies not free, a chosen built deck keeping its own, cards on the way counted and labelled, plain basics left out, no prices. Each card gives the combined want, free and missing, the single-deck shortfalls' sum, the chosen decks that want it and the other holders (a hidden deck as "one of the home decks"); an incomplete pool or an unreadable deck makes the answer not ready rather than too low. Shopping's Build decks together (`web/shopping-combined.js`), under Missing cards across decks, chooses the decks in a sheet and draws the list. Tests: `decklab/tests/test_shopping_combined.py`, `test_shopping_combined_ui.py`. See [HISTORY.md](../HISTORY.md#build-decks-together-on-shopping-2026-11-02-e5-s28-first-slice).
-
-Built (2026-11-04): Queue these and each card's queue rows. Each card of the combined list shows its matching purchase queue rows (any purpose or state, from Shopping's current queue, as Missing cards shows them). A home admin's **Queue these…** opens the reviewed sheet of a deck's Queue missing cards… (`web/deck-queue-missing.js`, `openQueueCombinedSheet`): POST `/api/shopping/queue/combined` (`lib/api/shopping_queue_combined.py`, writing nothing) gives each card's combined shortfall less the copies already queued for any chosen deck (by source, alias, title or a decks-together label naming it), any nonfoil printing, To buy or Long-term; Save (`save_queue_state` action `add_combined`, one audited `watchlist.add_many` change) works it out again and refuses a stale or changed review. Each row's `for` names the decks (their titles, sorted, joined by ` + `), with no source (a row names one source) and the deck ids in its notes; a single deck's Queue missing cards… counts such a row for each deck it names. After a save Shopping reloads with the same decks chosen. Tests: `test_shopping_queue_combined.py`, `test_shopping_combined_ui.py`. See [HISTORY.md](../HISTORY.md#queue-these-for-decks-built-together-2026-11-04-e5-s28).
-
-**E5-S29** · Matt · could · S · built
+**E5-S29** · Matt · wont · S · not_wanted
 
 As a buyer reading a shop's price, I want to see what a queued card's price and stock were on earlier days, so that I can tell whether its price is trending up or down, and a usual price from a dear one, before ordering.
 
-- Given a queued card the nightly snapshot has checked more than once, when I open its row on Shopping, then it shows the dated prices and stock seen at each shop over the kept period (each day's reading kept 90 days), lowest first.
-- Given the card leaves the queue (bought or removed), then its history goes with the next prune; nothing is ever kept for cards in the collection.
-- Given no history, then the row says only today's reading, as now.
-
-Decided (Matt, 2026-11-03): wanted, to see whether a queued card's price is trending up or down. It stays inside E5-S21, which rules out tracking owned cards' prices: only cards still to buy have history, and it goes when they leave the queue.
-
-First slice: the nightly snapshot keeps each day's reading per shop and card name for 90 days (pruned with the queue), and `python -m decklab.lib.shops history NAME` prints it; Shopping's row comes next.
-
-Built (2026-11-03): the first slice. Each nightly snapshot also keeps the day's reading of every queued name in a compact history file beside that shop's snapshot (`mtgmate.history.json`, `gamesportal.history.json`; `lib/shops/history.py`), one reading a day (a second run that day replaces it), 90 days, and only while the name is on the queue: a name that leaves it, and everything once the queue is empty, goes at the next run. The snapshot readers (Shopping, deck Prices, Baskets) never load it. `python -m decklab.lib.shops history NAME [--shop KEY] [--json]` prints each day's price and stock at each shop, the lowest in-stock price marked. Left: Shopping's row showing the history. Tests: `decklab/tests/test_shops_history.py`. See [HISTORY.md](../HISTORY.md#a-queued-cards-price-history-2026-11-03-e5-s29-first-slice).
-
-Built (2026-11-04): Shopping's row. GET `/api/shopping/price-history?name=` (`lib/api/shop_history.py`) answers Shopping's readers only (home's record readers, checked first) with `shops history NAME --json`'s report for a name on the purchase queue (one not queued has no days); it reads the history files only when asked, so Shopping's overview still never loads them. A queued row with a snapshot has **Price history** beside its snapshot line (`web/shopping-history.js`; in the wide table it moves with the snapshot into the row's details), opening a sheet with each shop's lowest in-stock price and day(s) first, then each day kept, newest first, with price, stock (Games Portal's without a count) and printing; a shop with no readings says the row shows today's. Tests: `decklab/tests/test_shop_price_history.py`, `test_shopping_snapshot_ui.py`. See [HISTORY.md](../HISTORY.md#price-history-on-shoppings-queued-rows-2026-11-04-e5-s29).
+**Retired (2026-12-01).** Shopping and its nightly shop check have retired the dated price-history series. The current observation and its check date remain available.
 
 **E5-S30** · User1 · could · S · built
 
@@ -2704,43 +2215,28 @@ First slice: give `overview()` in `decklab/lib/purchases.py` a `strict` keyword 
 
 As Matt, reading the shops' snapshot before ordering, I want a wrong or cut-short match to say so, so that I don't trust "not listed" or a price trend when the shop was only partly read or my printing wasn't the one compared.
 
-- Given a queue row whose `printing` is `exact`, or whose finish is foil or etched, when I open its Price history, then each day's reading and the lowest in-stock day are for that row's own printing and finish.
-- Given a Games Portal search whose first page was full, when its result shows on Shopping or in Baskets, then the line says "first page only, more results not read".
-- Given an exact row where the shop lists the card but in no matching set, when its shop line shows, then it says "listed, but not matched to your printing" and names the shop's sets.
-- Given a queue row for a token card, when its shop line shows, then it says token cards aren't checked at this shop.
+- Given a partly read search, the shop line discloses the coverage.
+- Given an exact printing or finish, the observed listing identifies what was matched. A shop result for another printing cannot confirm the requested one.
+- Given a token row, the page identifies it as outside the playable-card shop check.
 
-Gap: the snapshot, both adapters and the 90-day history are built (E5-S08, E5-S19, E5-S29), but `history.day_summary` always picks as an any-printing row, `gamesportal.py` reads one page with no flag for more, `pick()` compares set codes with no tolerance, and `queue_names()` has no token test. From the product review of 2026-11-10, compared with Cardmarket's Shopping Wizard and TCGplayer's optimiser.
-
-Built 2026-11-10 (status: built). All four criteria: Price history is read for the queue row's own printing and finish (history.py's day_summary/report take the row; GET /api/shopping/price-history takes row=<queue_row>, 409 when the row is no longer that card's; shopping-history.js sends it and names the scope; `shops history NAME --row N`); Games Portal entries read from a full page or one linking a further page are marked partial and say "first page only, more results not read" on Shopping, in Baskets, missing cards, deck Prices and the history; an exact row matches with tolerance (case, spaces, leading zeros, lib/shops/rows.py) and otherwise says "listed, but not matched to your printing" with the shop's sets (status not_matched); a token row is never looked up and its line says token cards aren't checked at this shop (status token). Left as it was, outside the criteria: on Shopping's snapshot line and in Baskets an any-printing row with a foil or etched finish is still answered with the cheapest nonfoil (pick()'s existing rule); only its Price history follows the finish. Tolerance is deliberately narrow: no set-code alias table between Scryfall's and the shops' codes (a mismatch shows as not_matched with the shop's sets). Not checked against the live shops or a real browser; an existing snapshot gains the partial flag at its next nightly run.
-
-First slice: `day_summary` and `report` in `decklab/lib/shops/history.py` take the queue row, `decklab/lib/api/shop_history.py` accepts a row selector and `decklab/web/shopping-history.js` sends it.
+[Retailer listing matching](../lib/shops/rows.py)
 
 **E5-S34** · Matt · should · M · built
 
 As Matt, comparing shops for cards to play with, I want each shop line to say the condition and language of the listing it chose, and to follow one household preference, so that the cheapest price isn't a damaged or non-English copy.
 
-- Given a snapshot listing that isn't near mint or isn't English, when its shop line shows on Shopping or a deck's Prices, then the line names the condition and language ("Lightly Played, Japanese"); an unknown one reads as unknown, never as near mint or English.
-- Given Games Portal's listings, when the snapshot is taken, then language is its own field, and older entries in the "Lightly Played, JA" form still read correctly.
-- Given a home admin's setting for a minimum condition and for English only or any language, when listings are matched, then shop lines, Baskets, the Fewest shops plan and price history's lowest day follow it, and a line says when a cheaper copy was skipped.
-- Given no setting chosen, when listings are matched, then every listing counts as now.
+- Given a dated listing, the shop line reports the condition and language when known.
+- Given household preferences for minimum condition and language, current shop observations respect the selected preferences. Unknown values remain identifiable.
 
-Gap: `pick()` and `_cheapest()` in `decklab/lib/shops/__init__.py` never read condition, `match()` returns none, and `gamesportal.py` folds language into the condition text, so every consumer (E5-S08, E5-S19, E5-S27, E5-S29) inherits the choice unseen. From the product review of 2026-11-10, compared with TCGplayer's optimiser, Mana Pool and Cardsphere.
-
-First slice: display only: add `language` to `LISTING_FIELDS` in `decklab/lib/shops/base.py`, emit it from `gamesportal.py`, return condition and language from `match()`, and show them in `decklab/web/shopping-snapshot.js`.
-
-Built (2026-11-11): saved listings separate condition/language, including older Games Portal comma-language evidence; unknowns stay explicit. Home admins can choose minimum condition and/or English-only in Prices; neutral defaults preserve every existing pick. Revision-checked pricing v2 (migration0025) preserves v1/currency/shops and protects preferences from older clients. One frozen preference drives shop lines, deck/missing Prices, eligible exact-printing basket variants, Fewest shops totals and history lows; cheaper rejected/no-eligible choices are explained. Unknown facts fail only the named restriction. Last verified settings hold during outages; without them no qualifying price is claimed. Generic unit facts expose only an applied flag, not the private setting.291 broad checks pass (two guarded DB skips),80 latest focused and61 CLI/default-store review checks pass;33 strict version/rules checks cover explicitnull/bool/string rejection and unversioned compatibility. Guarded PG v2/readiness/rollback cases await CI. No actual setting, vendor request, purchase or migration was made.
+[Listing preferences](../lib/shops/listing_preferences.py)
 
 **E5-S35** · Matt · could · M · built
 
 As Matt, keeping the purchase queue's reference prices, I want to record a shop's snapshot reading as a row's reference from Shopping, so that the references and the snapshot stop being two price worlds I reconcile on the PC.
 
-- Given a queue row with a shop's snapshot line that was really read, when a home admin chooses "Use this as the reference", then a preview shows the old and new `listed_aud`, `listed_at`, `in_stock` and `checked`, and confirming saves them as one audited watchlist change.
-- Given a queue changed since the page loaded, a carried or unread shop, or an unconfirmed printing, when it is confirmed, then nothing is saved; User1 and members are never offered it.
-- Given a row whose price today is its lowest in-stock price in the kept 90 days, when Shopping shows it, then its snapshot line says so.
+A home buyer can review a current shop observation for one queued card and save its price, shop, stock and check date as that card's reference. The preview identifies the printing and the values being changed. A stale review requires a fresh check. Per-copy buy-under targets and lowest-price history have retired.
 
-Gap: Back in stock and the price history sheet are built (E5-S19, E5-S29), but `decklab/lib/api/shopping_queue.py` deliberately keeps the four reference fields out of the page's edits. A reviewed bulk version follows the single row; an optional buy-under target per row (never a price paid) needs a column and a migration and comes last. From the product review of 2026-11-10, compared with MTGGoldfish's and Deck Lotus's price alerts. Needs Matt's decision: letting the page overwrite recorded retailer observations, and what `listed_aud` then means.
-
-First slice: a previewed `reference` action in `decklab/lib/api/shopping_queue.py` that re-reads the shop's saved snapshot on the server, with its button in `decklab/web/shopping-snapshot.js`.
+[Reference operations](../lib/inventory/ops_shop_references.py)
 
 **E5-S36** · Matt · could · S · built
 
@@ -2755,74 +2251,49 @@ Built 2026-11-11: one snapshot-derived helper matches exact set/collector-number
 
 Evidence: `inventory/bonus_warnings.py`, orders/queue and Shopping/variant adapters, pool guard; 53 focused and 358 broad pool/shopping/queue/variant/sealed checks pass (groups overlap, 61 expected DB/platform skips in the broad run). Coverage includes exact printing/finish, status consistency, same-order content, CLI preview/save, variant apply, optional-null UI and home/member privacy. From the bonus-card investigation of 2026-11-10; uses E6-S29's existing extras rows without fetching a source or modifying orders.
 
-Built (2026-11-11; Matt approved OPEN feature defaults): Shopping can explicitly preview and save one or selected ready-row retailer observations as one audited queue change, with all four old/new values and confirmed printing/source evidence. References are selected dated retailer observations, not automatically maintained historical minima; a higher overwrite needs the same review. Optional AUD per-copy market targets (migration0026) and lowest-kept90-day marks share exact printing/finish and the fresh household listing preference. Actor-bound expiring previews recheck queue/source/preference receipts within the existing atomic operation. Unknown saves offer refresh rather than retry; filters and group expansion survive successful refresh. Legacy CSV/schema reads stay blank, nonblank old-schema writes refuse, and CLI/export/check parity preserve price-free intent.353 broad checks pass (46 guarded DB/platform skips),17 latest API/UI and27 owned checks pass (overlap); four disposable-PG cases await CI. No real records, vendor request, schema activation, purchase or order was performed.
-
-**E5-S37** · Matt · should · M · built
+**E5-S37** · Matt · wont · M · not_wanted
 
 As Matt, the buyer, I want To buy to mark queued cards that no home deck is missing any more (or that are queued for more copies than the decks now miss), so that I don't order a card a gift, trade, precon or decklist change already made unnecessary.
 
-- Given a queued card with printing `any`, when no home deck misses it any more, then its row says "No deck is missing this now", with Edit and Remove; when the decks miss fewer copies than are queued, it says how many fewer.
-- Given an exact-printing row, a token card, a row whose deck can't be found or a pool that can't be worked out, then the row says nothing rather than "covered".
-- Given the mark, then nothing is written: the queue changes only through Edit or Remove.
+**Retired (2026-12-01).** The queue no longer estimates excess from independent deck counts. Select the decks in Cards to buy to check current demand, then edit or remove the queued request.
 
-Built (2026-11-12): `decklab/lib/api/shopping_queue_need.py` `annotate` runs after `shopping_missing.gather` from the same snapshot, inside Shopping's optional-annotation boundary (a failure leaves every row unmarked). It compares all of a card's eligible rows together (printing `any`, not a token, linked to a counted, non-trial home deck), long-term rows included, and marks a card only when at most one counted deck's Planned list needs it (`buying_needs` records which decks need each card); with two or more decks each count sees the same free pool, so the row stays silent. To buy says "No deck is missing this now", or "Decks now miss N fewer than queued", with Edit… and Remove… beside it. Nothing is written, and a queue write drops that card's marks until the next read. Matt may still change the wording or whether long-term rows show it.
-
-**E5-S38** · Matt · should · S · built
+**E5-S38** · Matt · wont · S · not_wanted
 
 As Matt, choosing a shop basket, I want Shopping to list the token cards my built decks make but have no card for, as optional add-ons to look for at that shop, so that a big order doesn't go out without the tokens the decks need.
 
-- Given Shopping's baskets, when home's built decks make tokens with no card that fits, then each basket has a collapsed note "Token cards your decks make but you don't have (not checked at this shop)" listing them, with how many decks want each and a Copy names action.
-- Given a token already on order, or one only the opponent gets (E7-S23), then it isn't listed.
-- Given the list, then nothing is queued or added to Record this order, and no price or stock is claimed.
-- Given a viewer who can't see home's records, then the list isn't sent; given the token reader fails, the baskets still answer without it.
-
-Built (2026-11-12): `GET /api/shopping` has a `token_addons` field (`decklab/lib/api/shopping_token_addons.py`), built from the tokens' existing gaps reader and sent only to home-record readers. Each basket that was read gets the collapsed note "Token cards your decks make but you don't have (not checked at this shop)", listing each token with how many decks want it and a Copy names action (`web/shopping-baskets.js`). A token already on order, one only the opponent gets, and one with only a differing stand-in owned (as the Tokens page's gaps reader) are left out. Nothing is queued or added to Record this order, no price or stock is claimed, and a failed token reader leaves the baskets answering without the note. Tests: `test_shopping_token_addons`, `test_shopping_token_addons_ui`.
+**Retired (2026-12-01).** The token add-on panel retired with per-shop baskets. Collectors can still check physical token gaps in Collection.
 
 <a id="e5-s39"></a>
 
-**E5-S39** · Matt · should · M · built
+**E5-S39** · Matt · wont · M · not_wanted
 
 As the buyer, I want a shop's last copy allocated to only one queue row, so the list I take to the shop can actually be filled.
 
-- Given an exact-printing row and an any-printing row competing for one counted listing, then the basket covers at most one copy. If another printing can fill the flexible row, the exact request keeps its eligible copy and both rows can be filled.
-- Given optional add-ons, copied shop lists or an order prefill, then their offered quantities respect the same allocation. A shop that reports only “in stock” keeps its existing qualification about unknown quantities.
-
-Built (2026-11-20): the basket and plan share each counted listing's stock across the eligible queue rows. When both rows can be filled, a flexible row can take another printing to leave the sought printing for an exact request. Copy and order review use the actual allocation, and optional add-ons use the stock left by the ready rows. Fixtures cover counted stock, unknown quantities and split-plan order review.
+**Retired (2026-12-01).** The retailer stock-allocation planner retired with per-shop baskets. E5-S28 governs how the selected decks share copies in the physical collection.
 
 <a id="e5-s40"></a>
 
-**E5-S40** · Matt · should · M · built
+**E5-S40** · Matt · wont · M · not_wanted
 
 As the buyer, I want Shopping to compare the price of each remaining copy, so I can see when splitting one card across two shops costs less.
 
-- Given two requested copies, one shop with eligible copies at A$1 and A$20, another with two at A$5 each, and zero postage, then By price and the recommended plan both show A$6 with one copy from each shop.
-- Given a postage charge, a stock limit or an unknown price, then each displayed plan shows the quantities and known charges it actually used. The recommendation still gives priority to covering the most requested copies.
-- Given a costlier eligible listing that unlocks free postage, then the recommended basket can use that listing and the item-price comparison keeps its own allocation. The plan shows the selected printings and flags any search limit or unresolved postage.
-
-Built (2026-11-20): the planner compares the cost of the allocated cards and their delivery. It can split a row or choose a different eligible printing to reach free postage. At zero postage, the A$1 and A$5 copies form the A$6 split in the fixture. When an unpriced copy could change a shop's charge, postage stays unknown. A bounded search keeps a feasible allocation and the page says when another allocation could cost less. Small synthetic baskets are checked against exhaustive enumeration.
+**Retired (2026-12-01).** Deck Lab no longer splits purchases across shops or compares the postage of alternative baskets.
 
 <a id="e5-s41"></a>
 
-**E5-S41** · Matt · should · S · built
+**E5-S41** · Matt · wont · S · not_wanted
 
 As the buyer, I want the shop plan to count every ready copy I asked for, so I can see what I still need after following it.
 
-- Given one ready copy in stock and two ready copies unavailable at every checked shop, then coverage reads “1 of 3” and the two missing copies are identifiable. A failed shop check remains distinguishable from a confirmed lack of stock.
-- Given optional long-term add-ons, then they are outside that denominator. With no ready copies in stock, Shopping still gives the unmet count and the available reasons.
-
-Built (2026-11-20): coverage counts every ready copy. The plan lists unmet quantities and distinguishes confirmed lack of stock from incomplete checks, including when zero copies are covered. Long-term add-ons stay outside coverage. Synthetic API and UI tests cover mixed, empty and all-unavailable plans.
+**Retired (2026-12-01).** Per-shop basket coverage has retired. The purchase list shows the selected decks' outstanding demand.
 
 <a id="e5-s42"></a>
 
-**E5-S42** · Matt · should · M · built
+**E5-S42** · Matt · wont · M · not_wanted
 
 As a player deciding which decks to finish first, I want to compare two groups against the same collection, deliveries and saved shop listings before adding anything to the purchase queue.
 
-- Each alternative counts its selected Planned lists together. It shows the copies already here, the shortages a confirmed delivery covers and what remains to buy. A copy can count once in each alternative.
-- If the group needing fewer singles costs more delivered, the comparison shows why. A full quote includes stock, item prices and postage. Missing information leaves the completion cost unknown, and a limited search is identified.
-- Comparing changes no records. I can choose one alternative and open the usual queue review.
-
-Built (2026-11-20): **Compare deck groups** under Shopping's **Build decks together** compares two choices of 2–12 home decks. The card breakdown names the deliveries each group depends on. The estimates reuse the basket planner, show selected listings and postage, and flag incomplete checks or unconfirmed copies. See [comparison endpoint](../lib/api/shopping_compare.py) and [fixture tests](../tests/test_shopping_compare.py).
+**Retired (2026-12-01).** Shopping now works with one selection at a time. Changing the selection recalculates the cards needed from the same collection.
 
 <a id="e5-s43"></a>
 
@@ -2861,24 +2332,24 @@ Awaiting: household deck change
 
 ## E6: Record orders and receive cards
 
-Home's buying, from placing an order to its cards sitting in the right deck or in storage: singles, token singles, sealed products, pending orders shown as on the way, correcting, splitting, cancelling and removing pending orders, the Receive delivery check-off board, arrival checks and follow-ups. Each change has a page control on Shopping or Receive delivery and a command (`order …`, `product add|edit`, `receive [--expect]`), saved as one audited change with the deck tables it refreshes. Order changes, receipts and follow-ups need a home admin; User1 sees the same pages read-only, and nobody outside home sees them at all, since person spaces have no orders, products or deliveries. Orders never store prices or spending totals, and physical-device acceptance is tracked in E2-S22.
+Home's buying, from placing an order to its cards sitting in the right deck or in storage: singles, token singles, sealed products, pending orders shown as on the way, correcting, splitting, cancelling and removing pending orders, the Receive delivery check-off board, arrival checks and follow-ups. Each change has a page control on Shopping or Receive delivery and a command (`order …`, `product add|edit`, `receive [--expect]`), saved as one audited change. Order changes, receipts and follow-ups need a home admin; User1 sees the same pages read-only, and nobody outside home sees them at all, since person spaces have no orders, products or deliveries. Orders never store prices or spending totals, and physical-device acceptance is tracked in E2-S22.
 
 
 **E6-S01** · Claude Code · must · L · built
 
 As Claude Code, operating for Matt, I want to record a new order (singles, token singles and sealed products) in one audited, previewable change that also reduces the watchlist rows it fulfils, so that the record, the queue and the decks' on-the-way counts never disagree.
 
-- Given cards, tokens and product CSVs in the scratchpad, when I run `order add ... --fulfils 'NAME@FOR=QTY' --dry-run`, then nothing is saved and the output lists the components, the watchlist reductions and the decks whose tables would change.
-- Given the same command without `--dry-run`, when it succeeds, then the record, components, product, watchlist reductions and refreshed deck tables are one change set by Claude (or the `--actor`) with my `-m` message.
+- Given cards, tokens and product CSVs in the scratchpad, when I run `order add ... --fulfils 'NAME@FOR=QTY' --dry-run`, then nothing is saved and the output lists the components and watchlist reductions.
+- Given the same command without `--dry-run`, when it succeeds, then the record, components, product and watchlist reductions are one change set by Claude (or the `--actor`) with my `-m` message.
 - Given a card name or printing the card index doesn't know, when I run it, then it is refused with exit 1 and names the row.
 - Given a watchlist row whose printing is `exact`, when the order doesn't hold that printing in the quantity asked, then the whole order is refused.
-- Given an order after which the deck tables couldn't be refreshed, when I run it without `--force`, then it is refused and says why.
-- Given a real order for more copies of printings already owned, when I give `--extra-copies C` (or later `order extra-copies ID C`), then it saves without `--force` and the pool doesn't warn about that component.
+- Given an unrelated deck with no saved table, I can record a valid order and its incoming copies count on the next pool read.
+- Given a real order for more copies of printings already owned, when I give `--extra-copies C` (or later `order extra-copies ID C`), then it saves and the pool doesn't warn about that component.
 
 Evidence:
-- `decklab/db/inv_orders.py`: order_add, order_extra_copies, _run, _refresh_refusal
+- `decklab/db/inv_orders.py`: order_add, order_extra_copies, _run
 - `decklab/lib/inventory/orders.py`: add_order, _fulfil, check_printings, extra_copies
-- `decklab/tests/test_inventory_orders.py`: test_adding_an_order_records_everything_in_one_change, test_dry_run_saves_nothing, test_a_change_that_would_stop_the_refresh_is_refused_unless_forced, test_an_order_added_with_extra_copies_marked
+- `decklab/tests/test_inventory_orders.py`: test_adding_an_order_records_everything_in_one_change, test_dry_run_saves_nothing, test_an_order_added_with_extra_copies_marked
 - `decklab/tests/test_shopping_orders.py`: test_fulfilment_must_be_present_in_the_order_and_match_exact_printings
 
 **E6-S02** · Matt · should · L · built
@@ -2886,7 +2357,7 @@ Evidence:
 As Matt, the buyer, I want to record an order I've just placed when I'm away from the PC, so that its cards count as on the way straight away without waiting for a session with Claude.
 
 - Given I'm a home admin on #/shopping, when I start a new order, then I can give the seller, the date, the cards (by search or a pasted list), token cards, a product and arrival checks, and pick the watchlist rows it fulfils.
-- Given the entered order, when I preview it, then it shows the same checks, watchlist reductions and deck-table changes as `order add --dry-run`, from the same operation.
+- Given the entered order, when I preview it, then it shows the same checks and watchlist reductions as `order add --dry-run`, from the same operation.
 - Given I confirm, when it saves, then it is one change set by me and appears under On the way; a preview made on an older inventory, or by another person, can't be saved.
 - Given User1 or anyone outside home, when they open Shopping, then no order form is offered and the API refuses them.
 
@@ -2925,7 +2396,7 @@ As Matt, the buyer, I want one shared view of every delivery still on the way, w
 - Given pending orders, when Matt or User1 opens #/shopping, then On the way lists each as 'seller · topic' with a picture strip, notes and arrival checks.
 - Given a part already received or a preordered product, when its card shows, then it carries a Part received or Preordered chip.
 - Given deliveries waiting, when a home profile has any page open, then the top bar's Shopping shows their count.
-- Given anyone outside home (User2 or another member), when they request /api/shopping, then they get 403 ("The shopping list, deliveries and packing plan are private."), naming no one, and Shopping isn't in their navigation.
+- Given a personal collector opens Shopping, their own purchase list is available. Requests for a household delivery are refused before its contents are read.
 
 Evidence:
 - `decklab/web/shopping.js`: shopOrderTitle, shopOrderChip, shopStrip, shopDelivery
@@ -2956,7 +2427,8 @@ As Matt, the buyer, I want to receive only the cards that came when a shop sends
 
 - Given an order with several components, when I tick 'This arrived' on some on #/receipt, then only those are received.
 - Given part of one cards or tokens component arrived, when I tick just those rows (or use Split copies for part of a quantity), then only they are received, in one change, and the rest stays a pending component with its open checks and its share of the fulfilled queue intent.
-- Given nothing ticked in a component, when I preview, then no unticked card is received; a product always arrives whole.
+- Given nothing ticked in a component, when I preview, then no unticked card is received. A product always arrives whole.
+- Given two ordered copies and an unrelated older deck without a saved availability table, receiving one puts its delivered printing into the collection and leaves one incoming. The old deck needs no edit.
 
 Now: Built 2026-10-15 ([HISTORY.md, Receive only the checked copies](../HISTORY.md#receive-only-the-checked-copies-2026-10-15)).
 
@@ -2971,7 +2443,7 @@ Evidence:
 
 As Matt, the buyer, I want to cancel the part of an order a shop couldn't supply, with the reason recorded, so that its cards stop counting as on the way and the queue shows them as still to buy.
 
-- Given a pending cards, tokens or product component, when I use Shopping's **Cancel part…** or Claude runs `order cancel ID C -m ... --reason ...`, then it is kept as cancelled with the reason, never counts as incoming, and the deck tables are refreshed in the same change.
+- Given a pending cards, tokens or product component, when I use Shopping's **Cancel part…** or Claude runs `order cancel ID C -m ... --reason ...`, then it is kept as cancelled with the reason, and its cards stop counting as incoming.
 - Given the order's recorded fulfilment intent, when I cancel, then Shopping offers those queue quantities back, checked by default, and previews the exact rows and warnings first; the command line restores them only with `--restore-queue`.
 - Given a product list or token names corrected since the order, when it is cancelled, then the original recorded request is what's restorable, with a warning to review; no replacement intent is guessed. A quantity is never restored twice across a cancellation and a later removal.
 - Given an older order without recorded fulfilment intent, when it is cancelled, then no queue rows are guessed and the preview and result say the queue needs a manual review.
@@ -2989,10 +2461,10 @@ Evidence:
 
 **E6-S08** · Matt · should · M · built
 
-As Matt, the buyer, I want to correct or remove a sealed product I recorded wrongly while it's still pending, so that a wrong product doesn't hold cards on the way or confuse the decks' tables.
+As Matt, the buyer, I want to correct or remove a sealed product I recorded wrongly while it's still pending, so that a wrong product doesn't hold cards on the way.
 
-- Given a pending product, when its card list, name, format, status (ordered or preordered) or notes are wrong, then Shopping's **Correct product…** or `product edit STEM` replaces only the fields given, previewed (`--dry-run`), in one audited change that refreshes the affected deck tables.
-- Given a pending product recorded by mistake, when I cancel its part or remove its mistaken order with a reason, then its cards stop counting as on the way and the deck tables refresh; queue quantities follow E6-S07's rules.
+- Given a pending product, when its card list, name, format, status (ordered or preordered) or notes are wrong, then Shopping's **Correct product…** or `product edit STEM` replaces only the fields given, previewed (`--dry-run`), in one audited change.
+- Given a pending product recorded by mistake, when I cancel its part or remove its mistaken order with a reason, then its cards stop counting as on the way. Queue quantities follow E6-S07's rules.
 - Given a product already owned, received or cancelled, when a correction is tried, then it is refused.
 
 Now: Built 2026-10-15 ([HISTORY.md, Correct pending products on Shopping](../HISTORY.md#correct-pending-products-on-shopping-2026-10-15)).
@@ -3023,8 +2495,8 @@ Evidence:
 
 As Matt, the buyer, I want to see in plain words what an arrival will change before I record it, and have it all saved together, so that a half-recorded delivery can't leave the collection and the decks out of step.
 
-- Given every arrived card ticked, when I tap Preview, then it lists what goes into the collection and tokens, which decks' tables change, and any blockers linked to their card.
-- Given the preview, when I confirm within 30 minutes and the inventory hasn't changed, then the receipt and refreshed tables save as one change by me; the preview is used once, only by the profile that made it.
+- Given every arrived card is ticked, Preview lists what goes into the collection and tokens, what remains pending and any blockers.
+- Given the inventory still matches the preview, the same profile can confirm within 30 minutes and record one receipt. The preview can be used once.
 - Given a Collection or Tokens save in between, when I confirm, then it asks for a new preview (409).
 - Given User1, when she opens the same page, then she sees the board read-only and can't record it; anyone outside home is refused the page.
 
@@ -3043,7 +2515,7 @@ As Claude Code, operating for Matt, I want to record an arrival from the command
 - Given a cards component with checks, or any tokens component, when I apply without `--verified C`, then it is refused.
 - Given corrected rows in `--rows C=FILE`, when the totals (and each name's copies) match, then the receipt uses them.
 - Given a preview's token, when I apply with `--expect TOKEN` and the inventory, components, rows, date or checks have changed since, then nothing is saved; without `--expect`, apply re-checks the blockers against the inventory at that moment.
-- Given the tables can't be refreshed, when it saves, then it exits 3 and says why.
+- Given an unrelated deck with no availability table, I can receive part of an order. The received copies enter the collection, the remainder stays incoming and the deck keeps its saved revision.
 
 The preview binding is E11-S20.
 
@@ -3117,12 +2589,12 @@ Evidence:
 
 **E6-S19** · User1 · could · M · built
 
-As User1, the themed-deck player, I want to be told when a delivery holding cards for my deck has been recorded, so that I know the deck is ready without checking the page.
+As the household collector, I want a delivery notice naming the decks it supplies, so I know which boxes I can work on next.
 
-- Given a receipt that frees cards for a deck Played by me, when it is recorded, then my next visit shows a notice naming the deck and how many cards arrived.
+- Given a receipt brings missing cards for a home deck, the household collector receives a notice naming the deck and the number of copies.
 - Given I've seen the notice, when I dismiss it, then it doesn't come back for that receipt.
 
-Now: built 2026-10-28 ([HISTORY.md](../HISTORY.md#arrival-notices-2026-10-28-e6-s19)). Both receipt paths (the Receipts page's apply and `receive --apply`) compare each home Casual and Commander deck's planned list before and after the receipt (copies here and free, up to what it needs, basics left out; within one player's notice each received copy counts once, built decks first) and keep a notice in each matching home player's own settings (`profile_setting`, no migration; Played by `either` tells both; a random key per receipt, so two receipts at once never overwrite each other, split over several settings when it names many decks, the newest 8 kept). The page shows it above every page after the profile is picked, each deck linked with its count; Dismiss has Undo and then removes only that notice. Only the home player it's for reads it (GET /api/arrivals answers none to anyone else, a script included), and a deck they may not see, or deleted since, is left out. Keeping a notice never fails the receipt.
+Now: built 2026-10-28 ([HISTORY.md](../HISTORY.md#arrival-notices-2026-10-28-e6-s19)). Both receipt paths (the Receipts page's apply and `receive --apply`) compare each home Casual and Commander deck's planned list before and after the receipt (copies here and free, up to what it needs, basics left out; within the collector’s notice each received copy counts once, built decks first) and keep a notice in the home collector’s settings (`profile_setting`; a random key per receipt, so two receipts at once never overwrite each other, split over several settings when it names many decks, the newest 8 kept). The page shows it above every page after the profile is picked, each deck linked with its count; Dismiss has Undo and then removes only that notice. Only the account it was recorded for reads it (including notices saved before the collector conversion), and a deck they may not see, or deleted since, is left out. Keeping a notice never fails the receipt.
 
 Evidence:
 - `decklab/lib/arrivals.py`: supplied, record, notices, dismiss
@@ -3171,7 +2643,7 @@ As Matt, the buyer, I want to change, cancel and remove orders on Shopping, not 
 - Given a pending cards or tokens component, when I'm a home admin on #/shopping, then I can edit its rows (as `order edit`), add or withdraw an arrival check (as `order checks`), split off rows that will come separately (as `order split`) and cancel it with a reason (as `order cancel`), each previewed and saved as one audited change by me.
 - Given a pending product, when I'm on #/shopping, then I can correct its card list, name, format, status and notes, or cancel it with a reason (E6-S08).
 - Given a pending cards or product component, when I'm a home admin, then I can mark or unmark it as extra copies (as `order extra-copies`), previewed and saved as one audited change; token components are refused.
-- Given an order recorded by mistake, when I remove it with a reason, then the record, its components and its product go, its cards stop counting as on the way, its recorded queue quantities come back (E6-S07's rules) and the deck tables refresh, in one audited change; removal is refused once any part has been received.
+- Given an order recorded by mistake, when I remove it with a reason, then the record, its components and its product go, its cards stop counting as on the way, its recorded queue quantities come back under E6-S07, in one audited change; removal is refused once any part has been received.
 - Given an order's record fields (seller, date, notes, sources), when one is wrong, then I can change it on the page at any receipt status (as `order record`).
 - Given a preview, when another device saves a change to the inventory first, then mine can't be saved and asks for a new preview.
 - Given User1 or anyone outside home, when they open Shopping, then none of these controls is offered and the API refuses them.
@@ -3189,7 +2661,7 @@ Evidence:
 
 **E6-S25** · Claude Code · should · S · built
 
-As Claude Code splitting a pending order for a partial shipment, I want a part split off a component marked as extra copies of owned printings to keep that mark, so that the split doesn't bring back the pool warning that blocks every deck-table refresh and receipt.
+As Claude Code splitting a pending order for a partial shipment, I want a part split off a component marked as extra copies of owned printings to keep that mark, so that the split doesn't bring back a misleading warning about copies already owned.
 
 - Given a pending cards component marked as extra copies, when order split moves rows into a new component, then the new component id is added to the mark in the same change and the preview says so.
 - Given a marked product component is split, when the pool is read, then it doesn't warn that every card is already in the collection.
@@ -3207,11 +2679,7 @@ As Matt, having just recorded a delivery, I want 'Where these go' to say which d
 - Given a deck still short after the receipt, then its panel says 'Still N to get'.
 - Given a viewer without home inventory rights, then no counts are shown.
 
-Evidence of the gap (TODO audit, 2026-10-29): receipt-workflow.js 'Where these go' groups cards by deck and kit only, with no readiness or #/assembly link; arrival-notices.js says only 'N cards for Deck'.
-
-Built (2026-10-29): `POST /api/receipt/apply` returns `readiness` ({deck id: {missing, coming}}, `lib/api/receipts.py` `_readiness`) for the home decks whose tables it refreshed, worked out in the saved snapshot as the deck banner counts them, only for viewers who see home's inventory and that deck, and empty on any failure without failing the receipt. `rcptReadyLine` in `web/receipt-workflow.js` draws Ready to build (a link to `#/assembly?deck=<id>`), Ready once N arrive, or Still N to get under each deck in Where these go. Tests: `decklab/tests/test_receipts_api.py`, `test_receipt_destinations_ui.py`. Arrival-notice wording and preselecting several decks remain ideas, not criteria. See [HISTORY.md](../HISTORY.md#ready-to-build-after-a-receipt-2026-10-29-e6-s26).
-
-First slice (TODO audit, 2026-10-29): Have the receipt apply answer include each 'Where these go' deck's post-receipt Planned missing count from the refreshed tables, and draw the readiness word and Packing plan link in web/receipt-workflow.js rcptWhereTheyGo. Fixture tests: completed deck, short deck, no-inventory viewer. Arrival-notice wording and multi-deck preselect later.
+After a delivery, the readiness answer uses the committed pool for decks in **Where these go**. Only readers of both home’s inventory and the deck see the counts. [Receipt readiness](../lib/api/receipts.py)
 
 **E6-S27** · Matt · should · M · built
 
@@ -3226,19 +2694,11 @@ Evidence of the gap (Matt, 2026-10-29): `decklab/web/receipt-workflow.js` rcptCl
 
 Built (2026-10-29): `web/receipt-bulk.js` adds **Everything arrived as ordered**, a token part's **Backs as recorded or blank** (writing `single-sided verified` only on the rows left ticked; unconfirmed pairings still ask one by one) and **All checks done** for a part with two or more checks, each behind one confirmation; blockers are grouped per part. The mixed fixture delivery reaches Preview in 3 actions instead of 13, with the same request body as by hand; the server is unchanged. Tests: `decklab/tests/test_receipt_bulk_ui.py`. See [HISTORY.md](../HISTORY.md#fewer-steps-for-a-delivery-that-came-as-ordered-2026-10-29-e6-s27).
 
-**E6-S28** · Matt · could · S · built
+**E6-S28** · Matt · wont · S · not_wanted
 
 As Matt, having just bought a shop's basket, I want to open Record an order already filled in from it, so that I don't retype the cards, pick each printing and tick each queue row again.
 
-- Given a basket or a plan shop on Shopping, when a home admin with order rights chooses "Record this order…", then the Record an order sheet opens with the shop as seller, today's date, and the basket's ready rows as cards at the copies it counts, each with the snapshot listing's set, number and finish; no price is carried.
-- Given the seeded sheet, when it opens, then the matching queue rows are ticked as fulfilled at no more than the basket's copies, add-ons start out of the order, and it says the printings came from the snapshot and need checking; its preview and audited save are unchanged.
-- Given User1, a member, or baskets older than the current queue, when Baskets shows, then the button doesn't.
-
-Gap: Baskets and the plan (E5-S27) offer only Copy this shop's list (E5-S24), and the order sheet (E6-S02) opens empty; nothing passes a basket to it. From the product review of 2026-11-10, compared with TCGplayer's Cart Optimizer and Deck Lotus's cart hand-off. Needs Matt's decision: E5-S27 says nothing in Baskets records an order, so he must agree to a hand-off to the reviewed sheet.
-
-First slice: client only: an optional seed for `shopOrderSheet` in `decklab/web/shopping-orders.js`, and a seed builder with the button in `decklab/web/shopping-baskets.js` and `decklab/web/shopping-plan.js`.
-
-Built (2026-11-11; Matt approved OPEN feature defaults): current Baskets and recommended plan shops open Record this order with seller/today and exact counted snapshot printings, using each shop's cheapest-first stock prefix and merged physical printing counts. The sheet explicitly asks to check those printings against the actual order; condition/language/notes stay blank, no prices or market targets transfer, and add-ons start excluded. Matching queue fulfilment counts are ticked; normal printing edits, preview and token-bound save remain unchanged. Current source membership, person, route, connected control and original queue revision are rechecked; uncertain/private/stale handoffs refuse locally.157 broad checks pass (16 guarded DB skips), seven new interaction checks pass, and38 latest order/UI checks pass (16 skips; overlap). No actual order, purchase or vendor request was made.
+**Retired (2026-12-01).** The hand-off from a retailer basket has retired. The home collector opens the order form from Shopping and reviews what they actually purchased (E6-S02).
 
 **E6-S29** · Matt · should · M · built
 
@@ -3279,7 +2739,7 @@ Built (2026-11-20): the folded Order history in Shopping filters the loaded reco
 
 ## E7: Keep the collection accurate
 
-How the inventory stays true to the physical cards. Each space's own people add, fix and remove cards on the Collection page (single cards, an app export, Add a precon) and token cards on the Tokens page; Matt and User1 both edit home's, each member only their own, and Claude does bulk and member upkeep from the PC (`collection merge`, `collection edit` and `collection apply`, `collection add-precon --space`). Repeat imports, sales and trades, and cards held by built decks are all flagged, other decks' out-of-date tables are listed with Update all rather than refreshed automatically, and the nightly `db check` looks for drift.
+How the inventory stays true to the physical cards. Each collector adds, fixes and removes cards on the Collection page (single cards, an app export, Add a precon) and token cards on the Tokens page; the household uses its collection account and each member uses their own. Claude does bulk and member upkeep from the PC (`collection merge`, `collection edit` and `collection apply`, `collection add-precon --space`). Repeat imports, sales and trades, and cards held by built decks are all flagged, availability follows the current pool, and the nightly `db check` looks for drift.
 
 Open: E7-S32.
 
@@ -3415,24 +2875,11 @@ Evidence:
 
 Built (2026-10-29, slices 1 and 2; [HISTORY.md](../HISTORY.md#suggested-token-counts-on-the-deck-page-2026-10-29-e7-s08-slice-2)): every batch played with the card log since 2026-10-29 records, per side, how many games each token peaked at 1, 2, 3... on the battlefield, and the deck page's Tokens part pools that over the list's saved matchups whose every side the viewer sees: each of the deck's own tokens says "Estimate from simulated games: Forge games peaked at N; most games at most M (G games of T made one)" and how many more that is than the cards that fit, only to the Tokens part's viewers (the space's inventory readers). Without tallied games the part says why (no saved games, or only games played before the tally). Records saved before 2026-10-29 have no tally, so real counts appear once matchups are played again; no Forge game was run for this. Tokens sharing a name are counted together (Forge logs a name only), and the opponent's tokens, emblems, reminders and Copy get no count.
 
-**E7-S09** · Matt · must · M · built
+**E7-S09** · Matt · wont · M · not_wanted
 
 As someone who has just changed the collection, I want one place listing every deck whose owned-vs-needed table is now out of date, with Update all, so that deck pages and the library stop showing wrong counts without opening each deck.
 
-- Given a Collection page save or import left tables out of date, when it finishes, then the page says how many decks are out of date and links to the Decks page's Tables out of date list.
-- Given the list, when I tap Update all, then every table I may change is refreshed with today's prices in one change; decks I can't change are said to wait for whoever plays them.
-- Given a deck blocks the refresh (an unknown card, no table, no decklist), then the list names that deck and why and leaves it out of Update all; a space whose pool is incomplete gets a note that its tables wait until it's fixed.
-- Given Receive delivery leaves tables it couldn't update, then its note links to the same list.
-- Given a space's inventory I may not see, then none of its decks are listed.
-
-Now: built 2026-10-13. Token cards never change a table, so the Tokens page leaves nothing out of date. The list has been checked in page tests, not yet on a phone.
-
-Evidence:
-- `decklab/web/library-tables.js`: libTablesPanel, staleTablesNote, tablesLaterNote, TABLES_HREF
-- `decklab/lib/api/saving.py`: stale_view, update_tables
-- `decklab/lib/inventory/refresh.py`: table_blockers
-- `decklab/lib/api/collection_edit.py`: _stale_tables
-- `decklab/tests/test_library_ui.py`: test_the_list_names_stale_and_blocked_decks_and_updates_all_in_one_change, test_an_incomplete_collection_holds_its_space_s_tables
+**Retired (2026-12-01).** Cards and the library calculate availability from the collection. Members of the deck’s collection can read its archived table, including handwritten notes and dated prices.
 
 **E7-S11** · Matt · should · S · built
 
@@ -3455,9 +2902,9 @@ Evidence:
 As a deck builder sharing one pool, I want to be warned when a card I remove or reduce is held by a built deck or an intact product, so that I don't leave a deck's records claiming a card that's gone.
 
 - Given copies in use in a built deck or an intact product of the same space, when I remove or reduce a card below what's in use, then the sheet names the holders and suggests taking the cards out of the deck (or breaking up the product) first, and nothing is saved until I choose to continue.
-- Given I still remove it, when I refresh its table from Tables out of date, then it shows the shortage.
+- Given I proceed with the removal, the next availability read reflects the lost copies.
 
-Now: built 2026-10-15 ([HISTORY.md, Collection import and reduction guards](../HISTORY.md#collection-import-and-reduction-guards-2026-10-15)). Collection saves still don't refresh tables themselves (E7-S09).
+Now: built 2026-10-15 ([HISTORY.md, Collection import and reduction guards](../HISTORY.md#collection-import-and-reduction-guards-2026-10-15)).
 
 Evidence:
 - `decklab/lib/api/collection_guards.py`: reduction_warnings
@@ -3472,10 +2919,10 @@ As a player who shares the pool, I want to see which cards are free in storage a
 
 - Given I may see home's inventory, when I open the Collection page's Find cards, then each tile reads like '3 owned · 2 free' or 'all in decks'.
 - Given the availability filter 'Free now', then only cards with free copies show.
-- Given I'm one of home's people, then I can also change home's collection.
+- Given I am the home collector, I can also change the home collection.
 - Given someone views a collection that isn't their own space's (only once its owner has made it public), then it's read-only, without edit controls; a deck they can't see that holds cards is named only as "one of the home decks", and home's orders, receipts and Build decks stay refused.
 
-Now: User1's edit rights in home's collection built 2026-10-18 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
+Before the one-collector conversion, a second home profile could edit cards directly ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
 
 Evidence:
 - `decklab/web/collection.js`: colCountWords, COL_AVAILABILITY, colHead
@@ -3516,9 +2963,9 @@ Receive delivery retains its existing grouping. Advice changes no packing, reser
 
 **E7-S16** · Matt · should · M · built
 
-As an admin, I want the data checked every night for broken rules and stale tables, so that I hear about drift before it misleads a deck page.
+As an admin, I want the data checked every night for broken rules, so that I hear about drift before it misleads a deck page.
 
-- Given the nightly task runs, then `db check` checks, in one snapshot, the accessories, every space's tokens, the orders and queue, the deck tables (stale ones as a warning), the decks' invariants and the export's files round trip, and records the run.
+- Given the nightly task runs, `db check` checks the accessories, tokens in every space, orders, queue, deck invariants and export round trip in one snapshot, then records the run.
 - Given a sub-check failed or the last check is old, then a warning shows at the top of the page to an admin only.
 - Given I run `python -m decklab.db check --history`, then I see the recent runs.
 
@@ -3527,7 +2974,7 @@ Evidence:
 - `decklab/db/nightly.py`
 - `decklab/lib/dbstatus.py`: checks_warning
 - `decklab/web/version.js`: databaseMessages
-- `decklab/tests/test_db_check.py`: test_a_consistent_database_passes_every_sub_check, test_stale_deck_tables_are_a_warning_not_a_failure
+- `decklab/tests/test_db_check.py`: test_a_consistent_database_passes_every_sub_check
 
 **E7-S17** · Claude Code · must · M · built
 
@@ -3564,12 +3011,12 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
-- Given a built deck, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
+- Given an ordinary built deck in my collection, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
 - Given a deck not checked for a long time, when the library is shown, then it can be filtered to decks due for a check.
 
-Now (2026-10-27): box reviews, dates, Library filters, the Collection and Editor offers and [correcting the recorded box](../HISTORY.md#correct-the-recorded-box-from-a-box-check-2026-10-27-e7-s21) are built for ordinary home built decks. The correction previews, then saves the observed physical build and the check date as one change; lists, collection, kit and packed token cards stay as written.
+Initially (2026-10-27): box reviews, dates, Library filters, the Collection and Editor offers and [correcting the recorded box](../HISTORY.md#correct-the-recorded-box-from-a-box-check-2026-10-27-e7-s21) are built for ordinary home built decks. The correction previews, then saves the observed physical build and the check date as one change; lists, collection, kit and packed token cards stay as written.
 
 Evidence:
 - `decklab/lib/decks/boxcheck.py`, `decklab/lib/api/box_check.py`: section- and role-aware differences, exact source receipts, private date-only save through the normal deck write lock
@@ -3583,7 +3030,7 @@ Evidence:
 - `decklab/tests/test_box_editor_ui.py`, `test_box_editor_drafts_ui.py`: source and busy/ownership races, draft preservation, version/route guards, stale-context retirement and unchanged physical/date/packing state
 - `decklab/lib/decks/boxrepair.py`, `decklab/lib/api/box_repair.py` (POST /api/deck/box-repair): the observed build as the Assembled snapshot and installed stand-ins, read back exactly before a result-bound save, with freed/held cards, collection shortfalls and packed token cards in the preview
 - `decklab/web/box-repair.js`, `assembly-boxcheck.js`: Correct the recorded box in the difference review, Preview corrected box, Save corrected box
-- `decklab/tests/test_box_repair_api.py`, `test_box_repair_ui.py`: preview without writes, printings kept, markers dropped, reservations and stale tables, refusals
+- `decklab/tests/test_box_repair_api.py`, `test_box_repair_ui.py`: preview without writes, printings kept, markers dropped, reservations and refusals
 
 Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, and each card the box holds that the collection owns in two or more printings asks which printing is in the box (a drop-down for one copy, a count per printing otherwise, starting from the deck's Printings in box record). Changed choices are listed in the difference review and saved to the Printings in box line in the same save as the check date, checked as any Printings in box save is; Correct the recorded box doesn't carry them.
 
@@ -3591,28 +3038,15 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 - `decklab/web/box-check-printings.js`, `assembly-boxcheck.js`, `assembly.css`: the picker, its review summary and receipt, and the wide sheet
 - `decklab/tests/test_box_check_printings_api.py`, `test_box_check_printings_ui.py`: offers only for several printings, one save with the date, kept and cleared records, refusals, review, locking and receipt checks
 
-Gap: none against the criteria. Member-space and product box checks are future scope, and real-device and household acceptance is separate. The date and name-only art certify no current contents, printing or finish; a printing chosen in the check is the person's record, as on the deck page.
+Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
 
-**E7-S22** · Matt · could · M · built
+<a id="e7-s22"></a>
+
+**E7-S22** · Matt · wont · M · not_wanted
 
 As a player who sometimes trades cards, I want to record a trade as one event, with the cards that left and the cards that came in, so that the history shows what a card was traded for, not an unrelated removal and a separate addition.
 
-- Given the Collection page, when I record a trade, then I pick the owned cards that left and enter the cards that came in, in the collection's columns.
-- Given a trade is saved, when the Activity page shows it, then it is one change set naming both sides and an optional who-with note, with no prices.
-- Given cards that left are in a built deck, when the trade is previewed, then it warns which decks lose them.
-- Given the trade is saved, when it finishes, then the deck tables are refreshed or the Tables out of date list names each affected deck.
-
-Evidence:
-- `decklab/web/collection-guards.js`: colReasonControl (Traded as a removal reason, E7-S11)
-- `decklab/web/collection-trade.js`: openTradeSheet, previewTrade, drawTradeReview, saveTrade (the Collection page's Record a trade)
-- `decklab/lib/api/collection_trade.py`: preview_trade, save_trade (POST /api/collection/trade/preview and /api/collection/trade: the same `collection.trade`, held copies needing the preview's review token, the tables it would leave out of date)
-- `decklab/db/collection_trade.py`, `decklab/lib/inventory/ops_collection.py` (`collection.trade`): `collection trade --out FILE --in FILE [--with T] -m "..."` saves both sides as one change set, its message naming them and the who-with note and its reason "Traded", with no prices; `--dry-run` names the built decks that lose cards and the tables it would leave out of date, a save refuses held copies without `--allow-in-use` and names the tables now out of date
-- `decklab/lib/inventory/undo_mixed.py` (`trade_undo`), `decklab/lib/api/activity_mixed_undo.py`, `decklab/web/activity-undo.js`: Activity's whole-trade Undo (GET/POST /api/activity/mixed-undo): a change `collection.trade` saved (its trade reason and its message's trade words, `undo_mixed.trade_change`), previewed with both sides and saved as one new change that removes the cards that came in and restores those that left, under the import Undo's rules, with the deck tables worked out again; `PgInventory.undo_change_words` reads the reason and message
-- `decklab/tests/test_collection_trade.py`: the operation on files and PostgreSQL (one change set, no raw import, the row Undo never reverses part of it) and the command's preview, in-use refusal and file checks
-- `decklab/tests/test_collection_trade_api.py`, `decklab/tests/test_collection_trade_ui.py`: the page's preview and save, own people only, held copies, stale rows and the sheet
-- `decklab/tests/test_inventory_undo_trade.py`, `test_activity_trade_undo_api.py`, `test_activity_trade_undo_ui.py`, `test_inventory_undo_mixed_pg.py`: the whole-trade Undo's preview, exact inverse, later-change and held-card refusals, the trade's reason and words (a `collection apply` with a trade's reason isn't one), own space's people only and the review sheet, also through the real audit trail
-
-Now (2026-10-28): `collection trade` on the PC ([HISTORY.md](../HISTORY.md#record-a-trade-from-the-pc-2026-10-27-e7-s22)), the Collection page's Record a trade ([HISTORY.md](../HISTORY.md#record-a-trade-on-the-collection-page-2026-10-27-e7-s22)) and Activity's [whole-trade Undo](../HISTORY.md#undo-a-whole-trade-2026-10-28-e7-s22) are built.
+**Retired (2026-12-01).** Dedicated trade entry retired on the Collection page and the command line. Record received cards and quantity reductions with the usual collection controls. Activity still offers whole-trade Undo for an eligible historical trade.
 
 **E7-S23** · Matt · could · M · built
 
@@ -3668,7 +3102,7 @@ As Claude Code, operating for Matt, I want to change one collection row's condit
 
 - Given `collection edit SET NUMBER FINISH [--space S] [--condition C] [--language L] [--notes T] [--quantity N] --expect SHA -m "..."`, when the row exists and the collection hasn't changed since the listing that printed SHA, then only the given fields change, as one audited change; `""` clears a field.
 - Given the collection changed since SHA, when I run it, then nothing is saved and it says to list again.
-- Given `--dry-run`, then it prints the row before and after and the decks whose tables would go out of date, and saves nothing.
+- Given `--dry-run`, then it prints the row before and after, and saves nothing.
 - Given a quantity change to 0, or a removal, then it needs a non-blank `--reason` (AGENTS.md: ask Matt why before removing sold or traded cards).
 - Given an ordinary basic land, or a condition or language the merge rules don't allow, then it's refused with the same rules as the Collection page.
 - Given a row in a member's space, then it's changed only when that member asked (directly or through Matt), as for `collection merge --space`.
@@ -3689,7 +3123,7 @@ As Claude Code, operating for Matt or a space's owner, I want to change or remov
 - Given a changed field, then it's checked as `collection edit` checks it (the page's text, formula and card checks, NM, LP, MP, HP or DMG, Scryfall's language codes, a quantity from 0 to 9999).
 - Given a row whose identity key isn't in the collection, a changed name, a key listed twice or columns that aren't the collection's, then nothing is saved and it says why, pointing new cards to `collection merge`.
 - Given removals, then saving needs a non-blank `--reason`; given reductions below what built decks or intact products hold, then saving is refused, listing each, unless `--allow-in-use`.
-- Given `--dry-run`, then it prints the counts changed, removed and unchanged, each change and removal, the in-use warnings and the decks whose tables would go out of date, and saves nothing.
+- Given `--dry-run`, then it prints the counts changed, removed and unchanged, each change and removal, and in-use warnings, and saves nothing.
 
 Now: built 2026-10-21 ([HISTORY.md, Many collection rows in one change](../HISTORY.md#many-collection-rows-in-one-change-2026-10-21-e7-s26)), after 89 `collection edit`s (89 change sets) set Matt's Hatsune Miku precon cards to NM and `en` that day.
 
@@ -3889,20 +3323,13 @@ Built 2026-11-11: Find cards' Spare filter subtracts built/intact holds, every n
 
 Evidence:104 latest focused/integration,327 earlier broad and16 new counting/API/UI tests pass (overlapping groups), plus Ruff/Node/source checks. Coverage includes same-space privacy, unknown physical assignments, filter pagination/copy/fallback and conservation-based single-printing proof. Cross-member offers/matches remain excluded because they change privacy boundaries. From the product review of 2026-11-10, compared with Deckbox, Dex and ManaArchive.
 
-**E7-S37** · Matt · could · L · built
+<a id="e7-s37"></a>
+
+**E7-S37** · Matt · wont · L · not_wanted
 
 As Matt, lending cards to family and friends, I want Deck Lab to record copies lent out and their return, so that a lent card doesn't look free.
 
-- Given free copies of a card, when I lend some to a named borrower (free text) with a date, then it's one audited change, and lending more than the free copies is refused.
-- Given an open loan, when a deck's owned-vs-needed table or the pool is worked out, then the lent copies aren't free, and the table's Notes say "1 lent out".
-- Given an open loan, when I record its return, then it's one audited change, the copies are free again, and the decks whose tables are now out of date are named.
-- Given anyone who can't see the space's inventory, when they read any page, warning or refusal, then no loan or borrower appears, and a loan never adds cards to another space.
-
-Gap: nothing records a loan, so `decklab/lib/pool.py` counts lent loose copies as free; a storage location (E8-S22) doesn't reduce them, and a trade (E7-S22) removes ownership. A lent built deck's mark is a later slice. No due dates or reminders. Needs Matt's decision: whether the household lends cards often enough to keep such records. From the product review of 2026-11-10, compared with OpenMTG.
-
-First slice: a `card_loan` migration with its `UNDO_MIGRATION` entry, a new `decklab/lib/inventory/ops_loans.py`, `python -m decklab.db collection lend|return|loans`, and open loans as one more holder in `decklab/lib/pool.py` with the table's "lent out" label.
-
-Built (2026-11-11): Collection More → Loans and collection lend/return/loans record exact-printing, dated loose-card batches and audited whole returns, with private borrower/notes. Ownership stays in the collection. Lend capacity uses proven physical/intact holds and conservative unlocated-printing bounds, never incoming or guessed allocations. Open loans reduce pool/table/Spares/arrival availability; fresh-operation guards also protect against collection reductions and new built/recorded holders consuming lent supply. Checks stay within touched spaces, so another member's damaged loans cannot block a home change. Private API details remain actual-space-only even for Public inventory; ordinary table/download/Activity projections omit borrower fields, and noninventory public-deck output is invariant. Migration0024 has audit/rollback and optional old-schema refusal plus export/member/check parity.381 broad,158 parity and111 final integration checks pass (overlap;14/2/1 guarded DB skips), with guarded PG transaction/rollback coverage for CI. No live migration, loan, collection or borrower record was made; built-deck lending/basic allocations/due dates/reminders are outside this loose-card story.
+**Retired (2026-12-01).** Card lending and returns retired from Collection and the command line.
 
 **E7-S38** · Matt · could · L · built
 
@@ -3965,14 +3392,11 @@ Built 2026-11-15 with synthetic fixture/browser evidence only. Real camera/foil/
 
 <a id="e7-s42"></a>
 
-**E7-S42** · Matt · should · S · built
+**E7-S42** · Matt · wont · S · not_wanted
 
 As someone looking for a physical card, I want Collection to distinguish a copy lent out from one in a deck box, so I know where to look and how many copies I can use now.
 
-- Given two owned copies with one on loan and none in a deck, then my Collection shows one lent and one free. For a mix of deck, loan and loose copies, the counts reconcile to the owned printing and the free count excludes loans.
-- Given a loan and no deck holding the card, then the card viewer and global search count zero decks and still deduct the loan from free copies. Only the space's own people see loan details. Broad collection and search results carry no borrower names or notes. Cards with untracked or uncertain assignments keep those qualifications.
-
-Built (2026-11-20): Card list reserves active loans by exact printing and shows lent, deck and free counts separately. Find cards offers **Lent out**, and storage totals exclude lent copies. The card viewer and global search deduct loans from free copies and count only actual decks as deck matches. Broad results carry quantities only. Fixtures cover mixed holdings, returns, restricted viewers and uncertain printing assignments.
+**Retired (2026-12-01).** The Lent out filter and loan quantities retired with lending. Collection still shows copies in deck boxes and copies available in storage.
 
 ---
 
@@ -4023,33 +3447,18 @@ As Matt, opening Sleeves & boxes on the phone in a shop, I want the list to load
 
 Built (2026-11-20): Sleeves & boxes list tiles request WebP thumbnails up to 256 pixels on the longest side. The detail keeps the original and saved crop. The thumbnail cache reuses encoded previews by source digest after each request's existing viewer and picture-version checks. Fixtures cover a 768 × 1280 portrait, crop, replacement, removal and permission revocation.
 
-**E8-S04** · User1 · must · M · built
+**E8-S04** · User1 · wont · M · not_wanted
 
-As User1, who has her own sleeves and boxes, I want my accessories to be mine, seen and changed only by me, with some shared ones we both use, so that my things stay my own even though Matt is the admin.
+As a home player, I used to record accessories as mine or shared.
 
-- Given a row owned by user1 and her kit is private, when Matt opens #/accessories, then her row isn't listed.
-- Given that row, when Matt asks for its picture, then he gets 404.
-- Given a deck whose kit is User1's, when Matt sees anything that names it as a holder, then it is named only as 'one of User1's decks' (and Matt's to her as 'one of Matt's decks').
-- Given User1 makes her kit public, when Matt opens #/accessories, then he sees her rows read-only and can't change, crop or choose them.
-- Given a shared row, when either of us opens the page, then both see and may change it.
-- Given a deck Played by wife, when its sleeves are chosen, then only User1's and shared rows are offered.
-- Given User1 changes a row, when Activity is read, then the change is attributed to her and the row shows only to its owner.
-
-Now: on the home network Matt and User1 are told apart by the profile picked on the page, not a login (E10-S35).
-
-Evidence:
-- `decklab/lib/permissions.py`: accessory_owners, accessory_readers
-- `decklab/lib/accessories.py`: visible, usable, hidden_title
-- `decklab/lib/api/accessories.py`: image_file
-- `decklab/tests/test_api_accessories.py`: test_a_picture_is_its_owners, test_shared_sleeves_name_a_hidden_holder_only_as_theirs
-- `decklab/tests/test_public_accessories.py`: test_read_only_rows_cannot_be_saved_assigned_or_have_pictures_staged; `decklab/tests/test_activity.py`: test_an_accessory_row_is_its_owners_only_admins_included
+**Retired (2026-12-01).** The home collector records one set of accessories for the household. Existing rows keep their IDs, quantities, pictures and deck or product assignments. Members with separate collections manage their own equipment (E8-S26).
 
 **E8-S05** · User1 · must · M · built
 
 As User1, who has finished putting one of her decks together, I want to choose its sleeves and deck box from my phone, so that the deck records the kit it's actually in, without needing the iPad or the PC.
 
-- Given a building or built deck I may change, when I tap Choose… under Sleeves on its Overview, then a picker shows my and shared designs with '75 needed · 100 owned · 25 spare' or 'N short'.
-- Given a deck idea, when I open its Overview, then it says an idea has no sleeves or deck box and they're chosen once I start building it or when it's marked built.
+- Given a building or built deck I may change, when I tap Choose… under Sleeves on its Cards tab, then a picker shows my and shared designs with '75 needed · 100 owned · 25 spare' or 'N short'.
+- Given a deck idea, when I open its Cards tab, then it says an idea has no sleeves or deck box and they're chosen once I start building it or when it's marked built.
 - Given I pick a deck box, when its capacity is smaller than the deck, then the tile says 'Too small: holds 80' as a warning, not a refusal.
 - Given I save, then the deck text's Sleeves and Deck box lines hold accessory ids and the change is one revision.
 - Given a built deck, when I set its status back to building or idea and save it on the page, then its Built version, Sleeves and Deck box lines are removed and its kit is free again; a building deck made an idea loses its Sleeves and Deck box lines the same way.
@@ -4119,7 +3528,7 @@ Evidence:
 As Matt, I want to decide on the page whether an owned product stays intact or is broken up into storage, also after it arrived, so that its cards become free for other decks when I stop playing it as a product, without asking Claude.
 
 - Given a product delivery, when I receive it on #/receipt, then I choose Keep it as its own deck(s) or Break it up into storage.
-- Given an owned intact product, when I choose Break up on its deck page's Product storage panel and confirm the preview, then it becomes intact no, its sleeves and deck box are cleared and the deck tables refresh, in one change.
+- Given an owned intact product, when I choose Break up on its deck page's Product storage panel and confirm the preview, then it becomes intact no, its sleeves and deck box are cleared and its cards become free in the same change.
 - Given an owned broken-up product with deck lists, when I choose Keep intact and confirm, then its existing collection copies count as in use.
 - Given the inventory or decks changed after the preview, when I confirm, then I'm asked to review again.
 - Given another owner's private kit on the product, then neither choice can clear or reactivate it.
@@ -4148,26 +3557,11 @@ Now: built 2026-10-27 ([HISTORY.md](../HISTORY.md#whole-deck-take-apart-checklis
 
 Related scope: E11-S30's [slice 13](visual-design.md#7-rollout) owns intact-product take-apart and transfer. Reuse presentation where useful, while keeping this whole-deck checklist's acceptance separate.
 
-**E8-S15** · Matt · could · S · built
+**E8-S15** · Matt · wont · S · not_wanted
 
-As Matt, I want a built deck's sleeves to follow when the deck changes hands between me and User1 (or becomes 'either'), so that the deck isn't left using sleeves its new player can't see or change.
+As a home player, I used to review sleeves and boxes when a deck changed players.
 
-- Given a built deck in Matt's sleeves, when Matt saves it with Played by changed and the sleeves left as they are, then nothing is saved: to 'either' it's 400 naming whose sleeves they are, and to wife it's 403, as User1's kit is hers to choose.
-- Given an editor who can't see a built deck's kit, when they change its Played by, then it's 403 without naming the kit's owner.
-- Given that refusal, then the same step offers to choose the new player's or shared sleeves, to clear them, or to let the sleeves' owner hand them on, so the change of player can go ahead.
-
-Evidence:
-- `decklab/lib/api/saving.py`: _require_kit_moves
-- `decklab/lib/api/guard.py`: require_kit_choice
-- `decklab/lib/accessories.py`: _not_theirs (the warning for kit written outside the page)
-
-Built permitted-transition slice (2026-10-28): visible editable kit is reviewed with Played by, both fields and permitted replacements/clears, as one local history/Undo step. Normal check/Save carries the complete triple. A real compound operation clears old kit, saves the player without kit and assigns the final kit against that player, including unchanged shared-kit handoffs. Existing private-owner policy is unchanged.
-
-Recognized-choice intent is optional, bounded and never authorization: both APIs require complete matching fields and owner/deck authority before accessory readers, then recheck recognized IDs/kinds/ownership in the fresh operation. Deleted IDs cannot silently become legacy text; genuine old text remains compatible. Markers survive drafts, resume, Undo and rebase, with malformed or mismatched intent kept blocking until explicit review. Resumed changed-player catalogs use bounded own/shared facts and current ownership, preserve fields/markers through loading/failure, and refuse stale requests, detached retries, old-player catalogs and legacy fallback for known IDs.
-
-Further evidence: `api/editor.py`, `saving._KitThenSave`/`reviewed_kit_rows`, `editor-details.js`, normal `editor-save.js` payload and minimal `editor.js` persistence/cache hooks. Root's protected nine-module/class integration passed 208 tests without skips, including 29 new backend and 30 new UI cases, contracts, old/Quick editing and Considering promotions. The necessary isolated contract loader was updated; editor.js remains 1,198 lines. Independent/root review, syntax, Ruff, diff and length checks pass.
-
-Now: source criteria complete 2026-10-28. The two actual kit-owner refusals carry a fixed generic tag. Check and Save preserve the draft and offer generic owner hand-off guidance, Keep editing and explicit Refresh and reapply draft, without a kit-existence preflight or private names. Refresh is bound to the current page/profile/route/sheet/frame and original footer control; failure preserves the draft and deliberate retry, while stale answers cannot apply. Ordinary 403/404/409 paths remain unchanged. Hidden nulls never prove a kit exists, and a real accessory transfer remains separately owner-authorized. Root's final protected integration passed 114 tests without skips, including 32 backend and 40 UI cases; independent/root review and source checks pass. Genuine PostgreSQL and browser/device qualification remain unrun. See [HISTORY.md](../HISTORY.md#guidance-after-a-private-kit-refusal-2026-10-28-e8-s15).
+**Retired (2026-12-01).** A deck belongs to a collection. A different person can play it without changing its record or equipment. The collector can still choose or clear the sleeves and box on a building or built deck.
 
 **E8-S16** · Space members · should · S · built
 
@@ -4207,24 +3601,21 @@ Evidence:
 
 **E8-S19** · Matt · could · M · built
 
-As Matt, I want to know roughly how full the storage box is, so that I know before an order whether the unsleeved cards will still fit in the 4-row box (about 2,400 cards).
+As a collector, I want to see how many loose cards are in each container and which containers are over capacity, so I can decide where to file cards.
 
-- Given home's collection and the cards in built decks and intact products, when I open the Collection page, then it shows how many cards are in storage against the box's capacity.
-- Given storage is over capacity, then it says so in plain words.
-- Given known pending deliveries, then a separate labelled forecast shows the additional unsleeved copies and exclusions; unknown contents remain unknown rather than counting as zero.
+- Opening the Card list shows the viewed collection’s current free copies by container. A container with a recorded capacity shows its approximate occupancy against that capacity.
+- When a container is over capacity, the storage summary warns the collector. The detail gives the container’s name and counts.
+- The Storage map includes loose token cards when counting occupied places. When their loose count is unavailable, the map identifies the known occupancy as a lower bound.
+- Cards with no matching container or no placement appear separately. The count excludes basic lands whose packed holdings are unknown. Pending deliveries enter the collection through receipt.
 
-Now: first slice built 2026-10-28 with E8-S22 ([HISTORY.md](../HISTORY.md#storage-locations-and-the-storage-boxs-count-2026-10-28-e8-s22-e8-s19)). Home's Card list says "Storage box: about N of 2,400 cards": the copies not held by built decks or intact products (the In storage only counts), basic-land rows left out and named, and so are copies whose recorded location isn't one of the box's rows ("Binder"; none recorded, or one starting "Row N", counts as in the box), against `config.json`'s `storage_box_capacity` (2,400 when unset). Over capacity it says so in a warning box. Rows answers carry `storage_box` (null outside home or when the copies in decks can't be worked out).
+The 1 December 2026 simplification retired the pending-delivery forecast from Collection and Shopping. Shopping continues to show quantities on the way. [Physical collection workflows](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
 
 Evidence:
-- `decklab/lib/api/collection_locations.py`: storage_box, capacity; `decklab/lib/api/collection_edit.py`: _extras
-- `decklab/web/storage-locations.js`: drawColStorageBox; `decklab/web/collection-rows.js`
-- `decklab/tests/test_collection_locations.py` (StorageBoxTests), `test_collection_locations_ui.py`
 
-Now: conditional known-pending scenario built 2026-10-28 ([HISTORY.md](../HISTORY.md#conditional-storage-scenario-for-pending-deliveries-2026-10-28-e8-s19)). Home-record readers inspect known pending loose copies beside the unchanged current count, with explicit assumptions, source/printing details and basic/off-box/product/token exclusions. Current holder-shortfall overlap is separate and never deducted; pending product storage is undecided until receipt. Invalid/ambiguous/capped/stale sources and unavailable locations remain unknown, never a complete zero or promise that an order fits. Root's protected 216-case integration passed without skips, including 34 new backend and 25 new UI fixtures plus existing consumers; source checks and independent review pass.
-
-Further evidence: `api/collection_forecast.py`, separate `collection_edit._extras.storage_forecast`, validated/frozen facts and bounded local details in `storage-locations.js`, the row-view mount and owned/coalesced `colEnsureRows`, plus `test_collection_forecast.py` and `test_collection_forecast_ui.py`. Work bounds precede record validation, rendering and home-only holder parsing; malformed replies never revive private or old facts. Optional advice does not change a collection write's success or conflict contract.
-
-Scope: the Card list's labelled known-loose-copy scenario meets the stated criteria; physical token accounting and Find cards placement are possible future improvements. Genuine PostgreSQL and browser/device acceptance remain unrun, and no live order, receipt, migration or server action qualified the source.
+- `decklab/lib/api/collection_locations.py` counts free copies against the space’s storage setup.
+- `decklab/web/storage-locations.js` draws the current occupancy and warnings.
+- `decklab/tests/test_collection_locations.py` and `decklab/tests/test_collection_locations_ui.py` cover the counts and their presentation.
+- `decklab/tests/test_collection_storage_map_ui.py` checks capacity with loose tokens and incomplete counts.
 
 **E8-S20** · Matt · must · M · built
 
@@ -4253,27 +3644,19 @@ Evidence:
 
 **E8-S21** · Matt · could · S · built
 
-As Matt, who keeps every built deck in its own box, I want to print a label for a deck box with the deck's name and a QR code to its deck page, so that scanning the box opens its list, plan and stand-ins.
+As a collector, I want to print a plain label that identifies a deck or intact product from its box.
 
-- Given a built deck, when Print box label is chosen, then a label with the title, colours, who plays it and a QR code to its deck page opens ready to print.
-- Given the QR code, when it is scanned by a signed-in person who may see the deck, then the deck page opens; anyone else sees what a missing deck shows.
-- Given an intact product, when its label is printed, then it links to its product deck pages.
+- **Print box label** on a built deck prints its title and available colour symbols on a 63 × 88 mm label. A home deck includes its player.
+- An owned product kept intact has one label for its box. It shows the product name, available colours and named decks. When more than twelve decks share the box, the last line counts the remaining names.
+- The same product label is available from any of its deck pages to readers of home’s product records. A collector can print a built deck label in a personal space.
 
-Decided (Matt, 2026-10-27): added from the comparison with TopDecked's QR sharing and Delver's NFC tags.
-
-Now: first slice built 2026-10-27 ([HISTORY.md](../HISTORY.md#print-a-deck-box-label-with-a-qr-code-2026-10-27-e8-s21)). A built deck's More has **Print box label**: one 63 × 88 mm label with the deck's colour symbols, title, who plays it (home decks only) and a QR code to its deck page, drawn on the page by `web/qr.js` (byte mode, level M, versions 1 to 10). The code opens the tunnel's address when Deck Lab has one (GET /api/me's `address`), else the page's own. A scan by someone who may not see the deck gets the missing-deck answer, since the deck page asks /api/deck as always (E10-S30's 404). Intact product labels followed on 2026-10-28 ([HISTORY.md](../HISTORY.md#an-intact-products-box-label-2026-10-28-e8-s21)): an owned product kept intact gets **Print box label** in the More of each of its deck pages, one label for its one box with the product's name, the colours across its decks, each deck's name and one QR code to its first deck page (its own page for a single unnamed deck), from GET /api/deck's `box_label`, given only to viewers of home's records. That page's Product storage part lists **Decks in this box**, each a link, so a scan reaches every deck.
+The [physical collection plan](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection) retired QR codes on 1 December 2026. Acceptance on a physical printer remains open.
 
 Evidence:
-- `decklab/web/qr.js`: qrMatrix, qrSvg, qrReedSolomon
-- `decklab/web/deck-label.js`: offersBoxLabel, productBoxLabel, boxLabelAddress, boxLabelTarget, boxLabelDecks, boxLabelPiece, printBoxLabel
-- `decklab/lib/api/product_label.py`: box_label (GET /api/deck's `box_label`, `decklab/lib/api/deck_page.py`: deck_view); `decklab/web/product-storage.js`: productBoxDecks
-- `decklab/web/deck.js`: deckMoreItems (Print box label)
-- `decklab/web/deck-print.js`: printCardSheet and cardSizePages (E4-S25's card-size print layout)
-- `decklab/lib/tunnel.py`: public_address; `decklab/lib/server_http.py`: GET /api/me's `address`
-- `decklab/tests/test_deck_label_ui.py`, `decklab/tests/test_tunnel.py`, `decklab/tests/test_server.py` (test_me_gives_the_tunnels_address_for_printed_links)
-- `decklab/tests/test_product_label.py`; `decklab/tests/test_api_decks.py` (test_a_product_kept_intact)
 
-Gap: none for the story's criteria; not yet printed on a real printer or scanned from paper.
+- `decklab/web/deck-label.js` lays out the identifying information using the shared card-size print sheet.
+- `decklab/lib/api/product_label.py` supplies the intact product’s colours and decks.
+- `decklab/tests/test_deck_label_ui.py` and `decklab/tests/test_product_label.py` cover deck and product labels.
 
 **E8-S22** · Matt · could · M · built
 
@@ -4295,7 +3678,7 @@ Evidence:
 - `decklab/web/storage-locations.js`; `collection-cards.js`, `collection-rows.js`, `assembly.js` (packDeck)
 - `decklab/tests/test_collection_locations.py`, `test_collection_locations_pg.py`, `test_collection_locations_ui.py`, `test_inventory_undo_mixed_pg.py` (test_storage_locations_neither_block_nor_change_whole_change_undo)
 
-Gap: migration 0016 not applied to the live database; not tried with real cards on a phone. Locations are per printing row, so a card with copies in several places lists every place. Member spaces can record locations, but Build decks is home's only.
+Gap: migration 0016 not applied to the live database; not tried with real cards on a phone. Locations are per printing row, so a card with copies in several places lists every place. A collector packing decks in a personal space sees that collection’s recorded locations (E4-S01).
 
 ---
 
@@ -4324,12 +3707,12 @@ Evidence:
 
 As Matt, sleeving a deck while I'm still putting it together, I want to choose its sleeves and deck box while its status is building, so that the kit it's going into is recorded and kept for it before the deck is finished.
 
-- Given a home deck whose status is building, when I open its Overview, the editor's Deck details, the Quick edit or the Packing plan, then I can choose its sleeves and deck box as for a built deck, with the same owner and visibility rules; a deck idea is still refused ('Only a deck being built or built, or a product kept intact, has sleeves or a deck box').
+- Given a home deck whose status is building, when I open its Cards tab, the editor's Deck details, the Quick edit or the Packing plan, then I can choose its sleeves and deck box as for a built deck, with the same owner and visibility rules; a deck idea is still refused ('Only a deck being built or built, or a product kept intact, has sleeves or a deck box').
 - Given a building deck holding kit, then its sleeve need and deck box capacity are counted from its Planned list (every section) whichever list is shown, its deck box counts toward the box's quantity, sharing warnings name it, a row it uses can't be removed, re-kinded or given to an owner it can't use, and `accessories check` doesn't call its lines strays (an idea's lines still are).
 - Given a building deck without kit, then it raises no new warning or problem and still reserves no cards; the "no sleeves" reminder and the Sleeves & boxes page's **Decks needing sleeves** list stay built-only, though its pickers offer the building deck.
 - Given a building deck holding kit, when I mark it built (Finish building, the editor or `deck push`), then its kit is prefilled and kept unless I change it, and its own deck box isn't counted against it.
 - Given a built deck taken apart (back to building), or any deck made an idea, when it's saved, then its Sleeves and Deck box lines are removed; a text save or `deck push` keeping them is refused, and `deck new` refuses kit on an idea.
-- Given a building deck holding kit, when its Played by changes, then the same player-and-kit review as a built deck's (E8-S15) applies; when I delete or retire it, then it's refused until its kit is cleared.
+- Given a building deck holding kit, a deletion or retirement first requires the collector to clear its equipment.
 - Given a delivery bringing cards for a building deck holding sleeves, then Receive delivery's **Where these go** names those sleeves.
 
 Decided (Matt, 2026-11-03): the holder statuses are building and built (`HOLDER_STATUSES`); taking a built deck apart still clears its kit, since its cards go back into storage unsleeved; building decks reserve no cards.
@@ -4358,7 +3741,7 @@ Decided (Matt, 2026-11-04): today "storage" really only means how Matt does it, 
 
 Decided (Matt, 2026-11-13): part 4 of [storage-setting.md](storage-setting.md) as proposed: one record per space, edited on the Collection page by its own people; home's Row 1 to Row 4 hold creatures, spells, lands and token cards; the rules colour-type, set, name and none; a sleeved flag per container; `storage_box_capacity` seeds home's built-in box until its first save; storage follows a Public collection, read-only; a new install's home keeps the built-in box and opts out by saving no containers; containers stay apart from accessories.
 
-Built (2026-11-13), slices 2 and 3: the `space_storage` table (migration `0028_space_storage.sql`, not applied live), its store read and write with a revision and the audit trail (`lib/state/space_storage.py`, `pg_space_storage.py`, `lib/storage_setting.py`), `storage.edit` (the space's own people, no admin override), `GET`/`PUT /api/storage?space=`, `python -m decklab.db storage show|set` (`--expect`, `-m`, `--actor`, `--dry-run`, refused before 0028), and the table in the export, `db check`, admission, removal, the member export and Activity ("Storage setup updated", only to the space's own people). The Card list counts per container from the setup (the one-box sentences kept for one container), location suggestions and the bulk review's example come from its sections (a member's space no longer gets home's Row 1 to 4), and the pending-delivery scenario routes by container. Home's built-in box now matches only Row 1 to Row 4. Tests: `test_space_storage`, `test_collection_locations_ui`, `test_collection_locations_bulk_ui`, `test_where_these_go_locations`; `test_space_storage_pg` runs in CI's database jobs.
+Built (2026-11-13), slices 2 and 3: the `space_storage` table (migration `0028_space_storage.sql`, not applied live), its store read and write with a revision and the audit trail (`lib/state/space_storage.py`, `pg_space_storage.py`, `lib/storage_setting.py`), `storage.edit` (the space's own people, no admin override), `GET`/`PUT /api/storage?space=`, `python -m decklab.db storage show|set` (`--expect`, `-m`, `--actor`, `--dry-run`, refused before 0028), and the table in the export, `db check`, admission, removal, the member export and Activity ("Storage setup updated", only to the space's own people). The Card list counts per container from the setup (the one-box sentences kept for one container), location suggestions and the bulk review's example come from its sections (a member's space no longer gets home's Row 1 to 4), and the collection’s current occupancy follows those containers. Home's built-in box now matches only Row 1 to Row 4. Tests: `test_space_storage`, `test_collection_locations_ui`, `test_collection_locations_bulk_ui`, `test_where_these_go_locations`; `test_space_storage_pg` runs in CI's database jobs.
 
 Built (2026-11-13), slice 4: the Collection page's More, **Storage setup…** (`web/storage-setup.js`), also the count line's **Change…**, for the space's own people: containers with name, kind, capacity, sections (one per line, or `4 rows`), order and sleeved, added, removed and moved, and where cards with no location go; a preview (`POST /api/storage/preview`, writing nothing) of the counts now and after, the recorded locations that would change container (by count) and the new suggestions; Save sends the revision read, a setup saved meanwhile offers Load the latest, and before 0028 nothing can be saved. Tests: `test_storage_setup_ui`, `test_collection_locations` (`StoragePreviewTests`).
 
@@ -4366,7 +3749,7 @@ Built (2026-11-13), slice 5: Build decks' second card order follows home's defau
 
 Built (2026-11-13), slice 6: the words. Receive delivery (`GET /api/receipt`'s `storage_default`, always home's), Where these go (every filing answer's `storage_default`, the collection's own space's, so a member gets their own container and never home's), the CLI merge guide (`  Storage (<container>):`) and Build decks' Put back (`storage_order`'s `sleeved`) name the default container and say "unsleeved" only for one that isn't sleeved; with no default container, "To storage" and "your loose cards". Home's built-in heading is now "To Storage box". Tests: `test_receipt_destinations_ui`, `test_collection_filing_ui`, `test_assembly_storage_order_ui`, `test_receipts_api`, `test_collection_locations` (`StorageWordsTests`), `test_collection_merge_filing_cli`.
 
-Built (2026-11-13), slice 7: sections from the rule (a colour-type container's optional `holds`, {section: creatures|spells|lands|tokens}, each group once; home's built-in box Row 1 creatures, Row 2 spells, Row 3 lands, Row 4 token cards; the Storage setup sheet's "What each section holds"; Where these go, Receive delivery, `collection merge` and Build decks' colour-type dividers name each card's section, "Row 1 · Creatures"); Build decks grouped by container (with two or more containers, `storage_order`'s `containers` and `placed`: each card under the first recorded location that matches a container, "Somewhere else", or the default container when none is recorded, then that container's own rule and sections); and Shopping's storage fill (`GET /api/shopping`'s `storage_fill`, home-record readers only: home's containers with a capacity, now and once pending orders arrive, from the Card list's count and pending scenario). Tests: `test_storage_sections`, `test_storage_setup_ui`, `test_collection_locations` (`StorageOrderTests`), `test_assembly_storage_order_ui`, `test_shopping_storage`, `test_shopping_storage_ui`.
+Built (2026-11-13), slice 7: sections from the rule (a colour-type container's optional `holds`, {section: creatures|spells|lands|tokens}, each group once; home's built-in box Row 1 creatures, Row 2 spells, Row 3 lands, Row 4 token cards; the Storage setup sheet's "What each section holds"; Where these go, Receive delivery, `collection merge` and Build decks' colour-type dividers name each card's section, "Row 1 · Creatures"); Build decks grouped by container (with two or more containers, `storage_order`'s `containers` and `placed`: each card under the first recorded location that matches a container, "Somewhere else", or the default container when none is recorded, then that container's own rule and sections). Tests: `test_storage_sections`, `test_storage_setup_ui`, `test_collection_locations` (`StorageOrderTests`), `test_assembly_storage_order_ui`. The [1 December simplification](product-simplification.md#2-keep-packing-storage-and-accessories-in-collection) retained current occupancy in Collection and retired the Shopping delivery forecast.
 
 Deployment: done 2026-11-14. Home's live collection had no recorded locations (0 of 1,075 rows), so none could leave the box; the server's update applied 0028 after its backup.
 
@@ -4378,14 +3761,14 @@ Built (2026-11-21): Each collection’s Card list offers its saved storage order
 As User5, a member with my own space, I want to record my own sleeves, deck boxes and playmats and choose them for my own decks, so that Deck Lab checks my decks' kit as it does the household's.
 
 - Given User5 opens #/accessories, then he sees only his own rows (and any owner's kit made public, read-only), adds, edits and removes his own with their pictures, and Whose offers only him; home's rows, pictures, holders and products stay hidden from him.
-- Given his own deck being built or built, when he chooses its sleeves or deck box (its Overview, the editor's Deck details, the Quick edit, or `deck push` on the PC), then only his own rows are offered and accepted: never home's, the shared ones included, and never another member's.
+- Given his own deck being built or built, when he chooses its sleeves or deck box (its Cards tab, the editor's Deck details, the Quick edit, or `deck push` on the PC), then only his own rows are offered and accepted: never home's, the shared ones included, and never another member's.
 - Given his decks hold his kit, then the enough-sleeves, deck box quantity and capacity warnings, `accessories check`, the library and deck page's kit tiles, and the taken-apart and idea rules all apply to them as to home's.
 - Given Matt or User1, then nothing of User5's kit is shown to them unless User5 makes his kit public (Settings' switch, E10-S28), and a choice for another space's deck is an ordinary refusal naming nobody.
 - Given his kit's Activity rows and its Public/Private flips, then they're his only.
 
 Asked (Matt, 2026-11-08): other users (members such as User5) have their own sleeves, deck boxes and playmats. Built as: a member's kit is theirs alone; home's shared kit is the household's, and no kit is lent between spaces (each space is a separate physical collection).
 
-Now: built 2026-11-08 ([HISTORY.md](../HISTORY.md#members-own-sleeves-deck-boxes-and-playmats-2026-11-08-e8-s26)). No migration: the `accessory` table's owner column already takes any profile id. Member products, the Packing plan and Printings in box stay home's.
+Now: built 2026-11-08 ([HISTORY.md](../HISTORY.md#members-own-sleeves-deck-boxes-and-playmats-2026-11-08-e8-s26)). No migration: the `accessory` table's owner column already takes any profile id. Products stay in home. From 1 December, members can pack their own decks and record the printings in their own boxes.
 
 Evidence:
 - `decklab/lib/permissions.py`: accessory_owners (a member's own id); `decklab/lib/accessories.py`: member_owners, space_owner, deck_owner, usable, uses_words, _scan (every space's decks), check
@@ -4412,14 +3795,16 @@ As a collection owner, I want to see how big each storage section is and count o
 - Given a completed hand count or scan, review missing, surplus, identified extras and the count of any unidentified copies before saving. Save checks the current section and audit revision and records the result privately.
 - Given a saved difference with an exact identity, open the relevant collection or token record to check its location or verified owned total. Save any correction through the ordinary inventory editor, then return to the same section. Keep unresolved differences in the latest audit for a later recount.
 
+For a deck box, open **Review box** on a deck in your collection. The saved hand count and correction belong to E7-S21. **Storage map** audits loose cards by section in both home and personal collections.
+
 Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section). The map and count review use the same section server endpoint with a section receipt. Migration `0031` stores one latest audit per section in its own space. Fixture tests cover classification, allocation, stale counts, private access and isolated PostgreSQL persistence. Chromium exercises the proportional map and count flow with synthetic data.
 ---
 
 ## E9: Commander nights
 
-Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; a Commander deck's Overview opens with a plain bracket sentence, what opponents will face and the dates of the card data behind them, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge plays Commander decks 1v1 only, marked indicative. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). The Game log records three/four-player pods separately from 1v1 (E4-S18/E9-S16, 2026-10-28). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29). Multiplayer counters/simulations remain separate work.
+Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; Analysis shows the declared aim, the detected minimum, what opponents will face and the dates of the card data behind the checks, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge offers 1v1 testing and simulated four-player pods. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29).
 
-Open: E9-S11, E9-S21, E9-S22.
+Open: E9-S11.
 
 **E9-S02** · Matt · must · M · built
 
@@ -4442,7 +3827,7 @@ Evidence:
 
 As a player aiming at a social bracket, I want to see the lowest bracket my list fits and what pushes it up, compared with the bracket I'm aiming at, so that I bring a deck that matches the pod's power.
 
-- Given a Commander deck, when I open its Stats tab, then I see 'Minimum bracket' with the Game Changers, mass land denial and extra-turn cards behind it.
+- Given a Commander deck, when I open its Analysis tab, then I see 'Minimum bracket' with the Game Changers, mass land denial and extra-turn cards behind it.
 - Given the list's minimum bracket is above the Target bracket, when I edit it, then the Checks panel warns and names the cards involved.
 - Given Scryfall's oracle tags can't be read, when the check runs, then it says mass land denial and extra turns weren't counted.
 - Given the deck page head, when the deck has a target bracket, then the facts line shows 'Bracket N'.
@@ -4460,7 +3845,7 @@ Evidence:
 
 As the operator recommending Commander cards, I want Deck Lab's Game Changers and ban-list checks to show the date of the card data they used and to warn when it's old, so that I know when to check the live lists before trusting them.
 
-- Given the local card or tag data is more than 7 days old, or its date is unknown or in the future, when a Commander deck is checked, then the Overview and the Stats tab's Commander rules say the checks may be out of date and give the dates.
+- Given the local card or tag data is more than 7 days old, or its date is unknown or in the future, when a Commander deck is checked, then the Commander rules in Analysis say the checks may be out of date and give the dates.
 - Given the bracket panel, when it lists Game Changers, then it shows the date of the Scryfall card data used (which covers Game Changers and the ban list) and the date of the community effect tags.
 - Given a check runs, then it uses the loaded data only, without fetching or rebuilding anything.
 
@@ -4479,12 +3864,12 @@ Evidence:
 
 As a beginner bringing a Commander deck to a social night, I want my deck's bracket in one plain sentence I can say at the table, so that I can answer 'what bracket is your deck?' honestly without knowing the rules in detail.
 
-- Given a Commander deck, when I open it, then the Overview's first section shows a sentence such as 'Aims for Bracket 2: no Game Changers, extra turns or mass land denial found.'
+- Given a Commander deck, when I inspect its bracket checks, then I can read its declared aim, detected minimum and any rule failures on Analysis.
 - Given the deck has cards that raise its bracket, when I read the sentence, then it names them and says the lowest bracket they need when that's above the aim.
 - Given the card checks are incomplete (no tag data, cards without data), when I read the sentence, then it never gives an all-clear.
 - Given things Deck Lab can't judge (combos, speed, intent), when I read the section, then a short note says they aren't checked and that the card checks alone don't establish a bracket.
 
-The printable play sheet keeps the one-line sentence. On the Overview, rule problems lead,
+The printable play sheet keeps the one-line sentence. In the deck’s bracket checks, rule problems lead,
 followed by the labelled bracket aim and detected minimum. E9-S06's **What opponents will face**
 holds the card-level evidence, including the tutors from E9-S29. [November 30 review](information-hierarchy-2026-11-30.md)
 
@@ -4554,14 +3939,13 @@ Evidence:
 
 **E9-S09** · Matt · should · S · built
 
-As a player new to multiplayer, I want to practise Commander opening hands with the free first mulligan and see how the mana holds up, so that I know when to keep a hand at the table.
+As a player new to multiplayer, I want to see how the opening-hand and mana model handles a Commander deck, so I can assess land drops under the multiplayer mulligan rule.
 
-- Given a Commander deck's Practice tab, when I deal a hand, then the commander stays out of the library and the first mulligan is free.
+- Given the multiplayer Commander setup, when opening hands are modelled, then commanders stay out of the library and the first mulligan is free.
 - Given practice games, when they finish, then a Multiplayer setup shows the mulligan rate, land drops and colour sources.
-- Given the Stats tab, when it counts colour sources, then it uses the 99-card tables with multiplayer rules.
+- Given Analysis, when it counts colour sources, then it uses the 99-card tables with multiplayer rules.
 
 Evidence:
-- `decklab/web/hands.js`: manualHandsSection
 - `decklab/lib/goldfish/common.py`: SETUPS, SETUPS_BY_KIND
 - `decklab/web/practice.js`: mulliganPanel, landDropPanel, practiceColourPanel
 - `decklab/lib/stats/colourcheck.py`: _colour_check
@@ -4569,18 +3953,13 @@ Evidence:
 
 **E9-S10** · Matt · could · M · built
 
-As a deck builder, I want to compare my Commander deck's strength with the household's other Commander decks in 1v1, so that I can tell whether it's roughly as strong as they are.
+As a deck builder, I want to tell how my Commander deck performed in simulated duels and which results may say little about its strength.
 
-- Given two Commander decks, when I play a matchup, then Forge plays them as 1v1 Commander and the result says Commander results are indicative only.
-- Given a home Commander deck, when I open Against the field, then it is rated against the home Commander decks.
-- Given Forge's AI never casts a deck's commander, when the result shows, then it says the result means nothing for that deck.
+- Given a Commander benchmark on Analysis, it identifies the evidence as 1v1 Commander and names the outside opponents, tested list, game count and uncertainty.
+- Given a saved duel against another visible deck, I can open its results from Analysis.
+- Given Forge could not pilot the deck meaningfully, its result shows why a figure is unavailable.
 
-Pods and bracket fit are E9-S11 and E9-S21.
-
-Evidence:
-- `decklab/web/matchups-results.js`: COMMANDER_WORDS, trustPart, caveatLine
-- `decklab/lib/forge/field.py`: _field
-- `decklab/tests/test_matchups_api.py`: test_commander_decks_play_commander_decks
+The four-player result has its own lineup and seat rotations (E9-S11 and E3-S55).
 
 **E9-S11** · Matt · could · L · partial
 
@@ -4592,7 +3971,7 @@ As a player going to 4-player pods, I want to start a run of 4-player Commander 
 Evidence:
 - `decklab/lib/forge/pods.py`: isolated cold-process samples, shared worker leases, rotated seats, checkpoints and fresh seeds for resumed partial batches
 - `decklab/lib/api/forge_pods.py`: four visible Commander lists, recorded target brackets at most one apart, reviewed list/engine key and normal simulation permissions
-- `decklab/web/forge-pods.js`: Testing's chooser, explicit Check/Start, saved results and guarded progress/Stop
+- `decklab/web/forge-pods.js`: the four-player chooser, explicit Check/Start, saved results and guarded progress/Stop
 - `decklab/lib/api/forge_runs.py`: four-seat coordinator visibility and the shared Forge playing pill
 - `decklab/tests/test_forge_pods.py`, `test_forge_pods_api.py`, `test_forge_pods_integration.py`, `test_forge_pods_ui.py`, `test_run_recovery_pods.py`: disposable fixtures, no real Forge or household records
 
@@ -4629,36 +4008,25 @@ Evidence:
 - `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
 - `decklab/tests/test_order_fulfilment.py`
 
-**E9-S16** · User1 · could · M · built
+**E9-S16** · User1 · wont · M · not_wanted
 
 As a player back from a Commander night, I want to note how my deck did in each pod, against which commanders, so that we remember what worked and change the deck with the table in mind.
 
-- Given the Game log, when I record a pod game, then I can enter up to four players, the commanders faced (opponents without a Deck Lab deck included) and who won.
-- Given recorded pod games, when I open my deck's Game log, then they show apart from 1v1 games at home.
-- Given a pod record, when it's saved, then it's one change set in Activity by me, seen only in my space. Making the Game log Public shares the read-only result, not Activity or private opponent labels.
-
-Now: Built 2026-10-28 with E4-S18 ([HISTORY.md](../HISTORY.md#reviewed-commander-pod-records-2026-10-28-e4-s18-e9-s16)). The deck-filtered Game log has separate pod records, private external commander labels and explicit review/Save; results never enter 1v1 totals.
-
-Evidence:
-- `lib/api/play_pods.py`, `lib/api/play_records.py`, `web/play-pods.js`: recorded lists or private external opponents in three/four stable seats, winner/draw and corrections.
-- `lib/api/activity.py`, `lib/api/activity_summaries.py`, `db/space_remove.py`: one own-space change, generic summary and departure cleanup through the existing guarded workflow.
-- `tests/test_play_pods.py`, `test_play_pods_ui.py`, `test_pod_lifecycle.py`: deck filters, privacy/Public projections, review/conflicts, literal labels and private audit fixtures. Real devices, PostgreSQL and a Commander night were not used to qualify it.
+**Retired (2026-12-01).** Retired real Commander pod recording. Simulated four-player games and the historical pod download remain available.
 
 **E9-S17** · Space members · could · S · built
 
 As an experienced space member with my own Commander deck, I want to see my deck's Commander checks and bracket, and the household's Commander decks when they're shared, so that games against home's decks and shop nights use decks of similar power.
 
-- Given my deck in my space, when I open its Stats tab, then I see the Commander rules and the minimum bracket.
+- Given my deck in my space, when I open its Analysis tab, then I see the Commander rules and the minimum bracket.
 - Given home has made its decks public, when I open a home Commander deck, then I see its list, stats and bracket but not home's owned or missing counts while home's collection is private.
 - Given home's decks are private (the default), when I open a home deck, then it answers as a missing deck.
-- Given my deck, when a Commander matchup or field run has been played, then I can read the result; my field is my own space's decks plus public spaces' decks.
+- Given my deck has Commander duel evidence, I can read the results for visible opponents in Analysis. The standard outside benchmark also works when mine is the only saved deck.
 
 Evidence:
 - `decklab/lib/permissions.py`: sees_deck, sees_inventory
 - `decklab/lib/api/guard.py`: public_deck_spaces, sees_deck
-- `decklab/lib/forge/field.py`: _field
 - `decklab/tests/test_deck_visibility.py`: test_a_member_gets_only_his_own_decks, test_the_switches_extend_it_with_one_set
-- `decklab/tests/test_field_privacy.py`: test_members_field_has_own_and_public_spaces_but_home_field_does_not_auto_add_them
 
 **E9-S18** · Matt · wont · XL · not_wanted
 
@@ -4672,8 +4040,8 @@ Decided (Matt, 2026-10-19): not wanted: 'fun' has no testable measure, and the b
 
 As a player heading to a Commander night, I want to note the bracket we're aiming for at the night and any shop house rules, and see them on our Commander deck pages, so that I can compare our plans with what that table expects.
 
-- Given a home admin, when they record the usual Commander night in Settings (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
-- Given a home viewer on a home Commander deck page, when a night is recorded, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
+- Given a home admin, when they record the usual Commander night from Analysis or Administration (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
+- Given a home viewer on a home Commander deck page, when they open Analysis for a recorded night, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
 - Given house-rule notes, when they show, then they're shown as written with the date checked (or 'unknown'), as notes for before the game, not as enforced rules or a claim that the deck fits.
 - Given no night is recorded, then nothing extra appears; given the notes can't be read, then the page says so rather than claiming none were saved; and a recorded night's note still shows when the card checks or the deck's inventory figures are unavailable.
 - Given someone else changed or cleared the notes since I opened them, when I save, then my older copy can't overwrite theirs; clearing needs a reason and a confirmation.
@@ -4773,7 +4141,7 @@ Gap: Only two-card combos (Spellbook's three-card combos two pieces away aren't 
 
 **E9-S26** · Matt · could · M · built
 
-As a deck builder filling a Commander 99 from the shared pool, I want each role on the Stats tab (ramp, draw, removal, sweepers) to list the free pool cards in the commander's colours that fill it, so that I can top up a thin role with cards we already own.
+As a deck builder filling a Commander 99 from the shared pool, I want each role on Analysis (ramp, draw, removal, sweepers) to list the free pool cards in the commander's colours that fill it, so that I can top up a thin role with cards we already own.
 
 - Given a Commander deck's Stats roles, when the viewer may see its space's inventory and opens a role, then free owned cards with that role tag inside the commander's colour identity are listed, not already in the deck.
 - Given copies held by built decks or intact products, then they are excluded.
@@ -4830,7 +4198,7 @@ Built (2026-11-05): the third slice. Pairs of free cards that may be two command
 
 As a player bringing a deck to a social bracket, I want the bracket check to count the deck's tutors, so that the one part of the official bracket text the page says it doesn't check is checked.
 
-- Given a Commander deck, when its Stats tab shows Minimum bracket and the Overview its bracket sentence and What opponents will face, then they list the tutors found (cards whose oracle tag is a tutor, with the date of the tag data) and say what the current official bracket text says about tutors at the target bracket, read from the official list source E9-S24 keeps, never from a remembered rule.
+- Given a Commander deck, when I read the bracket checks and What opponents will face, then they list the tutors found (cards whose oracle tag is a tutor, with the date of the tag data) and say what the current official bracket text says about tutors at the target bracket, read from the official list source E9-S24 keeps, never from a remembered rule.
 - Given the tag data or the official text can't be read, then the check says tutors weren't counted, as it does for mass land denial and extra turns.
 - Given a tutor count, then nothing is blocked: it informs the sentence, and the Checks panel warns only where the official text sets a number.
 - Given a casual deck, then nothing changes.
@@ -4859,7 +4227,7 @@ First slice: add game_changer to `_card_json` in `decklab/lib/api/card_lookup.py
 
 As Matt, taking a deck to a social Commander night, I want the page to say which cuts would bring the counted minimum bracket down to the deck's Target bracket, so that fixing a deck that reads too high is a quick swap I can test.
 
-- Given a Commander deck whose minimum bracket is above its Target bracket, when I open its Stats tab or Overview, then a To fit Bracket N list gives the fewest cuts from the counts the minimum uses, such as any 1 of these 4 Game Changers, and says the counted minimum would then be N, never that the deck is Bracket N.
+- Given a Commander deck whose minimum bracket is above its Target bracket, when I open Analysis, then a To fit Bracket N list gives the fewest cuts from the counts the minimum uses, such as any 1 of these 4 Game Changers, and says the counted minimum would then be N, never that the deck is Bracket N.
 - Given the tag or combo data can't be read, then it says it can't work this out, never an all-clear.
 - Given a viewer who sees the space's inventory and may edit the deck, then each card to cut offers E3-S25's free replacements and Test this swap, leaving out or marking any that would raise the minimum again.
 
@@ -4875,7 +4243,8 @@ As Matt, practising a Commander deck, I want the goldfish to report when the com
 
 - Given a Commander deck's practice result, then each setup shows commander cast by turn N (by turn, the average turn, and never), per commander for a pair, worded as the earliest affordable turn, not advice.
 - Given one-shot sacrifice mana, charge-counter rocks, abilities that tap another creature, or rocks that don't untap, when a class is modelled, then its cards move from What isn't counted to the cards read in a special way, each class behind its own fixture.
-- Given a deck with E2-S24 categories, when I pick a category, a count and a turn, then the result gives the rate of games with at least that many of its cards cast by that turn.
+
+The deck page retired the category cast-timing drill on 1 December. Chance to draw can still use a category from the saved list (E3-S24).
 
 Gap: the engine already casts the commander and the page names the cards it doesn't model (E3-S04), but the cast turn shows only through the first big spell, the named source classes aren't counted, and the goldfish doesn't read categories (E3-S24 gives a draw chance only). From the product review of 2026-11-10, compared with Salubrious Snail and Playgroup.gg.
 
@@ -4887,7 +4256,7 @@ Built (2026-11-11): Practice cachev6 records each commander's independent first 
 
 As Matt, bringing a deck to the shop's Commander pods, I want the three-card combos my deck fully holds listed beside its two-card ones, so that I know about them before an opponent points one out.
 
-- Given a Commander deck holding all three named cards of a Commander Spellbook combo with no unnamed pieces, when I open What opponents will face, the Stats tab or the printed play sheet, then it is listed under a Three-card combos heading, capped with a total, and a commander plus two cards counts as a commander plus one does now.
+- Given a Commander deck holding all three named cards of a Commander Spellbook combo with no unnamed pieces, when I open What opponents will face, Analysis or the printed play sheet, then it is listed under a Three-card combos heading, capped with a total, and a commander plus two cards counts as a commander plus one does now.
 - Given a three-card combo, then it never raises the minimum bracket, and the page says so; the note on what isn't checked now says four or more cards.
 - Given a three-card match that is a two-card combo plus a spare piece, then it isn't listed twice.
 - Given the combo data can't be read, then it says three-card combos weren't checked.
@@ -4898,20 +4267,15 @@ First slice: let `decklab/lib/combos.py` reduce and match three pieces into a se
 
 Built (2026-11-11): explicit card-data update reduces the cached public export into a separate three_card.json; page reads load it lazily without a fetch. Only complete Commander-legal three-named-piece recipes with one copy each and no templates/unreleased pieces match, respecting commander-only requirements. A pair achieving all the triple's named outcomes suppresses the spare-piece recipe; a necessary third payoff with a new result remains. Stats, What opponents will face and the printed sheet show a separate Three-card combos heading, total and capped25 findings, cached date, unavailable states and explicit no-bracket/no-early-timing wording. Triples never enter min_bracket or cuts. Missing pair data also withholds a positive deduplicated triple claim.164 focused combo/stats/readiness/print/default checks pass, and both complete historical inventory golden cases pass. Narrow compatibility removes only exact role-derived category proposals and the exact unavailable-triple default; real triple facts, wrong labels and all counted bracket values still compare. No actual metadata download, deck write, inventory read or game was run for this story.
 
-**E9-S34** · Matt · should · M · built
+**E9-S34** · Matt · wont · M · not_wanted
 
 As Matt, heading to the shop's Commander night, I want one list of home's Commander decks showing each deck's counted minimum bracket against the night's recorded aim and range, whether it's built, its stand-ins, when its box was last checked and when it was last played, so that I pick a deck that fits the pod without opening every deck page.
 
-- Given a recorded Commander night, then the list sorts home's Commander decks (no trials or retired decks) into fits, above the aim (naming the cards that decide the minimum) and unknown; a built deck is judged on its built version.
-- Given unread card data, tags or combos, or no recorded night, then a deck is unknown, never shown as fitting.
-- Given a viewer, then only decks they may see are listed, and stand-ins and the box-checked date only to inventory readers.
-- Given a deck whose checks don't finish in time, then it's listed as unknown.
-
-Built (2026-11-12): Commander night has **Show the line-up** after Tonight's pairs, for the home profiles (`GET /api/commander-night/lineup`, `lib/api/commander_lineup.py`, the pure `lib/commander_lineup.py` `lineup()`). It sorts home's Commander decks into Fits the night (the counted minimum at or below the lowest of the night's limit, the household aim and the top of the published range), Above the aim (naming the cards that decide the minimum) and Unknown (no recorded night, aim or range, an unknown card, unread tags or combos, a failed check, or checks that didn't finish within the 20-second budget); Unknown is never shown as fitting. A built deck is judged on its built list, any other on its Planned list; trials, products, pairings and retired decks aren't listed, and decks follow `guard.visible_decks`. Each deck shows whether it's built, its target bracket, its stand-ins (inventory readers only), its box-checked date (home record readers only) and when it was last played. Nothing is fetched or saved. Tests: `test_commander_lineup`, `test_commander_lineup_api`, `test_commander_lineup_ui`. A check already running isn't interrupted when the budget runs out, so the answer can be late by that check's time, but it never gives that deck a verdict.
+**Retired (2026-12-01).** Retired venue line-ups. Each home Commander deck still shows the household’s saved venue, bracket and house-rule notes in Analysis (E9-S20).
 
 **E9-S35** · Matt · should · M · built
 
-As Matt, taking a Commander deck to pods of strangers' decks, I want the Stats tab to count what my interaction can hit (creatures, artifacts, enchantments, planeswalkers, any nonland permanent, graveyards, spells on the stack), targeted or mass, and how much is instant speed, so that I notice before the night that the deck has no answer to an artifact or graveyard deck, and can fill the gap from the pool.
+As Matt, taking a Commander deck to pods of strangers' decks, I want Analysis to count what my interaction can hit (creatures, artifacts, enchantments, planeswalkers, any nonland permanent, graveyards, spells on the stack), targeted or mass, and how much is instant speed, so that I notice before the night that the deck has no answer to an artifact or graveyard deck, and can fill the gap from the pool.
 
 - Given a Commander deck, then Stats lists each kind with its card names, split into targeted and mass and into instant and sorcery speed.
 - Given a kind whose tag the card data lacks, then it says "not checked", never zero; with no tag file at all, the panel says why.
@@ -4952,37 +4316,21 @@ Built (2026-11-12): the editor's bracket box drops its own "No Game Changers." w
 
 <a id="e9-s39"></a>
 
-**E9-S39** · Matt · should · L · built
+**E9-S39** · Matt · wont · L · not_wanted
 
 As a Commander player building from my collection, I want to pick a commander or pair, keep my theme cards, and review a first draft I can sleeve tonight.
 
-- Given an eligible commander or pair, the draft aims for 100 cards including its commanders. It explains its choices and shows any open slots when the pool falls short.
-- Given a card with multiple roles, it can help each relevant role while occupying one physical slot. The selection respects colour identity, Commander legality, available copies and cards already committed elsewhere.
-- Incoming cards cannot fill tonight's deck. The preview identifies any ordinary basics it draws from the assumed supply.
-- I can lock eligible theme cards and review the resulting proposal before applying it to the editor. Applying is one local Undo step, and saving uses the existing deck editor.
-
-Built (2026-11-20): Collection's **Commanders we could build → Build from cards free tonight** opens the new editor's preview. Picks show their reasons, role coverage, land sources and open slots. Roles can overlap. Spell selection uses creature types shared with the commander or locks, available cached EDHREC inclusion, and mana values. The normal deck checks remain available for the resulting list. See [Commander draft selection](../lib/decks/commander_draft.py) and its [request and selection tests](../tests/test_commander_draft.py).
-
-Selection also considers specific abilities in the commander’s rules text. Examples include artifact casts, creatures meeting a printed power threshold, creating matching tokens, and cards leaving the player's graveyard. A five-precon [study of ten public pools](commander-starter-study.md) records which picks changed, which role gaps remained and where the revised draft still passed useful cards.
+**Retired (2026-12-01).** Start a deck from a commander or pair, then use the owned-card finder to choose cards by role. Cards previously applied to a list or draft stay editable. The [starter study](commander-starter-study.md) records the former generator’s results.
 
 ---
 
 <a id="e9-s40"></a>
 
-**E9-S40** · Matt · should · M · partial
+**E9-S40** · Matt · wont · M · not_wanted
 
 As a Commander player upgrading a precon for social play, I want a few paired cuts and additions that serve a goal, so that I can make a useful change and know what it means for the next game.
 
-- Given a saved Commander deck and its selected stock precon, when I choose a goal such as smoother mana or more interaction, then I can review paired cuts and additions for my current list. Each pair shows the reason, the trade-off, the copies I can use and any impact on the deck's Commander checks or target bracket.
-- Given I choose a proposal, then it opens a reviewed editor draft that keeps the commander and 100-card list. I can check and save it or explicitly test the change through the existing Testing workflow.
-
-**Gap.** Compare already shows the differences from a stock list (E1-S30), and Commander has EDHREC ideas and cuts (E9-S07 and E2-S28). The goal-based small-swap workflow (E2-S33) serves casual 60-card decks. A player upgrading a precon still has to pair the cuts and additions themselves. [EDHREC precon upgrade guide](https://edhrec.com/guides/how-to-use-edhrec#precon-upgrades)
-
-**First slice.** Start with one goal and a small set of paired swaps for a current saved list. Reuse the existing stock-list picker, Commander checks, pool review and editor draft. Qualify the proposals in fixtures and ask a player to review them for a precon they are tuning.
-
-**Now (2026-11-21).** Compare with a published precon, then choose Find early interaction. The review uses the saved Planned list and free copies, shows each trade-off and checks the resulting list. Review in editor or Test this change opens the same proposed draft for a final review.
-
-Awaiting: player review
+**Retired (2026-12-01).** The player review of automatic early-interaction swaps closed with the assistant. Compare the current list with a published precon, choose any changes in the editor, and test the proposed list from Analysis.
 
 ## E10: Members, access and privacy
 
@@ -4994,10 +4342,10 @@ Open: E10-S18, E10-S41.
 
 As Matt, the household's admin, I want each person's cards and decks kept apart from the home's shared pool and from each other, so that owned-vs-needed, in-use counts and tokens are worked out per physical collection, and nobody's cards get mixed up.
 
-- Given User2's profile has space `user2`, when a deck is made in his space, then its id is `user2/<kind>/<slug>` and its owned-vs-needed table counts only User2's collection.
-- Given a home receipt is applied, when deck tables refresh, then no deck in a person's space is rewritten.
+- Given User2's profile has space `user2`, when a deck is made in his space, then its id is `user2/<kind>/<slug>` and its live availability counts only User2's collection.
+- Given a home receipt, the delivery affects only home’s pool and leaves saved deck revisions intact.
 - Given a person's space, when its pool is worked out, then nothing is ever on the way (there are no orders, products or watchlist there).
-- Given a person's deck, when a save adds Played by, Sleeves or Deck box, then the save is refused.
+- Given a personal deck, its sleeves and box come from its own collection.
 
 Evidence:
 - `decklab/lib/pool.py`: load_pool, _load_person_pool
@@ -5007,24 +4355,19 @@ Evidence:
 
 **E10-S02** · User1 · must · M · built
 
-As User1, a home member, I want to change my own decks, wishlist and settings and home's collection and tokens, while Matt's and the house's ('either') decks stay his to change, so that I can tweak my decks without worrying about breaking his.
+As a home profile holder, I want my private wishlist, settings and drafts to remain accessible when the household uses one account to manage its collection.
 
-- Given User1 saves a home deck Played by wife, then the save succeeds and Activity shows it as User1's.
-- Given she opens a deck Played by user or either, then Edit is replaced by Try a change, and POST `/api/deck/save` answers 403 'You can change the home decks played by you.'
-- Given she saves home's collection or tokens, then it succeeds as one change by User1 (E10-S43), while receipts, orders and products answer 403 'Only an admin can change the receipts.' (orders, products).
-- Given she records a game, when one of its decks is one she may change, then it saves; otherwise it's refused with 'A game you record needs one of your decks in it.'
+- The collector can save changes to any home deck and manage the household’s cards, tokens and equipment. Activity attributes edits to the signed-in account.
+- A second home profile reads the household’s decks and collection. Its own private records stay attached to its existing sign-in.
+- The collector cannot read another profile’s private wishlist or drafts. Public reads do not grant writing rights.
 
-Evidence:
-- `decklab/lib/permissions.py`: _deck_reason, reason, _ADMIN_WORDS, SPACE_ACTIONS
-- `decklab/web/core.js`: canEditDeck
-- `decklab/web/editor-deckpage.js`: Try a change
-- `decklab/tests/test_api_permissions.py`: DeckRouteTests, AdminRouteTests
+[One-collector conversion](product-simplification.md#start-with-one-collector)
 
 **E10-S03** · Matt · must · M · built
 
 As Matt, the household's admin, I want whoever is picked on the home network to have the same rights as through the tunnel, so that a slip on a shared device can't change home's records or someone else's deck.
 
-- Given User1 is picked at home, when she saves a deck Played by user or applies a receipt, then it is refused with the same reason as remotely.
+- Given a second home profile is picked at home, when it saves a home deck or applies a receipt, then it is refused with the same reason as remotely.
 - Given a home-network request names User2 or User5 (header, `?profile=`, `?viewer=` or a body's profile), then it answers 403 'Sign in through decklab.example.com' (E10-S35).
 - Given a script on the PC (loopback, `X-Deck-Lab-Script: 1`, no viewer) writes, then it passes; any other request naming nobody is refused.
 - Given a refused save, then the answer holds only `{"error"}`, nothing of home's.
@@ -5040,7 +4383,7 @@ Evidence:
 
 **E10-S04** · User1 · must · M · built
 
-As User1, sharing a household device with Matt, I want to say who I am quickly, and have the device ask again after it has been put down, so that my saves and game records are labelled as mine and I see my own wishlist and sleeves, not Matt's.
+As User1, sharing a household device with Matt, I want to say who I am quickly, and have the device ask again after it has been put down, so that my saves are labelled as mine and I see my own wishlist and sleeves, not Matt's.
 
 - Given the page is opened on the home network, when no one is chosen, then the 'Who are you?' screen lists the home profiles with the last choice first.
 - Given the tab has been in the background for more than 30 minutes and 'This is my device' isn't ticked, when it comes back, then the chooser shows again.
@@ -5106,9 +4449,9 @@ Evidence:
 
 As a member with my own space, I want to read the household's decklists, guides, stats and matchups without seeing the home's card counts, so that I know what I might face in games against home's decks while the household's collection stays theirs.
 
-- Given User3 opens a home deck, when the page loads, then he sees the list, How to play, Stats, Practice and Matchups, with no availability banner, card marks, token lines or price table.
+- Given User3 opens a home deck, when the page loads, then he sees the list, How to play and Analysis, with no availability banner, card marks, token lines or price table.
 - Given he opens the library, then home decks show without readiness chips or token lines, and no sleeves or deck boxes appear anywhere.
-- Given he looks for Shopping, the Packing plan or Sleeves & boxes, then they aren't in his navigation, and their APIs answer 403.
+- Given he opens Shopping or Pack decks, they use his own collection. Home's queue, orders and receipts stay private to home.
 
 Decided (Matt, 2026-10-13): reversed by private by default: home's decklists are seen only by home unless home makes its decks public (E10-S30). Not wanted since E10-S30 shipped on 2026-10-18.
 
@@ -5121,16 +4464,16 @@ Evidence:
 
 As User1, a home member, I want to see Shopping, deliveries and the packing plan, even though I can't change orders or receipts, so that I know what's coming for my decks and can pack for a game, while Matt keeps receipts and orders.
 
-- Given User1 opens `#/shopping`, then she sees deliveries, the queue, decks still missing cards and the long-term plan, with no Done buttons on follow-ups.
+- Given User1 opens Shopping, she can choose home decks, copy what they need and read the household queue and deliveries. Follow-up edits require home order rights.
 - Given she opens Receive delivery, then it is read-only, and POST `/api/receipt/apply` answers 403 'Only an admin can change the receipts.'
-- Given she opens `#/assembly` (Build decks), then she can tick cards to pack, the ticks are shared with her other devices, and nothing in the inventory changes.
+- Given she opens **Collection → Pack decks**, she can tick cards to pack and resume her private checklist with the same profile on another device. A tick does not change the inventory.
 
 Evidence:
 - `decklab/lib/permissions.py`: sees_home_records, _ADMIN_WORDS
 - `decklab/web/shopping.js`: Done shown only with mayDo("orders")
 - `decklab/web/receipts.js`: drawReceiptReadOnly
 - `decklab/web/assembly-progress.js`: packSync
-- `decklab/lib/api/guard.py`: the `/api/assembly/ticks` rule
+- `decklab/lib/state/packing_checklist.py`: a private revisioned checklist for each profile and collection
 
 **E10-S11** · User1 · must · S · built
 
@@ -5147,20 +4490,11 @@ Evidence:
 - `decklab/tests/test_activity.py`: WishlistPrivacyTests
 - `decklab/db/wishlist_cli.py`
 
-**E10-S12** · User1 · should · M · built
+**E10-S12** · User1 · wont · M · not_wanted
 
-As User1, I want my own sleeves, deck boxes and playmats kept apart from Matt's, with shared ones we both use, so that I manage my own kit for my decks, and the members don't see the household's kit unless we make it public.
+As a home player, I used to decide which sleeve and box designs belonged to me or to both players.
 
-- Given User1's kit is private, when Matt opens `#/accessories`, then her rows aren't listed, and a deck holding one is named only as 'one of User1's decks'.
-- Given User1 chooses sleeves for a deck Played by wife, then only her own and shared rows are offered.
-- Given User2 requests `/api/accessories` or an accessory picture, then the answer is 403, unless the owner made it public (E10-S33).
-- Given the home network, when the chooser names User1, then she sees her own and shared rows (the pick is trusted, not a login; see E8-S16).
-
-Evidence:
-- `decklab/lib/permissions.py`: accessory_owners, ACCESSORIES_PRIVATE
-- `decklab/lib/api/guard.py`: require_kit_choice, sees_kit, accessory_readers
-- `decklab/lib/accessories.py`: hidden_title
-- `decklab/tests/test_api_accessories.py`: OwnerTests
+**Retired (2026-12-01).** The home collection now owns its equipment. A single kit visibility switch covers its sleeves, deck boxes and playmats (E10-S33).
 
 **E10-S15** · Space members · could · S · built
 
@@ -5209,14 +4543,13 @@ As a space member visiting Deck Lab for the first time, I want to land on my own
 
 - Given User3 signs in for the first time, when the library opens, then it shows 'Mine' (his decks) by default.
 - Given he has one deck, then the page leads him to it, with a short note on what he can and can't see.
-- Given he has no game records, then the Game log opens with its plain note (E10-S24), and given no Activity of his own, then Activity says what will appear there once his cards change.
-- Given Shopping, the Build decks page and Sleeves & boxes, then they are hidden from him.
+- Given he has no Activity of his own, then Activity says what will appear there once his cards change.
+- Given he opens Shopping, Pack decks or Sleeves & boxes, he uses the decks, cards and kit of his own collection.
 
 Decided (Matt, 2026-10-13): the space members will use Deck Lab rarely, mostly on phones. User5's first visit follows this story too.
 
 Evidence:
 - `decklab/web/library.js`: filters.all (Mine unless `?all=1`)
-- `decklab/web/play.js`: playNoGamesWords
 - `decklab/web/activity.js`: activityNothing
 - `decklab/web/core.js`: ROUTES
 
@@ -5226,7 +4559,7 @@ Gap: no first-visit note, no landing on a sole deck, and Activity's empty state 
 
 As User1, a home member, I want home's inventory to stay visible only to Matt and me, even if someone in another space were made an admin, so that giving someone extra rights over their own space doesn't open the household's cards to them.
 
-- Given a profile with role admin and a person space, when it opens `#/shopping`, then it is refused like any other person.
+- Given a personal profile with the admin role, Shopping selects decks from that personal collection. Requests for household orders or receipts are refused.
 - Given that profile, when it opens a home deck, then it answers as a missing deck (E10-S30), so no home count reaches it.
 - Given Matt (home admin), then he sees home's inventory and no other space's (E10-S29).
 
@@ -5247,37 +4580,24 @@ Decided (Matt, 2026-10-18): remote access requires a configured profile through 
 
 **E10-S23** · User1 · could · S · built
 
-As a member who switches between a phone and a household device, I want my theme and my matchup and field run choices to follow me to whichever device I use, so that Deck Lab looks and behaves the same for me everywhere without setting it up on each device.
+As a member who switches between devices, I want my theme to follow me when I sign in.
 
-- Given User1 picks Dark in the avatar menu on her phone, when she opens Deck Lab as herself on another device, then it is dark there too.
-- Given she changes a matchup's games or mode, when she opens a matchup on another device, then it starts with her choice.
-- Given she picks a field run budget (Quick look, Settle it, Precise), when she opens a field run on another device, then that budget is preselected.
-- Given a setting can't be saved, when she changes it, then a toast says so and the device keeps its local choice.
+- Given User1 chooses Dark on her phone, the same profile sees Dark on another device.
+- Given a setting cannot be saved, the device keeps its local choice and tells the player.
 
-Now: built 2026-10-15 with E3-S09; checks on physical devices are E2-S22's.
+The 1 December retirement of the standalone Simulate page and household field closed their run-choice preferences. Physical device checks remain in E2-S22.
 
-Evidence:
-- `decklab/lib/api/settings.py`: SETTINGS, put_settings
-- `decklab/web/app.js`: changeTheme
-- `decklab/web/field.js`: fvSaveBudget
-- `decklab/lib/api/field_page.py`: default_budget
+Evidence: `decklab/lib/api/settings.py`, `decklab/web/app.js`.
 
 **E10-S24** · Matt · must · M · built
 
-As Matt, the household's admin, I want the household's Game log kept to User1 and me, with others seeing only games that include one of their own decks or games made public, so that our games at home stay ours.
+As Matt, I want downloads of the household's historical games to respect the people and spaces involved, so that each viewer can recover only what they may read.
 
-- Given User2 is the viewer, when he opens `#/play` or GET `/api/play`, then only games with a deck in his space or a space whose games are public, and only sideboard plans of his own decks, are returned, and no other game, plan or count reaches the page.
-- Given Matt or User1 is the viewer, when they open the Game log, then they see every game and plan with a home deck in it.
-- Given a viewer with no games, when they open the Game log, then it opens empty with a plain note.
-- Given the rule, then it's one rule in `decklab/lib/permissions.py` used by both the Game log and Activity, though Activity never widens for public games.
+- Given a viewer who participated in a mixed-space duel, the download includes the duel and masks any opposing deck the viewer cannot see.
+- Given an unrelated viewer, the download includes only games their current Public games grants allow. Withdrawing a grant affects the next download. An eligible viewer with no records receives an empty archive.
+- Given a viewer who can see a public game, Activity still follows its own space rules.
 
-Now: built 2026-10-13; its admin branch was removed and public games added by E10-S29, E10-S32 and E10-S28 (2026-10-18).
-
-Evidence:
-- `decklab/lib/permissions.py`: sees_play_record
-- `decklab/lib/api/play_records.py`: _owner_ids, _view
-- `decklab/web/play.js`: playNoGamesWords
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
+Evidence: [game history download](../README.md#download-game-history), [HTTP fixtures](../tests/test_play_download.py), and the account and visitor entry points in [app.js](../web/app.js).
 
 **E10-S25** · Matt · should · M · built
 
@@ -5301,23 +4621,14 @@ Evidence:
 
 **E10-S28** · Matt · must · M · built
 
-As Matt, I want one switch for each thing our space owns (collection, decks, games, and each kit owner's sleeves, boxes and playmats), all starting private, so that nothing of ours is seen outside the household until one of us chooses to make it public.
+As a collector, I want to choose which parts of my collection visitors can read.
 
-- Given the database after migration 0012, when no switch has been flipped, then `python -m decklab.db visibility list` shows every thing as Private.
-- Given User1 is the viewer, when she opens Who sees what in the avatar menu, then she sees switches for home's collection, decks and games, her own kit and the shared kit, and none for Matt's kit or another space.
-- Given User2 or User5 is the viewer, then he sees switches only for his own collection, decks and games.
-- Given any switch, then it reads Private or Public. Public grants read-only access to configured visitors through Cloudflare Access and to visitors on the trusted home network, including before profile selection. The decks switch also says the Alternative list can hint at what's owned.
-- Given Matt makes home's decks public, then one change set by Matt is saved, and Activity shows 'Make the home decks public' to Matt and User1 only.
-- Given Matt sends a flip for User2's space, then the answer is 403 'Only the owner can change who sees this.', naming no one.
-- Given Claude is asked to flip a member's switch, then there is no command for it (`visibility set` takes home's switches only): the member does it on the page.
-- Given GET `/api/me` on the home network with User1 picked, then its `may` is User1's, including `visibility`; and after she flips a switch the page fetches it again.
-- Given the database can't be read and nothing is cached, when a rule asks for the switches, then everything counts as private.
-- Given User2's profile is removed and synced, then his visibility rows are deleted in the same change set.
-- Given the nightly, then the table is exported and covered by the restore check's digests, and `check` flags a row whose owner is neither a space nor a kit owner (a home profile or shared; E11-S48).
+- Collection and tokens, decks, historical games and kit each have their own switch. The collector controls only their own space.
+- An absent switch means Private. Converted home kit starts Private independently of historic owner choices. The collector can review which kit and pictures they would publish.
+- Public grants read-only access to configured sign-ins through Cloudflare Access and to visitors on the trusted home network, including before profile selection.
+- Private profile records retain their existing scope. The CLI allows only home switches to be changed. Each personal-space collector controls their own switches on the page.
 
-Decided (Matt, 2026-10-18): one switch per list (per-deck public is E10-S41); either home profile flips home's switches and the `shared` kit, and the last flip wins; Claude never flips a member's switch, even on a request Matt relays.
-
-Now: built 2026-10-18, live since 2026-10-19 (migration 0012 applied, server restarted) ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)). Nothing has been made public yet.
+The [visibility design](privacy-by-default.md#the-rule) documents the audience. Migration 0012 introduced the switches. The [one-collector conversion](product-simplification.md#start-with-one-collector) changed which account manages the home collection.
 
 Evidence:
 - `decklab/lib/state/visibility.py`: switch, message
@@ -5333,14 +4644,14 @@ As User2 or User5, with my own space, I want my collection and tokens seen only 
 - Given User2's collection is private, when Matt opens `#/collection?space=user2`, then the answer is 403 'That collection isn't public.', naming no one.
 - Given it is public, when Matt opens it, then he sees it read-only; and POST `/api/collection/save`, `/collection/import/preview`, `/collection/import/apply`, `/api/tokens/save` and `/api/precons/add` for space user2 each answer 403 with only `{"error"}`, even with a stale sha256.
 - Given Matt asks for GET `/api/precons/preview?space=user2`, then the answer is 403, so no deck id is probed.
-- Given home's collection is public, when User2 or User5 opens `#/shopping`, `#/receipt` or `#/assembly`, then they aren't in his navigation and their APIs answer 403.
+- Given home’s collection is public, a separate collector still cannot open home’s purchase queue or receipts, or select a home deck for packing. **Pack decks** opens for their own collection.
 - Given home's collection is public, when User2 opens Collection or Tokens, then he sees no order ids, no pending token orders and no warnings about orders or products; rows on the way show only a count.
 - Given home's collection is public but its decks private, when User2 opens Collection or Tokens, then decks are named only as 'one of the home decks'.
 - Given User3 edits his own deck while home's collection is public, when he opens the printing picker or pastes a list, then the counts and default printings are User3's, not home's.
-- Given Matt opens User5's Collection, Tokens, decks or Game log on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
+- Given Matt opens User5's Collection, Tokens or decks on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
 - Given the PC's command line, when `collection merge --space user2` runs, then it still works.
 
-Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Shopping, receipts and the packing plan stay home's, whatever the switches say.
+Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Home keeps its purchase queue, orders and receipts. From 1 December, **Shopping** and **Pack decks** use the collector’s own space. Public visibility grants read access only.
 
 Now: built 2026-10-18 with E10-S43, live with E10-S28's switches since 2026-10-19 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)). Supersedes E10-S19.
 
@@ -5355,13 +4666,13 @@ Evidence:
 As Matt, I want each space's decks seen only by that space unless it makes them public, so that the household's decks and plans stay ours until we choose to show them, and a member's stay theirs.
 
 - Given home's decks are private, when User5 asks for GET `/api/decks`, then no home deck, product deck or pairing is in it, his library says 'Nothing else is public yet.', and `halves`, `usual_opponents`, `shelf_extras`, `aliases`, `edited`, `revision` and `decks_revision` are worked out over his own decks only.
-- Given he asks for `/api/deck`, `/deck/edit`, `/deck/history`, `/deck/revision`, `/deck/cards`, `/goldfish`, `/api/field`, `/api/opponents`, the cover picker, the rename or retire preview, or POST `/api/deck/check` on `casual/gruul-ramp`, or 'Save as a new deck' from `product/...`, then each answers exactly what a missing id answers (404 "No deck 'casual/gruul-ramp'").
+- Given he asks for `/api/deck`, `/deck/edit`, `/deck/history`, `/deck/revision`, `/deck/cards`, `/goldfish`, `/api/opponents`, the cover picker, the rename or retire preview, or POST `/api/deck/check` on `casual/gruul-ramp`, or 'Save as a new deck' from `product/...`, then each answers exactly what a missing id answers (404 "No deck 'casual/gruul-ramp'").
 - Given he asks for the history or a revision of a retired deck, or posts a restore, whose former space isn't his, then the answer is the same 404, checked before the revision lookup.
-- Given he posts `/api/deck/save`, `/deck/cover`, `/deck/check` or `/tables/update` naming a home deck, deleted or not, then the answer is the same 404, never a 403, a 409 or a title: the deck rule comes first, then permission, then the conflict.
-- Given GET `/api/play`, then `lists`, `decks` and `warnings` hold or name only decks he may see.
-- Given GET `/api/rankings`, then its rows and ratings are worked out only over decks he may see.
+- Given he posts `/api/deck/save`, `/deck/cover` or `/deck/check` naming a home deck, deleted or not, then the answer is the same 404, never a 403, a 409 or a title: the deck rule comes first, then permission, then the conflict.
+- Given the historical games download, then each visible record masks any deck he may not see (E10-S32).
+- Given the library’s outside-opponent test summaries, the list includes only decks he may see.
 - Given GET `/api/matchups`, `?running=1`, `/api/matchup?key=`, `/api/variant?test=` or `/api/variants?id=` for anything with a side he may not see, then nothing of it reaches him (404 for a key, test or id), and `by`, `stopped_by` and `cancelled_by` from other spaces read 'someone'.
-- Given a run, when someone posts stop for a matchup, field run or variant test, then it stops only for an admin, its starter, or an owner of one of its decks (E10-S31), and an admin sees a run he may not see as an anonymous item.
+- Given a supported run, when someone posts Stop, then it stops only for an admin, its starter, or an owner of one of its decks (E10-S31), and an admin sees a run he may not see as an anonymous item.
 - Given home's products, then product and pairing decks go only to home's profiles (owned ones also when home's decks are public), and ordered or preordered products never leave home.
 - Given home's decks are public, then User2 sees them read-only, with Try a change but no Edit, and their counts only if home's collection is public too.
 - Given a wishlist entry whose source is a hidden deck, then the page shows the path, not the deck.
@@ -5382,69 +4693,36 @@ Review note: XL; it was delivered as two halves (the library and deck pages, the
 
 **E10-S31** · Matt · must · L · built
 
-As Matt, I want Forge results, runs and fields to follow the decks' visibility exactly, so that a matchup never shows a list its viewer may not see, and nobody loses results for their own list.
+As a collector, I want each result and run to respect deck visibility so a private deck’s name and list are never revealed through another person’s tests.
 
-- Given a result whose `seen_as` names only a home deck, and User2's deck has the identical list, when User2 opens his deck, then the result shows under his deck, never under the home deck's id or title.
-- Given a deck page, then its matchups, earlier results, per-card stats and "cards the AI can't play" count only results whose both sides the viewer sees.
-- Given User2 runs a field run of his own deck, then its field is his space's decks plus the decks of spaces with decks public; and with nothing public the answer is 400 "There's no other deck in the <format> field for it to play."
-- Given a home deck's field, then it is today's field, the existing field notes still load, and a non-home viewer's view leaves out ordered products and any member they can't see, with the rating fitted only over results they may see.
-- Given the simulations mode is `everyone`, when User5 starts a matchup, field run or variant test, then every side must be his own or public, and a variant's base deck must be in his own space.
-- Given User1 asks to test a change to one of User2's public decks, then `/api/variant/run` answers 403, while a matchup run against it is allowed.
-- Given a run User4 can see, when he posts stop, then it stops only if he started it or one of its decks is his own; given a run he can't see, then the answer is 404; and given Matt, then the pill shows it as 'A run of one of User4's decks' with Stop.
-- Given a starter from another space, then results and runs name them 'someone'.
-- Given the PC's command line, when `python -m decklab.lib.forge field` runs, then it is unchanged.
+- Given the viewer has the same list as a hidden deck, results attributed to the viewer’s own list use its visible identity.
+- Given a deck page, its historical duels, earlier results and per-card statistics include only evidence with visible participants. A four-player result requires visibility of every saved participant.
+- Given a first deck in a personal space, its standard outside benchmark requires no other collector’s decks. Testing a change requires the base deck to belong to the viewer’s space.
+- Given a run the viewer may see, Stop is available to its starter, a participant’s space or an admin. An admin can stop a hidden run through anonymous controls.
+- Given a starter from another space, the run shows no identifying details about that person.
 
-Decided (Matt, 2026-10-13): results take their decks' visibility and are never made public on their own; variant tests only of a deck in the viewer's own space; an admin may stop any run, shown anonymously.
-
-Now: built 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)); no real Forge games were run for it.
-
-Evidence:
-- `decklab/lib/api/forge_runs.py`: _Seen
-- `decklab/lib/api/field_page.py`: _seen_field, stop_field
-- `decklab/lib/forge/field.py`: NO_OPPONENTS
-- `decklab/lib/api/variant_page.py`: _sees_test
-- `decklab/tests/test_forge_privacy.py`: SavedVisibilityTests, StopIdentityTests; `decklab/tests/test_field_privacy.py`: FieldPrivacyTests
+Evidence: `decklab/lib/api/forge_runs.py`, `decklab/lib/api/variant_page.py`, `decklab/tests/test_forge_privacy.py`, `decklab/tests/test_forge_pods_api.py`.
 
 **E10-S32** · Matt · must · M · built
 
-As Matt, I want the Game log seen only by a record's own spaces unless a space makes its games public, and each space to change only its own side of a game, so that no admin or member reads games they weren't part of, a game with someone else's deck doesn't show its list, and nobody rewrites the other side's notes.
+As a player, I want to recover the parts of historical games and sideboard plans my space may read, including after a deck has changed.
 
-- Given User4's games are private, when Matt opens `#/play`, then no game with only User4's decks appears.
-- Given a game of User5's deck against a home deck, with home's decks private, when User5 views it, edits it or receives its saved answer, then the home side reads 'one of the home decks', with no list snapshot.
-- Given that game was recorded by Matt, when User5 edits it, then he may change only his own side (his deck and his mulligans); the result and notes stay Matt's to change, and a body changing them answers 403.
-- Given a sideboard plan, then only its deck's space may read or change it, even in a record that names a deck of another space, and even when that space's games are public.
-- Given someone posts an edit of a record they may not see with a stale sha, then the answer is 404, not 409.
-- Given Activity, when anyone reads a game's change set, then no side they may not see is named, and older 'Save game A vs B' messages show only to viewers who see both decks.
-- Given User5 records a game against a deck that is neither his own nor public, then the answer is 404, so no game naming a private home deck reaches Matt's and User1's Game log.
+- Given a mixed-space duel, each participant can retrieve their visible played lists. A hidden opposing deck has no id or snapshot. Private notes and counter details stay with the recording space.
+- Given a private sideboard plan, only its deck's space sees the plan. Making a game or deck public grants no access to the private plan or its identifiers.
+- Given a publicly visible pod, an outside viewer sees generic seat labels. Private player names, external commander labels and recording-space notes stay out of their download.
+- Given an owner switches games back to Private, subsequent downloads omit records that reader could see only through the withdrawn grant.
 
-Decided (Matt, 2026-10-18): a game's date, result and notes stay with the space that recorded it.
-
-Now: built 2026-10-18 ([HISTORY.md, Mixed Game-log records](../HISTORY.md#mixed-game-log-records-2026-10-18)); the `games` switch came with E10-S28.
-
-Evidence:
-- `decklab/lib/api/play_records.py`: _view, _owner_ids, SIDE_MESSAGE, RESULT_MESSAGE
-- `decklab/lib/permissions.py`: sees_play_record
-- `decklab/lib/api/activity.py`: visible_change
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
+The historical [download](../README.md#download-game-history) is read-only. [HTTP fixtures](../tests/test_play_download.py) cover the two participants, an unrelated account and a trusted home visitor.
 
 **E10-S33** · User1 · should · M · built
 
-As User1, I want to make my sleeves, deck boxes and playmats public while only I can change them, so that I can show them off without anyone else choosing them for decks.
+As a collector, I want to choose whether other people may see the sleeves, boxes and playmats in my collection.
 
-- Given User1's kit is public, when Matt opens `#/accessories`, then her rows show read-only, grouped under her name, with no Edit, and their pictures load.
-- Given that, when Matt chooses sleeves for a deck Played by wife, saves one of her rows or stages a picture for it, then the answer is 403.
-- Given her kit is public but home's decks private, when User2 or User5 views it, then holders read 'a home deck' and no holder or product list is sent to him.
-- Given she makes it private again, when Matt's browser asks for one of her pictures, then it is refused at once (pictures are sent no-cache).
-- Given any accessories save by Matt, then its sha256 covers only rows he may change, so a change of User1's never makes his save conflict.
+- The home collection’s kit starts private after conversion, even when one former owner published individual equipment.
+- Publishing makes the kit and its pictures readable under the existing Public audience rules. Deck titles and assignments also follow deck access.
+- Only the collection account may change the kit, assign it or change its switch. Each separate collection controls its own kit.
 
-Decided (Matt, 2026-10-13): Matt flips `matt`, User1 flips `user1`, and either home profile flips `shared` (the last flip wins).
-
-Now: built 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/lib/api/accessories.py`: accessories_view, _hidden_holder, _sees_holder
-- `decklab/lib/api/guard.py`: accessory_readers, sees_kit
-- `decklab/tests/test_api_accessories.py`: ViewTests, PictureTests, OwnerTests
+Evidence: `decklab/lib/permissions.py`, `decklab/lib/state/visibility.py`.
 
 **E10-S34** · Matt · should · M · built
 
@@ -5496,11 +4774,11 @@ Evidence:
 As Claude Code, I want a command that adds a published precon to any space, so that Matt can still onboard a member's precon now that the page doesn't let him write in their space.
 
 - Given `python -m decklab.db collection add-precon CODE --space user4 -m "..." --dry-run`, then it previews the cards to add (plain basics left out) and the deck it would make, the same as the page's Add a precon.
-- Given it is run without `--dry-run`, then the cards and the built deck are saved in one change set, with the deck's table worked out after the cards are added.
+- Given it is run without `--dry-run`, then the cards and the built deck are saved in one change set and availability reflects the new copies.
 - Given a title whose deck name is already taken in that space, then it is refused with the existing deck's id.
 - Given it saves, then its last line gives the counts added and the deck id, so Claude can tell Matt it's done without passing on the list.
 
-Decided (Matt, 2026-10-18): Matt passing on a member's request counts as the owner asking, for upkeep only (merges, `add-precon`, table refreshes); Claude reports counts and 'done', never the contents.
+Decided (Matt, 2026-10-18): Matt passing on a member's request counts as the owner asking, for upkeep only (merges and `add-precon`); Claude reports counts and 'done', never the contents.
 
 Now: built 2026-10-18 ([HISTORY.md, A precon from the command line](../HISTORY.md#a-precon-from-the-command-line-2026-10-18)).
 
@@ -5514,7 +4792,7 @@ Evidence:
 As User5, looking at a deck someone made public, I want its history to show only what any outsider may read, so that I see when and how the list changed without reading the household's command-line messages or who in their space saved it.
 
 - Given a public home deck, when User5 asks for GET `/api/deck/history`, then each revision's message follows Activity's `as_written` rule: a message he may not read shows as a plain summary, not Claude's `-m` subject or a git commit subject.
-- Given a revision saved by a table refresh from an order or receipt, then it reads 'Tables refreshed', with no order id.
+- Given an earlier revision saved by a table refresh from an order or receipt, then it reads 'Tables refreshed', with no order id.
 - Given a revision saved by a profile of another space, then its actor reads 'someone'.
 - Given the page, then it shows only what the server sends; nothing is masked in the browser.
 - Given a viewer in the deck's own space, then the history reads in full.
@@ -5595,52 +4873,29 @@ Gap: switches exist only per space's list; there is no per-deck switch.
 
 **E10-S42** · Matt · must · S · built
 
-As Matt, I want choosing sleeves or a deck box to need the right to edit that deck, so that the API can't change a deck's kit that its page wouldn't let you change.
+As a collector, I want choosing sleeves or a box to require edit rights on every holder affected by the change.
 
-- Given User1 picked at home or signed in, when she posts `/api/accessories/assign` for a deck Played by user or either, then the answer is 403 'You can change the home decks played by you.', and nothing is saved.
-- Given an intact product, then the assignment needs the product's kit rights (home's records to see, and the shared kit), not `products.edit`.
-- Given a deck she may edit, then the assignment works as before.
-- Given the Sleeves & boxes picker, then it offers to take or move sleeves only from holders the viewer may edit.
+- A collector can choose or clear equipment for an eligible deck in their collection. A move also checks rights on the holder giving up the equipment.
+- An owned intact home product takes sleeves and a box from the household collection.
+- Another profile viewing a published deck or kit cannot use that access to assign, move or remove equipment.
 
-Now: built 2026-10-18 ([HISTORY.md, Choosing a deck's kit needs deck.edit](../HISTORY.md#choosing-a-decks-kit-needs-deckedit-2026-10-18)).
+Evidence: `decklab/lib/api/accessories.py`, `decklab/tests/test_api_accessories.py`.
 
-Evidence:
-- `decklab/lib/api/accessories.py`: assign_accessory, _require_holder_rights
-- `decklab/lib/inventory/ops_accessories.py`: _Holder
-- `decklab/web/accessories.js`: movable
-- `decklab/tests/test_api_accessories.py`: AssignTests
+**E10-S43** · User1 · wont · S · not_wanted
 
-Review note: criterion 2 is the builder's reading of 'the product rights'; Matt hasn't confirmed it (requiring `products.edit` would take the product kit choice away from User1).
+As a second home player, I used to record cards and tokens under my separate home profile.
 
-**E10-S43** · User1 · must · S · built
-
-As User1, a home member, I want to change home's collection and tokens as Matt can, so that I can add the cards we get and fix a miscount without asking him.
-
-- Given User1 is signed in or picked at home, when she saves home's collection, imports into it, adds a precon or saves home's tokens, then it succeeds as one change by User1.
-- Given receipts, orders, products and the watchlist, then they stay a home admin's to change.
-- Given a member of another space, then home's collection and tokens stay closed to them.
-
-Now: built 2026-10-18 with E10-S29 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
-
-Evidence:
-- `decklab/lib/permissions.py`: SPACE_ACTIONS, ADMIN_ACTIONS
-- `decklab/lib/api/collection_edit.py`, `decklab/lib/api/tokens.py`, `decklab/lib/api/precons.py`
-- `decklab/tests/test_inventory_privacy.py`: HomeMemberTests
+**Retired (2026-12-01).** Anyone helping record the household’s cards uses the household collection account. The additional login still reads home records and retains its own private data (E10-S02).
 
 **E10-S44** · User5 · could · M · built
 
 As User5, a member with my own space, I want one download of my whole space and one list of the cards my decks still need, so that I keep a safety copy and a shopping list without anyone else handling my data.
 
-- Given User5 on his Collection page, when he picks Download my space (zip) in More, then he gets one zip from a single snapshot: his collection, token cards, dice, storage locations, raw imports and each deck's Markdown text, marked as a personal copy, never a departure export.
-- Given anyone else, an admin included, when they ask for that download, then the answer is the same 403 as for a collection that isn't public.
-- Given User5 on his Decks page, when he opens Cards to get, then it lists the missing cards across his own decks, each with the decks wanting it, and Copy list gives quantity and name.
-- Given either view, then nothing is stored: no queue, orders or shop prices (E6-S22 stands).
+- Given the member opens **Download my space** on their Collection page, the personal ZIP includes their collection, token cards, storage, raw imports and deck lists from one read. It excludes the household's records. The owner’s sign-in is required.
+- Given the member selects one or more of their decks in Shopping, they can copy the remaining quantities and names after allocating their own copies once. Household orders cannot cover any shortage in that list (E5-S28).
+- Personal shopping lists create no order or purchase queue (E6-S22).
 
-Gap: the whole-space export is a command on the PC only (E10-S40), and the missing-cards view across decks is home's Shopping only; a member has the collection CSV (E7-S30) and per-deck decklists. Needs Matt's decision: whether Cards to get is wanted beside E6-S22, and whether home gets the download. From the product review of 2026-11-10, compared with ManaBox and Deckbox.
-
-First slice: a new `decklab/lib/api/space_download.py` streams the files `snapshot` in `decklab/db/space_export.py` builds, with a More item in `decklab/web/collection.js`.
-
-Built (2026-11-11): named members can Download my space from their own Collection and open a stateless Cards to get sheet from Decks. Home and other-space/admin/script/public-reader requests receive the same collection403 before reads. The zip uses one read-only repeatable-read personal projection, excluding departure-only profile/email/settings/wishlist/mixed-game/draft/visit queries; files carry a personal-only manifest, never a departure receipt. Streaming temp artifacts retain two-download admission through send/HEAD/disconnect cleanup and bounded files/bytes. Needs sum all own ordinary non-trial Planned decks against one pool, without prices/orders/queue or a saved plan, and withhold partial counts when unproven. Stale profile/page replies and copy/download controls cannot cross visits.46 focused backend/UI/route/web/export checks passed (one guarded DB class),11 latest focused passed; four strict native member captures passed and were inspected. Disposable PG projection/invariance cases are included for CI. No actual member records or personal download was used.
+[Personal download](../lib/api/space_download.py) · [Shopping](../web/shopping.js)
 
 **E10-S45** · Matt · could · M · built
 
@@ -5845,7 +5100,7 @@ Whole added-row batch removal is implemented as `batch_remove`: 2-50 global own-
 
 Whole deleted-row batch restoration is implemented as `batch_add`: 2-50 global own-space DELETE rows, unique/latest absent keys, exact canonical paper/finish and ordinary Add round-trips, both revisions and one atomic candidate/audit. Preview marks physical confirmation required and supplies full historical rows with `current: null`, never zero or UPDATE fields. One initially unchecked confirmation covers every recorded copy across all printings; cancel/reopen resets it, and fewer copies require manual Collection entry. All actual restored rows must match keyed receipts, with no partial selection or mixed UPDATE/DELETE source. The final combined group passed all 292 checks without skips, including 47 guarded disposable PostgreSQL and 46 UI checks; 12 native light/dark cases passed with zero actual browser writes. Independent final source/test/UI review is clear. See [HISTORY.md](../HISTORY.md#restore-a-complete-deleted-collection-row-batch-2026-10-26-e11-s08).
 
-Whole imports and receipts (2026-10-27): Activity Undo reverses a complete collection import (`import_undo`, its space's own people) or a receipt of whole order parts (`receipt_undo`, home admins) as one audited change with a reason. Every written row must still be as the change left it and the latest touch; the inverse must restore exactly those rows and nothing else, checked on the database's rows; held cards, tracked basics and possibly packed tokens refuse. Receipts refresh the deck tables again; an import's upload stays kept. Split or extra-copy receipts remain unsupported (corrected ones are supported since 2026-11-04). See [HISTORY.md](../HISTORY.md#undo-a-whole-import-or-receipt-2026-10-27-e11-s08).
+Whole imports and receipts (2026-10-27): Activity Undo reverses a complete collection import (`import_undo`, its space's own people) or a receipt of whole order parts (`receipt_undo`, home admins) as one audited change with a reason. Every written row must still be as the change left it and the latest touch; the inverse must restore exactly those rows and nothing else, checked on the database's rows; held cards, tracked basics and possibly packed tokens refuse. An import’s upload stays kept. Split or extra-copy receipts remain unsupported (corrected ones are supported since 2026-11-04). See [HISTORY.md](../HISTORY.md#undo-a-whole-import-or-receipt-2026-10-27-e11-s08).
 
 Evidence: `decklab/lib/inventory/undo_mixed.py`, `api/activity_mixed_undo.py`, `inventory/pg.py` (`undo_audit_rows`, `undo_latest_rows`), `web/activity-undo.js`; `test_inventory_undo_mixed.py`, `test_activity_mixed_undo_api.py`, `test_activity_mixed_undo_ui.py`, `test_inventory_undo_mixed_pg.py`.
 
@@ -5893,33 +5148,22 @@ The token allocator-move and coupled order/queue slices above supersede this for
 
 As Claude Code, the command-line operator, I want every write command to preview, guard against concurrent edits, save one change set and return a meaningful exit code, so that I can carry out Matt's requests without clobbering User1's edits or leaving half-done changes.
 
-- Given an order, product, watchlist, `collection merge`, `collection add-precon`, token or `deck push` write, when I pass `--dry-run`, then nothing is saved and I see what would change (for order and product writes, the decks whose tables would change); `receive` previews unless given `--apply`.
+- Given an order, product, watchlist, `collection merge`, `collection add-precon`, token or `deck push` write, when I pass `--dry-run`, then nothing is saved and I see what would change; `receive` previews unless given `--apply`.
 - Given a deck, token or accessory write, when the `--expect` revision or sha is stale, then nothing is written and I'm told to read it again.
-- Given a write that takes `-m`, when it is blank or a removal has no `--reason`, then it is refused; `receive` and `deck tables --apply` record a default message naming what they changed.
-- Given an order or receipt saved but its deck tables not refreshed, when it ends, then the exit code is 3 and stderr says why; an unreachable database exits 2.
+- Given a write requiring a message or a removal reason, omitting the required text is refused. A receipt has a default message identifying what arrived.
+- Given a valid order or receipt, an unrelated deck with no saved availability table can stay as it is. An unreachable database exits 2.
 
 Evidence:
-- `decklab/db/inv_orders.py`: register, FOLLOW_UP_FAILED
+- `decklab/db/inv_orders.py`: register
 - `decklab/db/inv_tokens.py`: _write; `decklab/db/inv_accessories.py`: expected; `decklab/db/inv_decks.py`: expected, _push
 - `decklab/db/inv_receive.py`: run
 - `decklab/db/conn.py`: change (blank message refused); `decklab/db/__main__.py`: main
 
-**E11-S10** · Claude Code · should · M · built
+**E11-S10** · Claude Code · wont · M · not_wanted
 
 As Claude Code, the command-line operator, I want any write that leaves other decks' owned-vs-needed tables stale to name those decks and the follow-up command, or to refresh them in the same change, so that the tables never drift out of date because a follow-up step was forgotten.
 
-- Given `collection merge` or `collection add-precon` succeeds, when other decks' tables are now stale, then it prints them and `python -m decklab.db deck tables --apply -m "..."`, or, when that would refuse, every problem in its way.
-- Given `deck push` or `deck new` of a built deck changed what is in use, when other decks of its space are affected, then it names them too, not only its own deck.
-- Given order, product and receive writes, when they save, then they refresh the tables in the same change.
-- Given a token card is added, edited or removed, then no table changes, so the token commands say nothing about tables.
-
-Now: built 2026-10-13. Left open (low): "now out of date" also lists decks that were already out of date before the write.
-
-Evidence:
-- `decklab/db/inv_decks.py`: stale_notes; `decklab/db/inv_collection.py`: _merge
-- `decklab/lib/pool.py`: table_blockers
-- `decklab/tests/test_collection_ops.py`: test_merge_names_the_space_s_decks_whose_tables_are_now_out_of_date
-- `decklab/tests/test_inv_decks.py`: test_push_names_the_other_decks_whose_tables_are_out_of_date, test_push_names_what_would_stop_deck_tables
+**Retired (2026-12-01).** The collection, order and receipt commands update the physical records. Current deck availability follows those records without a table-maintenance step.
 
 **E11-S12** · Claude Code · could · S · built
 
@@ -6119,7 +5363,7 @@ Awaiting: member session
 As Matt, I want to watch User2, an experienced Magic player using Deck Lab for the first time, do everyday jobs in it, so that I can find where a first-time user needs clearer navigation, wording or feedback.
 
 - Given the session is being prepared, when the checklist is written, then it uses User2's usual device and browser (confirmed with him, not assumed), plain goal-based prompts without click-by-click instructions, and an observable success condition for each task; tasks may assume Magic fluency.
-- Given the checklist is prepared, then it covers signing in at decklab.example.com and returning later; finding one of his decks; finding a card and reading its rules; explaining owned versus missing cards; making, saving and checking a small deck change; finding a card in his collection and updating its quantity; adding a card to his wishlist; and recording a game where his space supports it. Tasks follow what he wants to do and what exists on the day, using disposable data or changes he wants to keep, with cleanup agreed before any edits.
+- Given the checklist is prepared, then it covers signing in at decklab.example.com and returning later; finding one of his decks; finding a card and reading its rules; explaining owned versus missing cards; making, saving and checking a small deck change; finding a card in his collection and updating its quantity; adding a card to his wishlist; and locating the game history download. An empty archive is a valid result. Tasks follow what he wants to do and what exists on the day, using disposable data or changes he wants to keep, with cleanup agreed before any edits.
 - Given card searching and filtering are tested, then a goal such as "Find creatures with vigilance" is included, combined with a colour or mana-value limit where supported; an unsupported filter is recorded as an unmet need.
 - Given User2 attempts each task, when Matt observes, then he lets User2 try first, invites him to say what he expects, makes clear the software is being tested, and records unaided completion, completion with help or non-completion, with hesitations, wrong turns, unclear wording, errors and help kept apart from User2's comments.
 - Given a task has been attempted, then the notes use a repeatable row: task and success condition; outcome; observed problem and where; help needed; User2's words or a labelled paraphrase; impact (blocks the task, needs help, or minor friction); follow-up; with date, device, browser and app version recorded once.
@@ -6170,9 +5414,9 @@ Popular decks now separates the average, its range and the coverage behind it. S
 As Matt, I want Deck Lab to look like one app with two densities, casual on the phone and a "lab" on the desktop, so that User1 and the members find it friendly on their phones while I get a dense tool for building, buying and testing decks, and the Forge results that set it apart from collection apps are visible where we already look.
 
 - Given the phone or the iPad in portrait, when any page opens, then it uses the casual density of [visual-design.md](visual-design.md): mana-tinted deck tiles, words for counts and 44 px targets.
-- Given a window 1000 px or wider (the desktop or the iPad in landscape), when the library, a deck page, Matchups, Collection or Shopping opens, then it uses the lab density: a list beside the selected item's detail, mono numerals, and keyboard hints only with a fine pointer; on a touch screen every target stays 44 px.
+- Given a window 1000 px or wider (the desktop or the iPad in landscape), when the library, a deck page, Collection or Shopping opens, then it uses the lab density: a list beside the selected item's detail, mono numerals, and keyboard hints only with a fine pointer; on a touch screen every target stays 44 px.
 - Given either density, then shared accent tokens define action and selection emphasis, deck identity colours remain distinct from actions, and both themes (light and dark) pass 4.5:1 text contrast.
-- Given a tested casual deck, when the library or its Overview shows, then its field win rate and how long ago it was tested show without opening Matchups (E1-S12 separately retains the poor-AI caveat).
+- Given a tested casual deck, when I read its standard outside-opponent result in Analysis, then the win rate (where available), number of games and last-run date appear with the result.
 - Given the fonts, then Figtree and JetBrains Mono are self-hosted; the page still loads nothing from the internet.
 - Given each rollout slice in visual-design.md section 7, when it ships, then it ships alone on the existing UI kit with its tests, a device check in both themes and UI-KIT.md updated in the same commit.
 
@@ -6543,7 +5787,7 @@ Built (2026-10-29): the ten draft and rebase functions moved byte for byte into 
 As Matt, the household admin, I want to restart Deck Lab from its Settings page, on my phone through decklab.example.com too, so that a "Restart needed" banner doesn't wait until I'm at the PC.
 
 - Given I'm a named home admin and the checkout's code is committed, when I press **Restart Deck Lab…** on Settings' About part and confirm, then the PC runs `homenet restart` and the page reloads once the new server answers.
-- Given Forge matchups, field runs, variant tests or practice hands are running, when I confirm, then I'm told what would stop and must press **Restart anyway**.
+- Given deck tests are running, when I confirm, then I'm told what would stop and must press **Restart anyway**.
 - Given uncommitted application code, an unverifiable version, a server not started in the background on its usual port, or no task or service to start it again, then the restart is refused with why, and nothing stops.
 - Given a member, an admin of another space, a request naming nobody or a script, then there's no control and the API refuses (no script bypass).
 - Given the banner says a restart is needed, then a home admin's banner links to the restart.
@@ -6630,25 +5874,18 @@ Gap: profiles come only from a hand-edited `config.json`; Settings' Members pane
 
 As a self-hoster outside Australia, I want my currency and price-check shops to be settings, so that prices are in my money and the nightly check doesn't query shops I can't buy from.
 
-- Given no setting, then prices stay in AUD and the nightly shop check uses MTGMate and Games Portal, as now.
-- Given another currency, then tables, Prices, Shopping and the purchase queue convert from Scryfall's USD with that currency's rate and label it; deck tables' rate statement names it, and repricing still refuses a statement worded otherwise.
-- Given shops turned off, then the nightly task skips the shop check and Shopping says no shop snapshot is configured.
-- Given an existing household, then nothing changes.
+- Given the default settings, estimates use AUD and the nightly price check uses the configured Australian shops.
+- Given a different currency, each Scryfall estimate identifies its currency. An archived table retains its recorded price and exchange-rate dates. Australian shop observations and queue references stay in AUD.
+- Given the home admin disables all price-check shops, the nightly task skips the checks. Changing the setting takes effect without a restart.
 
-Decided (Matt, 2026-10-31): currency and shops become settings, defaulting to AUD.
-
-Built (2026-11-04): the first slice, the shops. `config.json`'s `"shops"` (shop keys; unset means both, `[]` off) is read by `lib/shops.enabled_adapters()`; the nightly step, `shops snapshot`/`show`, Shopping (`shops_off`), Baskets and missing cards' shop lines honour it. Tests: `decklab/tests/test_shops_setting.py`. See [HISTORY.md](../HISTORY.md#price-check-shops-as-a-setting-2026-11-04-e11-s53-first-slice).
-
-Built (2026-11-05): the second slice, the currency. `config.json`'s `"currency"` (an ECB code, or `"USD"` at a rate of 1; unset means AUD) is read by `lib/currency.py`; `cards.usd_to_aud()` fetches and caches that currency's rate in its own `fx-<code>.json`; a table repriced in it names it in its header (`| ~EUR each | ~EUR missing |`) and rate statement, and an AUD table reads and renders byte for byte as before. The deck page's Prices, the footer and the page's estimates (`aud()`) follow it, while shops' AUD listings stay A$ (`listedAud()`). Settings' About part says the currency and price-check shops, read-only. Tests: `decklab/tests/test_currency_setting.py`. See [HISTORY.md](../HISTORY.md#currency-as-a-setting-2026-11-05-e11-s53-second-slice).
-
-Built (2026-11-05): the third slice, the labels and the control. Every Scryfall estimate on the page (Collection, the Stats tab, the variant buying summary, the editor, EDHREC and wishlist ideas, precon coverage) and on the command line (`pool`, `edhrec`, `combos`, `cards`) follows the currency; each price answer carries its own `currency` (added only when it isn't AUD, so AUD answers and output are byte for byte as before) and the page labels amounts from the answer, not the status. Shops' own listings, postage, the queue's reference prices and Activity's queue undo stay A$, as the shops charge in AUD. Settings' **Prices** part (home admins, `GET`/`PUT /api/pricing-setting`, `pricing.edit`) chooses the currency and the price-check shops, saved as one audited household record (`pricing_setting`, migration `0022_pricing_setting.sql`), not in `config.json`, whose `"currency"` and `"shops"` stay the fallback; no restart needed. Tests: `test_currency_labels.py`, `test_pricing_setting.py`, `test_pricing_setting_ui.py`, `test_pricing_setting_db.py`. See [HISTORY.md](../HISTORY.md#prices-in-settings-and-every-currency-label-2026-11-05-e11-s53-third-slice).
+[Currency](../lib/currency.py) · [Price settings](../web/settings-pricing.js)
 
 **E11-S54** · Matt · wont · L · not_wanted
 
 As the household admin, I want to be told on my phone when something I'm waiting for happens, so that a card back in stock, a delivery recorded or a finished Forge run doesn't wait until someone opens a page.
 
 - Given a profile that turned notices on for this device (Settings, per device, off by default), when an event for that profile happens, then the device gets a notice naming only the kind of event and "Open Deck Lab", never a card, deck, price or person; opening it lands on the page that shows the detail, under the usual rules.
-- Given the events: a delivery recorded with cards for a deck Played by me (E6-S19), a waiting row back in stock (E5-S19), a Forge run I started finished or stopped, and for home admins a restart needed or a failed nightly check.
+- Given the events: a delivery recorded with cards for one of the household collector’s decks (E6-S19), a waiting row back in stock (E5-S19), a Forge run I started finished or stopped, and for home admins a restart needed or a failed nightly check.
 - Given a member, then only events of their own space can reach them, and nothing about home.
 - Given the device revoked permission, or the push service refuses, then the subscription is dropped quietly and the in-app notices carry on as now.
 
@@ -6784,7 +6021,7 @@ Evidence:
 
 As Matt, finding things on Deck Lab, I want to know whether the More menus help or hide things, so that what people use often is in plain sight.
 
-Current entry (2026-11-22): Decks offers **Pack decks together** where supported, with **Build deck** or **Review build** on an individual deck. More includes the packing workspace, At the table, Simulate and Help at all widths. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
+Current entry (2026-12-01): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review box**. Help is in More. Deck tests open from Analysis. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
 
 - Given the top bar's More and the deck page's More, when they're reviewed, then each item has a recorded answer: keep it there, move it into plain sight, or remove it, using Settings, Visits for how much pages are opened.
 - Given that review, when Matt has decided, then the agreed moves are made and the reasons are recorded here.
@@ -7146,8 +6383,8 @@ Built (2026-11-11): foreground/manual macOS is the documented built-in mode. Uns
 
 As a newcomer opening Deck Lab for the first time, I want the page to explain its own words and offer only what fits my install, so that I can import my cards and make a first deck without reading the reference.
 
-- Given one home player, then Played by isn't offered (or offers only the players the profiles have), and the raw word "wife" never shows; config.json accepts neutral aliases for `plays_as` (such as `first`/`second`) stored as today's values, and the docs say what `either` on a profile means and that two home players are the limit.
-- Given the Status choice and the Planned/Play-now switch, then each has a one-line hint, and a short "What these words mean" page (Idea, Building, Built, Planned, Play-now, owned vs needed, Tables out of date) is linked from About.
+- A new home configuration needs only one collector. The deck editor and library use the collection and offer no player assignment.
+- Given an unfamiliar deck term, Help explains the deck statuses, saved list, proposed edit, physical box and availability.
 - Given Import on the Collection page, then a plain "4 Lightning Bolt" or "4 Lightning Bolt (SET) 123" list is accepted (the deck parser already reads them) or the field says CSV only; each app's export location is named, with a blank template to download.
 - Given an empty collection, then the Collection page offers the library's start box (Import, Add a precon, Scan, Add one card), not only Add card.
 - Given card data still unavailable, then an admin sees the command and log path; a member the plain message.
@@ -7156,7 +6393,7 @@ As a newcomer opening Deck Lab for the first time, I want the page to explain it
 
 Gap: `decklab/web/editor.js` always offers user, wife and either; the Status and list words have no hints in the page; collection import reads CSV only though the field says .txt; the empty Collection offers only Add card. E11-S52's setup page is separate. From the [first-run review of 2026-11-10](first-run-review-2026-11-10.md) (first-run-ui 3 to 9, database-and-config 6, docs-readability 9).
 
-First slice: Played by offering only the players the profiles have, never a raw key, in `decklab/web/editor.js` and `decklab/web/app.js`, with one-line hints under Status and beside the Planned/Play-now switch.
+Earlier implementation (before 1 December 2026): Played by offered only configured players in `decklab/web/editor.js` and `decklab/web/app.js`, with one-line hints under Status and beside the Planned/Play-now switch.
 
 Built (2026-11-11): Played by offers only configured home slots (and the shared option when applicable), retaining member restrictions and all player/kit draft gates; old absent slots display neutral words. Profile first/second aliases normalize to existing record values without rewriting config. Status/list hints and a static About-linked glossary explain the terms. Import now explicitly requires collection CSV/printing-tagged text, explains that a bare name list needs printing details, names each supported app's export location and supplies a blank CSV template without guessing owned printings. Empty Collection offers Import, precon, Scan and Add one card only to its current editor. Card-data recovery commands/log location are named-admin-only; a missing Forge install is informational/optional and broken installations keep their diagnostic.93 focused checks and46 overlapping web/version/observability checks pass; six strict synthetic phone captures completed cleanly and were inspected. No live config, cards, import, download, Forge or device acceptance was used.
 
@@ -7235,12 +6472,12 @@ Built (2026-11-12): `read_settings()` checks the config file, the control folder
 
 **E11-S90** · Matt · should · M · built
 
-As a home player opening the Game log or Build decks, I want Deck Lab to read each deck once per request, so that these pages don't slow down with the square of the library's size.
+As a home player opening Build decks, I want Deck Lab to read each deck once per request, so that the page stays usable as the library grows.
 
 - Given one request, then each deck's text is parsed at most once, however many lookups it makes.
 - Given a returned deck summary, then changing it changes no other caller's copy; given a write, the next read sees it.
 
-Built (2026-11-12): the deck library is read once per inventory snapshot (`decklab/lib/decks/library_cache.py`): its parses, summaries, product decks and Beginner Box pairings are kept on the snapshot object, so each deck's text is parsed at most once per request across `find_summary`, `list_decks`, `load_deck`, the Game log's record lookups and Build decks (`GET /api/assembly` and its preview, usual opponents, packing, stand-ins, sections and completion, through `decks.parsed_stored`). Every caller gets its own copy, and a write's new snapshot is read afresh. Write paths still parse on their own, by design. Tests: `decklab/tests/test_deck_library_cache.py` (parse counts, copies, writes, growth linear in the library).
+Built (2026-11-12): the deck library is read once per inventory snapshot (`decklab/lib/decks/library_cache.py`): its parses, summaries, product decks and Beginner Box pairings are kept on the snapshot object, so each deck's text is parsed at most once per request across `find_summary`, `list_decks`, `load_deck`, and Build decks (`GET /api/assembly` and its preview, usual opponents, packing, stand-ins, sections and completion, through `decks.parsed_stored`). Every caller gets its own copy, and a write's new snapshot is read afresh. Write paths still parse on their own, by design. Tests: `decklab/tests/test_deck_library_cache.py` (parse counts, copies, writes, growth linear in the library).
 
 **E11-S91** · Matt · should · S · built
 

@@ -108,13 +108,12 @@ class TokenDeleteApiTests(TokenRestoreFixture):
                                       "Publish fixture collection")
         self.refused(404, self.view)
 
-    def test_member_and_other_home_profile_get_only_their_own_space_review(self):
+    def test_former_home_profile_cannot_restore_the_collectors_token(self):
+        expect = self.view()["expect"]
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            self.assertEqual(self.view()["space"], "home")
-        self.seed(space="user2")
-        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
-            self.assertEqual(self.view()["space"], "user2")
-        self.refused(404, self.view)
+            self.refused(403, self.view)
+            self.refused(403, self.apply, profile="user1", expect=expect, confirm_owned=True)
+        self.assertEqual(self.store.writes, [])
 
     def test_write_scope_is_required_even_though_review_itself_is_readonly(self):
         with mock.patch.object(guard, "require_space_write", side_effect=ApiError(403, "Fixture refusal")):

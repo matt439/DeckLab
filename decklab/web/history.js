@@ -18,7 +18,7 @@ const HISTORY_SECTIONS = { Deck: ["main deck", ""], Sideboard: ["sideboard", "SB
 
 function showHistory(params, token) {
   const id = addressDeckId(params.get("id"));
-  const version = params.get("v") === "owned" ? "owned" : "target";
+  const version = "target";
   load(`/api/deck/history?id=${encodeURIComponent(id)}`, token, (data) => {
     canonicalDeckAddress(data.id || id);
     historyDraw(data, data.id || id, version, token);
@@ -345,7 +345,7 @@ function historySheet(rev, data, id, version, token, trigger) {
       change.fields.map((f) => el("li", {}, el("strong", { text: f.key }), " ",
         el("span", { text: `${f.before || "none"} → ${f.after || "none"}` })))));
   }
-  const compare = el("details", { class: "history-compare" }, el("summary", { text: data.retired ? "View saved list" : "Compare with the deck now" }));
+  const compare = el("details", { class: "history-compare" }, el("summary", { text: data.retired ? "View saved list" : "View saved list and compare" }));
   const answer = el("div", { "aria-live": "polite" });
   compare.append(answer);
   let asked = false;
@@ -355,8 +355,8 @@ function historySheet(rev, data, id, version, token, trigger) {
     historyCompare(answer, rev, id, version, token);
   });
   if (rev.op !== "D") body.push(compare);
-  if (rev.op !== "D" && !data.retired && change.kind !== "unreadable") body.push(el("a", { class: "btn",
-    href: compareRevisionHref(id, rev.revision, version, (data.versions || [version]).includes(version) ? version : "target"),
+  if (rev.op !== "D" && !data.retired && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
+    href: compareRevisionHref(id, rev.revision, version),
     text: "Compare stats with the deck now" }));
   // Restoring is offered only to someone who may save this deck (the server's may_save, as the editor's), and
   // only where the editor opens; anyone else gets neither the action nor a note about it.
@@ -368,10 +368,8 @@ function historySheet(rev, data, id, version, token, trigger) {
   }
   const sheet = openDeckRetirementSheet({ title: historyHeadline(rev), wide: true });
   add(sheet.body, body);
-  const lists = restorable && editable ? [version, ...["target", "owned"].filter((v) => v !== version)]
-    .filter((v) => v === "target" || change.size.owned != null) : [];
-  sheetActions(sheet, lists.map((v, i) => ({ text: `Open ${listName(v, true)} as a draft`, kind: i === 0 ? "primary" : "",
-    onclick: () => { sheet.close(); location.hash = `${editHref(id, v)}&revision=${rev.revision}`; } })));
+  sheetActions(sheet, restorable && editable ? [{ text: "Open planned list as a draft", kind: "primary",
+    onclick: () => { sheet.close(); location.hash = `${editHref(id, "target")}&revision=${rev.revision}`; } }] : []);
   if (trigger) sheet.dialog.addEventListener("close", () => { if (trigger.isConnected) trigger.focus(); });
   return sheet;
 }
@@ -384,12 +382,19 @@ async function historyCompare(box, rev, id, version, token) {
   try {
     const old = await api(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${rev.revision}`);
     if (token !== routeToken || profile !== state.profile?.id || !box.isConnected) return;
+    const archives = [legacyAlternativeSection(old.legacy_alternative), archivedTableSection(old.archived_table)];
+    if (old.has_list === false) {
+      add(clear(box), [el("p", { text: "This revision has no saved planned list." }),
+        warningsBox(old.warnings, "Revision warnings"), ...archives]);
+      return;
+    }
+    const sections = Object.entries(old.sections || {}).map(([name, lines]) => el("section", {}, el("h4", { text: name }),
+      el("ul", {}, lines.map(line => el("li", {}, line.card ? cardRow(line.card, { qty: line.qty, meta: null, aside: null })
+        : `${line.qty} × ${line.name}`)))));
     if (!old.current) {
       add(clear(box), [el("p", { class: "history-meta", text: `This retired deck's saved ${listName(version, true)}. Restore the deck from History before opening a historical list as an editable draft.` }),
         warningsBox(old.warnings, "Revision warnings"),
-        Object.entries(old.sections || {}).map(([name, lines]) => el("section", {}, el("h4", { text: name }),
-          el("ul", {}, lines.map(line => el("li", {}, line.card ? cardRow(line.card, { qty: line.qty, meta: null, aside: null })
-            : `${line.qty} × ${line.name}`)))))]);
+        sections, ...archives]);
       return;
     }
     const changes = listChanges(old.current.lists[version] || {}, old.sections);
@@ -397,7 +402,8 @@ async function historyCompare(box, rev, id, version, token) {
       el("p", { class: "history-meta", text: `What this revision's ${listName(version, true)} has, against the deck now.` }),
       warningsBox(old.warnings, "Revision warnings"),
       changes.length ? el("ul", { class: "history-field-list" }, changes.map((c) => el("li", { text: changeWords(c) })))
-        : el("p", { text: "The cards match the deck now." })]);
+        : el("p", { text: "The cards match the deck now." }),
+      el("details", { class: "more" }, el("summary", { text: "Saved planned list" }), sections), ...archives]);
   } catch (e) {
     if (token === routeToken && profile === state.profile?.id && box.isConnected) clear(box).append(errorBox("The revision couldn't be loaded", e,
       () => historyCompare(box, rev, id, version, token), null));
@@ -406,12 +412,18 @@ async function historyCompare(box, rev, id, version, token) {
 
 function showRevisionEditor(params, token) {
   let id = addressDeckId(params.get("id"));
-  const version = params.get("v") === "owned" ? "owned" : "target";
+  const legacy = params.get("v") === "owned", version = "target";
   const revision = params.get("revision"), profile = state.profile?.id;
   load(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${encodeURIComponent(revision)}`, token, data => {
     if (profile !== state.profile?.id) return;
     id = data.id || data.current?.id || id;
     canonicalDeckAddress(id);
+    if (legacy || data.has_list === false) {
+      add($("#main"), [crumb(deckHistoryHref(id), "History"), el("h1", { text: `${data.title} · revision ${data.revision}` }),
+        data.has_list === false ? el("p", { text: "This revision has no saved planned list." }) : null,
+        legacyAlternativeSection(data.legacy_alternative, { open: legacy, drafts: true }), archivedTableSection(data.archived_table)]);
+      return;
+    }
     if (!data.current) {
       add($("#main"), [crumb(deckHistoryHref(id, version), "History"), el("h1", { text: "This deck is retired" }),
         el("p", { text: "Its saved list is still readable in History. Restore the deck there before opening a historical list as a draft." }),
@@ -430,7 +442,6 @@ function showRevisionEditor(params, token) {
       clear($("#main"));
       startEditor({mode: "edit", view: data.current, version, restoreDraft: false});
       editor.lists = copyList(data.sections);
-      editor.starting = !editor.hasFileList;
       syncSections();
       editor.dirty = isDirty();
       drawEditor();

@@ -2,6 +2,7 @@
 import json
 import unittest
 from collections import Counter
+from types import SimpleNamespace
 from unittest import mock
 
 from decklab.lib import decks, inventory, pool
@@ -13,12 +14,21 @@ from decklab.lib.inventory import ops_decks
 from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 
-PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user"}]
+PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "collector": True}]
 TABLE = "| Llanowar Elves | 1 | 0 | 1 | | | |\n"
 LINE = "- **Printings in box:** "
 
 
 class LineTests(unittest.TestCase):
+    def test_maintenance_counts_a_separate_collection_without_disclosing_cards_or_decks(self):
+        from decklab.db import check
+        from decklab.lib import spaces
+        mine = SimpleNamespace(title="Private deck", recorded_stale=["Private card"])
+        with mock.patch.object(spaces, "space_ids", return_value=["home", "user2"]), \
+                mock.patch.object(pool, "load_pool", side_effect=lambda space: SimpleNamespace(
+                    in_use=[] if space == "home" else [mine])):
+            self.assertEqual(check._printings_in_box(), (True, True, "1 part out of date in a separate collection"))
+
     def test_parse_and_format_round_trip(self):
         value = "2 Llanowar Elves (FDN) 227; 1 Fire // Ice (M19) 314 foil; 1 Sol Ring (PDMU) 1★ etched"
         lines = printings.parse_printings(value)
@@ -115,10 +125,10 @@ class PrintingsInBoxTests(PreparationCase):
         assembled.clear(deck)
         self.assertFalse(printings.has_printings(deck))
 
-    def test_member_deck_cannot_gain_the_line(self):
-        with self.assertRaises(inventory.Invalid):
-            ops_decks._parse("user2/casual/x", decks_text("Printings in box", "1 Llanowar Elves (FDN) 227"),
-                             "user2", "casual", "x")
+    def test_member_deck_can_record_its_own_printings(self):
+        deck = ops_decks._parse("user2/casual/x", decks_text("Printings in box", "1 Llanowar Elves (FDN) 227"),
+                                "user2", "casual", "x")
+        self.assertEqual([r.label() for r in printings.printings(deck)], ["FDN 227"])
 
     def test_finish_building_offers_and_writes_printings(self):
         self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n4 Elvish Mystic\n", table=TABLE)

@@ -53,11 +53,9 @@ function drawCollectionRows(data, space, token = null) {
   cv.storageGuide = storageFilingGuide();
   cv.count = el("p", { class: "result-count col-count", role: "status" });
   cv.boxNote = el("p", { class: "sub col-storage-box", hidden: true });
-  cv.forecastNote = el("section", { class: "panel col-storage-forecast", hidden: true,
-    "aria-label": "Pending delivery storage scenario" });
-  cv.storageSummary = el("summary", { text: "Storage forecast" });
+  cv.storageSummary = el("summary", { text: "Storage capacity" });
   cv.storageDetails = el("details", { class: "col-storage-details", hidden: true },
-    cv.storageSummary, cv.boxNote, cv.forecastNote);
+    cv.storageSummary, cv.boxNote, el("p", { class: "sub", text: "Card list counts exclude token cards." }));
   cv.priceNote = el("p", { class: "price-note col-price-note" });
   cv.list = el("div", { class: "col-row-list" });
   cv.preview = el("aside", { class: "col-preview", role: "region", "aria-label": "Selected collection row" });
@@ -327,12 +325,10 @@ function colUnknown(words) {
 /** These remain allocated copy counts, separate from saved packing-list hints. */
 function colStorageWords(cv, row) {
   if (!cv.storage || cv.storage.error) return colWithLocation(cv, row, "Copy availability not known");
-  const { held, lent, free, guess } = colHeld(cv, row);
+  const { held, free, guess } = colHeld(cv, row);
   if (held == null) return colWithLocation(cv, row, "Basic land: deck allocation not tracked");
-  if (!held && !lent) return colWithLocation(cv, row, "In storage");
-  const counts = [held ? `${plural(held, "copy", "copies")} in decks${guess ? " (printing uncertain)" : ""}` : null,
-    lent ? `${num(lent)} lent out` : null, `${num(free)} free`];
-  return colWithLocation(cv, row, counts.filter(Boolean).join(" \u00b7 "));
+  if (!held) return colWithLocation(cv, row, "In storage");
+  return colWithLocation(cv, row, `${plural(held, "copy", "copies")} in decks${guess ? " (printing uncertain)" : ""} · ${num(free)} free`);
 }
 
 const COL_PACKING_HINT_WORDS = "Saved packing lists may differ from the boxes and current deck lists. "
@@ -571,13 +567,11 @@ function colTypeCell(card) {
 function colHeldCell(cv, row) {
   const cell = el("td", { class: "col-td-held" });
   if (!cv.storage || cv.storage.error) return add(cell, [colUnknown("Copy availability not known")]);
-  const { held, lent, free, guess } = colHeld(cv, row);
+  const { held, free, guess } = colHeld(cv, row);
   if (held == null) return add(cell, [el("span", { text: "Not tracked", title: "Basic land: deck allocation not tracked" })]);
-  if (!held && !lent) return add(cell, [el("span", { text: "In storage" })]);
-  const counts = [held ? `${num(held)} in decks${guess ? "?" : ""}` : null,
-    lent ? `${num(lent)} lent out` : null, `${num(free)} free`];
-  const words = counts.filter(Boolean).join(" \u00b7 ");
-  return add(cell, [el("span", { class: `col-held${guess ? " col-held-guess" : ""}${lent ? " col-held-loans" : ""}`,
+  if (!held) return add(cell, [el("span", { text: "In storage" })]);
+  const words = `${num(held)} in decks${guess ? "?" : ""} · ${num(free)} free`;
+  return add(cell, [el("span", { class: `col-held${guess ? " col-held-guess" : ""}`,
     title: colStorageWords(cv, row) + (guess ? `. ${COL_GUESS_WORDS}` : "") }, simNumbers(words)),
     guess ? el("span", { class: "sr-only", text: "Printing allocation uncertain." }) : null,
     colPackingMarker(colListedHolders(cv, row)?.holders || [])]);

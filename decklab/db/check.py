@@ -10,12 +10,7 @@ as {name, ok, warning, detail, seconds}:
 - tokens (<space>): what `tokens check` reports, for EVERY space in config.json, not only home
   (a name check skipped while the card data isn't loaded is a warning);
 - orders and queue: what `python -m decklab.lib.purchases --check` validates;
-- deck tables: what `deck tables --check` reports, across every space, as a WARNING only (tables
-  are expected to go stale after a collection merge or a token edit until "Update their
-  tables"); a refresh that can't be worked out (no card data, an incomplete pool while a forced
-  order is on the way, an unknown card) is a warning too, saying why: the decks' own
-  invariants below fail for a deck whose text is missing or wrong;
-- printings in box: built home decks whose Printings in box line can't all be true (a card the
+- printings in box: built decks whose Printings in box line can't all be true (a card the
   box no longer holds, a printing the collection no longer has enough copies of), as a WARNING
   only: a collection edit may make a record stale, and the deck page says so until it's fixed;
 - the decks' invariants, in SQL and Python: aliases are flat, keep one space and kind, refer
@@ -29,7 +24,7 @@ as {name, ok, warning, detail, seconds}:
   dated notes (or a retained empty tombstone), using the same value rules as a save;
 - field policy: each format's revision and complete policy are valid and canonical,
   retaining obsolete deck-incarnation rules without looking up current decks;
-- visibility: Public switches belong to a configured space or one of the home's kit owners;
+- visibility: Public switches belong to a collection. Former home kit switches may remain dormant;
 - files round trip: the export's files (the inventory's, the raw imports and the deck parts:
   export.inventory_files, read on the same connection), built with inventory.files.build, give
   the same snapshot PgInventory gives for the same revisions (the "raw first" design: both
@@ -109,8 +104,7 @@ class _Run:
 
 def _accessories():
     from decklab.lib import accessories
-    # Deck Lab warns about these rather than blocking (too few sleeves, a deck box used too often, ...),
-    # so they're a warning here too, as the deck tables' are.
+    # A sleeve shortage or an overbooked deck box is an advisory kit check.
     problems = accessories.check()
     return True, bool(problems), _listed(problems) if problems else "no problems"
 
@@ -132,31 +126,22 @@ def _orders():
     return True, False, f"{_plural(len(data['orders']), 'order')}, {_plural(len(data['to_buy']), 'queued purchase')}"
 
 
-def _deck_tables():
-    from decklab.db import inv_decks
-    try:
-        planned = inv_decks.plan_tables()
-    except (ValueError, OSError, RuntimeError) as e:
-        # The refresh's refusals (an incomplete pool, an unknown card, a deck it can't read: ValueError,
-        # DeckFileError, OSError) and the card index's (none, or an old one): each says why.
-        return True, True, f"not checked: the tables can't be worked out ({e})"
-    if planned:
-        return True, True, (f"{_plural(len(planned), 'deck')} with an out-of-date table: "
-                            + _listed(deck_id for deck_id, *_ in planned)
-                            + " (python -m decklab.db deck tables --apply)")
-    return True, False, "every table is up to date"
-
-
 def _printings_in_box():
-    from decklab.lib import pool
-    try:
-        in_use = pool.load_pool().in_use
-    except (ValueError, OSError, RuntimeError) as e:
-        return True, True, f"not checked: the pool can't be read ({e})"
-    stale = [f"{item.title}: {why}" for item in in_use for why in item.recorded_stale]
-    if stale:
-        return True, True, f"{_plural(len(stale), 'part')} out of date: " + _listed(stale)
-    return True, False, "every record can be true"
+    from decklab.lib import pool, spaces
+    problems = []
+    for space in spaces.space_ids():
+        try:
+            in_use = pool.load_pool(space).in_use
+        except (ValueError, OSError, RuntimeError) as e:
+            problems.append(f"home pool couldn't be read ({e})" if space == spaces.HOME
+                            else "a separate collection couldn't be checked")
+            continue
+        stale = [f"{item.title}: {why}" for item in in_use for why in item.recorded_stale]
+        if stale:
+            counts = f"{_plural(len(stale), 'part')} out of date"
+            problems.append(counts + ": " + _listed(stale) if space == spaces.HOME
+                            else counts + " in a separate collection")
+    return True, bool(problems), _listed(problems) if problems else "every record can be true"
 
 
 # ------------------------------------------------------------------ the database's invariants
@@ -301,7 +286,8 @@ def _visibility(c):
         if c.execute("select to_regclass('public.visibility') is null").fetchone()[0]:
             return True, False, "visibility unavailable until migration 0012"
         known = set(spaces.space_ids())
-        kit = set(visibility.kit_owners())
+        # Former home kit switches remain dormant until their owner's id is retired.
+        former_owners = {"shared", *(row[0] for row in c.execute("select id from profile where space_id = 'home'"))}
         rows = c.execute("select owner, thing from visibility order by owner, thing").fetchall()
         wrong = []
         for owner, thing in rows:
@@ -310,10 +296,8 @@ def _visibility(c):
             except Invalid as error:
                 wrong.append(f"{owner}/{thing}: {error}")
                 continue
-            if thing != "accessories" and owner not in known:
+            if owner not in known and not (thing == "accessories" and owner in former_owners):
                 wrong.append(f"{owner}/{thing}: owner is not a configured space")
-            elif thing == "accessories" and owner not in kit:
-                wrong.append(f"{owner}/{thing}: An accessories switch must belong to a kit owner")
         return not wrong, False, (_listed(wrong) if wrong else f"{len(rows)} Public switches; all owners valid")
     return work
 
@@ -516,6 +500,8 @@ def _space_departures(c):
             references += (("deck_upgrade_checklist", "t.profile_id = d.space_id or starts_with(t.deck_id, d.space_id || '/')"),)
         if c.execute("select to_regclass('public.collection_section_audit') is not null").fetchone()[0]:
             references += (("collection_section_audit", "t.space_id = d.space_id"),)
+        if c.execute("select to_regclass('public.packing_checklist') is not null").fetchone()[0]:
+            references += (("packing_checklist", "t.profile_id = d.space_id or t.space_id = d.space_id"),)
         if ids:
             for table, condition in references:
                 count = c.execute(f"select count(*) from {table} t where exists "
@@ -600,14 +586,7 @@ def run(dbname=None, say=backup.say):
                 for space in spaces.space_ids():
                     result.sub(f"tokens ({space})", _tokens(space))
                 result.sub("orders and queue", _orders)
-                result.sub("deck tables", _deck_tables)
                 result.sub("printings in box", _printings_in_box)
-                def loans_check():
-                    from decklab.lib.inventory import ops_loans
-                    ops_loans.check_invariants(inv)
-                    ops_loans.check_holders(inv)
-                    return True, False, "Open loans fit the collection and physical holders"
-                result.sub("card loans", loans_check)
         result.sub("deck aliases", _deck_aliases(c), c)
         result.sub("deck revisions", _deck_revisions(c), c)
         result.sub("deck texts", _deck_texts(c), c)

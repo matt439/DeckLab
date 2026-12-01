@@ -10,12 +10,13 @@ from decklab.tests.test_deck_page_ui import PAGE
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = PAGE + """
-  clear(main);deckScreen=null;editor=null;state.profile={id:'matt',name:'Matt'};
-  location.hash='#/deck?id=casual%2Ftest&v=target&tab=matchups';
+  clear(main);deckScreen={view:{tab:"analysis"}};editor=null;state.profile={id:'matt',name:'Matt'};
+  location.hash='#/deck?id=casual%2Ftest&v=target&tab=analysis';
   const calls=[],writes=[];let answers=[],readImpl=null,writeImpl=null;
   const settle=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
   api=async(path)=>{calls.push(path);if(readImpl)return readImpl(path);
     const next=answers.length>1?answers.shift():answers[0];if(next instanceof Error)throw next;return structuredClone(next);};
+  syncRunsPill = () => {};
   apiWrite=async(path,body)=>{writes.push({path,body});return writeImpl?writeImpl(path,body):structuredClone(answers[0]);};
   const sha='b'.repeat(64),otherSha='c'.repeat(64),test='d'.repeat(64);
   const choices=[{id:'casual/blue',version:'target',title:'Blue Deck'},
@@ -33,7 +34,7 @@ SETUP = PAGE + """
     agreement:{text:'Compare the scores separately.'},engines:{forge:{baseline:counts(50)},xmage:{baseline:counts(25)}},...extra});
   const mount=()=>{const node=crosscheckSection({summary:{id:'casual/test'},version:'target'});main.append(node);return node;};
   const load=async(answer=base())=>{answers=[answer];const node=mount();
-    buttonText(node,'Choose a deck to test against').click();await settle();return node;};
+    buttonText(node,'Open simulator checks').click();await settle();return node;};
   const pick=async(node,answer=chosen())=>{answers=[answer];const select=node.querySelector('#cc-opponent');
     select.value='casual/blue';select.fire('change');await settle();};
 """
@@ -50,11 +51,28 @@ class CrosscheckUiTests(unittest.TestCase):
     def test_testing_does_not_read_or_start_before_opening_the_part(self):
         self.run_js("""
           const node=mount();same(calls,[]);same(writes,[]);
-          answers=[base()];buttonText(node,'Choose a deck to test against').click();await settle();
+          answers=[base()];buttonText(node,'Open simulator checks').click();await settle();
           assert(calls[0].startsWith('/api/crosscheck?id=casual%2Ftest&version=target'));
           same(node.querySelector('#cc-opponent').children.map(option=>option.textContent),
             ['Choose an opponent…','Blue Deck','Elves (Alternative list)']);
           assert(buttonText(node,'Run both simulators').disabled);same(writes,[]);
+        """)
+
+    def test_run_link_opens_the_exact_check_and_only_reads(self):
+        self.run_js("""
+          answers = [running()]; location.hash += '&part=crosscheck&check=' + test;
+          const node = mount(); await settle();
+          assert(calls.at(-1).includes('test='+test));
+          assert(node.textContent.includes('3 of 20 games processed')); same(writes, []);
+        """)
+
+    def test_completed_run_bookmark_changes_to_the_exact_frozen_receipt(self):
+        self.run_js("""
+          const saved = result();
+          answers = [base({result:saved, test:saved.id, status:'partial'})];
+          location.hash += '&part=crosscheck&check=' + test; mount(); await settle();
+          assert(calls[0].includes('test=' + test));
+          assert.equal(parseHash().params.get('check'), saved.id); same(writes, []);
         """)
 
     def test_selecting_an_opponent_uses_both_saved_fingerprints_on_start(self):
@@ -76,6 +94,16 @@ class CrosscheckUiTests(unittest.TestCase):
           answers=[chosen({may_start:false,why_not:'Simulations are paused.'})];
           buttonText(node,'Refresh check').click();await settle();
           assert(node.textContent.includes('Simulations are paused.'));assert(buttonText(node,'Run both simulators').disabled);
+        """)
+
+    def test_earlier_checks_open_the_frozen_receipt_even_with_no_available_opponents(self):
+        self.run_js("""
+          const old = {id:test, opponent:{title:'Retired deck'}, status:'partial'};
+          const node=await load(base({choices:[], history:[old], result:result()}));
+          const prior=node.querySelector('.cc-history').querySelector('button');
+          assert(prior.textContent.includes('Retired deck')); answers=[base({choices:[], result:result({id:test})})];
+          prior.click();await settle();
+          assert(calls.at(-1).includes('test='+test)); same(writes,[]);
         """)
 
     def test_scores_ranges_and_failures_remain_separate(self):
@@ -123,11 +151,11 @@ class CrosscheckUiTests(unittest.TestCase):
         """)
 
     def test_late_reads_do_not_attach_after_page_profile_hash_or_connection_changes(self):
-        for change in ("routeToken++", "state.profile={id:'user1'}", "location.hash='#/library'", "node.remove()"):
+        for change in ("routeToken++", "state.profile={id:'user1'}", "location.hash='#/library'", "deckScreen.view.tab='cards'", "node.remove()"):
             with self.subTest(change=change):
                 self.run_js("""
                   let resolve;readImpl=()=>new Promise(done=>resolve=done);const node=mount();
-                  buttonText(node,'Choose a deck to test against').click();await settle();
+                  buttonText(node,'Open simulator checks').click();await settle();
                   const before=node.textContent;
                 """ + change + ";resolve(base());await settle();assert.equal(node.textContent,before);same(writes,[]);")
 
@@ -140,6 +168,49 @@ class CrosscheckUiTests(unittest.TestCase):
           pending[1](base({opponent:{id:'user2/casual/elves',version:'owned',title:'Elves',card_sha:otherSha}}));await settle();
           pending[0](chosen());await settle();
           assert.equal(node.querySelector('#cc-opponent').value,'user2/casual/elves');same(writes,[]);
+        """)
+
+    def test_reopening_analysis_resumes_an_open_check_with_its_chosen_opponent(self):
+        self.run_js("""
+          const node=mount();assert.equal(deckScreen.resumeCrosscheck,undefined);
+          answers=[base()];buttonText(node,'Open simulator checks').click();await settle();
+          await pick(node);let resolve;readImpl=()=>new Promise(done=>resolve=done);
+          buttonText(node,'Refresh check').click();await settle();const before=calls.length;
+          deckScreen.view.tab='cards';resolve(chosen());await settle();readImpl=null;deckScreen.view.tab='analysis';
+          deckScreen.resumeCrosscheck();await settle();
+          assert.equal(calls.length,before+1);assert(calls.at(-1).includes('opponent=casual%2Fblue'));
+          assert.equal(node.querySelector('#cc-opponent').value,'casual/blue');same(writes,[]);
+        """)
+
+    def test_reopening_deck_tests_rechecks_after_pending_read_on_a_deep_link(self):
+        self.run_js("""
+          const page = makePage();
+          location.hash += '&part=crosscheck';
+          deckScreen.data = page;
+          deckScreen.view = {tab:'analysis', part:'crosscheck', filter:'all'};
+          gauntletSection = variantTestsSection = deckPodLink = deckMatchupsPart = deckRunActivityButton = () => null;
+          const tests = deckTestsDisclosure(page, deckScreen); main.append(tests);
+          tests.open = true; tests.fire('toggle');
+          let resolve; readImpl = () => new Promise(done => resolve = done);
+          buttonText(tests,'Open simulator checks').click(); await settle();
+          tests.open = false; tests.fire('toggle');
+          assert(!location.hash.includes('part='));
+          resolve(base()); await settle();
+          readImpl = null; answers = [base()];
+          tests.open = true; tests.fire('toggle'); await settle();
+          assert(tests.querySelector('#cc-opponent'));
+          assert.equal(calls.length,2); same(writes,[]);
+        """)
+
+    def test_reopening_during_a_start_waits_for_it_before_refreshing(self):
+        self.run_js("""
+          const node=await load(chosen());let resolve;
+          writeImpl=()=>new Promise(done=>resolve=done);buttonText(node,'Run both simulators').click();await settle();
+          const before=calls.length;deckScreen.view.tab='cards';deckScreen.view.tab='analysis';
+          deckScreen.resumeCrosscheck();assert.equal(calls.length,before);
+          answers=[running()];resolve(running());await settle();
+          assert.equal(calls.length,before+1);assert.equal(writes.length,1);
+          assert(node.textContent.includes('3 of 20 games processed'));
         """)
 
     def test_a_pending_start_is_not_sent_twice_and_late_success_cannot_redraw(self):
@@ -180,5 +251,5 @@ class CrosscheckUiTests(unittest.TestCase):
           answers=[chosen({status:'error',job:{test,status:'error',error:'stopped',may_stop:false},result:result()})];
           buttonText(node,'Stop check').click();await settle();
           same(writes,[{path:'/api/crosscheck/stop',body:{test}}]);
-          assert(node.textContent.includes('The check was stopped'));assert(node.textContent.includes('Saved check against Blue Deck'));
+          assert(node.textContent.includes('The check was stopped'));assert(node.textContent.includes('Saved check: Checked deck vs Blue Deck'));
         """)

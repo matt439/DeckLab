@@ -3,7 +3,7 @@
 The shop-specific part is an adapter (base.py's interface; mtgmate.py and gamesportal.py,
 ADAPTERS below): where a shop's page of a card name is and how to read it. This package does
 the rest the same for any shop: asks politely (Session), keeps the snapshot file and matches
-the queue's rows. SNAPSHOT_ADAPTERS includes known shops for saved settings and history.
+the queue's rows. SNAPSHOT_ADAPTERS includes known shops for saved shop settings.
 enabled_adapters() selects available shops permitted by the "shops" setting (E11-S53).
 
 Once a day at most, `snapshot` looks up each distinct card name on the purchase queue
@@ -27,10 +27,7 @@ rows.py's tolerance, and when the shop lists the card but not that printing the 
 "listed, but not matched to your printing" with the shop's sets.
 
 "previous" is the snapshot before (its names that were read), so a row can say it is newly
-in stock. Each day's reading of a name still on the queue is kept 90 days in a file of its
-own beside the snapshot (history_path(): mtgmate.history.json, history.py, E5-S29), so the
-snapshot Shopping and deck pages parse stays one day's size. Prices are each shop's own, in
-AUD (a listing's price None when it showed none).
+in stock. Prices are each shop's own, in AUD (a listing's price None when it showed none).
 
 How it asks: one request per card name, the shop's page of every printing with that name
 (the adapter's name_url; MTGMate's NAME_PATH, the same page its card links lead to), never its
@@ -57,10 +54,6 @@ Shopping only reads the files (match() below), so a page load never reaches a sh
     python -m decklab.lib.shops lookup NAME [--shop KEY]
         one name's listings at one shop (MTGMate unless --shop), printed (one request after
         robots.txt; nothing saved)
-    python -m decklab.lib.shops history NAME [--row N] [--shop KEY] [--json]
-        a queued name's dated price and stock at each shop, the last 90 days (no network);
-        --row N (the row's number in `watchlist list`) reads them for that row's own printing
-        and finish, else as an any-printing row
 """
 import argparse
 import contextlib
@@ -75,7 +68,6 @@ from pathlib import Path
 
 from decklab.lib import config
 from decklab.lib.shops import gamesportal, mtgmate
-from decklab.lib.shops import history as _history
 from decklab.lib.shops import rows as _rows
 from decklab.lib.shops import listing_preferences
 from decklab.lib.shops.base import (FINISHES, LISTING_FIELDS, MAX_PAGE, TIMEOUT, USER_AGENT,  # noqa: F401 (the package's names)
@@ -242,59 +234,16 @@ def load(path=None, adapter=None):
         return None
     if adapter is not None and data.get("shop", adapter.name) != adapter.name:
         return None
-    data.pop("history", None)               # the daily readings live in history_path()'s file
+    data.pop("history", None)  # Older combined snapshots may include retired daily readings.
     return data
 
 
-def history_path(adapter=None, path=None):
-    """The daily readings' own file beside a snapshot (path, else the adapter's):
-    mtgmate.json's is mtgmate.history.json. Only the history command reads it."""
-    path = path or snapshot_path(adapter)
-    return path.with_name(f"{path.stem}.history{path.suffix or '.json'}")
-
-
-def load_history(adapter=None, path=None):
-    """{name: readings} from the history file ({} when there's none or it can't be read)."""
-    try:
-        data = json.loads(history_path(adapter, path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return _history.of(data)
-
-
-def _replace(path, text):
+def _write(data, path):
+    """Atomically replace the current snapshot."""
     path.parent.mkdir(parents=True, exist_ok=True)
     temp = path.with_name(path.name + ".tmp")
-    temp.write_text(text, encoding="utf-8")
+    temp.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
     os.replace(temp, path)
-
-
-def _write(data, path):
-    """Saves a snapshot; its "history" (take()'s) goes to its own file, compact, not the snapshot."""
-    data = dict(data)
-    if "history" in data:
-        _write_history(data.pop("history"), path=path)
-    _replace(path, json.dumps(data, indent=1, sort_keys=True))
-
-
-def _prune_history(adapter, on_queue, today):
-    """Drops the history of names off the queue and readings past 90 days when no run takes a
-    snapshot (an empty queue), under the shop's lock; nothing when another run holds it."""
-    old = load_history(adapter)
-    if not old:
-        return
-    lock = _lock(adapter)
-    if lock is None:
-        return
-    try:
-        _write_history(_history.record({"history": load_history(adapter)}, {}, on_queue, today), adapter)
-    finally:
-        _unlock(lock)
-
-
-def _write_history(readings, adapter=None, path=None):
-    _replace(history_path(adapter, path), json.dumps({"version": 1, "history": readings}, sort_keys=True,
-                                                     separators=(",", ":")))
 
 
 def fresh(data, now):
@@ -333,14 +282,10 @@ def oldest_first(names, previous):
 OUT_OF_TIME = "out of time"
 
 
-def take(names, *, session=None, previous=None, now=None, progress=None, budget=None, started=None, queued=None,
-         history=None):
-    """A new snapshot of names. previous is the snapshot before (or None). queued: the queue's
-    names, the only ones whose daily readings are kept (history.py; names by default); history:
-    the readings so far (load_history(); else previous's own, an older file's). budget: the most
-    seconds of requests after robots.txt; a name the run can't reach in it keeps what the
-    snapshot before read, with its time ("carried"), else is unknown. started(delay) is told
-    the delay robots.txt gave, once it's read."""
+def take(names, *, session=None, previous=None, now=None, progress=None, budget=None, started=None):
+    """Take a current snapshot within the optional request-time budget.
+    The budget starts after reading robots.txt. A name the run cannot reach keeps its
+    previous reading and timestamp when available. started(delay) receives the crawl delay."""
     session = session or Session()
     shop = getattr(session, "adapter", ADAPTER)
     now = now or _now
@@ -398,10 +343,8 @@ def take(names, *, session=None, previous=None, now=None, progress=None, budget=
         if isinstance(entry, dict) and entry.get("status") in ("ok", "not_listed"):
             kept[name] = {"at": entry.get("at"), "listings": entry.get("listings") or []}
     finished = now()
-    prior = previous if history is None else {"history": history}
-    kept_history = _history.record(prior, cards_out, names if queued is None else queued, finished.date())
     return {"version": 1, "shop": shop.name, "site": shop.site, "started_at": _iso(begun), "fetched_at": _iso(finished),
-            "crawl_delay": session.delay, "cards": cards_out, "previous": kept, "history": kept_history}
+            "crawl_delay": session.delay, "cards": cards_out, "previous": kept}
 
 
 # --- matching a queue row --------------------------------------------------------------------
@@ -471,15 +414,6 @@ def pick(row, listings, preference=_UNSET_PREFERENCE):
     """The existing (choice, stocked) contract, with optional household quality filtering."""
     choice, stocked, _ = selection(row, listings, preference)
     return choice, stocked
-
-
-def selection_reader(preference=_UNSET_PREFERENCE):
-    """Capture one preference for an entire history, basket or price projection."""
-    preference = listing_preference() if preference is _UNSET_PREFERENCE else preference
-    def read(row, listings):
-        return selection(row, listings, preference)
-    read.preference = preference
-    return read
 
 
 def match(row, data, preference=_UNSET_PREFERENCE):
@@ -670,7 +604,6 @@ def refresh(*, force=False, say=print, progress=True, session=None, budget=None,
         try:
             queued = _queue()
             names = tuple(queue_names(queued))
-            on_queue = names
         except (inventory.Unavailable, ValueError) as error:
             say(f"The purchase queue couldn't be read: {error}")
             return 2
@@ -679,7 +612,6 @@ def refresh(*, force=False, say=print, progress=True, session=None, budget=None,
             _not_due(previous, say, shop)
             return 0
         if not names and not include_missing:
-            _prune_history(adapter, on_queue, now.date())
             say("The purchase queue is empty; nothing to look up.")
             return 0
         lock = _lock(adapter)
@@ -709,9 +641,6 @@ def refresh(*, force=False, say=print, progress=True, session=None, budget=None,
             # inventory read or card lookup is deferred into Session/robots work.
             capture.close()
             if not names:
-                old = load_history(adapter)
-                if old:
-                    _write_history(_history.record({"history": old}, {}, on_queue, now.date()), adapter)
                 say("The purchase queue is empty; nothing to look up.")
                 return 0
             names = tuple(oldest_first(names, previous))
@@ -729,8 +658,7 @@ def refresh(*, force=False, say=print, progress=True, session=None, budget=None,
                     words = f"not reached; kept the result read {entry.get('at')}"
                 say(f"  {count}/{total} {name}: {words}")
             data = take(names, session=session or Session(adapter=adapter), previous=previous,
-                        progress=step if progress else None, budget=budget, started=started, queued=on_queue,
-                        history=load_history(adapter) or None)
+                        progress=step if progress else None, budget=budget, started=started)
             _write(data, snapshot_path(adapter))
         finally:
             _unlock(lock)
@@ -906,39 +834,6 @@ def _lookup(args):
     return 0
 
 
-def queue_row(rows, number, name):
-    """The queue's row at number (one-based, as `watchlist list` numbers them) when it is name's
-    (ignoring case), else None: the row a price history is read for."""
-    if isinstance(number, bool) or not isinstance(number, int) or not 1 <= number <= len(rows):
-        return None
-    row = rows[number - 1]
-    return row if str(row.get("name") or "").strip().casefold() == str(name).strip().casefold() else None
-
-
-def _history_command(args):
-    adapters = _chosen(args)
-    row = None
-    if args.row is not None:
-        from decklab.lib.inventory import Unavailable
-        try:
-            row = queue_row(_queue(), args.row, args.name)
-        except (Unavailable, ValueError) as error:
-            print(f"The purchase queue couldn't be read: {error}", file=sys.stderr)
-            return 2
-        if row is None:
-            print(f"Row #{args.row} of the purchase queue isn't {args.name} (python -m decklab.db watchlist list).",
-                  file=sys.stderr)
-            return 1
-    answer = _history.report(args.name, [(adapter, {"history": load_history(adapter)}) for adapter in adapters], pick,
-                             row=row, details=selection_reader())
-    if args.json:
-        print(json.dumps(answer, indent=1))
-    else:
-        for line in _history.lines(answer):
-            print(line)
-    return 0
-
-
 def main(argv=None):
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
@@ -957,12 +852,5 @@ def main(argv=None):
     look.add_argument("--shop", choices=sorted(ADAPTERS), default=ADAPTER.key,
                       help=f"the shop to ask (default {ADAPTER.key})")
     look.set_defaults(func=_lookup)
-    past = sub.add_parser("history", help="a queued name's dated price and stock at each shop, kept 90 days (no network)")
-    past.add_argument("name")
-    past.add_argument("--row", type=int, metavar="N",
-                      help="read them for this queue row's own printing and finish (its number in `watchlist list`)")
-    past.add_argument("--shop", choices=sorted(ADAPTERS), help="only this shop (default: every shop)")
-    past.add_argument("--json", action="store_true", help="print it as JSON")
-    past.set_defaults(func=_history_command)
     args = parser.parse_args(argv)
     return args.func(args)

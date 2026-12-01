@@ -81,7 +81,6 @@
 .vt-test-why { font-size: var(--fs-sm); color: var(--ink-2); max-width: 220px; line-height: 1.2; }
 
 /* The sheet: full screen on a phone, a side sheet from 600 px. */
-.vt-sheet-part select { width: 100%; margin: 0 0 var(--s-2); }
 @media (max-width: 599px) {
   dialog.vt-sheet { width: 100%; max-width: 100%; height: 100%; max-height: 100%; margin: 0; border-radius: 0; }
   dialog.vt-sheet .sheet-inner { max-height: 100%; height: 100%; }

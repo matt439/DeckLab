@@ -79,7 +79,7 @@ function readReady(options) {
   assert(!fs.existsSync(stopFile), 'Disposable fixture is already stopped');
   assert(!fs.existsSync(cancelFile), 'Review was already cancelled');
   assert(ready.routes && typeof ready.routes === 'object' && !Array.isArray(ready.routes), 'Missing fixture routes');
-  for (const name of ['home_variant', 'member_variant', 'board', 'pair', 'editor', 'receipt']) {
+  for (const name of ['home_variant', 'member_variant', 'pair', 'editor', 'receipt']) {
     assert.equal(typeof ready.routes[name], 'string', 'Fixture route must be a string');
     assert(/^\/?#\//.test(ready.routes[name]), 'Only local hash routes are allowed');
   }
@@ -127,7 +127,7 @@ class Review {
     fs.mkdirSync(this.out, { recursive: true });
     this.originalProfile = fs.readFileSync(this.config.profileControl, 'utf8');
     this.originalCase = fs.readFileSync(this.config.caseControl, 'utf8');
-    assert(['matt', 'user2'].includes(this.originalProfile.trim()), 'Invalid synthetic fixture profile');
+    assert(['matt', 'user1', 'user2'].includes(this.originalProfile.trim()), 'Invalid synthetic fixture profile');
     assert(['complete', 'stale', 'failed', 'running'].includes(this.originalCase.trim()), 'Invalid fixture case');
     this.contexts = new Set();
     this.report = {
@@ -208,7 +208,7 @@ class Review {
 
   select(profile = 'matt', fixtureCase = 'complete') {
     this.checkCancelled();
-    assert(['matt', 'user2'].includes(profile), 'Unknown synthetic profile');
+    assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');
@@ -235,8 +235,20 @@ class Review {
       const url = new URL(request.url());
       const method = request.method();
       const same = url.origin === this.origin;
-      const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements', '/api/goldfish/what-if'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check)) {
+      const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements'].includes(url.pathname);
+      const packing = this.suite === 'packing-checklist' && same && method === 'POST'
+        && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
+          '/api/accessories/assign', '/api/deck/save'].includes(url.pathname);
+      const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
+        && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
+          '/api/collection/save'].includes(url.pathname);
+      const buying = this.suite === 'buying-list' && same && method === 'POST'
+        && ['/api/shopping/queue/combined', '/api/shopping/queue', '/api/shopping/order/preview',
+          '/api/shopping/order/apply', '/api/receipt/preview', '/api/receipt/apply',
+          '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
+      const precon = this.suite === 'precon-ideas' && same && method === 'POST'
+        && ['/api/decks', '/api/precons/add', '/api/precons/trial/keep'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -245,7 +257,11 @@ class Review {
         if (telemetry) return route.fulfill({status: 204, body: ''});
         return route.abort('blockedbyclient');
       }
-      this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
+      if (packing) this.report.network.packing_requests = (this.report.network.packing_requests || 0) + 1;
+      else if (precon) this.report.network.precon_requests = (this.report.network.precon_requests || 0) + 1;
+      else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
+      else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
+      else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });
     return context;
@@ -264,8 +280,7 @@ class Review {
         && url.searchParams.get('id') === 'casual/synthetic-opponent'
         || status === 403 && url.pathname === '/api/gauntlet/catalogue';
       const selectedCase = fs.readFileSync(this.config.caseControl, 'utf8').trim();
-      const expectedState = status === 503 && (url.pathname === '/api/gauntlet/board' && selectedCase === 'failed'
-        || url.pathname === '/api/decks' && selectedCase === 'library-failed');
+      const expectedState = status === 503 && url.pathname === '/api/decks' && selectedCase === 'library-failed';
       httpErrors.push({ url: this.safeUrl(response.url()), status,
         category: knownGap ? 'expected_fixture_gap' : expectedState ? 'expected_failure_state' : 'unexpected_http_error' });
     });
@@ -281,7 +296,8 @@ class Review {
     assert(typeof pathname === 'string' && pathname.startsWith('/') && !pathname.startsWith('//'), 'Expected a local API path');
     const url = new URL(pathname, this.origin);
     assert.equal(url.origin, this.origin);
-    assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt'].includes(url.pathname),
+    assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
+      '/api/collection/rows'].includes(url.pathname),
       'Unapproved fixture proof read');
     this.checkCancelled();
     const response = await context.request.get(url.href, { timeout: 15000, maxRedirects: 0 });

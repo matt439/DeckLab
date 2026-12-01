@@ -12,10 +12,8 @@ from .common import MAX_BODY, ApiError, _load_json, _public, state_errors
 
 # Each setting and the values it may take; the first is the default.
 # matchup_games is the number of games a matchup page offers first (forge.GAME_CHOICES).
-# matchup_mode and field_budget are wave 3's (forge-trial/sim-wave3-contract.md section 17): how a
-# new matchup run plays ("assess", "ahead" or "fixed": matchup_games) and a field run's budget.
 SETTINGS = {"theme": ("system", "light", "dark"), "matchup_games": ("800", "200", "400", "1600", "3200"),
-            "matchup_mode": ("assess", "ahead", "fixed"), "field_budget": ("standard", "quick", "thorough")}
+            "matchup_mode": ("assess", "ahead", "fixed")}
 DEFAULT_SETTINGS = {key: values[0] for key, values in SETTINGS.items()}
 
 # The audit trail's actor for a change at home when the page's chooser names nobody known.
@@ -39,7 +37,7 @@ def _config_profiles(emails=False):
         raise ApiError(503, "Member settings need local recovery. Run python -m decklab.db sync-profiles on the PC.") from None
     except (OSError, ValueError) as e:
         raise ApiError(500, f"decklab/config.json can't be read: {_public(e)}") from None
-    keys = ("id", "name", "plays_as", "role", "space") + (("emails",) if emails else ())
+    keys = ("id", "name", "plays_as", "role", "space", "collector") + (("emails",) if emails else ())
     return [{k: p[k] for k in keys} for p in listed]
 
 
@@ -74,7 +72,9 @@ def profiles():
     own = (viewer or {}).get("space") or permissions.HOME
     public = _public_spaces() - {own}
     shown = [p for p in listed if _space(p) == own]
-    shown += [{"id": p["id"], "name": p["name"]} for p in listed if _space(p) in public]
+    public_kit = guard.public_spaces("accessories") - {own}
+    shown += [{"id": p["id"], "name": p["name"]} for p in listed
+              if _space(p) in public or (_space(p) in public_kit and permissions.is_collector(p))]
     return {"profiles": shown, "admins": admins}
 
 
@@ -86,10 +86,7 @@ def _public_spaces():
     """Spaces with public decks, collections, games or accessories: their profiles are
     named, with no role, settings or other private profile fields (E10-S38)."""
     from . import guard
-    public = frozenset(guard.public_deck_spaces()) | guard.public_spaces("collection") | guard.public_spaces("games")
-    owners = guard.public_owners("accessories")
-    return public | {permissions.HOME for owner in owners if owner == "shared"} | {
-        _space(profile) for profile in _config_profiles() if profile["id"] in owners}
+    return frozenset(guard.public_deck_spaces()) | guard.public_spaces("collection") | guard.public_spaces("games")
 
 
 def _admin_names(listed):
@@ -120,7 +117,7 @@ SETTINGS_HIDDEN = "You can only see your own settings."
 
 def own_settings_id(profile_id):
     """profile_id when this request may read that profile's settings: its own (the viewer's
-    id), or any for a script naming nobody; else None. The matchup and field pages' defaults
+    id), or any for a script naming nobody; else None. Saved matchup defaults
     ask it too, so another profile's settings are never read for them."""
     from . import guard
     if guard.script():

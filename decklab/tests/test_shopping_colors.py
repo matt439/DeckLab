@@ -4,12 +4,11 @@ import copy
 import json
 import unittest
 import zlib
-from collections import Counter
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import cards, decks, inventory, pool
-from decklab.lib.api import card_lookup, carddata, reprints, shopping
+from decklab.lib import cards, decks, inventory
+from decklab.lib.api import card_lookup, carddata, shopping
 from decklab.lib.api.common import ApiError
 from decklab.lib.decks import identity
 from decklab.lib.inventory.model import Inventory
@@ -39,7 +38,7 @@ class ShoppingColorsTests(unittest.TestCase):
 
     @contextlib.contextmanager
     def overview(self, queue, summaries, *, ready=True):
-        """Keep unrelated record/count/reprint work inert; no server or index is involved."""
+        """Exercise deck colours against a pinned inventory fixture."""
         source = {"to_buy": queue, "orders": [], "checks": [], "warnings": []}
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(shopping.purchases, "overview", side_effect=lambda **_: copy.deepcopy(source)))
@@ -48,9 +47,6 @@ class ShoppingColorsTests(unittest.TestCase):
             stack.enter_context(mock.patch.object(shopping, "_product_statuses"))
             check = stack.enter_context(mock.patch.object(shopping, "_cards_ready", return_value=ready))
             stack.enter_context(mock.patch.object(shopping, "_add_pictures"))
-            stack.enter_context(mock.patch.object(reprints, "enrich"))
-            stack.enter_context(mock.patch.object(shopping.shopping_missing, "gather", return_value=(
-                {"ready": True, "rows": [], "warnings": [], "errors": [], "totals": {"cards": 0, "copies": 0}}, [])))
             yield shopping.shopping_overview, check
 
     def test_shared_library_identity_uses_planned_commander_first_and_wubrg_order(self):
@@ -135,7 +131,6 @@ class ShoppingColorsTests(unittest.TestCase):
         self.assertEqual(answer["queue_revision"], self.snapshot.revision)
         self.assertEqual(answer["queue_decks"], [{"id": "casual/alpha", "title": "Alpha"}])
         self.assertEqual(answer["to_buy"], [{**queued, "queue_row": 1, "deck": {"id": "casual/alpha", "title": "Alpha"}}])
-        self.assertFalse(answer["missing_cards"]["ready"])
         ready.assert_called_once_with()
         self.backend.load.assert_called_once_with()
 
@@ -261,16 +256,13 @@ class PreparedIndexShoppingColorsTests(unittest.TestCase):
         queued = {"name": "Queued", "quantity": 2, "state": "ready", "for": "Alpha",
                   "source": "magic/decks/casual/alpha.md", "listed_aud": "0", "checked": "2026-10-24"}
         plans = {"casual/alpha": self.plan("Bad", 3), "casual/good": self.plan("Good")}
-        supply = pool.Pool(Counter({"Bad": 1}), {}, [])
         source = {"to_buy": [queued], "orders": [], "checks": [], "warnings": []}
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(shopping.purchases, "overview", side_effect=lambda **_: copy.deepcopy(source)))
             stack.enter_context(mock.patch.object(shopping, "_home_decks", return_value=[summary(), summary("casual/good", "Good")]))
             stack.enter_context(mock.patch.object(shopping, "_editable_components"))
             stack.enter_context(mock.patch.object(shopping, "_product_statuses"))
-            stack.enter_context(mock.patch.object(reprints, "enrich"))
             stack.enter_context(mock.patch.object(decks, "load_deck", side_effect=lambda deck_id, version: plans[deck_id]))
-            stack.enter_context(mock.patch.object(pool, "load_pool", return_value=supply))
             stack.enter_context(mock.patch.object(cards, "price_aud", side_effect=AssertionError("no price reads")))
             yield shopping.shopping_overview, queued
 
@@ -298,10 +290,6 @@ class PreparedIndexShoppingColorsTests(unittest.TestCase):
                 self.assertEqual(linked["queue_row"], 1)
                 self.assertEqual({key: linked[key] for key in queued}, queued)
                 self.assertEqual((linked["card"]["name"], linked["card"]["color_identity"]), ("Queued", []))
-                missing = answer["missing_cards"]
-                self.assertEqual((missing["ready"], missing["warnings"], missing["errors"]), (True, [], []))
-                self.assertEqual(missing["totals"], {"cards": 2, "copies": 3})
-                self.assertEqual({row["name"]: row["missing"] for row in missing["rows"]}, {"Bad": 2, "Good": 1})
                 self.backend.load.assert_called_once_with()
 
     def test_real_prepared_valid_identities_keep_colourless_wubrg_and_commander_priority(self):

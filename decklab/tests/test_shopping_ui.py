@@ -35,7 +35,7 @@ class ShoppingInteractionTests(unittest.TestCase):
     def run_orders_js(self, scenario):
         return ShoppingInteractionTests.run_js(self, scenario, task="orders")
 
-    def test_shared_route_and_one_empty_state(self):
+    def test_empty_collection_can_open_its_checklist_or_start_a_deck(self):
         self.run_js("""
           assert.equal(canBuildDecks(), false);
           const reads = [];
@@ -43,10 +43,9 @@ class ShoppingInteractionTests(unittest.TestCase):
           apiWrite = async () => {throw new Error("Must not write");};
           await route();
           same(reads, ["/api/shopping"]);
-          // Nothing at all: one line and the one action, no empty columns.
-          assert(main.textContent.includes("Nothing is ready to buy."));
-          assert.equal(main.querySelectorAll(".shop-section").length, 0);
-          assert.equal(main.querySelector(".empty").querySelector("a").getAttribute("href"), "#/wishlist");
+          assert(main.textContent.includes("Add a deck to calculate what it needs."));
+          assert(main.querySelector(".shop-combined-check"));
+          assert.equal(main.querySelector(".empty").querySelector("a").getAttribute("href"), "#/library");
           assert.equal(main.querySelector(".desktop-handoff"), null);
           state.profile = state.profiles[1];
           await route();
@@ -235,38 +234,12 @@ class ShoppingInteractionTests(unittest.TestCase):
           assert(rows.every(r => r.textContent.includes("Any printing")));
         """)
 
-    def test_decks_still_missing_cards_and_the_long_term_plan(self):
+    def test_long_term_purchase_queue_and_jump_links(self):
         self.run_js("""
-          drawShopping({...empty, queue_decks: [{id: "casual/otters", title: "Otters", colors: ["R", "U"]}], decks_missing: [
-            {id: "commander/alela", title: "Alela", kind: "commander", player: "user", status: "idea", missing: 62, on_the_way: 0},
-            {id: "casual/otters", title: "Otters", kind: "casual", player: "either", status: "building", missing: 3, on_the_way: 2}]});
-          // Built and being built first, then the ideas, each group under its heading.
-          same(main.querySelectorAll(".shop-deck-group").map(g => g.querySelector("h3").textContent),
-            ["Built and being built", "Ideas"]);
-          // Each deck links to its missing cards (the deck page's Cards tab, filtered); zero on the way says nothing.
-          const decks = main.querySelectorAll(".shop-deck");
-          same(decks.map(a => a.getAttribute("href")), [
-            "#/deck?id=casual%2Fotters&v=target&tab=cards&filter=missing",
-            "#/deck?id=commander%2Falela&v=target&tab=cards&filter=missing"]);
-          // How many are missing is words, not an alarm: no chip for it, and none for the deck being an idea.
-          assert.equal(decks[1].querySelector(".shop-deck-shortage").textContent, "62 missing");
-          assert(decks[0].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
-          assert(!decks[1].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
-          assert(decks[1].textContent.includes("Matt"));
-          assert.equal(decks[1].querySelector(".chips"), null);
-          assert(!decks[1].textContent.includes("on the way"));
-          assert.equal(decks[0].querySelector(".chips").textContent, "2 on the way");
-          assert(decks[0].textContent.includes("Either of you"));
-          assert.equal(main.querySelectorAll(".status-crit").length, 0);
-          // The long-term plan is a visible section, grouped by deck, 12 rows then "Show all".
-          clear(main);
           const plan = Array.from({length: 14}, (_, i) => row(`Card ${i}`, {state: "long_term",
             deck: {id: "commander/alela", title: "Alela"}}));
-          drawShopping({...empty, to_buy: [...plan, row("Lonely", {state: "long_term", for: "Later"})],
-            decks_missing: [{id: "commander/alela", title: "Alela", kind: "commander", player: "user", status: "idea",
-              missing: 62, on_the_way: 0}]});
+          drawShopping({...empty, to_buy: [...plan, row("Lonely", {state: "long_term", for: "Later"})]});
           assert.equal(main.querySelector("#shop-to-buy"), null);
-          assert.equal(main.querySelector(".shop-long-slot").querySelector("details"), null);
           const groups = main.querySelectorAll(".shop-group");
           assert.equal(groups.length, 2);
           assert.equal(groups[0].querySelector("a").getAttribute("href"), "#/deck?id=commander%2Falela&v=target");
@@ -275,12 +248,11 @@ class ShoppingInteractionTests(unittest.TestCase):
           groups[0].querySelector(".btn-quiet").click();
           assert.equal(groups[0].querySelectorAll(".card-row").length, 14);
           assert(groups[1].textContent.includes("Later"));
-          assert(main.querySelector(".shop-deck").textContent.includes("14 in the long-term plan"));
           // A row of links to the parts at the top (a phone's way to what to buy without scrolling past every
           // delivery): each part shown, with its count; the long-term plan without one.
           const jumps = main.querySelector(".shop-jumps");
           same(jumps.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.textContent]),
-            [["#shop-waiting", "Waiting / later"], ["#shop-decks", "Decks missing cards"], ["#shop-by-shop", "By shop"]]);
+            [["#shop-combined", "Cards to buy"], ["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
         """)
 
     def test_done_marks_a_follow_up_after_its_undo_time(self):

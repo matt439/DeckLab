@@ -1,20 +1,4 @@
-/* The run activity (the UI review's WP12; P1's activity icon since E11-S30 slice 6, design/visual-design.md 4.9
-and section 6 decision 3): while Forge plays a matchup, a field run or a test of a change on the PC, the shell's
-#shell-status slot shows one small turning ring on every page, in a 44 px button named "Forge is playing: show
-progress" (a still ring with a dot under prefers-reduced-motion), and the phone's More tab an 8 px
-dot. Nothing shows while nothing plays or waits. The
-button opens the details: a popover under it from 1,000 px, a sheet below that (a bottom sheet on a phone). They
-hold each run playing (A vs B, a progress ring, "game 37 of 200", about how long is left, Stop for a viewer the
-server lets stop it, and a link to its page unless it's of a space the viewer can't see), the runs waiting, and a
-link to Simulate. Stop asks first, as every Stop does (matchups-overview.js stopListedRun).
-
-It asks GET /api/matchups?running=1 (only the runs, without reading a saved result) every RUNS_PILL_BUSY_MS
-while a run plays and every RUNS_PILL_IDLE_MS while none does, and only while the page is visible: a hidden page
-stops asking and asks at once when it's seen again. The Matchups pages hand it their own answers (noteRuns), so
-it doesn't ask twice there. shell.js calls syncRunsPill on every route once a profile is chosen (open details
-close on a new page), and stopRunsPill when the shell is hidden (the Who screen). Uses core.js (el, svgEl, add,
-api, state, thousands, plural, mayStopRuns), matchups.js (runProgress, sideShort), matchups-overview.js
-(stopListedRun) and editor.js (openSheet). Nothing here runs at load. */
+/* Visible Forge work and starter-private recovery, shared by the shell and deck Analysis. */
 "use strict";
 
 const RUNS_PILL_BUSY_MS = 4000;         // how often it asks while a run plays
@@ -126,9 +110,23 @@ function noteRuns(running) {
   if (!runsPill.request) scheduleRunsPill();
 }
 
-/** A run's name: "Boros Burn vs Dimir Control", or a field run's or test's title. */
+/** A run's name: "Boros Burn vs Dimir Control", or the title supplied for a multi-game test. */
 function runsPillName(run) {
   return run.sides ? `${sideShort(run.sides[0])} vs ${sideShort(run.sides[1])}` : run.title || "a run of many matchups";
+}
+
+function hasRunActivity() {
+  return Boolean(state.profile && (runsPill.running.length || runsPill.unfinished.length
+    || runsPill.recoveryAvailable === false || runsPill.recoveryMessage));
+}
+
+/** Analysis and the phone's More sheet can both open the controls when a narrow top bar hides its icon. */
+function runActivityButton() {
+  const button = el("button", {type: "button", "data-run-activity": "", class: "btn btn-secondary",
+    "aria-haspopup": "dialog", "aria-controls": "run-details", "aria-expanded": "false", text: "Active and unfinished runs",
+    onclick: () => openRunDetails(button)});
+  button.hidden = !hasRunActivity();
+  return button;
 }
 
 /** Show the activity icon while any run plays or waits (nothing otherwise), and bring open details up to date. */
@@ -136,13 +134,15 @@ function drawRunsPill() {
   const host = document.getElementById("shell-status");
   if (!host) return;
   const runs = state.profile ? runsPill.running : [];
+  const available = hasRunActivity();
   const more = document.getElementById("tabbar")?.querySelector(".tab-more");
   if (more) {
-    more.classList.toggle("has-run", runs.length > 0);
-    more.setAttribute("aria-label", runs.length ? "More destinations, simulations active" : "More destinations");
+    more.classList.toggle("has-run", available);
+    more.setAttribute("aria-label", runs.length ? "More destinations, simulations active"
+      : available ? "More destinations, unfinished-run recovery" : "More destinations");
   }
-  const recovery = state.profile && ((runsPill.unfinished || []).length || runsPill.recoveryAvailable === false || runsPill.recoveryMessage);
-  if (!runs.length && !recovery) {
+  for (const button of document.querySelectorAll("[data-run-activity]")) button.hidden = !available;
+  if (!available) {
     closeRunDetails(false);
     host.replaceChildren();
     host.hidden = true;
@@ -159,15 +159,17 @@ function drawRunsPill() {
     runsPill.button = button;
     host.replaceChildren(button);
   }
-  const name = playing ? "Forge is playing: show progress" : runs.length ? "A Forge run is waiting: show progress"
-    : "Unfinished-run recovery: show details";
+  const name = runs.some(run => run.kind === "crosscheck")
+    ? (playing ? "Simulations are running: show progress" : "A simulation is waiting: show progress")
+    : playing ? "Forge is playing: show progress" : runs.length ? "A Forge run is waiting: show progress"
+      : "Unfinished-run recovery: show details";
   button.setAttribute("aria-label", name);
   button.setAttribute("title", name);
   button.setAttribute("class", `run-activity${playing ? "" : " is-waiting"}`);
   fillRunDetails();
 }
 
-/** The details' parts: each run playing, the runs waiting, and the way to Matchups. */
+/** The details' parts: each run playing, the runs waiting and the starter’s recovery offers. */
 function runDetailsParts(runs) {
   const playing = runs.filter((r) => r.status === "running");
   const waiting = runs.filter((r) => r.status !== "running");
@@ -177,13 +179,12 @@ function runDetailsParts(runs) {
     waiting.length ? el("section", { class: "run-waiting", "aria-label": "Waiting to play" },
       el("h3", { class: "run-waiting-head", text: playing.length ? "Waiting" : "Waiting to play" }),
       el("ul", { class: "run-waiting-list" }, waiting.map((run) => el("li", {},
-        el("span", { class: "run-waiting-name", text: runsPillName(run) }),
+        !run.hidden && run.link ? el("a", {class: "run-waiting-name", href: run.link, text: runsPillName(run),
+          "data-focus": `${run.key}:open`}) : el("span", {class: "run-waiting-name", text: runsPillName(run)}),
         el("span", { class: "run-waiting-ahead", text: metaWords(
           run.ahead > 0 ? `${plural(run.ahead, "run")} ahead` : "next", runAheadWork(run)) }),
         runStop(run, named))))) : null,
-    typeof runRecoveryParts === "function" ? runRecoveryParts() : null,
-    el("p", { class: "run-details-foot" }, el("a", { class: "btn btn-quiet btn-inline", href: "#/matchups",
-      "data-focus": "matchups", text: "Every run in Simulate", onclick: () => closeRunDetails(false) }))];
+    typeof runRecoveryParts === "function" ? runRecoveryParts() : null];
 }
 
 /** One run playing: "Forge playing: A vs B" (its status line), its progress ring and "game 37 of 200", about how
@@ -196,7 +197,7 @@ function runEntry(run, named) {
   return el("div", { class: "run-entry" },
     progressRing(share, `Games played: ${thousands(p.done)} of ${total}`),
     el("div", { class: "run-entry-words" },
-      el("p", { class: "run-summary", role: "status" }, el("b", { text: "Forge playing: " }), runsPillName(run)),
+      el("p", { class: "run-summary", role: "status" }, el("b", { text: run.kind === "crosscheck" ? "Playing: " : "Forge playing: " }), runsPillName(run)),
       el("p", { class: "run-count" }, "game ", el("span", { class: "sim-num", text: thousands(p.done) }), " of ",
         el("span", { class: "sim-num", text: total }), left ? ` · about ${left} left` : null)),
     el("div", { class: "run-entry-actions" },
@@ -210,14 +211,37 @@ function runEntry(run, named) {
  * redraw, so the answer still finds its button. */
 function runStop(run, named) {
   if (!run.key || !["queued", "running"].includes(run.status) || !mayStopRuns(run)) return null;
+  const label = run.kind === "crosscheck" ? "Stop the simulator check" : "Stop the Forge run";
   const button = el("button", { type: "button", class: "btn run-stop", "data-focus": `${run.key}:stop`,
-    "aria-label": named ? `Stop the Forge run: ${runsPillName(run)}` : "Stop the Forge run",
+    "aria-label": named ? `${label}: ${runsPillName(run)}` : label,
     onclick: async () => {
       runsPill.stopping = true;
       try { await stopListedRun(run, button); } finally { runsPill.stopping = false; fillRunDetails(); }
     } },
   el("span", { class: "run-stop-glyph", "aria-hidden": "true" }), "Stop");
   return button;
+}
+
+async function stopListedRun(run, button) {
+  const profile = state.profile?.id, token = routeToken, key = run.key;
+  const here = () => state.profile?.id === profile && routeToken === token && button.isConnected &&
+    ["queued", "running"].includes(run.status) && mayStopRuns(run);
+  if (!profile || !here()) return;
+  const answer = await ask("Stop this run?", [run.title || "A run of many matchups", "Every game that finished is kept."],
+    [{ value: "stop", text: "Stop it", kind: "danger" }, { value: "keep", text: "Keep playing", kind: "primary" }]);
+  if (answer !== "stop" || !here()) return;
+  busy(button, "Stopping...");
+  try {
+    if (!run.hidden && run.kind === "crosscheck") await apiWrite("/api/crosscheck/stop", {test: key.slice("crosscheck:".length)});
+    else await apiWrite("/api/matchup/stop", { key });
+    if (!here()) return;
+    if (typeof syncRunsPill === "function") syncRunsPill(true);
+    matchupRefresh?.refresh();
+  } catch (error) {
+    if (here()) toast(`It couldn't be stopped: ${error.message}`);
+  } finally {
+    if (here()) unbusy(button);
+  }
 }
 
 /** About how long is left, from forge's estimate in seconds: "under a minute", "6 min", "1 h 20 min". */
@@ -240,14 +264,13 @@ function progressRing(share, label) {
 /** Open the details: a popover under the icon from 1,000 px, which closes on Escape, a click elsewhere or a new
  * page (not on a click in Stop's question over it, nor on the Escape that closes that question); below that a
  * sheet. */
-function openRunDetails() {
-  const button = runsPill.button;
+function openRunDetails(button = runsPill.button) {
   if (!button || runsPill.details) return;
-  const lab = typeof window.matchMedia === "function" && window.matchMedia(RUNS_LAB_QUERY).matches;
+  const lab = button === runsPill.button && typeof window.matchMedia === "function" && window.matchMedia(RUNS_LAB_QUERY).matches;
   button.setAttribute("aria-expanded", "true");
   if (lab) {
     const body = el("div", { class: "run-details-body" });
-    const node = el("section", { class: "run-details run-popover", id: "run-details", "aria-label": "Forge runs" }, body);
+    const node = el("section", { class: "run-details run-popover", id: "run-details", "aria-label": "Simulation runs" }, body);
     button.parentNode.append(node);
     const keys = (e) => {
       if (e.key !== "Escape" || e.defaultPrevented || runsPill.stopping) return;
@@ -263,18 +286,18 @@ function openRunDetails() {
     };
     document.addEventListener("keydown", keys);
     document.addEventListener("pointerdown", outside, true);
-    runsPill.details = { body, hash: location.hash, close() {
+    runsPill.details = { body, button, hash: location.hash, close() {
       node.remove();
       document.removeEventListener("keydown", keys);
       document.removeEventListener("pointerdown", outside, true);
     } };
   } else {
-    const sheet = openSheet("Forge runs", { onClose: () => {
-      if (runsPill.details && runsPill.details.sheet === sheet) { runsPill.details = null; detailsClosed(false); }
+    const sheet = openSheet("Simulation runs", { onClose: () => {
+      if (runsPill.details && runsPill.details.sheet === sheet) { runsPill.details = null; detailsClosed(button, false); }
     } });
     sheet.dialog.setAttribute("id", "run-details");
     sheet.dialog.setAttribute("class", `${sheet.dialog.getAttribute("class")} run-details run-sheet`);
-    runsPill.details = { body: sheet.body, sheet, hash: location.hash, close() { sheet.close(); } };
+    runsPill.details = { body: sheet.body, sheet, button, hash: location.hash, close() { sheet.close(); } };
   }
   fillRunDetails();
 }
@@ -286,7 +309,7 @@ function fillRunDetails() {
   const details = runsPill.details;
   if (!details || runsPill.stopping || runsPill.recoveryAction?.details === details) return;
   const runs = state.profile ? runsPill.running : [];
-  if (!runs.length && !(runsPill.unfinished || []).length && runsPill.recoveryAvailable !== false && !runsPill.recoveryMessage) {
+  if (!hasRunActivity()) {
     closeRunDetails(false); return;
   }
   const focused = document.activeElement;
@@ -306,11 +329,10 @@ function closeRunDetails(refocus) {
   if (!details) return;
   runsPill.details = null;
   details.close();
-  detailsClosed(refocus);
+  detailsClosed(details.button, refocus);
 }
 
-function detailsClosed(refocus) {
-  const button = runsPill.button;
+function detailsClosed(button, refocus) {
   if (!button) return;
   button.setAttribute("aria-expanded", "false");
   if (refocus && button.isConnected) button.focus({ preventScroll: true });

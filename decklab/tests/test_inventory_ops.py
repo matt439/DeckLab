@@ -259,10 +259,10 @@ class ActivityRuleTests(unittest.TestCase):
                                      "Changed Opt on the watchlist: quantity 2 → 1, price or stock",
                                      "Kept the raw import a.csv for User2's collection"])
 
-    def test_a_kit_change_shows_its_words_only_to_who_made_it(self):
+    def test_a_product_kit_changes_words_follow_its_current_access(self):
         before = {"file": "box.csv", "status": "owned", "intact": "yes", "sleeves": "", "deck_box": ""}
         rows = [_row("product_status", "UPDATE", before=before, after=dict(before, sleeves="dragon-shield-black"))]
-        for scope, me, seen in (("all", "matt", False), (USER1, None, True), ("all", None, True)):
+        for scope, me, seen in (("all", "matt", False), (USER1, None, False), ("all", None, True)):
             with self.subTest(scope=scope, me=me):
                 shown = self.show(rows, scope, me=me, actor="user1", source="web")
                 self.assertEqual(shown["message"] is not None, seen)

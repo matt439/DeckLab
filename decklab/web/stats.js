@@ -43,7 +43,20 @@ function drawCharts() {
   }
 }
 
-function statsSection(data) {
+/** A read belongs to the same deck, list and viewer across tab or disclosure changes. */
+function deckAnalysisOwner(root, data) {
+  const token = routeToken, profile = state.profile, profileId = profile?.id, space = profile?.space;
+  const id = sameDeckId(data.summary.id), version = data.version || "target";
+  return () => {
+    const { path, params } = parseHash();
+    return root.isConnected && token === routeToken && profile === state.profile
+      && profileId === state.profile?.id && space === state.profile?.space
+      && path === "deck" && sameDeckId(addressDeckId(params.get("id"))) === id
+      && (params.get("v") === "owned" ? "owned" : "target") === version;
+  };
+}
+
+function statsSection(data, disclosures = []) {
   const st = data.stats;
   const section = el("section", { class: "deck-section", id: "sec-stats", "aria-labelledby": "h-stats" },
     el("h2", { id: "h-stats", text: `Checks for the ${listName(data.version, true)}` }));
@@ -53,6 +66,7 @@ function statsSection(data) {
       el("h3", { class: "box-head", text: "Deck checks couldn't be worked out" }),
       el("p", { text: "The warnings at the top say why." }),
       el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Try again", onclick: () => route() }))));
+    add(section, disclosures);
     return section;
   }
   const notes = [];
@@ -60,17 +74,19 @@ function statsSection(data) {
   if (st.unresolved && st.unresolved.length) {
     notes.push(`Left out of the stats (not Scryfall card names): ${st.unresolved.map((u) => `${u.qty} ${u.name}`).join(", ")}.`);
   }
-  add(section, [statsVerdict(st, data.summary), warningsBox([...notes, ...(st.warnings || [])], "About these checks")]);
+  add(section, [statsVerdict(st, data.summary), warningsBox([...notes, ...(st.warnings || [])], "About these checks"),
+    ...disclosures]);
   const rules = st.commander ? commanderPanel(st, data.summary, data) : casualRulesPanel(st, data.summary);
+  const composition = compositionPanel(st, data);
   section.append(el("div", { class: "panels" },
     curvePanel(st),
     rules,
-    landPanel(st),
+    landPanel(st, data),
     colourPanel(st, data),
-    compositionPanel(st, data),
+    composition,
     categoriesPanel(data),
     st.sideboard && st.sideboard.count ? sideboardPanel(st) : null));
-  const details = [st.answers ? answersPanel(st.answers, data) : null, drawOddsPanel(data),
+  const details = [st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null, drawOddsPanel(data),
     tribesPanel(st), st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)];
   section.append(el("div", { class: "deck-check-detail" }, details.filter(Boolean).map(panel => {
     const heading = panel.querySelector("h3");
@@ -132,8 +148,11 @@ function statsVerdict(st, summary) {
       // The value is just the numbers ("1 or 2", "4 or higher"); a label's "(theme and intent decide)" goes in
       // the small line under it, with what the deck aims for.
       const m = /^(?:Bracket\s+)?(.*?)\s*(?:\((.*)\))?$/.exec(br.label);
-      const hint = [m[2], aim ? `aims for Bracket ${aim}` : "the lowest it fits"].filter(Boolean).join(" · ");
-      items.splice(1, 0, verdictItem("Bracket", m[1] || br.label, hint));
+      const { incomplete } = commanderTableFacts({ stats: st, summary: summary || {} });
+      const floor = br.minimum > 1 ? `At least ${br.minimum}` : "Partly checked";
+      const hint = [incomplete ? "Some checks unavailable" : m[2], aim ? `aims for Bracket ${aim}` : null]
+        .filter(Boolean).join(" · ");
+      items.splice(1, 0, verdictItem("Bracket", incomplete ? floor : m[1] || br.label, hint));
     }
   } else if (problems) {
     items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : "Followed",
@@ -326,7 +345,32 @@ function drawCurve(host, curve, width, onPick, top = 0) {
 // kept for what stops the deck being played: cards missing, a broken deck rule).
 const VERDICT_KIND = { ok: "good", "slightly low": "warn", "slightly high": "warn", low: "warn", high: "warn" };
 
-function landPanel(st) {
+/** Count ways of drawing k of n cards. Opening-hand counts only need k up to seven. */
+function openingCombinations(n, k) {
+  if (k > n) return 0;
+  let ways = 1;
+  for (let i = 1; i <= k; i++) ways *= (n - i + 1) / i;
+  return ways;
+}
+
+function openingLandOdds(st, data) {
+  const size = st.counts?.deck;
+  if (!Number.isInteger(size) || size < 7 || data?.summary?.id?.startsWith(BOX_PREFIX)) return null;
+  if (st.unresolved?.some(line => line.section === "Deck")) {
+    return el("p", { class: "opening-lands sub", text: "Opening land odds are unavailable until every main-deck card is recognised." });
+  }
+  const modal = (st.lands.mdfc?.tapped || 0) + (st.lands.mdfc?.untapped || 0);
+  const lands = st.lands.lands + modal;
+  if (!Number.isInteger(lands) || lands < 0 || lands > size) return null;
+  const hands = [2, 3, 4].reduce((total, k) =>
+    total + openingCombinations(lands, k) * openingCombinations(size - lands, 7 - k), 0);
+  return el("p", { class: "opening-lands" },
+    el("b", { text: `${pct(hands / openingCombinations(size, 7))} chance of 2–4 lands in your opening seven.` }),
+    ` Before mulligans, with ${plural(lands, "land")} in a ${size}-card library.`,
+    modal ? ` Includes ${plural(modal, "spell // land card")} you could play as a land.` : null);
+}
+
+function landPanel(st, data) {
   const lands = st.lands;
   const sources = st.sources;
   const f = lands.formula || {};
@@ -347,6 +391,7 @@ function landPanel(st) {
     chartJobs.push([chart, (width) => drawLandChart(chart, lands, width)]);
   }
   if (lands.verdict_text) panel.append(el("p", { class: "verdict-text", text: lands.verdict_text }));
+  add(panel, [openingLandOdds(st, data)]);
   const how = explain(null, "Lands make your mana: too few and you get stuck, too many and you run out of things to do. " +
       "Frank Karsten's formula, fitted to thousands of winning decks, estimates the lands a deck needs " +
       "from its average mana value and how many cheap card-draw and mana spells it has.");
@@ -644,8 +689,7 @@ function roleTargetsPart(targets) {
 function roleRangesPart(data, targets) {
   const body = el("div", {});
   const fold = el("details", {class: "more role-ranges-part"}, el("summary", {text: "Comparable catalogue ranges"}), body);
-  const profile = state.profile, token = routeToken, hash = location.hash;
-  const current = () => fold.isConnected && state.profile === profile && routeToken === token && location.hash === hash;
+  const current = deckAnalysisOwner(fold, data);
   let asked = false;
   const read = async () => {
     if (!current() || asked || !fold.open) return;
@@ -683,8 +727,7 @@ function rolePoolPart(data) {
   const body = el("div", { class: "role-pool" });
   const part = el("details", { class: "more role-pool-part" },
     el("summary", { text: "Find cards by role" }), body);
-  const profile = state.profile, token = routeToken, hash = location.hash;
-  const current = () => part.isConnected && profile === state.profile && token === routeToken && hash === location.hash;
+  const current = deckAnalysisOwner(part, data);
   let asked = false;
   const ask = () => {
     if (!current()) return;

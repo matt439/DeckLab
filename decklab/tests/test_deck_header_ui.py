@@ -10,7 +10,7 @@ FIXTURE = PAGE + """
   const shelfDeck = (id, title, extra = {}) => ({...makePage().summary, id, title, versions: ['target'],
     ...extra});
   const shelves = [shelfDeck('casual/a', 'Alpha'), shelfDeck('casual/test', 'Test Deck'),
-    shelfDeck('casual/z', 'Zulu', {versions: ['target', 'owned']})];
+    shelfDeck('casual/z', 'Zulu')];
   const settle = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
   const navigation = () => main.querySelector('.deck-neighbours');
   const links = () => navigation().querySelectorAll('a');
@@ -26,18 +26,18 @@ class DeckHeaderUiTests(unittest.TestCase):
                               capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(done.returncode, 0, done.stderr)
 
-    def test_neighbours_keep_tab_filter_and_available_list(self):
+    def test_neighbours_keep_tab_and_filter(self):
         self.run_js("""
-          shelfApi(); const page = makePage(); page.version = 'owned';
-          clear(main); location.hash = '#/deck?id=casual%2Ftest&v=owned&tab=cards&filter=held';
+          shelfApi(); const page = makePage();
+          clear(main); location.hash = '#/deck?id=casual%2Ftest&v=target&tab=cards&filter=held';
           drawDeck(page, deckViewOf(parseHash().params)); await settle();
           assert.equal(navigation().hidden, false);
           same(links().map((link) => link.getAttribute('aria-label')), ['Previous deck: Alpha', 'Next deck: Zulu']);
           assert(links()[0].getAttribute('href').includes('v=target&tab=cards&filter=held'));
-          assert(links()[1].getAttribute('href').includes('v=owned&tab=cards&filter=held'));
+          assert(links()[1].getAttribute('href').includes('v=target&tab=cards&filter=held'));
           assert(navigation().textContent.includes('2 of 3'));
-          tab('stats').click();
-          assert(links().every((link) => link.getAttribute('href').endsWith('&tab=stats')));
+          tab('analysis').click();
+          assert(links().every((link) => link.getAttribute('href').endsWith('&tab=analysis')));
           links()[1].click();
           assert(state.libraryHash.includes('deck=casual%2Fz'));
           assert(state.libraryHash.includes('sort=name'));

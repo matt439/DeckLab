@@ -1,22 +1,19 @@
 """The decks Deck Lab can save, for the editor: which deck ids can be saved
 and reading them from the inventory's snapshot (decklab/lib/inventory: the
 deck parts), the 409 answer for a deck that changed (when and by whom, from
-its saved revisions), rewriting a deck's owned-vs-needed table, and other
-decks' out-of-date tables.
+its saved revisions).
 
 Nothing here commits anything: the module keeps its older name. Decks are
 saved by the inventory's deck operations (inventory/ops_decks.py, from
 api/saving.py and api/precons.py), in the database.
 """
-import contextlib
 from datetime import datetime, timezone
 from pathlib import Path
 
-from decklab.lib import cards, config, currency, decks, inventory, pool, spaces
+from decklab.lib import config, decks, inventory, spaces
 
 from . import common, guard
-from .carddata import _INDEX_ERRORS
-from .common import ApiError, _jsonable, _public, _strip_paths
+from .common import ApiError, _public, _strip_paths
 from .library import check_deck_id
 
 
@@ -194,120 +191,7 @@ def _conflict(deck_id, title, deleted=False, viewer=False):
     what = "was deleted" if deleted else "changed"
     error = ApiError(409, f"{title} {what} after you opened it: {detail}. Your changes weren't saved.",
                      conflict=conflict)
-    error.title = title             # for "Update their tables", which lists each deck by title
     return error
-
-
-# ---- the table, and other decks' tables
-
-def _rewrite_table(deck, p):
-    """Rewrite a deck file's owned-vs-needed table (in the model) from its
-    target list with the pool, prices and rate as they are now, keeping hand
-    notes. When the paragraph above the table words the rate some other way
-    it isn't repriced (decks.set_table keeps the price cells that still apply
-    and blanks the rest), and neither is it without a rate. Returns
-    {"rewritten", "repriced", "note": plain words or None}."""
-    if deck.rows is None:
-        return {"rewritten": False, "repriced": False,
-                "note": "This deck has no owned-vs-needed table, so none was written."}
-    if p is None:
-        return {"rewritten": False, "repriced": False,
-                "note": "The owned-vs-needed table wasn't updated: the card pool can't be read (see the warnings)."}
-    other = "prices_other" in deck.spans
-    found = decks.other_rate(deck) if other else None       # read before the table changes
-    try:
-        p = pool.for_space(deck.space, p)       # a deck is counted against its own space's pool
-    except (ValueError, OSError, spaces.SpaceNotFound) as e:
-        return {"rewritten": False, "repriced": False,
-                "note": f"The owned-vs-needed table wasn't updated: the card pool can't be read ({_public(e)})."}
-    result = pool.compare(deck.target, p, pool.self_ids(deck.deck_id), prices=not other)
-    rows, total, stamp = pool.table_rows(result)
-    decks.set_table(deck, rows, total, stamp)
-    note = None
-    if other:
-        wording = decks.PRICE_STAMP
-        try:                            # the wording with today's figures, as an example
-            code = currency.code()      # one read: the rate and its label agree (E11-S53)
-            rate, rate_date = cards.usd_to_aud(code)
-            wording = decks.PriceStamp(rate, rate_date, cards.price_date() or rate_date, code).text()
-        except (TypeError, *_INDEX_ERRORS):
-            pass
-        kept = "Prices that still apply were kept and the rest left blank."
-        if found and found["where"] == "alone":
-            note = (f"The table's prices weren't updated: the paragraph above it that starts \"{found['paragraph']}\" "
-                    f"gives the exchange rate in its own words (\"{found['found']}\"), so new prices would contradict "
-                    f"it. {kept} To let Deck Lab reprice the table, reword that rate exactly as \"{wording}\".")
-        elif found and found["where"] == "beside_stamp":
-            note = (f"The table's prices weren't updated: the paragraph above it that starts \"{found['paragraph']}\" "
-                    f"has Deck Lab's rate (\"{found['stamp']}\") but gives another one too (\"{found['found']}\"), so "
-                    f"new prices would contradict it. {kept} To let Deck Lab reprice the table, take the other rate "
-                    f"out of that paragraph, leaving only \"{found['stamp']}\".")
-        elif found:
-            note = (f"The table's prices weren't updated: besides Deck Lab's rate (\"{found['stamp']}\"), the "
-                    f"paragraph above the table that starts \"{found['paragraph']}\" gives another one "
-                    f"(\"{found['found']}\"), so new prices would contradict it. {kept} To let Deck Lab reprice the "
-                    f"table, take that rate out, so the only rate above the table is \"{found['stamp']}\".")
-        else:
-            note = ("The table's prices weren't updated: the paragraph above it gives the exchange rate in its own "
-                    f"words, so new prices would contradict it. {kept} Reword the rate as \"{wording}\" to let Deck "
-                    "Lab reprice the table.")
-    elif stamp is None:
-        note = (f"The table was updated without prices ({_public(result['price_error'] or 'no exchange rate')}); "
-                f"prices that still apply were kept and the rest left blank.")
-    return {"rewritten": True, "repriced": stamp is not None, "note": note}
-
-
-def _stale_list(p, exclude=(), only=None):
-    """pool.stale_tables(p, exclude, only) as JSON: the decks whose owned-vs-needed tables no
-    longer match the pool ([] when the pool can't be read). Only decks this visitor may see
-    (guard.sees_deck, E10-S30: an admin's Update all can't post another space's deck, which
-    answers as a missing one) of a space whose inventory it may see (guard.sees_inventory, R6d):
-    an entry's changes are its owned-vs-needed counts.
-    Each entry gains may_update: whether this visitor (guard.viewer()) may update its table
-    (tables.update, as update_tables checks it)."""
-    stale = _jsonable(pool.stale_tables(p, exclude, only)) if p is not None else []
-    sees = guard.deck_reader()
-    shown = [entry for entry in stale
-             if sees(entry["id"]) and guard.sees_inventory(spaces.split_deck_id(entry["id"])[0])]
-    from .inventory_views import table_changes
-    for entry in shown:
-        entry["changes"] = table_changes(entry.get("changes", []), spaces.split_deck_id(entry["id"])[0])
-    _with_may_update(shown)
-    return shown
-
-
-def _with_may_update(entries):
-    """Sets each stale entry's may_update (in place): guard.allowed(viewer(), "tables.update",
-    the deck as the inventory has it). False for every one when the viewer can't be told (a
-    login that isn't set up)."""
-    if not entries:
-        return
-    from decklab.lib.inventory import ops_decks
-    try:
-        viewer = guard.viewer()
-    except ApiError:
-        for entry in entries:
-            entry["may_update"] = False
-        return
-    with contextlib.nullcontext() if inventory.is_pinned() else inventory.pinned():
-        snapshot = inventory.current()
-        for entry in entries:
-            deck = ops_decks.parsed_deck(snapshot.decks.get(entry["id"]))
-            target = deck if deck is not None else {"space": spaces.split_deck_id(entry["id"])[0], "player": None}
-            entry["may_update"] = guard.allowed(viewer, "tables.update", target)
-
-
-def _table_json(deck, p):
-    """The "this table is out of date" note for a deck file: {"has_table",
-    "stale" (None when the pool can't be read), "changes" (pool.table_changes),
-    "sha256" (what update_tables needs)}. A file Deck Lab can't write (a
-    hand-made name like Gruul_Ramp.md) counts as having no table to update."""
-    has = deck.rows is not None and deck.has_decklist and decks.valid_slug(deck.slug)
-    changes = pool.table_changes(deck, p) if has and p is not None else []
-    from .inventory_views import table_changes
-    changes = table_changes(changes, deck.space)
-    return {"has_table": has, "stale": (bool(changes) if p is not None else None) if has else False,
-            "changes": _jsonable(changes), "sha256": deck.sha256}
 
 
 def _without_own_built_warning(warnings, path):

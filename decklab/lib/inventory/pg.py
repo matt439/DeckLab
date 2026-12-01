@@ -52,14 +52,12 @@ backend makes (model.py) so every reader works the same on either.
   gives the same Inventory object while neither has moved. apply() writes the decks part's
   difference with the inventory's in the same change, and bumps each counter only when its own
   rows changed (a deck save never moves the inventory's revision, so receipt previews and
-  expected_revision stay valid; an inventory write whose deck-table refresh changed a deck
-  bumps both). A saved text adds a deck_revision naming the change set. While the database
+  expected_revision stay valid). A saved text adds a deck_revision naming the change set. While the database
   holds no decks (no 0006 tables, or no decks_revision row: a fresh database, or a bad
   restore), the snapshot's decks part is empty (no decks, accessories or pictures; never read
   from files), and an operation that would change it refuses (Unavailable: DECK_SAVES_PAUSED);
-  saves_decks() says which (the in-op table refresh asks it, so a receipt still goes ahead, its
-  tables left alone). The database keeps LF deck texts: an operation giving a text with a
-  carriage return is refused (the files backend keeps a CRLF file's exact bytes). While the
+  saves_decks() reports whether that part is available. The database keeps LF deck texts. An operation
+  giving a text with a carriage return is refused (the files backend keeps a CRLF file's exact bytes). While the
   database can't be reached, load() serves the last good snapshot with the decks part it had;
   once the database has 0006's tables, a stale snapshot without a decks part is refused
   (Unavailable).
@@ -83,7 +81,7 @@ from decklab.lib.state import Actor, Conflict, Invalid, Unavailable
 from decklab.lib.state import pg as state_pg
 
 from . import (DECK_SAVES_PAUSED, Summary, changes, files, paths, pg_decks, pg_aliases, pg_check_links,
-               pg_dice, pg_loans, pg_locations, pg_targets)
+               pg_dice, pg_locations, pg_targets)
 from .model import ImageMeta
 # The snapshot-as-rows code is shared with the files backend (table_rows.py); these names stay
 # here for the callers and tests that use them as pg's.
@@ -109,8 +107,8 @@ DECKS_ALREADY = ("the database already holds the decks; import them again only w
 EMPTY_DECKS = files.build({})
 ALREADY = ("the database already holds an inventory; import it again only with "
            "--replace-inventory (which deletes every inventory row first, in the same change set)")
-# Base inventory tables, children before parents. Later optional dice/loan tables
-# are added by readiness probes. collection_import_content goes with its import
+# Base inventory tables, children before parents. The dice table is added when
+# migration 0020 is present. collection_import_content goes with its import
 # (on delete cascade); inventory_revision isn't audited and is handled separately.
 INVENTORY_TABLES = ("order_card_item", "order_token_item", "order_component", "purchase_order",
                     "product_item", "product", "product_status", "collection_card", "collection_import",
@@ -193,7 +191,6 @@ def _keyed_rows(table, t, status_columns=STATUS_COLUMNS, component_columns=COMPO
     """(key columns, value columns, {key: values}) of one of t's keyed tables (tables()' shape)."""
     return {
         "collection_card": (("space_id", "set_code", "collector_number", "finish"), card_columns),
-        "card_loan": (("space_id", "id"), pg_loans.COLUMNS),
         "product": (("stem",), ("name", "format", "columns")),
         "product_status": (("file",), status_columns),
         "purchase_order": (("id",), ORDER_COLUMNS),
@@ -202,7 +199,7 @@ def _keyed_rows(table, t, status_columns=STATUS_COLUMNS, component_columns=COMPO
 
 
 # The keyed tables, parents before children (product before the components naming it).
-PARENTS_FIRST = ("product", "product_status", "purchase_order", "order_component", "collection_card", "card_loan")
+PARENTS_FIRST = ("product", "product_status", "purchase_order", "order_component", "collection_card")
 
 
 def _plain_key(key):
@@ -218,7 +215,6 @@ def _write_all(cur, t):
     located = pg_locations.ready(cur)
     t, card_columns = pg_locations.compatible(t, located), pg_locations.values(located)
     t = pg_dice.compatible(t, pg_dice.ready(cur))
-    t = pg_loans.compatible(t, pg_loans.ready(cur))
     targets_ready = pg_targets.ready(cur)
     t = pg_targets.compatible(t, targets_ready)
     for table in PARENTS_FIRST:
@@ -259,7 +255,6 @@ def _diff(cur, old, new):
     card_columns = pg_locations.values(located)
     dice_ready = pg_dice.ready(cur)
     new, old = (pg_dice.compatible(t, dice_ready) for t in (new, old))
-    new, old = (pg_loans.compatible(t, pg_loans.ready(cur)) for t in (new, old))
     targets_ready = pg_targets.ready(cur)
     new, old = (pg_targets.compatible(t, targets_ready) for t in (new, old))
     # Rows kept by id, positions STEP apart within a space where grouped (dice_counter: migration 0020).
@@ -499,6 +494,10 @@ class PgInventory:
         """[DeckRevision] of a deck's history, newest first, without texts (the module docstring)."""
         return self._history(lambda c: pg_decks.revisions(c, deck_id), [])
 
+    def historical_home_kit(self):
+        """Conversion time, proven legacy player IDs and original home readers."""
+        return self._call(pg_decks.historical_home_kit)
+
     def deck_revision(self, deck_id, number):
         """The DeckRevision number of a deck with its text, or None."""
         return self._history(lambda c: pg_decks.revision(c, deck_id, int(number)), None)
@@ -550,7 +549,7 @@ class PgInventory:
         # Whether migration 0016 is there counts too: once it's applied the locations can be read.
         # So does migration 0020's: once it's applied the dice and counters can be read.
         return (self.dbname or db.settings()["name"], row[1], row[0], pg_locations.ready(c), pg_dice.ready(c),
-                pg_loans.ready(c), pg_targets.ready(c))
+                pg_targets.ready(c))
 
     def _read(self, c, remember=True):
         """The snapshot the connection sees (the cached one while the revision hasn't moved)."""
@@ -672,6 +671,16 @@ class PgInventory:
                     self._applying.connection = previous
         return self._call(work)
 
+    def accessory_owner_at(self, owner, row_id):
+        """Exclude pre-conversion home keys and personal IDs reused after the recorded change."""
+        from decklab.db import kit_history
+
+        def work(c):
+            return kit_history.read(c, {owner}).scope(owner, row_id) == (owner, owner)
+
+        applying = getattr(self._applying, "connection", None)
+        return work(applying) if applying is not None else self._call(work)
+
     def product_kit_undo_review(self, change_id, owners):
         from . import product_kit_undo, undo_token_delete
         return undo_token_delete.read_review(self, change_id, "home", _take_lock,
@@ -688,19 +697,28 @@ class PgInventory:
         return None if row is None else bytes(row[0])
 
     def accessory_undo_apply(self, change_id, owners, expect, actor, message, reason=..., confirm_restore=..., confirm_stock=..., confirm_owner=..., confirm_kind=..., confirm_record=..., confirm_photo=...):
-        from .accessory_undo import MetadataRestore, source_record, removal_reason, update_action
+        from .accessory_undo import MetadataRestore, original, removal_reason, update_action
         canonical = None
         if any(value is not ... for value in (reason, confirm_restore, confirm_stock, confirm_owner, confirm_kind, confirm_record, confirm_photo)):
             # Audit rows are immutable. Establish complete source ownership before
             # validating the public reason; all mutable facts are rechecked in apply.
-            source = source_record(self.undo_audit(change_id), owners)
+            def preflight(c):
+                previous = getattr(self._applying, "connection", None)
+                self._applying.connection = c
+                try:
+                    return original(self, change_id, owners)
+                finally:
+                    self._applying.connection = previous
+            source = self._call(preflight)
             if reason is not ...:
                 if source["op"] != "INSERT":
                     raise Invalid("Only removing an added accessory takes a removal reason.")
                 canonical = removal_reason(reason)
             if confirm_restore is not ... and (source["op"] != "DELETE" or confirm_restore is not True):
                 raise Invalid("Confirm only the entire historical deleted accessory record.")
-            for value, action in ((confirm_stock, "accessory_stock_update"), (confirm_owner, "accessory_owner_update"),
+            if confirm_owner is not ...:
+                raise Invalid("Accessory Undo cannot change the collection.")
+            for value, action in ((confirm_stock, "accessory_stock_update"),
                                   (confirm_kind, "accessory_kind_update"), (confirm_record, "accessory_record_update"),
                                   (confirm_photo, "accessory_crop_update")):
                 actions = (action, "accessory_photo_record_update") if action in ("accessory_record_update", "accessory_crop_update") else (action,)
@@ -938,7 +956,7 @@ class PgInventory:
                             receipt = op.verify(before, saved, actual)
                         finally:
                             self._applying.connection = previous_verify_connection
-                        if op.plan["action"] in ("accessory_remove", "accessory_add", "accessory_stock_update", "accessory_owner_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_photo_record_update"):
+                        if op.plan["action"] in ("accessory_remove", "accessory_add", "accessory_stock_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_photo_record_update"):
                             recorded_reason = cur.execute("select reason from audit.change_set where id=%s", (change_set,)).fetchone()
                             if recorded_reason is None or recorded_reason[0] != (op.reason if op.plan["action"] == "accessory_remove" else None):
                                 raise Conflict("The accessory Undo reason could not be confirmed.")
@@ -1119,7 +1137,7 @@ def write_model(inv, actor, message, *, contents=None, replace=False, dbname=Non
     if reasons:
         raise Unrepresentable(reasons)
     t = tables(pg_decks.without_deck_parts(inv), strict=True)
-    spaces = set(inv.collections) | set(inv.tokens) | set(inv.imports) | set(inv.dice) | set(inv.loans)
+    spaces = set(inv.collections) | set(inv.tokens) | set(inv.imports) | set(inv.dice)
     own = conn is None
     c = db.connect("app", dbname=dbname) if own else conn
     try:
@@ -1131,7 +1149,7 @@ def write_model(inv, actor, message, *, contents=None, replace=False, dbname=Non
                 raise ValueError(f"the inventory holds space {', '.join(missing)}, which the database doesn't "
                                  f"have: run python -m decklab.db sync-profiles first")
             space_members.admit(cur, space_ids=spaces, actor=actor, lock=False)
-            present_tables = INVENTORY_TABLES + tuple(helper.TABLE for helper in (pg_dice, pg_loans) if helper.ready(cur))
+            present_tables = INVENTORY_TABLES + ((pg_dice.TABLE,) if pg_dice.ready(cur) else ())
             cur.execute("select exists (select 1 from inventory_revision)" + "".join(
                 f" or exists (select 1 from {table})" for table in present_tables))
             if cur.fetchone()[0]:

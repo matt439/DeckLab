@@ -129,7 +129,7 @@ class CliWritePreviewTests(_PreviewTree):
         code, out, err = self.run_cli("deck", "push", "casual/preview", source, "--expect", sha, "-m", "One more")
         self.assertEqual(code, 0, err)
         for text in ("--- casual/preview (current)", "+++ casual/preview (proposed)",
-                     "-2 Llanowar Elves", "+3 Llanowar Elves", "Card names:", "Owned-vs-needed table:",
+                     "-2 Llanowar Elves", "+3 Llanowar Elves", "Card names:",
                      "Tokens:", "Accessories:", "Nothing saved (--dry-run)"):
             self.assertIn(text, out)
         self.assertEqual(inventory.current().deck("casual/preview").text, TEXT)
@@ -173,7 +173,7 @@ class CliWritePreviewTests(_PreviewTree):
 
     def test_push_preview_can_build_with_valid_kit_without_saving(self):
         self.write("accessories.csv", "id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n"
-                   "blue-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n")
+                   "blue-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n")
         proposed = TEXT.replace("Status:** idea", "Status:** built\n- **Sleeves:** blue-sleeves")
         source = self.source("deck.md", proposed)
         sha = inventory.current().deck("casual/preview").sha256

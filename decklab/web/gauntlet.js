@@ -1,28 +1,6 @@
-/* Deck Lab's page: the deck view's "Against popular decks" part (the gauntlet, decklab/design/gauntlet.md
-section 6), from GET /api/gauntlet: the list against a balanced sample of decks from outside the house (EDHREC's
-average Commander decks, Wizards precons, Forge's bundled 60-card decks), read by colour, number of colours, style
-and tier, then one row per opponent, hardest first. Its choices (how many opponents, their colours, styles and
-tiers) and the games a deck sit in the play box with the time estimate, then Play; while a run waits or plays it
-shows its progress and Stop, asking again every GT_POLL_MS as field.js does (it stops when the page is left).
-Before a catalogue is built on the PC it shows the command that builds it.
-E3-S33: with no choices it's the format's standard sample (the same opponents for every deck of the format), and
-its headline (gtHeadline, also the Overview's panel, deck-overview.js) is the equal-weight average over them and
-how many it's ahead of, even with and behind. Once there are games the results come before the play box. Another
-sample stays in the address as &gsample=<id> (deck.js's deckAddress keeps it), with Back to the standard sample.
-E3-S38: up to every playable deck of the chosen tiers ("All", Commander only), the run's time said plainly above
-Play, and over the server's overnight_minutes that it's an overnight run that keeps the PC awake.
-E3-S34: results are never deleted. When the list changed since its last test, its figure before the change
-(gtBeforeLine, muted), then once re-tested both over the same opponents, an opponent marked Moved only when its two
-ranges don't overlap; saved results an older Forge, other settings, another pilot or a rebuilt catalogue played
-are said plainly (gtOlderLine). Play stays the usual button: nothing plays by itself.
-E3-S49: a Commander deck's choices also offer Same commander (gtSameCommander): every popular deck with the deck's
-own commanders (&commander=same; the server reads them from the deck), or a plain line when there's none.
-E3-S51: the typical turn the list wins in and loses in (median and middle half), overall under the headline (gtClock,
-with what was left out and, for Commander, that the gauntlet isn't a four-player pod) and on each group and opponent.
-Every class this file and gauntlet.css add starts with "gt-"; it also uses the page's shared ones (deck-section,
-segmented, filter-chips, box, btn, sub, empty, more). Uses core.js's helpers, sim-ui.js's winRateFigure and
-rangeBar, matchups.js's runChoiceControl, runsAllowed, metaWords and gamesWords, editor.js's ask() and app.js's
-jumpTo (a link with part=gauntlet scrolls here). */
+/* The deck's repeatable Forge 1v1 benchmark against its format's standard outside opponents.
+ * Older saved samples can still be read at their original addresses. A live run keeps its
+ * progress and Stop control until it finishes. No page read starts games. */
 "use strict";
 
 const GT_POLL_MS = 1500;          // how often a gauntlet run's progress is asked for while it waits or plays
@@ -43,36 +21,75 @@ function gauntletSection(data) {
   if (s.id.startsWith(BOX_PREFIX)) return null;
   const content = el("div", { class: "gt-content" }, loadingBox("Loading how this list does against popular decks…"));
   const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
-    el("h2", { id: "h-gauntlet", text: "Against popular decks" }), content);
+    el("h2", { id: "h-gauntlet", text: "Test this deck" }),
+    el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), content);
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const named = params.get("gsample");
-  // sample: a saved sample the address names (&gsample=), asked for by its id until a choice changes.
-  const ctx = { section, content, token: routeToken, id: s.id, version: data.version, answer: null, choice: null,
-    canTestChange: Boolean(state.profile) && !s.read_only && deckSpaceOf(s.id) === ownSpace(),
-    sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false, budget: null, by: "colour", open: false,
+  const ctx = { section, content, token: routeToken, id: s.id, version: data.version, answer: null,
+    sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false, budget: null, by: "colour",
     timer: 0, busy: false, asked: 0 };
+  section.append(gtArchiveDetails(ctx, "Earlier outside tests", { archive: "samples" }, answer =>
+    answer.samples?.length ? answer.samples.map(sample => gtArchivedSample(ctx, sample)) :
+      el("p", { class: "sub", text: "No outside test runs are recorded for this deck." })));
   gtRefresh(ctx);
-  const part = params.get("part");
-  if (part === "gauntlet") setTimeout(() => { if (ctx.token === routeToken) jumpTo("sec-gauntlet"); }, 0);
   return section;
+}
+
+/** Keep receipt reads off the benchmark's poll. Only the opened sample reads its exact saved pairs. */
+function gtArchiveDetails(ctx, label, query, draw) {
+  const profile = state.profile?.id;
+  const body = el("div");
+  const details = el("details", { class: "more" }, el("summary", { text: label }), body);
+  let requested = false;
+  async function read() {
+    if (!gtHere(ctx) || !details.open || requested || state.profile?.id !== profile) return;
+    requested = true;
+    clear(body).append(loadingBox("Loading saved tests…", { small: true }));
+    const params = new URLSearchParams({ id: ctx.id, version: ctx.version, ...query });
+    if (profile) params.set("profile", profile);
+    try {
+      const answer = await api(`/api/gauntlet/history?${params}`);
+      if (gtHere(ctx) && state.profile?.id === profile) add(clear(body), [draw(answer)]);
+    } catch (error) {
+      if (gtHere(ctx) && state.profile?.id === profile) {
+        clear(body).append(loadFailed("Saved outside tests", error, () => { requested = false; read(); }));
+      }
+    }
+  }
+  details.addEventListener("toggle", read);
+  return details;
+}
+
+function gtArchivedSample(ctx, sample) {
+  const list = sample.versions.map(v => v === "target" ? (sample.current ? "Current saved list" : "Earlier saved list")
+    : listName(v)).join(" / ");
+  const kind = sample.sample === "unlabelled" ? "Runs with no recorded sample" :
+    sample.standard == null ? "Outside sample" : sample.standard ? "Standard sample" : "Custom sample";
+  const label = metaWords(kind, list, `List ID ${sample.list_sha.slice(0, 8)}`, momentWords(sample.when),
+    `${gamesWords(sample.games_added)} added`, plural(sample.matchups, "matchup"));
+  return gtArchiveDetails(ctx, label, { archive: sample.sample, list_sha: sample.list_sha }, answer =>
+    [el("p", { class: "sub", text: metaWords(sample.sample === "unlabelled" ? "Sample ID unrecorded" : sample.sample,
+      `List ID ${sample.list_sha}`, plural(sample.runs, "recorded run")) }),
+    Object.keys(answer.cards || {}).length ? el("details", { class: "more" }, el("summary", { text: "View tested list" }),
+      ...Object.entries(answer.cards).map(([zone, lines]) =>
+        el("div", {}, el("strong", { text: zone }), el("ul", {}, lines.map(([n, name]) => el("li", { text: `${n} ${name}` })))))) : null,
+    el("p", { class: "sub", text: "Each result includes all saved games for that pair of lists and engine." }),
+    el("ul", {}, (answer.opponents || []).map(o => el("li", {}, el("strong", { text: o.title }), " · ",
+      metaWords(o.engine ? `Forge ${o.engine}` : "Forge version unrecorded", gamesWords(o.games),
+        o.card_sha ? `Opponent list ${o.card_sha.slice(0, 8)}` : null), " · ",
+      o.rate ? winRateFigure(o.rate, { what: `Win rate against ${o.title}` }) :
+        o.not_meaningful ? "Flagged as unplayable by Forge" : "No balanced win rate"))),
+    answer.unavailable ? el("p", { class: "sub", text:
+      `Saved results unavailable for ${plural(answer.unavailable, "recorded matchup")}.` }) : null]);
 }
 
 function gtHere(ctx) { return ctx.token === routeToken; }
 function gtPlaying(a) { return !!a && (a.status === "queued" || a.status === "running"); }
 
-/** The view's address: the deck and, once chosen, the sample's choices (the server's defaults until then). */
+/** Read the standard benchmark or an archived sample named by its original bookmark. */
 function gtUrl(ctx) {
   const q = new URLSearchParams({ id: ctx.id, version: ctx.version });
-  const c = ctx.choice;
   if (ctx.sample) q.set("sample", ctx.sample);
-  else if (c && c.commander) q.set("commander", "same");
-  else if (c) {
-    q.set("size", String(c.size));
-    if (c.colours) q.set("colours", c.colours);
-    if (c.styles.length) q.set("styles", c.styles.join(","));
-    const tiers = gtTiersAsked(c, ctx.answer);
-    if (tiers.length) q.set("tiers", tiers.join(","));
-  }
   if (state.profile) q.set("profile", state.profile.id);
   return `/api/gauntlet?${q}`;
 }
@@ -90,7 +107,7 @@ async function gtRefresh(ctx, { timer = false } = {}) {
     if (!gtHere(ctx) || ctx.busy || asked !== ctx.asked) return;
     if (ctx.sample && e && e.status === 404) {
       // The address names a sample that isn't saved (drawn but never played): the standard sample instead.
-      Object.assign(ctx, { sample: null, choice: null, lost: true });
+      Object.assign(ctx, { sample: null, lost: true });
       gtRefresh(ctx);
       return;
     }
@@ -128,14 +145,6 @@ function gtSavedSampleId(a) {
   return a.catalogue && sample?.saved && !a.is_standard && GT_SAMPLE_RE.test(sample.id) ? sample.id : null;
 }
 
-function gtTrySampleChange(ctx, a) {
-  const id = gtSavedSampleId(a);
-  if (!id || !ctx.canTestChange || !canBuildDecks()) return null;
-  return el("p", { class: "gt-small" }, el("a", { class: "btn btn-quiet btn-inline",
-    href: `${editHref(ctx.id, ctx.version)}&gsample=${encodeURIComponent(id)}`,
-    text: "Try a change against this sample" }));
-}
-
 function gtDraw(ctx, a) {
   ctx.answer = a;
   gtAnnounce(ctx, a);
@@ -150,21 +159,21 @@ function gtDraw(ctx, a) {
       a.build_command ? el("pre", { class: "gt-command" }, el("code", { text: a.build_command })) : null));
     return;
   }
-  if (!ctx.choice) ctx.choice = gtChoiceOf(a);
   if (!ctx.budget) ctx.budget = a.default_budget || "fixed:100";
   const played = (a.games || 0) > 0;
   const stale = !played && (a.before || a.older);
+  const canStart = a.is_standard === true;
   add(ctx.content, [
-    el("p", { class: "sub", text: `${listName(ctx.version)} · Forge simulation · 1v1, best of one. ` +
-      "The result covers the sampled opponents and depends on Forge's AI." }),
+    el("p", { class: "sub", text: "The result covers best-of-one games against these opponents using Forge's AI."
+      + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
     gtStandardLine(ctx, a),
-    gtTrySampleChange(ctx, a),
     // Results first at every width (E3-S33); from 1,600 px the play box sits to their right.
     played || gtPlaying(a)
       ? el("div", { class: "gt-layout" },
         played ? el("div", { class: "gt-main" }, gtHeadline(a), gtClock(a), gtBeforeLine(a),
           gtOlderLine(a, { note: true }), gtGroups(ctx, a), gtRows(a)) : null,
-        el("div", { class: "gt-side" }, stale ? [gtBeforeLine(a), gtOlderLine(a)] : null, gtPlayBox(ctx, a)))
+        canStart || gtPlaying(a) || a.notice || a.error ? el("div", { class: "gt-side" },
+          stale ? [gtBeforeLine(a), gtOlderLine(a)] : null, gtPlayBox(ctx, a)) : null)
       // E3-S34: the list changed, or its results are from an older Forge: the old figure muted, then Play as usual.
       : stale ? el("div", { class: "gt-empty gt-stale" }, gtBeforeLine(a), gtOlderLine(a),
         el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to test this list ` +
@@ -172,26 +181,11 @@ function gtDraw(ctx, a) {
         gtPlayBox(ctx, a, { inEmpty: true }))
       : el("div", { class: "empty gt-empty" },
         el("p", { text: "No games against popular decks yet." }),
-        el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to see how this ` +
-          "list does by colour and by style." }),
+        canStart ? el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to see how this ` +
+          "list does by colour and by style." }) : null,
         gtPlayBox(ctx, a, { inEmpty: true })),
+    !played ? gtWaitingOpponents(a.opponents || []) : null,
     gtHistory(ctx, a), gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening)]);
-}
-
-/** The choices the server drew its sample from, as the controls hold them. */
-/** The tiers to ask for: the chips ticked, or with none ticked every tier the format has ("every tier", as the
- * summary says; asking for none would give the server's default tiers). */
-function gtTiersAsked(c, a) {
-  return c.tiers.length ? c.tiers : [...(((a || {}).options || {}).tiers || [])];
-}
-
-function gtChoiceOf(a) {
-  const f = (a.sample || {}).filters || {};
-  const commander = Array.isArray((a.sample || {}).commander) && (a.sample || {}).commander.length > 0;
-  const size = commander ? a.default_size || 20
-    : (a.sample || {}).all ? "all" : (a.sample || {}).size || a.default_size || 20;
-  return { size, commander, colours: f.colours || "",
-    styles: Array.isArray(f.styles) ? [...f.styles] : [], tiers: Array.isArray(f.tiers) ? [...f.tiers] : [] };
 }
 
 /** Whether this is the standard sample: a line saying so (after "That sample isn't saved on the PC." when the
@@ -208,11 +202,11 @@ function gtStandardLine(ctx, a) {
   }
   if (gtPlaying(a)) {
     return el("p", { class: "gt-small gt-standard",
-      text: "Not the standard sample. The standard sample shows again when this run ends." });
+      text: "This run uses an earlier opponent sample." });
   }
-  return el("p", { class: "gt-small gt-standard" }, "Not the standard sample. ",
+  return el("p", { class: "gt-small gt-standard" }, "Results for an earlier opponent sample. ",
     el("button", { type: "button", class: "btn btn-quiet btn-inline", text: "Back to the standard sample",
-      onclick: () => { Object.assign(ctx, { sample: null, choice: null, lost: false }); gtRefresh(ctx); } }));
+      onclick: () => { Object.assign(ctx, { sample: null, lost: false }); gtRefresh(ctx); } }));
 }
 
 /** "Ahead of 3 · even with 6 · behind 3 · not settled against 2" (a count of 0 left out), or null. */
@@ -611,8 +605,15 @@ function gtRows(a) {
           freshnessBadge(o.updated, { size: "row" })),
         gtClockLine(o.clock), gtSource(o.source));
     })),
-    waiting.length ? el("p", { class: "gt-small", text: `Not played yet: ${waiting.slice(0, 12).map((o) => o.title)
-      .join(", ")}${waiting.length > 12 ? ` and ${thousands(waiting.length - 12)} more` : ""}.` }) : null];
+    gtWaitingOpponents(waiting)];
+}
+
+/** The full set of opponents is available even before the first game. */
+function gtWaitingOpponents(rows) {
+  if (!rows.length) return null;
+  return el("details", { class: "more" },
+    el("summary", { text: `Opponents awaiting games (${rows.length})` }),
+    el("ul", {}, rows.map(row => el("li", { text: row.title }))));
 }
 
 /** Where a sparring deck is from: EDHREC's average deck (linked, with its rank and deck count), a Wizards precon
@@ -657,6 +658,7 @@ function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
     add(box, gtLive(ctx, a));
     return box;
   }
+  if (!a.is_standard) return a.notice || a.error ? box : null;
   const ready = !a.forge || a.forge.ready;
   const options = GT_BUDGETS.map(([id, title]) => ({ id, title, sub: GT_BUDGET_SUB[id],
     time: gtBudgetWords((a.budgets || {})[id]) || null }));
@@ -670,88 +672,12 @@ function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
   const none = !((a.sample || {}).decks);
   showTime();
   add(box, [inEmpty ? null : el("h3", { text: "Play popular decks" }),
-    gtChoices(ctx, a), choice.node,
-    none ? el("p", { class: "gt-small", text: ctx.choice && ctx.choice.commander ? GT_NO_SAME
-      : "No popular deck matches these choices: choose fewer." }) : time,
+    choice.node,
+    none ? el("p", { class: "gt-small", text: "The standard sample has no playable opponents." }) : time,
     ready ? null : el("p", { class: "gt-small", text: (a.forge && a.forge.problem) || "Forge isn't ready on the PC." }),
     el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Play them",
-      disabled: !ready || !state.profile || none, "data-run": true, onclick: () => gtPlay(ctx) }))]);
+      disabled: !ready || !state.profile || !a.deck?.card_sha || none, "data-run": true, onclick: () => gtPlay(ctx) }))]);
   return box;
-}
-
-/** The sample's choices in a closed disclosure whose summary says them: how many opponents, which colours
- * (identity within them), styles and tiers. Each change draws the sample again (nothing plays). */
-function gtChoices(ctx, a) {
-  const c = ctx.choice, opts = a.options || {};
-  const pick = (change) => { change(); Object.assign(ctx, { sample: null, lost: false }); gtRefresh(ctx); };
-  const toggle = (list, value) => (list.includes(value) ? list.filter((x) => x !== value) : [...list, value].sort());
-  const same = gtSameCommander(c, a, pick);
-  // Same commander (E3-S49) takes no size, colours, styles or tiers: only its own choice shows then.
-  const sampled = c.commander ? [] : [
-    gtSegmented("Opponents", (opts.sizes || []).map((n) => [n, n === "all" ? "All" : String(n)]), c.size,
-      (n) => pick(() => { c.size = n; })),
-    c.size === "all" ? el("p", { class: "gt-small", text: "All: every playable deck of the chosen tiers, colours " +
-      "and styles, both of a commander's decks included. Best run overnight." }) : null,
-    gtChips("Only decks within these colours", [..."WUBRG"].map((x) => [x, capitalise(COLOUR_WORDS[x])]),
-      [...c.colours], (x) => pick(() => { c.colours = [..."WUBRG"].filter((y) => toggle([...c.colours], x).includes(y)).join(""); })),
-    gtChips("Styles", (opts.styles || []).map((x) => [x, GT_STYLES[x] || x]), c.styles,
-      (x) => pick(() => { c.styles = toggle(c.styles, x); })),
-    gtChips("Tiers", (opts.tiers || []).map((x) => [x, GT_TIERS[x] || x]), c.tiers,
-      (x) => pick(() => { c.tiers = toggle(c.tiers, x); }))];
-  const details = el("details", { class: "more gt-choices" }, el("summary", { text: gtChoiceWords(c, a) }),
-    ...sampled, ...same);
-  details.open = ctx.open;
-  details.addEventListener("toggle", () => { ctx.open = details.open; });
-  return details;
-}
-
-const GT_NO_SAME = "The popular decks list has no other deck with this deck's commander, so there's nothing to play.";
-
-/** E3-S49: a Commander deck's "Same commander" choice (options.same_commander: the deck's commanders and how many
- * playable popular decks share them): every one of them, core, upgraded and precon alike, instead of a sample. With
- * none it says so and can't be chosen. [] for a 60-card deck. Chosen, it replaces the sample's own choices. */
-function gtSameCommander(c, a, pick) {
-  const same = ((a || {}).options || {}).same_commander;
-  if (!same) return [];
-  const n = Number(same.decks) || 0;
-  const names = (same.commanders || []).join(" and ");
-  const id = "gt-label-which";
-  const button = (on, title, disabled = false) => el("button", { type: "button", text: title, disabled,
-    "aria-pressed": String(!!c.commander === on),
-    onclick: () => { if (!!c.commander !== on) pick(() => { c.commander = on; }); } });
-  return [el("div", { class: "gt-control gt-which" }, el("span", { class: "games-label", id, text: "Which decks" }),
-    el("div", { class: "segmented", role: "group", "aria-labelledby": id },
-      button(false, "A balanced sample"), button(true, "Same commander", !n && !c.commander))),
-  el("p", { class: "gt-small gt-same-note", text: n
-    ? `Same commander: all ${plural(n, "popular deck")} with ${names} as commander (EDHREC's core and upgraded ` +
-      "average decks and Wizards precons the list has), to see whether this take plays better than the common one. " +
-      "They're sparring partners, not advice."
-    : `The popular decks list has no other deck with ${names} as commander.` })];
-}
-
-/** "12 opponents · Core · any colours · any style", or "3 opponents · same commander". */
-function gtChoiceWords(c, a) {
-  if (c.commander) return metaWords(plural((a.sample || {}).decks || 0, "opponent"), "same commander");
-  const colours = c.colours ? [...c.colours].map((x) => COLOUR_WORDS[x]).join(", ") : "any colours";
-  const styles = c.styles.length ? c.styles.map((x) => GT_STYLES[x] || x).join(", ") : "any style";
-  const tiers = c.tiers.length ? c.tiers.map((x) => GT_TIERS[x] || x).join(", ") : "every tier";
-  const found = (a.sample || {}).decks;
-  return metaWords(plural(found != null ? found : c.size, "opponent"), tiers, colours, styles);
-}
-
-function gtSegmented(label, options, value, onPick) {
-  const id = `gt-label-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
-  return el("div", { class: "gt-control" }, el("span", { class: "games-label", id, text: label }),
-    el("div", { class: "segmented", role: "group", "aria-labelledby": id }, options.map(([v, title]) =>
-      el("button", { type: "button", text: title, "aria-pressed": String(v === value), onclick: () => { if (v !== value) onPick(v); } }))));
-}
-
-function gtChips(label, options, chosen, onToggle) {
-  const id = `gt-label-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`;
-  return el("div", { class: "gt-control" }, el("span", { class: "games-label", id, text: label }),
-    el("div", { class: "filter-chips", role: "group", "aria-labelledby": id }, options.map(([v, title]) =>
-      el("button", { type: "button", class: "filter-chip", text: title, "aria-pressed": String(chosen.includes(v)),
-        onclick: () => onToggle(v) }))));
 }
 
 /** "about 100 games a deck, about 25–40 minutes" for a budget (the answer's budgets). */
@@ -841,12 +767,10 @@ async function gtWrite(ctx, path, body) {
 }
 
 function gtPlay(ctx) {
-  const a = ctx.answer || {}, c = ctx.choice || gtChoiceOf(a);
-  // A saved sample the address names plays by its id: the same decks, even if today's catalogue would draw others.
-  const body = ctx.sample ? { budget: ctx.budget, sample: ctx.sample }
-    : c.commander ? { budget: ctx.budget, commander: "same" } : { budget: ctx.budget, size: c.size,
-    colours: c.colours, styles: c.styles.join(","), tiers: gtTiersAsked(c, a).join(",") };
-  if (a.deck && a.deck.card_sha) body.expected_card_sha = a.deck.card_sha;
+  const a = ctx.answer;
+  if (!gtHere(ctx) || ctx.busy || !state.profile || !runsAllowed() || !a?.is_standard || gtPlaying(a)
+      || !a.sample?.decks || a.forge?.ready === false || !a.deck?.card_sha) return;
+  const body = { budget: ctx.budget, expected_card_sha: a.deck.card_sha };
   return gtWrite(ctx, "/api/gauntlet/run", body);
 }
 

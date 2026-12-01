@@ -1011,10 +1011,6 @@ class CheckTests(IndexTestCase):
         self.assertIn(tokens.NOTE, text)
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
-            self.assertEqual(tokens.main(["casual/queen", "--owned"]), 0)
-        self.assertIn("None owned yet: 2 on the way (order 2026-10-07-shop-a)", out.getvalue())
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out):
             self.assertEqual(tokens.main(["casual/nothing"]), 1)
 
 

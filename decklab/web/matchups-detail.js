@@ -1,4 +1,4 @@
-/* One matchup, the pair page: its verdict (matchups-results.js), starting a run, live progress and stopping it,
+/* One matchup, the pair page: its verdict (matchups-results.js), live progress and stopping an existing run,
 and the pair's earlier results. Loaded after matchups.js and matchups-overview.js and before matchups-results.js
 and matchups-cards.js. The classic scripts share helpers; resultPart is called only once the page is running. */
 "use strict";
@@ -7,7 +7,7 @@ and matchups-cards.js. The classic scripts share helpers; resultPart is called o
 
 // A matchup page that can't be drawn: its error, and the way back to Matchups (asking again can't help
 // with a bad address or a matchup that isn't there, so errorBox leaves "Try again" out for those).
-const MATCHUP_ERROR = { title: "This matchup couldn't be opened", back: ["#/matchups", "Back to Simulate"] };
+const MATCHUP_ERROR = { title: "This matchup couldn't be opened", back: ["#/library", "Back to Decks"] };
 
 function showMatchup(params, token) {
   const q = new URLSearchParams();
@@ -32,10 +32,9 @@ function showMatchup(params, token) {
   // page's left over.
   state.cards = new Map();
   // live: the progress box while a run is waiting or going; updates: the route's refresh control; history:
-  // every saved result of the pair (from /api/matchups, read once), null until it's known; starting: a Play
-  // pressed whose answer hasn't come (the page isn't drawn again under it); redrawLater: a redraw held back.
+  // the pair's earlier results, null until its history is known.
   const page = { token, url: `/api/matchup?${q}`, asked, data: null, live: null, updates: null, history: null,
-    starting: false, redrawLater: false, refreshStatus: matchupRefreshStatus() };
+    refreshStatus: matchupRefreshStatus() };
   load(page.url, token, (data) => { drawMatchup(page, data); follow(page); loadPairExtras(page); }, MATCHUP_ERROR);
 }
 
@@ -47,10 +46,10 @@ async function loadPairExtras(page) {
   const sides = (page.data && page.data.sides) || [];
   const history = api("/api/matchups").then((answer) => answer.results || [], () => []);
   const decks = Promise.all(sides.map((side) => side.id
-    ? api(`/api/deck?id=${encodeURIComponent(side.id)}&version=${side.version || "target"}`).catch(() => null)
+    ? api(`/api/deck?id=${encodeURIComponent(side.id)}&version=${side.version || "target"}&omit=matchups`).catch(() => null)
     : null));
   const [results, answers] = await Promise.all([history, decks]);
-  if (page.token !== routeToken) return;
+  if (page.token !== routeToken || page.closed) return;
   page.history = results;
   const cards = new Map();
   for (const answer of answers) {
@@ -65,12 +64,9 @@ async function loadPairExtras(page) {
 }
 
 /** Draw the page again for its last answer, where the reader is: not while a run's live box is showing (it
- * updates in place), nor while a Play is being sent (its button and error would be replaced: the redraw waits
- * for the answer). */
+ * updates in place). */
 function redrawMatchup(page) {
   if (!page.data || (isLive(page.data) && page.live && page.live.node.isConnected)) return;
-  if (page.starting) { page.redrawLater = true; return; }
-  page.redrawLater = false;
   const y = window.scrollY;
   replaceMatchupContent($("#main"), () => drawMatchup(page, page.data));
   window.scrollTo(0, y);
@@ -107,7 +103,7 @@ function drawMatchup(page, data) {
     tags.push(status("plain", "Earlier engine"));
   }
   add(main, [
-    crumb("#/matchups", routeFor("matchups").label),
+    crumb(deckHref(a.id) + "&tab=analysis&part=matchups", `${a.title} · Analysis`),
     el("header", { class: "mu-head" },
       el("h1", {}, sideTitle(a), el("span", { class: "mu-vs-word", text: " vs " }), sideTitle(b)),
       el("p", { class: "mu-meta-line" }, el("span", { text: metaWords("Forge simulation", commander ? "Commander · 1v1 · 40 life" : "60-card · 1v1 · 20 life",
@@ -118,8 +114,7 @@ function drawMatchup(page, data) {
     data.error ? markedBox("crit", "h2", "The last run didn't work", el("p", { text: data.error }),
       { id: "mu-error", role: "alert" }) : null,
     noticeBox(data)]);
-  // With no result yet, the run (Play, or the live box of a run going) takes the result's place in the body,
-  // so from 1,600 px the decks sit beside it; with one, a run's live box goes above the result.
+  // An active run shows its progress above any evidence already saved.
   let run = null;
   if (isLive(data)) {
     page.live = liveBox(page);
@@ -131,25 +126,24 @@ function drawMatchup(page, data) {
       run = page.live.node;
     }
   } else if (!r) {
-    run = [neverCastBox(data.sides), playBox(page, history)];
+    run = el("h2", { id: "h-not-played", text: "No saved Forge duel for these lists." });
   }
   // One layout for the result: the verdict, its folded reading and the earlier results in one column; the two
   // decks beside them from 1,600 px (under the verdict before that), the page capped at a readable width.
   main.append(el("div", { class: "mu-pair-body" },
     run ? el("div", { class: "mu-pair-run" }, run) : null,
-    r ? resultPart(data, page, { newer }) : null,
+    r ? resultPart(data, { newer }) : null,
     el("section", { class: "mu-decks", "aria-label": "The two decks" },
       el("div", { class: "mu-sides" }, data.sides.map((s, i) => sideBox(s, i)))),
-    r ? earlierResults(history, data) : null));
+    earlierResults(history, data, !r) || (!r ? earlierBox(data) : null)));
 }
 
 /** The pair's other results, folded (MU-m1: a pair page never hides them). null when there are none. */
 function earlierResults(history, data, open = false) {
   if (!history || !history.length) return null;
-  const first = data.sides[0].id;
   return el("details", { class: "more mu-earlier-results", open: open || null },
     el("summary", { text: `Earlier results of these decks (${history.length})` }),
-    el("ul", { class: "mu-list" }, history.map((item) => resultRow(item, { deckId: first }))));
+    el("ul", { class: "mu-list" }, history.map((item) => resultRow(item))));
 }
 
 function sideBox(side, i) {
@@ -193,17 +187,7 @@ function earlierBox(data) {
       el("a", { href: keyHref(key), text: String(n + 1), "aria-label": `earlier result ${n + 1}` })])];
   return el("p", { class: "sub mu-earlier" },
     `These two lists were played with ${keys.length === 1 ? "an earlier engine" : "earlier engines"} (`, links,
-    "); games played now go into a new result with today's engine.");
-}
-
-/** Before any game: a deck whose commander Forge's AI never casts makes the results mean nothing, so
- * say so before Play; null otherwise. */
-function neverCastBox(sides) {
-  const which = sides.filter((s) => s.ai && s.ai.commander_unplayable).map((s) => s.title);
-  if (!which.length) return null;
-  return markedBox("crit", "h2", "These games would mean nothing",
-    el("p", { text: `Forge's AI never casts the commander of ${which.join(" and ")}, so that deck would play ` +
-      "every game without it. They can still be played, but the result says nothing about the real decks." }));
+    ").");
 }
 
 /** The last run's notice (stopped, or batches that failed); null when there's none. The server's
@@ -216,88 +200,7 @@ function noticeBox(data) {
     el("p", { text: data.notice }), { id: "mu-notice", role: "status" });
 }
 
-/** Not played yet (or failed): how long to play and Play. history: the pair's other results (null until
- * known): with any, the heading says these lists haven't played yet, and lists them (MU-m1). */
-function playBox(page, history) {
-  const data = page.data;
-  const ready = !data.forge || data.forge.ready !== false;
-  const choice = runModeChoice(data);
-  const error = el("p", { class: "form-error", role: "alert", "data-play-error": true });
-  const button = el("button", { type: "button", class: "btn btn-primary", disabled: !ready, "data-run": true,
-    text: "Start 1v1 simulation", onclick: () => play(page, choice.value(), button, error) });
-  const older = history ? history.length > 0 : (data.earlier || []).length > 0;
-  choice.node.hidden = !runsAllowed();      // the disabled Play says why (syncRunControls)
-  return el("section", { class: "panel mu-play", "aria-labelledby": "h-not-played" },
-    el("h2", { id: "h-not-played", text: older ? "Current lists haven't been simulated yet"
-      : "No simulation for these lists yet" }),
-    older && history ? earlierResults(history, data, true) : history ? null : earlierBox(data),
-    el("p", { class: "sub", text: "Forge plays the games on the PC, the decks taking turns to go first. You can " +
-      "leave this page meanwhile: the games go on, and the result is saved." }),
-    choice.node,
-    el("div", { class: "actions" }, button),
-    ready ? null : el("p", { class: "sub", text: "Forge isn't ready on the PC, so games can't be played now." }),
-    error);
-}
-
-/** Start a run: choice is runModeChoice's {mode, games}, or a number of games (a set number). When the
- * answer says it joined a run already waiting or playing (another mode, perhaps), a toast says so. */
-async function play(page, choice, button, error) {
-  const [a, b] = page.data.sides;
-  const asked = typeof choice === "number" ? { mode: "fixed", games: choice } : choice;
-  const body = { a: a.id, av: a.version, b: b.id, bv: b.version, mode: asked.mode };
-  if (asked.mode === "fixed") body.games = asked.games;
-  if (page.starting) return;           // one start at a time
-  error.textContent = "";
-  page.starting = true;
-  busy(button, "Starting...");
-  page.updates?.hold();
-  try {
-    const answer = await apiWrite("/api/matchup/run", body);
-    page.starting = false;
-    page.redrawLater = false;           // apply() draws the page afresh
-    if (page.token !== routeToken) return;
-    if (answer.joined) {
-      const until = MODE_UNTIL[answer.joined.mode];
-      toast(`Joined the run already playing${until ? ` (${until})` : ""}` +
-        `${answer.joined.by ? `, started by ${answer.joined.by}` : ""}.`);
-    }
-    followKey(page, answer.key);
-    apply(page, answer);
-    if (typeof syncRunsPill === "function") syncRunsPill(true);     // runs-pill.js: the top bar's run activity shows it now
-  } catch (e) {
-    page.starting = false;
-    if (page.token !== routeToken) return;
-    const words = e.message + (e.status ? ` (error ${e.status})` : "");
-    if (page.redrawLater) {
-      // What came in meanwhile (earlier results, the cards) is drawn now, and the error goes in the new box.
-      redrawMatchup(page);
-      const fresh = $("#main [data-play-error]");
-      if (fresh) fresh.textContent = words;
-      return;
-    }
-    unbusy(button);
-    error.textContent = words;
-  } finally {
-    page.updates?.release();
-  }
-}
-
-/** After a run's answer: when it names another key than the page's (more games of a result of an earlier
- * engine start a new result, today's), the page follows that key from now on: its reads, Stop (by the key
- * alone) and its address (without a new history entry). The old watcher stops; apply() starts one for the
- * new address (play()'s release then finds that one not held, which does nothing). */
-function followKey(page, key) {
-  if (!key || (page.data && page.data.key === key)) return;
-  page.url = `/api/matchup?${new URLSearchParams({ key, profile: state.profile.id })}`;
-  page.asked = null;
-  if (page.updates) {
-    page.updates.stop();
-    page.updates = null;
-  }
-  history.replaceState(history.state, "", keyHref(key));
-}
-
-/** Show a new answer (a run started or stopped), and keep following it. */
+/** Show a new answer (a run stopped), and keep following it. */
 function apply(page, data) {
   if (page.token !== routeToken) return;
   show(page, data);
@@ -338,7 +241,14 @@ function follow(page) {
     onFresh(answer) {
       if (JSON.stringify(answer) !== JSON.stringify(page.data)) show(page, answer);
     },
-    onLost(error) { if (page.live) page.live.lost(error); },
+    onLost(error) {
+      if ([403, 404].includes(error.status)) {
+        page.closed = true;
+        page.updates.stop();
+        state.cards = new Map();
+        clear($("#main")).append(errorBox(MATCHUP_ERROR.title, error, null, MATCHUP_ERROR.back));
+      } else if (page.live) page.live.lost(error);
+    },
   });
 }
 
@@ -383,7 +293,7 @@ function liveBox(page) {
       if (job.via) {
         actions.hidden = true;
         clear(via).append(`Part of a ${lowerFirst(job.via.title || "run of many matchups")}: `,
-          el("a", { href: job.via.link || "#/matchups", text: "open it to stop or follow it" }), ".");
+          el("a", { href: job.via.link || deckHref(page.data.sides[0].id) + "&tab=analysis&part=matchups", text: "open it to stop or follow it" }), ".");
         via.hidden = false;
       } else {
         actions.hidden = !mayStopRuns(job);

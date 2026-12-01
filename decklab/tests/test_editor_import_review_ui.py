@@ -224,12 +224,14 @@ class EditorImportReviewUiTests(unittest.TestCase):
           same(keepList(ed.lists),before);
         """)
 
-    def test_empty_new_commander_draft_uses_linked_command_zone_for_default_selections(self):
+    def test_empty_new_commander_draft_uses_imported_command_zone_for_default_selections(self):
         self.import_js("""
           const empty={...ed,mode:'new',fields:{kind:'commander'},lists:{}};
           const source={Commander:[{qty:1,name:'Fixture commander',card:{...elves,name:'Fixture commander',color_identity:['G']}}],
             Deck:[{qty:1,name:'Elvish Mystic',card:{...elves,name:'Elvish Mystic',color_identity:['G']}},
                   {qty:1,name:'Blue card',card:{...bolt,name:'Blue card',color_identity:['U']}}]};
-          const choices=editorImportChoices(empty,source,{},true);
+          const choices=editorImportChoices(empty,source);
           same(choices.rows.map(row=>row.selected),[true,true,false]);
+          const missing=editorImportChoices(empty,{Deck:source.Deck});
+          same(missing.rows.map(row=>row.selected),[false,false]);
         """)

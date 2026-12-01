@@ -65,23 +65,23 @@ python scripts/ui_review.py --suite task-layout
 python scripts/ui_review.py --suite receipt-layout
 python scripts/ui_review.py --suite families
 python scripts/ui_review.py --suite shopping-navigation
-python scripts/ui_review.py --suite shopping-card-links
 python scripts/ui_review.py --suite shopping-queue-cards
-python scripts/ui_review.py --suite shopping-baskets-layout
 python scripts/ui_review.py --suite zoom
 python scripts/ui_review.py --suite crosscheck
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
+python scripts/ui_review.py --suite packing-checklist --strict-console
+python scripts/ui_review.py --suite buying-list --strict-console
+python scripts/ui_review.py --suite draft-recovery --strict-console
+python scripts/ui_review.py --suite deck-evaluation --strict-console
+python scripts/ui_review.py --suite precon-ideas --strict-console
 python scripts/ui_review.py --suite precon-bonus
-python scripts/ui_review.py --suite life-counters
 python scripts/ui_review.py --suite first-use --smoke --strict-console
-python scripts/ui_review.py --suite member-tools --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
-python scripts/ui_review.py --suite small-swaps --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
-python scripts/ui_review.py --suite hierarchy-shopping-sim --strict-console
+python scripts/ui_review.py --suite hierarchy-simulation --strict-console
 python scripts/ui_review.py --suite hierarchy-forms-cards --strict-console
 python scripts/ui_review.py --suite hierarchy-secondary --strict-console
 python scripts/ui_review.py --smoke --suite capture --strict-console
@@ -89,23 +89,52 @@ python scripts/ui_review.py --output C:/Temp/decklab-ui-review-01
 python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
 ```
 
-The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
-and deck-linked game launchers at 393px in light and 320px in dark, including
+The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
+downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+
+The `buying-list` walkthrough starts on a deck and compares two planned decks
+with one loose copy in each of two collections. Both collectors copy the missing
+card. At home it goes onto the queue, then into an order with the actual printing.
+The packing preview counts the copy when it arrives. A second order arrives in
+part with a different printing. The walkthrough checks the exact inventory rows,
+the pending copy and the saved revision of an unrelated older deck.
+
+The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
+Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
+the stocked home deck. The collector compares a proposed swap, keeps the draft, resumes it
+in a fresh browser, creates a separate idea and saves the edited list. The fixture checks the
+box's reserved copies and exact printings after each step. An old Alternative editor bookmark
+opens the archived list on Cards. Its substitution note, handwritten availability note and dated
+estimate survive the edit. A reader of the public deck sees the old cards and published
+substitution write-up. The collector keeps the post-list note and archived availability
+table. Adding one missing card to the personal collection reduces its deck's shortage by
+one on the next visit. The personal collector tests their first deck against the two
+outside opponents in the fixture. The same walkthrough at home follows the former
+Simulate bookmark back to the deck. Both collectors review the game estimate, start
+and stop the benchmark, read its retained results and open an interrupted request
+from **Active and unfinished runs**. Browser intercepts answer the engine requests.
+
+The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
+personal collector. Each saves a cached published list as an idea, opens **Analysis
+→ Deck tests** and checks the collection before and after. Each then records an
+owned copy through the separate intake review. A personal collector can read an
+older public home trial and its saved eight-game result. Its owner can cancel the
+conversion or keep its list as an ordinary idea at the same address. The saved
+opponent, tested cards and list ID remain readable after conversion.
+
+The opt-in `phone-workflows` suite exercises Deck Cards, packing, paired Forge test results
+and the game history download at 393px in light and 320px in dark, including
 200% root-font stress. It checks that a public deck with private inventory shows
 its list without a substitutes lookup. Synthetic missing lines cover absent art,
 two printings in different sections and separate viewer and substitute targets.
 The packing walkthrough opens and changes a selection, then visits a fixture with
-no eligible decks. The board retains row measurements and native estimate review.
-Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
+no eligible decks. The paired test shows the stopping point, matched opponents and the reason an opponent was omitted.
+The download walkthrough opens an old game bookmark and Help, then reads the JSON
+file from both participating accounts and checks their access to the mixed duel.
+It opens the household venue notes from a Commander deck and checks the same
+public deck as a member of another collection.
 
-The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Overview and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, pod, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
-
-The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
-cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
-It checks protected cards, live one/two-copy proposals, explicit Review/Test
-navigation, linked local drafts and existing-draft Keep/Replace. Suggestion POSTs
-are intercepted as read-only replies; no deck save or Forge run is allowed.
-Representative phone/desktop screenshots still require visual inspection.
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-simulation` exercises the verdict and explanation for a paired Forge result. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, four-player results, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `precon-bonus` suite exercises six synthetic bonus-card reviews across
 phone, tablet and desktop widths in both themes. Native checkbox clicks, exact
@@ -115,60 +144,36 @@ cases across the same widths/themes: ready/failed/unmigrated reminders and
 ready/failed take-along lists. Optional checks use intercepted in-memory replies;
 the guarded print action uses a stubbed system dialog and actual print CSS.
 
-The opt-in `shopping-navigation` suite uses invented deliveries, queue rows and
-shortfalls to check the grouped section controls at 320, 393, 430, 600, 820, 1280 and
-1440px in both themes, plus 200% CSS root-font stress at 320 and 600px. It checks
-native More sections disclosure keys, label/count containment and heading focus
-without a route change or write. The 393px top/expanded and enlarged-text captures
-are retained for visual inspection. Enlarged-text checks require navigation
-containment and retain broader page overflow as a diagnostic; ordinary cases
-also require no document overflow. This does not qualify Safari or physical touch.
-
-The opt-in `shopping-card-links` suite checks that three shortage names fit together
-at 393 × 852 and that a saved offer shows its shop, unit price and date. Opening
-**Decks and shop checks** reveals the exact printing, stock, condition and language.
-It checks grouped deck-link/count targets and contained source links at 320, 393, 430, 600,
-820, 1280 and 1440px in both themes, plus CSS root-font stress at 320 and 600px.
-Native Choose decks controls load an intercepted read-only combined answer to
-check the same deck-link treatment there. Keyboard/pointer activations are
-intercepted before navigation while preserving original destinations and external
-target/rel attributes. No external page or app write is allowed. Phone and
-enlarged-text captures require visual inspection; Safari remains separate.
+The `shopping-navigation` suite checks the shortcuts for the purchase list, queue
+and shop references. It exercises keyboard and pointer heading jumps, opens
+Orders & deliveries, changes a purchase quantity, and expands the deck links and
+incoming copies for a card. It checks control bounds in both themes, on narrow
+screens and with doubled text.
 
 The opt-in `shopping-queue-cards` suite renders four invented queue rows with
 unchecked, priced, exact, deferred, unknown, partial and back-in-stock facts. It
 checks the casual cards and reference/shop/action bounds at 320, 393, 430, 600,
 820 and 999px, 200% CSS root-font stress at 320 and 600px, and the existing lab
-tables at 1000 and 1440px, in both themes. Native Move/Escape, cancelled Details,
-intercepted read-only Price history and card-viewer controls keep their original
+tables at 1000 and 1440px, in both themes. Native Move/Escape, cancelled Details
+and card-viewer controls keep their original
 focus targets. By state/By shop and density round trips must retain the same
-viewer, reference, shop snapshots, history and write-control nodes. Lab columns
+viewer, reference, shop snapshots and write-control nodes. Lab columns
 retain local horizontal scrolling. No app write or retailer fetch is allowed;
 phone and enlarged-text captures still require visual inspection.
 
-The opt-in `shopping-baskets-layout` suite checks invented Baskets/Fewest shops
-at 320, 393, 430, 600, 820, 1280 and 1440px in both themes, with CSS root-font
-stress at 320/600px and read-only/stale 393px states. It covers partial stock,
-alternate printings, zero and unknown prices, unknown postage, add-ons, unread
-shops and a recommendation differing from the cheapest-card split. Native
-Other ways controls, intercepted exact clipboard contents and a cancelled order
-preview retain their existing guards and price-free hand-off. Preview replies
-are synthetic; no final order, queue change or retailer fetch is allowed. Phone
-and enlarged-text screenshots require visual inspection.
-
 `--check` does not start any application processes. `--smoke` captures a desktop
-board in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
+paired result in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
 cases (12 cases total); the editor suite still runs its complete interaction
 sequence. `--suite` selects one suite.
-The opt-in 40-case `composition` suite adds populated Commander/casual Overview,
+The opt-in 38-case `composition` suite adds populated Commander and casual Cards tabs,
 multi-deck library and empty/failed states at short phone, tablet, laptop and QHD
 sizes in both themes. Its `--smoke` subset is 20 matched deck and library captures,
 including library work areas at a consistent 80px top clearance. Top-of-page
 captures retain the synthetic stale-table warning; the scrolled captures expose
 the actual rows/detail instead of inferring composition from hidden content.
-The complete suite also captures QHD Commander Overview in both themes, the populated Played at home line and guide
+The complete suite also captures the QHD Commander Cards tab in both themes and the written guide
 after scrolling, tests native library selection, and confirms the saved Commander
-deck response is unchanged. Its fixtures use the ordinary deck, guide and Game log
+deck response is unchanged. Its fixtures use the ordinary deck and guide
 readers, with invented records and placeholder art. Scores and a realistic mana
 base are not being assessed. `all` retains the original capture/editor suites;
 run `composition` separately when changing these page compositions.
@@ -179,19 +184,21 @@ themes, including enlarged text. Exact, capped, partially unknown and wholly
 unknown anonymous work summaries must fit their containers. Responses are
 intercepted; no run is started or stopped and no household data is read.
 
-The opt-in `forge-pods` suite checks native four-deck selection, reviewed Check
-and Start requests, global run progress, simulation-policy guidance and complete
+The opt-in `forge-pods` suite opens the pod chooser on a Commander deck, checks that
+the selected deck keeps its seat, and chooses three opponents. It checks reviewed
+Check and Start requests, global run progress, simulation-policy guidance and complete
 or partial win shares at phone, tablet and desktop widths in both themes. Every
 pod response is intercepted in the browser: no Forge game or inventory/state
 write reaches the fixture. Screenshots still need visual inspection, and this
 does not qualify real Forge or physical devices.
 
-The opt-in `crosscheck` suite exercises the new second-simulator section on the
-Testing tab, in light and dark at phone, tablet and desktop widths. Ready saved
+The opt-in `crosscheck` suite exercises the XMage cross-check on the deck's Analysis
+tab, in light and dark at phone, tablet and desktop widths. Ready saved
 results, an unavailable engine, running and partial games, failed reads and
 loading states use explicitly intercepted synthetic responses. It checks that
 the collapsed section makes no request, the opponent picker remains usable and
-the two scores stay separate. No engine or database write is made; these
+the two scores stay separate. Opening an earlier receipt shows its frozen opponent,
+list ID, completed games and unfinished games. No engine or database write is made; these
 captures qualify rendering only, not native XMage behavior or device acceptance.
 
 The opt-in 58-case `shell-layout` suite measures header siblings, search form/input,
@@ -251,15 +258,15 @@ Reload requires explicit Resume and must retain exactly the local checking draft
 the saved receipt response stays unchanged. No preview or arrival write is allowed.
 
 The opt-in `families` suite covers Collection Find/Card list, Shopping, Tokens,
-accessories, Game log, Activity, Settings and Wishlist in both themes at phone,
-tablet and desktop widths. Its 116 cases include empty primary lists, unavailable
-and pending GET responses; `--smoke` captures 42 cases. Settings additionally covers
+accessories, Activity, Settings and Wishlist in both themes at phone,
+tablet and desktop widths. Its 104 cases include empty primary lists, unavailable
+and pending GET responses. The smoke run captures 38 cases. Settings additionally covers
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
 panel/control bounds, vertical scrolling and focus within each selected section.
 A round trip through the four sections preserves an unsaved form entry. The Card
-list walkthrough opens Storage forecast and checks its assumptions and exclusions.
+list walkthrough opens **Storage capacity** and reads the current count against the box’s limit.
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
 inventory. A token search preference is checked through browser reload.
@@ -268,7 +275,7 @@ The opt-in `zoom` suite uses fresh owned Chrome profiles below the private runti
 to compare 100% and 200% **actual browser page zoom** at fixed physical window sizes.
 It requires CDP zoom=2, a halved CSS layout viewport, doubled CSS-to-device scale
 and unchanged outer window width; unsupported browser preferences fail the suite.
-It uses the same origin/write guards as the other suites. All 13 task/page families
+It uses the same origin/write guards as the other suites. All 12 task/page families
 are captured in both themes; native editor Remove/Undo/More and a long blocked Save
 review preserve the saved deck. This is desktop Chromium page zoom, separately
 from CSS root-font stress, OS text scaling or physical Safari/touch acceptance.
@@ -283,8 +290,7 @@ script can also be invoked by its full path from another working directory.
 
 The capture matrix uses both themes and DPR 2:
 
-- Popular decks with complete, partial, changed-list, older-engine and unreadable
-  synthetic rows at 1440px, 320px and a short 393×700 viewport.
+- A completed paired test with its overall difference, range and stopping point at 1440px, 320px and a short 393×700 viewport.
 - Failed/running variant results, a member result, and failed/stale pair results.
 - Receipt Pictures at exactly 429, 430, 999 and 1000 CSS pixels, independently
   with fine and coarse pointer emulation. One local checkbox is selected to
@@ -295,14 +301,14 @@ The capture matrix uses both themes and DPR 2:
   390px coarse and 1440px fine, plus unknown-count sheets at 390px. Known-zero
   and positive-count tiles are checked too. Saved Wishlist digests stay unchanged;
   explicit sheet closure reopens saved values. No final Save is clicked.
-- Library How to play at 1440px and copied guide destinations at 390px: Overview,
+- Library How to play at 1440px and copied guide destinations at 390px: Cards,
   guide focus and sticky clearance, plus desktop Back/Forward, in both themes.
 
 Capture and composition measurements include bounded element text, typography,
-spacing and board/editor row allocations. Absent samples remain null; they are
+spacing and editor row allocations. Absent samples remain null; they are
 not evidence about an element's appearance. The matrices retain explicit viewport,
 pointer and theme settings, including the existing QHD root enlargement.
-Native board/receipt help disclosures are opened and closed through their summaries
+Native paired-test and receipt help disclosures are opened and closed through their summaries
 after each PNG, retaining the local receipt selection. Coarse receipt recovery must
 measure at least 44px; root-font editor identity/printing must retain at least 80%
 of the row width. These bounded assertions do not qualify every page or device.
@@ -328,10 +334,17 @@ member identity transport are fixtures, not measured games or authentication.
   temporary runtime. The worker denies external Python socket/DNS operations,
   database/download/worker access and subprocess launches. These are process-local
   accident guards, not an OS sandbox or protection against malicious code.
-- The worker refuses every HTTP mutation except `POST /api/deck/check`, which is
-  a dry run. The browser also blocks external page requests and all other writes,
-  including visits and simulation starts. Browser background networking is
-  disabled; this is not an OS-wide network isolation claim.
+- The worker and browser permit dry-run deck checks. The dedicated
+  `packing-checklist` suite also permits packing previews, checklist saves,
+  kit assignments, build confirmation and take-apart on its temporary inventory.
+  It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
+  context and reserving and releasing the chosen card at home and in a personal collection.
+  Each collector opens their own deck box in Sleeves & boxes and checks its quantity and capacity.
+  Both collectors review the source, destination and recorded printing of a transfer,
+  confirm it and check the same copy in its new box. Their Card list and Storage map show
+  the current over-capacity container. Headless print media checks the card-size deck
+  labels and the household’s shared label for a two-deck product with a stubbed print dialog.
+  The browser blocks external page requests, visits and simulation starts.
 - Each browser context has a temporary profile. The helper never attaches to the
   user's Chrome, copies cookies or changes a visible browser's settings.
 - Normal completion, helper failures and Ctrl+C request cooperative browser and
@@ -354,8 +367,7 @@ available for other work throughout a headless run.
 
 The checked-in JSON adapters are deliberately invented renderer inputs. Scores,
 ordering and repeated explanatory prose are not evidence about production results.
-Some board Details destinations are not seeded, pair deep detail is sparse, and a
-failed variant retains illustrative result rows. These cases exercise renderer
+Pair detail is sparse and a failed variant retains illustrative result rows. These cases exercise renderer
 branches; do not report those adapter choices as application defects.
 
 The synthetic identity transport lets ordinary own-space permission checks run,

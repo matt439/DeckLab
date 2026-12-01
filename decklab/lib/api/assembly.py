@@ -6,7 +6,7 @@ from functools import partial
 import traceback
 
 from decklab.lib import accessories, cards, decks, inventory, pool, spaces, tokens
-from . import assembly_counters, common
+from . import assembly_counters, common, guard
 from .assembly_ticks import token_packing_keys
 from .assembly_tokens import row_pictures, with_pictures
 from .carddata import _require_cards
@@ -16,6 +16,7 @@ from . import assembly_sections
 from .opponents import add_usual_opponents, usual_opponent_ids
 
 MAX_DECKS = 12
+OTHER_COLLECTION = "You can only pack decks in your own collection."
 
 
 TOKEN_UNAVAILABLE = "Token data is being rebuilt; refresh in a minute."
@@ -41,18 +42,18 @@ def _deck_tokens(deck_id, version, sections, inv, inc, held=None):
         return {"error": TOKEN_FAILED}
 
 
-def _token_sources():
+def _token_sources(space):
     """(owned token cards, pending token rows, failed, dice sources). Tokens are always optional, so a read
     that fails is logged and the plan carries on with no token cards: failed says to show every
     deck's tokens as unavailable rather than as none owned."""
     try:
-        inv = tokens.read()
-        incoming, _ = tokens.incoming()
+        inv = tokens.read(space=space)
+        incoming = tokens.incoming()[0] if space == spaces.HOME else []
         source = inv, incoming, False
     except Exception:
         common._log("The token cards couldn't be read for the plan:\n" + traceback.format_exc())
         source = tokens.Inventory(), [], True
-    return *source, assembly_counters.read_sources()
+    return *source, assembly_counters.read_sources(space)
 
 
 def _participant_tokens(deck_id, version, sections, sources, holds):
@@ -166,15 +167,36 @@ def _kit(summary, sections, inv, usage, owners=None):
     every deck in it; None when it can't be worked out) and its sleeves as
     words: the accessory's label, older free text as written, or "Not
     recorded" ("Not recorded for this product")."""
-    missing = "Not recorded" if summary["id"].startswith(("casual/", "commander/")) \
-        else "Not recorded for this product"
+    missing = "Not recorded for this product" if summary["id"].startswith(("product/", "pairing/")) else "Not recorded"
     try:
         from .accessories import read_kit
-        kit = read_kit(summary["id"], sections, inv=inv, usage=usage)
+        kit = read_kit(summary["id"], sections, inv=inv, usage=usage, owners=owners)
     except Exception:           # the plan still works; the log has the details
         common._log("The assembly plan's accessories couldn't be worked out:\n" + traceback.format_exc())
         return missing, None
     return (kit["sleeves"]["label"] if kit["sleeves"] else missing), kit
+
+
+def packing_space(profile=False):
+    """The collector's editable inventory. An unnamed trusted script uses home."""
+    viewer = guard.viewer()
+    if profile is False:
+        profile = viewer
+    elif not guard.script() and (viewer or {}).get("id") != (profile or {}).get("id"):
+        raise ApiError(403, OTHER_COLLECTION)
+    space = (profile or {}).get("space") or spaces.HOME
+    guard.require_space_write(profile, "collection.edit", space)
+    return space
+
+
+def _check_selection_space(deck_id, space):
+    # Refuse a foreign id without resolving its list, even when the deck is Public.
+    try:
+        selected_space, _, _ = spaces.split_deck_id(deck_id)
+    except ValueError:
+        raise ApiError(400, "Bad deck id") from None
+    if selected_space != space or spaces.space_of(inventory.resolve_deck_id(deck_id)) != space:
+        raise ApiError(403, OTHER_COLLECTION)
 
 
 def assembly_view(deck=None, version="target"):
@@ -211,28 +233,28 @@ def assembly_view(deck=None, version="target"):
     summary already read, independent of the selected list/physical recipe. None is unknown;
     [] is known colourless. No extra deck or inventory read is made for that decoration.
 
-    A selected built ordinary home deck has "take_apart": the current physical snapshot (or
+    A selected built ordinary deck has "take_apart": the current physical snapshot (or
     legacy built list), all sections and installed markers, packed token cards and visible kit.
     It supplies the deck SHA for an ordinary explicit status save; no checklist read changes it.
 
     "storage_locations" (assembly_locations, E8-S22) says where the cards pulled from storage or
-    put back are kept, from home's collection rows' recorded locations.
+    put back are kept, from this collection's recorded locations.
 
-    The plan is the home pool's: 403 for anyone outside the home
-    (guard.require_sees_home_records), here and in assembly_preview."""
-    from . import guard
-    guard.require_sees_home_records()
+    The plan and its deck choices use the viewer's own editable collection."""
+    space = packing_space()
+    if deck:
+        _check_selection_space(deck, space)
     _require_cards()
     try:
         # One inventory snapshot: the request's (server_http pins one per request).
-        summaries = decks.list_decks()
-        opponents = usual_opponent_ids(summaries)
+        summaries = decks.list_decks(only_space=space)
+        opponents = usual_opponent_ids(summaries, include_pairings=space == spaces.HOME)
         pairings = {deck_id: ids for deck_id, ids in opponents.items() if deck_id.startswith("pairing/") and ids}
-        summaries.extend(item for item in decks.beginner_box_pairings() if item["id"] in pairings)
+        if pairings:
+            summaries.extend(item for item in decks.beginner_box_pairings() if item["id"] in pairings)
         add_usual_opponents(summaries, opponents)
         choices = [{key: item.get(key) for key in ("id", "title", "versions", "status", "error", "usual_opponents")}
-                   for item in summaries if item.get("space", "home") == "home"
-                   and not item.get("trial")]     # a trial deck (E3-S39): a precon not owned, never built
+                   for item in summaries if not item.get("trial")]  # trial precons cannot be packed
         for choice in choices:
             choice["sideboards"] = {}
             if choice["id"].startswith(("product/", "pairing/")):
@@ -243,7 +265,9 @@ def assembly_view(deck=None, version="target"):
                         decks.load_deck(choice["id"], selected_version))
                 except (decks.DeckFileError, decks.DeckNotFound, OSError):
                     pass
-        selected = [{"id": deck, "version": version}] if deck else []
+        # Older links may name the archived list. Open the current plan; the
+        # box check and take-apart projections still use the recorded contents.
+        selected = [{"id": deck, "version": "target" if version == "owned" else version}] if deck else []
         answer = _preview(selected)
         answer["choices"] = choices
         answer["usual_opponents"] = pairings
@@ -256,13 +280,8 @@ def assembly_preview(body):
     """POST /api/assembly/preview {decks:[{id,version}]}: no files are written."""
     data = _parse_body(body)
     _keys(data, ("decks",), ("profile",))
-    # It writes nothing, so anyone may ask (guard.py's "run"); a profile given must be a real one.
-    from . import guard
     from .settings import _writer
     profile = _writer(data) if "profile" in data else guard.viewer()
-    guard.require(profile, "run")
-    guard.require_sees_home_records()
-    _require_cards()
     try:
         return _preview(data["decks"], profile=profile)
     except (ValueError, OSError, csv.Error) as error:
@@ -270,28 +289,40 @@ def assembly_preview(body):
 
 
 def _preview(selected, profile=False):
+    space = packing_space(profile)
+    profile = guard.viewer() if profile is False else profile
     if not inventory.is_pinned():
         with inventory.pinned():
-            return _preview(selected, profile=profile)
+            return _preview_in_space(selected, profile, space)
+    return _preview_in_space(selected, profile, space)
+
+
+def _preview_in_space(selected, profile, space):
     if not isinstance(selected, list) or len(selected) > MAX_DECKS:
         raise ApiError(400, f"Choose up to {MAX_DECKS} decks")
-    p, participants, aliases, unresolved = pool.load_pool(), [], set(), {}
+    for choice in selected:
+        if not isinstance(choice, dict):
+            raise ApiError(400, "Each selected deck needs an id and version")
+        _keys(choice, ("id", "version"), ("sideboard", "prefer"))
+        _check_selection_space(choice["id"], space)
+    _require_cards()
+    p, participants, aliases, unresolved = pool.for_space(space), [], set(), {}
     pictured = {}               # a name as a list writes it -> its first line, for the plan's pictures
     selections, recipes = [], {}
     inv = usage = None
-    token_sources = _token_sources()
-    token_holds = held_tokens(token_sources[0])
-    from . import guard
-    owners = guard.accessory_readers()
+    token_sources = _token_sources(space)
+    token_holds = held_tokens(token_sources[0], space)
+    owners = guard.accessory_readers(profile)
     sees = owners is None or bool(owners)
     if selected and sees:
         inv = accessories.read()
         usage = accessories.holders(inv)
     for choice in selected:
-        if not isinstance(choice, dict):
-            raise ApiError(400, "Each selected deck needs an id and version")
-        _keys(choice, ("id", "version"), ("sideboard", "prefer"))
         summary, intended = _deck_sections(choice["id"], choice["version"])
+        if summary.get("space", spaces.HOME) != space:
+            raise ApiError(403, OTHER_COLLECTION)
+        if summary.get("trial"):
+            raise ApiError(400, "A trial deck cannot be packed.")
         sections = assembly_sections.recipe(choice, summary, intended)
         normalized = {"id": summary["id"], "version": choice["version"]}
         if "sideboard" in choice:
@@ -300,10 +331,6 @@ def _preview(selected, profile=False):
             normalized["prefer"] = choice["prefer"]
         selections.append(normalized)
         recipes[summary["id"]] = sections
-        if summary.get("space", "home") != "home":
-            # One plan moves cards within one collection: the home pool's (lib/spaces.py).
-            raise ApiError(400, f"{summary['title']} is in a person's own collection: Build decks is for "
-                                f"the home decks")
         own_ids = pool.self_ids(summary["id"])
         if aliases & own_ids:
             raise ApiError(400, "A physical deck or product half can be selected only once")
@@ -362,8 +389,10 @@ def _preview(selected, profile=False):
     from .assembly_markers import plan_standins
     answer = plan_standins(p, participants, aliases, unresolved, profile,
                           partial(plan_counts, priorities=priorities), priorities=priorities)
-    from .assembly_products import annotate
-    answer = annotate(answer, p, inventory.current())
+    answer["space"] = space
+    if space == spaces.HOME:
+        from .assembly_products import annotate
+        answer = annotate(answer, p, inventory.current())
     from . import assembly_printings
     answer = assembly_printings.annotate(answer, p)
     from . import box_check_printings
@@ -399,7 +428,9 @@ def _preview(selected, profile=False):
     from .assembly_completion import decorate
     answer = decorate(answer, selections, profile)
     from .assembly_takealong import project as take_along
-    answer["take_along"] = take_along(answer, inv, profile)
+    answer["take_along"] = take_along(answer, inv, profile, dice=token_sources[3])
+    from .assembly_checklist import plan_key
+    answer["plan_key"] = plan_key(answer)
     return answer
 
 
@@ -485,5 +516,5 @@ def plan_counts(p, participants, aliases, unresolved, *, priorities=None):
                        for item in participants], "rows": rows, "totals": totals,
             "ready": bool(participants) and confirmed and not totals["waiting"] and not totals["missing"],
             "counts_confirmed": confirmed, "unresolved": sorted(unknown), "warnings": _scrub(warnings),
-            "note": "Checking cards saves shared progress. Mark as built saves the assembled lists; "
+            "note": "Checking cards saves your checklist. Mark as built saves the assembled lists; "
                     "other built decks stay reserved."}

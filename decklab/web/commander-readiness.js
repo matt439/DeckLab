@@ -71,7 +71,7 @@ function comboWords(m) {
 }
 
 /** What the two-card combo check found, for What opponents will face, (unlabelled, under its own check
- * line) the Stats tab's Commander rules and (item drawing each combo as text) the printed play sheet. */
+ * line) the Commander rules in Analysis and (item drawing each combo as text) the printed play sheet. */
 function comboFindings(br, group, labelled = true, item = (m) => comboItem(m, group)) {
   const check = comboCheck(br);
   const line = (text) => el("p", {}, labelled ? el("b", { text: "Two-card combos: " }) : null,
@@ -228,11 +228,11 @@ function commanderCheckIssue(data, facts) {
   const issue = el("div", { class: "box box-warn" }, el("h3", { class: "box-head", text: heading }));
   if (broken && k.problems?.length) issue.append(el("p", { text: k.problems[0] }));
   if (broken && (!facts || facts.incomplete)) issue.append(el("p", { text: "The bracket checks are also incomplete." }));
-  issue.append(el("a", { class: "btn btn-secondary", text: "Check deck", href: versionHref(data, data.version, { tab: "stats" }),
+  issue.append(el("a", { class: "btn btn-secondary", text: "Review rules", href: versionHref(data, data.version, { tab: "analysis" }),
     onclick: event => {
       if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
-      openDeckTab("stats", { to: k ? "h-commander" : "sec-stats" });
+      openDeckTab("analysis", { to: k ? "h-commander" : "sec-stats" });
     } }));
   return issue;
 }

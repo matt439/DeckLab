@@ -1,8 +1,7 @@
 /* Deck Lab's page: Settings (#/settings, decklab/UI-REVIEW.md 2.2), an admin's page. Who may start Forge
 simulations and how many Forge workers the PC uses (GET/PUT /api/simulations, lib/api/simulations.py), Visits
 (GET /api/visits, lib/api/visits.py: who has used Deck Lab, when, and the pages they opened), database-maintenance
-history (GET /api/settings/maintenance, lib/api/maintenance.py; reading runs no jobs), the shops' postage
-(settings-postage.js, E5-S27), the currency and price-check shops (settings-pricing.js, E11-S53), and About Deck Lab:
+history (GET /api/settings/maintenance, lib/api/maintenance.py; reading runs no jobs), the currency and price-check shops (settings-pricing.js, E11-S53), and About Deck Lab:
 the running server's version, Check for updates, the card data, price provenance and Restart Deck Lab (settings-restart.js).
 About also gets one "Reference facts to review" line when a
 hand-maintained fact group (bracket rules, Karsten's figures, EDHREC's page layout...) is due a review
@@ -28,25 +27,133 @@ function showTerminology() {
     ["Building", "A deck you are assembling. You can choose its kit, but it reserves no cards yet."],
     ["Built", "A physical deck whose copies are held for it."],
     ["Planned list", "The list you want, including cards you may still need to get."],
-    ["Alternative list", "Another version of the deck. Check which copies are free now and which are on the way before bringing it to play."],
+    ["Archived Alternative list", "On Cards, read the second list from an older deck. Public readers see the cards and any substitution notes previously shared in the write-up. The deck’s own collection can also read the original text."],
     ["Packed in this box", "The recorded list in a physical deck box. Its copies are held for that deck until its build changes."],
     ["Substitute card", "A card you choose instead of another in a deck list."],
     ["Physical placeholder", "A marker you pack instead of the actual card."],
+    ["Pack decks", ["In your ", el("a", { href: "#/collection", text: "Collection" }),
+      ", choose Pack decks to see which deck gets each loose copy. For a transfer, check the card and both deck names, then confirm the build once you’ve moved the copy. Reopen Pack decks under the same profile to resume your checklist."]],
     ["Check physical cards", ["For loose cards, open the ", el("a", { href: "#/collection?view=map", text: "Collection storage map" }),
-      " and choose a section. For a deck box, choose one of your ", el("a", { href: "#/library?status=built", text: "built decks" }),
-      " and open Packed in this box on its Overview."]],
+      " and choose a section to count. The ", el("a", { href: "#/collection?view=rows", text: "Card list" }),
+      " shows current storage use and flags containers over capacity. To check or label a deck box, choose one of your ",
+      el("a", { href: "#/library?status=built", text: "built decks" }), " and open Packed in this box on the Cards tab."]],
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
-    ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
-    ["Availability needs updating", ["A saved count is out of date. Open ", el("a", { href: "#/library?tables=1", text: "Availability needs updating in Decks" }),
-      " to recalculate it from the recorded collection."]],
-    ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or test a change in optional computer games."]]
+    ["Purchase list", ["In ", el("a", { href: "#/shopping", text: "Shopping" }),
+      ", choose one or more of your decks. Each available copy counts once. Review the quantities and copy the list. From a deck, Find and buy cards opens Shopping with that deck selected."]],
+    ...(seesHomeInventory(state.may) ? [["Orders and deliveries", ["Queueing a card records what you want to buy. Record an order when you place it. Incoming cards cover purchase needs and become available to pack when you receive them in ",
+      el("a", { href: "#/shopping?view=orders", text: "Orders & deliveries" }), "."]]] : []),
+    ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
+    ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
+    ["Test this deck", "In Analysis, test the saved list against Forge’s standard outside opponents in 1v1 games. Choose the four-player option for a Commander pod, or cross-check a compatible saved opponent with XMage."],
+    ["Test this change", "Compare an eligible same-size edit with the saved list on the same opponents and games. Review the estimated time before starting. Open Active and unfinished runs in Deck tests to see progress or return to interrupted work."]
   ];
   const main = clear($("#main"));
   add(main, [pageHead({ title: routeH1("help") }),
     el("section", {class: "panel"}, el("dl", {}, words.map(([term, meaning]) =>
       [el("dt", {}, el("strong", {text: term})), el("dd", {}, meaning)])),
-    el("p", {}, el("a", {href: "#/library", text: "Back to Decks"})))]);
+    el("p", {}, el("a", {href: "#/library", text: "Back to Decks"}))),
+    el("section", { class: "panel", "aria-labelledby": "help-game-history" },
+      el("h2", { id: "help-game-history", text: "Game history" }),
+      el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
+      gameHistoryDownload()), state.profile ? recoverDeckDrafts() : null,
+    state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null]);
   afterRender();
+}
+
+function originalKitNotesDownload() {
+  const profile = state.profile.id;
+  return el("section", { class: "panel", "aria-labelledby": "help-kit-notes" },
+    el("h2", { id: "help-kit-notes", text: "Your original accessory notes" }),
+    el("p", { text: "Download notes on accessories that belonged to you before the household kit was combined." }),
+    viewerDownload("Download accessory notes (JSON)", "Accessory notes",
+      `/api/accessories/original-notes?profile=${encodeURIComponent(profile)}`, data => {
+        if (data.version !== 1 || data.profile !== profile || !Array.isArray(data.notes)) {
+          throw new Error("Reopen Help under the account that owned the accessories.");
+        }
+        if (!data.notes.length) return "No original accessory notes were found for this account.";
+        downloadJsonFile(data, "decklab-accessory-notes.json");
+        return "Download requested.";
+      }));
+}
+
+/** Read a kept draft and the matching device draft under the same profile used by the editor. */
+function recoverDeckDrafts() {
+  const profile = state.profile, space = ownSpace(), token = routeToken, hash = location.hash;
+  const panel = el("section", { class: "panel", "aria-labelledby": "help-drafts" },
+    el("h2", { id: "help-drafts", text: "Your deck drafts" }),
+    el("p", { text: "Recover your unsaved card lists and notes, including drafts for decks you can no longer edit." }));
+  const open = el("button", { type: "button", class: "btn btn-quiet", text: "Recover a deck draft", onclick: choose });
+  panel.append(open);
+  const current = () => state.profile === profile && routeToken === token && location.hash === hash && panel.isConnected;
+  async function choose() {
+    if (!current() || !open.isConnected) return;
+    open.remove();
+    const kind = el("select", {}, [
+      ["scratch", "New deck from scratch"], ["target", "Changes to a Planned list"],
+      ["owned", "Changes to an Alternative list"], ["copy", "New deck copied from a deck"]
+    ].map(([value, text]) => el("option", { value, text })));
+    kind.value = "scratch";
+    const names = el("datalist", { id: "draft-deck-names" });
+    const deck = el("input", { type: "text", list: "draft-deck-names", placeholder: "Choose a deck or paste its Deck Lab link" });
+    const which = el("label", { class: "field", hidden: true }, "Original deck", deck);
+    const message = el("p", { class: "sub", role: "status" });
+    const download = el("button", { type: "button", class: "btn", text: "Download draft (JSON)", onclick: recover });
+    const changed = () => {
+      which.hidden = kind.value === "scratch";
+      message.textContent = "";
+    };
+    kind.addEventListener("change", changed);
+    deck.addEventListener("input", changed);
+    panel.append(el("label", { class: "field" }, "Draft to recover", kind), which, names, download, message);
+    kind.focus();
+    // Suggestions are optional. A pasted link works for a pairing or an older source too.
+    try {
+      const library = await api("/api/decks");
+      if (current()) for (const d of library.decks) names.append(el("option", { value: d.id, label: d.title }));
+    } catch (_) { /* The profile-scoped draft endpoint checks the selected source on download. */ }
+
+    async function recover() {
+      if (!current() || download.disabled) return;
+      const mode = kind.value, input = deck.value.trim();
+      let id = input;
+      const fragment = input.indexOf("#/");
+      if (fragment >= 0) {
+        const query = new URLSearchParams(input.slice(fragment + 2).split("?")[1] || "");
+        id = addressDeckId(query.get("id") || query.get("from"));
+      }
+      if (mode !== "scratch" && !id) { message.textContent = "Choose the original deck or paste its link."; return; }
+      const ed = mode === "copy" || mode === "scratch"
+        ? { profile: profile.id, mode: "new", space, from: mode === "copy" ? id : null }
+        : { profile: profile.id, mode: "edit", id, version: mode };
+      const at = keptDraftAt(ed);
+      kind.disabled = deck.disabled = download.disabled = true;
+      message.textContent = "Reading your draft…";
+      try {
+        const answer = await api(at.read);
+        if (!current()) return;
+        if (answer.profile !== profile.id) throw new Error("Reopen Help under the account that made the draft.");
+        const matches = ed.mode === "edit" ? (answer.id === ed.id || answer.requested_id === ed.id && answer.aliases?.includes(ed.id))
+          && answer.version === ed.version
+          : answer.space === space && (answer.source || null) === ed.from;
+        if (!matches || typeof answer.available !== "boolean") throw new Error("The draft response could not be verified.");
+        const device = readDraft(ed.mode === "edit" ? {...ed, id: answer.id} : ed), kept = answer.draft || null;
+        const older = ed.mode === "edit" ? (answer.aliases || []).map(id => ({id, device: readDraft({...ed, id})}))
+          .filter(row => row.device) : [];
+        if (!device && !kept && !older.length) {
+          message.textContent = "No draft was found for this choice. A device-only draft is on the browser where you edited it.";
+          return;
+        }
+        downloadJsonFile({ format_version: 1, profile: profile.id, ...at.body, ...(ed.mode === "edit" ? {id: answer.id} : {}),
+          device, kept, ...(older.length ? {earlier_addresses: older} : {}) }, "decklab-deck-draft.json");
+        message.textContent = "Draft downloaded.";
+      } catch (error) {
+        if (current()) message.textContent = `Couldn't recover this draft. ${error.message}`;
+      } finally {
+        if (current()) kind.disabled = deck.disabled = download.disabled = false;
+      }
+    }
+  }
+  return panel;
 }
 
 function settingsGroup(part, title, panels) {
@@ -86,7 +193,6 @@ function showSettings(params, token) {
         el("div", { id: "sim-loading" }, loadingBox("Loading the simulations setting…", { small: true }))),
       commanderNightSettings()]],
     ["buying", "Buying", [
-      typeof settingsPostagePanel === "function" ? settingsPostagePanel() : null,
       typeof settingsPricingPanel === "function" ? settingsPricingPanel() : null]],
     ["people", "Members & visits", [
       settingsMembersPanel(),
@@ -142,12 +248,12 @@ function showSettings(params, token) {
   add(main, [pageHead({ title: routeH1("settings") }), nav, ...sections.map(section => section.group)]);
   byId("sim-settings").hidden = true;
   afterRender();
-  nav.openPart(params?.get("part"));
+  const part = params?.get("part");
+  nav.openPart(part === "postage" ? "buying" : part);
   if (state.simulations) renderSimulations(state.simulations);
   if (state.status) renderVersionStatus(state.status);
   settingsSimulations(token);
   loadCommanderNightSettings(token);
-  if (typeof loadPostageSettings === "function") loadPostageSettings(token);
   if (typeof loadPricingSettings === "function") loadPricingSettings(token);
   loadSettingsMembers(token);
   loadSettingsMaintenance(token);
@@ -346,7 +452,7 @@ async function loadVisits(token) {
 /** A page a visitor opened, in words: its route's name, and its deck's title on a deck's pages (a deck the
  * viewer can't see comes with no id and a title such as "one of Jordan's decks"). */
 function visitPageName(page) {
-  const label = routeFor(page.route).label;
+  const label = page.route === "play" ? "At the table (retired)" : routeFor(page.route).label;
   if (page.deck) return `${label}: ${page.title || page.deck}`;
   return page.title ? `${label}: ${page.title}` : label;
 }

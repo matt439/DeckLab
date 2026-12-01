@@ -7,19 +7,15 @@ after the same store has read that format's policy, keeps legacy selection for t
 views but refuses every field run and field test, in words naming nobody. Fixture
 trees and stub stores only: no live database, configured connector or Forge game.
 """
-import json
-import subprocess
 import unittest
 from unittest import mock
 
 from decklab.lib import decks, state
-from decklab.lib.forge import ForgeError, field, field_exclusions as counts, field_membership, variants
+from decklab.lib.forge import ForgeError, field, field_exclusions as counts, variants
 from decklab.lib.forge import field_policy_overlay as overlay
 from decklab.lib.state import field_policy, pg_field_policy
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests import test_forge_field as fixtures
-from decklab.tests.test_deck_page_ui import PAGE
-from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 NAMES = ("Matt", "matt", "User1", "user1", "Alpha", "Beta", "Gamma", "casual/")
 
@@ -130,7 +126,7 @@ class ClosedTests(fixtures.FieldTestCase):
                         variants._opponent_entries(alpha, "field", None)
                     self.assertEqual(str(caught.exception), overlay.REFUSED)
                 self.assertEqual(self.fake.calls, [])
-        for sentence in (overlay.REFUSED, overlay.UNREADABLE, field_membership.CHOICES_UNREADABLE):
+        for sentence in (overlay.REFUSED, overlay.UNREADABLE):
             self.assertNamesNobody(sentence)
             self.assertNotIn("private", sentence)
 
@@ -156,69 +152,6 @@ class ClosedTests(fixtures.FieldTestCase):
         self.assertEqual(self.refused(store)[2], [overlay.REFUSED])
         self.assertEqual(self.refused(store)[2], [])
 
-    def test_membership_says_the_choices_cant_be_read_without_rows_or_counts(self):
-        store = Store(state.Unavailable("private database words"))
-        with state.use(store):
-            answer = field_membership.view(self.entry("casual/beta"))
-        self.assertEqual((answer["complete"], answer["rows"], answer["counts"]), (False, [], None))
-        self.assertEqual(answer["error"], field_membership.CHOICES_UNREADABLE)
-        self.assertIs(answer["choices_unreadable"], True)
-        with state.use(MemoryStore()):
-            answer = field_membership.view(self.entry("casual/beta"))
-        self.assertIs(answer["choices_unreadable"], False)
-        self.assertTrue(answer["complete"])
-        self.assertIs(field_membership.unavailable(self.entry("casual/beta"))["choices_unreadable"], False)
-
-
-SETUP = PAGE + """
-  clear(main);editor=null;state.profile={id:'matt',name:'Matt'};state.may=null;
-  routeToken=9;
-  const calls=[],writes=[];
-  apiWrite=async(...args)=>{writes.push(args);throw new Error('Unexpected write');};
-  const settle=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
-  const refusal="Home's saved field choices can't be read now, so the field can't be played.";
-"""
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class ClosedUiTests(unittest.TestCase):
-    def run_js(self, scenario):
-        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), SETUP + scenario, True]),
-                                capture_output=True, text=True, encoding="utf-8", timeout=30)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "ok")
-
-    def test_play_the_field_waits_and_says_why_while_the_choices_cant_be_read(self):
-        self.run_js("""
-          const ctx={id:'casual/test',version:'target',budget:'standard',token:routeToken};
-          const base={status:'none',forge:{ready:true},budgets:{}};
-          for(const [answer,blocked] of [[{...base,run_refused:refusal},true],[{...base,run_refused:null},false],
-              [base,false],[{...base,run_refused:''},false]]){
-            const box=fvPlayBox(ctx,answer);
-            const button=box.querySelector('[data-run]');
-            assert.equal(button.disabled,blocked);
-            assert.equal(box.textContent.includes(refusal),blocked);
-          }
-          const box=fvPlayBox(ctx,{...base,run_refused:refusal});
-          box.querySelector('[data-run]').click();await settle();
-          assert.equal(writes.length,0);
-        """)
-
-    def test_membership_shows_fixed_words_when_the_choices_cant_be_read(self):
-        self.run_js("""
-          const data=makePage();clear(main);location.hash=deckHref(data.summary.id,data.version)+'&tab=matchups';
-          deckScreen={data,view:{tab:'matchups'}};
-          api=async path=>{calls.push(path);return {deck:{id:data.summary.id,version:data.version,card_sha:'x'},
-            format:'Constructed',rows:[],counts:null,complete:false,error:'SECRET words',choices_unreadable:true};};
-          const details=fieldMembership(data);main.append(details);
-          details.open=true;details.fire('toggle');await settle();
-          assert(details.textContent.includes("Home's saved field choices can't be read now"));
-          assert(details.textContent.includes('field runs wait until they can be read'));
-          assert(!details.textContent.includes('SECRET'));assert(!details.textContent.includes('lists included'));
-          const button=details.querySelector('[data-field-membership-refresh]');
-          assert.equal(button.textContent,'Try again');assert.equal(button.disabled,false);
-          assert.equal(writes.length,0);
-        """)
 
 
 if __name__ == "__main__":

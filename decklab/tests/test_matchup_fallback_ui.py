@@ -79,9 +79,9 @@ class MatchupFallbackUiTests(unittest.TestCase):
               assert(!plain.textContent.includes('one process at a time'));
             }
           }
-          // A field run or a variant test's row (no sides) has no fallback of its own.
-          const coord = runningRow({key: 'field:opaque', kind: 'field', title: 'Field run of A', status: 'running',
-            done: 1, total: 4, link: '#/matchups', sides: null, fallback: FALLBACK});
+          // A benchmark's coordinator row (no sides) has no fallback of its own.
+          const coord = runningRow({key: 'gauntlet:opaque', kind: 'gauntlet', title: 'Forge 1v1 benchmark of A', status: 'running',
+            done: 1, total: 4, link: '#/deck?id=casual%2Fa&tab=analysis&part=gauntlet', sides: null, fallback: FALLBACK});
           assert.equal(fallbackOf(coord), null);
         """)
 

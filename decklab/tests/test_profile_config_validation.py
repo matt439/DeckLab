@@ -28,7 +28,7 @@ class ProfileConfigValidationTests(unittest.TestCase):
                   home("product", space="product"), home("matt")]
         before = copy.deepcopy(listed)
         parsed, issues = profiles.parse_with_diagnostics(listed)
-        self.assertEqual(parsed, profiles.parse([home()]))
+        self.assertEqual(parsed, [{**profiles.parse([home()])[0], "collector": False}])
         self.assertEqual([(issue["index"], issue["code"]) for issue in issues],
                          [(2, "entry_type"), (3, "invalid_id"), (4, "reserved_id"), (5, "duplicate_id"),
                           (6, "invalid_plays_as"), (7, "invalid_space"), (8, "invalid_space"), (9, "duplicate_id")])
@@ -68,6 +68,34 @@ class ProfileConfigValidationTests(unittest.TestCase):
         parsed, issues = profiles.parse_with_diagnostics(listed)
         self.assertEqual([p["id"] for p in parsed], ["matt"])
         self.assertEqual([(p["index"], p["code"]) for p in issues], [(1, "invalid_plays_as")])
+
+    def test_collector_selection_is_stable_and_preserves_every_profile(self):
+        single = {"id": "first", "name": "Collector", "role": "member"}
+        second = {"id": "second", "name": "Second"}
+        personal = {"id": "personal", "space": "personal", "name": "Personal"}
+        for entries, owner in (([single], "first"), ([single, {**second, "role": "admin"}], "second"),
+                               ([{**single, "plays_as": "first"}, second], "first"),
+                               ([single, second], None)):
+            for roster in (entries, list(reversed(entries))):
+                with self.subTest(ids=[p["id"] for p in roster], expected=owner):
+                    parsed = profiles.parse([*roster, personal])
+                    self.assertEqual([p["id"] for p in parsed], [p["id"] for p in roster] + ["personal"])
+                    self.assertEqual({p["id"] for p in parsed if p["collector"]},
+                                     {"personal", owner} if owner else {"personal"})
+                    self.assertEqual((profiles.home_collector(parsed) or {}).get("id"), owner)
+                    self.assertEqual("config_home_collector" in
+                                     profiles.role_warning_codes({"profiles": roster}), owner is None)
+
+    def test_partial_roster_does_not_grant_kit_or_collection_to_remaining_home_account(self):
+        parsed, issues = profiles.parse_with_diagnostics([home(name=42), home("second", role="member")])
+        self.assertTrue(issues)
+        self.assertEqual([p["id"] for p in parsed], ["second"])
+        self.assertFalse(parsed[0]["collector"])
+        self.assertIsNone(profiles.home_collector(parsed))
+        isolated = profiles.parse([home(), home("personal", space="personal", name=None)])
+        self.assertTrue(isolated[0]["collector"])
+        misspelled = profiles.parse([home(space="hmoe"), home("second", role="member")])
+        self.assertFalse(misspelled[0]["collector"])
 
     def test_retained_names_role_fallback_person_plays_as_and_email_rules_are_unchanged(self):
         listed = [home(name="", role="admin", emails=[" A@Example.com ", "a@example.com", "", 3, "\u212a@example.com"]),

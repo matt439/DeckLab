@@ -150,7 +150,6 @@ def simulate(sections, kind, games=DEFAULT_GAMES, turns=DEFAULT_TURNS, seed=None
         warnings.append(f"This deck has {size} cards to draw from, so from turn {size - 6} on the draw{play} "
                         "there's no card left to draw, and a real game would be lost then. Here those turns go on "
                         "without a draw, so the numbers for them mean little.")
-    from .whatif import choices
     return {
         "version": GOLDFISH_VERSION,
         "kind": kind,
@@ -171,7 +170,6 @@ def simulate(sections, kind, games=DEFAULT_GAMES, turns=DEFAULT_TURNS, seed=None
         "definitions": dict(DEFINITIONS),
         "warnings": warnings,
         "sources": {k: dict(v) for k, v in SOURCES.items()},
-        "land_trials": choices(sections, kind),
     }
 
 
@@ -198,6 +196,17 @@ def saved_result(key, cache_dir=None):
         return None
     if (isinstance(result, dict) and result.get("cache_key") == key
             and result.get("version") == GOLDFISH_VERSION):
+        # Earlier v6 caches also saved the retired drills. Read the same baseline
+        # without sending their per-category histograms or land substitutions.
+        definitions, setups = result.get("definitions", {}), result.get("results", {})
+        if not isinstance(definitions, dict) or not isinstance(setups, dict):
+            return None
+        result.pop("land_trials", None)
+        definitions.pop("category_casts", None)
+        for setup in setups.values():
+            if not isinstance(setup, dict):
+                return None
+            setup.pop("categories", None)
         result["cached"] = result["saved"] = True
         return result
     return None

@@ -82,9 +82,9 @@ def replacements(body):
     if type(target) is not int or target != summary.get("target_bracket"):
         raise ApiError(409, "The Target bracket changed. Reload the deck before checking replacements.")
     version = data.get("version") or "target"
-    if version not in ("target", "owned"):
-        raise ApiError(400, "Choose target or owned")
-    source = deck.target if version == "target" else deck.owned
+    if version != "target":
+        raise ApiError(400, "Choose the current deck list")
+    source = deck.target
     if not source:
         raise ApiError(404, "This deck has no selected list")
     raw_cuts = data["cuts"]

@@ -1,4 +1,4 @@
-/* The finish bar presents existing shared progress; only packMarkBuilt saves assembled lists. */
+/* The finish bar presents checklist progress; only packMarkBuilt saves assembled lists. */
 "use strict";
 
 let packFinishSerial = 0;
@@ -35,7 +35,7 @@ function packUnsavedTicks(view) {
   return [...(view.progress?.pending.keys() || [])].filter(id => !optional.has(id)).length;
 }
 
-/** Shared progress that couldn't be read, or card or kit ticks that couldn't be saved. A failed save of
+/** Checklist progress that couldn't be read, or card or kit ticks that couldn't be saved. A failed save of
  * token ticks alone leaves its Retry beside the ticks, without holding the finish back. */
 function packProgressFailed(view) {
   const p = view.progress;
@@ -52,9 +52,11 @@ function packFinishAdvice(view, cards) {
   if (!count) return advice(completion.reason || "These lists are already marked built.");
   if (!completion.can_mark_built) return advice(completion.reason || "This plan can't be marked built yet.");
   if (view.finishError) return advice("Refresh the plan before trying again.", view.finish.error.querySelector("button"));
-  if (packProgressFailed(view)) return advice("Save shared progress before marking these decks built.", view.progressNote.querySelector("button"));
-  if (!view.progress?.loaded) return advice("Loading shared progress.");
-  if (packUnsavedTicks(view)) return advice("Saving shared progress.");
+  if (view.checklist?.conflict) return advice("Reopen your saved checklist before marking these decks built.", view.progressNote.querySelector("button"));
+  if (view.checklist?.review) return advice("Review the updated checklist before marking these decks built.", view.progressNote.querySelector("button"));
+  if (packProgressFailed(view)) return advice("Save your checklist before marking these decks built.", view.progressNote.querySelector("button"));
+  if (!view.progress?.loaded) return advice("Loading your checklist.");
+  if ((view.checklist?.busy && !view.progress.pending.size) || packUnsavedTicks(view)) return advice("Saving your checklist.");
   if (cards.every(t => t.done)) return advice("Cards checked. Mark the assembled lists as built when you're ready.");
   return advice("Check off the remaining cards, then mark the assembled lists as built here.", cards.find(t => !t.done)?.node);
 }
@@ -81,7 +83,7 @@ function packFinishClick(view, button) {
   focus.scrollIntoView({ block: "nearest" });
 }
 
-/** Update retained nodes, so polling never replaces a focused reason, primary, or meter.
+/** Update retained nodes, so saving never replaces a focused reason, primary, or meter.
  * ticks: those "All packed." needs, so never a token's. */
 function packUpdateBar(view, ticks, cards, other) {
   const sum = list => list.reduce((total, tick) => total + tick.count, 0);

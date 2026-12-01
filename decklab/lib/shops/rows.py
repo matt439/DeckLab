@@ -49,36 +49,9 @@ def shop_sets(listings):
     return sorted({fold_set(item.get("set")) for item in listings if isinstance(item, dict)} - {""})
 
 
-def history_scope(row, listings):
-    """(the row to pick as, the listings to pick from) for a price history of row's own printing
-    and finish: an exact row as itself; any other row wanting foil or etched only that finish's
-    listings, of any printing; any other row every listing, as an any-printing row. row None (no
-    row named) is an any-printing row."""
-    listings = [item for item in listings or () if isinstance(item, dict)]
-    if row is None:
-        return {"printing": "any"}, listings
-    if exact(row):
-        return row, listings
-    wanted = finish(row)
-    if wanted in ("foil", "etched"):
-        listings = [item for item in listings if item.get("finish") == wanted]
-    return {"printing": "any"}, listings
-
-
-def scope_words(row):
-    """A history's scope in words: "LTC 12 foil", "any foil printing", "any printing"."""
-    if row is None:
-        return "any printing"
-    wanted = finish(row)
-    if exact(row):
-        return f"{str(row['set']).strip().upper()} {str(row['collector_number']).strip()} {wanted}"
-    return f"any {wanted} printing" if wanted in ("foil", "etched") else "any printing"
-
-
 def is_token(row):
     """True for a token or reminder row: one already marked (is_token), else by positive evidence
-    in the card index (its printing is a token's, or its name is only a token face's), as
-    Shopping's own test (lib/api/shopping_missing.is_token). False without the card data."""
+    in the card index (its printing is a token's, or its name is only a token face's)."""
     if row.get("is_token"):
         return True
     from decklab.lib import cards

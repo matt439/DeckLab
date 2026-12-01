@@ -106,15 +106,14 @@ class ComparisonBaselineUiTests(unittest.TestCase):
 
     def test_version_links_keep_the_baseline_and_history_falls_back_to_current_planned_list(self):
         self.run_js(r'''
-          const current=deckA(),old=oldRevision();current.versions=old.versions=['target','owned'];
+          const current=deckA(),old=oldRevision();current.versions=['target'];old.versions=['target','owned'];
           answers={'/api/compare/deck?':current,'/api/deck/revision?':old};await show(compareRevisionHref('casual/test',3));
           const groups=main.querySelectorAll('.compare-head').map(node=>node.querySelector('.segmented'));
-          const currentOwned=groups[0].querySelectorAll('a')[1].getAttribute('href');
+          assert(!groups[0]);
           const oldOwned=groups[1].querySelectorAll('a')[1].getAttribute('href');
-          assert(currentOwned.includes('av=owned')&&currentOwned.includes('br=3'));
           assert(oldOwned.includes('bv=owned')&&oldOwned.includes('br=3'));
           const rev={revision:3,date:'2026-10-06T12:00:00+00:00',op:'M',author:'Matt',change:{kind:'cards',cards:[],fields:[],lists:['owned'],size:{target:22,owned:22}}};
           const sheet=historySheet(rev,{may_save:false,retired:false,versions:['target']},'casual/test','owned',routeToken);
           const link=sheet.body.querySelectorAll('a').find(node=>node.textContent==='Compare stats with the deck now');
-          assert.equal(link.getAttribute('href'),compareRevisionHref('casual/test',3,'owned','target'));
+          assert.equal(link.getAttribute('href'),compareRevisionHref('casual/test',3,'owned'));
         ''')

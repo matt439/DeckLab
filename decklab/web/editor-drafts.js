@@ -76,43 +76,66 @@ function rebase(ed, view, mine, base) {
   const latest = view.lists[ed.version];
   let lists;
   let notes = [];
-  let starting = false;
-  if (mine.starting) {
-    // An owned-only version started here: it's all new, so it stays as it is.
-    lists = copyList(mine.lists);
-    starting = latest == null;
-    if (!starting) notes.push(`The latest version already has a ${listName("owned", true)}: saving replaces it with this one.`);
-  } else if (ed.version === "target" && typeof editorHasLinkedPromotion === "function" && editorHasLinkedPromotion(ed, mine, base)) {
+  if (typeof editorHasLinkedPromotion === "function" && editorHasLinkedPromotion(mine, base)) {
     lists = copyList(mine.lists); // The linked pair is reconciled together below, without quantity deltas.
   } else {
     ({ lists, notes } = reapplyList(base.lists, mine.lists, latest || {}));
   }
   const latestFields = pickFields(view.fields);
   const f = reapplyFields(pickFields(base.fields), { ...latestFields, ...mine.fields }, latestFields);
-  // The write-up: a section changed here keeps this text (the latest version's change to it is named).
+  // Keep edited notes when the latest save also changed them.
   const latestProse = proseOf(view);
   const prose = { ...latestProse };
-  for (const key of PROSE_KEYS) {
-    const was = (base.prose || {})[key] || "";
-    const now = (mine.prose || {})[key];
-    if (now == null || now === was) continue;
-    if (latestProse[key] !== was && latestProse[key] !== now) {
-      notes.push(`The ${key === "notes" ? "Notes" : "Substitutes"} write-up changed in the latest version too; yours is kept.`);
-    }
-    prose[key] = now;
+  const was = base.prose?.notes || "", now = mine.prose?.notes;
+  if (typeof now === "string" && now !== was) {
+    if (latestProse.notes !== was && latestProse.notes !== now) notes.push("Notes changed in the latest version too. Your draft keeps your edits.");
+    prose.notes = now;
   }
   Object.assign(ed, {
     view, sha256: view.sha256, title: view.title, kind: view.kind, sections: view.sections,
-    brackets: view.brackets || [], hasFileList: latest != null, starting,
+    brackets: view.brackets || [], hasFileList: latest != null,
     base: { lists: copyList(latest || {}), fields: latestFields, prose: latestProse },
-    lists, fields: f.fields, removed: [], accRows: null, prose, markCurrent: !!(mine.markCurrent && view.changed_on), ...editorPlayerKitSnapshot(mine),
+    lists, fields: f.fields, removed: [], accRows: null, prose, markCurrent: !!(mine.markCurrent && view.changed_on),
   });
+  restoreEditorKit(ed, mine);
   if (typeof rebaseEditorConsidering === "function") rebaseEditorConsidering(ed, view, mine, base, notes);
   return [...notes, ...f.notes];
 }
 
 
 // ------------------------------------------------------------------ drafts
+
+function draftHasPrivateSubstitutionEdit(draft) {
+  const text = draft?.prose?.substitutes;
+  return typeof text === "string" && text !== (draft.base?.prose?.substitutes || "");
+}
+
+/** Preserve the original private draft before its retired field is omitted from the editor. */
+function recoverPrivateEditorDraft(ed, opts, draft) {
+  const profile = state.profile, key = draftKey(ed), device = local.get(key);
+  const message = el("p", { class: "form-error", role: "status" });
+  const resume = el("button", { type: "button", class: "btn btn-primary", text: "Download original draft and resume",
+    onclick: () => {
+      if (!resume.isConnected || editor || ed.entryHash !== location.hash || ed.entryToken !== routeToken
+          || profile !== state.profile || ed.profile !== state.profile?.id) return;
+      if (local.get(key) !== device) {
+        message.textContent = "This draft changed in another tab. Reopen the editor to recover the latest copy.";
+        return;
+      }
+      try {
+        downloadJsonFile({ format_version: 1, profile: ed.profile, id: ed.id, version: ed.version,
+          ...(opts.keptDraft ? { kept: opts.kept?.draft || { content: draft } } : { device: draft }) }, "decklab-deck-draft.json");
+      } catch (_) {
+        message.textContent = "The original draft could not be downloaded. It is still available to recover.";
+        return;
+      }
+      restoreEditor(ed, opts, draft);
+      if (opts.keptDraft) saveDraft(ed);
+    } });
+  add(clear($("#main")), [crumb(deckHref(ed.id), ed.title), el("h1", { text: "Recover your private draft" }),
+    el("p", { text: "This draft contains an edit to the old substitution notes. Download the original draft to keep that edit. The editor resumes your other changes." }),
+    el("div", { class: "actions" }, resume, el("a", { class: "btn", href: deckHref(ed.id), text: "Leave draft for later" })), message]);
+}
 
 function draftKey(ed) {
   const where = ed.space && ed.space !== HOME_SPACE ? `${ed.space}.` : "";
@@ -148,9 +171,9 @@ function saveDraft(ed) {
 /** The draft saveDraft keeps on this device, and Save draft for later keeps on the PC (editor-kept-drafts.js). */
 function draftRecord(ed) {
   return {
-    v: 1, saved: Date.now(), sha256: ed.sha256 || null, starting: !!ed.starting,
+    v: 1, saved: Date.now(), sha256: ed.sha256 || null,
     base: { lists: sendList(ed.base.lists), fields: ed.base.fields, prose: ed.base.prose || null, ...editorConsideringBase(ed) },
-    lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection, ...editorConsideringSnapshot(ed), ...editorPlayerKitSnapshot(ed),
+    lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection, ...editorConsideringSnapshot(ed), ...editorKitSnapshot(ed),
     prose: ed.prose || null, markCurrent: !!ed.markCurrent };
 }
 

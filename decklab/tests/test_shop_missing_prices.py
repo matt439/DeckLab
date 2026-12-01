@@ -8,13 +8,12 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib import access, cards, inventory, shops
-from decklab.lib.api import common, shop_missing_prices as missing, shop_prices, shopping, shopping_missing
-from decklab.tests import test_shopping_missing as fixtures
+from decklab.lib import shops
+from decklab.lib.api import shop_missing_prices as missing
 
 AT = "2026-10-20T12:34:56+00:00"
 NOW = "2026-10-28T12:34:56+00:00"
-RIDER = fixtures.RIDER
+RIDER = "Murderous Rider // Swift End"
 
 
 def listing(price="1.25", stock=2, finish="nonfoil", set_code="fdn", number="227", **extra):
@@ -187,80 +186,3 @@ class MissingPriceProjectionTests(unittest.TestCase):
         self.assertEqual(data, before_data)
         self.assertEqual({key: value for key, value in rows[0].items() if key != "shop_snapshot"}, before_rows[0])
         resolver.assert_called_once_with("Llanowar Elves")
-
-
-class MissingPriceShoppingTests(fixtures._Fixture, unittest.TestCase):
-    def setUp(self):
-        super().setUp()
-        self.saved = snapshot({"Llanowar Elves": record(listing("9.00", 3),
-            listing("1.00", 1, set_code="cmm", number="648")), "Murderous Rider": record(listing())})
-        for owner, name in ((shops, "_fetch"), (shops, "_write"), (inventory, "apply"), (cards, "update")):
-            patcher = mock.patch.object(owner, name, side_effect=AssertionError("Optional prices must only read supplied evidence"))
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-    def test_one_capture_enriches_queue_before_copying_and_generic_needs_afterward(self):
-        with mock.patch.object(shops, "load", return_value=self.saved) as load:
-            answer = self.overview()
-        load.assert_called_once_with(adapter=shops.ADAPTER)
-        rows = self.expected_baseline(answer)
-        elves = rows["Llanowar Elves"]
-        self.assertEqual((elves["shop_snapshot"]["price_aud"], elves["shop_snapshot"]["stock"]), ("1.00", 1))
-        exact = next(row for row in answer["to_buy"] if row["name"] == "Llanowar Elves" and row["printing"] == "exact"
-                     and row["set"] == "fdn")
-        self.assertEqual((exact["shop_snapshot"]["price_aud"], exact["shop_snapshot"]["stock"]), ("9.00", 3))
-        self.assertNotIn("scope", exact["shop_snapshot"])
-        self.assertEqual(rows[RIDER]["shop_snapshot"]["status"], "in_stock")
-        for row in rows.values():
-            expected = [queued for queued in answer["to_buy"] if cards.resolve(queued["name"]) == row["name"]
-                        and not queued.get("is_token")]
-            self.assertEqual(row["queue"], expected)
-
-    def test_captured_absence_does_not_reload_through_any_default_matcher(self):
-        with mock.patch.object(shops, "load", return_value=None) as load, \
-                mock.patch.object(shop_prices, "for_row", side_effect=AssertionError("Implicit snapshot reload")):
-            answer = self.overview()
-        load.assert_called_once_with(adapter=shops.ADAPTER)
-        self.expected_baseline(answer)
-        self.assertNotIn("shop_snapshot", answer)
-        self.assertTrue(all("shop_snapshot" not in row for row in answer["to_buy"]))
-        self.assertTrue(all(row["shop_snapshot"]["status"] == "not_checked" for row in answer["missing_cards"]["rows"]))
-
-    def test_optional_capture_failure_does_not_break_missing_counts_or_reveal_errors(self):
-        detail = "C:/private/config.json: household detail"
-        with mock.patch.object(shops, "load", side_effect=ValueError(detail)) as load:
-            answer = self.overview()
-        load.assert_called_once_with(adapter=shops.ADAPTER)
-        self.expected_baseline(answer)
-        self.assertNotIn(detail, json.dumps(answer))
-
-    def test_malformed_optional_data_keeps_the_game_and_buying_facts_usable(self):
-        with mock.patch.object(shops, "load", return_value={"version": 1, "cards": "bad"}):
-            answer = self.overview()
-        self.expected_baseline(answer)
-        self.assertTrue(all(row["shop_snapshot"]["status"] == "unknown" for row in answer["missing_cards"]["rows"]))
-
-    def test_captured_identity_maps_survive_global_index_invalidation_without_loading(self):
-        self.assertEqual(cards.resolve("Murderous Rider"), RIDER)
-        resolver = shop_prices._loaded_resolver()
-        with mock.patch.object(cards, "_index", None), \
-                mock.patch.object(cards, "_get", side_effect=AssertionError("Optional index load")), \
-                mock.patch.object(cards, "_read_index", side_effect=AssertionError("Optional index file read")):
-            rows = [{"name": RIDER}]
-            missing.enrich(rows, self.saved, resolver)
-        self.assertEqual(rows[0]["shop_snapshot"]["status"], "in_stock")
-
-    def test_hidden_profiles_and_anonymous_requests_are_refused_before_any_data_reader(self):
-        for identity in ({"profile": "user2", "email": "", "remote": True},
-                         {"profile": "user3", "email": "", "remote": True},
-                         {"profile": None, "email": "", "remote": False}):
-            with self.subTest(identity=identity), access.using(identity), \
-                    mock.patch.object(shops, "load", side_effect=AssertionError("Private shop reader")) as load, \
-                    mock.patch.object(shopping_missing, "gather", side_effect=AssertionError("Private missing reader")) as gather, \
-                    mock.patch.object(shopping.purchases, "overview", side_effect=AssertionError("Private purchases")) as records:
-                with self.assertRaises(common.ApiError) as error:
-                    shopping.shopping_overview()
-                self.assertEqual(error.exception.status, 403)
-                load.assert_not_called()
-                gather.assert_not_called()
-                records.assert_not_called()

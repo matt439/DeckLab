@@ -28,8 +28,6 @@ empty state keep to the widths of the matchup controls (.mu-run-buttons, .card-g
   min-width: 0; max-width: 40rem;
 }
 .gt-play > h3 { margin: 0; }
-.gt-choices > summary { min-height: 44px; align-content: center; }
-.gt-control { display: grid; gap: var(--s-1); margin-top: var(--s-2); }
 
 .gt-groups-part { display: grid; gap: var(--s-2); min-width: 0; max-width: 46rem; }
 .gt-groups-part > .segmented { justify-self: start; }

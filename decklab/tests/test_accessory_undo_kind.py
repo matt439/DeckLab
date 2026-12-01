@@ -20,17 +20,17 @@ class AccessoryKindUndoTests(unittest.TestCase):
         self.addCleanup(inventory.use(self.store))
         self.seed()
 
-    def seed(self, current="sleeves", historical="deck_box", *, quantity="100", owner="matt", mixed=False):
+    def seed(self, current="sleeves", historical="deck_box", *, quantity="100", owner="home", mixed=False):
         new = support.row(kind=current, owner=owner, quantity=quantity, capacity="100" if current == "deck_box" else "")
         old = {**new, "kind": historical, "capacity": "100" if historical == "deck_box" else ""}
         if mixed:
             old.update(name="Historical <b>literal</b> name", notes="Historical fixture note", link="https://example.com/former")
             if historical == "deck_box":
                 old["capacity"] = "60"
-        rows = [new, support.row(id="b-sleeves", owner="shared", image="", crop=""),
-                support.row(id="c-box", owner="shared", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
+        rows = [new, support.row(id="b-sleeves", owner="home", image="", crop=""),
+                support.row(id="c-box", owner="home", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
                 support.row(id="d-playmat", kind="playmat", quantity="1", image="", crop=""),
-                support.row(id="z-hidden", owner="user1", image="", crop="")]
+                support.row(id="z-hidden", owner="user3", image="", crop="")]
         snapshot = support.build_snapshot(rows)
         deck = snapshot.deck("casual/fixture")
         self.store.snapshot = snapshot.with_deck(replace(deck, text=deck.text.replace("- **Sleeves:** a-sleeves\n", "")))
@@ -112,7 +112,10 @@ class AccessoryKindUndoTests(unittest.TestCase):
             self.seed()
             self.source()["before"][field] = value
             with self.subTest(field=field):
-                if field in ("quantity", "owner"):
+                if field == "owner":
+                    with self.assertRaises(undo.UndoMissing):
+                        self.review()
+                elif field == "quantity":
                     plan, _ = self.review()
                     self.assertEqual(plan["action"], "accessory_record_update")
                     self.assertNotIn("kind_confirmation_required", plan)
@@ -132,9 +135,9 @@ class AccessoryKindUndoTests(unittest.TestCase):
             elif mode == "duplicate":
                 self.store.audit[support.CHANGE_ID].append(copy.deepcopy(source))
             else:
-                source["before"].update(owner="user1", name="Private fixture", kind=object())
+                source["before"].update(owner="user3", name="Private fixture", kind=object())
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user3"
             with self.subTest(mode=mode), mock.patch.object(undo, "raw_row", side_effect=AssertionError("No private validation")), \
                     self.assertRaises(undo.UndoMissing):
                 self.review()

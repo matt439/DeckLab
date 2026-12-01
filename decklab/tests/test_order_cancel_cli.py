@@ -37,13 +37,11 @@ class ParserAndReportTests(_Fixture):
                 self.assertEqual(op.kind, "order.cancel")
                 self.assertEqual(dict(op.params), {"order": "2026-10-07-shop-a", "component": "cards",
                                                   "reason": "Unavailable", "restore_queue": restore})
-                self.assertTrue(run.call_args.kwargs["refresh"])
         with mock.patch.object(inv_orders, "_run", return_value=1) as run:
             self.run_cli("order", "remove", "2026-10-07-shop-a", "-m", "Remove", "--reason", "Duplicate")
         op = run.call_args.args[1]
         self.assertEqual(op.kind, "order.remove")
         self.assertEqual(dict(op.params), {"order": "2026-10-07-shop-a", "reason": "Duplicate", "restore_queue": True})
-        self.assertTrue(run.call_args.kwargs["refresh"])
 
     def test_new_remove_accepts_actor_dry_run_force_and_requires_audit_fields(self):
         parser = cli.parser()
@@ -59,6 +57,22 @@ class ParserAndReportTests(_Fixture):
                 with self.subTest(argv=argv), self.assertRaises(SystemExit) as raised:
                     parser.parse_args(argv)
                 self.assertEqual(raised.exception.code, 2)
+
+    def test_force_remains_scoped_to_the_same_inventory_commands(self):
+        parser = cli.parser()
+        for command in (("order", "add"), ("order", "edit", "a", "cards", "--csv", "p.csv"),
+                        ("order", "split", "a", "cards", "--new-id", "b", "--take", "1"),
+                        ("order", "cancel", "a", "cards", "--reason", "duplicate"),
+                        ("order", "extra-copies", "a", "cards", "--undo"),
+                        ("product", "add", "p", "--order", "a"), ("product", "edit", "p"),
+                        ("product", "set-intact", "p", "yes")):
+            with self.subTest(command=command):
+                self.assertTrue(parser.parse_args([*command, "-m", "Fixture", "--force"]).force)
+        with contextlib.redirect_stderr(io.StringIO()):
+            for command in (("order", "record", "a"), ("watchlist", "set", "#1"),
+                            ("product", "set-kit", "p", "--expect", "abc")):
+                with self.subTest(command=command), self.assertRaises(SystemExit):
+                    parser.parse_args([*command, "-m", "Fixture", "--force"])
 
     def test_blank_audit_messages_are_refused_even_for_dry_run(self):
         before = self.backend.load()
@@ -188,14 +202,12 @@ class CancellationAndRemovalTests(_Fixture):
         self.assertIn("Dry run: nothing saved", out)
         self.assertNotIn("was removed", err)
 
-    def test_saved_but_refresh_failed_still_reports_restored_queue_and_link_followup(self):
+    def test_removal_reports_restored_queue_and_link_followup(self):
         oid = self.tracked()
         self.file("magic/buylists/follow.md", f"[Cards](../orders/{oid}.csv)\n")
-        self.refresh.side_effect = [existing.tables_answer(), existing.tables_answer(error="Fixture refresh failed")]
         code, out, err = self.run_cli("order", "remove", oid, "-m", "Remove", "--reason", "Duplicate")
-        self.assertEqual(code, inv_orders.FOLLOW_UP_FAILED, err)
+        self.assertEqual(code, 0, err)
         self.assertIsNone(self.backend.load().order(oid))
         self.assertEqual(self.queue()[0], ("Elvish Mystic", "3", "Elves"))
         self.assertIn("Restored to the queue", out)
-        self.assertIn("Fixture refresh failed", err)
         self.assertIn("was removed with the order", err)

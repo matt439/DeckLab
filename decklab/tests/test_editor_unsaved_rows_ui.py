@@ -144,16 +144,16 @@ class UnsavedEditorRowInteractionTests(unittest.TestCase):
           for(const line of ed.lists.Deck)assert(rowFor(ed,line).editorChange.was.hidden);
         ''')
 
-    def test_new_copy_and_unstarted_lists_never_claim_a_saved_baseline_but_trial_edits_can(self):
+    def test_new_copied_and_missing_lists_never_claim_a_saved_baseline_but_trial_edits_can(self):
         self.run_js(r'''
           for(const changes of [{mode:'new'},{mode:'new',from:'product/illustrative'},
-            {hasFileList:false},{starting:true},{version:'owned'},{view:{lists:{target:null}}}]) {
+            {hasFileList:false},{view:{lists:{target:null}}}]) {
             const ed=Object.assign(edit(),changes);mountRows(ed);const line=ed.lists.Deck[0];
             line.qty=5;syncEditorRowChanges(ed);const p=rowFor(ed,line).editorChange;
             assert(!changedRow(rowFor(ed,line)));assert(p.dot.hidden&&p.was.hidden&&p.description.hidden);
             assert.equal(rowFor(ed,line).querySelector('.qty-input').getAttribute('aria-describedby'),null);
           }
-          const ed=edit();ed.readOnly=true;ed.version='owned';ed.view.lists.owned=sendList(ed.base.lists);
+          const ed=edit();ed.readOnly=true;
           mountRows(ed);setQty(ed.lists.Deck[0].uid,5);
           assert.equal(rowFor(ed,ed.lists.Deck[0]).editorChange.was.textContent,'was 4');
           assert(changedRow(rowFor(ed,ed.lists.Deck[0])));

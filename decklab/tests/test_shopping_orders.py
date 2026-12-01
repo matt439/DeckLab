@@ -6,15 +6,13 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.db import inv_orders
 from decklab.lib import access, config, inventory
 from decklab.lib.api import shopping, shopping_orders
 from decklab.lib.api.common import ApiError
-from decklab.lib.inventory import files, orders, refresh, rules
+from decklab.lib.inventory import files, orders, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
-from decklab.tests.test_inventory_orders import (CLAUDE, ELVES, PRODUCT_COLUMNS, card, fake_refresh,
-                                                  orders_tree, product_rows, tables_answer, token)
+from decklab.tests.test_inventory_orders import CLAUDE, PRODUCT_COLUMNS, card, orders_tree, product_rows, token
 
 
 def order_tree(case):
@@ -81,14 +79,14 @@ class OrderApiTests:
         data = self.mixed_request()
         operation = shopping_orders._operation(data)
         with inventory.pinned(before):
-            self.assertIsNone(inv_orders._refresh_refusal(inventory, operation))
             expected, summary = inventory.preview(operation)
         result = shopping_orders.preview_order(json.dumps(data))
         self.assertEqual(result["summary"], summary.text)
         self.assertEqual(result["counts"], summary.counts)
         self.assertEqual(result["component_rows"], {kind: operation.params[kind]["rows"]
                                                     for kind in ("tokens", "product")})
-        self.assertEqual(result["tables"], summary.extra["tables"])
+        self.assertNotIn("tables", result)
+        self.assertEqual(expected.decks, before.decks)
         self.assertEqual(result["changes"], inventory.changed_labels(before, expected))
         self.assertEqual(result["watchlist_reduced"], [
             {"name": "Elvish Mystic", "for": "Elves", "quantity": 2, "left": 1},
@@ -206,10 +204,11 @@ class OrderApiTests:
 
     def test_preview_is_bound_to_writer_and_listener_and_cannot_be_reused(self):
         preview = self.preview()["preview"]
-        for identity, writer in (({"profile": "user1", "remote": True}, "user1"), (None, "matt")):
+        for identity, writer, status in (({"profile": "user1", "remote": True}, "user1", 403),
+                                         (None, "matt", 409)):
             with access.using(identity), self.assertRaises(ApiError) as caught:
                 self.save(preview, profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         self.save(preview)
         with self.assertRaises(ApiError) as caught:
             self.save(preview)
@@ -235,26 +234,11 @@ class OrderApiTests:
             self.save(second)
         self.assertEqual(caught.exception.status, 409)
 
-    def test_new_refresh_failure_refuses_as_cli_and_existing_failure_is_reported(self):
-        tables = mock.Mock(return_value=tables_answer(error="New pool problem"))
-        plan = mock.Mock(return_value=[])
-        with contextlib.ExitStack() as stack:
-            fake_refresh(stack, tables, plan)
-            operation = shopping_orders._operation(self.request())
-            self.assertEqual(inv_orders._refresh_refusal(inventory, operation), "New pool problem")
-            self.refused(400)
-            plan.side_effect = ValueError("Old pool problem")
-            result = self.preview()
-            self.assertEqual(result["tables"]["error"], "New pool problem")
-            tables.return_value = tables_answer(error="Refresh failed after preview")
-            saved = self.save(result["preview"])
-        self.assertTrue(saved["saved"])
-        self.assertEqual(saved["tables"]["error"], "Refresh failed after preview")
-
     def test_extra_copy_acknowledgment_uses_normal_operation(self):
         data = {"cards": {"rows": [card("Llanowar Elves", "fdn", "227", 1)]}, "fulfils": []}
         # The only printing in this new component is already owned. The normal
         # order operation preserves its explicit acknowledgement in audit_notes.
+        self.refused(400, **data)
         result = self.preview(extra_copies=["cards"], **data)
         self.save(result["preview"])
         after = self.backend.load()
@@ -331,12 +315,11 @@ class PgOrderApiTests(OrderApiTests, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_mixed_order_is_one_audited_change_by_its_writer_including_the_deck_table(self):
+    def test_mixed_order_is_one_audited_change_by_its_writer_without_a_deck_revision(self):
         with self.connect() as connection:
             before = connection.execute("select count(*) from audit.change_set").fetchone()[0]
         preview = shopping_orders.preview_order(json.dumps(self.mixed_request()))
-        self.assertIsNone(preview["tables"]["error"], preview["tables"])
-        self.assertEqual(preview["tables"]["written"], [{"id": "casual/shopping-test", "title": "Shopping test"}])
+        self.assertNotIn("tables", preview)
         self.save(preview["preview"])
         with self.connect() as connection:
             changes = connection.execute("select id, actor, source, via, message from audit.change_set order by id").fetchall()
@@ -346,4 +329,5 @@ class PgOrderApiTests(OrderApiTests, db_support.DbTestCase):
         self.assertEqual(changes[-1][1:4], ("matt", "web", "tunnel"))
         self.assertIn("2026-10-15-fixture", changes[-1][4])
         self.assertTrue({"purchase_order", "order_component", "order_card_item", "order_token_item", "product",
-                         "product_item", "product_status", "watchlist_item", "deck"} <= tables, tables)
+                         "product_item", "product_status", "watchlist_item"} <= tables, tables)
+        self.assertNotIn("deck", tables)

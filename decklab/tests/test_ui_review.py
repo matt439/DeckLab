@@ -64,9 +64,14 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST',review.origin+'/api/deck/cuts/save'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST',review.origin+'/api/deck/bracket-replacements'), [['continue']]);
   assert.deepEqual(await request('POST',review.origin+'/api/deck/bracket-replacements/save'), [['abort','blockedbyclient']]);
-  assert.deepEqual(await request('POST',review.origin+'/api/goldfish/what-if'), [['continue']]);
-  assert.deepEqual(await request('POST',review.origin+'/api/goldfish/what-if/save'), [['abort','blockedbyclient']]);
-  assert.equal(review.report.network.dry_checks,4);
+  assert.deepEqual(await request('POST',review.origin+'/api/goldfish/what-if'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['abort','blockedbyclient']]);
+  review.suite='deck-evaluation';
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['continue']]);
+  assert.deepEqual(await request('POST','https://example.com/api/collection/save'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/bulk'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.evaluation_requests,1);
+  assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
 '''
@@ -506,7 +511,7 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.assertEqual(running["status"], "running")
                 self.assertEqual(running["job"]["status"], "running")
                 case.write_text("failed", encoding="utf-8")
-                self.request(fixture, "/api/gauntlet/board?format=commander", status=503)
+                self.assertEqual(self.request(fixture, f"/api/variant?test={HOME_TEST}")["status"], "error")
                 case.write_text("complete", encoding="utf-8")
                 Path(fixture.ready["profile_control"]).write_text("user2", encoding="utf-8")
                 member = self.request(fixture, f"/api/variant?test={MEMBER_TEST}")
@@ -516,8 +521,8 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.request(fixture, "/api/profiles/matt/wishlist", status=403)
                 self.assertEqual(self.request(fixture, "/api/me")["profile"], "user2")
 
-    def test_populated_composition_uses_real_deck_and_game_readers(self):
-        from decklab.ui_review.fixture import HOME, review_fixture
+    def test_populated_composition_and_scoped_history_download(self):
+        from decklab.ui_review.fixture import MEMBER, review_fixture
         from decklab.ui_review.composition_data import COMMANDER, EMPTY
 
         with tempfile.TemporaryDirectory() as parent:
@@ -526,12 +531,11 @@ class ReviewFixtureTests(unittest.TestCase):
                 commander = self.request(fixture, f"/api/deck?id={COMMANDER}&omit=matchups")
                 self.assertEqual(commander["summary"]["kind"], "commander")
                 self.assertEqual(sum(line["qty"] for rows in commander["sections"].values() for line in rows), 100)
-                self.assertEqual(commander["played"]["games"], 3)
-                self.assertEqual(commander["played"]["last"], "2000-01-05")
-                self.assertEqual(commander["played"]["since"]["changes"], [])
+                self.assertNotIn("played", commander)
                 self.assertGreaterEqual(len(commander["guide"]["sections"]), 2)
-                casual = self.request(fixture, f"/api/deck?id={HOME}&omit=matchups")
-                self.assertEqual(casual["played"]["games"], 0)
+                history = self.request(fixture, "/api/play/download")
+                self.assertEqual([game["date"] for game in history["games"]], ["2000-01-02"])
+                self.assertNotIn(MEMBER, json.dumps(history))
                 empty = self.request(fixture, f"/api/deck?id={EMPTY}&omit=matchups")
                 self.assertFalse(any(empty["sections"].values()))
                 index = self.request(fixture, "/api/decks")
@@ -551,7 +555,7 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.assertEqual(len(tokens["rows"]), 2)
                 kit = self.request(fixture, "/api/accessories")
                 self.assertEqual(len(kit["items"]), 3)
-                self.assertTrue(all(row["owner"] in {"matt", "shared"} for row in kit["items"]))
+                self.assertEqual({row["owner"] for row in kit["items"]}, {"home"})
                 activity = self.request(fixture, "/api/activity")
                 self.assertEqual(len(activity["changes"]), 4)
                 self.assertTrue(self.request(fixture, "/api/settings/maintenance")["available"])

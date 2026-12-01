@@ -2,7 +2,6 @@
 
 No visibility setting, inventory or game in the live database is touched.
 """
-import copy
 import json
 import subprocess
 import unittest
@@ -10,15 +9,15 @@ from collections import Counter
 from unittest import mock
 
 from decklab.lib import access, api, decks, permissions, pool, state
-from decklab.lib.api import activity, assembly, card_lookup, collection, collection_edit as ce, commits
-from decklab.lib.api import deck_page, drafts, editor, guard, inventory_views, play_records as play, precons, settings
+from decklab.lib.api import activity, assembly, card_lookup, collection, collection_edit as ce
+from decklab.lib.api import deck_page, drafts, editor, guard, play_records as play, precons, settings
 from decklab.lib.api import library
 from decklab.lib.api import tokens as api_tokens
 from decklab.lib.api import receipts
 from decklab.tests.test_api import ApiTestCase, _write
 from decklab.tests.test_collection_edit import CollectionEditTestCase, USER2
 from decklab.tests.test_inventory_privacy import CARD, R_BUILT
-from decklab.tests.test_play_records import MixedFixture, encoded
+from decklab.tests.game_history_fixtures import MixedFixture
 from decklab.tests.test_workspace_ui import NODE, WEB, RUNNER
 
 ACTOR = state.Actor("test", "a test", source="test")
@@ -75,8 +74,13 @@ class PublicCollectionTests(CollectionEditTestCase):
             self.assertEqual([s["id"] for s in answer["spaces"]], ["home", "user2"])
             holders = next(row["holders"] for row in answer["cards"] if row["name"] == "Llanowar Elves")
             self.assertEqual(holders, [{"id": None, "title": "one of the home decks", "quantity": 4}])
-            for call in (api.shopping_overview, receipts.receipt_view, assembly.assembly_view):
+            for call in (api.shopping_overview, receipts.receipt_view):
                 self.assertEqual(self.assertApiError(403, call).extra, {})
+            packing = assembly.assembly_view()
+            self.assertEqual(packing["space"], "user2")
+            self.assertTrue(all(choice["id"].startswith("user2/") for choice in packing["choices"]))
+            self.assertNotIn("Secret home deck", json.dumps(packing))
+            self.assertEqual(self.assertApiError(403, assembly.assembly_view, "casual/private").extra, {})
             self.assertFalse(guard.sees_home_records())
             self.assertFalse(guard.sees_deck("casual/private"))
         self.assertNotIn("Secret home deck", json.dumps(answer))
@@ -117,11 +121,11 @@ class PublicCollectionTests(CollectionEditTestCase):
 
     def test_roster_uses_collection_games_and_accessories_switches(self):
         for thing, owner, profile_id in (("collection", "user2", "user2"), ("games", "user2", "user2"),
-                                         ("accessories", "user1", "user1")):
+                                         ("accessories", "home", "matt")):
             publish(self.box.state, owner, thing)
             with self.as_("user3"):
                 answer = settings.profiles()["profiles"]
-                self.assertIn({"id": profile_id, "name": "User1" if profile_id == "user1" else "User2"}, answer)
+                self.assertIn({"id": profile_id, "name": "Matt" if profile_id == "matt" else "User2"}, answer)
                 self.assertTrue(all(set(p) == {"id", "name"} for p in answer if p["id"] != "user3"))
             self.box.state.visibility_set(owner, thing, False, ACTOR, "Make fixture private")
 
@@ -185,66 +189,31 @@ class PublicPoolProjectionTests(CollectionEditTestCase):
         elves = next(row for row in answer["owned"]["rows"] if row["name"] == "Llanowar Elves")
         self.assertEqual(elves["on_the_way_from"], [[None, 2]])
         with self.as_("user2"), mock.patch.object(editor, "_load_pool", return_value=p):
-            draft = editor.check_draft(encoded({"profile": "user2", "id": "casual/gruul-test"}))
+            draft = editor.check_draft(json.dumps({"profile": "user2", "id": "casual/gruul-test"}).encode())
         self.assertIsNotNone(draft["owned"])
         for secret in ("Secret product", "hidden-id", "magic/orders"):
             self.assertNotIn(secret, json.dumps(draft["availability"]))
-
-    def test_saved_table_and_stale_table_labels_are_private(self):
-        changes = [{"card": "Llanowar Elves", "was": {"owned": 1, "labels": ["order hidden-id"]},
-                    "now": {"owned": 2, "labels": ["Secret product"]}}]
-        original = copy.deepcopy(changes)
-        with self.as_("user2"):
-            shown = inventory_views.table_changes(changes, "home")
-        self.assertEqual(shown[0]["was"], {"owned": 1, "labels": []})
-        self.assertEqual(shown[0]["now"], {"owned": 2, "labels": []})
-        self.assertEqual(changes, original)
-        publish(self.box.state, "home", "decks")
-        publish(self.box.state, "home", "collection")
-        path = self.box.magic / "decks/casual/private.md"
-        _write(path, R_BUILT.replace("User2's Elves", "Example deck"))
-        deck = decks.read_deck_file(path)
-        with self.as_("user2"), mock.patch.object(pool, "table_changes", return_value=changes), \
-                mock.patch.object(pool, "stale_tables", return_value=[{"id": "casual/private", "changes": changes}]):
-            self.assertEqual(commits._table_json(deck, self.pool())["changes"], shown)
-            stale = commits._stale_list(self.pool())
-            self.assertEqual(stale[0]["changes"], shown)
-            self.assertFalse(stale[0]["may_update"])
-
 
 class PublicGameTests(MixedFixture, ApiTestCase):
     def test_games_publication_is_independent_from_decks_and_sideboard_plans(self):
         publish(self.box.state, "user2", "games")
         with access.viewing("matt"):
-            games, plans, answer = self.seen()
-        self.assertEqual(games, {self.home, self.mixed, self.members_game})
-        self.assertEqual(plans, {self.home_plan})
-        public = next(entry for entry in answer["games"] if entry["record"]["id"] == self.members_game)
-        self.assertTrue(all(side["hidden"] and "sections" not in side for side in public["record"]["sides"]))
-        self.assertEqual(public["can"], {"sides": [False, False], "result": False, "delete": False})
-        self.assertEqual(public["record"]["updated_by"], "someone")
+            answer = play.play_history_download()
+        self.assertEqual({game["id"] for game in answer["games"]}, {self.home, self.mixed, self.members_game})
+        self.assertEqual({plan["id"] for plan in answer["sideboards"]}, {self.home_plan})
+        public = next(record for record in answer["games"] if record["id"] == self.members_game)
+        self.assertTrue(all(side["hidden"] and "sections" not in side for side in public["sides"]))
+        self.assertEqual(public["updated_by"], "someone")
         self.assertNotIn("User2 Elves", json.dumps(public))
         self.assertNotIn("User3 Elves", json.dumps(public))
         self.assertNotIn("A private note.", json.dumps(public))
 
-    def test_public_game_is_read_only_before_its_sha_is_checked(self):
-        publish(self.box.state, "user2", "games")
-        record = self.box.state.play_get("games", self.members_game)
-        payload = {"profile": "matt", "id": self.members_game, "sha256": "0" * 64, "preview": True,
-                   **{key: record[key] for key in ("date", "sides", "result", "notes")}}
-        before = self.box.state.changes()
-        with access.viewing("matt"):
-            self.assertApiError(403, lambda: play.save_game(encoded(payload)))
-        self.assertEqual(self.box.state.changes(), before)
-
-    def test_home_page_naming_nobody_gets_only_public_games(self):
+    def test_home_visitor_download_includes_only_public_games(self):
         publish(self.box.state, "user2", "games")
         with access.answering(False), access.viewing(None):
-            games, plans, answer = self.seen()
-        self.assertEqual(games, {self.mixed, self.members_game})
-        self.assertEqual(plans, set())
-        self.assertEqual(answer["lists"], [])
-        self.assertTrue(all(entry["record"] is not None for entry in answer["games"]))
+            answer = play.play_history_download()
+        self.assertEqual({game["id"] for game in answer["games"]}, {self.mixed, self.members_game})
+        self.assertEqual(answer["sideboards"], [])
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")

@@ -13,20 +13,17 @@ selection. Products stay tiles in both.
 
 Decks are grouped by whose they are: the home decks first, then each person's (their own space, lib/spaces.py),
 by name, in a part that folds away; within each, Commander then 60-card (kind "casual"). Products (sealed decks, read only)
-come last, folded until opened (remembered on this device). The filters (whose decks, format, status,
-colour identity, archetype, availability) and the sort (Ready first, Recently changed, Least recently played (1v1), Strongest vs
-popular decks, Name) are kept in the address; on a phone they're
-behind a "Filter" sheet. Title search stays in sight, with its query in the address too. "Mine" is the
-decks Played by the visitor at home, or a person's own decks.
+come last, folded until opened (remembered on this device). The filters (collection, format, status,
+colour identity, archetype, availability) and the sort (Ready first, Recently changed, Strongest vs popular
+decks, Name) are kept in the address; on a phone they're
+behind a "Filter" sheet. Title search stays in sight, with its query in the address too. The collection switch appears when other collections have visible decks.
 
 Loaded after core.js, whose helpers (el, load, state, deckHref, pairingId, warningsBox, ...) it uses, and
-library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-tables.js (the Tables out
-of date list, libTablesPanel), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(), and its deckPlayerWords() names who
-plays each deck. Nothing here runs at load.
+library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(). Nothing here runs at load.
 */
 "use strict";
 
-const LIB_SORTS = { ready: "Ready first", recent: "Recently changed", played: "Least recently played (1v1)",
+const LIB_SORTS = { ready: "Ready first", recent: "Recently changed",
   popular: "Strongest vs popular decks", name: "Name" };
 // The deck kinds' groups, in the order they show (decided 2026-10-27: Commander first).
 const LIB_KIND_ORDER = ["commander", "casual"];
@@ -35,8 +32,8 @@ const LIB_READINESS = { ready: "All counted cards here", waiting: "Cards on the 
   unknown: "Availability needs checking" };
 const LIB_PRODUCTS_KEY = "library.products.open";      // "1" when the products part is open (folded by default)
 const LIB_LAB_QUERY = "(min-width: 1000px)";           // the lab: rows and the detail pane beside them
-const LIB_STATUS_GROUPS = [["built", "Built"], ["building", "Building"], ["idea", "Ideas"], ["trial", "Trying out"]];
-const libStatusOf = (d) => d.trial ? "trial" : d.status;      // a precon trial (E3-S39, precon-trial.js) is its own group
+const LIB_STATUS_GROUPS = [["built", "Built"], ["building", "Building"], ["idea", "Ideas"], ["trial", "Saved trials"]];
+const libStatusOf = (d) => d.trial ? "trial" : d.status;
 let libTitleSearchOwner = null;                    // the exact retained input of the current library draw
 
 /** True at lab width (LIB_LAB_QUERY). */
@@ -60,7 +57,6 @@ function libraryFilters(params) {
     sort: LIB_SORTS[sort] ? sort : "ready",
     deck: params.get("deck") || "",            // the lab's selected deck
     q: (params.get("q") || "").trim(),        // title text only, never a card/deck-id query
-    tables: params.get("tables") === "1",      // scroll to the Tables out of date list (not kept in the address)
   };
 }
 
@@ -154,7 +150,7 @@ function showLibrary(params, token) {
       return;
     }
     drawLibrary(data, libraryFilters(params));
-  }, { cardWaitAction: () => findAndBuyButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
+  }, { cardWaitAction: () => checklistButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
 }
 
 /** A labelled select for the filter row (its words hidden: each option says what it is) or, with shown,
@@ -223,7 +219,6 @@ function drawLibrary(data, filters) {
   libKeys(results, view);
   // The numbers come after the shelf is drawn: their redraw keeps the focused tile, row or link (library-gauntlet.js).
   const refreshKept = () => libRefreshKeepingFocus(results, refresh);
-  libLoadForge(data, refreshKept);
   libLoadGauntlet(data, refreshKept);                   // library-gauntlet.js
   const set = (key, value) => {
     if (!view.current?.()) return;
@@ -231,10 +226,10 @@ function drawLibrary(data, filters) {
     filters[key] = value; redraw();
   };
   const setMany = (values) => { if (!view.current?.()) return; Object.assign(filters, values); redraw(); };
-  const who = state.profile;
-  const mine = el("button", { type: "button", text: `${who.name}'s decks`,
+  const otherCollections = data.decks.some(d => !isMyDeck(d));
+  const mine = el("button", { type: "button", text: "My collection",
     onclick: () => set("all", false) });
-  const all = el("button", { type: "button", text: "All decks", onclick: () => set("all", true) });
+  const all = el("button", { type: "button", text: "All collections", onclick: () => set("all", true) });
   const choices = libChoices(false, data, filters);
   const selects = choices.map(([key, label, entries]) =>
     libSelect(`filter-${key}`, label, entries, filters[key], (value) => set(key, value)));
@@ -290,9 +285,8 @@ function drawLibrary(data, filters) {
     const first = results.querySelector(".lib-pick");
     if (first) first.focus();
   } }] : [];
-  const buying = findAndBuyButton(view.current);
-  const packing = routeVisible(routeFor("assembly"))
-    ? el("a", { class: "btn", href: "#/assembly", text: "Pack decks together" }) : null;
+  const buying = findAndBuyLink();
+  if (state.profile) more.push({ label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
   // Compare two decks (compare.js, E1-S13): choose the two from the decks shown here.
   if (data.decks.filter((d) => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
   // New deck is the page's one primary action for whoever may make a deck (on a phone it opens in the Quick
@@ -302,24 +296,15 @@ function drawLibrary(data, filters) {
   const rowMore = !primary && more.length
     ? el("div", { class: "lib-more" }, menuButton("⋯", more, { aria: "More" })) : null;
 
-  // The decks whose owned-vs-needed tables are out of date (library-tables.js), filled after the shelf.
-  // Asked for in the address (?tables=1), it's scrolled to once; the address then drops the ask.
-  const tables = libTablesPanel(filters.tables ? () => {
-    filters.tables = false;
-    if (!results.isConnected) return;
-    syncAddress();
-  } : null, () => libReloadShelf(data, refresh));
-
   // The warnings go first: they say when the missing-card counts can't be trusted.
   add(main, [
     ...pageHead({ title: routeH1("library"),
-      primary: [primary, packing, buying].filter(Boolean), more: rowMore ? [] : more }),
+      primary: [primary, buying].filter(Boolean), more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
-    tables,
     libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)
     titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
-      el("div", { class: "segmented", role: "group", "aria-label": "Whose decks" }, mine, all),
+      otherCollections ? el("div", { class: "segmented", role: "group", "aria-label": "Collections" }, mine, all) : null,
       el("div", { class: "lib-selects" }, selects, boxCutoff.node),
       el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore)),
     picking,
@@ -393,12 +378,9 @@ function libOpenFilterSheet(view, data, filters, set, setMany, syncAddress) {
   return owner.sheet;
 }
 
-/** Whether a deck is the visitor's: in their own space for a person; at home, Played by them or by either. */
+/** All decks in the viewer's collection, including records with a former player assignment. */
 function isMyDeck(d) {
-  const who = state.profile;
-  const space = d.space || deckSpaceOf(d.id);
-  if (ownSpace() !== HOME_SPACE) return space === ownSpace();
-  return space === HOME_SPACE && (d.player === "either" || (Boolean(who.plays_as) && d.player === who.plays_as));
+  return (d.space || deckSpaceOf(d.id)) === ownSpace();
 }
 
 /** "#/new", with the space when the visitor adds decks somewhere other than home (their own space first). */
@@ -444,23 +426,15 @@ function libCounts(d, version) {
 function deckReadiness(d) {
   const built = d.status === "built";
   if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0, href: deckHref(d.id) };
-  const target = libCounts(d, "target");
-  const builtAlternative = built && d.built_version === "owned" && (d.versions || []).includes("owned");
-  let version = builtAlternative ? "owned" : "target";
-  let counts = builtAlternative ? libCounts(d, version) : target;
-  if (builtAlternative && counts.known && !counts.missing && !counts.waiting && target.known && target.missing) {
-    version = "target";
-    counts = target;
-  }
-  const prefix = builtAlternative ? `${listName(version)} · ` : "";
+  const counts = libCounts(d, "target");
   const result = (rank, kind, text, filter = "") => ({
-    rank: built ? 0 : rank, chip: status(kind, prefix + text), missing: counts.known ? counts.missing : 0,
-    href: deckHref(d.id, version) + (filter ? `&tab=cards&filter=${filter}` : ""),
+    rank: built ? 0 : rank, chip: status(kind, text), missing: counts.known ? counts.missing : 0,
+    href: deckHref(d.id, "target") + (filter ? `&tab=cards&filter=${filter}` : ""),
   });
   if (!counts.known) return result(4, "plain", LIB_READINESS.unknown);
   if (counts.missing) return result(3, "warn", `${num(counts.missing)} missing from records`, "missing");
   if (counts.waiting) return result(2, "info", `${num(counts.waiting)} on the way`, "coming");
-  if (version === "target" && d.card_count === 0) return result(4, "plain", "No main-deck cards yet");
+  if (d.card_count === 0) return result(4, "plain", "No main-deck cards yet");
   return result(1, "plain", LIB_READINESS.ready);
 }
 
@@ -470,16 +444,8 @@ function libTime(at) {
   return Number.isFinite(t) ? t : -Infinity;
 }
 
-/** How long ago a deck was last played, to sort by (E1-S27): never played smallest, then the oldest game first;
- * a deck whose games couldn't be read last. */
-function libPlayedRank(d) {
-  if (!d.played) return [2, ""];
-  return d.played.last ? [1, d.played.last] : [0, ""];
-}
-
 /** decks sorted by the library's sort: Ready first (built, then ready, waiting, fewest missing, unknown),
- * Recently changed (newest edit first, never-edited last), Least recently played (no 1v1 games first, then the oldest
- * last game, libPlayedRank) or Name; by title within a tie. */
+ * Recently changed (newest edit first, never-edited last), Strongest vs popular decks, or Name. */
 function sortDecks(decks, sort) {
   const title = (a, b) => (a.title || a.id).localeCompare(b.title || b.id);
   const keyed = decks.map((d) => ({ d, r: deckReadiness(d) }));
@@ -494,10 +460,6 @@ function sortDecks(decks, sort) {
     if (sort === "popular") {
       const ga = libGauntletRank(a.d), gb = libGauntletRank(b.d);
       return ga[0] - gb[0] || ga[1] - gb[1] || ga[2] - gb[2] || title(a.d, b.d);
-    }
-    if (sort === "played") {
-      const [ra, la] = libPlayedRank(a.d), [rb, lb] = libPlayedRank(b.d);
-      return ra - rb || la.localeCompare(lb) || title(a.d, b.d);
     }
     return title(a.d, b.d);
   });
@@ -543,7 +505,7 @@ function personGroup(space, decks, ctx) {
     open: ctx.searching || local.get(key) !== "1",
     ontoggle: () => { if (!ctx.searching) local.set(key, part.open ? "0" : "1"); } },
     el("summary", {}, el("h2", {}, `${spaceName(space)}'s decks`, el("span", { class: "count", text: `(${decks.length})` }))),
-    kindGroups(decks, "h3", { ...ctx, person: true }));
+    kindGroups(decks, "h3", ctx));
   return part;
 }
 
@@ -605,11 +567,10 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   const checkIssue = libBoxCheckIssue(data, filters);
   if (checkIssue.text) results.append(el("p", { class: "box box-info lib-box-check-guidance", role: "status", text: checkIssue.text }));
   if (showProducts) counts.push(plural(products.length, "product deck"));
-  const othersWords = ownSpace() === HOME_SPACE ? "played only by someone else" : "of other people";
   if (counts.length || hiddenOthers) {
     results.append(el("p", { class: "result-count", role: "status" },
       counts.length ? `Showing ${counts.join(" and ")}.` : "",
-      hiddenOthers ? `${counts.length ? " " : ""}${plural(hiddenOthers, "deck")} ${othersWords} ${hiddenOthers === 1 ? "is" : "are"} hidden.` : ""));
+      hiddenOthers ? `${counts.length ? " " : ""}${plural(hiddenOthers, "deck")} from other collections ${hiddenOthers === 1 ? "is" : "are"} hidden.` : ""));
   }
 
   // Home first, then each person's decks by name. With only home decks shown, no extra heading.
@@ -624,8 +585,7 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
     .sort((a, b) => spaceName(a).localeCompare(spaceName(b)));
   if (!people.length || (people.length === 1 && !home.length)) {
     // One part only (home's decks, or one person's own): no heading for it; the filter row says whose.
-    add(results, kindGroups(home.length || !people.length ? home : bySpace.get(people[0]), "h2",
-      { ...ctx, person: !home.length && people.length > 0 }));
+    add(results, kindGroups(home.length || !people.length ? home : bySpace.get(people[0]), "h2", ctx));
   } else {
     if (home.length) {
       results.append(el("section", { class: "space-group space-home", "data-space": HOME_SPACE, "aria-label": "Home decks" },
@@ -653,8 +613,8 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
     if (start) results.append(start);
     else results.append(checkIssue.blocking
       ? emptyBox("No decks shown.", reset("Clear the check-date filter", { box_check: "", checked_before: "" }), { live: true })
-      : chosen || !filters.all
-        ? emptyBox(chosen ? "No decks match these filters." : "You don't play any decks yet.",
+      : chosen || !filters.all && data.decks.some(d => !isMyDeck(d))
+        ? emptyBox(chosen ? "No decks match these filters." : "Your collection has no decks yet.",
           reset("Show every deck", { all: true, format: "", status: "", color: "", archetype: "", readiness: "", box_check: "", checked_before: "", q: "" }),
           { live: Boolean(chosen) })
         : emptyBox("There are no decks yet.", createTargets().length ? el("a", { class: "btn", href: newDeckHref(), text: "New deck" }) : null));
@@ -731,16 +691,14 @@ function deckCover(d, colours = libColours(d), wide = false) {
  * has none, as chips are for exceptions); always in the lab's detail pane. Products have none. */
 function deckStatusPill(d, always = false) {
   if (!d.status || d.read_only || (d.status === "built" && !always)) return null;
-  if (d.trial) return ptrTrialPill();
+  if (d.trial) return el("span", { class: "deck-status deck-status-idea", text: "Trial" });
   return el("span", { class: `deck-status deck-status-${d.status}`, text: STATUS_WORDS[d.status] || d.status });
 }
 
 /** The counts a deck's owned bar shows: {owned, waiting, missing, total} of its Planned list, or null when they
- * aren't known (the visitor may not see its space's collection, or it can't be counted) or a built deck holds its
- * Play-now list (whose size isn't in /api/decks: the readiness chip says it). */
+ * aren't known or the viewer cannot see the collection. */
 function libOwnedCounts(d) {
   if (d.error || !("missing" in d)) return null;
-  if (d.status === "built" && d.built_version === "owned" && (d.versions || []).includes("owned")) return null;
   const counts = libCounts(d, "target");
   const total = (d.card_count || 0) + (d.sideboard_count || 0);
   if (!counts.known || !total) return null;
@@ -760,34 +718,14 @@ function deckOwned(d, lab = false) {
   return el("span", { class: "deck-owned" }, ownedBar(c.owned, c.waiting, c.total), words);
 }
 
-/** What the readiness chip still has to say beside the owned bar: only that the Play-now list is ready (or
- * will be once its cards arrive); everything else is in the bar's words. */
-function deckOwnedExtra(d) {
-  const target = libCounts(d, "target");
-  if (d.status === "built" || !target.missing || !(d.versions || []).includes("owned")) return null;
-  const owned = libCounts(d, "owned");
-  if (!owned.known || owned.missing) return null;
-  return status("plain", owned.waiting ? `${listName("owned")} once ${num(owned.waiting)} arrive` : `${listName("owned")} covered now`);
-}
-
-/** The tile's one meta line: who plays it (home decks; "Either" for a deck either of you plays), its size and
- * Commander bracket. */
-function deckMeta(d, person) {
+/** The deck size and Commander bracket for library tiles and rows. */
+function deckMeta(d) {
   const parts = [];
-  if (!d.read_only && !person) parts.push(d.player === "either" ? "Either" : deckPlayerWords(d));
   if (d.card_count) parts.push(d.sideboard_count ? `${num(d.card_count)} + ${num(d.sideboard_count)} sideboard` : plural(d.card_count, "card"));
   if (d.target_bracket) parts.push(`Bracket ${d.target_bracket}`);
   // Each fact stays on one line ("Bracket 2", "60 + 15 sideboard"), and a wrapped line never starts with a "·"
   // (core.js factLine).
   return parts.length ? factLine("deck-meta", parts) : null;
-}
-
-/** The visible physical 1v1 games (E1-S27). The Commander line-up also counts pods. */
-function deckPlayed(d, showEmpty = true) {
-  const p = d.played;
-  if (!p || d.error) return null;
-  return p.games && p.last ? factLine("deck-played", [`Last 1v1 game ${p.last}`, plural(p.games, "game")])
-    : showEmpty ? el("span", { class: "deck-played", text: "No 1v1 games recorded yet" }) : null;
 }
 
 function libBoxMismatch(d) {
@@ -818,12 +756,11 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
       d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
         : ready.chip ? el("span", { class: "deck-missing" }, ready.chip) : null,
       libBoxMismatch(d),
-      compact ? null : deckMeta(d, ctx.person),
+      compact ? null : deckMeta(d),
       deckStatusPill(d),
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-      compact && ctx.sort !== "played" ? null : deckPlayed(d, ctx.sort === "played"),
-      strength || d.error ? null : deckForgeLine(d) || libGauntletLine(d),
+      strength || d.error ? null : libGauntletLine(d),
       deckTokens(d.tokens),
       kitShown ? null : deckSleeve(d.kit))];
   if (ctx.picking) {
@@ -878,10 +815,10 @@ function deckRow(d, ctx) {
     el("span", { class: "deck-row-main" },
       el("span", { class: "deck-row-title" }, el("span", { class: "deck-title", text: d.title }),
         colours ? colours.pips(16, { cls: "deck-pips" }) : null),
-      deckMeta(d, ctx.person)),
+      deckMeta(d)),
     strength ? el("span", { class: "lib-row-strength" }, libStrengthResult(d)) : null,
     el("span", { class: "deck-row-end" }, owned, chip, libBoxMismatch(d)),
-    strength ? null : deckRowForge(d)];
+    strength ? null : libGauntletRowCell(d)];
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
   return el("a", { class: "deck-row", href: ready.href,
@@ -893,14 +830,14 @@ function deckRow(d, ctx) {
     } }, body);
 }
 
-/** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status, who plays
- * it, its owned bar, what's missing, tokens and kit. Edit deck (the pane's one primary, for a deck the visitor
+/** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status,
+ * its owned bar, what's missing, tokens and kit. Edit deck (the pane's one primary, for a deck the visitor
  * may change) and Open deck sit with the identity before the supporting evidence. */
 function libDetail(d, ctx) {
   const colours = libColours(d);
   const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d);
-  const chip = owned ? deckOwnedExtra(d) : ready.chip;
+  const chip = owned ? null : ready.chip;
   const open = ready.href;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const glance = libGlance(d);                                  // library-glance.js
@@ -911,7 +848,7 @@ function libDetail(d, ctx) {
       el("div", { class: "lib-detail-body" },
        el("div", { class: "lib-detail-main" },
         el("h2", { class: "lib-detail-title", text: d.title }),
-        el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d, ctx.person)),
+        el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
         !d.error && ctx.sort === "popular" ? libDetailGauntlet(d, true) : null,
@@ -921,81 +858,11 @@ function libDetail(d, ctx) {
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-        deckPlayed(d, ctx.sort === "played"),
-        d.error ? null : libDetailForge(d),
         d.error || ctx.sort === "popular" ? null : libDetailGauntlet(d),
         deckTokens(d.tokens),
         deckSleeve(d.kit),
         libBoxSelectedNote(d)),
        glance.facts, glance.cards)));
-}
-
-/** The library's Forge numbers (GET /api/library/forge: each casual list's field average and when it was tested,
- * worked out on the PC from the saved games and cached there), fetched once the shelf is drawn and drawn in when
- * they come. Until then, or when they can't be worked out, the Forge lines are left out (never shown as untested). */
-function libLoadForge(data, refresh) {
-  if (!data.decks.some((d) => d.kind === "casual")) return;
-  const profile = state.profile ? state.profile.id : null;
-  const epoch = state.libraryEpoch || 0;
-  api("/api/library/forge").then((answer) => {
-    if (epoch !== (state.libraryEpoch || 0) || profile !== state.profile?.id) return;
-    if (!answer || answer.error) return;
-    state.libraryForge = { profile, decks: answer.decks || {} };
-    refresh();
-  }).catch(() => {});
-}
-
-/** A deck's Forge numbers ({version, rate, partial, counted, of, games, tested}), null for a casual deck with none
- * (not in the field, or not tested), or undefined while they aren't known or for a Commander deck (whose figure is
- * its popular-decks one, libGauntlet). */
-function libForge(d) {
-  const known = state.libraryForge;
-  if (!known || known.profile !== (state.profile ? state.profile.id : null) || d.kind !== "casual") return undefined;
-  return known.decks[d.id] || null;
-}
-
-/** A tile's Forge line (4.1), only when the deck has been tested: the field win rate (mono 16 / 600, "Forge field")
- * and the freshness badge. */
-function deckForgeLine(d) {
-  const n = libForge(d);
-  if (!n || !n.rate) return null;
-  return el("span", { class: "deck-forge" },
-    winRateFigure(n.rate, { size: "tile", what: "Forge field win rate", games: n.games }),
-    freshnessBadge(n.tested, { size: "casual" }));
-}
-
-/** A lab row's Forge field column (4.2): the inline win rate, its range and the freshness; "—" for a casual deck
- * without a field result; a Commander deck's popular-decks figure (library-gauntlet.js); blank while the numbers are
- * on their way. */
-function deckRowForge(d) {
-  if (d.kind === "commander") return libGauntletRowCell(d);      // E3-S36: its popular-decks figure
-  const cell = el("span", { class: "deck-row-forge" });
-  const n = libForge(d);
-  if (n === undefined) return cell;
-  if (!n || !n.rate) {
-    cell.append(el("span", { class: "deck-row-untested", role: "img", "aria-label": "Not tested against the Forge field",
-      text: "—" }));
-    return cell;
-  }
-  add(cell, [winRateFigure(n.rate, { what: "Forge field win rate", games: n.games, barred: true }),
-    rangeBar(n.rate, { compact: true, decorative: true }),
-    freshnessBadge(n.tested, { size: "row", compact: true })]);
-  return cell;
-}
-
-/** The detail pane's Forge field summary (5, Library): the hero figure with its games, the range bar on the 20-80%
- * scale, the freshness, how much of the field it has played, and the way to the deck's field view. */
-function libDetailForge(d) {
-  const n = libForge(d);
-  if (!n || !n.rate) return null;
-  return el("div", { class: "lib-detail-forge", role: "group", "aria-label": "Forge field" },
-    el("p", { class: "lib-detail-label", text: "Forge field" }),
-    el("div", { class: "lib-detail-forge-figure" },
-      winRateFigure(n.rate, { size: "hero", what: "Forge field win rate", games: n.games, barred: true }),
-      freshnessBadge(n.tested, { size: "panel" })),
-    rangeBar(n.rate, { axis: true, decorative: true }),
-    n.partial && n.of ? el("p", { class: "lib-detail-forge-note", text: `Against ${num(n.counted)} of the ${plural(n.of, "deck")} in the field so far.` }) : null,
-    el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id, n.version)}&part=field`, text: "Field view" }));
 }
 
 /** The order the lab's rows show in (home first, then each person's; Commander then 60-card; Built, Building,

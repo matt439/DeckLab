@@ -36,8 +36,7 @@ class ReceiptBoardTests(unittest.TestCase):
                         {{card:betaCard,exact:false,why:'not recorded',set_name:null,finishes:[]}}],
               decks:[[{{id:'casual/a',title:'Alpha Deck',status:'built',uses:1,waiting:1}}],[]]}}]}});
           const ready = {{ready:true,preview:'b'.repeat(32),components:['cards'],received_on:'2026-10-08',
-            changes:["Home's collection"],totals:[['playable cards',{{cards:3,added_rows:2,bumped_rows:0}}]],
-            tables:{{written:[{{id:'casual/a',title:'Alpha Deck'}}],skipped:[],error:null}}}};
+            changes:["Home's collection","Order test"],totals:[['playable cards',{{cards:3,added_rows:2,bumped_rows:0}}]]}};
           const body = () => document.body.textContent;
           const closeSheets = () => document.body.querySelectorAll('dialog').forEach((d) => d.remove());
           function tickAll(view) {{
@@ -175,24 +174,18 @@ class ReceiptBoardTests(unittest.TestCase):
           assert.equal(sent.components[0].rows[0].notes,'');
           assert(!body().includes('no condition or language recorded'));
           assert(body().includes('3 cards go into your collection (2 new to it)'));
-          assert(body().includes("These decks' tables update: Alpha Deck"));
           assert(body().includes('Record arrival'));
-          assert(body().includes("Recording it adds these to your collection, marks them arrived and updates those decks' tables, all in one change."));
+          assert(body().includes("Recording it adds these to your collection and marks them arrived in one change."));
         """)
 
     def test_the_preview_words_follow_its_answer_and_show_no_file_paths(self):
         self.run_js("""
           tickAll(view);rcptFillBlanks(view,view.comps[0],'NM','en');
-          apiWrite=async()=>({...ready,changes:["Home's collection",'Order test','Deck Alpha Deck (casual/a)']});
+          apiWrite=async()=>ready;
           await previewDelivery(view);
-          assert(body().includes('What this changes (3)'));assert(body().includes('Deck Alpha Deck (casual/a)'));
+          assert(body().includes('What this changes (2)'));assert(body().includes('Order test'));
           assert(!/files|magic[/]/.test(body()));
-          closeSheets();
-          apiWrite=async()=>({...ready,tables:{written:[],skipped:[],error:null}});
-          await previewDelivery(view);
-          assert(body().includes("No deck's table needs updating."));
-          assert(body().includes('Recording it adds these to your collection, marks them arrived, all in one change.'));
-          assert(!body().includes("updates those decks' tables"));
+          assert(!body().includes("deck's table"));
         """)
 
     def test_an_edit_after_the_preview_stops_the_apply(self):
@@ -224,9 +217,7 @@ class ReceiptBoardTests(unittest.TestCase):
     def test_success_says_where_the_cards_go_and_offers_no_second_receipt(self):
         self.run_js("""
           tickAll(view);apiWrite=async()=>ready;await previewDelivery(view);
-          const calls=[];apiWrite=async(path)=>{calls.push(path);return {received:true,totals:ready.totals,
-            tables:{written:[{id:'casual/a',title:'Alpha Deck'}],skipped:[{id:'casual/b',title:'Beta Deck',why:'changed'},
-                      {id:'casual/c',title:'Gamma Deck',why:'kit'}],error:null}};};
+          const calls=[];apiWrite=async(path)=>{calls.push(path);return {received:true,totals:ready.totals};};
           await applyDelivery(view);assert.equal(view.preview,null);assert(view.done);
           const text=main.textContent;
           assert.equal(main.querySelector('h1').textContent,'Arrival recorded');
@@ -235,28 +226,9 @@ class ReceiptBoardTests(unittest.TestCase):
           assert(text.includes('Sleeve them in Black matte'));assert(text.includes('1 × Alpha'));
           assert(text.includes('To storage'));assert(text.includes('1 × Beta'));
           assert(!/git|commit/i.test(text));
-          assert(text.includes('Deck tables updated: Alpha Deck.'));
-          assert(text.includes('Not updated: Beta Deck (the receipt changes it itself), Gamma Deck (its Sleeves or Deck box would change).'));
-          // The skipped tables wait on the Decks page's list, which exists: a link to it, not words about a button.
-          assert(text.includes("On Decks, open Availability needs updating and choose Update all."));
-          const later=main.querySelectorAll('a').filter((a)=>a.textContent==='Availability needs updating');
-          assert.equal(later.length,1);assert.equal(later[0].getAttribute('href'),'#/library?tables=1');
-          assert(!text.includes('Update their tables'));
           assert(!main.querySelector('.rcpt-tick'));
           await applyDelivery(view);await previewDelivery(view);same(calls,['/api/receipt/apply']);
           assert.equal(window.localStorage.getItem('decklab.receipt:matt:test:'+'a'.repeat(64)),null);   // the draft is gone
-        """)
-
-    def test_a_refresh_that_failed_points_to_the_decks_page(self):
-        self.run_js("""
-          tickAll(view);apiWrite=async()=>ready;await previewDelivery(view);
-          apiWrite=async()=>({received:true,totals:ready.totals,
-            tables:{written:[],skipped:[],error:'Cannot refresh from an incomplete card pool'}});
-          await applyDelivery(view);
-          assert(main.textContent.includes("The deck tables weren't updated: Cannot refresh"));
-          assert(main.textContent.includes("On Decks, open Availability needs updating"));
-          assert.equal(main.querySelectorAll('a').find((a)=>a.textContent==='Availability needs updating').getAttribute('href'),
-                       '#/library?tables=1');
         """)
 
     def test_an_apply_that_fails_keeps_the_board_and_asks_for_a_new_preview(self):
@@ -371,7 +343,7 @@ class ReceiptBoardTests(unittest.TestCase):
           assert.equal(rcptPicture(comp,comp.rows[1]).img,'/img/teoc/12/normal');
           assert(rcptPicture(comp,comp.rows[1]).exact);
           await previewDelivery(v);assert.equal(calls,1);
-          assert(body().includes('Recording it adds these to your token cards, marks them arrived'));
+          assert(body().includes('Recording it adds these to your token cards and marks them arrived'));
           closeSheets();
           // A face renamed to something else: no picture (not the old face's), and a ribbon that says why.
           rcptOpenSheet(v,comp,comp.rows[1]);
@@ -566,12 +538,11 @@ class ReceiptBoardTests(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class NoInventoryCrumbTests(unittest.TestCase):
-    def test_a_receipt_refused_to_someone_outside_the_home_points_back_to_the_decks(self):
+    def test_a_private_receipt_links_back_to_the_viewers_shopping_page(self):
         scenario = """
           location.hash='#/receipt?order=x';state.profile={id:'user2',name:'User2'};
           showNoInventory(routeH1('receipt'));
-          assert.equal(state.crumb.href,'#/library');assert(!main.textContent.includes('Shopping'));
-          location.hash='#/shopping';state.crumb=null;showNoInventory(routeH1('shopping'));assert.equal(state.crumb,null);
+          assert.equal(state.crumb.href,'#/shopping');assert(main.textContent.includes('This delivery is private.'));
         """
         result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), scenario, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)

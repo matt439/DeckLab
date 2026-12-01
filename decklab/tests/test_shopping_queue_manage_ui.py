@@ -48,12 +48,12 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
     def test_add_and_details_follow_queue_permissions_and_revision(self):
         self.run_queue_js("""
           apiWrite = async () => {throw new Error("Must not write");};
-          for (const may of [{admin: false, orders: false}, {admin: false, orders: true}, {admin: true, orders: false}]) {
+          for (const may of [{admin: false, orders: false}, {admin: false, orders: true}, {admin: true, orders: false}, {admin: true, orders: true}]) {
             clear(main);
             state.may = may;
             drawShopping(queueData([queueRow(1), queueRow(2, {state: "long_term"})]));
-            assert.equal(Boolean(main.querySelector(".shop-queue-add")), Boolean(may.admin || may.orders));
-            assert.equal(main.querySelectorAll(".shop-queue-edit").length, may.admin || may.orders ? 2 : 0);
+            assert.equal(Boolean(main.querySelector(".shop-queue-add")), Boolean(may.orders));
+            assert.equal(main.querySelectorAll(".shop-queue-edit").length, may.orders ? 2 : 0);
             assert.equal(main.querySelector("#shop-to-buy").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-long-term").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-by-shop").closest("section").querySelectorAll(".shop-queue-edit").length, 0);
@@ -102,7 +102,7 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
           assert(plan.textContent.includes("Alpha"));
           assert(plan.textContent.includes("3 cards"));
           assert(plan.textContent.includes("Izzet Otters"));
-          assert(main.querySelector(".shop-empty").hidden);
+          assert(main.querySelector("#shop-combined"));
           assert(details(1));
           assert.equal(messages.length, 1);
         """)
@@ -344,8 +344,8 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
             assert.equal(main.querySelectorAll(".card-row").length, 0);
             assert.equal(main.querySelector("#shop-to-buy"), null);
             assert.equal(main.querySelector("#shop-long-term"), null);
-            assert.equal(main.querySelector(".shop-empty").hidden, false);
-            assert.equal(main.querySelector(".shop-layout"), null);
+            assert(main.querySelector("#shop-combined"));
+            assert(main.querySelector(".shop-layout"));
             assert(main.querySelector(".shop-queue-add"));
             assert.equal(document.activeElement, main.querySelector(".shop-queue-add"));
           }
@@ -431,33 +431,6 @@ class ShoppingQueueManagementInteractionTests(unittest.TestCase):
           assert(!main.querySelector(".shop-queue-add").disabled);
           assert(main.querySelectorAll(".shop-queue-edit").every(button => !button.disabled));
           assert(main.querySelectorAll(".shop-category-move").every(button => !button.disabled));
-        """)
-
-    def test_queue_changes_keep_followup_undo_and_history_nodes(self):
-        self.run_queue_js("""
-          const writes = [];
-          const card = queueRow(1);
-          apiWrite = async (path, body) => {writes.push([path, body]); return saved(body, {...card, ...body.values});};
-          drawShopping({...queueData([card]),
-            orders: [order({id: "old", status: "received", components: [component({status: "received"})]})],
-            checks: [{order_id: "old", component_id: "cards", status: "received", text: "Check the token"}]});
-          const followup = main.querySelector(".shop-followup"), history = main.querySelector(".shop-history");
-          history.setAttribute("open", "");
-          followup.querySelector("button").click();
-          const undo = document.getElementById("toast-undo").querySelector("button");
-          const sheet = openDetails(1);
-          type(sheet, "quantity", "2");
-          action(sheet, "Save").click(); await settle();
-          assert.equal(main.querySelector(".shop-followup"), followup);
-          assert.equal(followup.hidden, true);
-          assert.equal(main.querySelector(".shop-history"), history);
-          assert.equal(history.getAttribute("open"), "");
-          assert.equal(document.getElementById("toast-undo").querySelector("button"), undo);
-          undo.click();
-          assert.equal(followup.hidden, false);
-          flushTimers(); await settle();
-          assert.equal(writes.length, 1);
-          assert.equal(writes[0][0], "/api/shopping/queue");
         """)
 
     def test_late_save_success_and_failure_leave_new_page_alone(self):

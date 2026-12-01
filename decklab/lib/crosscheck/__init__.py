@@ -211,11 +211,13 @@ def run(captured, *, by="crosscheck", progress=None, stop=None, results_dir=None
     return saved
 
 
-def results_for(deck_id, *, limit=20, results_dir=None):
-    model.integer(limit, "The result limit", 1, 100)
+def results_for(deck_id, *, limit=20, results_dir=None, aliases=()):
+    if limit is not None:
+        model.integer(limit, "The result limit", 1, 100)
     found = []
+    ids = {deck_id, *aliases}
     for receipt in store.receipts(results_dir):
-        if any(e["id"] == deck_id for e in receipt["plan"]["decks"].values()):
+        if any(e["id"] in ids for e in receipt["plan"]["decks"].values()):
             found.append(view(receipt))
             if len(found) == limit:
                 break

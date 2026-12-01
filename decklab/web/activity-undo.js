@@ -143,11 +143,15 @@ function activityUndoAccessoryPhoto(photo, row) {
     && typeof photo.version === "string" && /^[a-f0-9]{8}(?![\s\S])/.test(photo.version);
 }
 
+function activityUndoAccessoryScope(space, profile) {
+  return typeof profile === "string" && Boolean(profile) && (space === "home" || space === profile);
+}
+
 function activityUndoAccessoryCropEvidence(data, space, profile) {
-  if (space !== "home" || typeof profile !== "string" || !profile
+  if (!activityUndoAccessoryScope(space, profile)
       || Object.keys(data).sort().join(",") !== "action,available,current,expect,fields,id,kind,label,photo,photo_confirmation_required,restored"
       || data.photo_confirmation_required !== true || !activityUndoAccessoryPhotoRow(data.current) || !activityUndoAccessoryPhotoRow(data.restored)
-      || ![profile, "shared"].includes(data.current.owner) || data.label !== data.current.name
+      || data.current.owner !== space || data.label !== data.current.name
       || !activityUndoAccessoryPhoto(data.photo, data.current) || data.current.crop === data.restored.crop
       || ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.some(field => field !== "crop" && data.current[field] !== data.restored[field])
       || !Array.isArray(data.fields) || data.fields.length !== 1) return false;
@@ -161,32 +165,29 @@ function activityUndoAccessoryEvidence(data, space, profile) {
   if (data.action === "accessory_crop_update") return activityUndoAccessoryCropEvidence(data, space, profile);
   const removing = data.action === "accessory_remove", adding = data.action === "accessory_add";
   const counting = data.action === "accessory_stock_update";
-  const owning = data.action === "accessory_owner_update", retyping = data.action === "accessory_kind_update", correcting = data.action === "accessory_record_update";
-  const recorded = counting || owning || retyping || correcting;
+  const retyping = data.action === "accessory_kind_update", correcting = data.action === "accessory_record_update";
+  const recorded = counting || retyping || correcting;
   const stock = removing || adding, row = adding ? data.restored : data.current;
-  const keys = ["action", "available", "current", "expect", "id", "kind", "label", "restored", removing ? "reason_required" : adding ? "confirmation_required" : "fields", ...(counting ? ["stock_confirmation_required"] : owning ? ["owner_confirmation_required"] : retyping ? ["kind_confirmation_required"] : correcting ? ["record_confirmation_required"] : [])];
-  if ((!stock && !recorded && data.action !== "accessory_update") || space !== "home" || typeof profile !== "string" || !profile
+  const keys = ["action", "available", "current", "expect", "id", "kind", "label", "restored", removing ? "reason_required" : adding ? "confirmation_required" : "fields", ...(counting ? ["stock_confirmation_required"] : retyping ? ["kind_confirmation_required"] : correcting ? ["record_confirmation_required"] : [])];
+  if ((!stock && !recorded && data.action !== "accessory_update") || !activityUndoAccessoryScope(space, profile)
       || Object.keys(data).sort().join(",") !== keys.sort().join(",")
       || (stock ? !activityUndoAccessoryStock(row) : recorded ? !activityUndoAccessoryCount(data.current) || !activityUndoAccessoryCount(data.restored)
         : !activityUndoRow(data.current, "accessory") || !activityUndoRow(data.restored, "accessory"))
       || (stock ? [row] : [data.current, data.restored]).some(item => !activityUndoAccessoryUrl(item.link, 500) || !activityUndoAccessoryUrl(item.image_source, 2000))
       || !stock && [data.current, data.restored].some(item => !activityUndoAccessoryCapacity(item))
       || !row.id.trim() || !["sleeves", "deck_box", "playmat"].includes(row.kind)
-      || ![profile, "shared"].includes(row.owner) || data.label !== row.name) return false;
+      || row.owner !== space || data.label !== row.name) return false;
   if (removing) return data.reason_required === true && data.restored === null;
   if (adding) return data.confirmation_required === true && data.current === null;
   if (counting && data.stock_confirmation_required !== true) return false;
-  if (owning && (data.owner_confirmation_required !== true || data.current.owner === data.restored.owner
-      || ![profile, "shared"].includes(data.restored.owner) || data.current.quantity !== data.restored.quantity)) return false;
   if (retyping && (data.kind_confirmation_required !== true || data.current.kind === data.restored.kind
       || !["sleeves", "deck_box", "playmat"].includes(data.restored.kind) || data.current.quantity !== data.restored.quantity)) return false;
   if (correcting && (data.record_confirmation_required !== true || !["sleeves", "deck_box", "playmat"].includes(data.restored.kind)
-      || ![profile, "shared"].includes(data.restored.owner)
-      || ["owner", "kind", "quantity"].filter(field => data.current[field] !== data.restored[field]).length < 2)) return false;
-  if (["id", ...(!retyping && !correcting ? ["kind"] : []), ...(!owning && !correcting ? ["owner"] : [])].some(field => data.current[field] !== data.restored[field])) return false;
-  const allowed = [...(correcting ? ["kind", "owner"] : owning ? ["owner"] : retyping ? ["kind"] : []), ...ACTIVITY_UNDO_EDITABLE.accessory, ...(counting || correcting ? ["quantity"] : [])];
+      || data.current.kind === data.restored.kind || data.current.quantity === data.restored.quantity)) return false;
+  if (["id", "owner", ...(!retyping && !correcting ? ["kind"] : [])].some(field => data.current[field] !== data.restored[field])) return false;
+  const allowed = [...(correcting || retyping ? ["kind"] : []), ...ACTIVITY_UNDO_EDITABLE.accessory, ...(counting || correcting ? ["quantity"] : [])];
   const changed = allowed.filter(field => data.current[field] !== data.restored[field]);
-  return changed.length > 0 && (correcting || counting === changed.includes("quantity") && owning === changed.includes("owner") && retyping === changed.includes("kind")) && Array.isArray(data.fields) && data.fields.length === changed.length
+  return changed.length > 0 && (correcting || counting === changed.includes("quantity") && retyping === changed.includes("kind")) && Array.isArray(data.fields) && data.fields.length === changed.length
     && new Set(data.fields.map(item => item?.field)).size === changed.length
     && [...data.fields].every(item => item && Object.keys(item).sort().join(",") === "after,before,field" && changed.includes(item.field)
       && item.before === data.current[item.field] && item.after === data.restored[item.field]);
@@ -286,13 +287,12 @@ function activityUndoReceipt(answer, preview) {
   if (preview.kind === "accessory") {
     const removing = preview.action === "accessory_remove", adding = preview.action === "accessory_add";
     const counting = preview.action === "accessory_stock_update";
-    const owning = preview.action === "accessory_owner_update";
     const retyping = preview.action === "accessory_kind_update";
     const correcting = preview.action === "accessory_record_update";
     const cropping = preview.action === "accessory_crop_update";
     const keys = ["action", "expect", "kind", "restored", "revision", "saved", "sha256", "source_id", "summary", ...(removing ? ["removed_id"] : adding ? ["added_id"] : cropping ? ["photo"] : [])];
     return Boolean(answer && answer.saved === true && answer.source_id === preview.id && answer.expect === preview.expect
-      && answer.kind === "accessory" && answer.action === preview.action && ["accessory_update", "accessory_stock_update", "accessory_owner_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_remove", "accessory_add"].includes(preview.action)
+      && answer.kind === "accessory" && answer.action === preview.action && ["accessory_update", "accessory_stock_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_remove", "accessory_add"].includes(preview.action)
       && Object.keys(answer).sort().join(",") === keys.sort().join(",")
       && typeof answer.sha256 === "string" && /^[a-f0-9]{64}$/.test(answer.sha256) && activityUndoAuditVersion(answer.revision)
       && typeof answer.summary === "string" && answer.summary.trim()
@@ -302,7 +302,7 @@ function activityUndoReceipt(answer, preview) {
         : removing ? answer.restored === null && answer.removed_id === preview.current.id
         : adding ? answer.added_id === preview.restored.id && activityUndoAccessoryStock(answer.restored)
           && ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.every(field => answer.restored[field] === preview.restored[field])
-          : counting || owning || retyping || correcting ? activityUndoAccessoryCount(answer.restored) && ACTIVITY_UNDO_ACCESSORY_QUANTITY_FIELDS.every(field => answer.restored[field] === preview.restored[field])
+          : counting || retyping || correcting ? activityUndoAccessoryCount(answer.restored) && ACTIVITY_UNDO_ACCESSORY_QUANTITY_FIELDS.every(field => answer.restored[field] === preview.restored[field])
           : activityUndoRow(answer.restored, "accessory") && ACTIVITY_UNDO_FIELDS.accessory.every(field => answer.restored[field] === preview.restored[field])));
   }
   if (preview.kind === "wishlist") {
@@ -542,7 +542,6 @@ function activityUndoShow(ctx) {
   const accessoryRemoving = preview.kind === "accessory" && preview.action === "accessory_remove";
   const accessoryAdding = preview.kind === "accessory" && preview.action === "accessory_add";
   const accessoryCounting = preview.kind === "accessory" && preview.action === "accessory_stock_update";
-  const accessoryOwning = preview.kind === "accessory" && preview.action === "accessory_owner_update";
   const accessoryRetyping = preview.kind === "accessory" && preview.action === "accessory_kind_update";
   const accessoryCorrecting = preview.kind === "accessory" && preview.action === "accessory_record_update";
   const accessoryCropping = preview.kind === "accessory" && preview.action === "accessory_crop_update";
@@ -556,13 +555,11 @@ function activityUndoShow(ctx) {
   const stock = preview.action === "batch_update", batch = stock || preview.action === "batch_metadata";
   const words = { quantity: "Quantity", condition: "Condition", language: "Language", notes: "Notes", source: "Source", set: "Set", number: "Collector number", brand: "Brand", name: "Name", colour: "Colour", link: "Product link", image_source: "Recorded image source", capacity: "Box capacity (sleeved cards)", image: "Photo", crop: "Photo crop" };
   if (accessoryCounting) words.quantity = preview.current.kind === "sleeves" ? "Recorded quantity (individual sleeves)" : "Recorded quantity (items)";
-  if (accessoryOwning || accessoryCorrecting) words.owner = "Whose";
   if (accessoryRetyping || accessoryCorrecting) words.kind = "Accessory kind";
   if (accessoryCorrecting) words.quantity = "Recorded quantity";
   const identity = accessoryCorrecting ? [] : preview.kind === "wishlist" ? ["name", ...["set", "number"].filter(field => !preview.fields?.some(item => item.field === field))]
-    : ACTIVITY_UNDO_FIELDS[preview.kind].filter(field => !ACTIVITY_UNDO_EDITABLE[preview.kind].includes(field) && !(accessoryOwning && field === "owner") && !(accessoryRetyping && field === "kind"));
+    : ACTIVITY_UNDO_FIELDS[preview.kind].filter(field => !ACTIVITY_UNDO_EDITABLE[preview.kind].includes(field) && field !== "owner" && !(accessoryRetyping && field === "kind"));
   const text = value => value === "" ? "Not recorded" : String(value);
-  const ownerText = value => value === "shared" ? "Shared (both people at home)" : "Mine (" + (state.profile?.name || value) + ")";
   const kindText = value => ({ sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" })[value];
   const kindCount = row => row.quantity + " " + (row.kind === "sleeves" ? row.quantity === "1" ? "individual sleeve" : "individual sleeves" : row.quantity === "1" ? "item" : "items");
   let reasonInput = null, acceptedReason = "", reviewedReason = null;
@@ -588,7 +585,7 @@ function activityUndoShow(ctx) {
     });
     const status = el("p", { class: "sub", role: "status", "aria-live": "polite", text: "Checking the current photo before you review its crops." });
     sheet.body.append(el("p", { class: "box box-warn", text: "This restores only the recorded crop on the photo saved now. It cannot recover an earlier photo. Both views below use the same verified current photo; the photo itself, stock and kit stay as they are." }),
-      el("p", { class: "sub", text: kindText(preview.current.kind) + " · " + kindCount(preview.current) + " · " + ownerText(preview.current.owner) }),
+      el("p", { class: "sub", text: kindText(preview.current.kind) + " · " + kindCount(preview.current) }),
       status, el("div", { class: "panels activity-undo-photos" }, frames.map(frame => frame.panel)));
     const id = "activity-undo-photo-" + sheet.heading.id;
     ownershipInput = el("input", { id, type: "checkbox", disabled: true }); ownershipInput.checked = false;
@@ -643,10 +640,9 @@ function activityUndoShow(ctx) {
       el("p", { class: "sub", text: "Saving creates one new audited change; the original change stays in Activity. "
         + (accessoryRemoving ? "Only an unused added record without a photo can be removed here. Deck and product references are checked again when you save; kit and photos stay as they are."
           : listed ? "The rows and their physical uses are checked again when you save." : "The row and its physical uses are checked again when you save.") }));
-      const currentRow = row => el("dl", {}, (accessoryRemoving ? ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS : ACTIVITY_UNDO_FIELDS[preview.kind]).flatMap(field => [el("dt", { text: accessoryRemoving && words[field] ? words[field] : field.replaceAll("_", " ") }),
+      const currentRow = row => el("dl", {}, (accessoryRemoving ? ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.filter(field => field !== "owner") : ACTIVITY_UNDO_FIELDS[preview.kind]).flatMap(field => [el("dt", { text: accessoryRemoving && words[field] ? words[field] : field.replaceAll("_", " ") }),
         el("dd", { class: ["notes", "link", "image_source"].includes(field) ? "activity-undo-note" : null,
-          text: accessoryRemoving && field === "owner" ? row.owner === "shared" ? "Shared" : state.profile?.name || row.owner
-            : accessoryRemoving && field === "kind" ? { sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" }[row.kind] : text(row[field]) })]));
+          text: accessoryRemoving && field === "kind" ? { sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" }[row.kind] : text(row[field]) })]));
       if (listed) sheet.body.append(el("p", { class: "sub", text: "Review every current row below. There is no partial selection." }),
         el("div", { class: "panels" }, preview.rows.map(item => el("section", { class: "panel activity-undo-batch-row" },
           el("h4", { text: item.label }), currentRow(item.current)))));
@@ -684,10 +680,9 @@ function activityUndoShow(ctx) {
       el("p", { class: "sub", text: "Saving creates one new audited change; the original audit stays in Activity. No photo or kit assignments are restored. Recorded image-source URLs restore as text; no photo is recovered." }),
       zero ? null : el("p", { class: "sub", text: "Confirm only if the entire quantity is still physically owned in addition to the existing records. If you own fewer, cancel and use Sleeves & boxes to add the actual quantity." }),
       el("section", { class: "panel" }, el("h3", { text: "Historical accessory record to restore" }),
-        el("dl", {}, ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.flatMap(field => [el("dt", { text: words[field] || field.replaceAll("_", " ") }),
+        el("dl", {}, ACTIVITY_UNDO_ACCESSORY_STOCK_FIELDS.filter(field => field !== "owner").flatMap(field => [el("dt", { text: words[field] || field.replaceAll("_", " ") }),
           el("dd", { class: ["notes", "link", "image_source"].includes(field) ? "activity-undo-note" : null,
-            text: field === "owner" ? row.owner === "shared" ? "Shared" : state.profile?.name || row.owner
-              : field === "kind" ? { sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" }[row.kind] : text(row[field]) })])))]);
+            text: field === "kind" ? { sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" }[row.kind] : text(row[field]) })])))]);
     const id = "activity-undo-restore-" + sheet.heading.id;
     ownershipInput = el("input", { id, type: "checkbox" }); ownershipInput.checked = false;
     sheet.body.append(el("label", { class: "choice", for: id }, ownershipInput, el("span", { text: zero
@@ -748,18 +743,18 @@ function activityUndoShow(ctx) {
   } else {
     const details = key => {
       const row = key === "before" ? preview.current : preview.restored;
-      return accessoryCorrecting ? el("dl", {}, ACTIVITY_UNDO_ACCESSORY_QUANTITY_FIELDS.flatMap(field => [el("dt", { text: words[field] || field.replaceAll("_", " ") }),
+      return accessoryCorrecting ? el("dl", {}, ACTIVITY_UNDO_ACCESSORY_QUANTITY_FIELDS.filter(field => field !== "owner").flatMap(field => [el("dt", { text: words[field] || field.replaceAll("_", " ") }),
         el("dd", { class: ["notes", "link", "image_source"].includes(field) ? "activity-undo-note" : null,
-          text: field === "kind" ? kindText(row.kind) : field === "owner" ? ownerText(row.owner) : field === "quantity" ? kindCount(row) : text(row[field]) })]))
+          text: field === "kind" ? kindText(row.kind) : field === "quantity" ? kindCount(row) : text(row[field]) })]))
         : preview.fields.map(field => el("p", {}, el("b", { text: words[field.field] + ": " }),
           el("span", { class: ["notes", "source", "link", "image_source"].includes(field.field) ? "activity-undo-note" : null,
-            text: accessoryOwning && field.field === "owner" ? ownerText(field[key]) : accessoryRetyping && field.field === "kind" ? kindText(field[key]) : text(field[key]) })));
+            text: accessoryRetyping && field.field === "kind" ? kindText(field[key]) : text(field[key]) })));
     };
     const panels = [["Current", "before"], ["Restored by Undo", "after"]].map(([title, key]) => el("section", { class: "panel" },
       el("h3", { text: title }), details(key),
       accessoryRetyping ? el("p", { text: "Recorded quantity: " + kindCount(key === "before" ? preview.current : preview.restored) + "." }) : null));
     const identityText = field => preview.kind === "accessory" && field === "kind" ? { sleeves: "Sleeves", deck_box: "Deck box", playmat: "Playmat" }[preview.current.kind]
-      : preview.kind === "accessory" && field === "owner" ? preview.current.owner === "shared" ? "Shared" : state.profile?.name || preview.current.owner : text(preview.current[field]);
+      : text(preview.current[field]);
     add(sheet.body, [el("p", { class: "sub", text: preview.kind === "accessory"
       ? "Review the recorded accessory details this Undo will restore. Saving creates one new audited change and retains the current photo and kit; the original change stays in Activity. A restored image-source URL is not checked against the current photo."
       : "Review the current row and the values this Undo will restore. Saving creates one new audited change; the original change stays in Activity." }),
@@ -785,22 +780,6 @@ function activityUndoShow(ctx) {
         confirmedOwned = ownershipInput.checked === true; ownershipInput.checked = confirmedOwned; error.textContent = ""; actions();
       });
     }
-    if (accessoryOwning) {
-      const row = preview.restored, units = row.kind === "sleeves"
-        ? row.quantity === "1" ? "individual sleeve" : "individual sleeves" : row.quantity === "1" ? "item" : "items";
-      sheet.body.append(el("p", { class: "box box-warn", text: "Undo changes this record from " + ownerText(preview.current.owner) + " to " + ownerText(row.owner)
-        + ". Both people at home can see and change Shared accessories; only you can change Mine. Read access also follows the destination owner's existing Public/Private kit setting. Undo does not change that setting." }),
-        el("p", { class: "sub", text: "Recorded quantity stays at " + row.quantity + " " + units + ". Current photos and kit assignments stay as they are. Only an unused record can change owner here; references are checked again when you save." }));
-      const id = "activity-undo-owner-" + sheet.heading.id;
-      ownershipInput = el("input", { id, type: "checkbox" }); ownershipInput.checked = false;
-      sheet.body.append(el("label", { class: "choice", for: id }, ownershipInput,
-        el("span", { text: "I confirm this record should be " + ownerText(row.owner) + ", with the access described above." })));
-      ownershipInput.addEventListener("change", () => {
-        if (!ctx.here() || ctx.pending || ctx.saved || ctx.needsRefresh || !ownershipInput.isConnected || !sheet.body.contains(ownershipInput)
-            || ctx.preview !== preview || JSON.stringify(preview) !== signature) { ownershipInput.checked = confirmedOwned; return; }
-        confirmedOwned = ownershipInput.checked === true; ownershipInput.checked = confirmedOwned; error.textContent = ""; actions();
-      });
-    }
     if (accessoryRetyping) {
       const row = preview.restored, zero = row.quantity === "0";
       sheet.body.append(el("p", { class: "box box-warn", text: "Undo changes the recorded classification from " + kindText(preview.current.kind) + " to " + kindText(row.kind)
@@ -819,16 +798,15 @@ function activityUndoShow(ctx) {
       });
     }
     if (accessoryCorrecting) {
-      const row = preview.restored, zero = row.quantity === "0", ownerChanged = preview.current.owner !== row.owner;
-      add(sheet.body, [el("p", { class: "box box-warn", text: "Undo restores this whole recorded correction together. Review both complete records, including kind, count and whose accessories they are. The restored quantity replaces this record's current total. Current photos, crop and kit assignments stay as they are. Only an unused record can be recovered here; references are checked again when you save." }),
+      const row = preview.restored, zero = row.quantity === "0";
+      add(sheet.body, [el("p", { class: "box box-warn", text: "Undo restores this whole recorded correction together. Review both complete records, including kind and count. The restored quantity replaces this record's current total. Current photos, crop and kit assignments stay as they are. Only an unused record can be recovered here; references are checked again when you save." }),
         el("p", { class: "sub", text: zero ? "The restored entry is a zero-quantity reference record. No owned items are added."
-          : "Confirm the restored kind and entire count still match the accessories you own. Sleeves count individual sleeves, loose ones included; boxes and playmats count items. If any facts differ, cancel and use Sleeves & boxes to record the actual details." }),
-        ownerChanged ? el("p", { class: "sub", text: "Both people at home can see and change Shared accessories; only you can change Mine. Read access also follows the destination owner's existing Public/Private kit setting. Undo does not change that setting." }) : null]);
+          : "Confirm the restored kind and entire count still match the accessories you own. Sleeves count individual sleeves, loose ones included; boxes and playmats count items. If any facts differ, cancel and use Sleeves & boxes to record the actual details." })]);
       const id = "activity-undo-record-" + sheet.heading.id;
       ownershipInput = el("input", { id, type: "checkbox" }); ownershipInput.checked = false;
       sheet.body.append(el("label", { class: "choice", for: id }, ownershipInput, el("span", { text: zero
-        ? "I confirm this zero-quantity reference record should be " + kindText(row.kind) + " and " + ownerText(row.owner) + "."
-        : "I confirm the full restored count of " + kindCount(row) + " is still physically owned as " + kindText(row.kind) + ", and this record should be " + ownerText(row.owner) + "." })));
+        ? "I confirm this zero-quantity reference record should be " + kindText(row.kind) + "."
+        : "I confirm the full restored count of " + kindCount(row) + " is still physically owned as " + kindText(row.kind) + "." })));
       ownershipInput.addEventListener("change", () => {
         if (!ctx.here() || ctx.pending || ctx.saved || ctx.needsRefresh || !ownershipInput.isConnected || !sheet.body.contains(ownershipInput)
             || ctx.preview !== preview || JSON.stringify(preview) !== signature) { ownershipInput.checked = confirmedOwned; return; }
@@ -844,7 +822,7 @@ function activityUndoShow(ctx) {
       : ctx.needsRefresh ? [{ text: "Reload Activity", kind: "primary", onclick: event => { if (ctx.here() && event.currentTarget.isConnected) sheet.close(); } },
         { text: "Close", onclick: () => sheet.close() }]
         : [{ text: "Cancel", disabled: ctx.pending, onclick: () => sheet.close() },
-          { text: ctx.pending ? "Saving Undo." : "Save Undo", kind: "primary", disabled: ctx.pending || removing && !reviewedReason || (adding || accessoryCounting || accessoryOwning || accessoryRetyping || accessoryCorrecting || accessoryCropping) && !confirmedOwned || accessoryCropping && !photoPreview?.valid(), onclick: save }]);
+          { text: ctx.pending ? "Saving Undo." : "Save Undo", kind: "primary", disabled: ctx.pending || removing && !reviewedReason || (adding || accessoryCounting || accessoryRetyping || accessoryCorrecting || accessoryCropping) && !confirmedOwned || accessoryCropping && !photoPreview?.valid(), onclick: save }]);
   }
   async function save(event) {
     if (!ctx.here() || ctx.pending || ctx.saved || ctx.needsRefresh || !event?.currentTarget?.isConnected || !sheet.foot.contains(event.currentTarget)
@@ -853,11 +831,10 @@ function activityUndoShow(ctx) {
         || !reviewedReason || activityUndoRemovalReason(reasonInput.value) !== reviewedReason)) {
       error.textContent = "Enter and review a nonblank reason of at most 200 characters before saving Undo."; return;
     }
-    if ((adding || accessoryCounting || accessoryOwning || accessoryRetyping || accessoryCorrecting || accessoryCropping) && (!ownershipInput?.isConnected || !sheet.body.contains(ownershipInput) || !confirmedOwned || ownershipInput.checked !== true || accessoryCropping && !photoPreview?.valid())) {
+    if ((adding || accessoryCounting || accessoryRetyping || accessoryCorrecting || accessoryCropping) && (!ownershipInput?.isConnected || !sheet.body.contains(ownershipInput) || !confirmedOwned || ownershipInput.checked !== true || accessoryCropping && !photoPreview?.valid())) {
       error.textContent = accessoryCropping ? "Wait for the verified current photo, then confirm both crop views before saving Undo."
         : accessoryCorrecting ? "Review and confirm the whole recorded correction before saving Undo."
         : accessoryRetyping ? "Review and confirm the accessory kind and whole recorded count before saving Undo."
-        : accessoryOwning ? "Review and confirm who should own this accessory record before saving Undo."
         : accessoryCounting ? "Review and confirm the entire recorded accessory count before saving Undo."
         : accessoryAdding ? "Review and confirm this historical accessory record before saving Undo."
         : "Confirm that every recorded copy is still physically owned before saving Undo."; return;
@@ -867,7 +844,7 @@ function activityUndoShow(ctx) {
     ctx.pending = true; error.textContent = ""; actions();
     try {
       const answer = await apiWrite(endpoint, { id: ctx.id, expect: preview.expect,
-        ...(removing ? { reason: reviewedReason } : {}), ...(accessoryCropping ? { confirm_photo: true } : accessoryCorrecting ? { confirm_record: true } : accessoryRetyping ? { confirm_kind: true } : accessoryOwning ? { confirm_owner: true } : accessoryCounting ? { confirm_stock: true } : accessoryAdding ? { confirm_restore: true } : adding ? { confirm_owned: true } : {}) });
+        ...(removing ? { reason: reviewedReason } : {}), ...(accessoryCropping ? { confirm_photo: true } : accessoryCorrecting ? { confirm_record: true } : accessoryRetyping ? { confirm_kind: true } : accessoryCounting ? { confirm_stock: true } : accessoryAdding ? { confirm_restore: true } : adding ? { confirm_owned: true } : {}) });
       if (preview.kind !== "wishlist") invalidateLibrary();
       if (!activityUndoReceipt(answer, preview)) throw new Error("The Undo result could not be confirmed.");
       if (!activityUndoOwner(ctx)) return;
@@ -949,7 +926,6 @@ function activityUndoMixedReceipt(answer, preview) {
   return Boolean(answer && answer.saved === true && answer.source_id === preview.id && answer.expect === preview.expect
     && answer.kind === "mixed" && answer.space === preview.space && answer.action === preview.action && answer.cards === preview.cards
     && Object.entries(counts).every(([key, value]) => answer[key] === value)
-    && Number.isSafeInteger(answer.tables_refreshed) && answer.tables_refreshed >= 0 && typeof answer.tables_error === "boolean"
     && typeof answer.revision === "string" && answer.revision.trim() && typeof answer.summary === "string" && answer.summary.trim());
 }
 
@@ -967,8 +943,8 @@ function activityUndoMixedShow(ctx) {
     el("p", { class: "box box-warn", text: importing
       ? "Save Undo takes every card this import added back out of the collection: " + copies(preview.cards) + " in all. The uploaded file stays kept as a record of what was sent."
       : trading ? "Save Undo reverses this trade: it takes the " + copies(preview.cards) + " that came in back out of the collection and puts back the "
-        + copies(preview.returned_cards) + " that left, as they were. The deck tables are worked out again."
-      : "Save Undo puts these order parts back on order, as if the delivery hadn't been received, and takes out the " + copies(preview.cards) + " and token cards it added. Their arrival checks come back to do again, and the deck tables are worked out again." }),
+        + copies(preview.returned_cards) + " that left, as they were."
+      : "Save Undo puts these order parts back on order, as if the delivery hadn't been received, and takes out the " + copies(preview.cards) + " and token cards it added. Their arrival checks come back to do again." }),
     el("p", { class: "sub", text: "Every row below is undone together, with no partial selection. If anything here changes before you save, nothing is saved. Saving creates one new audited change; the original change stays in Activity." }));
   add(sheet.body, [
     list("Order parts going back on order", preview.components.map(item => [el("strong", { text: "Order " + item.order + ": " + item.component + " (" + item.kind + ")" }),
@@ -1028,9 +1004,6 @@ function activityUndoMixedShow(ctx) {
       ctx.saved = true;
       if (ctx.current()) {
         const confirmation = el("p", { role: "status", tabindex: "-1" }, "Undo saved as a new change. " + answer.summary);
-        if (answer.tables_error) confirmation.append(" Some deck availability still needs updating. ",
-          el("a", { href: TABLES_HREF, text: "Review on Decks" }));
-        else if (answer.tables_refreshed) confirmation.append(` Updated availability for ${plural(answer.tables_refreshed, "deck")}.`);
         sheet.body.append(confirmation); actions(); if (ctx.here()) confirmation.focus();
       }
     } catch (failure) {

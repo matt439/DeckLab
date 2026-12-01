@@ -71,7 +71,7 @@ class AccessoryDeleteUndoTests(unittest.TestCase):
     def test_exact_derived_base_and_reproducible_suffix_ids_use_the_ordinary_add(self):
         historical = self.seed()
         base = historical["id"]
-        taken = fixture.row(id=base, owner="user1", image="", crop="", name="Private occupied base")
+        taken = fixture.row(id=base, owner="user3", image="", crop="", name="Private occupied base")
         for rows, expected in (((), base), ((taken,), base + "-2")):
             target = self.seed(taken=rows)
             self.assertEqual(target["id"], expected)
@@ -89,7 +89,7 @@ class AccessoryDeleteUndoTests(unittest.TestCase):
         own_bad = copy.deepcopy(own)
         own_bad["before"]["future"] = "Own unknown column"
         hidden = copy.deepcopy(own)
-        hidden["before"].update(owner="user1", name="Private accessory name")
+        hidden["before"].update(owner="user3", name="Private accessory name")
         for rows in ([hidden], [own_bad, hidden], [own, own], [{**own, "table": "accessory_image"}],
                      [{**own, "after": {}}], [{key: value for key, value in own.items() if key != "after"}]):
             self.store.audit[fixture.CHANGE_ID] = rows
@@ -98,9 +98,16 @@ class AccessoryDeleteUndoTests(unittest.TestCase):
                 self.review()
             self.assertNotIn("Private accessory", str(caught.exception))
 
+    def test_script_cannot_restore_a_deleted_record_under_a_retired_owner(self):
+        for owner in ("shared", "matt", "user1"):
+            self.seed(owner=owner)
+            with self.subTest(owner=owner), self.assertRaises(UndoUnsupported):
+                self.review(None)
+            self.assertEqual(self.store.writes, [])
+
     def test_hidden_id_collision_or_labels_that_cannot_reproduce_id_refuse_generically(self):
         target = self.seed()
-        hidden = fixture.row(id=target["id"], owner="user1", image="", crop="", name="Private collision")
+        hidden = fixture.row(id=target["id"], owner="user3", image="", crop="", name="Private collision")
         for mode in ("collision", "renamed", "missing-suffix-base"):
             self.seed()
             if mode == "collision":
@@ -144,7 +151,7 @@ class AccessoryDeleteUndoTests(unittest.TestCase):
             with self.subTest(changed=changed), self.assertRaises(UndoUnsupported):
                 self.review()
         self.seed()
-        self.source()["key"] = {"id": self.source()["before"]["id"], "owner": "matt"}
+        self.source()["key"] = {"id": self.source()["before"]["id"], "owner": "home"}
         with self.assertRaises(UndoUnsupported):
             self.review()
 

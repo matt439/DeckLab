@@ -302,7 +302,7 @@ Today's `table.data` (sticky header, `.th-sort`, `.num`) is the base. P1 adds:
 
 Field labels are semibold; supporting `.field-hint` text stays regular, including direct child spans and Settings forms.
 
-The remaining page families use the same quiet grammar: Shopping's stacked shortcuts use one neutral bordered surface with a two-column grid; labels and inline counts share a full-cell link, and secondary destinations sit under More sections. Enlarged text can use one column. This supersedes the earlier spread of underlined jump links (Matt's phone feedback, 11 November). Its printing and waiting captions use text-relative line height and may grow their table rows. Its Card column prefers 220px to preserve names beside the original thumbnail and menu; other columns remain available through the existing bounded scrolling. Collection's card names are semibold and busy results keep full readable ink beside their loading status. Its pending-storage scenario keeps concise conditional facts, stale/unknown/over-capacity guidance and data problems visible, with assumptions, source rows and exclusions in one native disclosure. Activity uses one neutral surface per day with dividers between changes, preserving the original per-change controls and disclosures.
+The remaining page families use the same quiet grammar: Shopping's stacked shortcuts use one neutral bordered surface with a two-column grid; labels and inline counts share a full-cell link, and secondary destinations sit under More sections. Enlarged text can use one column. This supersedes the earlier spread of underlined jump links (Matt's phone feedback, 11 November). Its printing and waiting captions use text-relative line height and may grow their table rows. Its Card column prefers 220px to preserve names beside the original thumbnail and menu; other columns remain available through the existing bounded scrolling. Collection's card names are semibold and busy results keep full readable ink beside their loading status. Its **Storage capacity** disclosure keeps an over-capacity warning visible when folded. Opening it shows the collection’s current counts, recorded capacities and exclusions. Activity uses one neutral surface per day with dividers between changes, preserving the original per-change controls and disclosures.
 
 ### 4.8 Sheets and bars
 
@@ -332,7 +332,7 @@ All Forge numbers are mono. None of these is accent except the controls that sta
   - **Decided (Matt, 2026-10-24): no progress shown at all times.** While anything runs, the header (casual) or top bar (lab) shows one **activity icon**: a small animated mark (a slowly turning ring in `--accent`, 24 px casual, 20 px lab) in a 44 px button, its spoken name "Forge is playing: show progress". It doesn't move under `prefers-reduced-motion` (a static ring with a dot instead). Nothing shows when nothing runs.
   - Tapping or clicking it opens the details: a popover under the icon in lab, a bottom sheet on a phone. It holds the pill's contents above (A vs B, the progress ring with `game 37 of 200`, about 6 min left, Stop), any queued runs, and a link to Matchups. The same sheet serves any other long job later.
   - The icon is the same at both densities and in both orientations, so it never stacks with the tab bar or a page's bar. The Testing tab (Matchups until 2026-11-03) may keep an 8 px accent dot while a run is going.
-  - Simulate shows the current policy in plain metadata near the title ("Simulations: Admins only"). The disabled run action carries the specific reason.
+  - Deck Analysis shows the simulations policy’s specific reason beside a disabled run action.
 
 ### 4.10 Other pieces the round needed
 
@@ -359,6 +359,8 @@ All Forge numbers are mono. None of these is accent except the controls that sta
 Casual: tiles in groups, a filter segmented control and a filter icon button; on the iPad 2 across. Lab: deck rows in the list pane, the selected deck's overview in the detail pane (Forge field summary with figure, range bar, flags and first-player edge; Availability; latest swap). Built (2026-10-25): the summary and Forge field, then At a glance (the verdict strip and a small mana curve), the play guide's first topic (four lines) and up to six key cards, each linking to its deck-page tab; side by side in a pane 1,000 px or wider. New deck is the list's primary, Edit deck the detail's.
 
 ### Deck page (drawn in the earlier round, and on the iPad)
+
+The current deck page uses **Cards** for the list, guide and box, and **Analysis** for the checks and tests. The drawing below records the earlier layout. [Current deck page](../README.md#a-decks-page)
 
 Lab: the detail pane promoted to full width, optionally with a 280 px deck rail from 1280 px. Toolbar (previous/next, deck id, Full page, Packing plan, Edit deck), 5 px stripe, 184 px art hero with the white title, the tint band with chips (format, pips, status, Played by, "Last changed"), tabs (Overview, Cards, Matchups, Notes; current tab a 3 px accent underline). Overview: Forge field, Availability, Mana curve (bars in the deck's stripe colours as a top-to-bottom gradient), Latest swap test, Key cards. Casual: today's deck page with P1 tokens, plus a Forge card between Availability and Mana curve.
 

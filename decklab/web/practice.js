@@ -1,17 +1,5 @@
-/* Deck Lab's page: the deck view's "Practice games" part (on its Practice tab, under "Deal a hand"), the
-practice-game simulation.
-
-A result saved on the PC comes with the deck (/api/deck's "practice") and is drawn at once. Otherwise the
-part asks /api/goldfish when the Practice tab first opens (deck.js draws a tab's parts then, so a deck
-opened only for its card list costs the PC nothing), then asks again every POLL_MS until the run is done;
-while its height changes, keepPlace() (app.js) keeps what the reader is looking at where it was. The
-explanations sit in closed "How…" disclosures under the numbers. A Beginner Box half gets links to its
-pairings instead: it's only ever played in one.
-
-Loaded after stats.js and before app.js. It uses core.js's helpers (api, progressBar, pct, POLL_MS,
-routeToken, ...), deck.js's cardLink() and pairingLinks(), stats.js's charts (chartJobs, drawCharts,
-tile, niceScale, columnPath, colourPips, explain) and, once the page is running, app.js's keepPlace().
-*/
+/* Analysis' opening-hand and mana model. The disclosure shows cached results or starts
+   the model on request. The model runs on the selected list, independent of inventory. */
 "use strict";
 
 function ordinal(n) {
@@ -24,50 +12,45 @@ function orList(items) {
   return items.length < 2 ? items.join("") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 
-/** The part of the deck view with the practice-game simulation. A result saved on the PC comes
- * with the deck (data.practice) and is drawn at once; otherwise the run starts now (the Practice tab has
- * just opened), and the answer replaces what's in it. A Beginner Box half links to its pairings. */
+/** Opening the model is explicit even when Analysis was reached from the deck's Cards tab. */
 function practiceSection(data) {
   const body = el("div", { class: "practice" });
-  const section = el("section", { class: "deck-section", id: "sec-practice", "aria-labelledby": "h-practice" },
-    el("h2", { id: "h-practice", text: "Draw and mana check" }), body);
-  const token = routeToken;
-  if (data.summary.id.startsWith(BOX_PREFIX)) {
-    // A half's 20 cards are never played alone, and would give numbers no real game has.
-    body.append(note("A Beginner Box half is never played on its own: it's shuffled together with another " +
-      "half into a 40-card deck. So Deck Lab plays practice games with the pairings, not with these 20 cards."),
-    pairingLinks(data.summary.id, "Practice games for its pairings:"));
-    return section;
-  }
-  const answer = data.practice;
-  if (answer && answer.status === "done") {
-    drawPractice(body, answer.result, data);        // its charts are drawn with the rest of the page
-    return section;
-  }
-  if (answer && answer.status === "error") {
-    practiceError(body, data, token, new ApiError(0, answer.error));
-    return section;
-  }
-  // Started once the part is on the page (its tab has just opened), so keepPlace can measure around it.
-  body.append(loadingBox("Getting the practice games ready…"));
-  setTimeout(() => { if (token === routeToken) runPractice(body, data, token, false); }, 0);
+  const section = el("details", { class: "deck-section more", id: "sec-practice" },
+    el("summary", { text: "Opening hands and land drops" }), body);
+  const current = deckAnalysisOwner(section, data);
+  let loaded = false;
+  section.addEventListener("toggle", () => {
+    if (!section.open || loaded || !current()) return;
+    loaded = true;
+    if (data.summary.id.startsWith(BOX_PREFIX)) {
+      body.append(note("A Beginner Box half is played with another half. Choose a pairing to check its opening hands and mana."),
+        pairingLinks(data.summary.id, "Choose a pairing:"));
+    } else if (data.practice?.status === "done") {
+      drawPractice(body, data.practice.result, data);
+    } else if (data.practice?.status === "error") {
+      practiceError(body, data, current, new ApiError(0, data.practice.error));
+    } else {
+      runPractice(body, data, current, false);
+    }
+  });
   return section;
 }
 
 /** Ask for the result until it's there, showing progress meanwhile. retry: start a failed run again. */
-async function runPractice(body, data, token, retry) {
+async function runPractice(body, data, current, retry) {
+  if (!current()) return;
   const base = `/api/goldfish?id=${encodeURIComponent(data.summary.id)}&version=${data.version}`;
   const progress = practiceProgress();
   // Each change to the part keeps the reader's place below it (keepPlace).
   keepPlace(() => clear(body).append(progress.node));
   let url = base + (retry ? "&retry=1" : "");
-  const current = () => token === routeToken && body.isConnected;
+  let poll = false;
   for (;;) {
     let answer;
     try {
-      answer = await api(url);
+      answer = await api(url, { poll });
     } catch (e) {
-      if (current()) keepPlace(() => practiceError(body, data, token, e));
+      if (current()) keepPlace(() => practiceError(body, data, current, e));
       return;
     }
     if (!current()) return;
@@ -76,17 +59,18 @@ async function runPractice(body, data, token, retry) {
       return;
     }
     if (answer.status === "error") {
-      keepPlace(() => practiceError(body, data, token, new ApiError(0, answer.error)));
+      keepPlace(() => practiceError(body, data, current, new ApiError(0, answer.error)));
       return;
     }
     keepPlace(() => progress.update(answer));
+    poll = true;
     url = base;             // the next asks join the run this one started
     await sleep(POLL_MS);
     if (!current()) return;
   }
 }
 
-function practiceProgress(landTrials = false) {
+function practiceProgress() {
   const title = el("h3", { text: "Getting the practice games ready…" });
   const bar = progressBar("Practice games played");
   const setBar = bar.set;
@@ -97,8 +81,7 @@ function practiceProgress(landTrials = false) {
   const node = el("div", { class: "box box-info practice-running" },
     el("div", { class: "practice-running-head" }, el("span", { class: "spinner", "aria-hidden": "true" }), title),
     phase, bar.node, text,
-    el("p", { class: "sub", text: landTrials ? "The baseline and each change share the practice queue. These bounded replays may take a little longer; their results are cached on the PC." : "It takes a second or two on the PC, once for each list. After that the " +
-      "results are saved and show at once." }));
+    el("p", { class: "sub", text: "Deck Lab saves the result for this list." }));
   return {
     node,
     update(answer) {
@@ -123,13 +106,13 @@ function practiceProgress(landTrials = false) {
   };
 }
 
-function practiceError(body, data, token, error) {
+function practiceError(body, data, current, error) {
   const code = error.status ? ` (error ${error.status})` : "";
   clear(body).append(el("div", { class: "box box-crit", role: "alert" },
     el("h3", { text: "The practice games couldn't be played" }),
     el("p", { text: error.message + code }),
     el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-primary", text: "Try again",
-      onclick: () => runPractice(body, data, token, true) }))));
+      onclick: () => runPractice(body, data, current, true) }))));
 }
 
 /** A setup's button: its name, and a few words under it (a Commander deck's two-player games are 1v1). */
@@ -153,14 +136,14 @@ function drawPractice(body, result, data) {
     buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(ids[i] === id)));
     // The rule numbers (CR 103.8a) are in the sources at the bottom.
     setupText.textContent = setups.find((s) => s.id === id).text.replace(/\s*\(CR [^)]*\)/g, "");
-    clear(panels).append(...setupPanels(result, result.results[id], data, id));
+    clear(panels).append(...setupPanels(result, result.results[id]));
     // Drawn with the deck page (drawDeck draws the charts once the page is in place), the charts
     // wait for that; afterwards they're drawn now.
     if (body.isConnected) drawCharts();
   }
   add(clear(body), [
     warningsBox(result.warnings, "About these practice games"),     // null when there are none
-    el("p", { class: "sub", text: `Deck Lab draw and mana model · ${listName(data.version)} · First ${result.turns} turns played alone.` }),
+    el("p", { class: "sub", text: `Deck Lab draw and mana model · ${listName(data.version)} · ${thousands(result.games)} games per setup, first ${result.turns} turns played alone.` }),
     el("div", { class: "setup-pick" },
       el("div", { class: "segmented", role: "group", "aria-label": "Which practice games to show" }, buttons)),
     setupText,
@@ -191,10 +174,9 @@ function practiceIntro(result, data, ...more) {
     ...more);
 }
 
-function setupPanels(result, r, data, setup) {
+function setupPanels(result, r) {
   return [mulliganPanel(r), landDropPanel(r), stuckPanel(r), practiceColourPanel(r), manaUsedPanel(r),
-    firstBigPanel(r, result), practiceCommanderPanel(result, r), practiceCategoryPanel(result, r, data),
-    practiceLandTrials(result, data, setup)].filter(Boolean);
+    firstBigPanel(r, result), practiceCommanderPanel(result, r)].filter(Boolean);
 }
 
 /** A figure with a short unit, a name and one sentence saying what it means. */
@@ -514,9 +496,8 @@ function practiceAbout(result) {
   const took = `Worked out in ${num(result.seconds)} s on ${plural(result.workers, "worker process", "worker processes")}` +
     (result.saved === false ? "; not saved on the PC." : " and saved on the PC.");
   return [el("p", { class: "sub" }, `${games} games of each kind, ${result.turns} turns each, ${seed}. ${took}`),
-    el("p", { class: "sub" }, "These numbers come from simulated games that follow fixed rules, not from real play. With " +
-      `${games} games, each chance is almost certainly within ${num(margin, 1)} percentage points of what the ` +
-      "same rules would give over endless games.")];
+    el("p", { class: "sub" }, `For a per-game chance near 50%, the approximate 95% sampling margin is ±${num(margin, 1)} percentage points. ` +
+      "That range measures variation between simulated games under the model's fixed choices.")];
 }
 
 function practiceFinePrint(result) {

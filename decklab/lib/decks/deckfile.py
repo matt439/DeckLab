@@ -163,7 +163,7 @@ class TableRow:
     blank otherwise. notes_cell is the raw text between the last two pipes,
     spaces included, so hand-written notes survive byte for byte; leave it
     None to carry the notes over from the row for the same card. labels are
-    Deck Lab's own notes (LABEL_RE, see pool.table_rows): when given (even
+    Deck Lab's historical notes (LABEL_RE): when given (even
     empty), set_table puts them at the start of the carried-over notes in
     place of the old ones; None leaves the notes as they were.
     """
@@ -242,6 +242,12 @@ class DeckFile:
     considering: list | None = None  # [DeckLine] of the "## Considering" block (considering.py), if any
     table_currency: str | None = None   # the currency the table's header names ("AUD"), if it has one
     table_header_span: tuple | None = field(default=None, repr=False)     # where that header line is
+
+    @property
+    def archived_table(self):
+        """Original availability section including its handwritten notes and dated prices."""
+        span = self.spans.get("archived_table")
+        return self.text[slice(*span)] if span else None
 
     @property
     def deck_id(self):
@@ -328,6 +334,39 @@ def _lines(text):
         lines.append(_Line(pos, end, text[pos:end].removesuffix("\n").removesuffix("\r")))
         pos = end
     return lines
+
+
+def _header_fields(lines):
+    start = 1
+    while start < len(lines) and not lines[start].text.strip():
+        start += 1
+    fields = []
+    for index in range(start, len(lines)):
+        line = lines[index]
+        field = FIELD_RE.match(line.text)
+        if field is None:
+            break
+        key, value = field.groups()
+        fields.append((key.strip(), value, line))
+    return start, fields
+
+
+def header_bullets(text):
+    """Yield (lowercase key, value, line) within the header, even for an unparseable list."""
+    lines = _lines(text)
+    if lines and lines[0].text.lstrip("\ufeff").startswith("# "):
+        for key, value, line in _header_fields(lines)[1]:
+            yield key.lower(), value, line
+
+
+def without_player_header(text):
+    """Remove retired player bullets. Keep every other byte, including prose."""
+    pieces, start = [], 0
+    for key, _, line in header_bullets(text):
+        if key == "played by":
+            pieces.append(text[start:line.start])
+            start = line.end
+    return "".join([*pieces, text[start:]])
 
 
 def _headings(lines):
@@ -456,15 +495,9 @@ def parse_deck(data, slug, kind, path=None, space=None):
     title = first[2:].strip()
 
     # Header bullets: consecutive '- **Key:** value' lines after the title.
-    i = 1
-    while i < len(lines) and not lines[i].text.strip():
-        i += 1
-    header, start = [], i
-    while i < len(lines) and FIELD_RE.match(lines[i].text):
-        key, value = FIELD_RE.match(lines[i].text).groups()
-        line = lines[i]
-        header.append(HeaderField(key.strip(), value, line.text, text[line.start + len(line.text):line.end]))
-        i += 1
+    start, fields = _header_fields(lines)
+    header = [HeaderField(key, value, line.text, text[line.start + len(line.text):line.end]) for key, value, line in fields]
+    i = start + len(fields)
     pos = lines[start].start if start < len(lines) else len(text)
     spans["header"] = (pos, lines[i - 1].end if header else pos)
 
@@ -552,6 +585,9 @@ def parse_deck(data, slug, kind, path=None, space=None):
     found = heading(lambda h: h.startswith("owned vs"), 2)
     if found:
         end = _section_end(lines, headings, found[0], 6)
+        archive_end = _section_end(lines, headings, found[0], 2)
+        spans["archived_table"] = (lines[found[0]].start,
+                                   lines[archive_end].start if archive_end < len(lines) else len(text))
         for j in range(found[0] + 1, end - 1):
             cells = [c.strip() for c in lines[j].text.strip().strip("|").split("|")]
             table_currency = _table_currency(cells) if lines[j].text.startswith("|") else None

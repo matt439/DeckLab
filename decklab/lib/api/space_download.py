@@ -1,4 +1,5 @@
-"""Member-only personal copies and stateless card needs; never home/departure/queue operations."""
+"""Personal collection downloads and the all-decks shortage list for existing clients."""
+import contextlib
 import hashlib
 import json
 import tempfile
@@ -6,8 +7,8 @@ import threading
 import zipfile
 from datetime import datetime, timezone
 
-from decklab.lib import decks, inventory, pool, spaces
-from . import guard
+from decklab.lib import decks, inventory, spaces
+from . import guard, shopping_combined
 from .carddata import _require_cards
 from .common import ApiError, DATABASE_DOWN, Download
 
@@ -93,51 +94,36 @@ def _write_member_file(archive, name, value):
 
 
 def needed_view(space=None):
-    """All own ordinary saved Planned decks together, with no prices, queue or external reads."""
+    """The original personal list covers all saved decks, including collections with more than twelve."""
     space = own_space(space)
     _require_cards()
     try:
-        with inventory.pinned():
-            inv = inventory.current()
-            if inv.stale:
+        with contextlib.nullcontext() if inventory.is_pinned() else inventory.pinned():
+            if inventory.current().stale:
                 raise inventory.Unavailable("No fresh inventory")
-            return _needed(space)
+            summaries = [s for s in decks.list_decks(only_space=space) if s.get("space") == space
+                         and s.get("kind") in decks.KINDS and not s.get("trial")]
+            summaries.sort(key=lambda s: (s.get("title", "").casefold(), s["id"]))
+            chosen = [{"id": s["id"], "title": s["title"]} for s in summaries]
+            result = {"ready": True, "decks": chosen, "rows": []}
+            if not chosen:
+                return result
+            unreadable = [d for d, s in zip(chosen, summaries) if s.get("error") or "target" not in s.get("versions", [])]
+            if unreadable:
+                return {**result, "ready": False, "check_decks": unreadable,
+                        "reason": "Every saved deck needs a readable Planned list before this combined list can be counted."}
+            counted = shopping_combined._combined([d["id"] for d in chosen], space)
+            if not counted["ready"]:
+                errors = {e["id"] for e in counted["errors"] if "id" in e}
+                if errors:
+                    return {**result, "ready": False, "check_decks": [d for d in chosen if d["id"] in errors],
+                            "reason": "Some deck cards aren't recognized, so this list cannot be counted completely."}
+                return {**result, "ready": False, "check_collection": True,
+                        "reason": "Your collection needs checking before missing cards can be counted."}
+            rows = [{"name": r["name"], "quantity": r["missing"], "decks": r["decks"]}
+                    for r in counted["rows"] if r["missing"]]
+            return {**result, "rows": sorted(rows, key=lambda r: r["name"].casefold())}
     except inventory.Unavailable:
         raise ApiError(503, DATABASE_DOWN, reason="database") from None
     except (OSError, ValueError, inventory.StateError):
         raise ApiError(503, "Your decks' missing cards couldn't be counted safely. Try again later.") from None
-
-
-def _needed(space):
-    summaries = [row for row in decks.list_decks(only_space=space) if row.get("space", spaces.HOME) == space
-                 and row.get("kind") in ("casual", "commander") and not row.get("trial")]
-    summaries.sort(key=lambda row: (row.get("title", "").casefold(), row["id"]))
-    chosen = [{key: row[key] for key in ("id", "title")} for row in summaries]
-    if not chosen:
-        return {"ready": True, "decks": [], "rows": []}
-    unreadable = [deck for deck, row in zip(chosen, summaries)
-                  if row.get("error") or "target" not in row.get("versions", [])]
-    if unreadable:
-        return {"ready": False, "decks": chosen, "rows": [],
-                "check_decks": unreadable,
-                "reason": "Every saved deck needs a readable Planned list before this combined list can be counted."}
-    supply = pool.load_pool(space)
-    if supply.warnings or supply.unresolved:
-        return {"ready": False, "decks": chosen, "rows": [], "check_collection": True,
-                "reason": "Your collection needs checking before missing cards can be counted."}
-    lists = {row["id"]: decks.load_deck(row["id"], "target") for row in summaries}
-    excluded = set().union(*(pool.self_ids(row["id"]) for row in summaries))
-    results = {deck_id: pool.compare(sections, supply, excluded, prices=False) for deck_id, sections in lists.items()}
-    merged = {(deck_id, section): lines for deck_id, sections in lists.items() for section, lines in sections.items()}
-    combined = pool.compare(merged, supply, excluded, prices=False)
-    unrecognized = [deck for deck in chosen if results[deck["id"]].get("unresolved")]
-    if combined.get("unresolved") or unrecognized:
-        return {"ready": False, "decks": chosen, "rows": [], "check_decks": unrecognized,
-                "reason": "Some deck cards aren't recognized, so this list cannot be counted completely."}
-    rows = []
-    for row in combined["rows"]:
-        if row["missing"] > 0:
-            wanting = [{**deck, "need": next((part["need"] for part in results[deck["id"]]["rows"]
-                                             if part["name"] == row["name"]), 0)} for deck in chosen]
-            rows.append({"name": row["name"], "quantity": row["missing"], "decks": [deck for deck in wanting if deck["need"]]})
-    return {"ready": True, "decks": chosen, "rows": sorted(rows, key=lambda row: row["name"].casefold())}

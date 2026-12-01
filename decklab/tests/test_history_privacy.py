@@ -6,9 +6,8 @@ import dataclasses
 import json
 from unittest import mock
 
-from decklab.lib import access, inventory
+from decklab.lib import access, api, inventory
 from decklab.lib.api import guard, history
-from decklab.lib.inventory import refresh
 from decklab.tests.test_api import GRUUL
 from decklab.tests.test_api_permissions import PermissionTestCase
 from decklab.tests.test_deck_history import SHA_A, install, revision
@@ -47,6 +46,20 @@ class HistoryPrivacyTests(PermissionTestCase):
         public.start()
         self.addCleanup(public.stop)
 
+    def test_only_the_collection_can_recover_a_revisions_handwritten_table_and_dated_prices(self):
+        old = TABLE.replace("## Owned vs needed", "## Owned vs needed\n\nPrices pulled 2026-09-21.")
+        old = old.replace("| | | |", "| ~$0.40 | ~$1.60 | Private shelf note |")
+        old += "### Notes\n\n#### Game plan\nEarlier shelf note.\n\n"
+        self.revisions[0] = revision(self.deck_id, 1, GRUUL.replace("## Substitutes", old + "## Substitutes"), op="A")
+        with _as("matt"):
+            self.assertEqual(history.deck_revision(self.deck_id, 1)["archived_table"], old)
+            self.assertNotIn("Private shelf note", api.deck_view(self.deck_id)["archived_table"])
+        with _as("user2"), mock.patch.object(guard, "sees_inventory", return_value=True):
+            public = history.deck_revision(self.deck_id, 1)
+            self.assertNotIn("archived_table", public)
+            self.assertNotIn("Private shelf note", json.dumps(public))
+            self.assertNotIn("archived_table", api.deck_view(self.deck_id))
+
     def test_public_history_hides_messages_and_outside_profile_actors_on_the_server(self):
         with _as("user2"):
             value = history.deck_history(self.deck_id)
@@ -61,6 +74,33 @@ class HistoryPrivacyTests(PermissionTestCase):
         encoded = json.dumps(value)
         for private in (ORDER, "Private", "matt", "Matt", "user1", "User1"):
             self.assertNotIn(private, encoded)
+
+    def test_archived_substitution_notes_belong_to_their_revision_and_collection(self):
+        from decklab.lib.api.deck_page import deck_view
+        text = self.initial.replace("## Substitutes", "## Substitutes\n\nWaiting for " + ORDER)
+        text = text.replace("### Owned-only version", "### Owned-only version\n\nUse the blue sleeves.")
+        text += "\nCheck the starter box for this printing.\n"
+        self.revisions.append(revision(self.deck_id, 5, text))
+        with _as("matt"):
+            archive = history.deck_revision(self.deck_id, 5)["legacy_alternative"]
+            self.assertEqual(archive["list"], "Deck\n4 Llanowar Elves (FDN) 227\n")
+            self.assertIn(ORDER, archive["substitutes"])
+            self.assertIn("Use the blue sleeves.", archive["substitutes"])
+            self.assertIn("Check the starter box", archive["substitutes"])
+            earlier = history.deck_revision(self.deck_id, 1)["legacy_alternative"]
+            self.assertNotIn(ORDER, earlier["substitutes"] or "")
+        with _as("user2"):
+            answer = history.deck_revision(self.deck_id, 5)
+            self.assertEqual(answer["legacy_alternative"], {"list": archive["list"], "substitutes": None})
+            self.assertNotIn(ORDER, json.dumps(answer))
+        current = text.replace("Waiting for " + ORDER, "Use an elf to ramp here.")
+        self.path.write_text(current, encoding="utf-8")
+        with _as("user2"):
+            answer = deck_view(self.deck_id, omit={"matchups"})
+            self.assertEqual(answer["legacy_alternative"],
+                             {"list": archive["list"], "substitutes": "Use an elf to ramp here."})
+            self.assertNotIn("Use the blue sleeves.", json.dumps(answer))
+            self.assertNotIn("Check the starter box", json.dumps(answer))
 
     def test_selected_revision_metadata_has_the_same_rule_including_git_links(self):
         with _as("user2"):
@@ -126,7 +166,8 @@ class HistoryPrivacyTests(PermissionTestCase):
                 self.assertEqual(row["subject"], "Tables refreshed")
 
     def test_refresh_of_only_generated_substitute_words_still_names_no_order(self):
-        newer = self.received.replace("### Owned-only version", refresh.HEADING + "\n\n" + refresh.substitute_note())
+        newer = self.received.replace("### Owned-only version", "### Substitute version (owned and incoming cards)\n\n"
+                                      "<!-- decklab:substitute-availability --> This list can include cards on the way.")
         self.revisions.append(revision(self.deck_id, 5, newer, actor="matt", message=f"Another order {ORDER}"))
         with _as("user2"):
             self.assertEqual(history.deck_history(self.deck_id)["revisions"][0]["subject"], "Tables refreshed")

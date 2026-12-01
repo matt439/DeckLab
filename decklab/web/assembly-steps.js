@@ -1,4 +1,4 @@
-/* Step disclosure is presentation only: original tasks, shared ticks and save eligibility stay intact. */
+/* Step disclosure keeps the same checklist tasks, ticks and finish controls. */
 "use strict";
 
 function packInitSteps(view) {

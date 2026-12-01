@@ -30,7 +30,7 @@ estimand. Equal-weight per-card pooling over field opponents isn't built (sectio
                             library's Forge line)
     last_note(entry, results_dir=None)
                             the last field run's note of this list, or None (never a group
-                            run's, group.py)
+                            run's)
 
 The optional space/public/visible arguments select a member's field: its own
 space plus spaces accepted by public(space_id), then visible(deck_id) filters
@@ -75,7 +75,7 @@ _notes_lock = threading.Lock()
 
 # ============================================================ the field
 
-def _simulation_edits(fmt, *, trace=None, exclusions=None):
+def _simulation_edits(fmt, *, exclusions=None):
     """(add, remove) of decklab/simulation.json's field section for fmt: lists of "<deck
     id>[@version]" names; ([], []) when the file or the section is missing, and when it can't be
     read (logged)."""
@@ -90,8 +90,6 @@ def _simulation_edits(fmt, *, trace=None, exclusions=None):
             field_exclusions.notify(exclusions, "configuration", [])
             return [], []
         common._log(f"decklab/simulation.json can't be read, so the field has no edits: {e}")
-        if trace is not None:
-            trace.unavailable()
         field_exclusions.notify(exclusions, "unavailable")
         return [], []
     configuration_ok = True
@@ -104,14 +102,8 @@ def _simulation_edits(fmt, *, trace=None, exclusions=None):
         if raw_section is not None and not isinstance(raw_section, dict):
             configuration_ok = False
             field_exclusions.notify(exclusions, "unavailable")
-    if trace is not None and (not isinstance(found, dict) or
-                             (found.get("field") is not None and not isinstance(found["field"], dict))):
-        trace.unavailable()
-        return [], []
     section = ((found.get("field") if isinstance(found, dict) else None) or {}).get(fmt) or {}
     if not isinstance(section, dict):
-        if trace is not None:
-            trace.unavailable()
         field_exclusions.notify(exclusions, "unavailable")
         return [], []
     if exclusions is not None and any(not isinstance(section.get(part, []), list) or
@@ -119,11 +111,6 @@ def _simulation_edits(fmt, *, trace=None, exclusions=None):
                                       for part in ("add", "remove")):
         configuration_ok = False
         field_exclusions.notify(exclusions, "unavailable")
-    if trace is not None and any(not isinstance(section.get(part, []), list) or
-                                 any(not isinstance(name, str) for name in section.get(part, []))
-                                 for part in ("add", "remove")):
-        trace.unavailable()
-        return [], []
     names = [[name for name in (section.get(part) or []) if isinstance(name, str) and name.strip()]
              for part in ("add", "remove")]
     add, remove = [name.strip() for name in names[0]], [name.strip() for name in names[1]]
@@ -164,26 +151,23 @@ def _product_file(deck_id):
     return deck_id.split("/")[1] + ".csv"
 
 
-def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, trace=None, exclusions=None,
+def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, exclusions=None,
            refused=None):
     """([entry], [note]) of the field of fmt (section 10.1), sorted by title, from one inventory
     snapshot (the request's or command's, else one pinned for this call: decklab/lib/inventory).
-    An optional membership trace records decisions after visibility checks; legacy callers
-    retain the same entries, notes and defaults. An optional refused list gets the sentence
+    An optional refused list gets the sentence
     saying why no field run may start on this pass (home's saved choices can't be read, E3-S23)."""
     from decklab.lib import inventory
     if not inventory.is_pinned():
         with inventory.pinned():
             return _field(fmt, space=space, public=public, visible=visible, product_notes=product_notes,
-                          trace=trace, exclusions=exclusions, refused=refused)
+                          exclusions=exclusions, refused=refused)
     field_exclusions.notify(exclusions, "begin")
     chosen, notes = [], []
-    status_unavailable = False
     try:
         statuses = card_pool.read_status()
     except (OSError, UnicodeDecodeError, ValueError) as e:
         statuses = {}
-        status_unavailable = True
         field_exclusions.notify(exclusions, "unavailable")
         if product_notes:
             notes.append(f"The products' status list can't be read, so no product deck is in the field ({e}).")
@@ -204,41 +188,22 @@ def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, 
                         (spaces.split_deck_id(deck_id)[1] == "casual" and fmt == "Constructed"):
                     notes.append(f"{summary.get('title') or deck_id} isn't in the field: its file can't be read "
                                  f"({summary['error']}).")
-                    if trace is not None:
-                        trace.candidate(summary, None, "unreadable")
                     field_exclusions.notify(exclusions, "unavailable")
                 continue
             if _fmt_of(summary) == fmt:
                 chosen.append((summary, _house_version(summary)))
-                if trace is not None:
-                    trace.candidate(summary, _house_version(summary), "default")
             continue
         if not deck_id.startswith("product/") or summary.get("error") or deck_id.startswith(
                 f"product/{decks.BEGINNER_BOX}/"):
             if summary.get("error"):
                 field_exclusions.notify(exclusions, "unavailable")
-            if trace is not None and _fmt_of(summary) == fmt:
-                trace.candidate(summary, None, "unreadable" if summary.get("error") else "beginner_half")
             continue
         status = statuses.get(_product_file(deck_id))
         if status is not None and status.status in FIELD_STATUSES and status.intact and _fmt_of(summary) == fmt:
             chosen.append((summary, "target"))
-            if trace is not None:
-                trace.candidate(summary, "target", "default")
-        elif trace is not None and _fmt_of(summary) == fmt:
-            if status_unavailable:
-                trace.unavailable()
-            trace.product(summary, status)
-    if trace is not None:
-        trace.pairings(fmt, space, public, visible)
-    edit_options = {}
-    if trace is not None:
-        edit_options["trace"] = trace
-    if exclusions is not None:
-        edit_options["exclusions"] = exclusions
-    add, remove = _simulation_edits(fmt, **edit_options)
+    add, remove = _simulation_edits(fmt, exclusions=exclusions)
     # HOME's saved choices mask their decks' legacy directives first (E3-S23).
-    policy = field_policy_overlay.prepare(fmt, space, chosen, notes, trace=trace, exclusions=exclusions)
+    policy = field_policy_overlay.prepare(fmt, space, chosen, notes, exclusions=exclusions)
     if policy.refused and refused is not None:
         refused.append(policy.refused)
     add, remove = policy.directives(add, remove, exclusions)
@@ -270,19 +235,8 @@ def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, 
             add_note(f"simulation.json adds {name} to the {fmt} field, but that deck has no {version} list.")
             continue
         chosen = [(s, v) for s, v in chosen if not _same_id(s["id"], summary["id"])] + [(summary, version)]
-        if trace is not None:
-            trace.candidate(summary, version, "configured_add")
     for name in remove:
         deck_id, version = _split_name(name)
-        if trace is not None:
-            # Gate trace-only alias resolution/emission. The authoritative removal
-            # below still runs unchanged, including legacy aliases hidden to this viewer.
-            if visible is None or visible(deck_id):
-                canonical = deck_identity.canonical(deck_id)
-                if visible is None or visible(canonical):
-                    for summary, selected in chosen:
-                        if _same_id(summary["id"], deck_id) and version in (None, selected):
-                            trace.removed(summary, selected)
         remaining = []
         for summary, selected in chosen:
             if _same_id(summary["id"], deck_id) and version in (None, selected):
@@ -290,14 +244,12 @@ def _field(fmt, *, space="home", public=None, visible=None, product_notes=True, 
             else:
                 remaining.append((summary, selected))
         chosen = remaining
-    chosen = policy.apply(chosen, notes, trace=trace, exclusions=exclusions, visible=visible)
+    chosen = policy.apply(chosen, notes, exclusions=exclusions, visible=visible)
     entries = []
     for summary, version in chosen:
         try:
             entries.append(_entry(summary, version))
         except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError, ForgeError) as e:
-            if trace is not None:
-                trace.failed(summary, version)
             field_exclusions.notify(exclusions, "unavailable")
             if product_notes or not summary["id"].startswith(("product/", "pairing/")):
                 notes.append(f"{summary['title']} isn't in the field: its {version} list can't be read ({e}).")
@@ -527,7 +479,7 @@ def last_note(entry, results_dir=None, *, space="home", visible=None, keep=None)
     except (OSError, ValueError):
         return None
     runs = found.get("runs") if isinstance(found, dict) else None
-    # A group run's note (group.py, E3-S31: its "group" part) isn't a run of the whole field.
+    # A historical group run's note isn't a run of the whole field.
     runs = [r for r in runs if not (isinstance(r, dict) and "group" in r)] if isinstance(runs, list) else None
     note = runs[-1] if isinstance(runs, list) and runs and isinstance(runs[-1], dict) else None
     if note is None or (visible is not None and not visible((note.get("deck") or {}).get("id", ""))):
@@ -1124,24 +1076,6 @@ def view(entry, results_dir=None, *, space="home", public=None, visible=None, ke
             "coverage": {"with_floor": sum(1 for r in rows if r["n"] >= seqstats.FIELD_FLOOR), "of": len(rows)},
             "last_run": last_note(entry, results_dir, space=space, visible=visible, keep=keep), "notes": notes,
             "run_refused": refused[0] if refused else None}
-
-
-def pair_rates(fmt, results_dir=None, *, space="home", public=None, visible=None, keep=None, product_notes=True):
-    """Each pair of fmt's field lists with saved games that mean something, for tonight's pairs (E1-S28):
-    {(deck id, opponent's deck id): {"value" (the first's win rate, or None while it can't be told), "games",
-    "versions" (the two lists' versions, in the key's order)}}, in both orders, worked out as view()'s rows are.
-    A field addition may put a deck's other list in the field, so a caller checks "versions" against the lists
-    it means. The options are view()'s. It never plays a game."""
-    field, _notes = _field(fmt, space=space, public=public, visible=visible, product_notes=product_notes)
-    out = {}
-    for entry in field:
-        for row in _rows(entry, _opponents(entry, None, field), results_dir, keep):
-            if row["n"] and not row["not_meaningful"]:
-                opponent = row["opponent"]
-                out[(entry["id"], opponent["id"])] = {"value": _r((row["numbers"] or {}).get("value")),
-                                                      "games": row["n"],
-                                                      "versions": (entry["version"], opponent["version"])}
-    return out
 
 
 def averages(fmt, results_dir=None, *, space="home", public=None, visible=None, keep=None, product_notes=True):

@@ -12,22 +12,20 @@ The editor scripts load in this order, before the matchup and application script
                         Checks), changed() and the bar
     editor-details.js   Deck details: the header fields, the Sleeves and Deck box pickers, setField()
     editor-lines.js     the list (dense rows or picture stacks): steppers, Remove and Undo, moving a line
-    editor-forge.js     saved Forge evidence and editor action-bar choices
     editor-cards.js     the Add panel's search and My collection, Quick edit's search and printing picker
     editor-import.js    Paste/replace previews and a new deck's Start from workflows
     editor-search-quantity.js  preferred-line quantities in search results
     editor-search-dock.js      retained search dock and its focus/ownership lifecycle
-    editor-swaps.js     stand-ins for a missing card in the Play-now list, and their Substitutes notes
+    editor-swaps.js     replacement candidates for a missing card in the proposed edit
     editor-save.js      checking the draft and saving it
     editor-deckpage.js  the editor's parts on the deck page
 They share one global scope with the page's other scripts (classic scripts), so a function in one
 calls one in another as it is, once the page is running. The editor uses core.js's helpers (el, api,
 apiWrite, state, ...), ui.js's openMenu and showToast, cards-ui.js's cardTile and pickPrinting, app.js's
-route(), afterRender(), entryPos() and playerWords(), and deck.js's card helpers (typeGroup, copies,
+route(), afterRender(), entryPos(), and deck.js's card helpers (typeGroup, copies,
 manaCost, openCard, ...). app.js calls into this file from route() and the hashchange handler
 (closeEditor, editorGuard, showEditor, showNewDeck, and on a phone showDesktopHandoff) and from "Switch"
-(leaveEditor), and deck.js's deck page into editor-deckpage.js (deckActions, savedBox,
-staleTableBox). matchups.js uses this file's ask(), busy() and unbusy().
+(leaveEditor), and deck.js's deck page into editor-deckpage.js (deckActions, savedBox). matchups.js uses this file's ask(), busy() and unbusy().
 
 Devices: the full editor from 600 px wide with any pointer (a tablet in portrait or landscape, a laptop,
 a desktop), except a touch screen 500 px tall or less; a phone, upright or on its side, gets the Quick edit
@@ -35,8 +33,7 @@ a desktop), except a touch screen 500 px tall or less; a phone, upright or on it
 New decks can be started on every screen size.
 
 Routes:
-    #/edit?id=<deck id>&v=target|owned   one list of a deck (the target list or the owned-only
-                                         version) and the header fields, which go with either
+    #/edit?id=<deck id>&v=target    the current list and its header fields
     #/new[?kind=casual|commander]         a new deck from scratch
     #/new?kind=commander&commander=<name> one with that commander (Commanders we could build, E9-S28)
     #/new?from=<library id>               "Save as a new deck" from a product deck, a Beginner Box half
@@ -63,9 +60,9 @@ the open editor, and leaving while keeping a draft or switching people is blocke
 const DRAFT_DELAY = 250;        // ms after the last change before the draft is written
 const MAX_COPIES = 99;          // copies on one line (the server's limit)
 const MAX_TITLE = 100;          // characters in a new deck's title (the server's limit)
-const EDIT_FIELDS = ["status", "player", "archetype", "built_version", "target_bracket", "sleeves", "deck_box"];
-const NEW_FIELDS = ["title", "kind", "archetype", "player", "status", "target_bracket", "sleeves", "deck_box"];
-const FIELD_WORDS = { title: "Title", kind: "Format", status: "Status", player: "Played by",
+const EDIT_FIELDS = ["status", "archetype", "built_version", "target_bracket", "sleeves", "deck_box"];
+const NEW_FIELDS = ["title", "kind", "archetype", "status", "target_bracket", "sleeves", "deck_box"];
+const FIELD_WORDS = { title: "Title", kind: "Format", status: "Status",
   archetype: "Archetype", built_version: "Built version", target_bracket: "Target bracket", sleeves: "Sleeves",
   deck_box: "Deck box", prose: "Write-up" };
 // A building or built deck's kit: header lines holding an accessory id (the accessories, in the database) or older free text.
@@ -77,7 +74,7 @@ const SECTION_ORDER = ["Commander", "Companion", "Deck", "Sideboard"];
 const SLUG_LETTERS = { "æ": "ae", "Æ": "Ae", "œ": "oe", "Œ": "Oe", "ø": "o", "Ø": "O", "ß": "ss", "ð": "d",
   "Ð": "D", "þ": "th", "Þ": "Th", "ł": "l", "Ł": "L" };
 const SLUG_APOSTROPHES = /['\u2019\u2018\u02bc`\u00b4]/g;    // dropped from file names, as by decks.title_slug()
-const PROSE_KEYS = ["substitutes", "notes"];      // the write-up's sections (api/drafts.py PROSE_SECTIONS)
+
 const HISTORY_MAX = 100;        // changes Ctrl+Z can take back
 
 let editor = null;              // the editor on screen, or null
@@ -97,6 +94,13 @@ function canBuildDecks() {
  * printings, the status and Save; a new deck also has its title, format and "Start from"). An open editor
  * keeps its layout and draft when the screen turns, until the page is opened again. */
 function quickEditing() { return !canBuildDecks(); }
+
+/** Forge's playable-list identity at the revision from which this proposal was edited. */
+function editorSavedForgeFingerprint(ed) {
+  const sha = ed?.view?.forge_lists?.[ed.version];
+  return ed?.mode === "edit" && ed.hasFileList && ed.view?.lists?.[ed.version] != null
+    && typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? sha : null;
+}
 
 /** app.js routes #/edit and #/new here on a phone: the same pages, in the Quick edit. */
 function showDesktopHandoff(params) {
@@ -286,7 +290,7 @@ function findLine(uid) {
 
 function pickFields(fields) {
   const f = fields || {};
-  return { status: f.status || null, player: f.player || null, archetype: f.archetype || null,
+  return { status: f.status || null, archetype: f.archetype || null,
     built_version: f.built_version || null, target_bracket: f.target_bracket || null, sleeves: f.sleeves || null,
     deck_box: f.deck_box || null };
 }
@@ -300,13 +304,6 @@ function norm(key, value) {
 }
 
 function currentKind() { return editor.mode === "new" ? editor.fields.kind : editor.kind; }
-
-/** True when the deck, as this save would leave it, has a target list and an owned-only version. */
-function hasBothLists() {
-  const ed = editor;
-  if (ed.mode === "new") return false;
-  return ed.version === "owned" ? ed.hasFileList || ed.starting : ed.view.lists.owned != null;
-}
 
 /** True when this edit takes a built deck apart (Status from Built to Building or Idea) and its text has
  * a Built version: the line goes too, since only a built deck has one (the server removes it as well). */
@@ -350,15 +347,16 @@ function strayBuiltVersion() {
 /** Whether the editor offers a header field now (it follows the status and the lists). */
 function fieldOffered(key) {
   const ed = editor;
-  // Sleeves and deck boxes: a home deck's from home's kit, a person's deck's from their own (E8-S25), shown only
-  // to whoever sees the deck owner's kit (mayDo("see_accessories"); the server leaves them out too).
+  // A saved box can be changed only in its own collection. Public trial edits concern the list.
   if (KIT_FIELDS.includes(key)) {
-    if (!mayDo("see_accessories")) return false;
+    if (ed.readOnly || !mayDo("accessories")) return false;
     // A deck being built or built picks them, unless this save frees its kit (kitLeaves: taken apart, or an idea).
     return (holdsKit(ed.fields.status) && !kitLeaves()) || strayKit(key);
   }
   if (ed.mode === "new") return key !== "built_version" && (key !== "target_bracket" || ed.fields.kind === "commander");
-  if (key === "built_version") return (ed.fields.status === "built" && hasBothLists()) || strayBuiltVersion();
+  if (key === "built_version") {
+    return strayBuiltVersion();
+  }
   if (key === "target_bracket") return ed.kind === "commander";
   return EDIT_FIELDS.includes(key);
 }
@@ -400,9 +398,7 @@ function fieldChangeWords(key, value) {
 /** A new deck's fields as /api/decks takes them. */
 function newDeckFields() {
   const f = editor.fields;
-  // A person's deck has no Played by.
-  const home = !editor.space || editor.space === HOME_SPACE;
-  const out = home && f.player ? { player: f.player, status: f.status } : { status: f.status };
+  const out = { status: f.status };
   const archetype = norm("archetype", f.archetype);
   if (archetype) out.archetype = archetype;
   if (f.kind === "commander" && f.target_bracket) out.target_bracket = f.target_bracket;
@@ -414,7 +410,7 @@ function newDeckFields() {
 }
 
 function listChanged() {
-  return editor.starting || listSignature(editor.lists) !== listSignature(editor.base.lists);
+  return listSignature(editor.lists) !== listSignature(editor.base.lists);
 }
 
 function isDirty() {
@@ -425,26 +421,19 @@ function isDirty() {
       || NEW_FIELDS.some((k) => norm(k, ed.fields[k]) !== norm(k, ed.base.fields[k]));
   }
   return listChanged() || Object.keys(changedFields()).length > 0 || Object.keys(changedProse()).length > 0
-    || !!ed.markCurrent || (typeof editorConsideringChanged === "function" && (editorConsideringChanged(ed) || editorPromotionChanged(ed)));
+    || !!ed.markCurrent || (typeof editorConsideringChanged === "function" && editorConsideringChanged(ed));
 }
 
 /** The write-up's sections that differ from the saved deck ({key: text}), as a save sends them. */
 function changedProse() {
   const ed = editor;
-  const out = {};
-  if (!ed || ed.mode !== "edit" || !ed.prose) return out;
-  for (const key of PROSE_KEYS) {
-    const now = (ed.prose[key] || "").replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
-    const was = (ed.base.prose && ed.base.prose[key]) || "";
-    if (now !== was) out[key] = now;
-  }
-  return out;
+  if (!ed || ed.mode !== "edit" || !ed.prose) return {};
+  const notes = (ed.prose.notes || "").replace(/\r\n?/g, "\n").replace(/^\n+|\n+$/g, "");
+  return notes === (ed.base.prose?.notes || "") ? {} : { notes };
 }
 
-/** The saved deck's write-up, from an edit view ({substitutes, notes}, "" for a section it hasn't). */
 function proseOf(view) {
-  const p = (view && view.prose) || {};
-  return Object.fromEntries(PROSE_KEYS.map((key) => [key, p[key] || ""]));
+  return { notes: view?.prose?.notes || "" };
 }
 
 function bracketWords(n) {
@@ -455,7 +444,6 @@ function bracketWords(n) {
 function fieldValueWords(key, value) {
   if (value == null || value === "") return "not set";
   if (key === "status") return STATUS_WORDS[value] || value;
-  if (key === "player") return value === "either" ? "either of you" : playerWords(value);
   if (key === "built_version") return listName(value === "owned" ? "owned" : "target", true);
   if (key === "target_bracket") return bracketWords(value);
   if (key === "kind") return KIND_WORDS[value] || value;
@@ -471,16 +459,15 @@ function fieldValueWords(key, value) {
  * list loaded since (after a row is added here, or for a new deck from scratch, which has no edit view). */
 function kitRows(key) {
   const ed = editor;
-  const rows = ed.playerKitItems ? kitRowsOf(ed.playerKitItems, accessoryOwnerOf(ed.fields.player, ed.space)) : editorPlayerKitCatalogNeeded(ed) ? {} : ed.accRows || (ed.view && ed.view.accessories) || {};
+  const rows = ed.accRows || ed.view?.accessories || {};
   return rows[key] || [];
 }
 
-/** /api/accessories's items as kitRows has them ({sleeves: [...], deck_box: [...]}): only those a deck of
- * owner may take (accessoryUsable: its owner's or shared). */
-function kitRowsOf(items, owner) {
+/** Group the collection's editable sleeves and boxes for the deck pickers. */
+function kitRowsOf(items) {
   const out = Object.fromEntries(KIT_FIELDS.map((key) => [key, []]));
   for (const item of items || []) {
-    if (item.editable !== false && out[item.kind] && accessoryUsable(item, owner)) {
+    if (item.editable !== false && out[item.kind]) {
       out[item.kind].push({ id: item.id, label: item.label, colour: item.colour || null, quantity: item.quantity,
         capacity: item.capacity == null ? null : item.capacity, image_url: item.image_url || null, used_by: item.used_by || [] });
     }
@@ -510,20 +497,13 @@ function kitTaken(key, row) {
   return { others, none, taken: key === "sleeves" ? false : none || others.length >= row.quantity };
 }
 
-/** The sleeves the deck needs as this save would leave it: every card (sideboard and basics included) of
- * its built list, the Built version's or, without one, the owned-only version's when there is one
- * (drafts._built_sections' rule); a deck being built, its Planned list's. */
+/** A built deck keeps the sleeves for its recorded box. Other decks use the current edit. */
 function kitNeed() {
   const ed = editor;
   if (ed.mode === "edit" && ed.fields.status === "built" && Number.isInteger(ed.view?.assembled_need)) {
     return ed.view.assembled_need;
   }
-  let lists = ed.lists || {};
-  if (ed.mode === "edit") {
-    const version = ed.fields.status === "building" ? "target"
-      : ed.fields.built_version || (hasBothLists() ? "owned" : "target");
-    if (version !== ed.version) lists = (ed.view.lists && ed.view.lists[version]) || {};
-  }
+  const lists = ed.lists || {};
   return Object.values(lists).reduce((n, lines) => n + (lines || []).reduce((m, l) => m + (l.qty || 0), 0), 0);
 }
 
@@ -574,15 +554,20 @@ function showEditor(params, token) {
   if (params.get("revision")) return showRevisionEditor(params, token);
   let id = params.get("id");
   if (id.startsWith("pairing/")) id = id.replace(/ /g, "+");       // a "+" typed in the address bar
-  const version = params.get("v") === "owned" ? "owned" : "target";
+  if (params.get("v") === "owned") {
+    location.replace(deckHref(id, "target") + "&part=legacy");
+    return;
+  }
+  const version = "target";
   setTitle("Edit deck");
   load(`/api/deck/edit?id=${encodeURIComponent(id)}`, token, (view) => {
     if (typeof boxEditorGuardView === "function" && !boxEditorGuardView(view, version, token)) return;
     canonicalDeckAddress(view.id);
     if (!view.editable && view.new_deck) {
       // A product deck or pairing is never edited in place: it's saved as a new deck.
+      if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
       history.replaceState(history.state, "", `#/new?from=${encodeURIComponent(view.id)}`);
-      startEditor({ mode: "new", view, from: view.id, space: params.get("space") });
+      startEditor({ mode: "new", view, from: view.id });
       return;
     }
     if (!view.editable) {
@@ -608,14 +593,25 @@ function showEditor(params, token) {
       });
       return;
     }
-    openSavedDeckEditor(view, version);
-    openSwapsFromRoute(params, view.id);      // editor-swaps.js: the deck page's swap= and tab=notes
-    if (params.has("cut")) editorCutFromRoute(params);
-    else vtOpenTestFromRoute(params, view.id);     // variant.js: the Matchups tab's Test this swap (test=change)
+    openSavedDeckEditor(view, version, () => {
+      openSwapsFromRoute(params, view.id);
+      if (params.has("cut")) editorCutFromRoute(params);
+      else vtOpenTestFromRoute(params, view.id);
+    });
   });
 }
 
+function showNewDeckUnavailable() {
+  clear($("#main")).append(...pageHead({crumb: ["#/library", routeH1("library")], title: "New deck"}).filter(Boolean),
+    el("div", {class: "empty"}, el("p", {text: "Creating a deck requires editing access to your collection."}),
+      el("a", {href: "#/help", text: "Recover a deck draft in Help"})));
+  afterRender();
+}
+
 function showNewDeck(params, token) {
+  if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
+  const openPrecon = params.get("open") === "precon";
+  if ((openPrecon || params.has("commander")) && params.has("space") && params.get("space") !== ownSpace()) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -636,29 +632,28 @@ function showNewDeck(params, token) {
         startEditor({ mode: "edit", view, version: "target" });
         return;
       }
-      startEditor({ mode: "new", view, from: view.id, space: params.get("space") });
+      startEditor({ mode: "new", view, from: view.id });
     });
     return;
   }
   const kind = params.get("kind") === "commander" ? "commander" : "casual";
   clear($("#main"));
-  const tonight = kind === "commander" && params.get("commander") && params.get("draft") === "tonight";
-  if (tonight) {
+  const commander = kind === "commander" && params.get("commander");
+  if (commander || openPrecon) {
     const clean = new URLSearchParams({ kind });
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  startEditor({ mode: "new", kind, space: params.get("space"), tonight: tonight ? params : null });
-  // Commanders we could build's New deck from it (E9-S28): editor-import.js puts the commander in.
-  if (!tonight && kind === "commander" && params.get("commander")) startFromCommander(params.get("commander"), params.get("partner"));
+  const onOpen = commander ? kept => startFromCommander(commander, params.get("partner"), kept)
+    : openPrecon ? openBookmarkedPreconStart : null;
+  startEditor({ mode: "new", kind, onOpen });
   afterRender();
-  if (tonight) openTonightDraft(params);
 }
 
 function startEditor(opts) {
   disposeEditorSearchDock(editor, { takeover: true });
   const profile = state.profile;
-  const ed = { mode: opts.mode, tonight: opts.tonight, version: opts.version || "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
+  const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
     brackets: [], sent: {}, removed: [], pos: entryPos(), entryHash: location.hash, entryToken: routeToken,
     pendingDraftKey: opts.pendingDraftKey || null,
@@ -667,48 +662,57 @@ function startEditor(opts) {
     tab: "cards", prose: null, markCurrent: false };
   if (opts.mode === "edit") {
     const view = opts.view;
-    const fileList = view.lists[ed.version];
+    const fileList = view.lists.target;
     Object.assign(ed, { id: view.id, kind: view.kind, title: view.title, view, sha256: view.sha256,
-      sections: view.sections, brackets: view.brackets || [], hasFileList: fileList != null, starting: false,
+      sections: view.sections, brackets: view.brackets || [], hasFileList: fileList != null,
       base: { lists: copyList(fileList || {}), fields: pickFields(view.fields), prose: proseOf(view) } });
     ed.space = view.space || deckSpaceOf(view.id);
-    // Someone else's deck: its changes can be tried and tested, not saved (Save is hidden).
+    // Public readers can preview a proposed edit. Save belongs to the collector.
     ed.readOnly = view.may_save === false
-      || !canEditDeck({ id: view.id, space: ed.space, player: view.fields && view.fields.player });
+      || !canEditDeck({ id: view.id, space: ed.space });
   } else {
     const view = opts.view || null;
     const source = view && view.new_deck;
     const kind = source ? source.kind : opts.kind;
     Object.assign(ed, { id: null, from: opts.from || null, view, kind, title: "", sha256: null,
-      brackets: (view && view.brackets) || [], hasFileList: false, starting: false,
+      brackets: (view && view.brackets) || [], hasFileList: false,
       sections: view ? view.sections : OFFERED_SECTIONS[kind],
       base: { lists: copyList(view ? view.lists.target : {}),
-        fields: { title: source ? source.title : "", kind, archetype: "", player: null,
+        fields: { title: source ? source.title : "", kind, archetype: "",
           status: "idea", target_bracket: 2, sleeves: "", deck_box: "" } } });
-    ed.space = newDeckSpace(opts.space);
-    ed.base.fields.player = newDeckPlayer(ed.space);
+    ed.space = ownSpace();
     ed.readOnly = false;
   }
   ed.lists = copyList(ed.base.lists);
   ed.fields = { ...ed.base.fields };
   if (ed.base.prose) ed.prose = { ...ed.base.prose };
+  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : readDraft(ed));
+  if (ed.mode === "edit" && draftHasPrivateSubstitutionEdit(draft)) {
+    if (editor) { editor.leaving = true; closeEditor(); }
+    recoverPrivateEditorDraft(ed, opts, draft);
+    return;
+  }
+  restoreEditor(ed, opts, draft);
+}
+
+function restoreEditor(ed, opts, draft) {
   editor = ed;
   initEditorConsidering(ed);
-  // A draft kept for later and resumed here (editor-kept-drafts.js) comes back as this device's own would.
-  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : readDraft(ed));
   if (draft) {
-    const mine = { lists: draft.lists, fields: draft.fields, starting: draft.starting, prose: draft.prose,
-      markCurrent: draft.markCurrent, ...editorConsideringDraft(draft), ...editorPlayerKitSnapshot(draft) };
+    const mine = { lists: draft.lists, fields: draft.fields, prose: draft.prose,
+      markCurrent: draft.markCurrent, ...editorConsideringDraft(draft), ...editorKitSnapshot(draft) };
     if (ed.mode === "edit" && draft.sha256 !== ed.sha256) {
       const notes = rebase(ed, ed.view, mine, draft.base);
       ed.notice = { kind: "draft-changed", saved: draft.saved, notes };
     } else {
       ed.lists = copyList(draft.lists);
       restoreEditorConsidering(ed, draft);
-      ed.fields = { ...ed.fields, ...restoreEditorPlayerKit(ed, draft).fields };
-      if (ed.prose && draft.prose) ed.prose = { ...ed.prose, ...draft.prose };
+      restoreEditorKit(ed, draft);
+      for (const key of ed.mode === "new" ? NEW_FIELDS : EDIT_FIELDS) {
+        if (Object.hasOwn(draft.fields, key)) ed.fields[key] = draft.fields[key];
+      }
+      if (ed.prose && typeof draft.prose?.notes === "string") ed.prose.notes = draft.prose.notes;
       ed.markCurrent = !!(draft.markCurrent && ed.view && ed.view.changed_on);
-      ed.starting = !!draft.starting && ed.mode === "edit" && !ed.hasFileList;
       ed.notice = { kind: "draft", saved: draft.saved };
     }
     if (draft.addSection) ed.addSection = draft.addSection;
@@ -717,38 +721,11 @@ function startEditor(opts) {
   syncSections();
   ed.dirty = isDirty();
   ed.snap = snapshot(ed);
-  if (typeof loadKeptDraft === "function") {
-    loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter });
-  }
+  const keptRead = typeof loadKeptDraft === "function"
+    ? loadKeptDraft(ed, opts.kept, { mark: !opts.keptDraft && draft ? draft.kept : null, after: opts.keptAfter }) : null;
   drawEditor();
   scheduleCheck(0);
-}
-
-/** Where a new deck goes: the space asked for when the visitor may add decks there, else their own
- * space if they may, else the first place they may. */
-function newDeckSpace(wanted) {
-  const targets = createTargets();
-  if (wanted && targets.some((t) => t.space === wanted)) return wanted;
-  const own = targets.find((t) => t.space === ownSpace());
-  return own ? own.space : targets.length ? targets[0].space : HOME_SPACE;
-}
-
-/** A new deck's Played by in a space: none in a person's space; at home the one the visitor must use
- * (a member's own), else theirs, else "either". */
-function newDeckPlayer(space) {
-  if (space !== HOME_SPACE) return null;
-  const target = createTargets().find((t) => t.space === HOME_SPACE && t.player);
-  return target ? target.player : (state.profile.plays_as || "either");
-}
-
-/** The Played by choices the visitor may pick at home: just their own for a member (lib/permissions.py). */
-function allowedPlayers() {
-  const configured = [...new Set(homeProfiles().map(p => p.plays_as).filter(Boolean))];
-  if (configured.filter(p => p !== "either").length > 1 && !configured.includes("either")) configured.push("either");
-  const all = configured.map(value => [value, playerWords(value)]);
-  const may = state.may;
-  if (!may || may.admin || !may.home_player || (editor && editor.readOnly)) return all;
-  return all.filter(([value]) => value === may.home_player);
+  opts.onOpen?.(keptRead);
 }
 
 /** The sections on offer: the kind's, plus any the list has. The Add-to choice stays one of them. */
@@ -892,7 +869,7 @@ document.addEventListener("visibilitychange", () => {
 /** What Ctrl+Z goes back to: the lists, the header fields, the Add-to section and the write-up, as text. */
 function snapshot(ed) {
   return JSON.stringify({ lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection,
-    prose: ed.prose, markCurrent: !!ed.markCurrent, starting: !!ed.starting, ...editorConsideringSnapshot(ed), ...editorPlayerKitSnapshot(ed) });
+    prose: ed.prose, markCurrent: !!ed.markCurrent, ...editorConsideringSnapshot(ed), ...editorKitSnapshot(ed) });
 }
 
 /** After a change (editor-screen.js changed()): the state before it goes on the history. */
@@ -914,11 +891,11 @@ function undoLast() {
   const was = JSON.parse(ed.history.pop());
   ed.lists = copyList(was.lists);
   restoreEditorConsidering(ed, was);
-  ed.fields = restoreEditorPlayerKit(ed, was).fields;
+  restoreEditorKit(ed, was);
+  ed.fields = was.fields;
   ed.addSection = was.addSection || "Deck";
   if (was.prose) ed.prose = was.prose;
   ed.markCurrent = !!was.markCurrent;
-  ed.starting = !!was.starting;
   ed.removed = [];            // their own Undo would put a card back twice
   ed.lastAdded = null;
   ed.snap = snapshot(ed);

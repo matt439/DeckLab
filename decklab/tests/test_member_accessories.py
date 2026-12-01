@@ -7,7 +7,7 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib import access, accessories, config, inventory, permissions
+from decklab.lib import access, accessories, profiles, config, inventory, permissions
 from decklab.lib.api import accessories as api_acc, guard
 from decklab.lib.api.common import ApiError
 from decklab.tests.test_api_accessories import AccessoriesApiTestCase, BLACK, BOX_ROW, SLEEVES
@@ -17,7 +17,7 @@ from decklab.tests.test_accessory_fetch import png
 ELVES = "user2/casual/elves"
 USER3 = {"id": "user3", "name": "User3", "role": "member", "space": "user3"}
 WITH_USER3 = {"profiles": PROFILES["profiles"] + [USER3]}
-BY_ID = {p["id"]: p for p in WITH_USER3["profiles"]}
+BY_ID = {p["id"]: p for p in profiles.parse(WITH_USER3["profiles"])}
 HIS = {**SLEEVES, "owner": "user2", "brand": "KMC", "name": "Hyper Matte", "colour": "green", "quantity": 50}
 HIS_ID = "user2-kmc-hyper-matte-green"
 
@@ -50,19 +50,19 @@ class MemberAccessoryTests(AccessoriesApiTestCase):
         return inventory.current().deck(ELVES).sha256
 
     def test_a_member_records_his_own_kit_seen_only_by_him(self):
-        self.assertEqual(self.view("user2")["owners"], [{"id": "user2", "name": "User2"}])
+        self.assertNotIn("owners", self.view("user2"))
         self.assertEqual(self.view("user2")["items"], [])               # none of home's rows
         answer = self.add_his()
         self.assertEqual(answer["changed_id"], HIS_ID)
         mine = self.view("user2")
         self.assertEqual([(i["id"], i["editable"]) for i in mine["items"]], [(HIS_ID, True)])
         self.assertEqual([o["id"] for o in mine["holders_options"]], [ELVES])
-        for who in ("matt", "user1"):
+        for who in ("matt", "user3"):
             self.assertNotIn(HIS_ID, [i["id"] for i in self.view(who)["items"]], who)
             self.assertNotIn(ELVES, [o["id"] for o in self.view(who)["holders_options"]], who)
 
     def test_a_member_cant_give_a_row_to_the_shared_kit_or_anyone_else(self):
-        for owner in ("shared", "matt", "user1"):
+        for owner in ("home", "shared", "matt", "user1"):
             with self.subTest(owner=owner), access.viewing("user2"), self.assertRaises(ApiError):
                 self.call(api_acc.save_accessory, profile="user2", sha256=self.view("user2")["sha256"],
                           action="add", row={**HIS, "owner": owner})
@@ -102,7 +102,7 @@ class MemberAccessoryTests(AccessoriesApiTestCase):
     def test_check_flags_shared_or_home_kit_on_a_members_deck(self):
         self.write("people/user2/decks/casual/elves.md", member_deck("Elves", sleeves=BLACK))
         self.assertEqual(accessories.check(), [
-            "Elves: Sleeves Dragon Shield Matte (black) are shared: User2's deck uses only User2's own."])
+            "Elves: The sleeves on this deck belong to a different collection."])
 
     def test_his_deck_box_counts_only_against_his_own_box(self):
         self.as_user2(api_acc.save_accessory, sha256=self.view("user2")["sha256"], action="add",
@@ -125,7 +125,7 @@ class MemberAccessoryTests(AccessoriesApiTestCase):
         name, version = mine["image_url"].split("/accessory-img/")[1].split("#")[0].split("?v=")
         with access.viewing("user2"), inventory.pinned():
             self.assertTrue(api_acc.image_file(name, version)[0])
-        for who in ("matt", "user1", "user3"):
+        for who in ("matt", "user3"):
             with self.subTest(who=who):
                 seen = json.dumps(self.view(who))
                 for words in (HIS_ID, "Hyper Matte", "KMC", "User2", "user2", "Elves", name):
@@ -147,29 +147,24 @@ class MemberAccessoryTests(AccessoriesApiTestCase):
                 self.assertEqual(caught.exception.status, 404)
         # User3 has his own, empty list, and gets none of home's shared rows either.
         self.assertEqual(self.view("user3")["items"], [])
-        self.assertEqual(self.view("user3")["owners"], [{"id": "user3", "name": "User3"}])
         self.assertIn(f"- **Sleeves:** {HIS_ID}", inventory.current().deck(ELVES).text)
 
     def test_the_same_product_gets_no_hint_of_anothers_row(self):
         # His row and then Matt's and User3's of the same product: each id starts with its owner's, so no
         # one's comes back with a -2 that would tell them someone else has one.
         self.add_his()
-        matt = self.add({**HIS, "owner": "matt"})["changed_id"]
+        matt = self.add({**HIS, "owner": "home"})["changed_id"]
         with access.viewing("user3"):
             his_neighbour = self.call(api_acc.save_accessory, profile="user3", sha256=self.view("user3")["sha256"],
                                       action="add", row={**HIS, "owner": "user3"})["changed_id"]
-        shared = self.add({**HIS, "owner": "shared"})["changed_id"]
-        self.assertEqual((matt, his_neighbour, shared),
-                         ("matt-kmc-hyper-matte-green", "user3-kmc-hyper-matte-green", "kmc-hyper-matte-green"))
-        self.assertEqual(accessories.new_id({**HIS, "owner": "matt"}, {matt}), "matt-kmc-hyper-matte-green-2")
+        self.assertEqual((matt, his_neighbour), ("kmc-hyper-matte-green", "user3-kmc-hyper-matte-green"))
+        self.assertEqual(accessories.new_id({**HIS, "owner": "home"}, {matt}), "kmc-hyper-matte-green-2")
 
     def test_owner_rules(self):
         member = {"id": "user2", "space": "user2", "role": "member"}
         self.assertEqual(permissions.accessory_owners(member), {"user2"})
         self.assertTrue(permissions.can(member, "accessories.edit"))
-        self.assertEqual(accessories.deck_owner("user2", None), "user2")
-        self.assertEqual(accessories.uses_words("user2"), "only User2's own")
-        self.assertEqual(accessories.uses_words("user1"), "only User1's or shared ones")
+        self.assertEqual(accessories.deck_owner("user2"), "user2")
 
 
 if __name__ == "__main__":

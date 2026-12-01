@@ -3,57 +3,57 @@
  * sources, and their card types and roles. It reads each deck as its own page does (GET /api/deck, the viewer's rights),
  * so a deck the viewer may not see answers as missing and the page shows that instead. Read-only: nothing here
  * changes either deck. The way in is a deck page's More, "Compare with…" (openCompareChooser), which lists the
- * decks the viewer sees (GET /api/decks) and, for a deck with both lists, its own other list.
+ * other decks the viewer sees (GET /api/decks), saved revisions and published precons.
  *
  * Below the stats, list differences count cards by name within each section and label listed printings separately.
  * Then the cards both lists use (compareShared: GET /api/compare/shared, whose copies the pool can
- * cover for both come only to a viewer who may see the space's collection) and how the two have done against
- * each other (compareHeadToHead: the latest saved Forge result between them, from the first deck's matchups,
- * and the Game log's games between them), each fetched after the stats show, with its own Try again.
+ * cover for both come only to a viewer who may see the space's collection) and the latest Forge simulation
+ * between them (from the first deck's matchups), each fetched after the stats show, with its own Try again.
  */
 "use strict";
 
-// The card types in the order the Stats tab lists them (lib/stats _types).
+// The card types in the order the Analysis tab lists them (lib/stats _types).
 const COMPARE_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 
-/** The compare page's address: deck a's list av against deck b's list bv. */
-function compareHref(a, b, av = "target", bv = "target") {
-  const q = new URLSearchParams({ a, b });
-  if (av === "owned") q.set("av", "owned");
-  if (bv === "owned") q.set("bv", "owned");
-  return `#/compare?${q}`;
+/** Compare two current lists. Historical addresses carry their numbered revision as well. */
+function compareHref(a, b) {
+  return `#/compare?${new URLSearchParams({ a, b })}`;
 }
 
 function showCompare(params, token) {
-  const a = compareSideParams(params, "a"), b = compareSideParams(params, "b");
-  const intrinsic = [a,b].some(side => side.revision || side.precon);
-  load([compareSideUrl(a, intrinsic), compareSideUrl(b, intrinsic)], token, (sides) => compareDraw(sides),
-    { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
+  const sides = ["a", "b"].map(key => compareSideParams(params, key));
+  const archived = sides.map(side => !side.revision && !side.precon && side.version === "owned");
+  const intrinsic = archived.includes(true) || sides.some(side => side.revision || side.precon);
+  const urls = sides.map((side, index) => compareSideUrl(archived[index] ? { ...side, version: "target" } : side, intrinsic));
+  load(urls, token, decks => {
+    if (!archived.includes(true)) { compareDraw(decks); return; }
+    const links = new Map();
+    decks.forEach((deck, index) => {
+      if (archived[index]) links.set(deck.summary.id, el("a", { class: "btn",
+        href: deckHref(deck.summary.id, "target") + "&part=legacy", text: `View archive for ${deck.summary.title}` }));
+    });
+    add($("#main"), [pageHead({ title: routeH1("compare"), crumb: ["#/library", "Decks"],
+      description: "This comparison used a retired Alternative list. Open the deck to view its archive." }),
+      el("div", { class: "actions" }, [...links.values()])]);
+  }, { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
 }
 
 /** Short column labels for the whole comparison. The heads retain full titles, dates and list choices. */
-function compareLabels(sides, sameDeck) {
+function compareLabels(sides) {
   const labels = sides.map(data => {
     if (data.comparison?.kind === "revision") return `Revision ${data.comparison.revision}`;
     if (data.comparison?.kind === "precon") return "Published precon";
     if (sides.some(compareBaseline)) return "Current list";
-    return sameDeck ? listName(data.version) : data.summary.title;
+    return data.summary.title;
   });
   return labels[0].toLowerCase() === labels[1].toLowerCase() || labels.some(label => label.length > 20)
     ? ["List A", "List B"] : labels;
 }
 
-/** Whether the sides are one deck's two lists (a pairing's halves in either order count as one deck); one list
- * against itself isn't, so its sides keep the deck's title. */
-function compareTwoLists(a, b) {
-  return ![a,b].some(compareBaseline) && sameDeckId(a.summary.id) === sameDeckId(b.summary.id) && a.version !== b.version;
-}
-
 function compareDraw(sides) {
   const [a, b] = sides;
-  const sameDeck = compareTwoLists(a, b);
-  const labels = compareLabels(sides, sameDeck);
-  setTitle(sameDeck ? `${a.summary.title}: its two lists` : `${a.summary.title} and ${b.summary.title}`);
+  const labels = compareLabels(sides);
+  setTitle(`${a.summary.title} and ${b.summary.title}`);
   // The card names this page shows open the card viewer with the two lists' cards.
   state.cards = new Map();
   for (const d of sides) {
@@ -67,41 +67,40 @@ function compareDraw(sides) {
   add($("#main"), [
     pageHead({ crumb: anchor ? [deckHref(anchor.summary.id, anchor.version), anchor.summary.title] : null, title: routeH1("compare"),
       description: baseline ? "Compare the lists and their stats using current card data."
-        : "Their stats, list differences, the cards both use and how they've done against each other. Nothing here changes either deck.",
+        : "Compare stats, list differences, shared cards and the latest Forge result between these lists.",
       primary: el("button", { type: "button", class: "btn", text: "List differences",
         "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
         anchor ? { label: "Compare with another deck…", onclick: () => openCompareChooser(anchor) } : null] }),
-    el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sameDeck, sides, i))),
+    el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sides, i))),
     warningsBox(compareNotes(sides, labels), "About these stats"),
-    typeof preconUpgradePanel === "function" ? preconUpgradePanel(sides) : null,
     compareBrief(sides, labels),
     compareDeltaPart(sides, labels),
     compareCurves(sides, labels),
     compareColours(sides, labels),
     compareTypes(sides, labels),
     compareDifferences(sides, labels),
-    baseline ? null : compareShared(sides, labels, sameDeck),
-    baseline ? null : compareHeadToHead(sides, labels)]);
+    baseline ? null : compareShared(sides, labels),
+    baseline ? null : compareHeadToHead(sides)]);
   drawCharts();
 }
 
 /** A side's head: its colours, its title (a link to its page), its format, list and card counts. */
-function compareHead(data, label, sameDeck, sides = null, index = 0) {
+function compareHead(data, label, sides, index) {
   const s = data.summary;
-  const title = compareBaselineLabel(data) || (sameDeck ? `${s.title}: ${listName(data.version)}` : s.title);
+  const title = compareBaselineLabel(data) || s.title;
   const colours = data.stats_unknown ? null : deckColourPieces(Array.isArray(s.colors) ? s.colors : deckPageColours(data));
   const { main, side } = compareCounts(data);
   const facts = [data.comparison?.kind === "revision" ? s.title : null,
-    s.format, data.comparison?.kind === "precon" || sameDeck ? null : listName(data.version),
+    s.format, data.comparison?.kind === "revision" ? listName(data.version) : null,
     plural(main, "card"), side ? `${num(side)} in the sideboard` : null].filter(Boolean);
   return el("div", { class: "compare-head" },
-    label !== title && !sameDeck ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
+    label !== title ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
     data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
       : el("a", { class: "compare-title", href: data.comparison?.kind === "revision"
         ? `#/history?id=${encodeURIComponent(s.id)}&v=${data.version}` : deckHref(s.id, data.version),
       text: title }),
-    el("p", { class: "compare-facts", text: facts.join(" · ") }), sides ? compareVersionLinks(sides, index) : null);
+    el("p", { class: "compare-facts", text: facts.join(" · ") }), compareVersionLinks(sides, index));
 }
 
 /** The list's cards: {main: the commander and main deck, side: the sideboard}. */
@@ -149,13 +148,13 @@ function comparePart(id, title, ...parts) {
     el("h2", { id, text: title }), parts);
 }
 
-/** In brief: the figures the Stats tab's verdict strip leads with, side by side. */
+/** In brief: the figures the Analysis tab's verdict strip leads with, side by side. */
 function compareBrief(sides, labels) {
   const of = (fn) => sides.map((d) => (d.stats ? fn(d.stats, d) : d.stats_unknown ? "Unknown" : null));
   const lands = (st) => {
     const l = st.lands;
     if (!l) return null;
-    // Off the formula: the Stats tab's verdict (Low, Slightly high…) beside the count.
+    // Off the formula: the Analysis tab's verdict (Low, Slightly high…) beside the count.
     const off = l.verdict && l.verdict !== "ok";
     return el("span", {}, num(l.effective), l.recommended != null
       ? el("small", { class: "compare-hint", text: ` formula ${num(l.recommended, 1)}` }) : null,
@@ -253,11 +252,11 @@ function compareColours(sides, labels) {
     ["Colour identity", ...sides.map(identity)],
     ...keys.map((key) => [`${capitalise(key.name)} sources`, ...sides.map((d) => sourceCell(d, key))])]),
   keys.length ? el("p", { class: "sub", text: "Sources against the number the hardest card of that colour needs to be " +
-    "cast on time (Frank Karsten's tables; the Stats tab explains them)." }) : null);
+    "cast on time (Frank Karsten's tables; the Analysis tab explains them)." }) : null);
 }
 
 /** Copies of each card type (a card can have two), with a bar on one scale for both sides, then copies with each
- * role (the Stats tab's, from Scryfall's tags) either side has. */
+ * role (the Analysis tab's, from Scryfall's tags) either side has. */
 function compareTypes(sides, labels) {
   const counts = sides.map((d) => new Map((d.stats?.types || []).map((t) => [t.type, t.count])));
   const types = COMPARE_TYPES.filter((t) => counts.some((m) => m.get(t)));
@@ -271,7 +270,7 @@ function compareTypes(sides, labels) {
     return el("span", { class: "compare-count" }, el("span", { class: "compare-track" }, bar), num(n));
   };
   const roleCounts = sides.map((d) => new Map((d.stats?.roles || []).map((r) => [r.role, r.count])));
-  // In the Stats tab's order (ROLE_WORDS), a role it doesn't name last.
+  // In the Analysis tab's order (ROLE_WORDS), a role it doesn't name last.
   const known = Object.keys(ROLE_WORDS), at = (r) => (known.includes(r) ? known.indexOf(r) : known.length);
   const roles = [...new Set(roleCounts.flatMap((m) => [...m].filter(([, n]) => n > 0).map(([role]) => role)))]
     .sort((x, y) => at(x) - at(y));
@@ -373,7 +372,7 @@ function compareDifferences(sides, labels) {
     parts.length ? parts : emptyBox("The lists have the same cards, quantities and listed printings."));
 }
 
-// Cards both use, head to head ---------------------------------------------
+// Shared cards and the latest Forge result ---------------------------------
 
 /** Fetch path into host (a part of the page) and draw the answer there with draw(answer); a failure says so
  * with Try again. Nothing is drawn once the page has been left. */
@@ -390,16 +389,16 @@ function compareFetch(host, path, what, draw) {
 
 /** The cards both lists use (basic lands left out), each list's copies, and, for a viewer the server gives
  * counts (one who may see the space's collection), the copies free for both against what both need. */
-function compareShared(sides, labels, sameDeck) {
+function compareShared(sides, labels) {
   const [a, b] = sides;
   const q = new URLSearchParams({ a: a.summary.id, av: a.version, b: b.summary.id, bv: b.version });
   const host = el("div", { class: "compare-shared" });
   compareFetch(host, `/api/compare/shared?${q}`, "The cards both lists use",
-    (answer) => compareSharedParts(answer, labels, sameDeck));
+    (answer) => compareSharedParts(answer, labels));
   return comparePart("h-compare-shared", "Cards both use", host);
 }
 
-function compareSharedParts(answer, labels, sameDeck) {
+function compareSharedParts(answer, labels) {
   const cards = answer.cards || [];
   const counts = answer.counts === true;
   const notes = [answer.why_no_counts, ...(answer.warnings || [])].filter(Boolean);
@@ -431,26 +430,19 @@ function compareSharedParts(answer, labels, sameDeck) {
   return [box, el("p", { class: "sub", text: lead }), verdict ? el("p", { class: "compare-verdict" }, verdict) : null, table];
 }
 
-/** Whether a Forge or Game log side is the compared list: its deck (a pairing's halves in either order, or an id
- * it had before a rename: play records keep the id they were saved under) and list. */
+/** Match a saved Forge side across a deck rename or a reversal of a pairing's halves. */
 function compareIsSide(side, data) {
   if (!side || !side.id || (side.version || "target") !== data.version) return false;
   const id = sameDeckId(side.id);
   return [data.summary.id, ...(data.aliases || [])].some((known) => sameDeckId(known) === id);
 }
 
-/** How the two have done against each other: the latest saved Forge result between the lists (from the first
- * deck's matchups, fetched as its Matchups tab fetches them), and the Game log's games between them. */
-function compareHeadToHead(sides, labels) {
+function compareHeadToHead(sides) {
   const [a, b] = sides;
   const forge = el("div", { class: "compare-forge" });
-  const games = el("div", { class: "compare-games" });
   compareFetch(forge, `/api/deck?id=${encodeURIComponent(a.summary.id)}&version=${a.version}`, "Forge's results",
     (answer) => compareForgeParts(answer, a, b));
-  compareFetch(games, `/api/play?id=${encodeURIComponent(a.summary.id)}`, "The Game log",
-    (answer) => compareGameParts(answer, a, b, labels));
-  return comparePart("h-compare-h2h", "Head to head",
-    el("h3", { text: "Simulated 1v1 · Forge" }), forge, el("h3", { text: "Recorded 1v1 · Game log" }), games);
+  return comparePart("h-compare-h2h", "Simulated 1v1 · Forge", forge);
 }
 
 /** The newest saved Forge result of a's list against b's (with an earlier list of either too, faded as on the
@@ -463,53 +455,10 @@ function compareLatestResult(results, b) {
 function compareForgeParts(answer, a, b) {
   if (answer.matchups === null) return el("p", { class: "sub", text: "Forge's results couldn't be worked out for this list." });
   const latest = compareLatestResult((answer.matchups || {}).results, b);
-  const play = !latest && runsAllowed() ? el("a", { class: "btn",
-    href: matchupHref({ id: a.summary.id, version: a.version }, { id: b.summary.id, version: b.version }), text: "Simulate a matchup" }) : null;
-  if (!latest) return emptyBox("Forge hasn't played these two lists against each other yet.", play);
+  if (!latest) return emptyBox("No saved Forge duel between these lists.");
   const basis = latest.sides.map(side => `${side.title} · ${listName(side.version)}${side.current === false ? " (earlier revision)" : ""}`);
   return [el("p", { class: "sub", text: basis.join(" vs ") }),
     el("ul", { class: "mu-list" }, resultRow(latest, { against: true, deckId: a.summary.id }))];
-}
-
-/** The Game log's games between the two lists: how many, each side's wins and the draws, linked to the log. */
-function compareGameParts(answer, a, b, labels) {
-  const mirror = compareIsSide({ id: b.summary.id, version: b.version }, a);
-  let played = 0, draws = 0;
-  const wins = [0, 0];
-  const exact = [a, b].map(data => (answer.lists || []).find(side => compareIsSide(side, data))?.sha256);
-  const sameSave = exact.every(Boolean);
-  let current = 0;
-  for (const entry of answer.games || []) {
-    const record = (entry && entry.record) || {};
-    if (Object.hasOwn(record, "mode") || Object.hasOwn(record, "game_version") ||
-        !Array.isArray(record.sides) || record.sides.length !== 2) continue;
-    const [x, y] = record.sides || [];
-    const straight = compareIsSide(x, a) && compareIsSide(y, b), turned = compareIsSide(x, b) && compareIsSide(y, a);
-    if (!straight && !turned) continue;
-    played += 1;
-    if (sameSave && (straight ? [x, y] : [y, x]).every((side, i) => side.sha256 === exact[i])) current += 1;
-    if (record.result === "draw") draws += 1;
-    else if (record.result === "a" || record.result === "b") wins[(record.result === "a") === straight ? 0 : 1] += 1;
-  }
-  const params = new URLSearchParams({ id: a.summary.id });
-  const record = !played && exact.every(sha => /^[a-f0-9]{64}$/.test(sha || "")) &&
-    [a, b].some(side => answer.decks?.[side.summary.id]?.can_record === true) &&
-    [a, b].every((side, i) => side.play_list?.packed_match !== false &&
-      (!side.play_list?.sha256 || side.play_list.sha256 === exact[i]));
-  if (record) {
-    for (const [key, value] of Object.entries({ action: "record", version: a.version, sha: exact[0],
-      opponent: b.summary.id, opponentVersion: b.version, opponentSha: exact[1] })) params.set(key, value);
-  }
-  const log = el("a", { href: `#/play?${params}`, text: record ? "Record a game" : "Open the Game log" });
-  if (!played) return emptyBox("No games between these two lists have been recorded.", log);
-  const words = mirror ? `${plural(played, "game")}, both with this list`
-    : `${plural(played, "game")}: ${labels[0]} ${plural(wins[0], "win")}, ${labels[1]} ${plural(wins[1], "win")}`;
-  const basis = sameSave && current === played ? "With the displayed saved lists."
-    : sameSave ? `${plural(current, "game")} ${current === 1 ? "matches" : "match"} both displayed saved lists. Other records may use earlier saves or sideboard changes.`
-      : "By list choice. Saved revisions and sideboard changes may differ from the lists displayed here.";
-  return [el("p", { class: "sub", text: basis }),
-    el("p", { class: "compare-games-count", text: words + (draws ? `, ${plural(draws, "draw")}` : "") + "." }),
-    el("p", {}, log)];
 }
 
 // The chooser ---------------------------------------------------------------
@@ -595,10 +544,7 @@ function compareChoiceList(choices, target) {
 
 function drawCompareChoices(sheet, data, answer) {
   const s = data.summary;
-  const other = data.version === "owned" ? "target" : "owned";
-  const own = (data.versions || []).includes(other)
-    ? [{ id: s.id, title: `${s.title}: its ${listName(other, true)}`, colors: s.colors, version: other }] : [];
-  const choices = [...own, ...compareSorted(answer.decks).filter((d) => d.id !== s.id)];
+  const choices = compareSorted(answer.decks).filter(d => d.id !== s.id);
   const token = routeToken, profile = state.profile;
   const precon = el("button", { type: "button", class: "btn", text: "Compare with a published precon…", onclick: () => {
     if (!sheet.closed && token === routeToken && profile === state.profile && sheet.body.contains(precon)
@@ -607,6 +553,6 @@ function drawCompareChoices(sheet, data, answer) {
   add(clear(sheet.body), [el("p", { class: "sub", text: `Show ${s.title}'s stats beside another list's.` }), precon,
     /^(?:[a-z0-9-]+\/)?(?:casual|commander)\//.test(s.id) ? el("a", { class: "btn btn-quiet",
       href: `#/history?id=${encodeURIComponent(s.id)}&v=${data.version || "target"}`, text: "Choose a revision from History" }) : null,
-    choices.length ? compareChoiceList(choices, (d) => ({ href: compareHref(s.id, d.id, data.version, d.version || "target") }))
+    choices.length ? compareChoiceList(choices, (d) => ({ href: compareHref(s.id, d.id) }))
       : emptyBox("There's no other saved deck to compare it with yet.")]);
 }

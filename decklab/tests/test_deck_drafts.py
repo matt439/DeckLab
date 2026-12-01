@@ -83,7 +83,7 @@ class DraftApiTests(PermissionTestCase):
         ipad, pc = (lambda: tunnel("matt")), (lambda: access.viewing("matt"))
         with ipad():
             first = deck_drafts.draft_view(DECK)
-            self.assertEqual(first, {"available": True, "id": DECK, "version": "target", "deck_revision": None,
+            self.assertEqual(first, {"profile": "matt", "available": True, "id": DECK, "version": "target", "deck_revision": None,
                                      "revision": 0, "draft": None})
             saved = self.post("matt", content=draft(1), device="iPad")
         self.assertEqual(saved["revision"], 1)
@@ -127,12 +127,13 @@ class DraftApiTests(PermissionTestCase):
             self.post("matt", WIFE_DECK, content=draft(1))
         for remote in (False, True):
             with self.subTest(remote=remote), (tunnel("user1") if remote else access.viewing("user1")):
-                # User1 sees the deck and may edit it, but Matt's draft of it isn't hers.
+                # Each profile recovers only its own draft.
                 self.assertEqual(deck_drafts.draft_view(WIFE_DECK)["draft"], None)
                 self.assertApiError(403, lambda: self.post("matt", WIFE_DECK, expect=1))
                 self.assertApiError(403, lambda: self.post("matt", WIFE_DECK, expect=1, content=draft(5)))
         with tunnel("user1"):
-            self.assertEqual(self.post("user1", WIFE_DECK, content=draft(7))["revision"], 1)
+            self.box.state.deck_draft_put("user1", WIFE_DECK, "target", draft(7), 0)
+            self.assertApiError(403, lambda: self.post("user1", WIFE_DECK, expect=1, content=draft(8)))
         with tunnel("matt"):
             self.assertEqual(deck_drafts.draft_view(WIFE_DECK)["draft"]["content"], draft(1))
         with access.viewing("user1"):
@@ -179,6 +180,11 @@ class DraftApiTests(PermissionTestCase):
 
     def test_bad_requests_write_nothing(self):
         with tunnel("matt"):
+            self.box.state.deck_draft_put("matt", DECK, "owned", draft(1), 0)
+            self.assertApiError(400, lambda: self.post("matt", version="owned", expect=1, content=draft(2)))
+            self.assertEqual(deck_drafts.draft_view(DECK, "owned")["draft"]["content"], draft(1))
+            self.assertIsNone(self.post("matt", version="owned", expect=1)["draft"])
+        with tunnel("matt"):
             for body in (b"[]", self.body("matt", id=DECK, version="target", expect=0),
                          self.body("matt", id=DECK, version="both", expect=0, draft=draft()),
                          self.body("matt", id=DECK, version="target", expect="0", draft=draft()),
@@ -194,7 +200,7 @@ class DraftApiTests(PermissionTestCase):
     def test_without_the_migration_the_editor_carries_on_as_before(self):
         self.box.state.deck_drafts_ready = False
         with tunnel("matt"):
-            self.assertEqual(deck_drafts.draft_view(DECK), {"available": False, "id": DECK, "version": "target"})
+            self.assertEqual(deck_drafts.draft_view(DECK), {"profile": "matt", "available": False, "id": DECK, "version": "target"})
             refused = self.assertApiError(503, lambda: self.post("matt", content=draft()))
             self.assertEqual(refused.message, rules.MIGRATE)
         self.box.state.down = True
@@ -224,7 +230,7 @@ class NewDeckDraftApiTests(PermissionTestCase):
 
     def test_two_devices_of_one_profile_keep_resume_and_discard_a_new_decks_draft(self):
         with tunnel("matt"):
-            self.assertEqual(deck_drafts.new_draft_view("home"), {"available": True, "space": "home", "source": None,
+            self.assertEqual(deck_drafts.new_draft_view("home"), {"profile": "matt", "available": True, "space": "home", "source": None,
                                                                   "revision": 0, "draft": None})
             saved = self.post("matt", content=draft(1), device="iPad")
             self.assertEqual((saved["revision"], saved["source"]), (1, None))
@@ -246,17 +252,21 @@ class NewDeckDraftApiTests(PermissionTestCase):
         with tunnel("matt"):
             self.post("matt", content=draft(1))
         with tunnel("user1"):
-            # User1 may add home decks too, but Matt's draft isn't hers, and she can't write it.
+            # The former player can still recover her own draft.
             self.assertEqual(deck_drafts.new_draft_view("home")["draft"], None)
             self.assertApiError(403, lambda: self.post("matt", expect=1))
-            self.assertEqual(self.post("user1", content=draft(7))["revision"], 1)
+            self.box.state.new_deck_draft_put("user1", "home", "", draft(7), 0)
+            self.assertEqual(deck_drafts.new_draft_view("home")["draft"]["content"], draft(7))
+            self.assertApiError(403, lambda: self.post("user1", expect=1, content=draft(8)))
         with access.viewing("user1"):
             self.assertApiError(403, lambda: self.post("matt", expect=1, content=draft(2)))
         with access.using(None):
             self.assertApiError(403, lambda: deck_drafts.new_draft_view("home"))
             self.assertApiError(403, lambda: self.post("matt", expect=1))
         self.assertEqual(self.box.state.new_deck_draft("matt", "home", "")["draft"]["content"], draft(1))
-        self.assertEqual(self.box.state.new_deck_draft("user1", "home", "")["draft"]["content"], draft(7))
+        with tunnel("user1"):
+            self.assertIsNone(self.post("user1", expect=1)["draft"])
+        self.assertIsNone(self.box.state.new_deck_draft("user1", "home", "")["draft"])
 
     def test_spaces_the_viewer_cant_add_decks_to_are_refused_before_any_draft_is_read(self):
         with tunnel("user2"):
@@ -298,7 +308,7 @@ class NewDeckDraftApiTests(PermissionTestCase):
     def test_without_the_migration_the_new_deck_editor_carries_on_as_before(self):
         self.box.state.deck_drafts_ready = False
         with tunnel("matt"):
-            self.assertEqual(deck_drafts.new_draft_view("home"), {"available": False, "space": "home", "source": None})
+            self.assertEqual(deck_drafts.new_draft_view("home"), {"profile": "matt", "available": False, "space": "home", "source": None})
             self.assertEqual(self.assertApiError(503, lambda: self.post("matt", content=draft())).message, rules.MIGRATE)
 
     def test_the_routes_are_registered(self):

@@ -10,7 +10,7 @@ class LibraryBoxChecksUiTests(_Shelf):
     def run_js(self, scenario):
         super().run_js(r'''
           as('matt',MAY.admin);location.hash='#/library?all=1';
-          libLoadForge=()=>{};libLoadGauntlet=()=>{};libTablesPanel=()=>null;libGlance=()=>({facts:null,cards:null});
+          libLoadGauntlet=()=>{};libGlance=()=>({facts:null,cards:null});
           const checked=(id,title,date,extra={})=>deck(id,title,{status:'built',box_check:{checked_on:date},...counts(0),...extra});
           const data={...DATA,decks:[checked('casual/early','Early','2026-01-10',{colors:['U','B'],archetype:'Tempo'}),
             checked('casual/on','On cutoff','2026-02-01'),checked('casual/recent','Recent','2026-03-01'),checked('casual/never','Unrecorded',null),
@@ -83,26 +83,30 @@ class LibraryBoxChecksUiTests(_Shelf):
         self.run_js(r'''
           const filters=chosen({box_check:'unrecorded'});drawLibrary(data,filters);same(titles(),['Unrecorded']);
           assert(main.textContent.includes('Decks without check-date information are excluded'));
-          assert(main.textContent.includes('Box check filters apply to built home decks'));assert(!main.textContent.includes('No metadata (unrecorded)'));
+          assert(main.textContent.includes("Box check filters apply to this collection's built decks"));assert(!main.textContent.includes('No metadata (unrecorded)'));
         ''')
 
-    def test_metadata_is_read_access_not_edit_permission_and_combines_with_mine(self):
-        self.run_js(r'''
-          as('user1',MAY.user1);const readonly=checked('casual/owned-by-other','Read-only home','2026-01-01',{read_only:true,player:'user'});
-          assert(libBoxCheckRecord(readonly));assert(libMatchesBoxCheck(readonly,{box_check:'before',checked_before:'2026-02-01'}));
-          const source={...DATA,decks:[readonly,checked('casual/mine','Mine','2026-01-01',{player:'wife'})]};
-          same(visible(chosen({all:false,box_check:'before',checked_before:'2026-02-01'}),source),['Mine']);
-          same(visible(chosen({all:true,box_check:'before',checked_before:'2026-02-01'}),source),['Read-only home','Mine']);
-        ''')
+    def test_collector_sees_check_dates_for_all_home_decks_regardless_of_former_player(self):
+        self.run_js(r"""
+          const first=checked('casual/first','First','2026-01-01',{player:'user'});
+          const second=checked('casual/second','Second','2026-01-01',{player:'wife'});
+          const source={...DATA,decks:[first,second]};
+          const filter=chosen({all:false,box_check:'before',checked_before:'2026-02-01'});
+          as('matt',MAY.admin);
+          same(visible(filter,source),['First','Second']);
+          as('user1',MAY.user1);
+          assert.equal(libBoxCheckRecord(second),null);
+          same(visible(filter,source),[]);
+        """)
 
-    def test_unauthorized_or_member_library_has_no_controls_and_bookmark_fails_honestly(self):
+    def test_box_check_filters_apply_only_to_the_collectors_own_space(self):
         self.run_js(r'''
-          for(const who of ['member','no-home-records']){
-            if(who==='member')as('user2',MAY.user2);else{as('matt',MAY.admin);state.may={...MAY.admin,see_home_records:false};}
-            clear(main);drawLibrary(data,chosen({box_check:'unrecorded'}));assert(!main.querySelector('#filter-box_check'));
-            assert(!main.querySelector('#filter-checked-before'));assert(!libBoxCheckRecord(data.decks[3]));assert.equal(titles().length,0);
-            assert(main.textContent.includes("Check dates aren't available in this Library"));
-          }
+          as('user2',MAY.user2);drawLibrary(data,chosen({box_check:'unrecorded'}));
+          assert(main.querySelector('#filter-box_check'));same(titles(),['Member']);assert(!libBoxCheckRecord(data.decks[3]));
+          state.may={...MAY.user2,spaces:[]};
+          clear(main);drawLibrary(data,chosen({box_check:'unrecorded'}));assert(!main.querySelector('#filter-box_check'));
+          assert(!main.querySelector('#filter-checked-before'));assert.equal(titles().length,0);
+          assert(main.textContent.includes("Check dates aren't available in this Library"));
         ''')
 
     def test_native_date_changes_retain_control_focus_title_and_all_other_filters(self):

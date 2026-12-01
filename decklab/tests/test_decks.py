@@ -17,6 +17,7 @@ endings in every clone. The library tests read the real magic/products/ (fixed
 lists of sealed products). Nothing here needs the network.
 """
 import ast
+import importlib
 import copy
 import hashlib
 import pkgutil
@@ -295,7 +296,7 @@ class NewDeckHelperTests(unittest.TestCase):
 
     def test_notes_in_the_template(self):
         text = decks.new_deck_text("X", "casual", [], {}, notes="Started from Cats.")
-        self.assertTrue(text.endswith("## Substitutes\n\n## Notes\n\nStarted from Cats.\n"))
+        self.assertTrue(text.endswith("## Notes\n\nStarted from Cats.\n"))
         with self.assertRaises(ValueError):
             decks.new_deck_text("X", "casual", [], {}, notes="two\nlines")
 
@@ -340,10 +341,10 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual({i for i in ids if not i.startswith("product/")}, EXPECTED_DECKS)
 
         gruul = by_id["casual/gruul-ramp"]
-        self.assertEqual((gruul["title"], gruul["kind"], gruul["player"], gruul["status"], gruul["built_version"],
+        self.assertEqual((gruul["title"], gruul["kind"], gruul["status"], gruul["built_version"],
                           gruul["read_only"], gruul["card_count"], gruul["sideboard_count"], gruul["versions"],
                           gruul["source"]),
-                         ("Gruul Ramp", "casual", "either", "idea", None, False, 60, 6, ["target", "owned"],
+                         ("Gruul Ramp", "casual", "idea", None, False, 60, 6, ["target", "owned"],
                           "casual/gruul-ramp"))
         self.assertEqual(by_id["commander/giada-angels"]["target_bracket"], 2)
 
@@ -473,8 +474,9 @@ class LibraryTests(unittest.TestCase):
         self.assertIn("error", by_id["casual/broken"])
         self.assertEqual(by_id["casual/broken"]["versions"], [])
         hand = by_id["casual/hand-edited"]
-        self.assertEqual((hand["player"], hand["status"], hand["versions"], hand["card_count"]),
-                         ("wife", "building", ["target"], 13))
+        self.assertNotIn("player", hand)
+        self.assertEqual((hand["status"], hand["versions"], hand["card_count"]),
+                         ("building", ["target"], 13))
 
     def test_find_summary_and_engine_kind(self):
         # Milestone 7: the deck-id helpers api, forge, goldfish, stats and pool each had a copy of.
@@ -539,7 +541,7 @@ class PatchedNamesTests(unittest.TestCase):
             if callable(value):
                 self.assertEqual(value.__module__, decks.__name__, name)
             for sub in submodules:
-                module = getattr(decks, sub)
+                module = importlib.import_module(f"{decks.__name__}.{sub}")
                 self.assertNotIn(name, vars(module), f"decks.{sub} has its own {name}")
                 tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
                 used = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)

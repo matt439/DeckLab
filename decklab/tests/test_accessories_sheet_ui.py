@@ -9,13 +9,14 @@ import unittest
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SCENARIO = r"""
-  const row = { id: "ds-black", kind: "sleeves", owner: "shared", name: "Matte", brand: "Dragon Shield", colour: "black",
+  const row = { id: "ds-black", kind: "sleeves", owner: "home", name: "Matte", brand: "Dragon Shield", colour: "black",
     quantity: 100, capacity: "", image: "", crop: "", link: "", image_source: "", notes: "", label: "Dragon Shield Matte",
     used_by: [] };
   function opened(coarse, args) {
     window.matchMedia("(pointer: coarse)").matches = coarse;
-    const sheet = openAccessorySheet({ sha256: "s1", owners: [{ id: "shared", name: "Shared" }], ...args });
+    const sheet = openAccessorySheet({ sha256: "s1", ...args });
     const active = document.activeElement;
+    assert.equal(sheet.body.querySelector('.acc-field-owner'), null);
     sheet.close();
     return { sheet, active };
   }

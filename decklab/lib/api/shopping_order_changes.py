@@ -17,7 +17,7 @@ from . import common
 from .carddata import _require_cards
 from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .shopping import _editable_product
-from .shopping_orders import MAX_ROWS, _authorize, _object, _preview, _rows, _strings, _tables, _text
+from .shopping_orders import MAX_ROWS, _authorize, _object, _rows, _strings, _text
 
 CHANGED = "Shopping changed meanwhile. Refresh Shopping and preview your change again."
 PREVIEW_LIFETIME = 1800
@@ -199,7 +199,7 @@ def _result(before, after, summary, operation):
             "checks": [{"component": component.id, "checks": list(component.checks or [])}
                        for component in remaining.components] if remaining is not None else [],
             "changes": inventory.changed_labels(before, after),
-            "tables": _tables(summary), "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
+            "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
     if operation.kind in ("order.cancel", "order.remove"):
         from . import order_retirement
         result.update(order_retirement.result(before, after, summary, operation))
@@ -245,9 +245,9 @@ def preview_order_change(body):
         before = inventory.current()
         if before.revision != expect:
             raise ApiError(409, CHANGED)
-        operation = _operation(data, before)
+        operation = orders.check_pending(_operation(data, before))
         with inventory.pinned(before):
-            after, summary = _preview(before, operation)
+            after, summary = inventory.preview(operation)
         result = _result(before, after, summary, operation)
     except ApiError:
         raise

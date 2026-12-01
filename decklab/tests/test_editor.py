@@ -103,7 +103,7 @@ class EditorTestCase(ApiTestCase):
 
     def edit_lists(self, view):
         """The lists as the page would send them back (card data and all)."""
-        return {"target": view["lists"]["target"], "owned": view["lists"]["owned"]}
+        return {"target": view["lists"]["target"]}
 
     def save(self, deck_id, lists=None, fields=None, sha=None, profile="matt"):
         data = {"id": deck_id, "sha256": sha or self.sha(deck_id)}
@@ -124,45 +124,40 @@ class EditViewTests(EditorTestCase):
     def test_a_deck_file(self):
         view = api.edit_view("casual/gruul-test")
         self.assertEqual(set(view), {"id", "space", "kind", "title", "source", "editable", "why_not", "sha256", "fields",
-                                     "field_text", "editable_fields", "sections", "lists", "changed_on", "table", "prose",
+                                     "field_text", "editable_fields", "sections", "lists", "changed_on", "prose",
                                      "new_deck", "brackets", "other_sleeves", "accessories",
                                      "warnings", "may_save", "why_not_save", "forge_lists"})
         self.assertEqual((view["id"], view["kind"], view["title"], view["editable"], view["why_not"]),
                          ("casual/gruul-test", "casual", "Gruul Test", True, None))
         self.assertEqual(view["source"], "casual/gruul-test")      # the deck's id, never a file
         self.assertEqual(view["sha256"], self.sha("casual/gruul-test"))
-        self.assertEqual(view["fields"], {"format": "Casual 60-card, 1v1", "status": "building", "player": "either",
+        self.assertEqual(view["fields"], {"format": "Casual 60-card, 1v1", "status": "building",
                                           "archetype": None, "built_version": None, "target_bracket": None,
                                           "sleeves": None, "deck_box": None})
         self.assertEqual(view["accessories"], {"sleeves": [], "deck_box": []})
-        self.assertEqual(view["field_text"]["Played by"], "either")
-        self.assertEqual(view["editable_fields"], ["status", "player", "archetype", "sleeves", "deck_box"])    # building: kit offered
+        self.assertNotIn("Played by", view["field_text"])
+        self.assertEqual(view["editable_fields"], ["status", "archetype", "sleeves", "deck_box"])    # building: kit offered
         self.assertEqual(view["sections"], ["Deck", "Sideboard"])
-        self.assertEqual(lines(view["lists"]["owned"]), [(4, "Llanowar Elves", "fdn", "227", "nonfoil")])
+        self.assertNotIn("owned", view["lists"])
         self.assertEqual(view["lists"]["target"]["Deck"][0]["card"]["name"], "Llanowar Elves")
-        self.assertEqual(view["table"], {"has_table": False, "stale": False, "changes": [],
-                                         "sha256": view["sha256"]})
+        self.assertNotIn("table", view)
         json.dumps(view, allow_nan=False)
 
-    def test_a_commander_deck_and_a_stale_table(self):
+    def test_a_commander_deck_and_its_brackets(self):
         view = api.edit_view("commander/elf-commander")
         self.assertEqual(view["sections"], ["Commander", "Deck", "Sideboard"])
-        self.assertEqual(view["editable_fields"], ["status", "player", "archetype", "target_bracket"])
-        self.assertEqual((view["fields"]["target_bracket"], view["lists"]["owned"]), (2, None))
+        self.assertEqual(view["editable_fields"], ["status", "archetype", "target_bracket"])
+        self.assertEqual(view["fields"]["target_bracket"], 2)
+        self.assertNotIn("owned", view["lists"])
         # The bracket picker's names come from stats.BRACKETS.
         self.assertEqual([(b["number"], b["name"]) for b in view["brackets"]][:3],
                          [(1, "Exhibition"), (2, "Core"), (3, "Upgraded")])
         self.assertEqual(len(view["brackets"]), 5)
-        table = api.edit_view("casual/table-test")["table"]
-        self.assertEqual((table["has_table"], table["stale"]), (True, True))
-        self.assertEqual([c["card"] for c in table["changes"]], ["Elvish Mystic", "Llanowar Elves"])
-        self.assertEqual(table["changes"][1]["was"], {"need": 4, "owned": 4, "missing": 0, "labels": []})
-        self.assertEqual(table["changes"][1]["now"]["missing"], 1)
 
     def test_products_and_pairings_are_read_only_with_new_deck_defaults(self):
         precon = api.edit_view("product/fdc-test-precon")
-        self.assertEqual((precon["editable"], precon["sha256"], precon["table"], precon["kind"]),
-                         (False, None, None, "commander"))
+        self.assertEqual((precon["editable"], precon["sha256"], precon["kind"]),
+                         (False, None, "commander"))
         self.assertEqual(precon["new_deck"], {"from": "product/fdc-test-precon", "kind": "commander",
                                               "title": "Fdc Test Precon", "slug": "fdc-test-precon", "exists": False})
         self.assertEqual(lines(precon["lists"]["target"], "Commander"),
@@ -276,21 +271,13 @@ class ParseListTests(EditorTestCase):
 
 class CheckTests(EditorTestCase):
 
-    def test_each_list_gets_its_own_shared_pool_availability(self):
+    def test_draft_availability_counts_the_current_list(self):
         view, lists = self.gruul()
-        # The target needs six Elves; the owned list needs four. Two copies are
-        # reserved by the intact Beginner Box, so only three of the five are free.
         answer = self.check(id="casual/gruul-test", sha256=view["sha256"], lists=lists)
-        def elves(version):
-            return next(row for row in answer["availability"][version]["rows"] if row["name"] == "Llanowar Elves")
-        self.assertEqual((elves("target")["need"], elves("target")["missing"]), (6, 3))
-        self.assertEqual((elves("owned")["need"], elves("owned")["missing"]), (4, 1))
+        self.assertEqual(list(answer["availability"]), ["target"])
         self.assertEqual(answer["owned"], answer["availability"]["target"])
-        # A new draft quantity changes only its own list's availability.
-        lists["owned"]["Deck"][0]["qty"] = 2
-        answer = self.check(id="casual/gruul-test", lists=lists)
-        self.assertEqual((elves("owned")["need"], elves("owned")["missing"]), (2, 0))
-        self.assertEqual(elves("target")["missing"], 3)
+        elves = next(row for row in answer["owned"]["rows"] if row["name"] == "Llanowar Elves")
+        self.assertEqual((elves["need"], elves["missing"]), (6, 3))
 
     def check(self, **data):
         return api.check_draft(self.body(**data))
@@ -333,7 +320,7 @@ class CheckTests(EditorTestCase):
         # A line just like one the file has stays a line of its own, as files may have that on purpose.
         self.assertEqual(deck.count((1, "Black Lotus", None, None, "nonfoil")), 2)
         self.assertEqual(len(deck), 14)
-        self.assertEqual(answer["changes"], {"decklist": True, "fields": ["status"], "prose": [], "marker": False})
+        self.assertEqual(answer["changes"], {"decklist": True, "fields": ["built_version", "status"], "prose": [], "marker": False})
         self.assertIsNone(answer["file_changed"])
         self.assertIn("8 copies of Llanowar Elves; a deck can have at most 4.", answer["warnings"])
 
@@ -420,17 +407,13 @@ class SaveTests(EditorTestCase):
         answer = self.save("casual/table-test", lists)
         self.assertEqual((answer["saved"], answer["changed"], answer["marked"]), (True, True, TODAY))
         self.assertNotIn("commit", answer)
-        self.assertEqual(answer["table"], {"rewritten": True, "repriced": True, "note": None})
+        self.assertNotIn("stale_tables", answer)
         self.assertEqual(answer["sha256"], self.sha("casual/table-test"))
         self.assertEqual(answer["deck"]["sha256"], answer["sha256"])
         text = self.text("casual/table-test")
         self.assertIn(f"- **Status:** building\n\n{MARKER}\n\nSome prose about the deck.", text)
         self.assertIn("3 Llanowar Elves (FDN) 227\n", text)
-        self.assertIn("converted at 1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28.", text)
-        # The table follows the target list and the pool, and keeps its hand notes.
-        self.assertIn("| Llanowar Elves | 3 | 3 | 0 | | | hand note |\n", text)
-        self.assertIn("| Elvish Mystic | 1 | 0 | **1** |", text)
-        self.assertRegex(text, r"\| \*\*Total to buy\*\* \| \| \| \*\*1\*\* \| \| \*\*~\$[\d.]+\*\* \| total note \|")
+        self.assertEqual(text.split("## Owned vs needed")[1], before.decode().split("## Owned vs needed")[1])
         deck = decks.parse_deck(text.encode("utf-8"), "table-test", "casual")
         self.assertEqual(prose(deck), prose(decks.parse_deck(before, "table-test", "casual")))
         # Only this deck changed.
@@ -441,8 +424,7 @@ class SaveTests(EditorTestCase):
         self.assertEqual((answer["changed"], answer["marked"]), (True, None))
         text = self.text("casual/table-test")
         self.assertNotIn("Decklist changed", text)
-        self.assertIn("- **Played by:** either\n- **Status:** built\n\nSome prose", text)
-        self.assertEqual(answer["table"]["rewritten"], True)            # a save rewrites the table
+        self.assertIn("- **Played by:** wife\n- **Status:** built\n\nSome prose", text)
 
     def test_fields_keep_the_words_after_them_and_brackets_get_their_name(self):
         path = self.path("casual/gruul-test")
@@ -460,23 +442,17 @@ class SaveTests(EditorTestCase):
         before = self.path("casual/gruul-test").read_bytes()
         answer = self.save("casual/gruul-test", self.edit_lists(view), view["fields"])
         self.assertEqual((answer["changed"], answer["marked"], answer["sha256"]), (False, None, view["sha256"]))
-        self.assertEqual(answer["table"]["rewritten"], False)
         self.assertEqual(self.path("casual/gruul-test").read_bytes(), before)
 
-    def test_starting_an_owned_only_version(self):
-        view = api.edit_view("commander/elf-commander")
-        target = view["lists"]["target"]
-        answer = self.save("commander/elf-commander", {"target": target, "owned": target})
-        self.assertEqual(answer["marked"], TODAY)
-        text = self.text("commander/elf-commander")
-        self.assertTrue(text.endswith("### Substitute version (owned and incoming cards)\n\n```\nCommander\n1 Ghalta, Primal Hunger (RIX) 130\n\n"
-                                      "Deck\n1 Llanowar Elves (FDN) 227\n1 Sol Ring (ECC) 57\n```\n"), text[-300:])
-        self.assertEqual(answer["deck"]["lists"]["owned"], answer["deck"]["lists"]["target"])
-        # ... and it can't be emptied again.
-        error = self.assertApiError(400, api.save_deck, self.body(id="commander/elf-commander",
-                                                                  sha256=answer["sha256"],
-                                                                  lists={"owned": {}}))
-        self.assertEqual(error.extra["blocks"][0]["list"], "owned")
+    def test_archived_lists_are_read_only(self):
+        for deck_id in ("casual/gruul-test", "commander/elf-commander"):
+            initial = self.text(deck_id)
+            sha = self.sha(deck_id)
+            for old_list in ({}, {"Deck": [{"name": "Forest", "qty": 3}]}):
+                body = self.body(id=deck_id, sha256=sha, lists={"owned": old_list})
+                self.assertApiError(400, api.check_draft, body, contains="read-only")
+                self.assertApiError(400, api.save_deck, body, contains="read-only")
+            self.assertEqual(self.text(deck_id), initial)
 
     def test_blocks_refuse_the_save(self):
         before = self.path("casual/gruul-test").read_bytes()
@@ -502,13 +478,9 @@ class SaveTests(EditorTestCase):
         _write(path, TABLE_DECK.replace("converted at 1 USD = 1.5 AUD (ECB rate of 2026-09-20), pulled 2026-09-21",
                                         "at 1 USD = 1.42 AUD (ECB, 2026-09-25)")
                .replace("| Llanowar Elves | 4 | 4 | 0 | | |", "| Llanowar Elves | 4 | 3 | **1** | ~$0.30 | ~$0.30 |"))
-        answer = self.save("casual/table-test", fields={"status": "built"})
-        self.assertEqual((answer["table"]["rewritten"], answer["table"]["repriced"]), (True, False))
-        self.assertIn("in its own words", answer["table"]["note"])
-        text = self.text("casual/table-test")
-        self.assertIn("at 1 USD = 1.42 AUD (ECB, 2026-09-25)", text)
-        self.assertIn("| Llanowar Elves | 4 | 3 | **1** | ~$0.30 | ~$0.30 | ", text)    # still applies: kept
-        self.assertIn("| Elvish Mystic | 1 | 0 | **1** | | |", text)                     # new: left blank
+        before = self.text("casual/table-test").split("## Owned vs needed")[1]
+        self.save("casual/table-test", fields={"status": "built"})
+        self.assertEqual(self.text("casual/table-test").split("## Owned vs needed")[1], before)
 
     def test_a_refused_save_changes_nothing(self):
         before = self.deck_files()
@@ -542,14 +514,14 @@ class ConflictTests(EditorTestCase):
 
     def test_another_save(self):
         view = api.edit_view("casual/table-test")
-        self.save("casual/table-test", fields={"status": "built"}, profile="user1")
+        self.save("casual/table-test", fields={"status": "built"})
         error = self.assertApiError(409, api.save_deck, self.body(
             id="casual/table-test", sha256=view["sha256"], fields={"status": "idea"}))
         self.assertEqual(error.message, "Table Test changed after you opened it: it was saved again since. Your "
                                         "changes weren't saved.")
         self.assertEqual(error.extra["conflict"], {"reason": "changed", "by": None, "deck_lab": False, "when": None,
                                                    "subject": None})
-        self.assertIn("- **Status:** built", self.text("casual/table-test"))       # User1's save stands
+        self.assertIn("- **Status:** built", self.text("casual/table-test"))       # the other save stands
 
     def test_a_change_between_reading_and_saving(self):
         # The deck changes after the save read it, before the operation stores it: the operation's
@@ -579,8 +551,31 @@ class CreateTests(EditorTestCase):
     def create(self, profile="matt", **data):
         return api.create_deck(self.body(profile, **data))
 
+    def test_create_idea_keeps_the_alternative_proposals_printings(self):
+        source = "casual/gruul-test"
+        source_text = self.text(source).replace("### Owned-only version\n\n```\nDeck\n4 Llanowar Elves (FDN) 227",
+                                                "### Owned-only version\n\n```\nDeck\n4 Llanowar Elves")
+        _write(self.path(source), source_text)
+        before = self.path(source).read_bytes()
+        proposal = {"Deck": [{"qty": 3, "name": "Llanowar Elves"},
+                             {"qty": 1, "name": "Elvish Mystic", "set": "cmm", "number": "648"}]}
+        request = {"from": source, "space": "home", "title": "Another Elf Idea",
+                   "fields": {"status": "idea"}, "lists": {"target": proposal}}
+        for invalid in ("assembled", 1):
+            with self.subTest(from_version=invalid):
+                self.assertApiError(400, api.create_deck, self.body(**request, from_version=invalid))
+                self.assertFalse(self.path("casual/another-elf-idea").exists())
+        answer = self.create(**request, from_version="owned")
+        deck = answer["deck"]
+        self.assertEqual((deck["id"], deck["space"], deck["fields"]["status"]), ("casual/another-elf-idea", "home", "idea"))
+        self.assertEqual(lines(deck["lists"]["target"]), [(3, "Llanowar Elves", None, None, "nonfoil"),
+                                                       (1, "Elvish Mystic", "cmm", "648", "nonfoil")])
+        self.assertNotIn("owned", deck["lists"])
+        self.assertEqual(deck["prose"]["notes"], "")
+        self.assertEqual(self.path(source).read_bytes(), before)
+
     def test_from_scratch(self):
-        answer = self.create("user1", title="  Lórien   Elves ", kind="casual",
+        answer = self.create("matt", title="  Lórien   Elves ", kind="casual",
                              fields={"archetype": "Elf ramp"},
                              lists={"target": {"Deck": [{"qty": 4, "name": "llanowar elves"},
                                                         {"qty": 20, "name": "Forest"}]}})
@@ -589,14 +584,12 @@ class CreateTests(EditorTestCase):
         text = self.text("casual/lorien-elves")
         self.assertTrue(text.startswith(
             "# Lórien Elves\n\n- **Format:** Casual 60-card, 1v1\n- **Archetype:** Elf ramp\n"
-            "- **Played by:** wife\n- **Status:** idea\n\n## Decklist\n\n```\nDeck\n4 Llanowar Elves (FDN) 227\n"
-            "20 Forest\n```\n\n## Owned vs needed\n\nPrices are **estimates in AUD**: Scryfall's cheapest paper "
-            "non-foil printing (USD), converted at 1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28.\n\n"
-            "| Card | Need |"), text[:600])
-        self.assertTrue(text.endswith("\n\n## Substitutes\n\n## Notes\n"))
+            "- **Status:** idea\n\n## Decklist\n\n```\nDeck\n4 Llanowar Elves (FDN) 227\n"
+            "20 Forest\n```\n"), text[:600])
+        self.assertIn("## Notes", text)
         deck = decks.parse_deck(text.encode("utf-8"), "lorien-elves", "casual")
         self.assertEqual(decks.render_deck_file(deck), text)
-        self.assertEqual([r.card for r in deck.rows], ["Llanowar Elves"])
+        self.assertIsNone(deck.rows)
         self.assertEqual(answer["sha256"], self.sha("casual/lorien-elves"))
         self.assertEqual(answer["deck"]["editable"], True)
 
@@ -604,7 +597,7 @@ class CreateTests(EditorTestCase):
         self.create(title="Ghalta Stompy", kind="commander",
                     lists={"target": {"Commander": [{"qty": 1, "name": "Ghalta, Primal Hunger"}]}})
         text = self.text("commander/ghalta-stompy")
-        self.assertIn("- **Format:** Commander (100 cards)\n- **Played by:** user\n- **Status:** idea\n"
+        self.assertIn("- **Format:** Commander (100 cards)\n- **Status:** idea\n"
                       "- **Target bracket:** 2 (Core)\n", text)
         self.assertIn("Commander\n1 Ghalta, Primal Hunger (RIX) 130\n", text)
 
@@ -650,104 +643,6 @@ class CreateTests(EditorTestCase):
         self.assertFalse(self.path("commander/gruul-test").exists())
 
 
-class TableTests(EditorTestCase):
-
-    def test_stale_tables_after_a_save_and_updating_them(self):
-        stale = api.stale_view()["stale"]
-        self.assertEqual([s["id"] for s in stale], ["casual/table-test"])
-        self.assertEqual(stale[0]["sha256"], self.sha("casual/table-test"))
-        updated = api.update_tables(self.body(decks=[{"id": s["id"], "sha256": s["sha256"]} for s in stale]))
-        self.assertEqual([u["id"] for u in updated["updated"]], ["casual/table-test"])
-        self.assertEqual((updated["stale_tables"], updated["unchanged"]), ([], []))
-        self.assertEqual(updated["updated"][0]["sha256"], self.sha("casual/table-test"))
-        self.assertNotIn("commit", updated)
-        text = self.text("casual/table-test")
-        self.assertNotIn("Decklist changed", text)
-        self.assertIn("| Llanowar Elves | 4 | 3 | **1** |", text)
-        self.assertIn("hand note |", text)
-
-        # Building Gruul Test's target list takes its Llanowar Elves from the
-        # pool, so Table Test's table is out of date again.
-        answer = self.save("casual/gruul-test", fields={"status": "built"})
-        self.assertEqual([s["id"] for s in answer["stale_tables"]], ["casual/table-test"])
-        change = answer["stale_tables"][0]["changes"][0]
-        self.assertEqual((change["card"], change["now"]["missing"]), ("Llanowar Elves", 4))
-        self.assertEqual(api.edit_view("casual/table-test")["table"]["stale"], True)
-        self.assertEqual(api.deck_view("casual/table-test")["table"]["stale"], True)
-
-    def test_the_list_names_the_decks_it_cant_update(self):
-        _write(self.box.magic / "decks" / "casual" / "table-two.md",
-               TABLE_DECK.replace("# Table Test", "# Table Two").replace("1 Black Lotus (LEA) 232", "1 Not A Card"))
-        view = api.stale_view()
-        self.assertEqual(set(view), {"stale", "blocked", "held", "warnings"})
-        # Table Two's table is out of date too, but deck tables can't update it: it's only in blocked.
-        self.assertEqual([(s["id"], s["may_update"]) for s in view["stale"]], [("casual/table-test", True)])
-        two = [b for b in view["blocked"] if b["id"] == "casual/table-two"]
-        self.assertEqual([(b["reason"], b["version"], b["cards"], b["title"]) for b in two],
-                         [("unknown_cards", "target", ["Not A Card"], "Table Two")])
-        self.assertIn("Not A Card", two[0]["why"])
-        # Gruul Test has no owned-vs-needed table at all.
-        self.assertIn(("casual/gruul-test", "no_table"), [(b["id"], b["reason"]) for b in view["blocked"]])
-
-    def test_a_changed_file_stops_the_update(self):
-        stale = api.stale_view()["stale"][0]
-        _write(self.path("casual/table-test"), TABLE_DECK + "\nEdited.\n")
-        error = self.assertApiError(409, api.update_tables, self.body(decks=[
-            {"id": stale["id"], "sha256": stale["sha256"]}]))
-        self.assertIn("No tables were updated", error.message)
-        self.assertEqual(error.extra["conflict"]["decks"][0]["id"], "casual/table-test")
-        self.assertEqual(self.text("casual/table-test"), TABLE_DECK + "\nEdited.\n")
-
-    def test_all_or_nothing(self):
-        # Two decks: one changes after its table was worked out, so neither table is saved.
-        _write(self.box.magic / "decks" / "casual" / "table-two.md", TABLE_DECK.replace("# Table Test", "# Table Two"))
-        stale = api.stale_view()["stale"]
-        self.assertEqual([s["id"] for s in stale], ["casual/table-test", "casual/table-two"])
-        before = self.deck_files()
-        real = api.saving.inventory.apply
-
-        def sneaky(op, *args, **kw):
-            _write(self.box.magic / "decks" / "casual" / "table-two.md", TABLE_DECK + "\nEdited.\n")
-            return real(op, *args, **kw)
-        with mock.patch.object(api.saving.inventory, "apply", sneaky):
-            error = self.assertApiError(409, api.update_tables, self.body(decks=[
-                {"id": s["id"], "sha256": s["sha256"]} for s in stale]))
-        self.assertEqual([d["id"] for d in error.extra["conflict"]["decks"]], ["casual/table-two"])
-        self.assertEqual(error.extra["conflict"]["decks"][0]["title"], "Table Two")
-        self.assertEqual(self.text("casual/table-test"), before["decks/casual/table-test.md"].decode("utf-8"))
-
-    def test_a_deck_deleted_during_the_update(self):
-        # The files backend keeps no revisions, so a deck gone since the tables were worked out is
-        # "deleted" with no by or when (not _conflict's 404 "No deck ..." inside the 409's words).
-        _write(self.box.magic / "decks" / "casual" / "table-two.md", TABLE_DECK.replace("# Table Test", "# Table Two"))
-        stale = api.stale_view()["stale"]
-        real = api.saving.inventory.apply
-
-        def sneaky(op, *args, **kw):
-            (self.box.magic / "decks" / "casual" / "table-two.md").unlink()
-            return real(op, *args, **kw)
-        with mock.patch.object(api.saving.inventory, "apply", sneaky):
-            error = self.assertApiError(409, api.update_tables, self.body(decks=[
-                {"id": s["id"], "sha256": s["sha256"]} for s in stale]))
-        self.assertTrue(error.message.startswith("Table Two was deleted after you opened it."), error.message)
-        self.assertEqual(error.extra["conflict"]["decks"], [{
-            "reason": "deleted", "by": None, "deck_lab": False, "when": None, "subject": None,
-            "id": "casual/table-two", "title": "Table Two"}])
-
-    def test_an_up_to_date_table_is_left_alone(self):
-        sha = self.sha("casual/gruul-test")
-        answer = api.update_tables(self.body(decks=[{"id": "casual/gruul-test", "sha256": sha}]))
-        self.assertEqual((answer["updated"], answer["unchanged"]), ([], ["casual/gruul-test"]))
-
-    def test_bad_requests(self):
-        sha = self.sha("casual/table-test")
-        for decks_ in ([], [{"id": "casual/table-test"}], [{"id": "casual/table-test", "sha256": sha}] * 2,
-                       [{"id": "product/fdc-test-precon", "sha256": sha}], "casual/table-test",
-                       [{"id": f"casual/deck-{i}", "sha256": sha} for i in range(api.saving.MAX_TABLE_DECKS + 1)]):
-            with self.subTest(decks=decks_):
-                self.assertApiError(400, api.update_tables, self.body(decks=decks_))
-
-
 class PersonSpaceTests(EditorTestCase):
     """A deck in User2's own space (lib/spaces.py): magic/people/user2/."""
 
@@ -767,10 +662,19 @@ class PersonSpaceTests(EditorTestCase):
                                          lists={"target": {"Deck": [{"qty": 4, "name": "Llanowar Elves"}]}},
                                          **data))
 
+    def test_idea_copy_checks_the_source_decks_visibility_again(self):
+        source = "casual/gruul-test"
+        request = {"from": source, "from_version": "owned", "space": "user2", "title": "New proposal",
+                   "lists": {"target": {"Deck": [{"qty": 1, "name": "Llanowar Elves"}]}}}
+        with access.using({"profile": "user2", "remote": True, "email": ""}):
+            error = self.assertApiError(404, api.create_deck, self.body("user2", **request))
+        self.assertEqual((error.message, error.extra), (f"No deck '{source}'", {}))
+        self.assertFalse((self.people / "decks" / "casual" / "new-proposal.md").exists())
+
     def test_profiles_carry_role_and_space_but_never_emails(self):
         listed = api.profiles()["profiles"]
         self.assertEqual(listed[2], {"id": "user2", "name": "User2", "plays_as": None, "role": "member",
-                                     "space": "user2"})
+                                     "space": "user2", "collector": True})
         self.assertNotIn("example.com", json.dumps(listed))
 
     def test_a_new_deck_in_a_person_space(self):
@@ -780,7 +684,7 @@ class PersonSpaceTests(EditorTestCase):
         text = (self.people / "decks" / "casual" / "user2-elves.md").read_text(encoding="utf-8")
         self.assertIn("- **Format:** Casual 60-card, 1v1\n- **Status:** idea\n", text)
         self.assertNotIn("Played by", text)
-        self.assertIn("| Llanowar Elves | 4 | 1 | **3** |", text)        # User2's one copy, not the home five
+        self.assertEqual(api.deck_view(answer["id"])["owned"]["totals"]["missing"], 3)
         self.assertEqual((answer["deck"]["space"], answer["deck"]["editable"]), ("user2", True))
         self.assertNotIn("player", answer["deck"]["editable_fields"])
         # The same title at home is another deck.
@@ -798,7 +702,6 @@ class PersonSpaceTests(EditorTestCase):
         view = api.deck_view("user2/casual/user2-elves")
         self.assertEqual(view["owned"]["totals"]["missing"], 3)
         self.assertEqual(view["summary"]["kit"]["owner"], "user2")     # his own kit (E8-S26)
-        self.assertIs(view["table"]["stale"], False)            # worked out in User2's pool
         self.assertEqual(api.edit_view("user2/casual/user2-elves")["id"], "user2/casual/user2-elves")
 
     def test_saving_and_refused_fields(self):
@@ -809,7 +712,7 @@ class PersonSpaceTests(EditorTestCase):
         saved = api.save_deck(self.body("user2", id=deck_id, sha256=sha,
                                         lists={"target": {"Deck": [{"qty": 2, "name": "Llanowar Elves"}]}}))
         self.assertEqual((saved["id"], saved["changed"]), (deck_id, True))
-        self.assertIn("| Llanowar Elves | 2 | 1 | **1** |", path.read_text(encoding="utf-8"))
+        self.assertEqual(api.deck_view(deck_id)["owned"]["totals"]["missing"], 1)
         error = self.assertApiError(400, api.save_deck, self.body(
             "user2", id=deck_id, sha256=saved["sha256"], fields={"player": "user"}))
         self.assertIn("player", {b["field"] for b in error.extra["blocks"]})
@@ -830,8 +733,6 @@ class PersonSpaceTests(EditorTestCase):
             error = self.assertApiError(404, api.save_deck, self.body("user2", id="casual/gruul-test",
                                                                       sha256="0" * 64))
             self.assertEqual((error.message, error.extra), ("No deck 'casual/gruul-test'", {}))
-            self.assertApiError(404, api.update_tables, self.body("user2", decks=[
-                {"id": "casual/table-test", "sha256": "0" * 64}]), contains="No deck 'casual/table-test'")
 
     def test_check_draft_counts_the_person_pool(self):
         answer = api.check_draft(self.body("user2", kind="casual", space="user2",
@@ -888,7 +789,7 @@ class KitOrderTests(EditorTestCase):
     def test_making_a_deck_built_saves_it_then_chooses_its_kit(self):
         self.save("casual/gruul-test", fields={"status": "idea"})
         self.calls.clear()
-        answer = self.save("casual/gruul-test", fields={"status": "built", "built_version": "owned",
+        answer = self.save("casual/gruul-test", fields={"status": "built", "built_version": "target",
                                                         "sleeves": "Green"})
         self.assertEqual(self.calls, [("deck.save",), ("kit.set", "built", [("sleeves", "Green")])])
         text = self.text("casual/gruul-test")
@@ -909,7 +810,7 @@ class KitOrderTests(EditorTestCase):
         self.save("casual/gruul-test", fields={"sleeves": "Green"})          # gruul-test is building
         self.assertEqual(self.calls, [("kit.set", "building", [("sleeves", "Green")]), ("deck.save",)])
         self.calls.clear()
-        self.save("casual/gruul-test", fields={"status": "built", "built_version": "owned"})
+        self.save("casual/gruul-test", fields={"status": "built", "built_version": "target"})
         self.assertEqual(self.calls, [("deck.save",)])                      # no kit change: nothing to choose
         text = self.text("casual/gruul-test")
         self.assertIn("- **Status:** built", text)
@@ -923,7 +824,7 @@ class KitOrderTests(EditorTestCase):
         self.assertNotIn("Sleeves", self.text("casual/gruul-test"))
 
     def test_taking_a_deck_apart_clears_its_kit_first(self):
-        self.save("casual/gruul-test", fields={"status": "built", "built_version": "owned", "sleeves": "Green"})
+        self.save("casual/gruul-test", fields={"status": "built", "built_version": "target", "sleeves": "Green"})
         self.assertEqual(self.calls[0], ("kit.set", "building", [("sleeves", "Green")]))   # chosen while building
         self.calls.clear()
         answer = self.save("casual/gruul-test", fields={"status": "building"})
@@ -941,7 +842,7 @@ class KitOrderTests(EditorTestCase):
         from decklab.lib import inventory
         with mock.patch.dict(inventory._OPS, {"kit.set": refuses}):
             self.assertApiError(403, lambda: self.save("casual/gruul-test", fields={
-                "status": "built", "built_version": "owned", "sleeves": "Green"}), contains="User1's")
+                "status": "built", "built_version": "target", "sleeves": "Green"}), contains="User1's")
 
 
 class FrozenSaveTests(ApiTestCase):
@@ -962,11 +863,9 @@ class FrozenSaveTests(ApiTestCase):
             self.saves.append((op.kind, op.params["deck_id"]))
             return real(op, *args, **kw)
 
-        # The other-decks check is covered above; these tests are about the deck's text.
-        for patcher in (mock.patch.object(api.saving.inventory, "apply", side_effect=counted),
-                        mock.patch.object(api.saving, "_stale_after", return_value=[])):
-            patcher.start()
-            self.addCleanup(patcher.stop)
+        patcher = mock.patch.object(api.saving.inventory, "apply", side_effect=counted)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def each(self, crlf):
         for path in sorted((self.box.magic / "decks").glob("*/*.md")):
@@ -986,7 +885,7 @@ class FrozenSaveTests(ApiTestCase):
             with self.subTest(deck=deck_id, crlf=crlf):
                 before = path.read_bytes()
                 view = api.edit_view(deck_id)
-                lists = {"target": view["lists"]["target"], "owned": view["lists"]["owned"]}
+                lists = {"target": view["lists"]["target"]}
                 answer = self.save(deck_id, view, lists)
                 self.assertEqual((answer["changed"], answer["marked"]), (False, None))
                 self.assertEqual(path.read_bytes(), before)
@@ -1009,9 +908,8 @@ class FrozenSaveTests(ApiTestCase):
                 expected = {s: [(l.quantity, l.name) for l in ls] for s, ls in old.target.items()}
                 expected["Deck"][0] = (line["qty"], expected["Deck"][0][1])
                 self.assertEqual({s: [(l.quantity, l.name) for l in ls] for s, ls in new.target.items()}, expected)
-                self.assertEqual(sum(r.need for r in new.rows),
-                                 sum(l.quantity for ls in new.target.values() for l in ls
-                                     if not decks.is_basic_land(l.name)))
+                self.assertEqual(after.decode("utf-8")[slice(*new.spans["archived_table"])],
+                                 before.decode("utf-8")[slice(*old.spans["archived_table"])])
         self.assertEqual(found, 11)
         # Each save that changes its deck is one deck.save of it; one that changes nothing saves nothing.
         self.assertEqual(len(self.saves), 11)

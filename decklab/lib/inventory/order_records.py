@@ -1,7 +1,6 @@
 """Corrections to an order's record fields, registered by inventory.orders.
 
-These fields do not change any component or its cards, so correcting them never
-refreshes deck tables. The whole record is copied to retain provenance and any
+These fields do not change any component or its cards. Copy the record to retain provenance and any
 metadata the writer does not understand.
 """
 from decklab.lib.state import Invalid

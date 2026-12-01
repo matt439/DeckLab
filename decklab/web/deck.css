@@ -11,7 +11,7 @@
 .deck-head { padding: var(--s-1) 0 var(--s-2); }
 .deck-head h1 { margin-bottom: var(--s-1); }
 .deck-head .deck-format { color: var(--ink-2); margin-bottom: var(--s-3); }
-.version-pick { margin: var(--s-1) 0; }
+.legacy-alternative pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The title row holds Edit, Build deck and More: the title and its pips on the left, the buttons on the right
    (on a phone or narrow tablet Build deck takes them under the title); the facts, the editor's sentence and a half's pairings go
@@ -118,12 +118,6 @@
 @media (max-width: 599px) {
   .deck-tabs > button { padding: 0 var(--s-2); }
 }
-/* An iPhone: the five tabs fit without scrolling (the strip's own side padding and gaps were what pushed
-   Matchups past the edge at 390px). */
-@media (max-width: 429px) {
-  .deck-tabs { gap: 0; padding: 0 var(--s-1); justify-content: space-between; }
-}
-
 .deck-section { padding-top: var(--s-5); scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .deck-section > h2 { margin-bottom: var(--s-3); }
 #sec-stats > .panel { margin-bottom: var(--s-4); }
@@ -134,13 +128,12 @@
 .deck-section-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
 .deck-section-head h2 { margin: 0; }
 .deck-section-head h2, .commander-readiness > h2 { font-weight: var(--fw-semibold); }
-/* "All the stats", "All 60 cards": links in look (the link colour and a chevron), still a full-height target. */
+/* The link back to the full list keeps its tap target. */
 .deck-more-link { padding-left: 0; padding-right: 0; color: var(--link); }
 .deck-more-link::after { content: "\203A"; content: "\203A" / ""; margin-left: var(--s-1); font-size: var(--fs-lg); line-height: 1; }
 .deck-more-link:hover { text-decoration: underline; }
-.deck-overview-stats > .verdict-strip { margin-bottom: var(--s-1); }
 
-/* ---------------------------------------------------------------- overview */
+/* --------------------------------------------------------------- key cards */
 
 /* The key cards, big: a strip to swipe on a phone (two and a bit in view), a row of six from 600 px. */
 .deck-key-cards {
@@ -207,15 +200,8 @@
   column-gap: var(--s-4);
 }
 .deck-tiles { padding-top: var(--s-2); }
-.queue-missing-row:has(.queue-missing-check) {
-  display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center;
-}
-.queue-missing-check { display: grid; place-items: center; min-width: var(--tap); min-height: var(--tap); cursor: pointer; }
 .queue-missing-sheet .sheet-foot { flex: none; }
 .queue-missing-sheet .sheet-body { min-height: 0; }
-.deck-buying-sheet :is(.sheet-head, .sheet-foot) { flex: none; }
-.deck-buying-sheet .sheet-body { min-height: 0; }
-.deck-buying-sheet .btn { max-inline-size: 100%; overflow-wrap: anywhere; }
 @media (min-width: 1000px) {
   .deck-tiles { grid-template-columns: repeat(auto-fill, minmax(176px, 1fr)); }
 }
@@ -331,39 +317,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 /* The Matchups tab's line about earlier-engine games, between Head to head and the AI's limits. */
 .mu-deck-content > .mu-earlier-engine { margin: var(--s-4) 0 0; }
 /* The tests of changes after the field part, as far below it as the deck page's other sections. */
-.fv-section + .vt-tests { padding-top: var(--s-6); }
-
-/* ------------------------------------------------------------ deal a hand */
-
-.hands-section .hands-settings { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); align-items: end; margin-bottom: var(--s-3); }
-.hands-section .hands-free { display: flex; gap: var(--s-2); align-items: center; min-height: var(--tap); }
-.hands-section .hands-body { margin-top: var(--s-4); }
-.hands-section .hands-actions { display: flex; flex-wrap: wrap; gap: var(--s-3) var(--s-5); align-items: end; }
-.hands-section .hands-cards {
-  list-style: none; padding: 0; margin: var(--s-2) 0 var(--s-3); max-width: none;
-  display: grid; gap: var(--s-3) var(--s-2); grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.hands-section .hands-cards > li { min-width: 0; display: flex; flex-direction: column; gap: var(--s-1); }
-.hands-section .hands-bottom { width: 100%; min-height: var(--tap); white-space: normal; margin: 0; }
-.hands-section .hands-bottom[aria-pressed="true"] { outline: 3px solid var(--focus); outline-offset: -3px; }
-.hands-status { margin: 0; font-weight: var(--fw-semibold); }
-.hands-counts { margin: 0; }
-/* E4-S09: the keep rule's verdict after Keep or Mulligan, and the deck's mulligan notes, beside the hand. */
-.hands-section .hands-advice { margin-top: var(--s-4); display: grid; gap: var(--s-3); max-width: 70ch; }
-.hands-section .hands-verdict { padding: var(--s-3); border-radius: var(--r-md); background: var(--surface-2); }
-.hands-section .hands-verdict p { margin: 0 0 var(--s-1); }
-.hands-section .hands-verdict-agree { font-weight: var(--fw-semibold); }
-.hands-section .hands-verdict-borderline { background: var(--warn-soft); color: var(--warn-ink); }
-.hands-section .hands-notes h3 { margin: 0 0 var(--s-2); }
-@media (max-width: 599px) {
-  .hands-section .hands-settings { flex-direction: column; align-items: stretch; }
-}
-@media (min-width: 600px) {
-  .hands-section .hands-cards { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: var(--s-4) var(--s-3); }
-}
-@media (min-width: 1000px) {
-  .hands-section .hands-cards { grid-template-columns: repeat(auto-fill, minmax(150px, 190px)); }
-}
 
 @media (pointer: coarse) {
   .pair-links .card-link { min-height: var(--tap); }
@@ -409,22 +362,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
   .peek-name { font-size: var(--fs-md); }
 }
 
-/* A QHD screen: the Overview in two columns, the verdict strip across both, then the key cards (with the token
-   chip and the sleeves and deck box) on the left and How to play beside them at reading width, so neither
-   leaves a screen-tall gap beside it. */
-@media (min-width: 2200px) {
-  #deck-panel-overview:not([hidden]) {
-    display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 800px); column-gap: var(--s-6); align-items: start;
-    /* The guide spans the rows down to the last, flexible one, which takes its extra height, so the left
-       column's parts stay together at the top. */
-    grid-template-rows: repeat(5, auto) 1fr;
-  }
-  #deck-panel-overview > * { grid-column: 1; min-width: 0; }
-  #deck-panel-overview > .deck-overview-stats { grid-column: 1 / -1; grid-row: 1; }
-  #deck-panel-overview > .deck-guide { grid-column: 2; grid-row: 2 / -1; }
-  #deck-panel-overview:not(:has(> .deck-overview-stats)) > .deck-guide { grid-row: 1 / -1; }
-}
-
 /* No guide yet: the note keeps a reading width. */
 .deck-guide > .empty { max-width: 72ch; }
 
@@ -432,8 +369,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
   .pip { forced-color-adjust: none; }
 }
 
-/* The banner's Show missing / Show them, on the Cards tab: its filter chips say the same right under it. */
-.deck-avail.is-on-cards .deck-avail-action { display: none; }
 .commander-night { margin-block: var(--s-3); padding: var(--s-3); border-left: 3px solid var(--border-strong); background: var(--surface-2); overflow-wrap: anywhere; }
 .commander-brackets { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); margin: var(--s-3) 0; }
 .commander-brackets > div { max-width: 100%; overflow-wrap: anywhere; }
@@ -482,10 +417,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .swap-row > .card-row { grid-column: 1; min-width: 0; }
 .swap-row > .swap-note { grid-column: 1; margin: 0; overflow-wrap: anywhere; }
 .swap-row > .swap-use { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
-.play-now-row { padding-block: var(--s-2); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.play-now-row > p { margin-block: 0 var(--s-2); }
-.play-now-row > label { display: inline-flex; align-items: center; min-height: var(--tap); gap: var(--s-2); }
-.play-now-row input { width: 18px; height: 18px; }
 @media (max-width: 599px) {
   /* A phone: "Use n" on its own line under the card and its note. */
   .swap-row { grid-template-columns: minmax(0, 1fr); }
@@ -513,22 +444,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .deck-considering-row .menu-caret { display: none; }
 .deck-considering-row .menu { top: calc(100% + var(--s-1)); right: 0; }
 
-/* Goal-based Considering suggestions: keep protected names and review controls usable on phones. */
-.small-swap-keep-details { margin-block: var(--s-3); }
-.small-swap-keep-details > summary { min-height: var(--tap); padding-block: var(--s-2); cursor: pointer; }
-.small-swap-protected { min-width: 0; margin: var(--s-2) 0; padding: var(--s-2) var(--s-3); border: 1px solid var(--border); }
-.small-swap-protected legend { padding-inline: var(--s-1); font-size: var(--fs-sm); color: var(--ink-2); }
-.small-swap-keep { display: flex; align-items: center; gap: var(--s-2); min-height: var(--tap); margin: 0; }
-.small-swap-keep input { width: 18px; height: 18px; flex: 0 0 18px; }
-.small-swap-keep span { min-width: 0; overflow-wrap: anywhere; }
-.small-swap-message { margin-block: var(--s-3); }
-.small-swap-results { display: grid; gap: var(--s-3); }
-.small-swap-proposal { min-width: 0; margin: 0; overflow-wrap: anywhere; }
-.small-swap-cards > .card-row { min-width: 0; }
-.small-swap-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3); }
-.small-swap-actions .btn { flex: 1 1 10rem; white-space: normal; }
-.small-swap-goal, .small-swap-quantity { width: 100%; max-width: 100%; }
-
 /* EDHREC ideas (deck-edhrec.js): the filters wrap on a phone, the Page choice stays narrow, and each category's rows sit under its heading. */
 .edhrec-filters { flex-wrap: wrap; margin: var(--s-2) 0; }
 .edhrec-page .field { max-width: 24rem; margin-bottom: var(--s-2); }
@@ -547,3 +462,5 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .bracket-cut-check input { width: 18px; height: 18px; }
 /* Whether owned dice and counters cover a need (E7-S24). */
 .token-counter .dice-cover { margin-left: var(--s-1); }
+
+.archived-table { white-space: pre-wrap; overflow-wrap: anywhere; }

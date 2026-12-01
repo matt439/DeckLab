@@ -9,13 +9,13 @@ function closeProductStorageSheets() {
 
 function productStorageHere(ctx) {
   return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.root.isConnected
-    && seesInventory(HOME_SPACE);
+    && seesHomeInventory(state.may) && seesInventory(HOME_SPACE);
 }
 
-/** Product lists stay public; their physical storage state follows inventory visibility. */
+/** A public list can be read on Cards. The product's storage details belong to home's records. */
 function productStorageSection(data) {
   const id = data.summary.id;
-  if (!id.startsWith("product/") || !seesInventory(HOME_SPACE)) return null;
+  if (!id.startsWith("product/") || !seesHomeInventory(state.may) || !seesInventory(HOME_SPACE)) return null;
   const root = el("section", { class: "deck-section product-storage", "aria-labelledby": "h-product-storage" },
     el("h2", { id: "h-product-storage", text: "Product storage" }));
   const content = el("div");
@@ -46,8 +46,7 @@ function productStorageSection(data) {
   return root;
 }
 
-/** An intact product's decks in its one box (GET /api/deck's box_label, E8-S21), each a link but this one, so
- * its box label's code, which opens the first, reaches them all. None for a single deck or no label. */
+/** Link the other decks in this intact product's box from its Product storage section. */
 function productBoxDecks(data) {
   const label = data.box_label;
   if (!label || !Array.isArray(label.decks) || label.decks.length < 2) return null;
@@ -74,19 +73,6 @@ function drawProductStorage(ctx) {
   if (allowed && !product.has_decks && product.intact !== "yes") ctx.content.append(el("p", { class: "sub",
     text: "Only a product with saved deck lists can be kept intact." }));
   if (!allowed && product.why_not) ctx.content.append(el("p", { class: "sub", text: product.why_not }));
-}
-
-function productStorageTables(tables, saved = false) {
-  if (!tables) return null;
-  const written = tables.written || [], skipped = tables.skipped || [];
-  if (!written.length && !skipped.length && !tables.error) return null;
-  return el("div", {}, written.length ? el("div", {},
-    el("h3", { text: saved ? "Availability tables updated" : "Availability tables to update" }),
-    el("ul", {}, written.map(deck => el("li", { text: deck.title || deck.id })))) : null,
-  skipped.length ? el("div", {}, el("h3", { text: "Tables needing attention" }),
-    el("ul", {}, skipped.map(deck => el("li", { text: `${deck.title || deck.id}: ${deck.why}` })))) : null,
-  tables.error ? el("p", { class: "form-error", text: tables.error }) : null,
-  skipped.length || tables.error ? el("a", { href: TABLES_HREF, text: TABLES_TITLE }) : null);
 }
 
 /** A preview never changes storage. The final explicit action applies its opaque review token. */
@@ -124,7 +110,7 @@ function openProductStorage(ctx, intact) {
       clear(sheet.body);
       add(sheet.body, [el("p", { text: `${answer.name || ctx.product.name} ${answer.intact === "yes"
         ? "is now kept intact." : "is now broken up into storage."}` }),
-      warningsBox(answer.warnings || [], "Saved, with notes"), productStorageTables(answer.tables, true)]);
+      warningsBox(answer.warnings || [], "Saved, with notes")]);
       sheetActions(sheet, [{ text: "Done", kind: "primary", onclick: () => sheet.close() }]);
     } catch (failure) {
       if (!here()) return;
@@ -149,7 +135,7 @@ function openProductStorage(ctx, intact) {
           : intact === "yes" ? "Keep this product's decks together. Its cards will count as in use for other decks."
             : "Return this product's cards to storage so they are free for other decks." }),
         preview.kit_cleared ? el("p", { text: "Its sleeves and deck box records will be cleared." }) : null,
-        warningsBox(preview.warnings || [], "Check this change"), productStorageTables(preview.tables), error]);
+        warningsBox(preview.warnings || [], "Check this change"), error]);
       actions();
     } catch (failure) {
       if (!here()) return;

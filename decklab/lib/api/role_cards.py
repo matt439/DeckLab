@@ -12,7 +12,7 @@ from decklab.lib.decks import role_pool, swaps
 
 from .card_lookup import _card_json, _shown_printing
 from .common import ApiError, _scrub, _unique
-from .swaps import VERSIONS, _colours, _deck, _here, _space_pool
+from .swaps import _deck, _here, _space_pool
 
 NO_COMMANDER = "Choose the deck's commander first: its colour identity says which cards fit."
 
@@ -31,11 +31,11 @@ def _tag_counts():
 
 
 def role_cards(deck_id=None, version=None):
-    """GET /api/deck/role-cards?id=<deck id>&version=target|owned: {"deck_id", "version", "colours" (the
+    """GET /api/deck/role-cards?id=<deck id>&version=target: {"deck_id", "version", "colours" (the
     commanders' colour identity, WUBRG order), "tags_available" (False when the card data holds no role
     tag at all: then every role is untagged and lists nothing), "roles": [{"role", "tag" (its Scryfall
     oracle tag), "tagged" (whether the card data holds that tag's cards), "cards": [{"name", "card",
-    "free" (copies available to this deck including incoming, after other holds and loans),
+    "free" (copies available to this deck including incoming, after other holds),
     "here" (of those, copies physically free now)}], "more" (candidates not listed)}] in cards.ROLES' order,
     "warnings"}.
 
@@ -44,24 +44,19 @@ def role_cards(deck_id=None, version=None):
     are never offered."""
     summary, deck = _deck(deck_id)          # a hidden deck's 404 comes before any 400
     version = version or "target"
-    if version not in VERSIONS:
-        raise ApiError(400, f"version must be one of: {', '.join(VERSIONS)}")
-    source = deck.target if version == "target" else deck.owned
+    if version != "target":
+        raise ApiError(400, "Choose the current deck list")
+    source = deck.target
     if not source:
         raise ApiError(404, f"{deck.title} has no {version} list")
-    if deck.kind == "commander" and not (source.get("Commander") or (deck.target or {}).get("Commander")):
+    if deck.kind == "commander" and not source.get("Commander"):
         raise ApiError(400, NO_COMMANDER)
-    identity = _colours(deck, source) if deck.kind == "commander" else swaps.deck_colours(source, "casual", cards.card)
+    identity = swaps.deck_colours(source, deck.kind, cards.card)
     warnings = []
     p = _space_pool(deck.space, warnings)
     free = pool.free_copies(p, pool.self_ids(summary["id"]))
     here = _here(p, free)
-    # A Play-now list without a Commander section takes its identity from the Planned list's commander
-    # (_colours), so that commander counts as in the deck too and is never offered for its own roles.
-    sections = list(source.values())
-    if not source.get("Commander"):
-        sections.append((deck.target or {}).get("Commander") or ())
-    in_deck = {cards.resolve(line.name) or line.name for lines in sections for line in lines}
+    in_deck = {cards.resolve(line.name) or line.name for lines in source.values() for line in lines}
     tagged = _tag_counts()
     found = role_pool.free_by_role(cards.ROLES, identity, in_deck, free, cards.card, kind=deck.kind)
     roles = []

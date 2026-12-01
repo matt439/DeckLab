@@ -13,8 +13,9 @@ Update 2026-10-18: [member-template.md](member-template.md) (MT below) makes thi
 Nobody sees another space's data unless that space has made it public.
 
 - **Spaces.** Home is one space, shared by Matt and User1. Each member (User5, User2, User3 and User4) has their own, on the same template (MT §1).
-- **Accessory owners.** Accessories belong to `matt`, `user1` or `shared`, and each owner's kit is a separate thing that can be made public.
-- **What "public" means.** Public items give **read-only** access to every signed-in profile, including future members, and to visitors on the home listener without a chosen profile. Remote readers sign in through Cloudflare Access. Only the owner can change a switch. Matt or User1 can change the home space and shared kit switches. The open-internet, share link and sign-up exclusions still apply.
+- **Equipment.** Each collection owns its sleeves, boxes, playmats and pictures. The home collector’s kit starts private after conversion. Publishing the former individual or shared kit does not publish the collection’s kit. [One-collector conversion](product-simplification.md#start-with-one-collector)
+- **Archived deck records.** A public deck includes its archived Alternative cards and any substitution prose the current write-up previously displayed. Raw list comments, additional notes after the Alternative heading and archived availability tables stay with the deck’s own collection, even when inventory is public. Older revisions expose only the parsed Alternative cards. A profile’s unsaved changes are available only in its own draft recovery. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
+- **What "public" means.** Public items give **read-only** access to every signed-in profile, including future members, and to visitors on the home listener without a chosen profile. Remote readers sign in through Cloudflare Access. Only the owner can change a switch. The home collector controls publication for the household collection. The open-internet, share link and sign-up exclusions still apply.
 - **The admin role doesn't open anything.**
   - Matt reads User2's collection only if User2 made it public.
   - On the page, Matt writes only in his own space.
@@ -24,7 +25,7 @@ Nobody sees another space's data unless that space has made it public.
 - **Only scripts read everything.** "Naming nobody sees everything" now holds only for a script: a request on the home listener, from loopback, carrying `X-Deck-Lab-Script: 1`, or code running outside any request (job threads, tests). Everyone else who names nobody sees only what is public.
 - **The chooser offers only home profiles.** The home network's "Who are you?" lists only home profiles. A home-network request naming a member's profile is refused. Members always come in through decklab.example.com and its login, which works from Matt's Wi-Fi too (decision 1). User5 uses only decklab.example.com.
   - Without this, anyone at home could pick "User2" or "User5" and the rule would protect nothing.
-  - Inside home it stays honour-based, as today: Matt could pick User1. That shows only her own accessories, since home is one space.
+  - Inside home it stays honour-based, as today: Matt could pick User1. The chosen profile accesses only its own private wishlist, settings and drafts.
 
 ### The switches
 
@@ -32,20 +33,19 @@ There is one switch per thing, never a per-person list.
 
 | Owner | Switch (`thing`) | What it makes public (read-only) | Who may flip it |
 |---|---|---|---|
-| A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, Shopping, the Packing plan, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | Home: Matt or User1. A person: themselves. |
-| A space | `decks` | Every deck in the space, **as its text is written**: list, header, prose (the Substitutes and Notes sections included), stats, history, practice hands, "Try a change" (a dry run), Forge results whose other side is also visible, and a place in other spaces' pickers and fields. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
-| A space | `games` | The Game log's game records that have one of that space's decks in them. A side whose deck the viewer can't see is anonymised (section 2). Sideboard plans remain readable and writable only by their deck's space (MT decision G), even when games are public. | As above |
-| An accessory owner (`matt`, `user1`, `shared`) | `accessories` | That owner's sleeves, deck boxes and playmats, and their pictures. A holder deck's title shows only if the viewer can also see that deck. | `matt`: Matt. `user1`: User1. `shared`: either home profile. |
+| A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, home’s buying list, home’s packing workflow, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | That collection’s account. |
+| A space | `decks` | Each deck’s list, public write-up, parsed Alternative cards and analysis, including outside-opponent tests. Saved results involving other decks require visibility of every participating deck. Hidden participants are excluded from run and result links. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
+| A space | `games` | Historical game records in the [game history download](../README.md#download-game-history). A hidden deck side stays anonymous. Only a plan’s own space can download its sideboard plan. | As above |
+| A space | `accessories` | That collection’s sleeves, boxes, playmats and pictures. A holder’s title requires access to the deck. | That collection’s account. |
 
 **Per space, not per deck.** A per-deck switch would leak through every cross-reference inside a space, and each of these would need anonymising deck by deck:
 
 - "2 in use in Gruul Ramp" labels
 - Forge results keyed by list
-- the field
 - Packing plan transfers
 - the Collection page's holders
 
-Per space keeps each space all-or-nothing, so the field, the in-use labels and the results stay consistent with no special cases. Each space member has one deck, so for them per space is the same as per deck. Per-deck visibility can be a later `could`: E10-S41, Per-deck public (MT decision A, 2026-10-18).
+Per space keeps each space all-or-nothing, so the in-use labels and the results stay consistent with no special cases. Each space member has one deck, so for them per space is the same as per deck. Per-deck visibility can be a later `could`: E10-S41, Per-deck public (MT decision A, 2026-10-18).
 
 **Collection and tokens are one switch.** The decision named them together, and tokens matter mainly as a deck's token lines.
 
@@ -53,7 +53,7 @@ Per space keeps each space all-or-nothing, so the field, the in-use labels and t
 
 **The decks switch shows the text as written.** The switches page says so next to it: "Shows each deck's write-up as written, including notes about cards you own or ordered."
 
-**Words.** `shared` means "Matt's and User1's together". The switches say **Public** and **Private**. Page and CLI notices explain that Public gives read-only access both to signed-in readers and to visitors on the home network without a profile. The internal name is `visibility`.
+**Words.** `shared` identified household equipment in earlier versions. The converted household kit uses `home`. The switches say **Public** and **Private**. Page and CLI notices explain that Public gives read-only access both to signed-in readers and to visitors on the home network without a profile. The internal name is `visibility`.
 
 Update 2026-10-18: the 2026-10-13 word was "Visible to the family". MT decision B replaced it with Public, since "family" was wrong once members from outside the household joined.
 
@@ -157,7 +157,8 @@ Shorthand used in the tables:
 | Pool warnings (`pool.py:263-413, 475-479`), sent by `collection.py:174`, `deck_page.py:64, 73` and `saving.py:61-69, 470` | Whole list wherever the pool is read | Split into deck warnings (shown when V) and home-record warnings (order paths, product files, status lines), which go to H only. |
 | Collection and import writes (`collection_edit.py:432, 659, 731`), `tokens.py:370` (`_tokens_view` 196-202 skips the read check), `precons.py:236` | An admin may write anywhere. Answers and 409s return the whole list. | Owner only (the admin narrowing above), so whole-list answers reach only people who may read them. Tests pin that a stale-sha write by an outsider gets 403 with only `{"error"}`. |
 | GET `/api/precons/preview` (`precons.py:210-214`) | Needs read access. Returns `exists` (a deck id in that space) and the sha. | Needs `collection.edit` in the space. `_may_add` (164-167) follows. |
-| Shopping, Receipts, Packing plan, `resolve_check` (`shopping.py:39, 243`, `receipts.py:106, 316, 422`, `assembly.py:103, 125`); home pool warnings (`saving.py:67, 470, 531`) | `sees_inventory(home)` | `sees_home_records()`. `core.js` `ROUTES` (409, 415) use `may.see_home_records`. |
+| Home order and queue records, Receipts, `resolve_check` (`shopping.py:39, 243`, `receipts.py:106, 316, 422`); home pool warnings (`saving.py:67, 470, 531`) | `sees_inventory(home)` | `sees_home_records()`. `core.js` `ROUTES` (409, 415) use `may.see_home_records`. |
+| Pack decks and saved checklist | Originally shared by home profiles. | Each collector can pack only their own space. Each profile’s checklist is private, including within home. Changing a box also needs permission to edit its deck. |
 | Printing picker and card search counts (`card_lookup.py:167-176`); `drafts._visible_counts` (`drafts.py:61-68`) | Home's pool if seen, else `seen[0]`. Neither knows the deck. | Both take the draft deck's `space` or `id`. They count that space's pool if V and C, otherwise the viewer's own space's pool, otherwise none. |
 | GET `/api/deck/find` (`editor.py:592-609`) | `id` picks the space, and `pool.self_ids(deck_id)` is read for any id. | `id` counts only if V. The pool counts follow the rule above. |
 | Deck counts (`deck_page.py:64, 71, 372, 393-415`; `editor.py:74, 145, 179, 492, 595`) | `sees_inventory` | V **and** C. `on_the_way` labels drop the order id and product name for non-H viewers. `in_use` labels (`pool.py:620-644`) name only decks of the deck's own space, which is visible as a whole, so they need no change. |
@@ -218,6 +219,8 @@ Reading uses `accessory_readers` and writing uses `accessory_owners`. Every writ
 
 ### Game log, Activity, settings
 
+The Game log rows below record the original endpoint audit. Historical games are now read through the [game history download](../README.md#download-game-history).
+
 | Surface | Today | After |
 |---|---|---|
 | `play_overview` records (`play_records.py:344-383`) | `sees_play_record`; an admin sees all | The new rule. In a visible record, a side that isn't V shows as "a home deck" or "one of User2's decks", with no list snapshot. A plan's `notes` follow the plan's own deck. |
@@ -270,6 +273,8 @@ The rule lives **inside** `_TodaysLists` (`forge_runs.py:243-280`), which then r
 
 ### The field
 
+**Historical design.** The December simplification retired household field runs, exclusions and rankings. Existing duel evidence follows participant visibility. New benchmarks use the standard outside opponents for that deck’s format. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 The field of deck D in format F depends on D's space:
 
 - **D is a home deck:** today's field, unchanged (`field.py:120-180`). That is home's decks (Built version, else target), owned, preordered or ordered products kept intact, then `simulation.json`'s `add` and `remove`. Person decks are never added automatically.
@@ -314,7 +319,7 @@ The command line can still do all of it.
 
 - **Read another space.** User5's, User2's, User3's or User4's collection, tokens, decks, games, Activity rows, Forge results and runs are hidden until that person makes them public. Matt can still stop their runs, but sees them only as "a run of one of User2's decks". Visits names their decks as "one of User2's decks".
 - **Write to another space, even a public one.** That means fixing their collection or tokens, importing for them, using **Add a precon** in their space (`journeys.md:233`'s onboarding step), making, editing or deleting their decks, updating their tables, and recording a game for them.
-  - Claude still can: `collection merge --space`, `tokens add --space`, `deck new --space`, `deck push` and `deck tables`.
+  - Claude still can: `collection merge --space`, `tokens add --space`, `deck new --space` and `deck push`.
   - A precon needs a new command, `python -m decklab.db collection add-precon CODE --space S` (E10-S36). Without it, adding a precon for a space member means MTGJSON, then `collection merge`, then `deck new` by hand.
 - **Pick a member on the home network's "Who are you?".** Members sign in through decklab.example.com, from home too.
 - **Use the API from another LAN device, or from his own browser before picking a profile.** Both see only what is public. Scripts on the PC send `X-Deck-Lab-Script: 1`.
@@ -344,7 +349,7 @@ MT sets out eleven more, A to K. Matt accepted all of them as recommended. In sh
 - **A. Fine-grained:** one switch per list (collection, decks, games, each owner's accessories); per-deck public is a later `could` (E10-S41).
 - **B. Wording:** Public and Private everywhere, never "visible to the family".
 - **C. The profile roster:** a viewer sees only their own profile and profiles whose space has something public (the admin's display name excepted). No answer names a space the viewer can't see (E10-S38).
-- **D. Relayed requests:** Matt passing on User5's request counts as the owner asking, for upkeep only (merges, `add-precon`, table refreshes). Claude reports counts and "done", never contents, and never flips a member's switches. This narrows decision 3.
+- **D. Relayed requests:** Matt passing on User5's request counts as the owner asking, for upkeep only (merges and `add-precon`). Claude reports counts and "done", never contents, and never flips a member's switches. This narrows decision 3.
 - **E. Visits:** kept; User5's invite says so.
 - **F. Simulations wording:** members see only the mode and a reason without names (E10-S34).
 - **G. Mixed Game-log records:** each side edits only its own side; the result and notes stay with the recording space; a sideboard plan belongs only to its deck's space; naming an opponent deck needs it public or the viewer's own (E10-S32).
@@ -450,13 +455,13 @@ As User2, with my own space, I want my collection and tokens seen only by me unl
 - Given User2's collection is private, when Matt opens `#/collection?space=user2`, then the answer is 403 "User2 hasn't made his collection public."
 - Given it is public, when Matt opens it, then he sees it read-only; and POST `/api/collection/save`, `/collection/import/preview`, `/collection/import/apply`, `/api/tokens/save` and `/api/precons/add` for space user2 each answer 403 with only `{"error"}`, even with a stale sha256.
 - Given Matt asks for GET `/api/precons/preview?space=user2`, then the answer is 403, so no deck id is probed.
-- Given home's collection is public, when User2 opens `#/shopping`, `#/receipt` or `#/assembly`, then they aren't in his navigation and their APIs answer 403.
+- Given home’s collection is public, User2 still cannot open home’s Shopping or receipts, or select a home deck for packing. His **Shopping** and **Pack decks** read his own decks and collection. A queued copy or incoming home order cannot cover his shopping list.
 - Given home's collection is public, when User2 opens Collection or Tokens, then he sees no order ids, no pending token orders and no warnings about order or product files; rows on the way show only a count.
 - Given home's collection is public but its decks private, when User2 opens Collection or Tokens, then decks are named only as "one of the home decks".
 - Given User3 edits his own deck while home's collection is public, when he opens the printing picker or pastes a list, then the counts and default printings are User3's, not home's.
 - Given the PC's command line, when `collection merge --space user2` runs, then it still works.
 
-Decision (Matt, 2026-10-13): the admin role doesn't override visibility; visible means read-only; Shopping, receipts and the Packing plan stay home's.
+Decision (Matt, 2026-10-13): the admin role doesn't override visibility; visible means read-only; home orders, the purchase queue and receipts stay home-only. Since 1 December 2026, Shopping lists and packing use the collector’s own space.
 
 Evidence:
 - `decklab/lib/permissions.py:156-162,196-219,313,387-389`

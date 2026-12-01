@@ -71,12 +71,12 @@ class DualLandsUiTests(unittest.TestCase):
           assert(!text.includes('On the way'), text);
           const test = part.querySelectorAll('button').find((b) => b.textContent === 'Test this swap');
           assert.equal(test.getAttribute('aria-label'), 'Test Rootbound Crag for Forest');
-          // Closing and opening again doesn't ask again; the Play-now list asks for its own.
+          // Closing and opening again reuses this list's candidates.
           part.open = false; part.fire('toggle'); await openPart(part);
           same(asked().length, 1);
           const owned = shortPage(); owned.version = 'owned';
-          await openPart(shortColourLands(owned));
-          same(asked().at(-1), '/api/deck/dual-lands?id=casual%2Ftest&version=owned');
+          same(shortColourLands(owned), null);
+          same(asked().length, 1);
           // The colour sources panel carries it.
           assert(colourPanel(page.stats, page).querySelector('.dual-lands-part'));
           assert.equal(colourPanel(page.stats).querySelector('.dual-lands-part'), null);
@@ -138,7 +138,7 @@ class DualLandsUiTests(unittest.TestCase):
 
     def test_test_this_swap_saves_the_land_for_its_basic(self):
         self.run_js("""
-          location.hash = '#/deck?id=casual%2Ftest&tab=stats';
+          location.hash = '#/deck?id=casual%2Ftest&tab=analysis';
           const part = shortColourLands(shortPage()); main.append(part);
           await openPart(part);
           part.querySelectorAll('button').find((b) => b.textContent === 'Test this swap').click();

@@ -27,11 +27,6 @@ function shopQueuedCopies(queued) {
   return queued.reduce((sum, entry) => sum + (Number(entry.quantity) || 0), 0);
 }
 
-/** "N queued" (or "Not queued") for a card's matching queue rows. */
-function shopQueuedChip(queued) {
-  return queued.length ? status("info", `${shopQueuedCopies(queued)} queued`) : status("outline", "Not queued");
-}
-
 /** A card's matching queue rows, one small line each: copies, state, what for, printing and research. */
 function shopQueuedList(queued) {
   return queued.length ? el("ul", {class: "shop-missing-queue"}, queued.map(entry => el("li", {},
@@ -40,46 +35,6 @@ function shopQueuedList(queued) {
     shopReference(entry),
     entry.in_stock === "no" ? status("warn", "Out of stock when checked") : null)))
     : null;
-}
-
-function shopMissingCard(item, queue, incomplete) {
-  const queued = shopMissingQueue(item, queue);
-  const snapshots = shopMissingSnapshotList(item);
-  const row = cardRow(item.card || null, {name: item.name, aside: null,
-    meta: `${incomplete ? "At least " : ""}${plural(item.missing, "copy", "copies")} missing across ${plural((item.decks || []).length, "deck")}`,
-    chips: [el("span", {class: "shop-missing-facts"}, shopQueuedChip(queued))], viewerGroup: "shopping-missing"});
-  // A bounded row per deck: its title and any repeated-copy count share the same link.
-  const wants = el("ul", {class: "shop-missing-decks", "aria-label": "Decks needing this card"},
-    (item.decks || []).map(deck => el("li", {},
-      el("a", {href: `${deckHref(deck.id)}&tab=cards&filter=missing`},
-        el("span", {class: "shop-missing-deck-label"}, deck.title,
-          deck.missing > 1 ? el("span", {class: "shop-missing-count", text: ` ×${deck.missing}`}) : null)))));
-  return el("article", {class: "shop-missing-card", "data-missing-card": item.name}, row, shopMissingOffer(snapshots),
-    el("details", {class: "shop-missing-details"},
-      el("summary", {text: "Decks and shop checks", "aria-label": `Decks and shop checks for ${item.name}`}),
-      wants, shopQueuedList(queued), shopMissingSnapshotLine(item, {short: true, snapshots}), reprintInfo(item)));
-}
-
-/** A failed count remains visible alongside any successfully counted decks. */
-function shopMissingCards(view) {
-  const missing = view.data.missing_cards;
-  if (!missing) return null;       // Older/test answers have no combined-count contract.
-  const rows = missing.rows || [], errors = missing.errors || [], warnings = missing.warnings || [];
-  if (missing.ready && !rows.length && !errors.length && !warnings.length) return null;
-  const content = el("div", {class: "shop-missing-content"});
-  if (!missing.ready) content.append(el("div", {class: "note note-warn", role: "status"},
-    el("p", {text: rows.length ? "Missing-card counts are incomplete. The cards counted so far are below."
-      : "Missing cards could not be counted. Card data or the collection may not be ready."}),
-    el("button", {type: "button", class: "btn btn-quiet", text: "Refresh missing cards",
-      onclick: event => {if (event.currentTarget.isConnected && shopQueueActive(view)) route();}})));
-  if (errors.length) content.append(el("ul", {class: "shop-count-errors"}, errors.map(error => el("li", {},
-    error.id ? el("a", {href: deckHref(error.id), text: error.title || error.id}) : null,
-    el("span", {text: `${error.id ? ": " : ""}${error.message}`})))));
-  if (warnings.length) add(content, [warningsBox(warnings, "Missing-card counts need review")]);
-  if (rows.length) content.append(el("div", {class: "shop-missing-rows"},
-    rows.map(item => shopMissingCard(item, view.data.to_buy || [], !missing.ready))));
-  return shopSection("shop-missing-cards", "Missing by deck", rows.length,
-    "Each Planned list is checked separately. The same loose copy can cover more than one list here. Queued copies are plans to buy. Prices and stock come from saved checks and can change.", content);
 }
 
 /** Group copies of the current queue without changing saved state, order or row identifiers. */
@@ -94,16 +49,15 @@ function shopQueueGroups(rows, view) {
 /** Every recorded stock/date fact stays on its canonical queue row, even without an image or price. */
 function shopQueueResearch(row) {
   const price = shopReference(row, {queue: true}), shop = shopQueueShop(row);
-  const target = shopMarketTargetLabel(row);
   // Nothing recorded at all: one line, not three "not recorded"s.
   if (!price && !shop && !String(row.checked || "").trim() && !["yes", "no"].includes(row.in_stock)) {
-    return el("span", {class: "shop-reference shop-queue-research"}, el("span", {text: "Not checked at a shop yet"}), target);
+    return el("span", {class: "shop-reference shop-queue-research"}, el("span", {text: "Not checked at a shop yet"}));
   }
   return el("span", {class: "shop-reference shop-queue-research"}, price,
     !price && shop ? el("span", {text: `Recorded at ${shop}`}) : null,
     !price ? [shopChecked(row.checked), el("small", {text: "Reference price not recorded."})] : null,
     row.in_stock === "no" ? status("warn", "Out of stock when checked")
-      : el("span", {text: row.in_stock === "yes" ? "In stock when checked" : "Stock not recorded"}), target);
+      : el("span", {text: row.in_stock === "yes" ? "In stock when checked" : "Stock not recorded"}));
 }
 
 function shopQueueShop(row) { return String(row.listed_at || "").trim(); }
@@ -186,13 +140,11 @@ function shopCopyRows(rows) {
   return cards ? {cards, text: [...entries.values()].map(item => `${item.quantity} ${item.text}`).join("\n") + "\n"} : null;
 }
 
-/** Copying is a read action for home viewers, bound to the current page, control and displayed queue.
- * options (a basket's, shopping-baskets.js): list() its own copy list, note the fallback's words, and
- * selector the class of its controls (for focus after a redraw closes the fallback). */
-async function shopCopyShop(view, shop, button, options = {}) {
+/** Copy the current queue rows with a reference from this shop. */
+async function shopCopyShop(view, shop, button) {
   const owned = () => button?.isConnected && shopQueueActive(view) && seesHomeInventory(state.may);
   if (!owned() || button.disabled || view.busy || view.stale) return;
-  const listFor = options.list || (() => shopCopyList(view, shop));
+  const listFor = () => shopCopyList(view, shop);
   const list = listFor(), revision = view.data.queue_revision;
   if (!list) { toast("That shop's list isn't available. Refresh Shopping and check its rows."); return; }
   const current = () => owned() && !view.busy && !view.stale && view.data.queue_revision === revision
@@ -208,13 +160,12 @@ async function shopCopyShop(view, shop, button, options = {}) {
       if (owned() && !document.querySelector("dialog[open]")) button.focus({preventScroll: true});
     }}), view);
     sheet.shopCopy = shop;
-    sheet.shopCopySelector = options.selector || ".shop-store-copy";
     sheet.queueBusy = () => { if (!current()) sheet.close(); };
     const area = el("textarea", {readonly: "", rows: 12, class: "export-copy shop-copy-text",
       "aria-label": `List for ${shop}`, spellcheck: "false"});
     area.value = list.text;
     sheet.body.append(el("p", {text: "Select and copy the list below."}),
-      el("p", {class: "sub", text: `${plural(list.cards, "card")} ${options.note || "from all queue categories, including long-term plans"}. ` +
+      el("p", {class: "sub", text: `${plural(list.cards, "card")} from all queue categories, including long-term plans. ` +
         "Exact printing requests include the set, collector number and finish."}), area);
     sheetActions(sheet, [{text: "Close", onclick: () => sheet.close()}]);
     area.focus(); area.select();
@@ -233,7 +184,7 @@ function shopCloseCopySheets(view) {
       const active = document.activeElement;
       if (!shopQueueActive(view) || !seesHomeInventory(state.may)
           || active?.isConnected && active !== document.body && active !== focused) return;
-      const button = Array.from(view.root.querySelectorAll(sheet.shopCopySelector || ".shop-store-copy"))
+      const button = Array.from(view.root.querySelectorAll(".shop-store-copy"))
         .find(candidate => candidate.dataset.copyShop === sheet.shopCopy);
       (button || view.root.querySelector(".shop-store-radio"))?.focus({preventScroll: true});
     });

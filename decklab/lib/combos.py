@@ -3,7 +3,7 @@ design in decklab/design/commander-sources.md).
 
 Usage (from the repo root):
     python -m decklab.lib.cards update [--force]    also refreshes the combo list
-    python -m decklab.lib.combos near <commander deck-id> [--owned]
+    python -m decklab.lib.combos near <commander deck-id>
         the two-card combos the deck is one card away from (E9-S25), as its
         Stats tab's One card away panel lists them (free first): the missing
         card's AUD estimate, what it would do to the minimum bracket, and
@@ -606,13 +606,12 @@ def main(argv=None):
     sub = parser.add_subparsers(dest="command", required=True)
     near_cmd = sub.add_parser("near", help="the two-card combos a Commander deck is one card away from")
     near_cmd.add_argument("deck", help="a Commander deck's id, e.g. commander/giada-angels or user2/commander/<slug>")
-    near_cmd.add_argument("--owned", action="store_true", help="use the Play-now (owned-only) list")
     args = parser.parse_args(argv)
     from decklab.lib import decks, inventory, spaces
     from decklab.lib.inventory import entry
     with entry.command():           # the venv, and one inventory snapshot for the command
         try:
-            summary, near = near_for_deck(args.deck, "owned" if args.owned else "target")
+            summary, near = near_for_deck(args.deck, "target")
         except (decks.DeckNotFound, decks.DeckFileError, spaces.SpaceNotFound, ValueError) as e:
             print(e, file=sys.stderr)
             return 1

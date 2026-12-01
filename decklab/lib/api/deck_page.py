@@ -9,7 +9,8 @@ import re
 import traceback
 from collections import Counter
 
-from decklab.lib import accessories, cards, decks, inventory, pool, spaces, tokens
+from decklab.lib import accessories, cards, decks, inventory, permissions, pool, spaces, tokens
+from decklab.lib.decks import legacy_alternative
 from decklab.lib.inventory import paths as inventory_paths
 from decklab.lib.state import StateError
 
@@ -19,18 +20,14 @@ from .common import ApiError
 from .assembly import TOKEN_FAILED, _deck_tokens, held_tokens
 from .card_lookup import _line_json, _owned_json
 from .carddata import _require_cards
-from .commits import _table_json
 from .considering import view as considering_view
 from .deck_aliases import metadata
 from .common import _jsonable, _public, _scrub, _unique
 from .forge_runs import _deck_matchups
 from .guide import departed_cards, playing_guide
-from .keep_rule import view as keep_rule_view
-from .library_played import deck_played, played_extras
 from .library import (_deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
                       viewer_decks_revision)
 from .practice import _deck_practice
-from .swaps import view_swaps
 
 
 def decks_index():
@@ -63,15 +60,13 @@ def decks_index():
     reminders among them; see _index_tokens), or None
     for an idea deck, a pairing, or when the tokens can't be worked out.
 
-    "cover", "colors", "revision" and "edited" are library.shelf_extras' (the
-    cover card, colour identity, the text's revision and when it was last edited),
-    "played" library_played.played_extras' (when it was last played at home and its
-    games, from the Game log's games the viewer may see; None when they can't be read).
+    "cover", "colors", "revision" and "edited" are the cover card, colour identity,
+    text revision and most recent edit from library.shelf_extras.
 
     A built ordinary deck also has "assembled": its saved physical main/sideboard
     counts and the real Planned cards still outside that build (assembly_intent.project).
-    A readable ordinary home built deck has "box_check": {checked_on: ISO date or None}
-    only for viewers of home's records and inventory. None means no reliable date
+    A readable ordinary built deck has "box_check": {checked_on: ISO date or None}
+    for the collector. None means no reliable date
     was recorded; it makes no claim about whether the physical box was checked.
 
     missing, on_the_way, availability_confirmed, assembled and tokens are left out of a
@@ -108,7 +103,6 @@ def decks_index():
         _named_by_id(_scrub_summary(summary))
         metadata(summary, summary["id"])
     shelf_extras(summaries)
-    played_extras(summaries)
     halves = [{"id": s["id"], "title": _half_title(s)} for s in summaries
               if s["id"].startswith(f"product/{decks.BEGINNER_BOX}/") and not s.get("error")]
     answer = {"decks": summaries, "halves": halves, "warnings": _unique(_scrub(warnings)),
@@ -154,7 +148,8 @@ def _index_counts(summary, p, warnings):
             warnings.append(f"{inventory_paths.place(summary['source'])}: {_public(e)}")
             result = None
         missing[version] = result["totals"]["missing"] if result else None
-        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"])
+        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"]
+                                  and not result.get("provisional_box"))
         waiting[version] = (sum(qty for r in result["rows"] for _, qty in pool.row_labels(r)["on_the_way"])
                             if result else None)
         if version == "target":
@@ -177,9 +172,9 @@ def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=
             record = inventory.current().deck(summary["id"])
             deck = parsed_deck(record) if record is not None else None
         # Reuse this already parsed request-snapshot record; public inventory or
-        # public decks alone never publish home's historical physical-check date.
-        if check_date and deck is not None and deck.space == spaces.HOME and deck.kind in decks.KINDS \
-                and deck.status == "built" and guard.sees_home_records() and guard.sees_inventory(spaces.HOME):
+        # public decks alone never publish the historical physical-check date.
+        if check_date and deck is not None and deck.kind in decks.KINDS and deck.status == "built" \
+                and guard.allowed(guard.viewer(), "collection.edit", deck.space):
             from decklab.lib.decks import boxcheck
             summary["box_check"] = {"checked_on": boxcheck.checked_on(deck)}
         from .assembly_intent import project
@@ -525,31 +520,6 @@ def parse_omit(text):
     return frozenset(parts)
 
 
-def _played(deck_id, summary):
-    """library_played.deck_played's answer with "can_record": whether this viewer may record a game
-    with this deck (the Game log's own per-deck play.record answer, so the Overview offers Record a game
-    only where the Game log's quick record would take it: never a Public deck of another space)."""
-    played = deck_played(deck_id, include_pods=decks.engine_kind(summary) == "commander")
-    if played is not None:
-        played["can_record"] = guard.allowed(guard.viewer(), "play.record", [summary])
-    return played
-
-
-def _play_list(summary, version, sections, deck_file):
-    """Identity for an exact Game log link, with physical matching where visible."""
-    from . import play_records
-    if summary.get("trial"):
-        return None
-    try:
-        captured = play_records.snapshot_from_sections(summary, version, sections)
-    except ApiError:
-        return None
-    choice = {"sha256": captured["sha256"]}
-    if play_records.may_check_packed_list(summary):
-        choice["packed_match"] = play_records.packed_list_matches(deck_file, version)
-    return choice
-
-
 def deck_view(deck_id, version="target", omit=()):
     """GET /api/deck?id=<deck id>&version=target|owned[&omit=matchups]: the decklist with card
     data and images, its stats, and owned vs needed.
@@ -578,22 +548,15 @@ def deck_view(deck_id, version="target", omit=()):
     don't, for the deck's own space only, else None). It is None for products/pairings,
     and has empty sections when no guide is written.
 
-    swaps is what the saved Play-now list swaps for the Planned list (api/swaps.py view_swaps:
-    {"swaps": [{"for", "out_qty", "using", "note", "note_line", "card"}], "unpaired"}), each
-    paired with its Substitutes line; None for a deck with no Play-now list, a product or a
-    pairing. It comes from the lists and the prose alone, so every viewer of the deck gets it.
-
-    keep_rule is Deal a hand's keep rule (keep_rule.view: the practice games' land ranges by hand
-    size, the free multiplayer seven's, and their sources), read-only and the same for every
-    viewer; None when it can't be loaded. Each Deck line also has "keep_land" (the rule counts it
-    as a land: a land, or a spell // land card), absent for a name that isn't a Scryfall card.
+    legacy_alternative is the retired second list, if any. The original collection can recover
+    its exact text and substitution notes. A public reader receives the parsed card list and
+    the portion of the current Substitutes write-up the deck's Public switch covers.
 
     practice is what goldfish() would answer when that needs no run: a saved
-    result ({"status": "done", "result"}) or a deck too small to deal from
-    ({"status": "error", "error"}), so the page shows the practice-hand part
-    whole in the same pass and nothing below it moves later. It's None when
-    the games haven't been played yet (the page asks goldfish(), which starts
-    them) and for a Beginner Box half, which is only played in a pairing.
+    result ({"status": "done", "result"}) or a deck too small to model
+    ({"status": "error", "error"}). Analysis uses this for opening-hand and
+    mana estimates. It is None when the sample hasn't been run and for
+    a Beginner Box half, which is only played in a pairing.
 
     The kit's warnings (too few sleeves, a deck box used too often; sleeves
     other decks also use are fine) are added to warnings; info holds what
@@ -601,9 +564,8 @@ def deck_view(deck_id, version="target", omit=()):
     may not see the deck's owner's accessories (guard.sees_kit) gets none of this:
     the summary's sleeves, deck_box, kit and holder_sha256 are None.
 
-    table is the "this table is out of date" note for a deck file (see
-    _table_json; None for products and pairings), so the page can offer
-    update_tables() for it.
+    archived_table is the original availability section of an older deck. It may name private
+    holders or orders. Only that collection's profiles and an unnamed script can read it.
 
     matchups is this list's part of the Forge matchups (_deck_matchups):
     {"ai": what Forge's AI can't play in it (forge.list_ai: by its card
@@ -632,30 +594,22 @@ def deck_view(deck_id, version="target", omit=()):
     scan_audit is the built deck's physical counts by card name and its scanner availability.
     It is offered only within its own space, including when both decks and inventory are public.
 
-    printings_in_box is a built home deck's Printings in box record (deck_printings.view: what it
+    printings_in_box is a built deck's Printings in box record (deck_printings.view: what it
     records that can still be true, why the rest is ignored, and its sheet's choices); absent
     otherwise.
 
     assembled describes a built ordinary deck's physical snapshot and remaining Planned
     intent, independent of the displayed list version (assembly_intent.project). Cards
-    outside the build can already be owned, on the way or missing; neither list is edited.
-
-    played is library_played.deck_played's: when the deck was last played at home and how many
-    games it has, from the Game log's games this viewer may see (a hidden other side counted,
-    never named), with "since", what its list changed after its last game, from the deck's own
-    revisions, and "can_record", whether this viewer may record a game with it (play.record, as the
-    Game log's decks say); None when the games can't be read.
-    play_list identifies the selected list in the Game log, or None if it cannot be used there.
-    Its optional packed_match verdict follows the inventory's visibility.
+    outside the build can already be owned, on the way or missing.
 
     box_label is an owned intact product's box label (product_label.box_label: its name,
-    colours, decks and the deck page its QR code opens), only for a viewer who sees home's
+    colours and decks), only for a viewer who sees home's
     records; absent otherwise.
 
     The space's inventory only for those who may see it (the phase 4 design's
     R6d, guard.sees_inventory: User2's decks only User2 and an admin,
     home's only Matt and User1): for anyone else the answer has no owned,
-    tokens, table, standins, printings_in_box or assembled at all (an absent key, not None, which means "couldn't be
+    tokens, standins, printings_in_box or assembled at all (an absent key, not None, which means "couldn't be
     worked out"), and the space's pool and tokens aren't read, so none of
     their warnings show. The decklist, guide, stats, practice and matchups
     stay.
@@ -671,7 +625,6 @@ def deck_view(deck_id, version="target", omit=()):
     summary["edited"] = edited_at(deck_id)
 
     warnings = []
-    table = None
     space, kind, slug = spaces.split_deck_id(deck_id)
     sees = guard.sees_inventory(space)
     deck_file = None
@@ -679,8 +632,7 @@ def deck_view(deck_id, version="target", omit=()):
         try:
             deck_file = decks.read_deck_file(decks.find_deck_file(kind, slug, space), space=space)
         except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError) as e:
-            warnings.append(f"The deck can't be read: {_public(e)}" if not sees else
-                            f"Whether the owned-vs-needed table is up to date can't be checked: {_public(e)}")
+            warnings.append(f"The deck can't be read: {_public(e)}")
     # Basic lands (lines with no printing) show a printing from the deck's own sets.
     sets = Counter()
     for section in sections.values():
@@ -688,8 +640,7 @@ def deck_view(deck_id, version="target", omit=()):
             if line.set:
                 sets[line.set] += line.quantity
     deck_sets = [s for s, _ in sets.most_common()]
-    # The main deck's lines say whether the practice-hand keep rule counts them as lands (E4-S09).
-    lines = {name: [_line_json(line, name, warnings, deck_sets, keep_land=name == "Deck") for line in section]
+    lines = {name: [_line_json(line, name, warnings, deck_sets) for line in section]
              for name, section in sections.items()}
     stats = _deck_stats(sections, decks.engine_kind(summary), warnings)
     from . import bracket_fixes
@@ -705,11 +656,9 @@ def deck_view(deck_id, version="target", omit=()):
         else:
             try:
                 result = pool.owned_vs_needed(deck_id, version, pool=p)
-                confirmed = not result["unresolved"] and not result["warnings"]
+                confirmed = not result["unresolved"] and not result["warnings"] and not result.get("provisional_box")
                 owned = _owned_json(result, p)
                 owned["availability_confirmed"] = confirmed
-                from .reprints import enrich
-                enrich(owned["rows"])
                 _saved_shop_prices(owned, space, requested_id)
             except (decks.DeckNotFound, decks.DeckFileError, OSError) as e:
                 warnings.append(f"Owned vs needed can't be worked out: {_public(e)}")
@@ -721,23 +670,14 @@ def deck_view(deck_id, version="target", omit=()):
         guard.hide_kit(summary).update(kit=None, holder_sha256=None)
     if kit is not None:
         warnings.extend(kit["warnings"])
-    if deck_file is not None and sees:
-        try:
-            table = _table_json(deck_file, p)
-        except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError) as e:
-            warnings.append(f"Whether the owned-vs-needed table is up to date can't be checked: {_public(e)}")
     info = list(kit["info"]) if kit is not None else []
     answer = {
         "summary": _named_by_id(summary), "version": version, "versions": list(summary["versions"]),
         "sections": lines, "stats": stats, "practice": _deck_practice(summary, sections),
-        # Deal a hand's keep rule (E4-S09): the practice games' land ranges and their source.
-        "keep_rule": keep_rule_view(),
         "guide": playing_guide(deck_file),
         "usual_opponents": usual_opponents(deck_id),
-        # When it was last played at home and what its list changed since (E1-S27): the Game log's games.
-        "played": _played(deck_id, summary),
-        "play_list": _play_list(summary, version, sections, deck_file),
-        "swaps": view_swaps(deck_file),
+        "legacy_alternative": legacy_alternative.archive(
+            deck_file, own_space=permissions.sees_deck(guard.viewer(), space, script=guard.script()), current=True),
         # The Considering list (E2-S23): its free counts only for a viewer who sees the inventory.
         "considering": considering_view(deck_file, deck_id, p, sees, warnings),
     }
@@ -763,22 +703,25 @@ def deck_view(deck_id, version="target", omit=()):
         # E7-S08: each token's suggested count from the list's saved Forge games (token_peaks.py).
         from .token_peaks import with_peaks
         from .box_check import scan_audit
+        # The raw archive can name private orders and other holders. Only its collection sees it.
+        if deck_file and permissions.sees_inventory(guard.viewer(), space, script=guard.script()):
+            if (archive := deck_file.archived_table) is not None:
+                answer["archived_table"] = archive
         sheet = scan_audit(deck_file, warnings)
         if sheet is not None:
             answer["scan_audit"] = sheet
-        answer.update(owned=owned, tokens=with_peaks(_view_tokens(summary, version, sections, info), summary, sections),
-                      table=table)
-        if deck_file is not None and space == spaces.HOME and guard.sees_home_records():
+        answer.update(owned=owned, tokens=with_peaks(_view_tokens(summary, version, sections, info), summary, sections))
+        if deck_file is not None and guard.allowed(guard.viewer(), "collection.edit", space):
             from decklab.lib.decks import boxcheck
             answer["box_checked_on"] = boxcheck.checked_on(deck_file)
         from .assembly_standins import project, project_packed
         answer["standins"] = project(deck_file, version) if deck_file is not None else None
-        if deck_file is not None and space == spaces.HOME:
+        if deck_file is not None:
             from .deck_printings import view as printings_view
             found = printings_view(deck_file, inventory.current().deck(deck_id), p)
             if found is not None:
                 answer["printings_in_box"] = found
-        assembled = _assembled_view(summary, p, warnings, deck=deck_file, result=owned if version == "target" else None)
+        assembled = _assembled_view(summary, p, warnings, deck=deck_file, result=owned)
         if assembled is not None:
             answer["assembled"] = assembled
             try:

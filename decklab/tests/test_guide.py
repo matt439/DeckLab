@@ -94,12 +94,10 @@ Not in Notes.
 
 
 class GuideApiTests(ApiTestCase):
-    def test_guide_is_shared_between_versions_and_absent_for_products(self):
+    def test_saved_deck_has_its_guide_and_products_have_none(self):
         path = self.box.magic / "decks" / "casual" / "gruul-test.md"
         path.write_text(GRUUL + "\n## Notes\n\n### Game plan\nUse the existing written plan.\n", encoding="utf-8")
         target = api.deck_view("casual/gruul-test")["guide"]
-        owned = api.deck_view("casual/gruul-test", "owned")["guide"]
-        self.assertEqual(target, owned)
         self.assertEqual(target["sections"][0]["markdown"], "Use the existing written plan.")
         self.assertIsNone(api.deck_view("pairing/cats+elves")["guide"])
         self.assertIsNone(api.deck_view("product/fdc-test-precon")["guide"])

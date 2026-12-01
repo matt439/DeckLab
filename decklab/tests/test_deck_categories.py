@@ -103,7 +103,7 @@ class SaveTests(EditorTestCase):
         before = self.text("casual/table-test")
         answer = self.save("casual/table-test", lists)
         self.assertEqual((answer["saved"], answer["changed"], answer["marked"]), (True, True, None))
-        self.assertEqual(answer["table"]["rewritten"], False)
+        self.assertNotIn("table", answer)
         text = self.text("casual/table-test")
         self.assertIn("4 Llanowar Elves (FDN) 227 #Ramp\n1 Elvish Mystic (CMM) 648 #Ramp\n1 Black Lotus (LEA) 232\n",
                       text)
@@ -126,10 +126,11 @@ class SaveTests(EditorTestCase):
         lists = self.edit_lists(api.edit_view("casual/table-test"))
         lists["target"]["Deck"][0].update(qty=3, category="Ramp")
         answer = self.save("casual/table-test", lists)
-        self.assertEqual((answer["marked"], answer["table"]["rewritten"]), (TODAY, True))
+        self.assertEqual(answer["marked"], TODAY)
+        self.assertNotIn("table", answer)
         text = self.text("casual/table-test")
         self.assertIn("3 Llanowar Elves (FDN) 227 #Ramp\n", text)
-        self.assertIn("| Llanowar Elves | 3 | 3 | 0 |", text)
+        self.assertIn("| Llanowar Elves | 4 | 4 | 0 | | | hand note |", text)
 
     def test_a_category_a_line_cant_hold_blocks_the_save(self):
         lists = self.edit_lists(api.edit_view("casual/table-test"))

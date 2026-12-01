@@ -478,7 +478,7 @@ def _exercise_server(r, ctx, proc, port, log):
     else:
         r.note(PASS, f"The page and its {len(assets)} files load")
     reads = ["/api/profiles", "/api/me", "/api/decks", "/api/collection?space=home&limit=1", "/api/tokens?space=home",
-             "/api/accessories", "/api/tables/stale", "/api/simulations", "/api/cards/search?q=Sol%20Ring&limit=1"]
+             "/api/accessories", "/api/simulations", "/api/cards/search?q=Sol%20Ring&limit=1"]
     failed = []
     for path in reads:
         try:

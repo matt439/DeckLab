@@ -39,19 +39,3 @@ def same(first, second):
     def normalized(image):
         return {**image, FIELD: normalize(image.get(FIELD))}
     return normalized(first) == normalized(second)
-
-
-def market_receipt(restores):
-    """Historical targets are explicit intent, reviewed against a fresh cache/policy context.
-    No lookup or fetch is required; unchanged targets never need a market input read."""
-    changed = [restored for current, restored in restores if restored is not None
-               and restored.get(FIELD, "") != (current or {}).get(FIELD, "")]
-    if not changed:
-        return None
-    from decklab.lib import shop_reference_source
-    from .undo import UndoConflict
-    try:
-        source = shop_reference_source.context(fresh=True)
-        return [shop_reference_source.receipt(restored, source) for restored in changed]
-    except ValueError:
-        raise UndoConflict("The market-target source or household preference couldn't be confirmed. Nothing was undone.") from None

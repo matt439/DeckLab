@@ -16,11 +16,12 @@ def _space(summary):
     return summary.get("space", spaces.HOME)
 
 
-def _catalog(summaries=None):
+def _catalog(summaries=None, *, include_pairings=True):
     """{id: summary} of the decks that can be usual opponents: readable, with a list, no Beginner
     Box half and no trial deck (E3-S39: a precon not owned is never played at the table)."""
     listed = list(decks.list_decks() if summaries is None else summaries)
-    listed.extend(decks.beginner_box_pairings())
+    if include_pairings:
+        listed.extend(decks.beginner_box_pairings())
     return {item["id"]: item for item in listed
             if not item.get("error") and item.get("versions") and not is_half(item) and not item.get("trial")}
 
@@ -37,8 +38,8 @@ def _declared(summary):
                              for other in decks.parse_usual_opponents(parsed.get_field(decks.USUAL_OPPONENTS_FIELD))))
 
 
-def _relations(summaries=None):
-    catalog = _catalog(summaries)
+def _relations(summaries=None, *, include_pairings=True):
+    catalog = _catalog(summaries, include_pairings=include_pairings)
     sees = guard.deck_reader()
     visible = {deck_id: item for deck_id, item in catalog.items() if sees(item)}
     declared = {deck_id: [other for other in _declared(item)
@@ -52,9 +53,9 @@ def _relations(summaries=None):
     return visible, declared, related
 
 
-def usual_opponent_ids(summaries=None):
+def usual_opponent_ids(summaries=None, *, include_pairings=True):
     """Visible reciprocal ids, including synthetic pairings absent from the library rows."""
-    return _relations(summaries)[2]
+    return _relations(summaries, include_pairings=include_pairings)[2]
 
 
 def add_usual_opponents(summaries, related=None):

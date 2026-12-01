@@ -1,6 +1,6 @@
 # Unfinished server runs
 
-E3-S47 keeps an unfinished field, chosen-group, gauntlet or variant request in a
+E3-S47 keeps an accepted outside-opponent test, change test or four-player pod request in a
 private local journal before accepting it into the server's queue. It never
 starts work on startup or on a timer. The run activity icon's details offer
 **Play the rest** and **Dismiss** only to the named person who started it.
@@ -17,7 +17,7 @@ no offers and never reuse a cached Public grant.
 
 An accepted request is written with file fsync and atomic replacement before a
 worker can see it. OS-held session leases distinguish another live server from
-a departed one without enumerating processes. Normal completion, a person's
+a departed one without enumerating processes. Earlier household field and chosen-group receipts can be dismissed by their starter. New games use the supported deck workflows. Normal completion, a person’s
 Stop and an ordinary failed job remove the offer. Server shutdown retains an
 interrupted receipt; a crash releases its session lock. Missing/unreadable lease
 evidence is unknown, so it cannot authorize a resume. The starter may still

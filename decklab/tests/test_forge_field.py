@@ -1,7 +1,7 @@
 """Tests for the field view (simulation wave 3's R13, forge-trial/sim-wave3-contract.md section
 10): decklab.lib.forge.field's membership rules, opponents, budgets and plans, the field run
 (floor, APT order, the BUSY retry, a dropped opponent, a key change, Stop, the progress detail and
-the note) and the view's numbers; and the command line's field --show and --dry-run.
+the note) and the view's numbers.
 
 They run on a small magic/ tree in a temp folder (decks.DECKS_DIR points at it, and its inventory is installed),
 with runner.run, lists.matchup_key and saved.load replaced by a FakeField that keeps results in
@@ -13,7 +13,6 @@ Run from the repo root: python scripts/test_fixtures.py
 """
 import copy
 import hashlib
-import io
 import json
 import math
 import shutil
@@ -26,7 +25,7 @@ from unittest import mock
 
 from decklab.lib import decks, inventory, jobs
 from decklab.lib.inventory.files import FileInventory
-from decklab.lib.forge import cli, common, engine, estimate, field, lists, pilots, runner, saved, seqstats, views
+from decklab.lib.forge import common, engine, field, lists, pilots, runner, saved, seqstats, views
 
 DECK = """# {title}
 - **Format:** Casual 60-card, 1v1
@@ -307,11 +306,11 @@ class FieldTestCase(unittest.TestCase):
 class MembershipTests(FieldTestCase):
 
     def test_house_decks_and_intact_products(self):
-        # Built with a Built version line: that list; otherwise the target list. A product counts when
+        # A built deck uses its current list, including when its box holds an older list. A product counts when
         # owned, preordered or ordered and kept intact; a blank intact is "not decided yet".
         # Sorted by title ("Aggro" is the product file's name, title-cased).
         self.assertEqual(self.names(field.field_lists("Constructed")),
-                         ["product/aggro@target", "casual/alpha@target", "casual/beta@owned", "casual/gamma@target"])
+                         ["product/aggro@target", "casual/alpha@target", "casual/beta@target", "casual/gamma@target"])
         self.assertEqual(self.names(field.field_lists("Commander")), ["commander/cmdr@target", "product/precon@target"])
         notes = field.field_notes("Constructed")
         self.assertEqual(len(notes), 1)
@@ -323,7 +322,7 @@ class MembershipTests(FieldTestCase):
             "Constructed": {"add": ["product/blank", "pairing/cats+elves", "commander/cmdr"], "remove": ["casual/alpha"]},
             "Commander": {"add": [], "remove": ["product/precon@target"]}}}))
         found = set(self.names(field.field_lists("Constructed")))
-        self.assertEqual(found, {"casual/beta@owned", "casual/gamma@target", "product/aggro@target",
+        self.assertEqual(found, {"casual/beta@target", "casual/gamma@target", "product/aggro@target",
                                  "product/blank@target", "pairing/cats+elves@target"})
         self.assertIn("isn't a Constructed deck", " ".join(field.field_notes("Constructed")))
         self.assertEqual(self.names(field.field_lists("Commander")), ["commander/cmdr@target"])
@@ -334,11 +333,9 @@ class MembershipTests(FieldTestCase):
         self.assertTrue(any("simulation.json" in line for line in self.logs))
 
     def test_opponents_leave_out_every_list_of_the_deck(self):
-        owned_beta = self.entry("casual/beta", "owned")
-        target_beta = self.entry("casual/beta", "target")
-        for entry in (owned_beta, target_beta):
-            self.assertEqual(self.names(field.opponents(entry)),
-                             ["product/aggro@target", "casual/alpha@target", "casual/gamma@target"])
+        target_beta = self.entry("casual/beta")
+        self.assertEqual(self.names(field.opponents(target_beta)),
+                         ["product/aggro@target", "casual/alpha@target", "casual/gamma@target"])
         # Any list can be assessed: a product deck not in the field, or a Beginner Box pairing.
         self.assertEqual(len(field.opponents(self.entry("product/blank"))), 4)
         self.assertEqual(self.names(field.opponents(target_beta, ["product/aggro", "casual/gamma@target"])),
@@ -375,6 +372,16 @@ class BudgetTests(FieldTestCase):
 
 
 class RunTests(FieldTestCase):
+
+    def test_legacy_group_notes_do_not_replace_the_last_whole_run(self):
+        entry = self.entry("casual/alpha")
+        old_group = {"played": 80, "group": ["casual/beta"]}
+        whole = {"played": 200}
+        path = field._notes_path(entry, self.results, legacy=True)
+        _write(path, json.dumps({"runs": [old_group]}))
+        self.assertIsNone(field.last_note(entry, self.results))
+        _write(path, json.dumps({"runs": [old_group, whole, old_group]}))
+        self.assertEqual(field.last_note(entry, self.results), whole)
 
     def test_the_floor_reuses_saved_games(self):
         a = self.entry("casual/alpha")
@@ -423,7 +430,8 @@ class RunTests(FieldTestCase):
         self.assertEqual(len(aggro), 2)
         self.assertEqual(self.fake.starts[aggro[1]][1], 0)
         self.assertEqual(aggro[1], len(self.fake.starts) - 1)
-        # Twice busy: left out, with the reason.
+        # Start with unplayed pairs so Gamma finishes its other games while Aggro is busy twice.
+        self.fake.store.clear()
         self.fake.calls.clear()
         self.fake.busy = {"product/aggro": 2}
         note = self.play(deck_id="casual/gamma")
@@ -446,7 +454,7 @@ class RunTests(FieldTestCase):
         self.assertEqual(self.fake.calls[retry][1], seqstats.FIELD_STEP)
 
     def test_only_the_runs_own_games_are_counted(self):
-        a, beta = self.entry("casual/alpha"), self.entry("casual/beta", "owned")
+        a, beta = self.entry("casual/alpha"), self.entry("casual/beta")
         # Games saved under the key the first run comes back with, and games the page plays
         # between the field's pair runs, aren't the field run's.
         self.fake.saved_as = {"casual/beta": "e" * 64}
@@ -511,7 +519,7 @@ class RunTests(FieldTestCase):
 
     def test_a_failed_top_up_is_not_hidden_by_already_complete_matchups(self):
         a = self.entry("casual/alpha")
-        for deck_id, version in (("product/aggro", "target"), ("casual/beta", "owned")):
+        for deck_id, version in (("product/aggro", "target"), ("casual/beta", "target")):
             self.fake.add_games(a, self.entry(deck_id, version), 200)
         self.fake.fail = {"casual/gamma": "Forge couldn't play this matchup."}
         with self.assertRaisesRegex(common.ForgeError, "Forge couldn't play this matchup"):
@@ -594,7 +602,7 @@ class ViewTests(FieldTestCase):
 
     def test_the_view_numbers(self):
         a = self.entry("casual/alpha")
-        self.fake.add_games(a, self.entry("casual/beta", "owned"), 200, rate=0.7)
+        self.fake.add_games(a, self.entry("casual/beta"), 200, rate=0.7)
         self.fake.add_games(a, self.entry("casual/gamma"), 100, rate=0.4)
         found = field.view(a, self.results)
         self.assertEqual(set(found), {"deck", "format", "opponents", "average", "rating", "coverage", "last_run",
@@ -620,7 +628,7 @@ class ViewTests(FieldTestCase):
 
     def test_not_meaningful_rows_stay_out_of_the_average(self):
         a = self.entry("casual/alpha")
-        beta = self.entry("casual/beta", "owned")
+        beta = self.entry("casual/beta")
         self.fake.add_games(a, beta, 200, rate=0.7)
         self.fake.add_games(a, self.entry("casual/gamma"), 200, rate=0.4)
         meaningless = self.fake.key(a, beta)
@@ -632,7 +640,7 @@ class ViewTests(FieldTestCase):
         self.assertAlmostEqual(found["average"]["value"], rows["casual/gamma"]["rate"]["value"], places=3)
 
     def test_bradley_terry_data_uses_current_decklab_results_only(self):
-        a, beta, gamma = self.entry("casual/alpha"), self.entry("casual/beta", "owned"), self.entry("casual/gamma")
+        a, beta, gamma = self.entry("casual/alpha"), self.entry("casual/beta"), self.entry("casual/gamma")
         self.fake.add_games(a, beta, 50)
         self.fake.add_games(beta, gamma, 40)
         old = self.fake.add_games(a, gamma, 30)
@@ -652,7 +660,7 @@ class ViewTests(FieldTestCase):
 
     def test_a_not_meaningful_opponent_isnt_called_unlinked(self):
         a = self.entry("casual/alpha")
-        beta, gamma = self.entry("casual/beta", "owned"), self.entry("casual/gamma")
+        beta, gamma = self.entry("casual/beta"), self.entry("casual/gamma")
         self.fake.add_games(a, beta, 200, rate=0.7)
         self.fake.add_games(a, gamma, 200, rate=0.4)
         meaningless = self.fake.key(a, gamma)
@@ -673,65 +681,6 @@ class ViewTests(FieldTestCase):
         self.assertEqual(len(unlinked), 1)
         self.assertNotIn("Gamma", unlinked[0])
         self.assertIn("Aggro", unlinked[0].title())
-
-
-class CliTests(FieldTestCase):
-
-    def run_cli(self, *argv):
-        """(exit code, stdout, stderr) of field with argv (main() reconfigures stdout)."""
-        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n")
-        err = io.StringIO()
-        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
-            code = cli.main(["field", *argv])
-            out.flush()
-        return code, out.buffer.getvalue().decode("utf-8"), err.getvalue()
-
-    def test_dry_run_and_show(self):
-        code, out, err = self.run_cli("casual/alpha", "--dry-run", "--budget", "quick",
-                                      "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertIn("3 opponents, about 600 new games", out)
-        code, out, _ = self.run_cli("casual/alpha", "--dry-run", "--json", "--fixed", "300",
-                                    "--opponents", "product/aggro", "--results-dir", str(self.results))
-        planned = json.loads(out)
-        self.assertEqual((planned["new_games"], [p["id"] for p in planned["pairs"]]), (300, ["product/aggro"]))
-        code, out, _ = self.run_cli("casual/alpha", "--show", "--results-dir", str(self.results))
-        self.assertEqual(code, 0)
-        self.assertIn("Alpha (target) against the Constructed field: 0 of 3 opponents", out)
-        self.assertEqual(self.fake.calls, [])
-
-    def test_the_dry_run_estimates_from_the_results_folder_and_budgets_dont_mix(self):
-        asked = []
-
-        def minutes(pairs_games, results_dir=None):
-            asked.append(results_dir)
-            return (1.0, 2.0)
-        with mock.patch.object(estimate, "minutes", minutes):
-            code, out, err = self.run_cli("casual/alpha", "--dry-run", "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertEqual(asked, [str(self.results)])
-        with self.assertRaises(SystemExit) as caught:
-            self.run_cli("casual/alpha", "--dry-run", "--budget", "quick", "--fixed", "300")
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(self.fake.calls, [])
-
-    def test_a_lead_is_said_from_the_decks_side(self):
-        """The printed verdict says "behind" when the opponent leads (side 1), as the page's
-        fvVerdict does: a bare "ahead" beside a 10% row read as the deck being ahead."""
-        self.assertEqual(cli._field_verdict({"verdict": "ahead", "side": 0}), "ahead")
-        self.assertEqual(cli._field_verdict({"verdict": "ahead", "side": 1}), "behind")
-        self.assertEqual(cli._field_verdict({"verdict": "slightly_ahead", "side": 1}), "slightly behind")
-        self.assertEqual(cli._field_verdict({"verdict": "not_settled", "side": None}), "not settled")
-
-    def test_play_and_bad_names(self):
-        code, out, err = self.run_cli("casual/alpha", "--budget", "50", "--opponents", "casual/beta,casual/gamma",
-                                      "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertEqual(sorted((c[0], c[1]) for c in self.fake.calls), [("casual/beta", 50), ("casual/gamma", 50)])
-        self.assertIn("Played 100 games", out)
-        code, _, err = self.run_cli("casual/alpha", "--opponents", "casual/nope", "--results-dir", str(self.results))
-        self.assertEqual(code, 1)
-        self.assertIn("casual/nope", err)
 
 
 class OpponentEntriesTests(FieldTestCase):

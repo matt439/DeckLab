@@ -57,6 +57,7 @@ A job's status goes "queued" -> "running" -> "done" or "error".
 import collections
 from contextlib import nullcontext
 import inspect
+import secrets
 import sys
 import threading
 import time
@@ -98,6 +99,7 @@ class Job:
 
     def __init__(self, key, fn, args, stopping=None, *, planned_work=None, lock=None):
         self.key, self.fn, self.args = key, fn, args
+        self.stop_handle = "stop:" + secrets.token_hex(16)  # identifies this submission without exposing its work key
         self._stopping = stopping or threading.Event()      # the runner's, set by stop()
         self._cancelled = threading.Event()                 # set by Runner.cancel()
         self.cancelled_by = None                            # ... and who it named
@@ -204,7 +206,7 @@ class Runner:
             self._journal("interrupted", job)
             job._event.set()
 
-    def cancel(self, key, by=None):
+    def cancel(self, key, by=None, *, expected=None):
         """Stop the job for key (Stop on the page): a waiting one is taken off
         the queue and ends at once, and a running one's next report() raises
         Stopped (with by, who pressed Stop, as its "by"). Either way its error
@@ -213,7 +215,7 @@ class Runner:
         or running job to stop; False if there's none, or it has finished."""
         with self._lock:
             job = self._jobs.get(key)
-            if job is None or job.status in FINISHED:
+            if job is None or job.status in FINISHED or (expected is not None and job is not expected):
                 return False
             if not job._cancelled.is_set():
                 job.cancelled_by = by

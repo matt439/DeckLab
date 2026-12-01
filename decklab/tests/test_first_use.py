@@ -49,15 +49,14 @@ class FirstUseUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_player_choices_follow_configured_profiles_and_member_permission(self):
+    def test_a_second_home_admin_keeps_server_controls_without_collection_write_access(self):
         self.run_js("""
-          as('matt',MAY.admin);state.profiles=[PROFILES[0]];
-          same(allowedPlayers(),[['user','Matt']]);assert.equal(playerWords('wife'),'Second player');
-          state.profiles=PROFILES;same(allowedPlayers().map(p=>p[0]),['user','wife','either']);
-          as('user1',MAY.user1);same(allowedPlayers(),[['wife','User1']]);
-          state.profiles=[{id:'shared',name:'Shared',plays_as:'either',space:'home',role:'member'}];
-          state.profile=state.profiles[0];state.may={home_player:'either',create:[{space:'home',player:'either'}]};
-          same(allowedPlayers(),[['either','Shared']]);assert.equal(newDeckPlayer('home'),'either');
+          state.profile={id:'other',space:'home',role:'admin',collector:false};
+          state.may=deriveMay(state.profile);
+          assert.equal(state.may.admin,true);
+          for (const action of ['orders','receipts','products','accessories']) assert.equal(mayDo(action),false);
+          assert(!canPackCollection('home'));assert(!canEditDeck({id:'casual/home'}));same(createTargets(),[]);
+          state.may={admin:true,see_accessories:true};assert(!mayDo('accessories'));
         """)
 
     def test_empty_collection_has_one_entry_and_four_reviewed_methods(self):
@@ -102,10 +101,11 @@ class FirstUseUiTests(unittest.TestCase):
         self.run_js("""
           as('user2',MAY.user2);api=()=>{throw new Error('Help must not read records');};showTerminology();
           assert.equal(main.querySelector('h1').textContent, 'Help');
-          for(const word of ['Idea','Building','Planned list','Alternative list','Packed in this box',
-            'Check copies at home','Use recorded collection','Availability needs updating'])assert(main.textContent.includes(word));
+          for(const word of ['Idea','Building','Planned list','Alternative list','Packed in this box','Pack decks',
+            'Check copies at home','Purchase list','Archived availability table','choose Analysis',
+            'before you own its cards','Test this deck','Test this change','XMage'])assert(main.textContent.includes(word));
           const helpLinks=main.querySelectorAll('dd').flatMap(entry=>entry.querySelectorAll('a').map(link=>link.getAttribute('href')));
-          same(helpLinks,['#/collection?view=map','#/library?status=built','#/library?tables=1','#/matchups']);
+          same(helpLinks,['#/collection','#/collection?view=map','#/collection?view=rows','#/library?status=built','#/shopping','#/library']);
           const missing=forgeBox({ready:false,installed:false,problem:'private local error'}).textContent;
           assert(missing.includes('Simulations are optional'));assert(missing.includes('SELF-HOSTING.md step 8'));
           assert(!missing.includes('private local error'));assert(!missing.includes("until it's fixed"));

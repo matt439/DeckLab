@@ -647,13 +647,12 @@ class PageTests(EngineCase):
             f"cardStatsCoverage({json.dumps(stats(old=200, of=200, other_engine_games=3600))}, true)",
             f"{stub}deckCardStats({json.dumps(dict(current, cards=stats(other_engine_games=3600)))}, 'target list')"])
         self.assertEqual(only, "No per-card numbers yet.This list's 3,600 games were played with an earlier engine, or "
-                               "without the card log, and these numbers count only today's engine's games. Play more "
-                               "games, or replay those matchups with today's engine, to get some.")
+                               "without the card log, and these numbers count only today's engine's games.")
         self.assertTrue(one.startswith("No per-card numbers yet.This list's 1 game was played with an earlier engine"), one)
         self.assertEqual(some, "From this list's 400 games, across 1 matchup, every one with card data. 3,600 more of "
                                "this list's games were played with an earlier engine, or without the card log, so "
-                               "they're left out: replaying those matchups with today's engine plays them again.")
-        self.assertTrue(also_old.endswith("Play more games to get some. 3,600 more were played with an earlier "
+                               "they're left out.")
+        self.assertTrue(also_old.endswith(" 3,600 more were played with an earlier "
                                           "engine, or without the card log, so they're left out."), also_old)
         self.assertEqual(page, "How its cards played" + only)
         self.assertNotIn("played with the card log,", page)
@@ -696,8 +695,7 @@ class PageTests(EngineCase):
         self.assertIn("Earlier engine", row_earlier)
         # While every result is an earlier engine's, rows carry no tag: one line above the list says it once.
         self.assertNotIn("Earlier engine", untagged)
-        self.assertEqual(line, "Every result here was played with an earlier version of Forge's engine. Playing a "
-                               "matchup again starts a new result with today's.")
+        self.assertEqual(line, "Every result here was played with an earlier version of Forge.")
         self.assertEqual(none, "null")
         # Said once: "Got it" dismisses it on this device, and then it isn't shown again (nor the pair page's
         # sentence under Play with today's engine).
@@ -748,26 +746,17 @@ class PageTests(EngineCase):
         one_links, two_links = _run_page([f"{links}(earlierBox({json.dumps({'earlier': keys})})).join('|')"
                                           for keys in cases[1:]])
         self.assertEqual(none, "")
-        self.assertEqual(one, "These two lists were played with an earlier engine (see that result); games played "
-                              "now go into a new result with today's engine.")
-        self.assertEqual(two, "These two lists were played with earlier engines (see results 1, 2); games played "
-                              "now go into a new result with today's engine.")
+        self.assertEqual(one, "These two lists were played with an earlier engine (see that result).")
+        self.assertEqual(two, "These two lists were played with earlier engines (see results 1, 2).")
         self.assertEqual(one_links, f"#/matchup?key={'a' * 64} see that result")
         self.assertEqual(two_links, f"#/matchup?key={'a' * 64} earlier result 1|#/matchup?key={'b' * 64} earlier result 2")
 
-    def test_play_more_on_an_earlier_engines_result(self):
+    def test_earlier_engine_result_only_links_to_the_two_decks(self):
         side = {"id": "casual/a", "version": "target", "title": "A", "current": True}
-        data = {"key": "k" * 64, "format": "Constructed", "sides": [side, dict(side, id="casual/b", title="B")],
-                "choices": [200, 800], "default_games": 800, "status": "done",
-                "result": {"engine": {"kind": "v1", "run_version": 1, "current": False, "words": "old"}}}
-        text, = _run_page([f"actionsPart({{}}, {json.dumps(data)}).textContent"])
-        self.assertIn("This result was played with an earlier engine. Playing more starts a new result with today's "
-                      "engine; this one stays as it is.", text)
-        self.assertIn("Simulate with today's engine", text)       # wave 3: an adaptive run by default (test_web)
-        data["result"]["engine"]["current"] = True
-        text, = _run_page([f"actionsPart({{}}, {json.dumps(data)}).textContent"])
-        self.assertIn("Simulate more games", text)
-        self.assertNotIn("earlier engine", text)
+        data = {"sides": [side, dict(side, id="casual/b", title="B")],
+                "result": {"engine": {"kind": "v1", "current": False}}}
+        text, = _run_page([f"actionsPart({json.dumps(data)}).textContent"])
+        self.assertEqual(text, "Open AOpen B")
 
 
 # ============================================================ wave 3: id_version 2, pilots and per-list overrides

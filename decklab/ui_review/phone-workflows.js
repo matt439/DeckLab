@@ -1,11 +1,11 @@
 'use strict';
-// Phone interactions on the disposable fixture. Only the packing preview and initial ticks use POST.
+// Phone interactions on the disposable fixture with a render-only packing checklist.
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {run} = require('./common.js');
+const {adaptChecklist} = require('./checklist-adapter.js');
 
 const COMMANDER = 'commander/woodland-council';
-const DUEL = 'casual/safari-fixture';
 
 async function capture(review, page, result, name, anchor) {
   if (anchor) await anchor.evaluate(node => {
@@ -117,7 +117,8 @@ async function deckCards(review, page, result) {
   await sheet.getByRole('heading', {name: 'Substitute cards for Harmonize'}).waitFor();
   assert.match(await sheet.innerText(), /1 free/);
   assert.match(await sheet.innerText(), /1 on the way/);
-  assert.match(await sheet.locator('a[href*="swap="]').getAttribute('href'), /v=owned/);
+  const propose = sheet.getByRole('link', {name: 'Propose a substitute'});
+  assert.equal(new URLSearchParams((await propose.getAttribute('href')).split('?')[1]).get('v'), 'target');
   await capture(review, page, result, 'substitute-choice');
   await page.keyboard.press('Escape');
   await rows.filter({hasText: 'SFT 99'}).getByRole('button', {name: '2 substitutes for Harmonize'}).click();
@@ -141,9 +142,8 @@ async function packing(review, page, result) {
     assert(response.ok(), 'Synthetic preselected plan could not be read');
     return route.fulfill({json: await response.json()});
   });
-  await page.route('**/api/assembly/ticks', route => {
-    assert(!(route.request().postDataJSON().changes || []).length, 'Review tried to change a packing tick');
-    return route.fulfill({json: {ticks: []}});
+  await adaptChecklist(page, checklist => {
+    assert(!(checklist?.ticks || []).length, 'Review tried to change a packing tick');
   });
   await navigate(review, page, result.spec, '/#/assembly');
   const choose = page.getByRole('button', {name: 'Choose decks', exact: true});
@@ -166,6 +166,7 @@ async function packing(review, page, result) {
   await dialog.waitFor({state: 'hidden'});
   const empty = await page.context().newPage();
   review.observe(empty, result.page_errors, result.http_errors);
+  await adaptChecklist(empty);
   await empty.route('**/api/assembly?*', route => route.fulfill({json: {
     choices: [], decks: [], selections: [], ready: true, warnings: [], rows: [], totals: {},
   }}));
@@ -175,97 +176,79 @@ async function packing(review, page, result) {
 }
 
 async function simulations(review, page, result) {
-  const board = structuredClone(require('./data/board-commander.json'));
-  const original = board.rows[0];
-  original.deck.id = COMMANDER;
-  const noResult = state => ({...original, state, overall: null, of: 20, played: 0, games: 0,
-    deck: {...original.deck, id: 'commander/synthetic-' + state, title: 'Synthetic ' + state},
-    before: null, older: null, notes: [], updated: null});
-  board.rows.push(noResult('untested'), {...noResult('done'), played: 1, games: 12});
-  await page.route('**/api/gauntlet/board?*', route => route.fulfill({json: board}));
-  await page.route('**/api/gauntlet?*', route => route.fulfill({json: {
-    deck: original.deck, is_standard: true, sample: {decks: 20}, default_budget: 'fixed:100',
-    budgets: {'fixed:100': {new_games: 200, minutes: [3, 5]}},
-  }}));
-  await navigate(review, page, result.spec, '/#/matchups?view=popular');
-  const tested = page.locator('.gb-row[data-deck="' + COMMANDER + '"]');
-  await tested.waitFor();
-  assert.match(await tested.innerText(), /average win rate/i);
-  assert.match(await tested.innerText(), /estimated range/i);
-  assert(!/95%/.test(await tested.innerText()), 'Confidence level repeated as a row figure');
-  const help = page.locator('.gb-help');
-  await help.locator('summary').click();
-  await help.getByText(/95% confidence interval/).waitFor();
-  await help.locator('summary').click();
-  assert.match(await page.locator('.gb-row[data-state=partial]').innerText(), /partly tested/i);
-  assert.match(await page.locator('.gb-row[data-state=stale_list]').innerText(), /earlier|previous|before|older|changed/i);
-  assert.equal(await page.locator('.gb-row[data-state=unreadable] .gb-actions button').count(), 0);
-  const untested = page.locator('.gb-row[data-state=untested]');
-  assert.match(await untested.innerText(), /Untested/);
-  assert.match(await untested.locator('.gb-actions button').innerText(), /Test deck/);
-  assert.equal(await untested.locator('.gb-art img').count(), 0, 'Unlisted deck loaded another deck’s art');
-  assert(await untested.locator('.gb-art').isVisible(), 'Missing authorised art has no identity fallback');
-  assert.match(await page.locator('.gb-row[data-deck="commander/synthetic-done"]').innerText(), /no usable win rate/i);
-  await capture(review, page, result, 'popular-decks', tested);
-  result.board = await page.locator('.gb-row').evaluateAll(rows => rows.map(row => ({
-    title: row.querySelector('.gb-title').innerText, state: row.dataset.state,
-    height: Math.round(row.getBoundingClientRect().height),
-    top: Math.round(row.getBoundingClientRect().top),
-  })));
-  await tested.locator('.gb-actions button').click();
-  const estimate = page.locator('dialog[open]');
-  await estimate.getByText(/200 new games/).waitFor();
-  await estimate.getByRole('button', {name: 'Cancel'}).click();
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await navigate(review, page, result.spec, review.config.ready.routes.home_variant);
+  const verdict = page.locator('.vt-verdict');
+  await verdict.waitFor();
+  assert.match(await verdict.innerText(), /against the sampled popular decks/);
+  const how = verdict.locator('.vt-how');
+  await how.locator('summary').click();
+  assert.match(await how.innerText(), /200 games a deck/);
+  await how.locator('summary').click();
+  const opponents = page.locator('.vt-rows').filter({has: page.locator('.vt-list')});
+  assert.match(await opponents.innerText(), /Red Burn/);
+  assert.match(await opponents.innerText(), /Izzet Shocks/);
+  assert.match(await opponents.locator('.vt-row-dropped').innerText(), /opponent list could not be read/);
+  await capture(review, page, result, 'paired-result', verdict);
 }
 
-async function realPlay(review, page, result) {
-  const go = id => navigate(review, page, result.spec, '/#/play?id=' + id + '&action=start');
-  await go(COMMANDER);
-  const modes = page.locator('.play-modes');
-  await modes.waitFor();
-  assert.equal(await modes.getByRole('button', {name: 'Commander pod', exact: true}).getAttribute('aria-pressed'), 'true');
-  const pod = page.locator('[data-play-pod-action=start]');
-  await pod.waitFor();
-  await page.waitForFunction(() => document.activeElement === document.querySelector('[data-play-pod-action=start]'));
-  assert.equal(await page.locator('[data-play-start]:visible').count(), 0);
-  await capture(review, page, result, 'pod-launcher');
-  await pod.click();
-  await page.getByRole('button', {name: 'Start pod counter', exact: true}).click();
-  const counter = page.locator('dialog.pod-life-counter[open]');
-  const close = counter.getByRole('button', {name: 'Close', exact: true});
-  await close.click();
-  const resume = page.getByRole('button', {name: 'Resume pod counter', exact: true});
-  await resume.waitFor();
-  assert(await resume.evaluate(button => !!(button.compareDocumentPosition(document.querySelector('.play-modes')) &
-    Node.DOCUMENT_POSITION_FOLLOWING)), 'Resume follows the new-game choices');
-  await resume.click();
-  await close.click();
-  await go(DUEL);
-  const start = page.locator('[data-play-start]');
-  await start.waitFor();
-  await page.waitForFunction(() => document.activeElement === document.querySelector('[data-play-start]'));
-  const secondary = page.locator('.play-duel-record > summary');
-  assert(await secondary.isVisible());
-  assert.equal(await secondary.locator('..').getAttribute('open'), null);
-  assert.equal(await page.locator('#play-games-title').innerText(), 'Game history');
-  await secondary.click();
-  assert.equal(await secondary.locator('..').getAttribute('open'), '');
-  await capture(review, page, result, 'duel-record', secondary);
-  await page.getByLabel('Show games with').selectOption('');
-  await page.waitForURL(url => url.hash === '#/play?history=all');
-  await page.waitForFunction(() => document.activeElement?.id === 'play-games-title');
+async function historyDownload(review, page, result) {
+  const member = result.spec.workflow === 'member-history';
+  // A bookmarked game launcher should also lead the returning player to their archive.
+  await navigate(review, page, result.spec, member ? '/#/help' : '/#/play?id=' + COMMANDER + '&action=start');
+  await page.waitForURL(url => url.hash === '#/help');
+  const button = page.getByRole('button', {name: 'Download game history (JSON)', exact: true});
+  await button.waitFor();
+  assert.equal(await page.locator('a[href^="#/play"]').count(), 0);
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.equal(file.suggestedFilename(), 'decklab-game-history.json');
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const archive = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(archive.version, 1);
+  assert.deepEqual(archive.warnings, []);
+  assert.equal(archive.games.length, 1);
+  const [duel] = archive.games;
+  assert.equal(duel.id, '00000000000000000000000000000001');
+  const ownDeck = member ? 'user2/casual/member-fixture' : COMMANDER;
+  assert(duel.sides.some(side => side.id === ownDeck && side.sections));
+  assert.equal(duel.notes, member ? '' : 'Fixture game notes');
+  if (!member) {
+    assert(duel.sides.some(side => side.hidden && !side.sections));
+    assert(!JSON.stringify(archive).includes('user2/casual/member-fixture'));
+  }
+  await capture(review, page, result, 'history-download-' + (member ? 'member' : 'home'), button);
+
+  await navigate(review, page, result.spec, '/#/deck?id=' + COMMANDER);
+  await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+  const checks = page.locator('.commander-readiness');
+  await checks.waitFor();
+  const night = checks.locator('.commander-night');
+  if (member) {
+    assert.equal(await night.count(), 0, 'Public deck exposed household venue notes');
+  } else {
+    await night.getByRole('heading', {name: 'Fixture Commander night'}).waitFor();
+    const notes = await night.innerText();
+    for (const fact of ['Fixture hall', 'Bracket 2', 'Brackets 1–3', 'Discuss optional rules before play.']) {
+      assert(notes.includes(fact), 'Commander checks omitted ' + fact);
+    }
+    await night.getByRole('link', {name: 'Edit venue notes'}).click();
+    await page.waitForURL(url => url.hash === '#/settings?part=commander-night');
+    const form = page.locator('#commander-night-settings form');
+    await form.waitFor();
+    assert.equal(await form.locator('#night-venue').inputValue(), 'Fixture hall');
+  }
 }
 
 run('phone-workflows', async review => {
   review.report.results = [];
   const layouts = [{width: 393, height: 852, theme: 'light'}, {width: 320, height: 700, theme: 'dark'}];
   if (!review.options.smoke) layouts.push({width: 320, height: 700, theme: 'dark', large: true});
-  const workflows = {cards: deckCards, 'private-inventory': deckCards, packing, simulations, play: realPlay};
+  const workflows = {cards: deckCards, 'private-inventory': deckCards, packing, simulations,
+    'home-history': historyDownload, 'member-history': historyDownload};
   for (const layout of layouts) for (const [workflow, walk] of Object.entries(workflows)) {
-    const spec = {...layout, coarse: true, workflow};
+    const spec = {...layout, coarse: true, workflow, acceptDownloads: workflow.endsWith('-history')};
     const result = {spec, status: 'failed', page_errors: [], http_errors: [], captures: []};
-    review.select(workflow === 'private-inventory' ? 'user2' : 'matt');
+    review.select(['private-inventory', 'member-history'].includes(workflow) ? 'user2' : 'matt');
     const context = await review.context(spec);
     try {
       const page = await context.newPage();

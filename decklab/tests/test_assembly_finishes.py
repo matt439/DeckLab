@@ -31,8 +31,3 @@ class AssemblyFinishesTests(PreparationCase):
         self.assertEqual(target["finishes"], {"Llanowar Elves": [{"finish": "foil", "quantity": 1}]})
         self.assertEqual(target["returns"], [{"name": "Elvish Mystic", "quantity": 1},
                                              {"name": "Llanowar Elves", "quantity": 2}])
-        owned = self.preview(("a", "owned"))["decks"][0]
-        self.assertEqual(owned["finishes"], {
-            "Llanowar Elves": [{"finish": "nonfoil", "quantity": 3}],
-            "Elvish Mystic": [{"finish": "etched", "quantity": 1}]})
-        self.assertEqual(owned["returns"], [])

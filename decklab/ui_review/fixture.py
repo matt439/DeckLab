@@ -25,7 +25,7 @@ MEMBER = "user2/casual/member-fixture"
 HOME_TEST = "a" * 64
 MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
-PROFILES = ("matt", "user2")
+PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
@@ -128,10 +128,6 @@ def variant_payload(member=False, case="complete"):
     return answer
 
 
-def board_payload(fmt):
-    return _template("board-commander" if fmt == "commander" else "board-constructed")
-
-
 def pair_payload(case="complete"):
     answer = _template("pair")
     if case == "stale":
@@ -173,9 +169,18 @@ def _seed_kept_draft(fixture):
                "promotionAccepted": None, "promotionAcknowledged": None, "promotionUnavailable": False,
                "prose": copy.deepcopy(prose), "markCurrent": False}
     fixture.state.deck_draft_put("matt", HOME, "target", content, 0, device="Synthetic review device")
+    legacy = copy.deepcopy(content)
+    legacy["prose"]["notes"] = "Private former player draft"
+    legacy["fields"]["player"] = "wife"
+    fixture.state.deck_draft_put("user1", HOME, "target", legacy, 0, device="Synthetic former player device")
+    fixture.state.new_deck_draft_put("user1", "home", "", legacy, 0, device="Synthetic former player device")
+    fixture.state._original_kit_notes = {
+        "user1": [{"id": "fixture-box", "name": "Box", "notes": "Former owner's accessory note"}],
+        "matt": [{"id": "fixture-sleeves", "name": "Sleeves", "notes": "Collector's original note"}],
+    }
 
 
-def _install_handler(fixture, runtime, run_id):
+def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -190,7 +195,26 @@ def _install_handler(fixture, runtime, run_id):
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
-                if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements", "/api/goldfish/what-if"}:
+                if precon_ideas and self.command == "POST" and path in {
+                    "/api/decks", "/api/precons/add", "/api/precons/trial/keep",
+                }:
+                    return super()._route()
+                if buying and self.command == "POST" and path in {
+                    "/api/shopping/queue/combined", "/api/shopping/queue", "/api/shopping/order/preview",
+                    "/api/shopping/order/apply", "/api/receipt/preview", "/api/receipt/apply",
+                    "/api/assembly/preview", "/api/assembly/checklist", "/api/profiles/matt/deck-checklist",
+                }:
+                    return super()._route()
+                if evaluation and self.command == "POST" and path in {
+                    "/api/decklist/parse", "/api/decks", "/api/deck/draft", "/api/deck/save", "/api/collection/save",
+                }:
+                    return super()._route()
+                if packing and self.command == "POST" and path in {
+                    "/api/assembly/preview", "/api/assembly/checklist", "/api/assembly/built",
+                    "/api/accessories/assign", "/api/deck/save",
+                }:
+                    return super()._route()
+                if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements"}:
                     raise ApiError(403, "This synthetic review fixture permits only reads and dry-run deck checks.")
                 return super()._route()
             if path == "/_ui_review/ready":
@@ -233,13 +257,7 @@ def _install_handler(fixture, runtime, run_id):
                            if case == "running" else [])
                 return self._send_json(200, {"running": running, "results": [], "choices": [200, 400, 800, 1600, 3200],
                                              "default_games": 800, "forge": FORGE, "workers": 1, "batch_size": 25})
-            if path == "/api/gauntlet/board":
-                if case == "failed":
-                    return self._send_json(503, {"error": "Synthetic fixture: popular board unavailable."})
-                return self._send_json(200, board_payload(query.get("format", ["commander"])[0]))
-            if path == "/api/library/forge":
-                return self._send_json(200, {"decks": {}, "forge": FORGE})
-            if path in {"/api/field", "/api/variants"}:
+            if path == "/api/variants":
                 return self._send_json(200, {"results": [], "tests": [], "rows": [], "forge": FORGE})
             if path == "/api/gauntlet/summary":
                 return self._send_json(200, {"overall": None, "played": 0, "of": 20, "games": 0})
@@ -255,7 +273,8 @@ def _install_handler(fixture, runtime, run_id):
 
 
 @contextlib.contextmanager
-def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
+def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
+                   buying=False, precon_ideas=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -270,13 +289,31 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
     from decklab.safari.fixture import FixtureServer
 
     config = copy.deepcopy(fixture_data.CONFIG)
+    config["profiles"].append({"id": "user1", "name": "User1", "role": "member", "space": "home",
+                               "plays_as": "wife", "emails": ["user1@example.com"]})
     config["profiles"].append({"id": "user2", "name": "User2", "role": "member", "space": "user2",
                                "emails": ["user2@example.com"]})
     from . import composition_data
     original_rows = fixture_data.card_rows
+    original_seed = fixture_data.seed
+
+    def seed_cards(root):
+        original_seed(root)
+        if evaluation:
+            composition_data.seed_role_tags(root)
+
+    def card_rows():
+        rows = composition_data.card_rows(original_rows, evaluation=evaluation)
+        if buying:
+            original = next(row for row in rows if row["name"] == "Synthetic spare Elf")
+            original["prices"] = {"usd": "3.00"}
+            rows.append(dict(original, id="review-printing-12", collector_number="12", prices={"usd": "1.00"}))
+        return rows
+
     with mock.patch.object(fixture_data, "CONFIG", config), \
-            mock.patch.object(fixture_data, "card_rows", lambda: composition_data.card_rows(original_rows)), \
-            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer() as fixture:
+            mock.patch.object(fixture_data, "seed", seed_cards), \
+            mock.patch.object(fixture_data, "card_rows", card_rows), \
+            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer(allow_precons=precon_ideas) as fixture:
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
             lifecycle["fixture"] = fixture
@@ -285,12 +322,16 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
         text = text.replace("## Notes\n", "## Notes\n\n### Game plan\n\n"
                             "Develop mana with the Elves, then use the extra mana for your threats.\n", 1)
         home_path.write_text(text, encoding="utf-8")
-        member_path = fixture.root / "magic/people/user2/decks/casual/member-fixture.md"
-        member_path.parent.mkdir(parents=True, exist_ok=True)
-        member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck").replace(
-            "- **Played by:** user\n", "")
-        member_path.write_text(member_text, encoding="utf-8")
-        (fixture.root / "magic/people/user2/collection.csv").write_text(fixture_data.COLLECTION, encoding="utf-8")
+        fixture.inventory._remember(HOME, text, "matt", "Create synthetic UI fixture", "A")
+        member_root = fixture.root / "magic/people/user2"
+        member_root.mkdir(parents=True, exist_ok=True)
+        if not evaluation:
+            member_path = member_root / "decks/casual/member-fixture.md"
+            member_path.parent.mkdir(parents=True, exist_ok=True)
+            member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck")
+            member_path.write_text(member_text, encoding="utf-8")
+            fixture.inventory._remember(MEMBER, member_text, "matt", "Create synthetic UI fixture", "A")
+        (member_root / "collection.csv").write_text(fixture_data.COLLECTION, encoding="utf-8")
         from decklab.lib import purchases
         from decklab.lib.state import Actor
 
@@ -298,13 +339,15 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
         fixture.state._seeded_mode["mode"] = "everyone"  # UI branches only; every simulation mutation is refused.
         fixture.state.visibility_set("home", "decks", True, Actor("matt", "Matt"),
                                      "Synthetic fixture public-deck control")
+        fixture.state.commander_night_put(
+            {"name": "Fixture Commander night", "venue": "Fixture hall", "target_bracket": 2,
+             "published_min": 1, "published_max": 3, "house_rules": "Discuss optional rules before play.",
+             "checked_on": "2000-01-01"}, 0, Actor("matt", "Matt"), "Seed fixture venue notes")
         for name in ("Llanowar Elves", "Forest"):
             fixture.state.wishlist_add("matt", {"name": name, "set": "", "number": "",
                 "notes": "Synthetic saved note: keep me after Zoom.",
                 "source": "magic/buylists/2000-01-01-synthetic-suggestions.md"},
                 Actor("matt", "Matt"), "Seed disposable review wishlist")
-        for deck_id, body in ((HOME, text), (MEMBER, member_text)):
-            fixture.inventory._remember(deck_id, body, "matt", "Create synthetic UI fixture", "A")
         composition_data.seed(fixture, text)
         # Public reduced EDHREC cache inside this disposable runtime; Cuts never fetches it.
         from decklab.lib import config as app_config, edhrec
@@ -321,9 +364,25 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
         family_data.seed(fixture)
         from . import receipt_data
         receipt_data.seed(fixture)
+        if packing or buying:
+            from .packing_data import seed
+            seed(fixture)
+        if buying:
+            from shutil import copyfile
+            from decklab.lib import cards
+            cards.load(cards.INDEX_FILE)["bulk"]["default_cards"] = "2000-01-01"
+            cards.FX_FILE.write_text(json.dumps({"to": "AUD", "rate": 1.0, "date": "2000-01-01"}), encoding="utf-8")
+            for source in (fixture.root / "decklab/data/images").glob("*/sft/11.jpg"):
+                copyfile(source, source.with_name("12.jpg"))
         (runtime / "profile.txt").write_text("matt\n", encoding="utf-8")
         (runtime / "case.txt").write_text("complete\n", encoding="utf-8")
-        _install_handler(fixture, runtime, run_id)
+        if evaluation:
+            composition_data.seed_evaluation(fixture)
+        if precon_ideas:
+            from .precon_data import seed
+            seed(fixture)
+        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation,
+                         buying=buying, precon_ideas=precon_ideas)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -333,7 +392,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
                          "stop_file": str(runtime / "stop"),
                          "routes": {"home_variant": f"/#/variant?test={HOME_TEST}",
                                     "member_variant": f"/#/variant?test={MEMBER_TEST}",
-                                    "board": "/#/matchups?view=popular", "pair": f"/#/matchup?key={PAIR_KEY}",
+                                    "pair": f"/#/matchup?key={PAIR_KEY}",
                                     "editor": "/#/edit?id=casual%2Fsafari-fixture&v=target",
                                     "wishlist": "/#/wishlist", "library": f"/#/library?deck={HOME}",
                                     "populated_library": f"/#/library?deck={composition_data.COMMANDER}",
@@ -352,6 +411,10 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
+    parser.add_argument("--packing", action="store_true", help="Seed writable disposable packing checklists")
+    parser.add_argument("--evaluation", action="store_true", help="Seed a full box and an empty personal collection")
+    parser.add_argument("--buying", action="store_true", help="Seed competing decks and allow disposable shopping changes")
+    parser.add_argument("--precon-ideas", action="store_true", help="Seed a published list and an existing trial deck")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -362,7 +425,9 @@ def main(argv=None):
     cleanup = {"fixture_type": FIXTURE_TYPE, "run_id": args.run_id, "stopped": False,
                "temporary_root_removed": False}
     try:
-        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True) as fixture:
+        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
+                            packing=args.packing, evaluation=args.evaluation, buying=args.buying,
+                            precon_ideas=args.precon_ideas) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

@@ -14,19 +14,7 @@ from decklab.tests.test_workspace_ui import NODE, WEB, RUNNER
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class FeatureUiTests(unittest.TestCase):
     def run_js(self, code):
-        setup = """
-          const featureTicks = new Set();
-          const featureApi = apiWrite;
-          apiWrite = async (path,body,...rest) => {
-            if (path !== '/api/assembly/ticks') return featureApi(path,body,...rest);
-            for (const change of body.changes || []) {
-              if (change.done) featureTicks.add(change.id); else featureTicks.delete(change.id);
-            }
-            return {ticks:body.ids.filter(id => featureTicks.has(id))};
-          };
-          const packingSettle = async () => { for (let i=0;i<32;i++) await null; };
-        """
-        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), setup + code, True]),
+        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), code, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -72,25 +60,23 @@ class FeatureUiTests(unittest.TestCase):
           // The nine-button row is gone: the shell's nav (core.js's ROUTES) has every page, under one name each.
           for(const name of ['Accessories','Plan decks','Played games','Activity']) assert(!main.textContent.includes(name), name);
           same([...navRoutes('main'), ...navRoutes('more')].map(r => r.label),
-            ['Decks','Collection','Shopping','At the table','Simulate','Pack decks together','Tokens',
-              'Sleeves & boxes','Wishlist','Changes & undo','Help']);
+            ['Decks','Collection','Shopping','Wishlist','Changes & undo','Help']);
           assert.equal(main.querySelector('#filter-readiness').value,'ready');
           let seen=[];
           showCollection=()=>seen.push('collection'); showAssembly=()=>seen.push('assembly');
-          showPlay=()=>seen.push('play'); showHistory=()=>seen.push('history'); showReceipt=()=>seen.push('receipt');
+          showHistory=()=>seen.push('history'); showReceipt=()=>seen.push('receipt');
           showAccessories=()=>seen.push('accessories'); showTokens=()=>seen.push('tokens');
           showActivity=()=>seen.push('activity');
           editor=null;
-          for(const hash of ['#/collection','#/assembly','#/play','#/history?id=casual/a','#/receipt?order=a',
+          for(const hash of ['#/collection','#/assembly','#/history?id=casual/a','#/receipt?order=a',
                              '#/accessories','#/tokens','#/activity']) {
             location.hash=hash; route();
           }
-          same(seen,['collection','assembly','play','history','receipt','accessories','tokens','activity']);
-          // #/testing opens Simulate (#/matchups) at the canonical address with its query kept.
-          const replaced=[];history.replaceState=(s,t,url)=>replaced.push(url);
-          let shown=null;showMatchups=(params)=>{shown=params.get('view');};
+          same(seen,['collection','assembly','history','receipt','accessories','tokens','activity']);
+          const replaced=[]; history.replaceState=(s,t,url)=>replaced.push(url);
+          showLibrary=(params)=>seen.push(params.get('sort'));
           location.hash='#/testing?view=popular'; route();
-          assert.equal(shown,'popular'); same(replaced,['#/matchups?view=popular']);
+          assert.equal(seen.at(-1),'popular'); same(replaced,['#/library?sort=popular']);
         """)
 
     def test_assembly_verified_single_sided_token_label(self):
@@ -191,10 +177,13 @@ class FeatureUiTests(unittest.TestCase):
           }
         """)
 
-    def test_packing_plan_steps_tiles_progress_and_shared_ticks(self):
+    def test_packing_plan_steps_tiles_progress_and_private_checklist(self):
         self.run_js("""
           window.matchMedia('(min-width: 1000px)').matches = true;
           clear(main);
+          state.profile = {id:'matt', name:'Matt', space:'home', role:'admin'};
+          location.hash = '#/assembly?deck=casual%2Fb&version=target';
+          const packingSettle = async () => { for (let i=0;i<32;i++) await null; };
           const saved = {};
           window.localStorage = {getItem: k => (k in saved ? saved[k] : null), setItem: (k, v) => { saved[k] = String(v); },
             removeItem: k => { delete saved[k]; }};
@@ -207,7 +196,22 @@ class FeatureUiTests(unittest.TestCase):
                                  {id:'casual/b',title:'B',status:'building',versions:['target','owned']}],
             decks:[deck],rows:[],ready:false,counts_confirmed:true,unresolved:[],warnings:[],note:'A plan.',token_note:'',
             totals:{waiting:1,missing:1},tokens:[],token_plan:[],cards:{Elves:card('Elves'),Bolt:card('Bolt'),Forest:card('Forest')}};
-          drawAssembly(data, routeToken); await packingSettle();
+          data.plan_key = '1'.repeat(64);
+          data.selections = [{id:deck.id, version:deck.version}];
+          let record = {space:'home', revision:0, checklist:null};
+          api = async path => {
+            if (path === '/api/assembly/checklist') return structuredClone(record);
+            assert(path.startsWith('/api/assembly?'));
+            return structuredClone(data);
+          };
+          apiWrite = async (path, body) => {
+            if (path === '/api/assembly/preview') return structuredClone(data);
+            assert.equal(path,'/api/assembly/checklist'); assert.equal(body.expect,record.revision);
+            record = {space:'home',revision:record.revision+1,checklist:structuredClone(body.checklist)};
+            return structuredClone(record);
+          };
+          const open = async () => { await showAssembly(parseHash().params,routeToken); await packingSettle(); };
+          await open();
           const steps = main.querySelectorAll('.pack-step');
           same(steps.map(s => s.querySelector('.pack-step-n').textContent), ['1','2','3','4','5']);
           assert(steps.every(s => s.querySelector('.pack-step-n').getAttribute('aria-hidden') === 'true'));
@@ -239,8 +243,9 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(tiles[0].querySelector('.pack-tick').getAttribute('aria-pressed'), 'true');
           assert.equal(progress(), 'Pulled 2 of 24 cards');
           assert.equal(clearTicks().disabled, false);
-          assert.equal(featureTicks.size,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
-          clear(main); drawAssembly(data, routeToken); await packingSettle();
+          assert.equal(record.checklist.ticks.length,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
+          location.hash = '#/assembly';
+          await open();
           assert.equal(main.querySelector('.pack-tick').getAttribute('aria-pressed'), 'true');
           assert.equal(progress(), 'Pulled 2 of 24 cards');
           // Clear takes every tick off, with Undo to put them back.
@@ -250,24 +255,26 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(saved['decklab.packing.casual/b:target'], undefined);
           undo(); await packingSettle();
           assert.equal(progress(), 'Pulled 2 of 24 cards');
-          assert.equal(featureTicks.size,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
+          assert.equal(record.checklist.ticks.length,1); assert.equal(saved['decklab.packing.casual/b:target'],undefined);
           // Tasks stay unchanged while a different deck choice is being worked out.
           const box = main.querySelectorAll('input').find(b => b.parentNode.textContent === 'A');
           box.checked = true; box.fire('change');
           main.querySelectorAll('.pack-tick')[1].click();
           assert.equal(saved['decklab.packing.casual/a:target,casual/b:target'], undefined);
-          assert.equal(featureTicks.size,1);
-          // Storage that throws (a private window) never breaks shared progress.
-          featureTicks.clear();
+          assert.equal(record.checklist.ticks.length,1);
+          // The private checklist also works when browser storage is unavailable.
+          record = {space:'home',revision:record.revision+1,checklist:null};
           window.localStorage = {getItem() { throw new Error('blocked'); }, setItem() { throw new Error('blocked'); },
             removeItem() { throw new Error('blocked'); }};
-          clear(main); drawAssembly(data, routeToken); await packingSettle();
+          location.hash = '#/assembly?deck=casual%2Fb&version=target';
+          await open();
           main.querySelector('.pack-tick').click(); await packingSettle();
           assert.equal(progress(), 'Pulled 2 of 24 cards');
         """)
 
     def test_packing_plan_decks_come_from_a_checklist(self):
         self.run_js("""
+          state.profile = {id:'matt', name:'Matt', space:'home', role:'admin'};
           window.matchMedia('(min-width: 1000px)').matches = true;
           clear(main);
           const posts = [];
@@ -298,14 +305,11 @@ class FeatureUiTests(unittest.TestCase):
           sheet.querySelector('.pack-show-plan').click();assert(!sheet.isConnected);
           assert(!chooser.isConnected);assert(document.activeElement===main.querySelector('.pack-chooser-launcher'));
           media.matches=true;media.fire('change');assert(main.contains(chooser));
-          // A deck with two lists offers them once it's chosen.
-          const alternative = main.querySelectorAll('button').find(b => b.textContent === 'Alternative list');
-          alternative.click(); flushTimers(); await null; await null;
-          same(posts.at(-1)[1].decks[1], {id:'casual/b',version:'owned'});
+          assert(!main.querySelector('.pack-version'));
           // Unticking a deck takes it out.
           const boxes = main.querySelectorAll('input');
           boxes[0].checked = false; boxes[0].fire('change'); flushTimers(); await null; await null;
-          same(posts.at(-1)[1].decks, [{id:'casual/b',version:'owned'}]);
+          same(posts.at(-1)[1].decks, [{id:'casual/b',version:'target'}]);
         """)
 
     def test_library_cards_show_their_kit(self):
@@ -522,4 +526,34 @@ class FeatureUiTests(unittest.TestCase):
           showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
           assert.equal(opened,1); assert(main.textContent.includes('Keep my existing draft'));
           main.querySelector('button').fire('click'); assert.equal(opened,2);
+        """)
+
+    def test_history_recovers_substitution_notes_without_creating_a_draft(self):
+        self.run_js("""
+          clear(main); state.profile = {id:'matt'};
+          const old = {title:'Elf deck', id:'casual/a', revision:7, current:{lists:{target:{}}},
+            sections:{}, warnings:[], archived_table:'Prices pulled 2026-09-21. Handwritten shelf note.',
+            legacy_alternative:{list:null, substitutes:'Compare Elf and Scout.'}};
+          const read = path => { assert(path.includes('version=target&revision=7')); return old; };
+          api = async path => read(path);
+          load = (path, token, draw) => draw(read(path));
+          startEditor = () => { throw new Error('An archive is read-only'); };
+          await historyCompare(main, {revision:7}, 'casual/a', 'target', routeToken);
+          assert(main.textContent.includes('Archived substitution notes'));
+          assert(main.textContent.includes('Archived availability table'));
+          assert.equal(main.querySelector('.archived-table').textContent, old.archived_table);
+          assert.equal(main.querySelector('.legacy-alternative').querySelector('pre').textContent, old.legacy_alternative.substitutes);
+          clear(main);
+          showRevisionEditor(new URLSearchParams('id=casual/a&v=owned&revision=7'),routeToken);
+          assert(main.textContent.includes('Elf deck · revision 7'));
+          assert.equal(main.querySelector('.legacy-alternative').querySelector('pre').textContent, old.legacy_alternative.substitutes);
+          assert(!main.querySelector('textarea'));
+          old.has_list = false;
+          await historyCompare(main, {revision:7}, 'casual/a', 'target', routeToken);
+          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(!main.textContent.includes('The cards match'));
+          clear(main);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
+          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(!main.querySelector('textarea'));
         """)

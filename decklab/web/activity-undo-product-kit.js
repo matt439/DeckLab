@@ -37,14 +37,14 @@ function activityUndoProductKitShow(ctx) {
   const literal = side => el("dl", {}, ["sleeves", "deck_box"].flatMap(field => [el("dt", {text: field === "sleeves" ? "Sleeves" : "Deck box"}),
     el("dd", {class: "activity-undo-note", text: side[field] || "None assigned"})]));
   clear(sheet.body).append(el("p", {class: "box box-warn", text: `Review all ${plural(preview.row_count, "owned intact product")}. Every sleeves and deck-box assignment shown restores together as one new audited change. There is no partial selection.`}),
-    el("p", {class: "sub", text: "The kit must be recognised Shared accessories, and available boxes and current product records are checked again when saving. Check the physical kit with each product before confirming. Cards, packed tokens, photos and every deck stay as they are."}),
+    el("p", {class: "sub", text: "Saving checks each kit assignment against this collection’s accessories, available boxes and current product records. Check the physical kit with each product before confirming. Cards, packed tokens, photos and every deck stay as they are."}),
     el("p", {class: "sub", text: "Changes that also touched decks are reviewed through Deck History and a separate product-kit check. This action restores product-only kit records; the original change stays in Activity."}),
     el("div", {class: "panels"}, preview.rows.map(row => el("section", {class: "panel activity-undo-product-kit"},
       el("h3", {text: row.title}), el("p", {class: "sub", text: row.file}), el("h4", {text: "Current kit"}), literal(row.current),
       el("h4", {text: "Restored by Undo"}), literal(row.restored)))));
   const consent = el("input", {type: "checkbox"}); consent.checked = false;
   let confirmed = false;
-  sheet.body.append(el("label", {class: "choice"}, consent, el("span", {text: "I confirm all restored sleeves and deck-box assignments shown match the shared kit physically with these owned intact products."})));
+  sheet.body.append(el("label", {class: "choice"}, consent, el("span", {text: "I confirm all restored sleeves and deck-box assignments shown match the physical kit with these intact products."})));
   const error = el("p", {class: "form-error", role: "alert", tabindex: "-1"}); sheet.body.append(error);
   consent.addEventListener("change", () => {
     if (!current() || ctx.pending || ctx.saved || ctx.needsRefresh || !consent.isConnected || !sheet.body.contains(consent)) {consent.checked = confirmed; return;}

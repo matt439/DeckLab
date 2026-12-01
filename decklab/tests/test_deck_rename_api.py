@@ -162,19 +162,19 @@ class PgRenameApiTests(_RenameFixture, db_support.DbTestCase):
         self.assertIsNotNone(after.deck(fixture.DECK_ID))
         self.assertIsNone(after.deck(proposal["new_id"]))
 
-    def test_built_deck_can_keep_exact_kit_without_requiring_kit_ownership(self):
-        text = fixture.deck_text("User1 built", "built", "wife").replace(
+    def test_renaming_a_built_deck_keeps_its_exact_kit(self):
+        text = fixture.deck_text("Built fixture", "built").replace(
             "- **Status:** built\n", "- **Status:** built\n- **Sleeves:** private old blue\n- **Deck box:** private old box\n")
-        inventory.apply(inventory.Op("deck.create", {"space": "home", "kind": "casual", "slug": "user1-built",
+        inventory.apply(inventory.Op("deck.create", {"space": "home", "kind": "casual", "slug": "built-fixture",
                                                     "text": text, "owners": None}),
                         contract.CLAUDE, "Create private kit fixture")
-        held = self.backend.load().deck("casual/user1-built")
+        held = self.backend.load().deck("casual/built-fixture")
         from decklab.lib.api import guard
         with mock.patch.object(guard, "require_kit_choice", side_effect=AssertionError("No kit move")):
             proposal = self.preview(id=held.id, sha256=held.sha256, revision=held.revision, title="Built renamed")
             answer = self.confirm(proposal)
         saved = self.backend.load().deck(answer["id"])
-        self.assertEqual(saved.text, held.text.replace("# User1 built", "# Built renamed", 1))
+        self.assertEqual(saved.text, held.text.replace("# Built fixture", "# Built renamed", 1))
         self.assertNotIn("private old", json.dumps(proposal))
         self.assertNotIn("private old", json.dumps(answer))
 

@@ -63,7 +63,7 @@ def put(store, space, section_id, expected_revision, review, actor, message):
     def work(c):
         from psycopg.types.json import Jsonb
 
-        # _change's shared inventory claim prevents inventory/loan/deck writes and member removal.
+        # _change's shared inventory claim prevents inventory/deck writes and member removal.
         # The next lock is the same one that protects the space's storage setting.
         with store._change(c, actor, message, space_ids=(space,), isolation="read committed") as (cur, _):
             if not _ready(cur):

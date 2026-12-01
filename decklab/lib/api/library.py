@@ -89,19 +89,11 @@ def viewer_decks_revision(summaries, snapshot=None):
     Matchups page compares): a digest of the ids, titles and authorized deck projections
     it may see (guard.visible_decks, already filtered). Private kit and a Public deck's
     private inventory prose/table cannot move it. snapshot is current() by default."""
-    from decklab.lib import change_signal, permissions, profiles
+    from decklab.lib import change_signal, permissions
     snapshot = inventory.current() if snapshot is None else snapshot
     profile = guard.viewer()
     own = permissions._space_of(profile) if profile else None
     readers = guard.accessory_readers()
-    try:
-        listed = profiles.read()
-    except (OSError, ValueError):
-        listed = []
-    home_players = {}
-    for person in listed:
-        if permissions._space_of(person) == spaces.HOME and person.get("plays_as"):
-            home_players.setdefault(person["plays_as"], person["id"])
     parts = []
     for summary in summaries:
         stored = snapshot.deck(summary["id"])
@@ -109,7 +101,7 @@ def viewer_decks_revision(summaries, snapshot=None):
         if stored is not None:
             try:
                 value = change_signal._deck(stored, own=stored.space == own or guard.script(),
-                                            readers=readers, home_players=home_players)
+                                            readers=readers)
             except change_signal.Unverified:
                 value = None              # no raw error, path or concurrency token enters this signal
         parts.append([summary["id"], summary.get("title"), value])
@@ -218,7 +210,7 @@ def _half_title(summary):
     return summary["title"].removesuffix(f" ({product})")
 
 
-def _deck_sections(deck_id, version):
+def _deck_sections(deck_id, version, *, archived=False):
     """(library summary, decklist) for a deck id and version, as deck_view and
     goldfish both need them: ApiError 400 for a bad id or version, 404 for a
     deck or version that doesn't exist, 500 for a file that can't be read, 503
@@ -231,7 +223,7 @@ def _deck_sections(deck_id, version):
     summary = _scrub_summary(dict(_find_summary(deck_id)))
     if summary.get("error"):
         raise ApiError(500, f"{inventory_paths.place(summary['source'])} can't be read: {summary['error']}")
-    if version not in summary["versions"]:
+    if version not in summary["versions"] and not (archived and version == "owned" and summary.get("legacy_alternative")):
         raise ApiError(404, f"{summary['title']} has no {version} list")
     try:
         sections = decks.load_deck(summary["id"], version)

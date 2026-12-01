@@ -1,6 +1,6 @@
 /* Deck Lab's page: the Decks page's "Game Changer and ban changes" panel (E9-S36).
 
-libOfficialPanel (drawn by library.js's drawLibrary after the Tables out of date list) comes from
+libOfficialPanel (drawn by library.js's drawLibrary with the deck library) comes from
 GET /api/official-changes (lib/api/official_changes.py), fetched after the shelf is drawn so it never holds the
 shelf up, and only when the shelf has a Commander deck. It lists the cards whose Game Changer flag or
 Commander ban changed when the card data last changed (both data dates), and under each the viewer's

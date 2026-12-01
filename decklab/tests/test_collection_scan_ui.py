@@ -112,13 +112,13 @@ class CollectionScanUiTests(unittest.TestCase):
           const pages = () => pick(ctx, 'Pending printings to show');
           const changePage = (page) => { const p = pages(); p.value = String(page); p.fire('change'); };
           assert.equal(pages().value, '2');
-          assert.equal(ctx.list.querySelectorAll('.col-trade-line').length, 2);
+          assert.equal(ctx.list.querySelectorAll('.col-scan-line').length, 2);
           const oldRemove = pick(ctx, 'Take Card 50 off the list');
           changePage(0);
           assert.equal(document.activeElement, pages());
           oldRemove.click();  // A control from the previous page cannot edit its copy.
           assert.equal(ctx.pending.length, 50);
-          assert.equal(ctx.list.querySelectorAll('.col-trade-line').length, 24);
+          assert.equal(ctx.list.querySelectorAll('.col-scan-line').length, 24);
           const qty = pick(ctx, 'Copies of Card 1');
           qty.value = '3'; qty.fire('change');
           addScanCard(ctx, proposal('Card 50', 'fdn', '50', 'name and number'));

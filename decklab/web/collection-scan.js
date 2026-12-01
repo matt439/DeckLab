@@ -166,8 +166,8 @@ function openCardScan(cv, audit, pending, scanStartedAt) {
   ctx.name.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); findScanName(ctx); } });
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
   ctx.result = el("div", { class: "col-scan-result" });
-  ctx.list = el("ul", { class: "col-trade-list col-scan-pending" });
-  ctx.checkList = el("ul", { class: "col-trade-list col-scan-checks" });
+  ctx.list = el("ul", { class: "col-scan-list col-scan-pending" });
+  ctx.checkList = el("ul", { class: "col-scan-list col-scan-checks" });
   ctx.checkTitle = el("h3");
   ctx.checkCurrent = el("p", { class: "sub" });
   ctx.checks = el("section", { class: "col-scan-unsure", tabindex: "-1", hidden: true }, ctx.checkTitle, ctx.checkCurrent, ctx.checkList);
@@ -487,7 +487,7 @@ function colScanCorrectName(ctx, card, source) {
  * printings offered, these by default) as its pending row's printing choices. */
 function colScanChoices(ctx, printings, instead, choices = printings, unsure = null) {
   const seq = ctx.seq, replaced = ctx.last;
-  return el("div", { class: "col-trade-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, printings.map((p) =>
+  return el("div", { class: "col-scan-choices", role: "group", "aria-label": ctx.nameOnly ? "Card names" : "Printings" }, printings.map((p) =>
     el("button", { type: "button", class: "btn btn-quiet col-scan-pick", onclick: event => {
       if (!colScanControlHere(ctx, event.currentTarget) || (unsure ? !ctx.unsure.includes(unsure) : seq !== ctx.seq)) return;
       if (instead && replaced) {
@@ -766,7 +766,7 @@ function drawScanPending(ctx) {
         drawScanPending(ctx);
       } });
     if (ctx.nameOnly) {
-      ctx.list.append(el("li", { class: "col-trade-line" }, el("span", {class: "col-trade-what", text: card.name}), qty, remove));
+      ctx.list.append(el("li", { class: "col-scan-line" }, el("span", {class: "col-scan-what", text: card.name}), qty, remove));
       return;
     }
     if (!card.choices) card.choices = [];
@@ -791,8 +791,8 @@ function drawScanPending(ctx) {
       onchange: () => { if (colScanControlHere(ctx, language)) colScanEdit(ctx, card, {language: language.value}); } },
       languages.map(([value, text]) => el("option", { value, text: value ? `${text} (${value})` : text })));
     language.value = card.language;
-    ctx.list.append(el("li", { class: "col-trade-line" },
-      el("span", { class: "col-trade-what", text: `${card.name} (${String(card.set).toUpperCase()} ${card.collector_number})` }),
+    ctx.list.append(el("li", { class: "col-scan-line" },
+      el("span", { class: "col-scan-what", text: `${card.name} (${String(card.set).toUpperCase()} ${card.collector_number})` }),
       colScanPrinting(ctx, card),
       ctx.audit?.unlisted ? null : el("button", { type: "button", class: "btn btn-quiet", text: "Other printings…", "aria-label": `Other printings of ${card.name}`,
         onclick: event => { if (colScanControlHere(ctx, event.currentTarget)) colScanOther(ctx, card); } }),

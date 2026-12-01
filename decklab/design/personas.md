@@ -90,7 +90,7 @@ Australian, thinks in AUD. Plays mostly Commander now (Matt, 2026-10-31), includ
 
 - Hands bulk work (orders, receipts, deck rewrites, buylist research) to Claude Code at the PC and reviews the outcome on the pages.
 - Buys singles from several shops and keeps long-term plans in the watchlist so orders can share postage.
-- Uses Forge matchups, the field view and Test this change to judge decks and swaps.
+- Uses a deck’s Analysis to test the list and proposed swaps against Forge’s standard outside opponents.
 - Cares about card art in some decks.
 - Deck Lab starts when he logs on to the PC (turned on 2026-10-13 at his request); before that he started it by hand.
 - Uses several devices across the day.
@@ -316,7 +316,7 @@ These are gaps that may affect him (assumptions), from the 2026-10-18 audit.
 
 - At the 2026-10-18 audit he'd have seen every space's decks, matchups, history and products, the profile roster, and could stop anyone's Forge runs ([member-template.md](member-template.md), section 3). All of that was fixed before the invite (E10-S29, E10-S30, E10-S38, with E10-S31 after it).
 - His space starts empty: cards go in by import, or a precon through Claude (`collection add-precon --space`, E10-S36, built 2026-10-18).
-- With nothing public anywhere yet, he has no opponents for a field run or a game against another space's deck.
+- His first saved deck can use the standard outside opponents. A cross-check with XMage requires another compatible saved deck he can see.
 
 ### Behaviours
 
@@ -386,7 +386,7 @@ Profiles `user2`, `user3` and `user4`, role `member`, each with their own space 
 - They can start Forge runs only when the admin's simulations setting is Everyone.
 - Their spaces have no orders, products, watchlist or accessories.
 - They see only the games and sideboard plans with one of their own decks on the Game log, not the household's (Matt, 2026-10-13; E10-S24, E10-S32).
-- A person's deck's Forge field is its own space's decks plus public ones (E10-S31). With nothing public, a member's single deck has no opponents.
+- A member can benchmark their first deck against the same outside opponents as the home collector. Historical games against another saved deck require visibility of both decks (E10-S31).
 - Matt sees whether they visit and which pages they open, on the Settings page's Visits panel (E10-S25, built 2026-10-13). Only page opens are recorded (the day, home or remote, the page, and a deck's id), and only admins see them.
 
 ### Background
@@ -431,7 +431,7 @@ Mostly phones, if they use it at all (Matt, 2026-10-13); which phones is unknown
 | User2 is an experienced player. | owner notes |
 | User2, User3 and User4 each have their own space. | `decklab/config.json` |
 | Each of their spaces holds one precon's cards and one built Commander deck, entered by Matt from a precon list. | `python -m decklab.db deck list` |
-| A person's deck's Forge field is its own space's decks plus the decks of spaces whose decks are public; a home deck's field is home's. | [stories.md](stories.md), E10-S31 |
+| The standard Forge benchmark has outside opponents. Reading saved simulations that involve other decks requires visibility of every participant. | [stories.md](stories.md), E10-S31 |
 | Members in their own space can't see home's inventory, Shopping, the Packing plan or accessories. | `decklab/lib/permissions.py`; `AGENTS.md` ("Who may read the inventory") |
 | Likely to use Deck Lab rarely, and mostly on phones if at all. | Matt, 2026-10-13 |
 | Shouldn't see the household's Game log. Since 2026-10-13 `GET /api/play` sends them only the games and plans with a deck of their own space. | Matt, 2026-10-13; `decklab/lib/permissions.py` (sees_play_record); `decklab/lib/api/play_records.py` (play_overview) |
@@ -452,7 +452,7 @@ Mostly phones, if they use it at all (Matt, 2026-10-13); which phones is unknown
 - **Check:** a member with one deck and no tokens lands on that deck on a phone, and the navigation hides Game log, Activity and other pages that are empty for them.
 - **Check:** importing a 5,000-row ManaBox export finishes, and its preview lists unmatched rows grouped by set before anything is applied (E7-S02, lowered to should).
 - Design their pages for a phone first; don't build tablet-only tools for them.
-- Don't add features justified only by these members (such as a field within a person's space or a compact list view) until one of them asks.
+- Don't add features justified only by these members (such as a compact list view) until one of them asks.
 - Read Settings, Visits before deciding anything for them: which pages they open is the evidence their stories have lacked (E10-S25).
 
 ---
@@ -508,7 +508,7 @@ Mixed, from beginners to experienced (assumption).
 | Matt and User1 see it as a beginner-friendly next step and want Commander decks fun for the table at a social bracket. | owner notes |
 | The Commander ban list and the current Commander Brackets and Game Changers list apply to these decks. | `AGENTS.md` ("Later: Commander") |
 | Deck Lab's Commander check reports a minimum bracket with reasons: the Game Changers, mass land denial and extra-turn cards it found (from Scryfall's oracle tags), or "none", and since 2026-10-21 any two-card combo from Commander Spellbook's list. It doesn't check tutors, longer combos or intent. | `decklab/lib/stats/commander.py:24-34, 256-300` |
-| Deck Lab simulates 1v1 Commander on the page; 4-player pods are command-line only, and "fun for the table" isn't measured. | [PLAN.md](../PLAN.md) (lines 22, 235) |
+| Deck Analysis offers 1v1 Commander benchmarks and four-player Forge pods. Neither measures how much people will enjoy the game. | [PLAN.md](../PLAN.md) (lines 22, 235) |
 
 ### Assumptions
 
@@ -829,7 +829,7 @@ Matt opens Izzet Otters on his phone. The banner says how many cards it's short.
 At the PC, Matt asks Claude whether a card for Alela Faeries is in stock at an Australian shop. Claude checks that shop for every watchlist row, long-term ones included, and suggests in-stock add-ons that would share postage. Matt agrees. Claude records the order with a dry run first, then for real, and the fulfilled watchlist rows drop in the same change. Later, on a tablet, Matt sees the delivery under Shopping's On the way.
 
 **matt-3. Is this swap worth buying?**
-On a tablet, Matt edits a deck to swap one card for a card he doesn't own yet and taps Test this change against the field. While Forge plays, the pill in the top bar shows progress. The verdict says "Makes little difference", so he drops the idea. (Today the result doesn't show the card's AU price or offer to queue it; with a large difference he'd have to ask Claude to add it to the watchlist, a gap.)
+On a tablet, Matt edits a deck to swap one card for a card he doesn't own yet and chooses Test this change against the standard outside opponents. While Forge plays, the pill in the top bar shows progress. The verdict says "Makes little difference", so he drops the idea. (Today the result doesn't show the card's AU price or offer to queue it; with a large difference he'd have to ask Claude to add it to the watchlist, a gap.)
 
 **matt-4. Deck Lab is off while he's out** (assumption-based)
 At a shop, Matt opens decklab.example.com on his phone to check what a deck still needs, but the PC at home is off. Today he'd see a generic failure. The design target, as decided on 2026-10-13: a friendly page says Deck Lab is off. Cached last-seen deck lists aren't wanted.
@@ -856,7 +856,7 @@ After the invite, User5 opens decklab.example.com and signs in with his email co
 ### User2, User3 and User4
 
 **space-members-1. Bringing his own deck to a game** (assumption-based)
-Before a game against home's decks, User2 signs in on his phone and opens his Commander deck in his space. He checks its Stats tab for the bracket and card count, then browses the household's decklists to see what he might face (under the privacy decision, only once home makes its decks public, E10-S30). Shopping, the household's counts and the household's games don't appear for him (the games since 2026-10-13, E10-S24).
+Before a game against home's decks, User2 signs in on his phone and opens his Commander deck in his space. He checks its Stats tab for the bracket and card count, then browses the household's decklists to see what he might face (under the privacy decision, only once home makes its decks public, E10-S30). His Shopping list uses his own decks and physical copies. Home’s orders, purchase queue and private records stay in home.
 
 **space-members-2. Entering older cards** (assumption-based)
 User2 exports part of an older collection from a scanner app and imports the file on his Collection page. The preview lists rows it couldn't match to a Scryfall printing, grouped by set, which he fixes or leaves out before applying.

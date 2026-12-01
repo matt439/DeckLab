@@ -86,11 +86,3 @@ def cheaper_skipped(baseline, chosen, preference):
     """The normal unfiltered choice was cheaper but failed an active constraint."""
     before, after = _price(baseline), _price(chosen)
     return bool(preference and before is not None and after is not None and before < after and not fits(baseline, preference))
-
-
-def scope_words(preference):
-    if not preference:
-        return "Every condition and language"
-    minimum = preference["minimum_condition"]
-    return (f"{CONDITIONS[minimum]} or better" if minimum else "Every condition") + (
-        ", English only" if preference["english_only"] else ", any language")

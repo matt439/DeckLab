@@ -35,7 +35,8 @@ def recipe_counts(sections):
 def _availability(deck, version, p, result):
     if result is None and p is not None:
         result = pool.owned_vs_needed(deck.deck_id, version, pool=p, prices=False)
-    if result is None or result.get("availability_confirmed") is False or result.get("warnings") or result.get("unresolved"):
+    if (result is None or result.get("availability_confirmed") is False or result.get("provisional_box")
+            or result.get("warnings") or result.get("unresolved")):
         return None
     return {row["name"]: {"missing": row["missing"],
                            "on_the_way": sum(qty for _, qty in pool.row_labels(row)["on_the_way"])}
@@ -109,10 +110,15 @@ def project(deck, p=None, result=None, *, version="target", sections=None, stand
             remaining.append({"section": section, "name": name, "intended": intended_count,
                               "assembled": assembled_count, "represented": marker_counts.get((section, name), 0),
                               "remaining": count, "missing": missing, "on_the_way": waiting})
-    return {"version": installed_version, "intended_version": version,
-            "main_count": sum(count for section, counts in actual_counts.items() if section != "Sideboard"
-                              for count in counts.values()),
-            "sideboard_count": sum(actual_counts.get("Sideboard", {}).values()),
-            "sideboard_intended": sum(intended_counts.get("Sideboard", {}).values()),
-            "remaining_count": sum(row["remaining"] for row in remaining), "remaining": remaining,
-            "changed": recipe_counts(actual) != recipe_counts(intended) or bool(remaining)}
+    actual_recipe = recipe_counts(actual)
+    projection = {
+        "version": installed_version, "intended_version": version,
+        "main_count": sum(count for section, counts in actual_counts.items() if section != "Sideboard"
+                          for count in counts.values()),
+        "sideboard_count": sum(actual_counts.get("Sideboard", {}).values()),
+        "sideboard_intended": sum(intended_counts.get("Sideboard", {}).values()),
+        "remaining_count": sum(row["remaining"] for row in remaining), "remaining": remaining,
+        "changed": actual_recipe != recipe_counts(intended) or bool(remaining)}
+    if not proposed and physical.provisional(deck):
+        projection["provisional"] = True
+    return projection

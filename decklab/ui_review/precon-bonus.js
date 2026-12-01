@@ -82,7 +82,7 @@ run('precon-bonus', async review => {
         assert(adds<=2,'Unexpected automatic or repeated add');
         // Every write is intercepted. Only the cards-only drop gets a synthetic success receipt.
         if(adds===2 && cardsOnly) return route.fulfill({status:200,json:{cards_only:true,deck:null,
-          collection:{added:{cards:6,rows:2}},stale_tables:[],trials:[]}});
+          collection:{added:{cards:6,rows:2}},trials:[]}});
         return route.fulfill({status:409,json:adds===1
           ? {error:'Synthetic source changed. Preview the precon again.',bonus_conflict:true}
           : {error:'Synthetic title is already in use.',conflict:'casual/safari-fixture'}});

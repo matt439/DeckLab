@@ -51,6 +51,9 @@ class HttpFixture(InventoryFixture):
     def setUp(self):
         super().setUp()
         from decklab.lib.state.pg import PgStore
+        from decklab.tests import household_config
+        household_config.use(self, [{**p, "role": "admin" if p["id"] == self.profile else "member"}
+                                    for p in household_config.PROFILES])
         self.enterContext(inventory.use(self.backend))
         self.enterContext(state.use(PgStore(dbname=self.dbname)))
         self.original_dispatch = feature_routes.dispatch
@@ -217,6 +220,15 @@ class HttpBatchTests(HttpFixture, unittest.TestCase):
         self.assertTrue(index["has_more"])
         self.assertEqual(index["batches"][0]["batch_id"], self.bid)
         self.assertEqual(self.request(viewer="matt")[2]["batches"], [])
+
+    def test_previous_collector_can_read_their_private_draft_but_cannot_complete_it(self):
+        from decklab.tests import household_config
+        household_config.use(self)
+        code, _, record = self.request(path=ROUTE + "?space=home&batch_id=" + self.bid)
+        self.assertEqual((code, record["draft"]), (200, VALUE))
+        self.assertEqual(self.request(viewer="matt", path=ROUTE + "?space=home&batch_id=" + self.bid)[0], 404)
+        self.assertEqual(self.post("review", expect=1)[0], 403)
+        self.assertEqual(self.post("complete", review={})[0], 403)
 
     def test_second_review_replaces_token_without_changing_draft_revision(self):
         first = self.post("review", expect=1)[2]["review"]

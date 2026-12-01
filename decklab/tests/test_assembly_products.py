@@ -144,7 +144,7 @@ class AssemblyProductSourcesTests(PreparationCase):
             self.assertEqual(self.plan(), original)
 
     def test_other_spaces_are_refused_before_optional_product_sources_are_read(self):
-        with mock.patch.object(guard, "require_sees_home_records", side_effect=ApiError(403, "Private")), \
+        with mock.patch.object(guard, "require_space_write", side_effect=ApiError(403, "Private")), \
                 mock.patch.object(assembly_products, "annotate", side_effect=AssertionError("No product read")):
             with self.assertRaises(ApiError) as caught:
                 self.plan()

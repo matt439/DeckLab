@@ -38,13 +38,87 @@ class CollectionLocationsUiTests(unittest.TestCase):
           assert.equal(colStorageWords(cv, original), '1 copy in decks \\u00b7 3 free \\u00b7 Row 2, B');
           const note = main.querySelector('.col-storage-box');
           assert(!note.hidden); assert(note.textContent.includes('about 3 of'), note.textContent);
-          draw({storage_box: {cards: 2500, capacity: 2400, over: true, not_counted: 2}});
+          assert.equal(cv.storageSummary.textContent, 'Storage capacity');
+          assert(!cv.storageDetails.hidden);
+          assert(cv.storageDetails.textContent.includes('Card list counts exclude token cards.'));
+          cv.rowSearch.value = 'missing'; cv.rowSearch.fire('input');
+          assert.equal(colShownRows(cv).length, 0);
+          assert(cv.storageDetails.contains(note)); assert(note.textContent.includes('about 3 of'));
+          const full = draw({storage_box: {cards: 2500, capacity: 2400, over: true, not_counted: 2}});
           const over = main.querySelector('.col-storage-box');
           assert(over.className.includes('box-warn'));
           assert(over.textContent.includes('over capacity')); assert(over.textContent.includes('Basic lands (2 cards)'));
+          assert.match(full.storageSummary.textContent, /over capacity/i);
           draw({storage_box: {cards: 2, capacity: 2400, over: false, not_counted: 0, elsewhere: 1}});
           assert(main.querySelector('.col-storage-box').textContent.includes("box's rows (1 card, such as in a binder)"));
-          draw({storage_box: null}); assert(main.querySelector('.col-storage-box').hidden);
+          const unknown = draw({storage_box: null}); assert(unknown.storageDetails.hidden);
+        """)
+
+    def test_one_place_capacity_and_overflow_match_in_current_and_legacy_responses(self):
+        self.run_js("""
+          const box = {id: 'box', name: 'Storage box', kind: 'box', capacity: 1};
+          for (const quantity of [1, 2]) {
+            const container = {...box, cards: quantity, over: quantity > 1};
+            for (const response of [{storage_box: container}, {storage_setup: {containers: [container], suggestions: []}}]) {
+              const cv = draw({editable: false, ...response});
+              assert.equal(cv.boxNote.textContent, quantity === 1 ? 'Storage box: about 1 of 1 place (free copies).'
+                : 'The storage box is over capacity: about 2 cards for about 1 place.');
+              assert.equal(cv.storageSummary.textContent.toLowerCase().includes('over capacity'), quantity > 1);
+            }
+          }
+        """)
+
+    def test_location_picker_and_concurrent_row_readers_share_the_current_answer(self):
+        self.run_js("""
+          const cv = draw();
+          cv.rows = cv.sha256 = cv.locations = null;
+          const requests = [];
+          api = path => new Promise(resolve => requests.push({path, resolve}));
+          const picker = colOpenSheet('Fixture location'), ctx = {cv, sheet: picker};
+          picker.body.append(colLocationField(ctx, original, key => 'fixture-' + key));
+          assert(ctx.location.input.disabled);
+          const first = colEnsureRows(cv), second = colEnsureRows(cv);
+          same(requests.map(r => r.path), ['/api/collection/rows']);
+          requests[0].resolve({sha256: 'latest', rows: [original], locations: located});
+          await Promise.all([first, second]); await flush();
+          assert.equal(cv.sha256, 'latest'); assert.equal(cv.rows.length, 1);
+          assert(!ctx.location.input.disabled); assert.equal(ctx.location.input.value, 'Row 2, B');
+          assert.equal(cv.rowsPending, null);
+        """)
+
+    def test_a_late_home_rows_read_cannot_update_a_personal_collection(self):
+        self.run_js("""
+          const old = draw();
+          let resolve;
+          api = () => new Promise(done => { resolve = done; });
+          const pending = colEnsureRows(old, {refresh: true});
+          as('user2', MAY.user2);
+          location.hash = '#/collection?space=user2&view=rows';
+          const personal = drawCollectionRows({space: 'user2', sha256: 'personal', rows: [], editable: true,
+            storage_setup: {containers: [{id:'binder', name:'Personal binder', cards: 0, capacity: 12}], suggestions: []}},
+            'user2', ++routeToken);
+          resolve({sha256: 'late-home', rows: [original], storage_box: {cards: 1000, capacity: 900, over: true}});
+          await assert.rejects(pending, /collection view changed/);
+          assert.equal(personal.sha256, 'personal'); assert.equal(personal.rows.length, 0);
+          assert(personal.boxNote.textContent.includes('Personal binder: about 0 of 12 places'));
+          assert.equal(old.sha256, 's1');
+        """)
+
+    def test_find_refresh_without_rows_invalidates_the_pending_read_and_allows_retry(self):
+        self.run_js("""
+          as('matt', MAY.admin); location.hash = '#/collection';
+          const find = {space:'home', cards:[], total:0, page:1, pages:1};
+          const cv = drawCollection(find, new URLSearchParams(), 'home', ++routeToken);
+          let resolve;
+          api = path => path.startsWith('/api/collection/rows') ? new Promise(done => { resolve = done; })
+            : Promise.resolve(find);
+          const pending = colEnsureRows(cv);
+          await colLoadFind(cv, new URLSearchParams(), false);
+          resolve({sha256: 'stale', rows: [original]});
+          await assert.rejects(pending, /collection view changed/);
+          assert.equal(cv.rows, null); assert.equal(cv.sha256, null);
+          api = async () => ({sha256: 'current', rows: [original]});
+          await colEnsureRows(cv); assert.equal(cv.sha256, 'current'); assert.equal(cv.rows.length, 1);
         """)
 
     def test_the_card_sheet_sends_a_changed_location_only(self):
@@ -88,11 +162,11 @@ class CollectionLocationsUiTests(unittest.TestCase):
           draw(setup([box]));
           let note = main.querySelector('.col-storage-box');
           assert.equal(note.textContent,
-            `Storage box: about 3 of ${num(2400)} cards (free copies).`);
+            `Storage box: about 3 of ${thousands(2400)} places (free copies).`);
           draw(setup([box, binder, {...binder, id: 'shelf', name: 'Shelf', capacity: null, cards: 12}], {elsewhere: 2}));
           note = main.querySelector('.col-storage-box');
           const lines = note.querySelectorAll('.col-storage-line').map(span => span.textContent);
-          same(lines.slice(0, 3), [`Storage box: about 3 of ${num(2400)} cards.`, 'Binder: about 310 of 360 cards.',
+          same(lines.slice(0, 3), [`Storage box: about 3 of ${thousands(2400)} places.`, 'Binder: about 310 of 360 places.',
             'Shelf: about 12 cards.']);
           assert(lines[3].includes("somewhere that isn't one of these (2 cards)"), lines[3]);
           assert(!note.className.includes('box-warn'));
@@ -103,11 +177,11 @@ class CollectionLocationsUiTests(unittest.TestCase):
           draw(setup([{...box, cards: 2500, over: true}], {elsewhere: 1, not_counted: 2}));
           note = main.querySelector('.col-storage-box');           // one container keeps the box's sentences
           assert(note.className.includes('box-warn'));
-          assert.equal(note.textContent, `The storage box is over capacity: about ${num(2500)} cards for about ${num(2400)}`
+          assert.equal(note.textContent, `The storage box is over capacity: about ${num(2500)} cards for about ${thousands(2400)}`
             + " places. Basic lands (2 cards) aren't counted. Cards kept outside the storage box (1 card, such as in a"
             + " binder) aren't counted.");
           draw(setup([{...binder, id: 'binder2', name: 'Ultimate Guard binder'}], {unplaced: 3}));
-          assert.equal(main.querySelector('.col-storage-box').textContent, 'Ultimate Guard binder: about 310 of 360 cards'
+          assert.equal(main.querySelector('.col-storage-box').textContent, 'Ultimate Guard binder: about 310 of 360 places'
             + " (free copies). Cards with no location recorded (3 cards)"
             + " aren't counted in the Ultimate Guard binder.");
           draw(setup([binder], {elsewhere: 4}));

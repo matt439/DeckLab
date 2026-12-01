@@ -9,8 +9,8 @@ import json
 from collections import Counter
 from unittest import mock
 
-from decklab.lib import access, pool
-from decklab.lib.api import collection, collection_edit as ce, editor, guard, library, saving
+from decklab.lib import pool
+from decklab.lib.api import collection, collection_edit as ce, editor, guard, library
 from decklab.lib.api import tokens as api_tokens
 from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import USER2, CollectionEditTestCase
@@ -89,30 +89,24 @@ class AdminNarrowingTests(CollectionEditTestCase):
 
 
 class HomeMemberTests(CollectionEditTestCase):
-    """E10-S43: User1 changes home's collection and tokens as Matt can; other spaces stay closed."""
+    """A legacy home profile can consult the shared inventory and maintains its private records."""
 
-    def test_user1_saves_and_imports_home_s_collection(self):
+    def test_secondary_account_cannot_change_or_import_the_home_collection(self):
         with self.as_("user1"):
-            self.assertTrue(collection.collection_view()["editable"])
-            answer = self.save("home", "user1", action="add", row=CARD)
-            self.assertTrue(answer["ok"])
-            self.assertEqual(self.last_write(),
-                             ("add card Llanowar Elves (M19 314) in the home collection", "User1"))
-            preview = self.call(ce.import_preview, "user1", space="home", filename="mine.csv", text=USER2)
-            applied = self.call(ce.import_apply, "user1", space="home", token=preview["token"],
-                                sha256=self.rows("home")["sha256"])
-        self.assertTrue(applied["ok"])
-        self.assertEqual(self.last_write()[1], "User1")
-        self.assertEqual(len(self.writes), 2)               # one change each
+            self.assertFalse(collection.collection_view()["editable"])
+            self.assertApiError(403, self.save, "home", "user1", action="add", row=CARD)
+            self.assertApiError(403, self.call, ce.import_preview, "user1", space="home",
+                                filename="mine.csv", text=USER2)
+            self.assertApiError(403, self.call, ce.import_apply, "user1", space="home",
+                                token="stale", sha256=self.rows("home")["sha256"])
+        self.assertEqual(self.writes, [])
 
-    def test_user1_saves_home_s_tokens(self):
+    def test_secondary_account_cannot_change_home_tokens(self):
         sha = api_tokens.tokens_view()["sha256"]
-        with self.as_("user1"), mock.patch.object(api_tokens.tokens, "check_names", lambda row: (row, [])):
-            answer = self.call(api_tokens.save_token, "user1", space="home", action="add", sha256=sha,
-                               row={"front": "Treasure", "back": "", "quantity": 2,
-                                    "notes": "single-sided verified"})
-        self.assertTrue(answer["saved"])
-        self.assertEqual(self.last_write()[1], "User1")
+        with self.as_("user1"):
+            self.assertApiError(403, self.call, api_tokens.save_token, "user1", space="home",
+                                action="add", sha256=sha, row={"front": "Treasure", "quantity": 2})
+        self.assertEqual(self.writes, [])
 
     def test_user1_still_cant_touch_another_space_or_home_s_records(self):
         with self.as_("user1"):
@@ -215,22 +209,6 @@ class DeckNamesTests(CollectionEditTestCase):
         about = [text for text in p.warnings if text.startswith("user2/casual/r-elves")]
         self.assertTrue(about, p.warnings)
         self.assertEqual({p.warning_decks[text] for text in about}, {"user2/casual/r-elves"})
-
-    def test_the_tables_out_of_date_lists_held_spaces(self):
-        held = {"decks": [], "spaces": [{
-            "space": "home", "why": "home's pool is incomplete",
-            "warnings": ["casual/secret can't be read: x", "every card in magic/orders/o.csv is owned", "plain"],
-            "unknown": [{"name": "Grizly Bears", "where": ["casual/secret"]},
-                        {"name": "Opt?", "where": ["casual/secret", "magic/collection.csv"]},
-                        {"name": "Shok", "where": ["magic/orders/o.csv"]}]}]}
-        with mock.patch.object(saving.pool, "table_blockers", lambda p=None, only=None: held), \
-                mock.patch.object(guard, "deck_reader", hides_every_deck), \
-                mock.patch.object(guard, "sees_home_records", lambda profile=False: False):
-            view = saving.stale_view()
-        entry = view["held"][0]
-        self.assertEqual(entry["unknown"], [{"name": "Opt?", "where": ["the home collection"]}])
-        self.assertEqual(entry["warnings"], [])         # neither the deck's nor home's records' words
-        self.assertNotIn("secret", json.dumps(view))
 
     def test_the_card_finder_ignores_a_hidden_decks_id(self):
         refused = mock.patch.object(pool, "self_ids", side_effect=AssertionError("read for a hidden deck"))

@@ -29,17 +29,9 @@ for a product, of status.csv as rendered (accessories.status_sha256); a changed 
 names its last revision (inventory.last_revision), a changed product's the audit trail's last
 change of any product row.
 
-Each row has an owner (lib/accessories.py): a profile's id (a member's own too, E8-S25) or
-"shared". Every answer shows
-the viewer the rows of guard.accessory_readers (own/shared plus Public), each with editable.
-Holder titles also need deck visibility; outsiders see "a home deck" and receive no holder or
-product options. Writes use guard.accessory_owners (own/shared only). A write may
-touch only the writer's own or shared rows (another's is "not found", as if it weren't there),
-and a deck or product takes only its owner's or shared ones (guard.holder_owner): Matt's decks
-Matt's, User1's User1's, "either" decks and products shared ones. Choosing a deck's kit is also
-an edit of that deck (E10-S42): the writer needs deck.edit on every deck an assign touches, a
-move's source included, as the deck page's editor save does; a product's kit needs only what the
-Products kept intact panel always has (accessories.edit, the shared kit, home's inventory).
+Each accessory belongs to a collection. A public row is read-only outside its collection.
+Holder titles also need deck visibility. Assignment and moves require edit access to each
+affected holder, and both holders must belong to the accessory's collection.
 
 Side effect: a kit.set that changes a product's row changes the inventory's revision, so a
 receipt previewed before it must be previewed again; a save or a deck's kit changes only the
@@ -68,6 +60,17 @@ _STATUS_TITLE = "The products list"
 
 
 # ---- reading
+
+def original_notes(profile=None):
+    """The former owner's own notes, held separately from the household's collection kit."""
+    from decklab.lib import permissions, state
+    viewer = guard.viewer()
+    if not permissions.owns_profile(viewer, profile) or viewer["space"] != permissions.HOME:
+        raise ApiError(403, "Choose your original household profile to recover its accessory notes.")
+    with common.state_errors():
+        notes = state.store().original_kit_notes(profile)
+    return {"version": 1, "profile": profile, "notes": notes}
+
 
 def _holder_rows(found):
     """The holders lib/accessories._scan found, as the page lists them: status is a deck's
@@ -103,8 +106,8 @@ def _sees_holder(holder):
 
 
 def _hidden_holder(holder):
-    if holder["kind"] == "deck" and holder["owner"] in accessories.member_owners():
-        return accessories.hidden_title(holder["owner"])        # a member's own deck (E8-S25)
+    if holder["owner"] != accessories.HOME:
+        return accessories.hidden_title(holder["owner"])
     return (accessories.hidden_title(holder["owner"], holder["kind"]) if guard.sees_home_records()
             else "a home deck")
 
@@ -117,16 +120,11 @@ def _shown_users(users, owners):
             for h in users]
 
 
-def read_kit(holder, sections=None, **kwargs):
+def read_kit(holder, sections=None, *, owners=False, **kwargs):
     """A kit's computed words with both kit-owner and deck visibility applied."""
-    return accessories.kit(holder, sections, owners=guard.accessory_readers(),
+    owners = guard.accessory_readers() if owners is False else owners
+    return accessories.kit(holder, sections, owners=owners,
                            holder_reader=_sees_holder, hidden=_hidden_holder, **kwargs)
-
-
-def _owner_choices(owners):
-    """[{id, name}]: the owners the viewer may give a row (its own and shared; every one for None)."""
-    return [{"id": o, "name": accessories.owner_name(o)} for o in accessories.owner_ids()
-            if accessories.visible(o, owners)]
 
 
 def _short(row, users):
@@ -142,8 +140,7 @@ def accessories_view():
     """GET /api/accessories: {sha256 (the viewer's token, accessories.view_sha256; None while it
     sees no rows), exists (whether the list has a row the viewer sees; for a viewer who sees
     every owner's, whether there's a list at all), items: [row + label, owner_name, image_url, used_by [{holder (None
-    for a holder the viewer can't see), title, kind, need}], short], owners ([{id, name}] a row
-    may be given), products (owned intact ones: {file, holder, title, sleeves: Ref, deck_box:
+    for a holder the viewer can't see), title, kind, need}], short], products (owned intact ones: {file, holder, title, sleeves: Ref, deck_box:
     Ref, need, holder_sha256}), holders_options (every building or built deck and intact product:
     {id, title, kind, status (a deck's "building" or "built", None for a product), owner, editable, need,
     sleeves, deck_box, holder_sha256}), problems}. ApiError 403 for a
@@ -181,7 +178,7 @@ def accessories_view():
     if readers is not None:
         problems = ["Some accessory rows or holders can't be read."] if problems and owners else []
     return {"sha256": accessories.view_sha256(inv, owners), "exists": exists,
-            "items": items, "owners": _owner_choices(owners), "products": products,
+            "items": items, "products": products,
             "holders_options": options, "problems": problems}
 
 
@@ -407,8 +404,7 @@ def save_accessory(body):
     """POST /api/accessories/save {"profile", "sha256", "action": "add" |
     "edit" | "remove", "id"? (edit, remove), "base"? (the row as the page
     loaded it; the page merges with it after a 409), "row"? (add, edit: kind,
-    owner (the writer's id or "shared"; a new row is the writer's unless it
-    says), brand, name, colour, quantity, capacity (a deck box's, blank or null when
+    brand, name, colour, quantity, capacity (a deck box's, blank or null when
     not known; cleared when the kind isn't deck_box and the row doesn't say),
     crop (the part of the picture shown, "x,y,w,h" or blank; cleared with a
     new or removed picture unless the row gives one for it), link,
@@ -418,7 +414,7 @@ def save_accessory(body):
     A new row's id is made from its brand, name and colour and never
     changes. A row a deck or product uses can't be removed or change kind
     (409 with "blocks"), nor go to an owner one of its holders can't use.
-    A row whose owner the writer doesn't see is 404, as if it weren't there.
+    A row whose collection the writer doesn't see is 404, as if it weren't there.
     A staged picture is saved with the row in the same change, as
     <id>.<ext>, replacing (and removing) the old one, and leaves the staging
     folder once saved. Local uploads are checked and saved directly with the
@@ -456,9 +452,9 @@ def save_accessory(body):
         raise ApiError(404, f"No accessory {rid} in the accessories list")
     if row_in is not None:
         if action == "add":
-            row_in.setdefault("owner", profile["id"])
+            row_in.setdefault("owner", profile.get("space", accessories.HOME))
         if "owner" in row_in and not accessories.visible(row_in["owner"], owners):
-            raise ApiError(403, "An accessory you save is yours or shared: choose yourself or Shared as its owner.")
+            raise ApiError(403, "You can only save accessories in your own collection.")
     picture = _image_input(data.get("image"), action) if action != "remove" else None
     if action == "edit" and "image" not in data:
         picture = "keep"
@@ -503,12 +499,8 @@ def _holder_id(value, what):
 
 
 def _require_holder_rights(profile, holder_id):
-    """ApiError 403 unless profile may change this holder's kit: for a deck, deck.edit on it as
-    stored (permissions: a home member changes only the home decks Played by them, a person their own
-    space's, E8-S25); for a product, home's
-    inventory to see (the product storage panel's read; accessories.edit and the shared kit are
-    checked for every holder). A deck that isn't there or can't be read is left to kit.set's
-    refusal, which checks deck.edit again under the lock."""
+    """Both decks in a move require deck.edit. Products stay in home. The
+    operation repeats collection and deck checks under its write lock."""
     if holder_id.startswith("product/"):
         guard.require_sees_home_records(profile)
         return
@@ -536,7 +528,7 @@ def assign_accessory(body):
 
     One kit.set operation: only a building or built deck or an owned product kept intact
     takes sleeves or a deck box (clearing works on any), and only its owner's
-    or shared ones (guard.holder_owner); the writer must see the holder's
+    collection's kit (guard.holder_owner); the writer must see the holder's
     owner, the row's and move_from's (403, or 400 for the row, otherwise),
     and may edit each deck named, holder and move_from (deck.edit, 403 with
     its reason; _require_holder_rights for a product).
@@ -620,7 +612,7 @@ def _require_writable_row(rid, inv, profile, *, strict=True):
     row = inv.rows_by_id.get(rid) if isinstance(rid, str) else None
     if row and accessories.visible(row["owner"], guard.accessory_readers(profile)) \
             and not accessories.visible(row["owner"], guard.accessory_owners(profile)):
-        raise ApiError(403, "You can only change your own and shared accessories.")
+        raise ApiError(403, "You can only change accessories in your own collection.")
     if strict and (row is None or not accessories.visible(row["owner"], guard.accessory_owners(profile))):
         raise ApiError(404, f"No accessory {rid} in the accessories list")
 

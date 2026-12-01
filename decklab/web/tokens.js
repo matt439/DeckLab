@@ -547,6 +547,10 @@ function tokPath(space) {
   return !space || space === HOME_SPACE ? "/api/tokens" : `/api/tokens?space=${encodeURIComponent(space)}`;
 }
 
+function tokHash(space) {
+  return space === ownSpace() ? "#/tokens" : `#/tokens?space=${encodeURIComponent(space)}`;
+}
+
 /** A write's body with the space it's for (home's leaves it out). */
 function tokBody(view, body) {
   return view.space && view.space !== HOME_SPACE ? { ...body, space: view.space } : body;
@@ -564,7 +568,7 @@ function tokSpacePicker(space) {
   const spaces = seenSpaces();
   if (spaces.length < 2) return null;
   return el("nav", { class: "segmented tok-spaces", "aria-label": "Whose tokens" }, spaces.map((s) => el("a", {
-    href: s.id === HOME_SPACE ? "#/tokens?space=home" : `#/tokens?space=${encodeURIComponent(s.id)}`,
+    href: tokHash(s.id),
     "aria-current": s.id === space ? "page" : null, text: s.name })));
 }
 
@@ -598,7 +602,8 @@ function drawTokens(data, token, space = HOME_SPACE) {
     } });
   view.searchInput = search;
   add(root, [
-    ...pageHead({ title: space === HOME_SPACE ? routeH1("tokens") : `${spaceName(space)}'s tokens`,
+    ...pageHead({ crumb: [colHash(space), routeH1("collection")],
+      title: space === HOME_SPACE ? routeH1("tokens") : `${spaceName(space)}'s tokens`,
       description: "Token and reminder cards. A double-sided card counts once.",
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary tok-mutate", text: "Add a token card",
         "data-focus": "add", onclick: () => addToken(view) }) : null,

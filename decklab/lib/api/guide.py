@@ -67,7 +67,7 @@ def playing_guide(deck):
         if heading:
             level, title = len(heading[1]), heading[2]
             if notes_level is None:
-                if title.casefold() == "notes":
+                if level == 2 and title.casefold() == "notes":
                     notes_level = level
                 continue
             if level <= notes_level:
@@ -97,10 +97,10 @@ MAX_REVISIONS = 100             # the History's: older revisions aren't read
 MAX_DEPARTED = 30               # names sent; "count" says how many there are
 
 
-def _names(deck):
-    """Every card name in a parsed deck's Planned and Play-now lists, any section."""
+def _names(deck, *, historical=False):
+    """Names in the saved list, including the former second list only in history."""
     found = set()
-    for sections in (deck.target if deck.has_decklist else None, deck.owned):
+    for sections in (deck.target if deck.has_decklist else None, deck.owned if historical else None):
         for lines in (sections or {}).values():
             found.update(line.name for line in lines)
     return found
@@ -160,7 +160,7 @@ def departed_cards(guide, deck, deck_id):
         for rev in inventory.deck_revisions_with_text(deck_id, MAX_REVISIONS):
             old = _revision_deck(rev, kind, slug, space)
             if old:
-                former |= _names(old)
+                former |= _names(old, historical=True)
     except Exception:           # optional: the guide stands without it
         common._log("The guide's departed cards couldn't be worked out:\n" + traceback.format_exc())
         return None

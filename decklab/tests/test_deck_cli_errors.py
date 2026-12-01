@@ -53,21 +53,10 @@ class OneLineErrors:
         self.assertOneLine(err)
         self.assertIn("casual/nothing-here", err)
 
-    def test_pairing_owned_exits_1_in_one_line(self):
-        # HISTORY.md's known low issue: stats <pairing> --owned ended in a DeckNotFound traceback.
-        with mock.patch.object(decks, "find_summary", return_value=summary("pairing/a+b")):
-            code, out, err = run(self.main, ["pairing/a+b", "--owned"])
-        self.assertEqual(code, 1)
-        self.assertOneLine(err)
-        self.assertIn("only has a Planned list", err)
-
-    def test_missing_play_now_list_exits_1(self):
-        with mock.patch.object(decks, "find_summary", return_value=summary("casual/elves")), \
-                mock.patch.object(decks, "load_deck", side_effect=decks.DeckNotFound("casual/elves has no Play-now list")):
-            code, out, err = run(self.main, ["casual/elves", "--owned"])
-        self.assertEqual(code, 1)
-        self.assertOneLine(err)
-        self.assertIn("no Play-now list", err)
+    def test_the_retired_list_cannot_be_selected(self):
+        with self.assertRaises(SystemExit) as caught:
+            run(self.main, ["casual/elves", "--owned"])
+        self.assertEqual(caught.exception.code, 2)
 
     def test_unreadable_deck_exits_1(self):
         with mock.patch.object(decks, "find_summary", return_value=summary("casual/elves")), \
@@ -184,11 +173,10 @@ class TokensErrors(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertNotIn("Traceback", out + err)
 
-    def test_pairing_owned_exits_1(self):
-        with mock.patch.object(decks, "find_summary", return_value=summary("pairing/a+b")):
-            code, out, err = run(tokens.main, ["pairing/a+b", "--owned"])
-        self.assertEqual(code, 1)
-        self.assertIn("only has a Planned list", out)
+    def test_the_retired_list_cannot_be_selected(self):
+        with self.assertRaises(SystemExit) as caught:
+            run(tokens.main, ["casual/elves", "--owned"])
+        self.assertEqual(caught.exception.code, 2)
 
 
 if __name__ == "__main__":

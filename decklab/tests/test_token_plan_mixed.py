@@ -104,8 +104,7 @@ class MixedTokenPlanApiTests(MixedPlanCase):
         self.assertEqual(self.call(api.apply_plan, sha256=again["sha256"]), {"saved": 0, "decks": []})
 
     def test_missing_product_permission_refuses_every_write(self):
-        path = self.magic / "decks/casual/a.md"
-        path.write_text(path.read_text().replace("Played by:** either", "Played by:** wife"), encoding="utf-8")
+        household_config.use(self, profiles=[{"id": "user1", "name": "User1", "role": "member", "space": "home"}])
         with access.using({"profile": "user1", "email": "", "remote": True}):
             plan = self.preview()
             self.assertTrue(all(not p["editable"] for p in plan["products"]))

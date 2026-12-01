@@ -1,7 +1,6 @@
 """Tests for Deck Lab's Forge matchup answers in decklab.lib.api (Milestone 5):
-matchups(), matchup(), run_matchup() and stop_matchup() (GET /api/matchups,
-GET /api/matchup, POST /api/matchup/run and /stop), and the deck page's
-"matchups".
+matchups(), matchup() and stop_matchup(). The fixtures create pre-existing duel results
+and jobs for the history and progress readers.
 
 They run in test_api's Sandbox, whose FakeForge stands in for
 decklab.lib.forge: the contract's functions over results kept in memory, and
@@ -30,11 +29,31 @@ from decklab.tests import test_forge
 from decklab.tests.test_api import GRUUL, ApiTestCase, _write
 
 GRUUL_ID, ELVES, PRECON = "casual/gruul-test", "commander/elf-commander", "product/fdc-test-precon"
+ELF_TEST_ID = "casual/elf-test"
 WAIT = 5
 
 
 def body(**data):
     return json.dumps(data).encode("utf-8")
+
+
+def seed_matchup(*, profile, a, b, av=None, bv=None, games=800, mode="fixed"):
+    """Give the result readers an old pair run with the same side identity and progress as Forge."""
+    forge = api.forge_runs._forge_module()
+    owner = api._require_profile(profile)
+    key, entries, sides, lists = api._asked(forge, api._matchup_lists(forge, [(a, av), (b, bv)]))
+
+    def run(progress):
+        if mode != "fixed":
+            return forge.adaptive.run_adaptive(*entries, mode, by=owner["name"], progress=progress)
+        return forge.run(*entries, games, by=owner["name"], progress=progress)
+
+    run.entries, run.sides, run.lists = entries, sides, lists
+    run.by, run.by_id, run.mode = owner["name"], owner["id"], mode
+    run.games = games if mode == "fixed" else None
+    work = {"games": run.games, "approximate": mode != "fixed"}
+    api.forge_runs.FORGE_JOBS.submit(key, run, rerun=True, planned_work=work)
+    return api.matchup(a, av, b, bv, profile=profile)
 
 
 def one_at_a_time():
@@ -49,12 +68,14 @@ class MatchupTestCase(ApiTestCase):
     def setUp(self):
         super().setUp()
         self.forge = self.box.forge
+        self.write_elf_test(4)
 
-    def play(self, a=GRUUL_ID, av="target", b=GRUUL_ID, bv="owned", profile="matt", **extra):
-        """POST /api/matchup/run: the owned-only Gruul list against its target list by default, a set
-        number of games unless the test asks for a mode (wave 3: a profile's default mode is "assess")."""
-        extra.setdefault("mode", "fixed")
-        return api.run_matchup(body(profile=profile, a=a, av=av, b=b, bv=bv, **extra))
+    def write_elf_test(self, count):
+        _write(self.box.magic / "decks" / "casual" / "elf-test.md",
+               deck_file("Elf Test", f"Deck\n{count} Llanowar Elves (FDN) 227\n"))
+
+    def play(self, a=GRUUL_ID, av="target", b=ELF_TEST_ID, bv="target", profile="matt", **extra):
+        return seed_matchup(profile=profile, a=a, av=av, b=b, bv=bv, **extra)
 
     def stop(self, key, profile="user1", **extra):
         return api.stop_matchup(body(profile=profile, key=key, **extra))
@@ -66,7 +87,7 @@ class MatchupTestCase(ApiTestCase):
     def sha(self, deck_id, version="target"):
         return self.forge.entry(deck_id, version, "", "constructed", decks.load_deck(deck_id, version))["card_sha"]
 
-    def a_first(self, a=(GRUUL_ID, "target"), b=(GRUUL_ID, "owned")):
+    def a_first(self, a=(GRUUL_ID, "target"), b=(ELF_TEST_ID, "target")):
         """True when a is the FakeForge's side 0 (the smaller card_sha), so it won 3 games in 5."""
         return self.sha(*a) < self.sha(*b)
 
@@ -86,10 +107,10 @@ class MatchupTestCase(ApiTestCase):
 class NotPlayedTests(MatchupTestCase):
 
     def test_a_matchup_nobody_has_played(self):
-        answer = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
         self.assertEqual(set(answer), {"key", "format", "sides", "status", "job", "result", "notice", "error",
                                        "choices", "default_games", "default_mode", "workers", "batch_games", "forge",
-                                       "earlier", "estimates", "real_games"})
+                                       "earlier", "estimates"})
         self.assertRegex(answer["key"], r"^[0-9a-f]{64}$")
         # No results of an earlier engine, and no auto-profile known before any game.
         self.assertEqual(answer["earlier"], [])
@@ -106,7 +127,7 @@ class NotPlayedTests(MatchupTestCase):
         self.assertEqual({k: a[k] for k in ("id", "version", "title", "kind", "card_count", "current")},
                          {"id": GRUUL_ID, "version": "target", "title": "Gruul Test", "kind": "casual",
                           "card_count": 23, "current": True})
-        self.assertEqual((b["version"], b["card_count"], b["card_sha"]), ("owned", 4, self.sha(GRUUL_ID, "owned")))
+        self.assertEqual((b["version"], b["card_count"], b["card_sha"]), ("target", 4, self.sha(ELF_TEST_ID, "target")))
         # Nothing played: the AI limits come from the lists themselves.
         self.assertEqual(a["ai"]["cannot_play"], [{"name": "Black Lotus", "qty": 1, "why": "script"}])
         self.assertEqual(b["ai"]["cannot_play"], [])
@@ -114,8 +135,8 @@ class NotPlayedTests(MatchupTestCase):
         json.dumps(answer, allow_nan=False)
 
     def test_either_order_is_one_key_and_versions_default_to_target(self):
-        one = api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")["key"]
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"], one)
+        one = api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")["key"]
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"], one)
         self.assertEqual(api.matchup("pairing/cats+elves", None, "pairing/elves+cats", None)["key"],
                          api.matchup("pairing/elves+cats", "target", "pairing/cats+elves", "target")["key"])
 
@@ -130,7 +151,7 @@ class NotPlayedTests(MatchupTestCase):
     def test_a_mirror_match_is_allowed(self):
         answer = api.matchup(GRUUL_ID, "target", GRUUL_ID, "target")
         self.assertEqual(answer["sides"][0]["card_sha"], answer["sides"][1]["card_sha"])
-        self.play(bv="target")
+        self.play(b=GRUUL_ID)
         self.finish()
         done = api.matchup(GRUUL_ID, "target", GRUUL_ID, "target")
         self.assertEqual((done["status"], done["result"]["wins"]), ("done", [480, 320]))
@@ -138,26 +159,26 @@ class NotPlayedTests(MatchupTestCase):
 
     def test_the_profile_picks_the_default_games(self):
         api.put_settings("user1", b'{"matchup_games": "1600"}')
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="user1")["default_games"], 1600)
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="matt")["default_games"], 800)
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["default_games"], 800)
-        self.assertApiError(404, api.matchup, GRUUL_ID, None, GRUUL_ID, "owned", None, "nobody")
-        self.assertApiError(404, api.matchup, GRUUL_ID, None, GRUUL_ID, "owned", None, "../matt")
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="user1")["default_games"], 1600)
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="matt")["default_games"], 800)
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["default_games"], 800)
+        self.assertApiError(404, api.matchup, GRUUL_ID, None, ELF_TEST_ID, "target", None, "nobody")
+        self.assertApiError(404, api.matchup, GRUUL_ID, None, ELF_TEST_ID, "target", None, "../matt")
 
     def test_the_profile_picks_the_default_mode(self):
         # The page's first run mode on a matchup page opened directly (matchups.js startingMode).
         api.put_settings("user1", b'{"matchup_mode": "ahead"}')
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="user1")["default_mode"], "ahead")
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="matt")["default_mode"], "assess")
-        self.assertIsNone(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["default_mode"])
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="user1")["default_mode"], "ahead")
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="matt")["default_mode"], "assess")
+        self.assertIsNone(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["default_mode"])
 
     def test_the_defaults_with_the_database_down(self):
         # The matchup page still answers: the settings last known, else the defaults.
         api.put_settings("user1", b'{"matchup_games": "1600", "matchup_mode": "ahead"}')
         self.box.state.down = True
-        user1 = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="user1")
+        user1 = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="user1")
         self.assertEqual((user1["default_games"], user1["default_mode"]), (1600, "ahead"))
-        matt = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned", profile="matt")
+        matt = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target", profile="matt")
         self.assertEqual((matt["default_games"], matt["default_mode"]), (800, "assess"))
 
     def test_the_rough_time_follows_config_json(self):
@@ -167,8 +188,8 @@ class NotPlayedTests(MatchupTestCase):
         config_file = self.box.root / "config.json"
         config_file.write_text(json.dumps({**CONFIG, "forge_workers": 8, "forge_batch_games": "100"}),
                                encoding="utf-8")
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
-        answers = {"matchups": api.matchups(), "matchup": api.matchup(GRUUL_ID, None, GRUUL_ID, "owned"),
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
+        answers = {"matchups": api.matchups(), "matchup": api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target"),
                    "run": self.play(games=200)}
         self.finish()
         answers["by key"] = api.matchup(key=key)
@@ -184,7 +205,7 @@ class NotPlayedTests(MatchupTestCase):
                 self.assertEqual({k: api.matchups()[k] for k in ("workers", "batch_games")},
                                  {"workers": None, "batch_games": None})
         config_file.write_text("{not json", encoding="utf-8")
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertEqual((answer["workers"], answer["batch_games"], answer["status"]), (None, None, "done"))
         json.dumps(answer, allow_nan=False)
 
@@ -207,11 +228,11 @@ class NotPlayedTests(MatchupTestCase):
                                         "only plays another Commander deck.")
         self.assertApiError(400, m, PRECON, None, "pairing/cats+elves", None, contains="Commander deck")
         with self.box.no_index():
-            self.assertApiError(503, m, GRUUL_ID, None, GRUUL_ID, "owned")
+            self.assertApiError(503, m, GRUUL_ID, None, ELF_TEST_ID, "target")
 
     def test_no_matchup_module(self):
         with mock.patch.dict(sys.modules, {"decklab.lib.forge": None}):
-            self.assertApiError(500, api.matchup, GRUUL_ID, None, GRUUL_ID, "owned", contains="aren't available")
+            self.assertApiError(500, api.matchup, GRUUL_ID, None, ELF_TEST_ID, "target", contains="aren't available")
             self.assertApiError(500, api.matchups, contains="aren't available")
             self.assertApiError(500, self.play, contains="aren't available")
         self.assertTrue(any("Forge matchups can't be loaded" in line and "Traceback" in line
@@ -226,7 +247,7 @@ class RunTests(MatchupTestCase):
         self.assertIn(answer["status"], ("queued", "running"))
         self.assertTrue(self.forge.started.wait(WAIT))
         a_first = self.a_first()
-        answer = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
         self.assertEqual(answer["status"], "running")
         self.assertIsNone(answer["result"])
         job = answer["job"]
@@ -242,9 +263,9 @@ class RunTests(MatchupTestCase):
         self.assertIn("eta_s", job)
         self.assertIsNone(job["waiting"])           # it has a slot of the PC's budget
         # forge.run got the lists as asked, the games and who asked.
-        self.assertEqual(self.forge.runs, [(GRUUL_ID, GRUUL_ID, 400, "Matt")])
+        self.assertEqual(self.forge.runs, [(GRUUL_ID, ELF_TEST_ID, 400, "Matt")])
         self.finish()
-        done = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
+        done = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
         self.assertEqual((done["status"], done["job"], done["notice"], done["error"]), ("done", None, None, None))
         self.assertEqual((done["result"]["games"], done["result"]["wins"]), (400, self.split(400, a_first)))
         self.assertEqual(done["result"]["runs"][0]["by"], "Matt")
@@ -275,14 +296,14 @@ class RunTests(MatchupTestCase):
         self.play(games=800)
         self.assertTrue(self.forge.started.wait(WAIT))
         a_first = self.a_first()
-        there = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
-        back = api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")
+        there = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
+        back = api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")
         self.assertEqual(there["key"], back["key"])
         self.assertEqual(back["job"]["wins"], list(reversed(there["job"]["wins"])))
-        self.assertEqual([s["version"] for s in back["sides"]], ["owned", "target"])
+        self.assertEqual([s["id"] for s in back["sides"]], [ELF_TEST_ID, GRUUL_ID])
         self.finish()
-        there = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
-        back = api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")
+        there = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
+        back = api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")
         self.assertEqual(there["result"]["wins"], self.split(800, a_first))
         self.assertEqual(back["result"]["wins"], self.split(800, not a_first))
         # Each side's AI limits are that side's, whichever way round it's asked.
@@ -300,7 +321,7 @@ class RunTests(MatchupTestCase):
                 self.playing()
                 self.play(games=400)
                 self.assertTrue(self.forge.started.wait(WAIT))
-                answer = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
+                answer = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
                 self.assertEqual((answer["status"], answer["job"]["waiting"]), ("running", waiting))
                 self.assertEqual([r["waiting"] for r in api.matchups()["running"]], [waiting])
                 self.finish()
@@ -312,14 +333,14 @@ class RunTests(MatchupTestCase):
         self.playing()
         self.play(games=400)
         self.assertTrue(self.forge.started.wait(WAIT))
-        self.assertIsNone(api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")["job"]["fallback"])
+        self.assertIsNone(api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")["job"]["fallback"])
         self.assertEqual([r["fallback"] for r in api.matchups()["running"]], [None])
         self.finish()
         self.forge.fallback = real_forge.pool.FALLBACK.format(why=real_forge.pool.FALLBACK_DIED)
         self.playing()
         self.play(games=400)
         self.assertTrue(self.forge.started.wait(WAIT))
-        self.assertEqual(api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")["job"]["fallback"], self.forge.fallback)
+        self.assertEqual(api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")["job"]["fallback"], self.forge.fallback)
         self.assertEqual([r["fallback"] for r in api.matchups()["running"]], [self.forge.fallback])
         self.finish()
 
@@ -334,83 +355,6 @@ class RunTests(MatchupTestCase):
         self.assertEqual(statuses, ["running"] * 4 + ["queued"])
         self.finish()
 
-    def test_asking_again_joins_the_run(self):
-        self.playing()
-        first = self.play(games=400)
-        self.assertTrue(self.forge.started.wait(WAIT))
-        # User1 asks for the same lists the other way round, with other games: one run.
-        joined = self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target", games=3200, profile="user1")
-        self.assertEqual((joined["key"], joined["status"]), (first["key"], "running"))
-        self.assertEqual((joined["job"]["total"], joined["job"]["by"]), (400, "Matt"))
-        self.finish()
-        self.assertEqual(len(self.forge.runs), 1)
-        # Once it's over, another request plays more games of the same matchup.
-        again = self.play(games=200, profile="user1")
-        self.finish()
-        self.assertEqual(len(self.forge.runs), 2)
-        done = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
-        self.assertEqual(done["result"]["games"], 600)
-        self.assertEqual([r["by"] for r in done["result"]["runs"]], ["Matt", "User1"])
-        self.assertEqual(again["key"], first["key"])
-
-    def test_games_come_from_the_profile_unless_asked(self):
-        api.put_settings("user1", b'{"matchup_games": "200"}')
-        answer = api.run_matchup(body(profile="user1", a=GRUUL_ID, b=GRUUL_ID, bv="owned", mode="fixed"))
-        self.assertEqual(answer["default_games"], 200)
-        self.finish()
-        self.assertEqual(self.forge.runs[-1][2:], (200, "User1"))
-        self.play(games="1600")         # digits are fine too
-        self.finish()
-        self.assertEqual(self.forge.runs[-1][2], 1600)
-
-    def test_bad_runs_are_refused_and_nothing_plays(self):
-        for games in (100, 0, 801, -800, "800x", "", True, 800.0, None, [800]):
-            with self.subTest(games=games):
-                self.refused(400, self.play, games=games, contains="games must be one of")
-        self.refused(400, self.play, a="product/fdn-beginner-box/cats", contains="half of a Beginner Box")
-        self.refused(400, self.play, b=ELVES, bv="target", contains="Commander deck")
-        self.refused(400, self.play, av="foil")
-        self.refused(404, self.play, a="casual/nope")
-        self.assertApiError(403, api.run_matchup, body(a=GRUUL_ID, b=GRUUL_ID), contains="Choose who you are")
-        self.refused(403, self.play, profile="nobody", contains="Choose who you are")
-        self.assertApiError(400, api.run_matchup, body(profile="matt", a=GRUUL_ID), contains="needs b")
-        self.assertApiError(400, api.run_matchup, body(profile="matt", a=GRUUL_ID, b=GRUUL_ID, seed=1),
-                            contains="Unknown key 'seed'")
-        self.assertApiError(400, api.run_matchup, b"not json")
-        self.assertApiError(413, api.run_matchup, body(profile="matt", a=GRUUL_ID, b=GRUUL_ID, x="y" * 5000))
-        with self.box.no_index():
-            self.assertApiError(503, self.play)
-        self.assertEqual(self.forge.runs, [])
-
-    def test_forge_not_ready_is_503_with_its_reason(self):
-        self.forge.ready, self.forge.problem = False, "Java wasn't found."
-        self.assertApiError(503, self.play, contains="Java wasn't found.")
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["forge"]["ready"], False)
-        self.assertEqual(self.forge.runs, [])
-
-    def test_ten_waiting_is_busy(self):
-        runner = api._forge_runner()
-        # 4 at once (wave 2: they share the warm pool's queue), at most 10 waiting.
-        self.assertEqual((runner.max_running, runner.max_queued), (4, 10))
-        self.assertIsNot(runner, api.practice.JOBS)
-        with mock.patch.object(api.forge_runs, "FORGE_JOBS", api.jobs.Runner(max_running=1, max_queued=1)):
-            self.playing()
-            self.play()
-            self.assertTrue(self.forge.started.wait(WAIT))
-            self.play(av="owned", bv="owned")                           # waits
-            self.refused(503, self.play, bv="target", contains="10 matchups are already waiting")
-            self.play()                                                 # joining still works
-            self.finish()
-            for job in api.forge_runs.FORGE_JOBS._jobs.values():
-                self.assertTrue(job.wait(WAIT))
-
-    def test_while_the_server_stops_no_run_starts_and_it_says_why(self):
-        # Review finding API-4: it said 10 matchups were waiting.
-        api.forge_runs.FORGE_JOBS.stop()
-        error = self.refused(503, self.play)
-        self.assertEqual(error.message, "Deck Lab is stopping on the PC, so no new matchup can start.")
-        self.assertEqual(self.forge.runs, [])
-
     def test_practice_hands_dont_wait_behind_a_matchup(self):
         self.playing()
         self.play()
@@ -421,24 +365,24 @@ class RunTests(MatchupTestCase):
         for job in list(api.practice.JOBS._jobs.values()):
             self.assertTrue(job.wait(WAIT))
         self.assertEqual(api.goldfish(GRUUL_ID)["status"], "done")
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["status"], "running")
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["status"], "running")
 
     def test_a_forge_error_is_shown_as_it_is(self):
         self.forge.error = self.forge.ForgeError("Forge doesn't know this card, so the matchup can't be played: "
                                                  "Black Lotus.")
         self.play()
         self.finish()
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertEqual((answer["status"], answer["result"]), ("error", None))     # the record played nothing
         self.assertEqual(answer["error"], "Forge doesn't know this card, so the matchup can't be played: Black Lotus.")
         # It's still said after the job itself is forgotten (the server restarted), from the saved run record.
         with mock.patch.object(api.forge_runs, "FORGE_JOBS", api._forge_runner()):
-            self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["error"], answer["error"])
+            self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["error"], answer["error"])
         # A run that works afterwards clears it.
         self.forge.error = None
         self.play()
         self.finish()
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertEqual((answer["status"], answer["error"], answer["result"]["games"]), ("done", None, 800))
 
     def test_any_other_failure_is_a_plain_sentence_and_the_traceback_is_logged(self):
@@ -447,7 +391,7 @@ class RunTests(MatchupTestCase):
         self.forge.error = OSError(13, "Permission denied", str(self.box.data / "forge" / "results" / "x.json"))
         self.play()
         self.finish()
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         # The earlier result still shows; the error says the last run failed.
         self.assertEqual((answer["status"], answer["error"]), ("done", api.MATCHUP_FAILED))
         self.assertEqual(answer["result"]["games"], 800)
@@ -459,7 +403,7 @@ class RunTests(MatchupTestCase):
         self.forge.failed_batches = 2
         self.play()
         self.finish()
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertEqual(answer["notice"], "2 of 4 batches failed: Forge stopped responding. "
                                            "Their games aren't counted.")
         self.assertEqual(answer["result"]["games"], 400)
@@ -471,16 +415,16 @@ class StopTests(MatchupTestCase):
         self.playing()
         key = self.play(games=800)["key"]
         self.assertTrue(self.forge.started.wait(WAIT))
-        answer = self.stop(key, a=GRUUL_ID, av="target", b=GRUUL_ID, bv="owned")
+        answer = self.stop(key, a=GRUUL_ID, av="target", b=ELF_TEST_ID, bv="target")
         self.assertEqual(answer["status"], "done")
         self.assertEqual(answer["notice"], "Stopped by User1 after 200 of 800 games.")
         self.assertEqual((answer["result"]["games"], answer["result"]["runs"][0]["stopped"]), (200, True))
-        self.assertEqual([s["version"] for s in answer["sides"]], ["target", "owned"])
+        self.assertEqual([s["id"] for s in answer["sides"]], [GRUUL_ID, ELF_TEST_ID])
         self.assertEqual(answer["error"], None)
         # The page asking later sees the same, even once the job is forgotten.
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["notice"], answer["notice"])
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["notice"], answer["notice"])
         with mock.patch.object(api.forge_runs, "FORGE_JOBS", api._forge_runner()):
-            self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["notice"], answer["notice"])
+            self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["notice"], answer["notice"])
         self.assertEqual([line for line in self.box.logs if "Traceback" in line], [])
 
     def test_stopping_a_waiting_run_takes_it_off_the_queue(self):
@@ -501,7 +445,7 @@ class StopTests(MatchupTestCase):
     def test_stopping_what_isnt_playing_changes_nothing(self):
         self.play()
         self.finish()
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
         answer = self.stop(key)
         self.assertEqual((answer["status"], answer["notice"], answer["result"]["games"]), ("done", None, 800))
         self.assertEqual(len(self.forge.runs), 1)
@@ -523,7 +467,7 @@ class StopTests(MatchupTestCase):
         self.playing()
         key = self.play()["key"]
         self.assertTrue(self.forge.started.wait(WAIT))
-        answer = self.stop(key, a=GRUUL_ID, av="target", b=GRUUL_ID, bv="owned")
+        answer = self.stop(key, a=GRUUL_ID, av="target", b=ELF_TEST_ID, bv="target")
         self.assertEqual((answer["status"], answer["result"], answer["error"]), ("none", None, None))
         self.assertEqual(answer["notice"], "Stopped by User1 before any game finished.")
         self.assertEqual(api.matchups()["results"], [])
@@ -535,7 +479,7 @@ class StopTests(MatchupTestCase):
         self.assertTrue(self.forge.started.wait(WAIT))
         api.stop_jobs()
         self.assertTrue(api.forge_runs.FORGE_JOBS.join(WAIT))
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["notice"], "Stopped before any game finished.")
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["notice"], "Stopped before any game finished.")
 
     def test_a_stop_waits_for_the_run_to_save_but_not_for_ever(self):
         # stop_matchup waits up to STOP_WAIT seconds for the run to save its games: past that it
@@ -579,11 +523,11 @@ class StopTests(MatchupTestCase):
         self.playing()
         self.play()
         self.assertTrue(self.forge.started.wait(WAIT))
-        self.play(av="owned")                                           # waiting
+        self.play(a=ELF_TEST_ID)                                           # waiting
         api.stop_jobs()
         self.assertTrue(api.forge_runs.FORGE_JOBS.join(WAIT))
         self.assertTrue(api.practice.JOBS._stopping.is_set())
-        stopped = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        stopped = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertEqual((stopped["status"], stopped["notice"]), ("done", "Stopped after 200 of 800 games."))
         self.assertEqual(len(self.forge.runs), 1)
         self.assertEqual([line for line in self.box.logs if "Traceback" in line], [])
@@ -594,44 +538,43 @@ class KeyTests(MatchupTestCase):
     def test_a_result_by_its_key(self):
         self.play(games=400)
         self.finish()
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
         answer = api.matchup(key=key)
         self.assertEqual((answer["status"], answer["result"]["games"]), ("done", 400))
         # In the order the last run asked for them, named as they were last played, and both still current.
-        shas = [self.sha(GRUUL_ID, "target"), self.sha(GRUUL_ID, "owned")]
+        shas = [self.sha(GRUUL_ID, "target"), self.sha(ELF_TEST_ID, "target")]
         self.assertEqual([s["card_sha"] for s in answer["sides"]], shas)
         self.assertEqual({(s["id"], s["version"], s["title"], s["kind"], s["current"]) for s in answer["sides"]},
                          {(GRUUL_ID, "target", "Gruul Test", "casual", True),
-                          (GRUUL_ID, "owned", "Gruul Test", "casual", True)})
+                          (ELF_TEST_ID, "target", "Elf Test", "casual", True)})
         self.assertEqual(answer["result"]["wins"], [240, 160])          # the first side's point of view
         self.assertEqual(api.matchup(key=key, profile="user1")["default_games"], 800)
 
     def test_an_older_list_isnt_current(self):
         self.play()
         self.finish()
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
-        _write(self.box.magic / "decks" / "casual" / "gruul-test.md",
-               GRUUL.replace("4 Llanowar Elves (FDN) 227\n```", "3 Llanowar Elves (FDN) 227\n```"))
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
+        self.write_elf_test(3)
         answer = api.matchup(key=key)
-        current = {s["version"]: s["current"] for s in answer["sides"]}
-        self.assertEqual(current, {"target": True, "owned": False})
+        current = {s["id"]: s["current"] for s in answer["sides"]}
+        self.assertEqual(current, {GRUUL_ID: True, ELF_TEST_ID: False})
         listed = api.matchups()["results"][0]["sides"]
-        self.assertEqual({s["version"]: s["current"] for s in listed}, {"target": True, "owned": False})
+        self.assertEqual({s["id"]: s["current"] for s in listed}, {GRUUL_ID: True, ELF_TEST_ID: False})
         # The target list's page still lists it, marked with its opponent's older list.
         on_page = api.deck_view(GRUUL_ID)["matchups"]["results"][0]["sides"]
-        self.assertEqual([(s["version"], s["current"]) for s in on_page], [("target", True), ("owned", False)])
+        self.assertEqual([(s["id"], s["current"]) for s in on_page], [(GRUUL_ID, True), (ELF_TEST_ID, False)])
         # Asked for by the decks, it's a new matchup now.
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["status"], "none")
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["status"], "none")
 
     def test_a_renamed_deck_shows_its_title_today(self):
         # UI review MU-15: results listed a renamed deck under its old title ("Izzet Prowess" beside "Izzet
         # Otters"); the sides of saved results now carry the deck's title today.
         self.play()
         self.finish()
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
         _write(self.box.magic / "decks" / "casual" / "gruul-test.md", GRUUL.replace("# Gruul Test", "# Gruul Renamed"))
-        self.assertEqual({s["title"] for s in api.matchups()["results"][0]["sides"]}, {"Gruul Renamed"})
-        self.assertEqual({s["title"] for s in api.matchup(key=key)["sides"]}, {"Gruul Renamed"})
+        self.assertEqual({s["title"] for s in api.matchups()["results"][0]["sides"]}, {"Gruul Renamed", "Elf Test"})
+        self.assertEqual({s["title"] for s in api.matchup(key=key)["sides"]}, {"Gruul Renamed", "Elf Test"})
 
     def test_running_only_reads_no_saved_result(self):
         # ?running=1 (the top bar's "Forge playing" pill asks on every page): the runs waiting or playing and
@@ -650,40 +593,54 @@ class KeyTests(MatchupTestCase):
 
     def test_a_deck_page_keeps_its_earlier_lists_results(self):
         # Review finding E2E-4: once a list changed, its own page dropped the results of the old one.
-        self.play(a="pairing/cats+elves", av=None, b=GRUUL_ID, bv="owned")     # owned vs a pairing
+        self.play(a="pairing/cats+elves", av=None, b=ELF_TEST_ID, bv="target")     # Elf Test vs a pairing
         self.finish()
-        self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target", games=200)   # owned vs target
+        self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target", games=200)   # Elf Test vs Gruul
         self.finish()
-        old = self.sha(GRUUL_ID, "owned")
-        before = api.deck_view(GRUUL_ID, "owned")["matchups"]["results"]
+        old = self.sha(ELF_TEST_ID, "target")
+        before = api.deck_view(ELF_TEST_ID, "target")["matchups"]["results"]
         self.assertEqual([[s["current"] for s in item["sides"]] for item in before], [[True, True], [True, True]])
-        _write(self.box.magic / "decks" / "casual" / "gruul-test.md",
-               GRUUL.replace("4 Llanowar Elves (FDN) 227\n```", "3 Llanowar Elves (FDN) 227\n```"))
-        self.assertNotEqual(self.sha(GRUUL_ID, "owned"), old)
-        after = api.deck_view(GRUUL_ID, "owned")["matchups"]["results"]
-        # Both still show, newest first, with the earlier owned-only list first and marked as older.
+        self.write_elf_test(3)
+        self.assertNotEqual(self.sha(ELF_TEST_ID, "target"), old)
+        after = api.deck_view(ELF_TEST_ID, "target")["matchups"]["results"]
+        # Both still show, newest first, with the earlier Elf Test list first and marked as older.
         self.assertEqual([item["key"] for item in after], [item["key"] for item in before])
         for item in after:
             self.assertEqual((item["sides"][0]["card_sha"], item["sides"][0]["version"], item["sides"][0]["current"]),
-                             (old, "owned", False))
+                             (old, "target", False))
         self.assertEqual([item["sides"][1]["id"] for item in after], [GRUUL_ID, "pairing/elves+cats"])
-        self.assertEqual(after[1]["winrate"], before[1]["winrate"])    # from the owned-only list's side
+        self.assertEqual(after[1]["winrate"], before[1]["winrate"])    # from the Elf Test side
         # A new result of today's list comes before the earlier lists' ones.
-        self.play(a=GRUUL_ID, av="owned", b="pairing/cats+goblins", bv=None, games=200)
+        self.play(a=ELF_TEST_ID, av="target", b="pairing/cats+goblins", bv=None, games=200)
         self.finish()
-        now = api.deck_view(GRUUL_ID, "owned")["matchups"]["results"]
+        now = api.deck_view(ELF_TEST_ID, "target")["matchups"]["results"]
         self.assertEqual([item["sides"][0]["current"] for item in now], [True, False, False])
         # The target list's page shows only its own list's results (its list didn't change).
         target = api.deck_view(GRUUL_ID)["matchups"]["results"]
         self.assertEqual([(item["sides"][0]["version"], item["sides"][0]["current"]) for item in target],
                          [("target", True)])
 
+    def test_historical_alternative_result_stays_on_the_current_deck(self):
+        key = self.play(a=ELF_TEST_ID, b="pairing/cats+elves")["key"]
+        self.finish()
+        old_sha = self.sha(ELF_TEST_ID)
+        side = next(side for side in self.forge.saved[key]["sides"] if side["card_sha"] == old_sha)
+        side["seen_as"] = [{"id": GRUUL_ID, "version": "owned", "title": "Gruul Test"}]
+        self.write_elf_test(3)   # no live list matches the older result
+        result, = api.deck_view(GRUUL_ID)["matchups"]["results"]
+        self.assertEqual(result["key"], key)
+        old = result["sides"][0]
+        self.assertEqual((old["id"], old["version"], old["card_sha"], old["current"]),
+                         (GRUUL_ID, "owned", old_sha, False))
+        self.assertEqual(api.matchup(key=key)["result"]["games"], 800)
+        self.assertApiError(404, self.play, GRUUL_ID, "owned", "pairing/cats+elves", "target")
+
     def test_results_of_an_earlier_engine(self):
         # Wave 2's engine id: a result of another engine than today's keeps its key, and a run of its lists
         # starts today's (here the stand-in's engine changes with its run version).
         self.play(games=400)
         self.finish()
-        old = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
+        old = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
         self.assertEqual(api.matchup(key=old)["result"]["engine"], self.forge.TODAYS_ENGINE)
         self.assertEqual(api.matchup(key=old)["earlier"], [])
         # The times for Play: today's engine's result is added to, so they're for the games after its 400.
@@ -704,7 +661,7 @@ class KeyTests(MatchupTestCase):
         self.forge.saved[old]["engine"] = earlier
         self.forge.FORGE_RUN_VERSION = 3
         # By the decks: today's engine hasn't played them, and the page can link to the earlier result.
-        answer = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")
+        answer = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")
         self.assertNotEqual(answer["key"], old)
         self.assertEqual((answer["status"], answer["result"], answer["earlier"]), ("none", None, [old]))
         # By its key: shown as it is, labelled.
@@ -720,30 +677,30 @@ class KeyTests(MatchupTestCase):
         self.assertEqual(run["key"], answer["key"])
         self.finish()
         self.assertEqual(self.forge.saved[old]["games"], 400)
-        self.assertEqual(api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["earlier"], [old])
+        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["earlier"], [old])
         self.assertEqual(api.matchup(key=old)["earlier"], [])           # today's isn't an earlier engine's
         self.assertEqual([item["engine"]["current"] for item in api.matchups()["results"]], [True, False])
 
     def test_the_auto_profile_of_each_side(self):
         self.play(games=200)
         self.finish()
-        key = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["key"]
-        owned = self.sha(GRUUL_ID, "owned")
+        key = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["key"]
+        elf_sha = self.sha(ELF_TEST_ID)
         for side in self.forge.saved[key]["sides"]:
-            side["auto_profile"] = {"flag": side["card_sha"] == owned, "avg_cmc": 4 if side["card_sha"] == owned else 2}
-        by_decks = api.matchup(GRUUL_ID, None, GRUUL_ID, "owned")["sides"]
-        self.assertEqual([(s["version"], s["auto_profile"]) for s in by_decks], [("target", False), ("owned", True)])
+            side["auto_profile"] = {"flag": side["card_sha"] == elf_sha, "avg_cmc": 4 if side["card_sha"] == elf_sha else 2}
+        by_decks = api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["sides"]
+        self.assertEqual([(s["id"], s["auto_profile"]) for s in by_decks], [(GRUUL_ID, False), (ELF_TEST_ID, True)])
         by_key = api.matchup(key=key)["sides"]
-        self.assertEqual({(s["version"], s["auto_profile"]) for s in by_key}, {("target", False), ("owned", True)})
+        self.assertEqual({(s["id"], s["auto_profile"]) for s in by_key}, {(GRUUL_ID, False), (ELF_TEST_ID, True)})
         listed = api.matchups()["results"][0]["sides"]
-        self.assertEqual({(s["version"], s["auto_profile"]) for s in listed}, {("target", False), ("owned", True)})
+        self.assertEqual({(s["id"], s["auto_profile"]) for s in listed}, {(GRUUL_ID, False), (ELF_TEST_ID, True)})
 
     def test_a_run_waiting_or_playing_by_its_key(self):
         self.playing()
-        key = self.play(games=400, a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target")["key"]
+        key = self.play(games=400, a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target")["key"]
         self.assertTrue(self.forge.started.wait(WAIT))
         answer = api.matchup(key=key)
-        self.assertEqual((answer["status"], [s["version"] for s in answer["sides"]]), ("running", ["owned", "target"]))
+        self.assertEqual((answer["status"], [s["id"] for s in answer["sides"]]), ("running", [ELF_TEST_ID, GRUUL_ID]))
         self.assertIsNone(answer["result"])
         self.finish()
 
@@ -831,7 +788,7 @@ class DeckViewTests(MatchupTestCase):
                    "team_pump": None, "unknown": [], "problem": None, "games": 0},
             "results": [], "running": [], "forge": {"ready": True, "version": "2.0.15", "problem": None},
             "cards": None})
-        self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target")
+        self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target")
         self.finish()
         # The AI limits are judged by every saved game this list played (forge.list_ai).
         played = self.forge.runs[0][2]
@@ -843,17 +800,17 @@ class DeckViewTests(MatchupTestCase):
         sha = self.sha(GRUUL_ID)
         # This list first, in both.
         self.assertEqual([item["sides"][0]["card_sha"] for item in matchups["results"]], [sha])
-        self.assertEqual(matchups["results"][0]["sides"][1]["version"], "owned")
+        self.assertEqual(matchups["results"][0]["sides"][1]["id"], ELF_TEST_ID)
         self.assertEqual(matchups["results"][0]["engine"], self.forge.TODAYS_ENGINE)
         self.assertEqual(matchups["results"][0]["sides"][0]["current"], True)
         self.assertEqual([item["sides"][0]["card_sha"] for item in matchups["running"]], [sha])
         self.assertEqual(matchups["running"][0]["sides"][1]["id"], "pairing/elves+cats")
         a_first = self.a_first((GRUUL_ID, "target"), ("pairing/cats+elves", "target"))
         self.assertEqual(matchups["running"][0]["wins"], self.split(200, a_first))
-        # The owned-only list has its own; the other list's page doesn't show this run.
-        owned = api.deck_view(GRUUL_ID, "owned")["matchups"]
-        self.assertEqual(owned["results"][0]["sides"][0]["version"], "owned")
-        self.assertEqual(owned["running"], [])
+        # The opponent's deck page lists its own games.
+        opponent = api.deck_view(ELF_TEST_ID)["matchups"]
+        self.assertEqual(opponent["results"][0]["sides"][0]["id"], ELF_TEST_ID)
+        self.assertEqual(opponent["running"], [])
         self.finish()
         self.assertEqual(len(self.forge.runs), 2)       # the pages never started one
 
@@ -875,31 +832,31 @@ class DeckViewTests(MatchupTestCase):
     def test_the_deck_page_has_its_card_stats(self):
         # None until a game of this list has card data (forge.list_cards).
         self.forge.card_log = False
-        self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target")
+        self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target")
         self.finish()
         before = self.forge.runs[0][2]
         self.assertIsNone(api.deck_view(GRUUL_ID)["matchups"]["cards"])
-        self.assertEqual(api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")["result"]["cards"], [None, None])
+        self.assertEqual(api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")["result"]["cards"], [None, None])
         # Then pooled over every saved result of the list: "from 800 of 1,600 games".
         self.forge.card_log = True
-        self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target")
+        self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target")
         self.finish()
         played = self.forge.runs[1][2]
         cards = api.deck_view(GRUUL_ID)["matchups"]["cards"]
         self.assertEqual({k: cards[k] for k in ("games", "old", "of", "matchups", "enough", "min_games", "min_split")},
                          {"games": played, "old": 0, "of": before + played, "matchups": 1, "enough": True,
                           "min_games": 100, "min_split": 30})
-        self.assertEqual(api.deck_view(GRUUL_ID, "owned")["matchups"]["cards"]["games"], played)
+        self.assertEqual(api.deck_view(ELF_TEST_ID, "target")["matchups"]["cards"]["games"], played)
         self.assertIsNone(api.deck_view(ELVES)["matchups"]["cards"])
         # The matchup page has each side's, in the page's order.
-        answer = api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")
+        answer = api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")
         self.assertEqual([c["for"] for c in answer["result"]["cards"]], [s["card_sha"] for s in answer["sides"]])
         self.assertEqual([(r["card_log"], r["card_log_problem"]) for r in answer["result"]["runs"]],
                          [(False, "The card log is off."), (True, None)])
         json.dumps([cards, answer], allow_nan=False)
 
     def test_card_stats_that_fail_leave_the_rest_of_the_part(self):
-        self.play(a=GRUUL_ID, av="owned", b=GRUUL_ID, bv="target")
+        self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target")
         self.finish()
         played = self.forge.runs[0][2]
         self.forge.cards_fail = KeyError("a shape nobody thought of")
@@ -910,7 +867,7 @@ class DeckViewTests(MatchupTestCase):
         self.assertTrue(any("card stats of casual/gruul-test can't be worked out" in line and "KeyError" in line
                             and "Traceback" in line for line in self.box.logs))
         # The matchup page doesn't use them.
-        self.assertEqual(api.matchup(GRUUL_ID, "owned", GRUUL_ID, "target")["result"]["games"], played)
+        self.assertEqual(api.matchup(ELF_TEST_ID, "target", GRUUL_ID, "target")["result"]["games"], played)
 
     def test_commander_decks_too(self):
         matchups = api.deck_view(ELVES)["matchups"]

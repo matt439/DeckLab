@@ -10,7 +10,7 @@ import contextlib
 import io
 from unittest import mock
 
-from decklab.lib import inventory
+from decklab.lib import inventory, pool
 from decklab.lib.api import precons as api
 from decklab.tests.test_precons import PreconTestCase
 
@@ -64,14 +64,12 @@ class CommandLineTests(PreconTestCase):
         self.assertIn("- **Status:** built", text)
         self.assertNotIn("Played by", text)
         self.assertIn("Added in Deck Lab on 2026-10-10 by Matt from the Test Dinos precon", text)
-        # Worked out with the cards the same change adds.
-        self.assertIn("| Sol Ring | 1 | 1 | 0 |", text)
-        self.assertIn("| **Total to buy** | | | **0** |", text)
+        self.assertEqual(pool.owned_vs_needed("user2/commander/ghalta-test-dinos", prices=False)["totals"]["missing"], 0)
         self.assertTrue((self.box.magic / "people" / "user2" / "imports" / "2026-10-10-tst-test-dinos.csv").exists())
 
     def test_the_same_deck_as_the_page(self):
         # The page's add by User2 in his space, and the command's in User3's (named as User2):
-        # the same deck text, table included.
+        # the same deck text.
         with self.as_("user2"):
             self.add(profile="user2")
         code, _, _ = self.run_cli("add-precon", "TestDinos_TST", "--space", "user3", "-m", "User3's precon",
@@ -112,16 +110,14 @@ class CommandLineTests(PreconTestCase):
         self.assertIn("user2/commander/ghalta-test-dinos", err)
         self.assertEqual((self.writes_made(), self.rows("user2")["rows"]), (before, rows))
 
-    def test_home_takes_who_plays_it(self):
-        code, _, _ = self.run_cli("add-precon", "ElfTheme_TST", "--title", "Her Elves", "--played-by", "wife",
-                                  "-m", "User1's elves")
-        self.assertEqual(code, 0)
-        self.assertIn("- **Played by:** wife", self.deck_text("home", "casual", "her-elves"))
-        # By default the --actor's plays_as; with no actor, no Played by line.
-        self.run_cli("add-precon", "ElfTheme_TST", "--title", "His Elves", "-m", "Matt's elves", "--actor", "matt")
-        self.assertIn("- **Played by:** user", self.deck_text("home", "casual", "his-elves"))
-        self.run_cli("add-precon", "ElfTheme_TST", "--title", "Our Elves", "-m", "elves")
-        self.assertNotIn("Played by", self.deck_text("home", "casual", "our-elves"))
+    def test_home_keeps_the_actor_without_assigning_a_player(self):
+        for title, actor in (("Elves", ("--actor", "matt")), ("Elves Two", ())):
+            with self.subTest(title=title):
+                code, _, err = self.run_cli("add-precon", "ElfTheme_TST", "--title", title, "-m", "Add elves", *actor)
+                self.assertEqual((code, err), (0, ""))
+                text = self.deck_text("home", "casual", title.lower().replace(" ", "-"))
+                self.assertNotIn("Played by", text)
+                self.assertIn(f"by {'Matt' if actor else 'Claude'} from the Elf Theme precon", text)
 
     def test_refusals_change_nothing(self):
         before = self.writes_made()
@@ -133,10 +129,6 @@ class CommandLineTests(PreconTestCase):
         self.assertEqual(code, 1)
         self.assertIn("MTGJSON lists no paper deck called NoSuchDeck_TST", err)
         self.assertEqual(self.run_cli("add-precon", "ElfTheme_TST", "--space", "nobody", "-m", "x")[0], 1)
-        code, _, err = self.run_cli("add-precon", "ElfTheme_TST", "--space", "user2", "--played-by", "user",
-                                    "-m", "x")
-        self.assertEqual(code, 1)
-        self.assertIn("--played-by is for a home deck", err)
         self.assertEqual(self.run_cli("add-precon", "ElfTheme_TST", "--space", "user2", "-m", "  ")[0], 1)
         self.assertEqual(self.run_cli("add-precon", "ElfTheme_TST", "-m", "x", "--actor", "nobody")[0], 1)
         self.assertEqual(self.writes_made(), before)

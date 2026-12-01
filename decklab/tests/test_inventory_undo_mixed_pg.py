@@ -163,20 +163,28 @@ class MixedUndoPgTests(db_support.DbTestCase):
         self.api(change, "user2")
         self.assertEqual([row.as_dict()["quantity"] for row in self.fresh().collection("user2").rows], ["2"])
 
-    def trade(self, gave, reason="Traded with User3", message="Fixture trade. Trade with User3: gave cards; got cards"):
-        inventory.apply(Op("collection.trade", {"space": "home", "gave": gave, "got": [mixed.NEW]}), ACTOR,
+    def trade(self, rows, reason="Traded with User3", message="Fixture trade. Trade with User3: gave cards; got cards"):
+        """Let the disposable database audit the stored row images of an older trade."""
+        inventory.apply(mixed._Set(lambda inv: inv.with_collection("home", rows)), ACTOR,
                         message, reason=reason)
         return self.latest()
 
     def test_real_trade_undo_puts_both_sides_back_as_one_change(self):
         # E7-S22: a trade read through the real audit trail and its "Traded" reason
         before = self.persisted()
-        for gave, ops_ in (([["fdn", "227", "nonfoil", 1]], {"DELETE", "UPDATE"}),       # lowered, and a new row
-                           ([["fdn", "227", "nonfoil", 2]], {"DELETE", "INSERT"})):      # given away entirely
-            with self.subTest(gave=gave):
-                change = self.trade(gave)
+        for rows, ops_ in (([{**mixed.CARD, "quantity": "1"}, mixed.NEW], {"DELETE", "UPDATE"}),
+                           ([mixed.NEW], {"DELETE", "INSERT"})):
+            with self.subTest(ops=ops_):
+                change = self.trade(rows)
                 self.assertEqual(self.backend.undo_change_words(change),
                                  ("Traded with User3", "Fixture trade. Trade with User3: gave cards; got cards"))
+                # The ordinary mixed collection review also covers both sides of this trade.
+                ordinary = inventory.undo_review(change, "home")
+                self.assertEqual(ordinary["action"], "collection_change_restore")
+                self.assertCountEqual([row["row_change_id"] for row in ordinary["rows"]],
+                                      [row["id"] for row in self.backend.undo_audit_rows(change)])
+                with self.assertRaises(undo.UndoMissing):
+                    inventory.undo_mixed_review(change, "user2")
                 preview, answer = self.api(change)
                 self.assertEqual((preview["action"], answer["action"], answer["removed_rows"], answer["returned_rows"]),
                                  ("trade_undo", "trade_undo", 1, 1))
@@ -200,7 +208,7 @@ class MixedUndoPgTests(db_support.DbTestCase):
         elves = ("fdn", "227", "nonfoil")
         self.locate(elves, "Row 2, B")
         before = self.persisted()
-        change = self.trade([["fdn", "227", "nonfoil", 2]])
+        change = self.trade([mixed.NEW])
         self.assertEqual(self.fresh().locations_of("home"), {})
         self.api(change)
         restored = self.persisted()
@@ -217,10 +225,12 @@ class MixedUndoPgTests(db_support.DbTestCase):
                 self.assertEqual(self.fresh().locations_of("home"), {elves: "Binder"})
 
     def test_a_collection_change_without_a_trades_reason_and_words_has_no_whole_change_undo(self):
-        for reason, message in (("Sold", "Fixture trade. Trade with User3: gave cards; got cards"),
-                                ("Traded with User3", "Remove the cards traded at the shop")):
+        for reason, message, rows in (("Sold", "Fixture trade. Trade with User3: gave cards; got cards",
+                                       [{**mixed.CARD, "quantity": "1"}, mixed.NEW]),
+                                      ("Traded with User3", "Remove the cards traded at the shop",
+                                       [{**mixed.NEW, "quantity": "6"}])):
             with self.subTest(reason=reason):
-                change = self.trade([["fdn", "227", "nonfoil", 1]], reason=reason, message=message)
+                change = self.trade(rows, reason=reason, message=message)
                 with self.assertRaises(undo.UndoUnsupported):
                     inventory.undo_mixed_review(change, "home")
         self.assertEqual(self.backend.undo_change_words(10 ** 12), (None, None))

@@ -75,10 +75,10 @@ class DeckReplacementsUiTests(unittest.TestCase):
           // Asked once per list on screen: drawing the tab again uses the same answer.
           draw(page); await settle();
           same(asked().length, 1);
-          // The Play-now list asks for its own.
+          // Historical alternatives cannot open a new proposed edit.
           const owned = makePage(); owned.version = 'owned';
           draw(owned); await settle();
-          same(asked().at(-1), '/api/deck/replacements?id=casual%2Ftest&version=owned&card=Bolt');
+          same(asked().length, 1); same(boxes().length, 0);
           // A card on the way says so; none fitting says what it looked for.
           replacements.candidates[0].here = 0; replacements.more = 0;
           draw(makePage()); await settle();
@@ -151,11 +151,11 @@ class DeckReplacementsUiTests(unittest.TestCase):
           local.set(draftKeyOf, '{"v": 1, "mine": true}');
           const asks = [];
           ask = async (title, words) => { asks.push(title, words[0]); return 'keep'; };
-          location.hash = '#/deck?id=casual%2Ftest&tab=matchups';
+          location.hash = '#/deck?id=casual%2Ftest&tab=analysis&part=matchups';
           button().click(); await settle();
           same(asks, ['Replace your unsaved changes?', 'Replace your unsaved changes to Test Deck with this swap?']);
           same(local.get(draftKeyOf), '{"v": 1, "mine": true}');
-          assert.equal(location.hash, '#/deck?id=casual%2Ftest&tab=matchups');
+          assert.equal(location.hash, '#/deck?id=casual%2Ftest&tab=analysis&part=matchups');
           ask = async () => 'replace';
           button().click(); await settle();
           same(JSON.parse(local.get(draftKeyOf)).lists.Deck.at(-1).name, 'Shock');
@@ -163,11 +163,11 @@ class DeckReplacementsUiTests(unittest.TestCase):
           local.remove(draftKeyOf);
           editView.lists.target.Deck = [{qty: 20, name: 'Forest', card: forest}];
           const toasts = []; toast = (m) => toasts.push(m);
-          location.hash = '#/deck?id=casual%2Ftest&tab=matchups';
+          location.hash = '#/deck?id=casual%2Ftest&tab=analysis&part=matchups';
           button().click(); await settle();
           same(toasts, ["Bolt isn't in the planned list any more."]);
           same(local.get(draftKeyOf), null);
-          assert.equal(location.hash, '#/deck?id=casual%2Ftest&tab=matchups');
+          assert.equal(location.hash, '#/deck?id=casual%2Ftest&tab=analysis&part=matchups');
         """)
 
     def test_test_this_swap_stops_when_the_draft_cant_be_kept_or_the_page_changed(self):
@@ -175,7 +175,7 @@ class DeckReplacementsUiTests(unittest.TestCase):
           draw(); await settle();
           const button = () => boxes()[0].querySelectorAll('button').find((b) => b.textContent === 'Test this swap');
           const toasts = []; toast = (m) => toasts.push(m);
-          const start = '#/deck?id=casual%2Ftest&tab=matchups';
+          const start = '#/deck?id=casual%2Ftest&tab=analysis&part=matchups';
           // The draft can't be stored (storage full or blocked): said, and no editor on an older draft.
           local.set(draftKeyOf, '{"v": 1, "mine": true}');
           ask = async () => 'replace';

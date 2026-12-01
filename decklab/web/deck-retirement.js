@@ -41,13 +41,12 @@ function retirementContext(kind, id, title) {
   return ctx;
 }
 
-/** opts.onRetired(meta): called in place of the "Deck retired" page when the retirement saves, for a sheet opened
- * from another deck's page (precon-trial.js ptrRetireTrial: the bought precon's page stays). */
-function openRetireDeck(data, opts = {}) {
+function openRetireDeck(data) {
   if (!canRetireDeck(data) || !state.profile) return null;
   const ctx = retirementContext("retire", data.summary.id, data.summary.title);
   if (ctx.data) return ctx;
-  ctx.data = data; ctx.onRetired = typeof opts.onRetired === "function" ? opts.onRetired : null; loadRetireDeck(ctx);
+  ctx.data = data;
+  loadRetireDeck(ctx);
   return ctx;
 }
 
@@ -109,7 +108,6 @@ async function sendRetireDeck(ctx) {
     if (!retirementPageHere(ctx)) return;
     if (!retirementHere(ctx)) { location.hash = deckHistoryHref(ctx.id); return; }
     ctx.sheet.close();
-    if (ctx.onRetired) { ctx.onRetired(ctx.meta); return; }
     add(clear($("#main")), [pageHead({ crumb: ["#/library", "Decks"], title: "Deck retired" }),
       el("p", { text: `${ctx.meta.title} has left the library. Its history and matchup results are kept.` }),
       el("div", { class: "actions" }, el("a", { class: "btn btn-primary", href: deckHistoryHref(ctx.id), text: "View retained history" }),
@@ -141,7 +139,7 @@ function openRestoreDeck(data) {
   if (ctx.data) return ctx;
   ctx.data = data;
   ctx.error = el("p", { class: "form-error", role: "alert" });
-  add(ctx.sheet.body, [el("p", { text: "Restore the whole deck exactly as it was just before retirement, including its lists and notes? This adds a new saved revision; the earlier history stays." }), ctx.error]);
+  add(ctx.sheet.body, [el("p", { text: "Restore the whole deck from its last saved revision, including its lists and notes? Older player assignments stay in History." }), ctx.error]);
   sheetActions(ctx.sheet, [{ text: "Restore deck", kind: "primary", value: "restore", onclick: () => sendRestoreDeck(ctx) },
     { text: "Cancel", onclick: () => ctx.sheet.close() }]);
   ctx.button = ctx.sheet.foot.querySelector("[data-action=restore]");

@@ -24,14 +24,13 @@ class EditorHeaderUiTests(unittest.TestCase):
     def run_js(self,scenario):
         quick.QuickEditorUiTests.run_js(self,'changed = '+REAL_CHANGED+';\n'+SETUP+scenario)
 
-    def test_saved_header_retains_title_versions_none_yet_read_only_and_save_gates(self):
+    def test_saved_header_retains_title_read_only_and_save_gates(self):
         self.run_js("""
           const title='A saved deck name long enough to wrap safely in a narrow header';
           begin({title,lists:{target:structuredClone(list),owned:null}});
           const head=main.querySelector('.edit-head');assert(head.classList.contains('edit-head-saved'));
           assert.equal(head.querySelector('h1').textContent,title);assert.equal(head.querySelector('.edit-kicker').textContent,'Editing');
-          const links=head.querySelectorAll('a');assert.equal(links.length,2);assert.equal(links[0].getAttribute('href'),editHref(editor.id,'target'));
-          assert.equal(links[1].getAttribute('href'),editHref(editor.id,'owned'));assert(links[1].textContent.includes('(none yet)'));
+          assert(!head.querySelector('.version-pick'));
           const payload=JSON.stringify(draftBody());drawEditorHeaderIdentity();assert.equal(JSON.stringify(draftBody()),payload);
           begin({title,may_save:false});assert(editor.readOnly);assert(main.querySelector('.edit-head').textContent.includes('Trying a change'));
           assert(!main.querySelector('.bar-save'));let writes=0;apiWrite=async()=>{writes++;throw new Error('read-only');};
@@ -112,12 +111,15 @@ class EditorHeaderUiTests(unittest.TestCase):
           assert(!main.querySelector('.edit-kicker'));assert(!savedFold());assert.equal(draftBody().from,'product/fixture');
         """)
 
-    def test_unstarted_play_now_uses_neutral_then_existing_start_action_reveals_loaded_identity(self):
+    def test_archived_edit_link_opens_recovery_without_reading_or_replacing_drafts(self):
         self.run_js("""
-          begin({lists:{target:structuredClone(list),owned:null}},{version:'owned'});assert(stripe().matches('.is-unknown'));
-          const version=editor.version;assert(noOwnedList());const title=main.querySelector('h1').textContent;
-          startOwned();assert.equal(editor.version,version);assert(!noOwnedList());assert.equal(main.querySelector('h1').textContent,title);
-          assert(stripe().getAttribute('style').includes('--stripe-g'));assert(main.querySelector('.none-yet'));
+          const id='casual/sample', alt=draftKey({mode:'edit',profile:state.profile.id,id,version:'owned'});
+          const current=draftKey({mode:'edit',profile:state.profile.id,id,version:'target'});
+          local.set(alt,'archived device draft'); local.set(current,'current draft');
+          let next; location.replace=hash=>{next=hash;}; load=()=>{throw Error('unexpected editor load');};
+          showEditor(new URLSearchParams({id,v:'owned'}),routeToken);
+          assert.equal(next,deckHref(id,'target')+'&part=legacy');
+          assert.equal(local.get(alt),'archived device draft');assert.equal(local.get(current),'current draft');
         """)
 
     def test_only_current_check_hydration_refreshes_unknown_stripe_without_touching_fields_or_payload(self):

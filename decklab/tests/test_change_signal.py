@@ -84,27 +84,44 @@ class ChangeSignalTests(PermissionTestCase):
         _write(self.box.magic / "decks/casual/gruul-test.md", "PRIVATE_HOME_BROKEN")
         self.assertEqual(self.answer("user2"), before)
 
-    def test_other_home_owners_private_kit_and_unscoped_row_diagnostics_do_not_move_a_home_viewer(self):
-        private_deck = R_DECK.replace("- **Status:** idea", "- **Played by:** wife\n- **Status:** built\n- **Sleeves:** private-a")
-        _write(self.box.magic / "decks/casual/other-home.md", private_deck)
-        _write(self.box.magic / "accessories.csv", "id,kind,owner,name,quantity,image\nprivate-a,sleeves,user1,PRIVATE_A,100,private.jpg\n")
-        before = self.answer("matt")
-        owner_before = self.answer("user1")
-        with access.using(None), access.viewing("matt"), access.answering(False):
-            legacy = library.viewer_decks_revision(guard.visible_decks(decks.list_decks()))
-        _write(self.box.magic / "decks/casual/other-home.md", private_deck.replace("private-a", "private-b"))
-        _write(self.box.magic / "accessories.csv", "id,kind,owner,name,quantity,image\nprivate-b,sleeves,user1,PRIVATE_B,700,new-private.jpg\n")
-        self.assertEqual(self.answer("matt"), before)
-        owner_after = self.answer("user1")
-        self.assertNotEqual(owner_before["inventory"], owner_after["inventory"])
-        self.assertNotEqual(owner_before["decks"], owner_after["decks"])
-        with access.using(None), access.viewing("matt"), access.answering(False):
-            self.assertEqual(library.viewer_decks_revision(guard.visible_decks(decks.list_decks())), legacy)
+    def test_consolidated_home_kit_moves_only_readers_deck_and_inventory_signals(self):
+        deck = R_DECK.replace("- **Status:** idea", "- **Status:** built\n- **Sleeves:** private-a")
+        path = self.box.magic / "decks/casual/other-home.md"
+        kit = self.box.magic / "accessories.csv"
+        rows = "id,kind,owner,name,quantity,image\nprivate-a,sleeves,home,Sleeves,100,a.jpg\n"
+        _write(path, deck)
+        _write(kit, rows)
+        before = self.answer("user1")
+        collector_before = self.answer("matt")
+        with access.using(None), access.viewing("user1"), access.answering(False):
+            library_before = library.viewer_decks_revision(guard.visible_decks(decks.list_decks()))
+
+        _write(path, deck.replace("private-a", "private-b"))
+        _write(kit, rows.replace("private-a", "private-b").replace("100,a.jpg", "150,b.jpg"))
+        self.assertEqual(self.answer("user1"), before)
+        collector_after = self.answer("matt")
+        for name in ("inventory", "decks", "library"):
+            self.assertNotEqual(collector_before[name], collector_after[name])
+        with access.using(None), access.viewing("user1"), access.answering(False):
+            self.assertEqual(library.viewer_decks_revision(guard.visible_decks(decks.list_decks())), library_before)
         snapshot = inventory.current()
         sheet = snapshot.accessories
-        moved = snapshot.replace(accessories=type(sheet)(**{**sheet.__dict__, "problems": ("PRIVATE_OWNER_ROW",), "strict_error": "PRIVATE_OWNER_ROW"}))
+        moved = snapshot.replace(accessories=type(sheet)(**{**sheet.__dict__, "problems": ("PRIVATE_OWNER_ROW",),
+                                                              "strict_error": "PRIVATE_OWNER_ROW"}))
         with mock.patch.object(inventory.backend(), "load", return_value=moved):
-            self.assertEqual(self.answer("matt"), before)
+            self.assertEqual(self.answer("user1"), before)
+
+    def test_product_box_and_sleeve_assignments_move_only_readers_inventory(self):
+        path = self.box.magic / "products/status.csv"
+        rows = ("file,status,intact,sleeves,deck_box,notes\n"
+                "fdn-beginner-box.csv,owned,yes,private-sleeves,private-box,kept as its decks\n")
+        _write(path, rows)
+        reader = self.answer("user1")
+        collector = self.answer("matt")
+        self.assertTrue(reader["ready"])
+        _write(path, rows.replace("private-", "different-"))
+        self.assertEqual(reader, self.answer("user1"))
+        self.assertNotEqual(collector["inventory"], self.answer("matt")["inventory"])
 
     def test_own_inventory_and_deck_changes_move_only_the_relevant_own_signals(self):
         before = self.answer("user2")
@@ -119,23 +136,14 @@ class ChangeSignalTests(PermissionTestCase):
         self.assertNotEqual(edited["library"], after["library"])
         self.assertEqual(edited["inventory"], after["inventory"])
 
-    def test_unmapped_home_player_slot_never_becomes_shared_kit_in_either_digest(self):
-        path = self.box.root / "config.json"
-        configured = json.loads(path.read_text(encoding="utf-8"))
-        configured["profiles"] = [person for person in configured["profiles"] if person["id"] != "user1"]
-        _write(path, json.dumps(configured))
-        text = R_DECK.replace("- **Status:** idea", "- **Played by:** wife\n- **Status:** built\n- **Sleeves:** private-a")
-        deck = self.box.magic / "decks/casual/unmapped-slot.md"
-        _write(deck, text)
-        _write(self.box.magic / "accessories.csv", "id,kind,owner,name,quantity,image\nprivate-a,sleeves,user1,PRIVATE_A,100,private.jpg\n")
-        before = self.answer("matt")
-        with access.using(None), access.viewing("matt"), access.answering(False):
-            legacy = library.viewer_decks_revision(guard.visible_decks(decks.list_decks()))
-        _write(deck, text.replace("private-a", "private-b"))
-        _write(self.box.magic / "accessories.csv", "id,kind,owner,name,quantity,image\nprivate-b,sleeves,user1,PRIVATE_B,400,new-private.jpg\n")
-        self.assertEqual(self.answer("matt"), before)
-        with access.using(None), access.viewing("matt"), access.answering(False):
-            self.assertEqual(library.viewer_decks_revision(guard.visible_decks(decks.list_decks())), legacy)
+    def test_legacy_player_header_does_not_change_deck_or_library_signals(self):
+        path = self.box.magic / "decks/casual/legacy.md"
+        _write(path, R_DECK)
+        self.box.state.visibility_set("home", "decks", True, ACTOR, "Publish fixture decks")
+        before = {who: self.answer(who) for who in ("matt", "user1", "user2")}
+        _write(path, R_DECK.replace("- **Status:** idea", "- **Played by:** either\n- **Status:** idea"))
+        for who, expected in before.items():
+            self.assertEqual(expected, self.answer(who))
 
     def test_public_deck_updates_move_visible_library_only_and_private_tables_or_kit_do_not(self):
         path = self.box.magic / "people/user2/decks/casual/r-elves.md"
@@ -157,7 +165,7 @@ class ChangeSignalTests(PermissionTestCase):
         snapshot = inventory.current()
         with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(stale="OLD_PRIVATE_ERROR")):
             self.assertEqual(self.answer("user2"), {"ready": False})
-        with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(backend="db", loans_ready=False)):
+        with mock.patch.object(inventory.backend(), "load", return_value=snapshot.replace(backend="db", locations_ready=False)):
             self.assertEqual(self.answer("user2"), {"ready": False})
         with mock.patch.object(self.box.state, "visibility", side_effect=state.Unavailable("PRIVATE_ERROR")), \
                 mock.patch.object(self.box.state, "visibility_cached", side_effect=AssertionError("No cached grant")) as cached:

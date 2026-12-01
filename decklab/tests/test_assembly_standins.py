@@ -118,7 +118,7 @@ class StandInApiTests(StandInFixtures):
             with self.subTest(sha=sha):
                 self.assertApiError(400, lambda: self.choose(sha=sha))
         self.assertApiError(400, lambda: self.choose(version="other"))
-        self.assertApiError(404, lambda: self.choose(version="owned"))
+        self.assertApiError(400, lambda: self.choose(version="owned"))
         body = self.body(id="product/fdc-test-precon", version="target", sha256="0" * 64, rows=[])
         self.assertApiError(400, endpoint.save_standins, body)
 
@@ -155,7 +155,7 @@ class StandInApiTests(StandInFixtures):
             answer = api.deck_view(OWN, omit=("matchups",))
         self.assertNotIn("standins", answer)
 
-    def test_packed_placeholders_describe_the_saved_box_across_list_switches(self):
+    def test_packed_placeholders_describe_the_saved_box_after_an_edit(self):
         deck = self.parsed()
         original = deck.target
         decks.apply_edit(deck, owned=original, fields={"status": "built", "built_version": "owned"})
@@ -163,16 +163,16 @@ class StandInApiTests(StandInFixtures):
         standins.install_stand_ins(deck, "owned", [ROW])
         decks.apply_edit(deck, owned=decks.parse_decklist("Deck\n20 Forest\n"))
         _write(self.path(OWN), decks.render_deck_file(deck))
-        for version in ("target", "owned"):
-            answer = api.deck_view(OWN, version, omit=("matchups",))
-            packed = answer["packed_placeholders"]
-            self.assertEqual(packed["version"], "owned")
-            self.assertEqual(packed["rows"][0]["card"]["name"], "Black Lotus")
-            self.assertEqual(packed["rows"][0]["using"], "Aerie Mystics")
-            self.assertIs(answer["play_list"]["packed_match"], version == "target")
+        answer = api.deck_view(OWN, omit=("matchups",))
+        packed = answer["packed_placeholders"]
+        self.assertEqual(packed["version"], "owned")
+        self.assertEqual(packed["rows"][0]["card"]["name"], "Black Lotus")
+        self.assertEqual(packed["rows"][0]["using"], "Aerie Mystics")
         with mock.patch.object(api.deck_page.guard, "sees_inventory", return_value=False), \
                 mock.patch.object(endpoint, "project_packed", side_effect=AssertionError("inventory hidden")):
-            self.assertNotIn("packed_placeholders", api.deck_view(OWN, omit=("matchups",)))
+            private_view = api.deck_view(OWN, omit=("matchups",))
+            self.assertNotIn("packed_placeholders", private_view)
+            self.assertNotIn("assembled", private_view)
 
     def test_projection_picture_failure_preserves_mapping_and_product_has_none(self):
         self.choose()
@@ -327,16 +327,20 @@ class StandInPlanContextTests(StandInFixtures):
             self.assertApiError(409, lambda: self.choose(deck_id=self.receiver, **context))
         self.assertEqual(self.receiver_text(), before)
 
-    def test_nonhome_and_unauthorized_context_never_construct_a_plan(self):
+    def test_member_context_requires_selected_decks_from_the_edited_collection(self):
         deck_id = "user2/casual/table-test"
         path = self.box.magic / "people" / "user2" / "decks" / "casual" / "table-test.md"
         _write(path, editor_tests.TABLE_DECK.replace("- **Played by:** wife\n", ""))
         held = inventory.current().deck(deck_id)
         body = self.body("user2", id=deck_id, version="target", sha256=held.sha256, rows=[ROW],
                          decks=self.selected, fingerprint="0" * 64)
-        with access.using({"profile": "user2", "email": "", "remote": True}), \
-                mock.patch.object(assembly, "_preview", side_effect=AssertionError("home inventory first")):
-            self.assertApiError(400, endpoint.save_standins, body)
+        with access.using({"profile": "user2", "email": "", "remote": True}):
+            self.assertApiError(403, endpoint.save_standins, body)
+            selected = [{"id": deck_id, "version": "target"}]
+            plan = assembly.assembly_preview(self.body("user2", decks=selected))
+            saved = endpoint.save_standins(self.body("user2", id=deck_id, version="target", sha256=held.sha256,
+                rows=[dict(ROW, using=None)], decks=selected, fingerprint=plan["completion"]["fingerprint"]))
+            self.assertTrue(saved["saved"])
         with mock.patch.object(endpoint.guard, "require_sees_inventory", side_effect=api.ApiError(403, "hidden")), \
                 mock.patch.object(assembly, "_preview", side_effect=AssertionError("home inventory first")):
             self.assertApiError(403, lambda: self.choose(deck_id=self.receiver, decks=self.selected, fingerprint="0" * 64))

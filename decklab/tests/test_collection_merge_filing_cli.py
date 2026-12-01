@@ -3,7 +3,7 @@ import contextlib
 import io
 from unittest import mock
 
-from decklab.db import __main__ as cli, inv_collection, inv_decks
+from decklab.db import __main__ as cli, inv_collection
 from decklab.lib import inventory, pool
 from decklab.lib.api import collection_filing as filing, guard
 from decklab.lib.inventory import ops_collection as ops
@@ -112,8 +112,7 @@ class MergeFilingCliTests(_PreviewTree):
 
     def test_zero_tracked_copies_is_success_without_attempting_an_allocation(self):
         source = self.gift(text=HEADER + "Forest,fdn,280,nonfoil,12,,,\n")
-        with mock.patch.object(filing, "_allocate", side_effect=AssertionError("zero allocation")), \
-                mock.patch.object(inv_decks, "stale_notes"):
+        with mock.patch.object(filing, "_allocate", side_effect=AssertionError("zero allocation")):
             code, out, err = self.merge(source)
         self.assertEqual(code, 0, err)
         self.assertIn("0 cards merged", out)
@@ -121,26 +120,20 @@ class MergeFilingCliTests(_PreviewTree):
         self.assertIn("No tracked copies were added, so there is nothing to file", out)
         self.assertIn("Kept magic/imports/", out)
 
-    def test_stale_notes_and_guide_use_actual_after_without_any_later_backend_load(self):
-        real, patchers, snapshots = inventory.apply, [], []
+    def test_the_filing_guide_uses_actual_after_without_any_later_backend_load(self):
+        real, patchers = inventory.apply, []
 
         def save(*args, **kwargs):
             after, summary = real(*args, **kwargs)
-            snapshots.append(after)
             patcher = mock.patch.object(self.inventory, "load", side_effect=AssertionError("later snapshot"))
             patcher.start()
             patchers.append(patcher)
             return after, summary
 
-        def note(space):
-            self.assertIs(inventory.current(), snapshots[0])
-            print("Existing stale-table note.")
-
         try:
-            with mock.patch.object(inventory, "apply", side_effect=save), mock.patch.object(inv_decks, "stale_notes", side_effect=note):
+            with mock.patch.object(inventory, "apply", side_effect=save):
                 code, out, err = self.merge()
             self.assertEqual(code, 0, err)
-            self.assertIn("Existing stale-table note.", out)
             self.assertIn("Where these go", out)
             self.assertNotIn("Destination unknown", out)
         finally:
@@ -162,7 +155,7 @@ class MergeFilingCliTests(_PreviewTree):
                 return result
 
             try:
-                with mock.patch.object(inventory, "apply", side_effect=save), mock.patch.object(inv_decks, "stale_notes"):
+                with mock.patch.object(inventory, "apply", side_effect=save):
                     code, out, err = self.merge(source)
                 self.assertEqual(code, 0, err)
                 guide = out.split("Where these go", 1)[1]
@@ -179,7 +172,7 @@ class MergeFilingCliTests(_PreviewTree):
                         "added": [], "destinations": [{"kind": "storage", "row": 9, "quantity": 2}]}):
             patcher = mock.patch.object(filing, "after_cli_merge", side_effect=failure) if isinstance(failure, Exception) \
                 else mock.patch.object(filing, "after_cli_merge", return_value=failure)
-            with patcher, mock.patch.object(inv_decks, "stale_notes"):
+            with patcher:
                 code, out, err = self.merge()
             self.assertEqual(code, 0, err)
             self.assertIn("2 cards merged", out)
@@ -198,7 +191,7 @@ class MergeFilingCliTests(_PreviewTree):
         self.assertEqual(sum(row.qty for row in inventory.current().collection().rows), 103)
 
     def test_allocation_cap_is_unknown_and_success_never_suggests_repeating_the_merge(self):
-        with mock.patch.object(filing, "MAX_DECKS", 0), mock.patch.object(inv_decks, "stale_notes"):
+        with mock.patch.object(filing, "MAX_DECKS", 0):
             code, out, err = self.merge()
         self.assertEqual(code, 0, err)
         self.assertIn("Destination unknown", out)

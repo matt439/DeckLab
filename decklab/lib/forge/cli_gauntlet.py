@@ -3,7 +3,6 @@ catalogue, list and show its decks, draw a sample, and plan, play and view a hou
 it. Building fetches from EDHREC and MTGJSON politely and only from here, never from a page."""
 from collections import Counter
 
-from . import cli_evaluate as evaluate
 from . import cli_output as output
 from . import cli_shared as shared
 
@@ -84,7 +83,8 @@ def _gauntlet_args(sub):
                         ("view", "a deck's results against a sample")):
         part = actions.add_parser(name, help=about)
         part.add_argument("deck", help="deck id")
-        part.add_argument("--owned", action="store_true", help="the deck's owned-only list")
+        if name == "view":
+            part.add_argument("--owned", action="store_true", help="view results for the archived Alternative list")
         _sample_args(part)
         part.add_argument("--same-commander", action="store_true",
                           help="every popular deck with the deck's own commander (core, upgraded and precon; "
@@ -242,7 +242,7 @@ def _sample(args):
 def _deck(args):
     if args.deck.lower().endswith(".dck"):
         raise shared._CliError("The gauntlet plays a deck of the library: give its deck id.")
-    return shared._cli_entry(args.deck, args.owned)
+    return shared._cli_entry(args.deck, getattr(args, "owned", False))
 
 
 def _same_commander(args, a):
@@ -276,8 +276,8 @@ def _plan(args):
     a = _deck(args)
     chosen = _house_sample(args, a)
     planned = _g().plan(a, chosen, args.budget)
-    minutes = evaluate._field_minutes(estimate, [(a, p["opponent"], p["games"]) for p in planned["pairs"]
-                                                 if p["games"] > 0], str(_g().results_dir()))
+    pairs = [(a, p["opponent"], p["games"]) for p in planned["pairs"] if p["games"] > 0]
+    minutes = estimate.minutes(pairs, results_dir=str(_g().results_dir()))
     if args.json:
         print(shared.json.dumps({"sample": chosen["id"], "budget": planned["budget"],
                                  "new_games": planned["new_games"], "minutes": list(minutes) if minutes else None,

@@ -111,6 +111,8 @@ class MemberExportTests(db_support.DbTestCase):
                             ("a" * 32, ["sample/casual/current", "other/casual/current"], Jsonb({"notes": SECRET})))
             # Drafts kept for later (E2-S16, not audited): fingerprinted, never written into the artifact.
             for space, text in ((SPACE, "member draft"), ("other", SECRET)):
+                c.execute("insert into packing_checklist (profile_id, space_id, revision, content) values (%s, %s, 1, %s)",
+                          (space, space, Jsonb({"ticks": ["Private packing " + text]})))
                 c.execute("insert into upgrade_checklist (profile_id, revision, title, rows) "
                           "values (%s, 1, %s, %s)", (space, "Private upgrade " + text,
                                                       Jsonb([{"name": "Opt", "choice": "check"}])))
@@ -153,6 +155,19 @@ class MemberExportTests(db_support.DbTestCase):
             if path.is_file():
                 self.assertNotIn(SECRET.encode(), path.read_bytes())
                 self.assertNotIn(b"Private upgrade", path.read_bytes())
+                self.assertNotIn(b"Private packing", path.read_bytes())
+        self.assertEqual(self.match(manifest), manifest)
+
+    def test_retired_loan_records_are_in_the_owning_members_archive(self):
+        for space, borrower in ((SPACE, "Fixture borrower"), ("other", SECRET)):
+            self.change("insert into card_loan (space_id, id, name, set_code, collector_number, finish, "
+                        "quantity, borrower, lent_on) values (%s, %s, 'Opt', 'eld', '59', 'nonfoil', 1, %s, '2026-11-12')",
+                        (space, "c" * 32, borrower))
+        manifest = self.export()
+        self.assertIn("loans.csv", manifest["files"])
+        self.assertEqual((self.dest / "loans.csv").read_text(encoding="utf-8"),
+                         "id,name,set,collector_number,finish,quantity,borrower,lent_on,returned_on,notes\n"
+                         + "c" * 32 + ",Opt,eld,59,nonfoil,1,Fixture borrower,2026-11-12,,\n")
         self.assertEqual(self.match(manifest), manifest)
 
     def test_export_is_read_only_and_deterministic(self):
@@ -183,7 +198,7 @@ class MemberExportTests(db_support.DbTestCase):
         self.assertIn("imports/scan.csv", files)
         self.assertIn("decks/casual/current.md", files)
         for query, params in seen:
-            self.assertNotRegex(query, r"\b(?:profile|profile_email|play_record|profile_setting|wishlist_entry|upgrade_checklist|deck_upgrade_checklist|deck_draft|new_deck_draft|visibility)\b")
+            self.assertNotRegex(query, r"\b(?:profile|profile_email|play_record|profile_setting|wishlist_entry|upgrade_checklist|deck_upgrade_checklist|packing_checklist|deck_draft|new_deck_draft|visibility)\b")
             self.assertNotIn("ops.visit", query)
             if "%s" in query:
                 self.assertEqual(params, (SPACE,))
@@ -208,6 +223,7 @@ class MemberExportTests(db_support.DbTestCase):
             c.execute("update new_deck_draft set revision = revision + 1 where profile_id = 'other'")
             c.execute("update upgrade_checklist set revision = revision + 1 where profile_id = 'other'")
             c.execute("update deck_upgrade_checklist set revision = revision + 1 where profile_id = 'other'")
+            c.execute("update packing_checklist set revision = revision + 1 where profile_id = 'other'")
         self.assertEqual(self.match(manifest), manifest)
 
     def test_current_other_space_list_protects_a_result_without_seen_as_provenance(self):
@@ -238,6 +254,7 @@ class MemberExportTests(db_support.DbTestCase):
                     "update wishlist_entry set notes = notes || 'x' where profile_id = 'sample'",
                     "update upgrade_checklist set title = title || 'x' where profile_id = 'sample'",
                     "update deck_upgrade_checklist set title = title || 'x' where profile_id = 'sample'",
+                    "update packing_checklist set revision = revision + 1, content = null where profile_id = 'sample'",
                     "update deck_draft set revision = revision + 1 where profile_id = 'sample'",
                     "update play_record set revision = revision + 1"):
             with self.subTest(sql=sql):

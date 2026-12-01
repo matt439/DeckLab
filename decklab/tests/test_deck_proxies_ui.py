@@ -117,16 +117,15 @@ class DeckProxiesUiTests(unittest.TestCase):
           assert(!offersPrint(makePage()));
         """)
 
-    def test_the_play_now_list_prints_the_planned_lists_proxies(self):
-        self.run_js("""
-          const planned = makePage(), shown = makePage();
-          shown.version = 'owned'; shown.owned.totals.missing = 0;
-          const asked = [];
-          api = async (url) => { asked.push(url); return planned; };
+    def test_archived_cards_do_not_affect_the_missing_copies_printed(self):
+        self.run_js(r"""
+          const shown = makePage();
+          shown.legacy_alternative = {list:'Deck\n4 Archive Only',substitutes:null};
+          api = async () => { throw Error('Printing uses the availability already on this page'); };
           assert(offersPrint(shown));
           printProxies(shown); await settle();
-          same(asked, ['/api/deck?id=casual%2Ftest&version=target&omit=matchups']);
           assert.equal(sheet().querySelectorAll('.proxy-card').length, 3);
+          assert(!sheet().textContent.includes('Archive Only'));
           assert.equal(printed, 1);
         """)
 

@@ -67,7 +67,7 @@ class ProductTokenOperationTests(ProductTokensCase):
     def test_breakup_clears_token_record_and_kit_together(self):
         self.apply()
         after, _ = inventory.apply(inventory.Op("product.set_intact", {"stem": STEM, "intact": "no"}),
-                                   ACTOR, "Break up disposable product", refresh=False)
+                                   ACTOR, "Break up disposable product")
         row = self.row(after)
         self.assertEqual(tuple(row.text(k) for k in ("intact", "sleeves", "deck_box", "token_cards", "notes")),
                          ("no", "", "", "", "Keep this note"))

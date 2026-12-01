@@ -265,7 +265,7 @@ class PreferenceApiTests(PreparationCase):
         found = self.plan()
         self.assertFalse(found["counts_confirmed"])
         self.assertNotIn("preference_options", self.row(found))
-        with mock.patch.object(guard, "require_sees_home_records", side_effect=ApiError(403, "private")), \
+        with mock.patch.object(guard, "require_space_write", side_effect=ApiError(403, "private")), \
                 mock.patch.object(preferences, "normalize", side_effect=AssertionError("privacy first")):
             with self.assertRaises(ApiError) as caught:
                 self.plan(self.preferred())

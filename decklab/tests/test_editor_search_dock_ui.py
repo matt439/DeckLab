@@ -53,7 +53,7 @@ SETUP = quick.SETUP + r'''
     const title=ed.fields.title||ed.title||'Saved fixture',calls=[];
     const savedView=view({id,title,fields:{...ed.fields},sha256:'b'.repeat(64),
       lists:{target:structuredClone(ed.lists),owned:ed.view?.lists?.owned||null}});
-    apiWrite=async(path,body)=>{calls.push({path,body});return {id,title,deck:savedView,changed:true,stale_tables:[]};};
+    apiWrite=async(path,body)=>{calls.push({path,body});return {id,title,deck:savedView,changed:true};};
     await doSave(sheet,ed.dom.barParts.save);return calls;
   }
 '''
@@ -281,24 +281,13 @@ class EditorSearchDockUiTests(unittest.TestCase):
           assert.equal(nextHistory.backs,0);assert(document.body.classList.contains('is-searching'));
         ''')
 
-    def test_trial_new_copy_and_actual_new_space_choice_keep_current_search_and_permissions(self):
+    def test_trial_and_new_copy_have_search_in_the_collectors_space(self):
         self.run_js(r'''
           let ed=begin({may_save:false});openAddSheet();assert(ed.readOnly&&ed.dom.searchDock.open);assert(!ed.dom.barParts.save);
           startEditor({mode:'new',kind:'casual',restoreDraft:false});ed=editor;openAddSheet();assert(ed.dom.searchDock.open&&!ed.readOnly);
           startEditor({mode:'new',kind:'casual',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copy fixture'}}),restoreDraft:false});
           ed=editor;openAddSheet();assert.equal(ed.from,'casual/source');assert(ed.dom.searchDock.open);
-          createTargets=()=>[{space:'home',player:'wife'},{space:'other'}];
-          window.matchMedia('(min-width: 600px)').matches=true;window.matchMedia('(min-width: 1000px)').matches=false;
-          startEditor({mode:'new',kind:'casual',restoreDraft:false});ed=editor;focusSearch();const ac=ed.ac,dock=ed.dom.searchDock;
-          // Whose deck reads that space's draft kept for later (E2-S16): answered as a server without its migration.
-          let resolve;api=path=>path.startsWith('/api/deck/new-draft?')?Promise.resolve({available:false})
-            :new Promise(r=>resolve=r);ac.input.value=elves.name;const pending=lookUp(ac,elves.name);
-          const other=ed.space==='home'?'other':'home';main.querySelector(`[data-space="${other}"]`).click();
-          resolve({cards:[elves],pages:1});await pending;
-          assert.equal(ed.space,other);assert.equal(ed.ac,ac);assert.equal(ed.dom.searchDock,dock);
-          assert.equal(ac.items.length,0);assert(editorSearchCurrent(ac));assert(dock.open&&dock.fixed);
-          startEditor({mode:'edit',view:view({lists:{target:structuredClone(list),owned:null}}),version:'owned',restoreDraft:false});openAddSheet();
-          assert(noOwnedList());assert(!editor.dom.searchDock&&!editor.ac);
+          assert.equal(ed.space,ownSpace());assert(!main.querySelector('[data-space="other"]'));
         ''')
 
     def test_bar_observer_is_scoped_disconnected_and_old_callback_cannot_size_replacement(self):

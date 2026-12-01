@@ -174,8 +174,8 @@ class PersonDeckTests(SpaceTestCase):
         summaries = {s["id"]: s for s in decks.list_decks()}
         self.assertEqual(summaries["casual/home-deck"]["space"], "home")
         user2 = summaries["user2/casual/elves"]
-        self.assertEqual((user2["space"], user2["title"], user2["player"], user2["status"]),
-                         ("user2", "User2's Elves", None, "built"))
+        self.assertEqual((user2["space"], user2["title"], user2["status"]),
+                         ("user2", "User2's Elves", "built"))
         self.assertEqual(user2["source"], "user2/casual/elves")      # messages name it by its id
         self.assertEqual(decks.load_deck("user2/casual/elves")["Deck"][0].name, "Llanowar Elves")
         self.assertEqual(decks.find_summary("user2/casual/elves")["title"], "User2's Elves")
@@ -246,14 +246,13 @@ class PersonPoolTests(SpaceTestCase):
         with self.assertRaises(spaces.SpaceNotFound):
             pool.load_pool("user3")
 
-    def test_tables_and_stale_tables_use_each_space(self):
+    def test_availability_uses_each_space_even_with_a_historical_table(self):
         self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 4))
-        path = self.person_deck("elves", "User2's Elves", "idea", "Deck\n4 Llanowar Elves\n",
-                                table="| Llanowar Elves | 4 | 4 | 0 | | | |\n")
-        deck = decks.read_deck_file(path)
-        rows, _, _ = pool.deck_table(deck, pool.load_pool(), prices=False)
-        self.assertEqual([(r.card, r.owned, r.missing) for r in rows], [("Llanowar Elves", 0, 4)])
-        self.assertEqual([s["id"] for s in pool.stale_tables(pool.load_pool())], ["user2/casual/elves"])
+        self.person_deck("elves", "User2's Elves", "idea", "Deck\n4 Llanowar Elves\n",
+                         table="| Llanowar Elves | 4 | 4 | 0 | | | |\n")
+        result = pool.owned_vs_needed("user2/casual/elves", pool=pool.load_pool(), prices=False)
+        self.assertEqual([(row["name"], row["owned"], row["missing"]) for row in result["rows"]],
+                         [("Llanowar Elves", 0, 4)])
 
     def test_the_command_line_takes_person_ids(self):
         self.person_deck("elves", "User2's Elves", "idea", "Deck\n4 Llanowar Elves\n")

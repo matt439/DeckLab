@@ -60,8 +60,6 @@ class BulkLocationsTests(CollectionEditTestCase):
         for field in ("collections", "tokens", "orders", "products", "watchlist", "decks", "accessories"):
             self.assertEqual(getattr(after, field), getattr(before, field), field)
         self.assertEqual(after.decks_revision, before.decks_revision)
-        self.assertFalse(inventory.refreshes("collection.locations"))
-        self.assertEqual(answer["stale_tables"], [])
         self.assertEqual(self.last_write(), ("set storage locations in the home collection", "Matt"))
         self.assertIn("Row 1 -> Row 2, B", "\n".join(self.extra()))
         self.assertIn("[nonfoil]", "\n".join(self.extra()))
@@ -163,9 +161,9 @@ class BulkLocationsTests(CollectionEditTestCase):
         self.assertEqual(answer["locations"]["rows"], {"fdn|227|foil": "Row 2, B"})
         self.assertNotIn("fdn|227|nonfoil", answer["locations"]["rows"])
 
-    def test_home_member_and_person_owner_can_edit_but_admin_has_no_cross_space_override(self):
+    def test_only_the_collector_can_edit_and_admin_has_no_cross_space_override(self):
         with self.as_("user1"):
-            self.assertEqual(self.bulk(profile="user1")["changed"], 2)
+            self.assertApiError(403, self.bulk, profile="user1")
         with self.as_("user2"):
             self.assertEqual(self.bulk("user2", "user2", keys=[ELVES])["changed"], 1)
             self.assertApiError(403, self.call, places.bulk_set, profile="user2", space="home",

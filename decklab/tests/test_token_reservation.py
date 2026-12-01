@@ -75,7 +75,8 @@ class ReservationTests(TokensApiTestCase):
     def setUp(self):
         super().setUp()
         patcher = mock.patch.object(token_cards, "_writer",
-                                    lambda data: {"id": data.get("profile"), "name": "Matt", "role": "admin"})
+                                    lambda data: {"id": data.get("profile"), "name": "Matt",
+                                                  "role": "admin", "collector": data.get("profile") == "matt"})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -181,7 +182,8 @@ class PlanTests(ReservationTests):
     def setUp(self):
         super().setUp()
         patcher = mock.patch.object(token_plan, "_writer",
-                                    lambda data: {"id": data.get("profile"), "name": "Matt", "role": "admin"})
+                                    lambda data: {"id": data.get("profile"), "name": "Matt",
+                                                  "role": "admin", "collector": data.get("profile") == "matt"})
         patcher.start()
         self.addCleanup(patcher.stop)
 

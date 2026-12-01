@@ -40,12 +40,6 @@
   .lib-selects { order: 2; }
 }
 
-/* The Tables out of date list (library-tables.js): a box under the warnings; its list part (editor.css's
-   .stale-part) without its own rule, and clear of the phone's top bar when the address scrolls to it. */
-.lib-tables { margin: var(--s-2) 0; scroll-margin-top: calc(var(--shell-top) + var(--s-3)); }
-.lib-tables .stale-part { margin-top: 0; padding-top: 0; border-top: 0; }
-.lib-tables h2 { margin-top: 0; }
-.lib-tables .sources-list li { overflow-wrap: anywhere; }
 /* Game Changer and ban changes (library-official.js, E9-S36): a quiet box, its cards a plain list. */
 .lib-official { margin: var(--s-2) 0; }
 .lib-official summary h2 { display: inline; margin: 0; font-size: inherit; }
@@ -163,8 +157,7 @@ button.deck-card { cursor: pointer; }
   overflow-wrap: break-word; hyphens: auto; min-width: 0;
 }
 .deck-meta { color: var(--ink-2); font-size: var(--fs-meta); }
-/* When it was last played at home and its games (library.js deckPlayed, E1-S27). */
-.deck-played, .deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
+.deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
 .deck-box-mismatch, .lib-strength-qualifier { color: var(--ink); font-weight: var(--fw-semibold); }
 .deck-box-mismatch { margin: 0; font-size: var(--fs-sm); }
 .lib-strength { display: grid; gap: var(--s-1); min-width: 0; font-size: var(--fs-meta); }
@@ -182,8 +175,7 @@ button.deck-card { cursor: pointer; }
 .deck-owned-way { color: var(--accent-strong); }
 .deck-owned-get { color: var(--missing); }
 
-/* A tile's Forge line (library.js deckForgeLine, 4.1): the field win rate with "Forge field", then the freshness
-   badge; only when the deck has been tested, and the tile grows to 112 px for it. */
+/* A tested tile shows the outside-opponent benchmark and freshness. */
 .deck-forge { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); min-width: 0; }
 .deck-card:has(.deck-forge) { min-height: 112px; }
 
@@ -271,9 +263,7 @@ button.deck-row { cursor: pointer; }
 .deck-row-end .deck-owned-words { text-align: right; }
 .deck-row-end .deck-owned-words > .fact-line-in { justify-content: flex-end; }
 .deck-row-end .deck-missing { justify-content: flex-end; }
-/* The Forge field column (library.js deckRowForge): the inline win rate and range, a compact range bar and the
-   freshness; "—" for a deck without a result (a Commander deck's is its popular-decks figure, E3-S36); blank while
-   the numbers load. */
+/* The benchmark column shows the rate, range and freshness once the numbers load. */
 .deck-row-forge { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px var(--s-2); min-width: 0;
   font-size: var(--fs-meta); }
 .deck-row-forge > .fresh { grid-column: 1 / -1; justify-self: start; color: var(--ink-3); }
@@ -337,18 +327,14 @@ button.deck-row { cursor: pointer; }
 .lib-detail-title { margin: 0; font-size: var(--fs-xl); font-weight: var(--fw-semibold); line-height: var(--lh-tight); }
 .lib-detail-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
 .lib-detail-actions { margin: 0 0 var(--s-1); }
-/* Its Forge field summary (library.js libDetailForge): the hero figure and freshness, the range bar with its axis,
-   how much of the field it has played, and the way to the field view. */
+/* The outside-opponent benchmark in the library detail pane. */
 .lib-detail-forge { display: grid; gap: var(--s-2); padding-top: var(--s-3); border-top: 1px solid var(--border); }
 .lib-detail-label { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .lib-detail-forge-figure { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-3); }
 .lib-detail-forge-note { margin: 0; color: var(--ink-2); font-size: var(--fs-meta); }
 .lib-detail-forge > .btn { justify-self: start; }
-/* The popular-decks part (library-gauntlet.js, E3-S36): a Commander deck's figure on its tile, row and detail pane;
-   a 60-card deck's second line in the pane, its figure inline. A figure from before the list's last change is
-   muted ("before the last change"). */
+/* An earlier list’s figure is muted and labelled. */
 .lib-gauntlet.is-stale .wr-value, .lib-gauntlet .is-stale .wr-value { color: var(--ink-3); }
-.lib-gauntlet-second .lib-detail-forge-figure { justify-content: flex-start; }
 
 /* The parts library-glance.js fills in once the deck has loaded: the stats in brief with a small mana curve, the
    play guide's opening and the key cards. Under the summary in a narrow pane (the iPad, 1000-1280 px); in a pane

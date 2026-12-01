@@ -171,6 +171,10 @@ class AccessoriesUiTests(unittest.TestCase):
           assert(sheet.dialog.textContent.includes('no longer change'));
           assert.equal(sheet.dialog.querySelector('.acc-pick-tile'), null);
           sheet.close();
+          current = {...current, holders_options: []};
+          sheet = open(); await settle();
+          assert.equal(sheet.dialog.querySelector('.acc-pick-tile'), null);
+          sheet.close();
           reads.length = 0; current = data;
           sheet = open(); await settle();
           same(reads, ['/api/accessories', '/api/decks']);
@@ -222,6 +226,7 @@ class AccessoriesUiTests(unittest.TestCase):
           };
           sheet.querySelector('[data-action="save"]').click(); await settle();
           assert.equal(bodies[0].action, 'edit'); assert.equal(bodies[0].image, null);
+          assert(!('owner' in bodies[0].row)); assert(!('owner' in bodies[0].base));
           assert(sheet.textContent.includes('User1 changed the accessories list'));
           assert(sheet.textContent.includes('Nothing was saved'));
           button(sheet, 'Load the latest and re-apply my changes').click(); await settle();

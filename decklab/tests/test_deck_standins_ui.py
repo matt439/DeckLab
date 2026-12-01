@@ -1,4 +1,4 @@
-"""Saved physical stand-ins on the real Overview and printed play sheet.
+"""Saved physical stand-ins on the Cards tab and printed play sheet.
 
 The deterministic DOM fixture drives the real scripts; no server, collection or
 Forge run is touched. The exported logical list must remain unchanged.
@@ -32,19 +32,17 @@ class DeckStandinsUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_overview_names_the_markers_and_taps_the_represented_rules(self):
+    def test_cards_tab_names_the_markers_and_taps_the_represented_rules(self):
         self.run_js("""
           const page = withStandins();
           page.usual_opponents = [{id: 'casual/other', title: 'Other deck'}];
           clear(main); drawDeck(page);
-          const overview = panel('overview'), section = overview.querySelector('#sec-standins');
-          assert(section, 'stand-ins belong on the Overview');
+          const cards = panel('cards'), section = cards.querySelector('#sec-standins');
+          assert(section, 'stand-ins belong beside the physical list');
           assert(section.textContent.includes('Physical marker stands for Elf'));
           assert(section.textContent.includes('Any card stands for Bolt'));
           same(section.querySelectorAll('.qty').map(node => node.textContent), ['2', '1']);
-          const ids = overview.querySelectorAll('section').map(node => node.id);
-          assert(ids.indexOf('sec-standins') < ids.indexOf('sec-opponents'));
-          assert(ids.indexOf('sec-standins') < ids.indexOf('sec-sideboard'));
+          assert.equal(cards.querySelector('#sec-opponents'), null);
           const rows = section.querySelectorAll('.card-row');
           rows[0].click();
           assert.equal(inspections[0].card, elf);

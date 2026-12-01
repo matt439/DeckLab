@@ -9,7 +9,7 @@
 const NEAR_SHOWN = 8;       // combos shown before "Show all"
 const NEAR_ORDER = { free: 0, on_the_way: 1, in_use: 2, to_buy: 3 };
 const NEAR_STATUS = { free: ["good", "Free now"], on_the_way: ["info", "On the way"],
-  in_use: ["plain", "Held or lent out"], to_buy: ["outline", "Short in collection"] };
+  in_use: ["plain", "Held elsewhere"], to_buy: ["outline", "Short in collection"] };
 
 /** bracket.near_combos when the combo list could be read, else null (an older server, or no commander). */
 function nearCombos(br) {

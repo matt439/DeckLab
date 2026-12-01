@@ -93,10 +93,6 @@ class RouteAccessTests(PermissionTestCase):
         _write(self.box.magic / "people/user3/decks/casual/private-probe.md", R_DECK.replace("User2 Elves", PRIVATE))
         _write(self.box.magic / "people/user3/collection.csv", "name,set,collector_number,finish,quantity,condition,language,notes\n"
                f"Llanowar Elves,fdn,227,nonfoil,7,NM,en,{PRIVATE}\n")
-        from decklab.lib.inventory import loan_rules, rules as inventory_rules
-        loan = {"id": "c" * 32, "name": "Llanowar Elves", "set": "fdn", "collector_number": "227", "finish": "nonfoil",
-                "quantity": "1", "borrower": PRIVATE, "lent_on": "2026-11-11", "returned_on": "", "notes": PRIVATE}
-        _write(self.box.magic / "people/user3/loans.csv", inventory_rules.csv_bytes([loan], loan_rules.FIELDS).decode())
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=accessories.FIELDS)
         writer.writeheader()
@@ -112,14 +108,7 @@ class RouteAccessTests(PermissionTestCase):
                     opponent={"id": "user3/casual/other", "title": PRIVATE}, **{"out": [], "in": []})
         self.box.state.play_put("sideboards", plan, None, actor, PRIVATE)
         self.box.state.wishlist_add("user3", _entry("Llanowar Elves", notes=PRIVATE), actor, PRIVATE)
-        def ranked(format, *, visible, **options):
-            row = {"id": DECK, "space": "user3", "title": PRIVATE}
-            return {"rows": [row] if visible(row) else []}
-        self.box.forge.rankings = SimpleNamespace(FORMATS=("Constructed", "Commander"), view=ranked)
-        self.box.forge.field_membership = SimpleNamespace(UNAVAILABLE="Membership unavailable",
-            view=mock.Mock(side_effect=AssertionError("Hidden field reached its backend")))
         self.box.forge.lists = SimpleNamespace(one_snapshot=inventory.pinned)
-        self.box.forge.group = SimpleNamespace(MAX_OPPONENTS=12)
         self.box.forge.pods = SimpleNamespace(results=lambda: [], load=lambda key: None)
         from decklab.tests.test_gauntlet_api import FakeGauntlet
         self.box.forge.gauntlet = FakeGauntlet(self.box.forge, self.box.data / "no-gauntlet-results")
@@ -197,14 +186,12 @@ class RouteAccessTests(PermissionTestCase):
                   "av": "target", "b": "user2/casual/r-elves", "bv": "target", "q": "ROUTE_PRIVATE",
                   "name": "Llanowar Elves", "file": "TestDinos_TST", "order": "fixture-order", "stem": "fixture-product",
                   "revision": "1", "sha256": "b" * 64, "format": "commander", "row": "1"}
+        if route == ("shopping", "combined"):
+            params["decks"] = DECK
         if route[:1] == ("activity",):
             params["id"] = "1"
-        if route in (("play", "sideboard-preview"), ("play", "sideboard-tests")):
-            params["id"] = RECORD
         if route in (("deck", "edhrec"), ("deck", "wishlist")):
             params.pop("space")
-        if route == ("rankings",):
-            params["format"] = "Constructed"
         if route == ("visibility", "preview"):
             params.update(owner="user3", thing="collection")
         return params
@@ -218,11 +205,8 @@ class RouteAccessTests(PermissionTestCase):
                   "file": "TestDinos_TST", "title": "Fixture", "kind": "casual", "action": "edit",
                   "ids": ["fixture-notice"], "rows": [], "fields": {}, "expect": {}, "fingerprint": "b" * 64,
                   "list": {"Deck": [{"name": "Llanowar Elves", "qty": 4}]}, "key": "b" * 64,
-                  "samples": [], "changes": [], "record": {"id": RECORD}, "result": "a", "seats": [], "row": {}}
-        values.update(mode="pod", game_version=2, test="b" * 64,
-                      holder=DECK, field="sleeves", holder_sha256="b" * 64,
-                      seats=[{"seat_id": name, "type": "deck", "player": "Fixture", "deck": selected}
-                             for name in ("s1", "s2", "s3")])
+                  "samples": [], "changes": [], "record": {"id": RECORD}, "row": {},
+                  "mode": "include", "test": "b" * 64, "holder": DECK, "field": "sleeves", "holder_sha256": "b" * 64}
         return values.get(key)
 
     def probe(self, method, route, who, access_class, *, source_id=1, legacy_path=None):
@@ -232,8 +216,6 @@ class RouteAccessTests(PermissionTestCase):
             if event == "call" and frame.f_code in watched:
                 observed.append(frame.f_code.co_name)
         body = {"profile": who, "space": "user3", "id": DECK}
-        if route == ("deck", "small-swaps"):
-            body = {"profile": who, "id": DECK, "version": "target", "goal": "earlier", "protected": []}
         if route in (("forge", "pods", "plan"), ("forge", "pods", "run")):
             # Pods validate their bounded four-seat envelope before inspecting
             # visibility. Supply that envelope so this remains an access probe,
@@ -244,8 +226,6 @@ class RouteAccessTests(PermissionTestCase):
                 body["expected_key"] = "b" * 64
         if access_class == "profile" and who is not None:
             body["profile"] = "user3"     # another profile's state, not the caller's own notices
-        if route[:1] == ("play",):
-            body["id"] = RECORD
         if route[:1] == ("activity",):
             body["id"] = source_id
         if route[:1] == ("accessories",):
@@ -261,8 +241,6 @@ class RouteAccessTests(PermissionTestCase):
                 body = {"expect": 0, "title": "Upgrade", "rows": [{"name": "Forest", "choice": "check"}]}
         if legacy_path in ("/api/deck/check", "/api/deck/save"):
             body.pop("space")
-        if legacy_path == "/api/tables/update":
-            body["decks"] = [{"id": DECK, "sha256": "b" * 64}]
         for _ in range(20):
             prior = sys.getprofile()
             try:
@@ -312,7 +290,7 @@ class RouteAccessTests(PermissionTestCase):
                     self.assertNotIn(PRIVATE, json.dumps(answer))
                     strict = access_class in {"admin", "home-admin", "inventory", "inventory-edit", "draft", "deck", "deck-edit", "deck-run"}
                     strict |= access_class == "home-records" and who in (None, "user2")
-                    strict |= method == "POST" and access_class in {"play", "accessories"}
+                    strict |= method == "POST" and access_class == "accessories"
                     if strict and status not in (403, 404):
                         failures.append((method, path, who, status, answer, bool(observed)))
                     # This backend has no supported inventory inverse for a game audit. Its fixed
@@ -328,17 +306,6 @@ class RouteAccessTests(PermissionTestCase):
             existing = self.probe("POST", ("activity", "undo"), who, "activity", source_id=1)
             missing = self.probe("POST", ("activity", "undo"), who, "activity", source_id=999999)
             self.assertEqual(existing[:2], missing[:2])
-
-    def test_public_inventory_never_widens_loan_detail_routes(self):
-        before = self.persisted()
-        with mock.patch.object(guard, "public_spaces", return_value=frozenset({"user3"})):
-            for who in (None, "user2", "user1", "matt"):
-                for method, path in (("GET", "collection/loans"), ("POST", "collection/lend"), ("POST", "collection/return")):
-                    with self.subTest(viewer=who, method=method, path=path):
-                        status, answer, _ = self.probe(method, tuple(path.split("/")), who, feature_routes.ACCESS[(method, path)])
-                        self.assertEqual(status, 403)
-                        self.assertNotIn(PRIVATE, json.dumps(answer))
-        self.assertEqual(self.persisted(), before)
 
     def test_public_inventory_never_publishes_private_other_deck_category_choices(self):
         before = self.persisted()

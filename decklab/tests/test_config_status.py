@@ -104,7 +104,8 @@ class ConfigStatusTests(unittest.TestCase):
         result = preflight.report(Codes(), config_warnings=callback)
         self.assertTrue(result["core_ready"])
         self.assertIn("WARN Configuration: No usable admin profile is configured.", preflight.text(result))
-        for invalid in (("SECRET_VALUE",), ["config_no_admin"], (True,), ("config_no_admin",) * 3):
+        for invalid in (("SECRET_VALUE",), ["config_no_admin"], (True,),
+                        ("config_no_admin",) * (len(preflight.CONFIG_WARNINGS) + 1)):
             result = preflight.report(Codes(), config_warnings=lambda: invalid)
             self.assertNotIn("warnings", result["checks"][1])
             self.assertNotIn("SECRET_VALUE", json.dumps(result))

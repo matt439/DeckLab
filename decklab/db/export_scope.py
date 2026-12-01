@@ -23,6 +23,13 @@ EXCLUDED = frozenset({"public.profile_email", "audit.change_set", "public.wishli
                       "public.visibility", "public.space_departure", "public.field_policy", "public.shop_postage",
                       "public.pricing_setting", "public.inventory_revision", "public.decks_revision",
                       "public.collection_section_audit"})
+# A personal space can itself be named 'shared'. Once 0033 runs, only the
+# collection key belongs here; before it, omit historically ambiguous rows.
+HOME_KIT_OWNERS = ("select 'home' union select legacy from (select id from public.profile where space_id = %s and id <> 'shared' "
+                   "union select '' union select 'shared' where not exists "
+                   "(select 1 from public.space where id = 'shared' union all select 1 from audit.row_change "
+                   "where table_name='space' and row_key->>'id'='shared')) as owners(legacy) "
+                   "where not exists (select 1 from public.schema_migration where version = 33)")
 FILTERS = {**dict.fromkeys(HOME_ROWS, ("", ())),
            **dict.fromkeys(SPACE_ROWS, ("space_id = %s", ("home",))),
            "public.space": ("id = %s", ("home",)),
@@ -32,8 +39,7 @@ FILTERS = {**dict.fromkeys(HOME_ROWS, ("", ())),
            "public.play_record": ("(not content ? 'space' or content->>'space' = 'home') and not exists "
                                   "(select 1 from unnest(deck_ids) d where split_part(d, '/', 1) not in "
                                   "('casual', 'commander', 'product', 'pairing'))", ()),
-           "public.accessory": ("owner in ('shared', '') or owner in "
-                                "(select id from public.profile where space_id = %s)", ("home",))}
+           "public.accessory": (f"owner in ({HOME_KIT_OWNERS})", ("home",))}
 README = """# Deck Lab data export
 
 This is an opt-in home-only readable export, not a complete database backup.
@@ -71,7 +77,7 @@ def included(name):
 
 
 def home_owners(c):
-    return {"shared", "", *(row[0] for row in c.execute("select id from public.profile where space_id = %s", ("home",)))}
+    return {row[0] for row in c.execute(HOME_KIT_OWNERS, ("home",))}
 
 
 def keep_row(name, columns, row):

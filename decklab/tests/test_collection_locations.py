@@ -285,6 +285,31 @@ class StorageOrderTests(CollectionEditTestCase):
         from decklab.lib.api import assembly_locations
         return assembly_locations.storage_order(inventory.current(), set(names))
 
+    def test_member_pulls_use_their_filed_printings_and_storage_setup(self):
+        from decklab.lib import pool
+        from decklab.lib.api import assembly_printings
+
+        name = "Llanowar Elves"
+        home_row = next(row for row in self.rows()["rows"] if rules.ident(row) == rules.ident(ELVES))
+        self.save(action="edit", original=ELVES, row=home_row, location="Row 1")
+        self.setup("user2", default="binder", containers=[{"id": "binder", "name": "Green binder",
+                                                          "sections": ["Page 3"], "order": "set"}])
+        with self.as_("user2"):
+            self.save("user2", "user2", action="add", location="Page 3", row={
+                "name": name, "set": "m19", "collector_number": "314", "finish": "nonfoil", "quantity": 1})
+            plan = {"space": "user2", "rows": [{"name": name, "from_storage": 1}],
+                    "decks": [{"steps": [{"name": name, "storage": 1}]}]}
+            with inventory.pinned():
+                assembly_locations.annotate(plan, inventory.current())
+                assembly_printings.annotate(plan, pool.load_pool("user2"))
+        self.assertEqual(plan["storage_locations"]["cards"], {name: ["Page 3"]})
+        self.assertEqual(plan["storage_order"]["container"], "Green binder")
+        self.assertEqual(plan["storage_order"]["printings"], {name: ["m19", "314"]})
+        choices = plan["decks"][0]["printing_choices"][name]
+        self.assertIsNone(choices["only"])
+        self.assertEqual([(row["set"], row["collector_number"], row["free"]) for row in choices["options"]],
+                         [("fdn", "227", 2), ("m19", "314", 1)])
+
     def test_the_built_in_box_a_set_binder_and_no_default(self):
         self.assertEqual(self.order("Llanowar Elves"), {"rule": "colour-type", "container": "Storage box", "sleeved": False,
                                                         "sections": HOME_SECTIONS, "section_order": list(HOME_SECTIONS.values())})

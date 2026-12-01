@@ -91,7 +91,14 @@ run('queue-workload', async review => {
       assert(!result.http_errors.some(error => error.category==='unexpected_http_error'),'Unexpected HTTP failure');
       result.status='captured';
     } catch (error) {result.error=review.safeText(error.message);}
-    finally {if(context)await context.close();review.report.results.push(result);review.save();}
+    finally {
+      if (context) {
+        for (const page of context.pages()) await page.unrouteAll({behavior:'wait'});
+        await context.close();
+      }
+      review.report.results.push(result);
+      review.save();
+    }
     review.checkCancelled();
   }
   assert.equal(review.report.results.filter(result=>result.status!=='captured').length,0,'Queue workload capture failed');

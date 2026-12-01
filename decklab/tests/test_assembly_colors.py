@@ -24,16 +24,16 @@ class AssemblyColorsTests(PreparationCase):
                   owned='Deck\n1 Llanowar Elves\n\nSideboard\n1 Wrath of God\n')
         self.cards_csv('collection.csv', ('Rhystic Study', 'tst', '1', 'nonfoil', 1),
                        ('Elvish Mystic', 'tst', '1', 'nonfoil', 1), ('Llanowar Elves', 'tst', '1', 'nonfoil', 1))
-        for version, recipe in [('target', {}), ('owned', {}), ('owned', {'Wrath of God': 1})]:
-            selected = self.choice('a', version, sideboard=recipe)
-            with self.subTest(version=version, sideboard=recipe):
+        for recipe in ({}, {'Elvish Mystic': 1}):
+            selected = self.choice('a', 'target', sideboard=recipe)
+            with self.subTest(sideboard=recipe):
                 result = self.plan(selected)
                 self.assertEqual(result['decks'][0]['colors'], ['U'])
-                self.assertEqual(result['decks'][0]['version'], version)
+                self.assertEqual(result['decks'][0]['version'], 'target')
                 self.assertEqual(result['selections'], [selected])
                 self.assertEqual(result['decks'][0]['build_scope']['sideboard_count'], sum(recipe.values()))
-        self.assertEqual(self.plan(self.choice('a', 'owned', sideboard={}))['decks'][0]['finishes'],
-                         {'Llanowar Elves': [{'finish': 'nonfoil', 'quantity': 1}]})
+        self.assertEqual(self.plan(self.choice('a', 'target', sideboard={}))['decks'][0]['finishes'],
+                         {'Rhystic Study': [{'finish': 'nonfoil', 'quantity': 1}]})
 
     def test_commander_known_colourless_and_unknown_are_not_replaced_by_card_colours(self):
         self.deck('leader', 'Leader', 'idea', 'Commander\n1 Ghalta, Primal Hunger\n\nDeck\n1 Rhystic Study\n', kind='commander')
@@ -80,7 +80,7 @@ class AssemblyColorsTests(PreparationCase):
         self.deck('a', 'A', 'building', 'Deck\n2 Llanowar Elves\n', owned='Deck\n1 Elvish Mystic\n')
         self.cards_csv('collection.csv', ('Llanowar Elves', 'fdn', '227', 'nonfoil', 3),
                        ('Elvish Mystic', 'cmm', '648', 'nonfoil', 1))
-        selected = self.choice('a', 'owned', sideboard={})
+        selected = self.choice('a', 'target', sideboard={})
         original = copy.deepcopy(selected)
         source = assembly._deck_sections
         plans, reads = [], []

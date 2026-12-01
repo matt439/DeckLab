@@ -7,7 +7,7 @@ import json
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.lib import access, cards, config, feature_routes, inventory, pool, purchases
+from decklab.lib import access, cards, config, feature_routes, inventory, pool, profiles, purchases
 from decklab.lib.api import carddata, guard, variant_buying, variant_page, variant_queue
 from decklab.lib.inventory import files
 from decklab.lib.inventory.model import Deck
@@ -23,9 +23,9 @@ class VariantQueueTests(support.VariantApiCase):
     def setUp(self):
         super().setUp()
         roles = deepcopy(role_support.ROLES)
-        roles["profiles"].append({"id": "other-admin", "name": "Other admin", "role": "admin", "space": "home", "plays_as": "user"})
+        roles["profiles"].append({"id": "other-admin", "name": "Other admin", "role": "admin", "space": "home"})
         support._write(config.CONFIG_FILE, json.dumps(roles))
-        self.profile = roles["profiles"][0]
+        self.profile = profiles.find("matt")
         self.patch(config, "REPO", self.box.root)
         self.enterContext(access.using({"profile": "matt", "email": "", "remote": True}))
         self.supply = pool.Pool(Counter(), {}, [])
@@ -259,7 +259,7 @@ class VariantQueueTests(support.VariantApiCase):
         self.assert_unchanged(before)
 
     def test_permission_and_actor_spoofing_fail_before_inventory_or_saved_test_readers(self):
-        for profile in ("user1", "user2"):
+        for profile in ("user1", "user2", "other-admin"):
             with self.subTest(profile=profile), access.using({"profile": profile, "email": "", "remote": True}), \
                     mock.patch.object(inventory, "current", side_effect=AssertionError("No private read")) as current:
                 self.assertApiError(403, lambda: self.preview(profile=profile))
@@ -304,8 +304,15 @@ class VariantQueueTests(support.VariantApiCase):
     def test_receipt_binds_both_actor_and_listener(self):
         preview = self.preview()
         before = self.box.inventory.load()
-        with access.using({"profile": "other-admin", "email": "", "remote": True}):
-            self.assertApiError(409, lambda: self.apply(preview, profile="other-admin"))
+        original = config.CONFIG_FILE.read_text(encoding="utf-8")
+        roles = json.loads(original)
+        roles["profiles"][0]["role"] = "member"  # Another home admin is now the collector.
+        support._write(config.CONFIG_FILE, json.dumps(roles))
+        try:
+            with access.using({"profile": "other-admin", "email": "", "remote": True}):
+                self.assertApiError(409, lambda: self.apply(preview, profile="other-admin"))
+        finally:
+            support._write(config.CONFIG_FILE, original)
         with access.using(None), access.viewing("matt"):
             self.assertApiError(409, lambda: self.apply(preview))
         self.assert_unchanged(before)

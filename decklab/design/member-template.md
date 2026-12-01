@@ -9,6 +9,8 @@ Design note, 2026-10-18. It sits beside [privacy-by-default.md](privacy-by-defau
 2. User5 uses only decklab.example.com, never the home network.
 3. **Everything in an account is private by default.** Its owner can set something to **public** so other people can see their decks and the rest. This applies to home's data too.
 
+See the [current privacy rule for deck archives](privacy-by-default.md#the-rule) for the raw sections preserved when Alternative lists and table refreshes retired.
+
 Decision 3 replaces "Visible to the family" with **Public**. The [current audience rule](privacy-by-default.md#the-rule) gives read-only access to signed-in profiles, including future members, and to visitors to the home listener without a chosen profile. Remote access requires Cloudflare Access sign-in. E10's rule excluding open-internet pages, share links and sign-up still holds.
 
 ---
@@ -17,13 +19,13 @@ Decision 3 replaces "Visible to the family" with **Public**. The [current audien
 
 **What a member has.** Everything in their own space (the space id is their profile id):
 - their collection, token cards and raw imports;
-- their decks: the Planned list (Commander, Companion, Deck and Sideboard), the Play-now list, the prose, the history, retired decks included;
-- their Game log: the records where one side is one of their decks;
+- their saved deck lists, notes, archived Alternative lists and history, including retired decks;
+- their [download of historical games and sideboard plans](../README.md#download-game-history), scoped to the requesting viewer;
 - their wishlist (already owner-only, `lib/permissions.py:197-202`);
 - their profile settings;
-- the Forge results, field runs and variant tests made only of their own decks.
+- their deck’s outside-opponent benchmarks and change tests. Results involving other saved decks require visibility of every participant, including four-player Forge pods and XMage cross-checks. A member’s first deck can use the standard outside benchmark.
 
-A member has no orders, products, watchlist, Packing plan or Commander-night notes. Those stay home-only for good. (Accessories were on this list until Matt asked on 2026-11-08 for members to have their own: E8-S26.)
+Members have their own accessories (E8-S26). In **Collection → Pack decks**, a member can pack several decks from their own pool, resume their checklist and confirm a physical build or take a deck apart. Orders, products, the purchase queue and Commander-night notes are home-only. In **Shopping**, members select one or more of their decks, review the missing quantities and copy the list. The calculation uses their own available copies. Their wishlist and physical checklist follow the signed-in profile. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
 **What a member sees of others.** Nothing, unless the owner made that thing public. A hidden thing gets exactly the answer a missing thing gets: no id, title, count, existence, "who" or "when", no Forge side and no other profile's details (PBD §1, "Hidden looks the same as missing").
 
@@ -42,7 +44,7 @@ The gap was at home: the home chooser offered `user5`, so anyone on Matt's Wi-Fi
 
 ### The switches
 
-These are PBD's switches (one per owner and thing: `collection`, `decks`, `games`, and each owner's `accessories` at home), worded **Private** / **Public**. With no row a switch is Private. Public grants read-only access to signed-in profiles and visitors on the home network, including those without a chosen profile. Only the owner changes a switch. Either home profile can change the home and shared kit switches, and an individual kit's switch belongs to its owner.
+Each collector controls their space’s collection, decks, games and equipment switches. The home kit switch covers equipment previously assigned to individual home profiles or shared. It starts private. Public grants read-only access to signed-in profiles and trusted home-network visitors. [Current visibility rules](privacy-by-default.md#the-rule)
 
 **A, how fine-grained.** Is it one switch per list (all my decks public), or per deck as well?
 **Decided (Matt, 2026-10-18), as recommended:** one switch per list now, as PBD builds it, with per-deck public as a later `could` (E10-S41). Per-deck is the more natural "show User5 this one deck", but every Forge rule (a matchup is visible only when both sides are) then works per deck instead of per space. That is much more to build and test. It's worth doing only once someone actually wants it.
@@ -59,7 +61,7 @@ Matt accepted every recommendation below on 2026-10-18.
 **Decided (Matt, 2026-10-18), as recommended:** a viewer gets their own profile, plus any profile whose space has something public. The one exception is the admin's display name, used in "ask Matt" wording. Fix it together with the 403 wording, so that no answer names a space the viewer can't see (`lib/api/guard.py:396-405`, `lib/api/collection.py:71-80`). Story E10-S38.
 
 **D. Relayed requests.** User5 will ask Matt to do things, and Matt will ask Claude (merge a scan into User5's collection, add a precon).
-**Decided (Matt, 2026-10-18), as recommended:** count Matt passing on User5's request as the owner asking, for upkeep only: merges, `add-precon` (E10-S36, built 2026-10-18) and table refreshes. Claude reports counts and "done" to Matt, never the contents. Claude never changes User5's switches on a relayed request: User5 does that on the page.
+**Decided (Matt, 2026-10-18), as recommended:** count Matt passing on User5's request as the owner asking, for upkeep only: merges and `add-precon` (E10-S36). Availability follows the current pool. Claude reports counts and "done" to Matt, never the contents. Claude never changes User5's switches on a relayed request: User5 does that on the page.
 
 **E. Visits.** Matt's Visits page shows each day User5 came in and which pages they opened (`ops.visit_day`, `ops.visit_page`).
 **Decided (Matt, 2026-10-18), as recommended:** keep it, and say so in the invite. Under E10-S30, Visits names a private deck only as "one of User5's decks".
@@ -67,7 +69,7 @@ Matt accepted every recommendation below on 2026-10-18.
 **F. Simulations wording.** A member gets the mode, who set it, when, the worker counts and the admins' names (`lib/api/simulations.py:84-109`).
 **Decided (Matt, 2026-10-18), as recommended:** members get only the mode and a reason without names ("Simulations are limited to the admin"). `by`, `since` and `workers` go to admins only.
 
-**G. Mixed Game-log records.** Today any space a record names may overwrite the whole record (`lib/api/play_records.py:306-310`, `lib/permissions.py:345-348`). So User5 can rewrite Matt's notes on a game against User5's deck, or create games naming home decks that then show in Matt's and User1's Game log.
+**G. Mixed Game-log records (original design).** When the template was written, either space named in a mixed record could overwrite it, including the other space’s notes. The following decisions established who could read and change each part. The [historical download](../README.md#download-game-history) now applies the read rules.
 **Decided (Matt, 2026-10-18), as recommended:**
 - each side's space edits only its own side (its deck, its mulligans), and the result and notes stay with the space that recorded the game;
 - a sideboard plan belongs only to its deck's space;
@@ -121,7 +123,7 @@ The audit traced every route in the server's route table (2026-10-18, 46 checks)
 | The page's JavaScript has two real home deck names with a real win rate, and household names in comments (`web/matchups-results.js:60-61`, `web/accessories.js:186-187`, `web/core.js:322-326`) | Neutral examples, plus a test that greps `web/` for profile names and deck titles | E10-S39 |
 | Image-cache timing (`GET /img/...`) tells one bit per probe: whether a card image was fetched before | Accept as a known risk, recorded in PBD | none |
 
-**Already sound:** the collection, tokens, raw imports, wishlists, accessories and their pictures, Shopping, receipts, products, the Packing plan, Commander-night notes, `/api/me`, Visits and Settings all refuse User5 or hide another space's data.
+**Already sound:** the collection, tokens, raw imports, wishlists, accessories and their pictures, home’s purchase queue, receipts and products, other spaces’ buying and packing lists, Commander-night notes, `/api/me`, Visits and Settings all refuse User5 or hide another space's data.
 
 ### Found along the way (home, not User5)
 

@@ -19,7 +19,7 @@ function openPreconSheet(cv, file = null) {
   const whose = colWhose(cv.space);
   const sheet = colOpenSheet(`Add a precon to ${whose}`, { wide: true, onClose: () => {
     clearTimeout(ctx.timer);
-    if (ctx.dropReceipt && colActive(cv)) colReload(cv, ctx.dropReceipt.words, ctx.dropReceipt.stale, ctx.dropReceipt.filing, true);
+    if (ctx.dropReceipt && colActive(cv)) colReload(cv, ctx.dropReceipt.words, ctx.dropReceipt.filing, true);
   } });
   const ctx = { cv, sheet, whose, seq: 0, busy: false, preview: null, timer: null };
   const input = el("input", { id: `precon-q-${sheet.heading.id}`, type: "search", autocomplete: "off",
@@ -270,7 +270,7 @@ async function addPrecon(ctx) {
       if (answer.cards_only !== true || answer.deck !== null) throw Error("The cards-only result could not be confirmed. Check the collection before adding again.");
       const words = `${Number.isSafeInteger(added?.cards) ? plural(added.cards, "card") : "Cards"} from ${p.deck.name} added to ${ctx.whose}. No deck was created.`;
       const filing = colFilingSnapshot(answer.collection, cv);
-      ctx.dropReceipt = { words, stale: answer.stale_tables, filing };
+      ctx.dropReceipt = { words, filing };
       ctx.preview = null;
       ctx.sheet.heading.textContent = `${p.deck.name} is added`;
       clear(ctx.message).append(el("div", { class: "box box-good", role: "status", text: words }));
@@ -280,8 +280,6 @@ async function addPrecon(ctx) {
         ? "The token addition count was not confirmed. Check the Tokens page before adding any again."
         : `${plural(tokenCount, "token card")} also added as unconfirmed rows. Check their printings and reverse faces on the Tokens page.` }));
       if (filing) add(ctx.area, [colFilingGuide(receiptCv, filing)]);
-      if (answer.stale_tables?.length) add(ctx.area, [staleTablesPart(answer.stale_tables)]);
-      if (answer.trials?.length) add(ctx.area, [ptrTrialsPart(answer.trials)]);
       sheetActions(ctx.sheet, [{ text: "Close", kind: "primary", onclick: () => ctx.sheet.close() }]);
       return;
     }
@@ -292,7 +290,7 @@ async function addPrecon(ctx) {
     const filing = colFilingSnapshot(answer.collection, cv, "precon");
     state.saved = { hash, profile: state.profile?.id, version: "target", mode: "new", answer: { ...answer.deck,
       precon: { name: p.deck.name, whose: ctx.whose, cards: added ? added.cards : 0,
-        ...(filing ? { filing } : {}), ...(answer.trials?.length ? { trials: answer.trials } : {}),
+        ...(filing ? { filing } : {}),
         ...(tokensChosen ? { tokens: tokenCount, tokens_uncertain: tokenCount === null } : {}) } } };
     state.scroll.delete(hash);        // open the deck at the top, where the box is
     toast("");                        // an older note would cover the box

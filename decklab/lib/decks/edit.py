@@ -13,11 +13,11 @@ from .deckfile import (BUILT_VERSIONS, OWNED_FIELDS, PLAYERS, STATUSES, HeaderFi
 from .decklist import _BASIC_KEYS, categories, clean_sections
 
 # The header fields the editor changes (apply_edit), by the name the page uses.
-EDIT_FIELDS = {"status": "Status", "player": "Played by", "archetype": "Archetype",
+EDIT_FIELDS = {"status": "Status", "archetype": "Archetype",
                "built_version": "Built version", "target_bracket": "Target bracket", "sleeves": "Sleeves",
                "deck_box": "Deck box"}
 BRACKET_NUMBERS = range(1, 6)               # Commander Brackets 1-5
-# The Notes-cell labels Deck Lab writes (pool.table_rows makes them), each a
+# The Notes-cell labels Deck Lab wrote, each a
 # whole "; "-separated part: copies on the way, copies other decks hold, the
 # cards the total leaves out, and the older precon labels written by hand
 # before Deck Lab, which it replaces. Only a run of these at the start of a
@@ -74,7 +74,7 @@ def set_status(deck, status):
     _set_leading_word(deck, "Status", status, STATUSES)
     if status != "idea":
         from . import trial
-        trial.set_trial(deck, None)
+        trial.remove_trial(deck)
     if status != "built":
         from . import assembled
         assembled.clear(deck)
@@ -149,13 +149,12 @@ def apply_edit(deck, target=None, owned=None, fields=None, date=None, bracket_na
     target and owned are the lists {section: [DeckLine]} as they should be
     (None leaves a list as it is). An owned list for a file without one
     starts its owned-only version; an owned-only version can't be emptied.
-    fields maps EDIT_FIELDS keys to the new values: status, player and
+    fields maps EDIT_FIELDS keys to the new values: status and
     archetype (None leaves them), built_version ("target", "owned" or None
     for no field), target_bracket (1-5 or None; bracket_names {number:
     name} writes "2 (Core)"), sleeves and deck_box (an accessory id or free
     text, or None for no field).
-    A value equal to what the file says now changes nothing, so the words
-    after "either" in "Played by: either. Suits whoever..." stay. When either list changes and date is given, the
+    A value equal to the existing value leaves its text alone. When either list changes and date is given, the
     'Decklist changed' line gets that date; header-only edits don't add it.
 
     considering is the Considering list as it should be ([DeckLine]; None
@@ -205,10 +204,6 @@ def apply_edit(deck, target=None, owned=None, fields=None, date=None, bracket_na
         if key == "status":
             if value is not None and deck.status != value:
                 set_status(deck, value)
-                changes["fields"].append(key)
-        elif key == "player":
-            if value is not None and deck.player != value:
-                set_player(deck, value)
                 changes["fields"].append(key)
         elif key == "archetype":
             if value is not None:
@@ -319,7 +314,7 @@ def set_table(deck, rows, total, prices=None):
     """Replace the owned-vs-needed rows and total, keeping each card's notes.
 
     The table always describes the target list: rows must come from
-    deck.target as it is now (pool.deck_table(deck) works them out), and a
+    deck.target as it is now, and a
     Need that doesn't match it raises ValueError, so an owned-only list or a
     list read before an edit can't replace the table.
 
@@ -376,7 +371,7 @@ def sort_table_rows(rows):
 
 def table_changes(deck, rows):
     """How the deck's owned-vs-needed rows differ from rows (TableRows as
-    pool.deck_table works them out now): [{"card", "was", "now"}], each side
+    supplied by the caller): [{"card", "was", "now"}], each side
     {"need", "owned", "missing", "labels": [Deck Lab's labels]}, or None for a
     card only on the other side. Only those count: prices, the rate and
     hand-written notes don't, so a table that is only out of date on price

@@ -2,7 +2,7 @@
 
 The deck text keeps each as a " #Ramp" at the end of its line (decklab/lib/decks/decklist.py), and the page's
 lines carry it as `category` (absent when a line has none). Here: the deck page's Cards tab grouped by category
-instead of card type (deckGroups' "category", the rest under Uncategorised), the Stats tab's count per category,
+instead of card type (deckGroups' "category", the rest under Uncategorised), the Analysis tab's count per category,
 the Chance to draw panel's one-tap ticks for a category, and the editor's ⋯ > Category… sheet, which only someone
 who may edit the deck reaches (the editor is theirs). Nothing here talks to the server: the editor's Save writes
 the categories with the list (editor.js sendLine).
@@ -128,7 +128,7 @@ function openCategorySheet(uid) {
   const remembered = el("p", {class: "field-hint", "aria-live": "polite"});
   sheet.body.append(
     el("p", { class: "sub", text: "Your own label for what the card does in this deck. The Cards tab can group the " +
-      "list by it and the Stats tab counts it." }),
+      "list by it and Analysis counts it." }),
     el("label", { class: "field" }, el("span", { text: "Category" }), input),
     datalist, remembered, error);
   function apply(value, control) {

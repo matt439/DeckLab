@@ -4,8 +4,8 @@ complete public readers are ready, and enforces ownership and readiness again on
 
 const VISIBILITY_WORDS = {
   collection: ["Collection and tokens", "Shows your collection and physical token cards. Purchases, deliveries and raw imports stay private."],
-  decks: ["Decks", "Shows each deck's lists and write-up as written. The alternative list and notes can reveal cards you own or ordered."],
-  games: ["Game log", "Shows games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private."],
+  decks: ["Decks", "Shows each deck’s list and write-up, including its archived Alternative cards and any substitution notes previously shared with the current list. Your write-up can mention cards you own or ordered. Only your collection can read the original archive text and saved availability tables."],
+  games: ["Game history", "Public lets others download historical games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private. Choosing Private changes future downloads."],
   accessories: ["Sleeves, deck boxes and playmats", "Shows these accessories and their pictures. A private holder deck stays anonymous."],
 };
 
@@ -78,16 +78,16 @@ function drawVisibility(data, token) {
   const main = clear($("#main"));
   add(main, [pageHead({ title: "Who sees what" }),
     el("p", { class: "sub", id: "public-audience", text: PUBLIC_AUDIENCE }),
-    el("p", { class: "sub", text: "Everything starts Private. Only the owner can change a switch. Either home profile can change the home and shared switches." })]);
+    el("p", { class: "sub", text: "Each collection starts Private. Its collector chooses what to share." })]);
   const switches = Array.isArray(data && data.switches) ? data.switches : [];
   if (!switches.length) {
-    main.append(emptyBox("No Public switches yet. Everything stays Private."));
+    main.append(emptyBox("This profile has no sharing switches."));
     return;
   }
   for (const row of switches) {
     const words = VISIBILITY_WORDS[row.thing];
     if (!words) continue;
-    const label = row.thing === "accessories" && row.owner === "shared" ? `Shared ${words[0].toLowerCase()}` : words[0];
+    const label = words[0];
     const id = `visibility-${row.owner}-${row.thing}`;
     const scope = `${id}-scope`;
     const status = el("p", { class: "sub", role: "status", "aria-live": "polite" });

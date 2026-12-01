@@ -148,7 +148,7 @@ class DeckPriceSortUiTests(unittest.TestCase):
           const sorted = names(table);
           main.querySelector('.deck-filter').querySelectorAll('button').find(button => button.textContent.startsWith('Missing')).click();
           buttonText(main.querySelector('.deck-cards-bar'), 'Pictures').click();
-          tab('overview').click(); tab('cards').click();
+          tab('analysis').click(); tab('cards').click();
           assert.equal(main.querySelector('.owned-table'), table); assert.equal(JSON.stringify(names(table)), JSON.stringify(sorted));
           assert.equal(sortButton(table, 'cost').parentNode.getAttribute('aria-sort'), 'descending');
           assert.equal(page.owned.rows[0].name, 'Alpha');

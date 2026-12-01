@@ -3,7 +3,7 @@ checklist, and the plan (POST /api/assembly/preview, which writes nothing) is wo
 plan is grouped into steps: sleeves; pull from storage; move from other decks; basics; tokens; put back; pack;
 with what's still waiting folded at the end. Cards are picture tiles, each with a tick, and every picture opens
 the card viewer over the whole plan ("packing"). A sticky bar says how far the packing has got ("Pulled 12 of
-31 cards"); the ticks are shared through the server (assembly-progress.js) and never reserve or change
+31 cards"); the collector's saved checklist includes these ticks (assembly-progress.js) and never changes
 inventory. Each deck's sleeves and deck box (its "kit") use accessories.js's accessoryThumb() and, where none
 are recorded, its kitPicker(); decks chosen together that share one design of sleeves get a note (sleeve_notes),
 never a block. Each deck's tokens come from the server's deck_tokens (lib/tokens) and are always optional
@@ -22,16 +22,24 @@ function showAssembly(params, token) {
   if (returning && (returning.hash !== hash || returning.profile !== profile)) packProductReviewReturn = null;
   const query = new URLSearchParams();
   const id = params.get("deck") || params.get("id");
-  if (id) { query.set("deck", id); query.set("version", params.get("version") || "target"); }
+  if (id) { query.set("deck", id); query.set("version", "target"); }
   const selectedIds = !id && params.get("decks") ? params.get("decks").split(",", PACK_MAX) : [];
-  return load(`/api/assembly?${query}`, token, data => {
+  return load([`/api/assembly?${query}`, "/api/assembly/checklist"], token, ([data, record]) => {
     if (token !== routeToken || profile !== state.profile?.id || hash !== location.hash) return;
     const restore = returning && packProductReviewReturn === returning;
     if (restore) packProductReviewReturn = null;
     const choices = data.choices.filter(choice => !choice.error && choice.versions?.includes("target"));
     const recipe = [...new Set(selectedIds)].filter(id => choices.some(choice => choice.id === id))
       .map(id => ({ id, version: "target" }));
-    return drawAssembly(data, token, restore ? returning.recipe : recipe.length ? recipe : null, Boolean(restore), check);
+    const saved = record.checklist?.decks || [];
+    const direct = id ? [{ id, version: query.get("version") }] : recipe;
+    const matches = (a, b) => a.length === b.length && a.every((choice, i) =>
+      choice.id === b[i].id && choice.version === b[i].version);
+    const resume = Boolean(saved.length && (restore ? matches(returning.recipe, saved)
+      : (!id && !selectedIds.length) || matches(direct, saved)));
+    const available = saved.filter(d => choices.some(c => c.id === d.id && c.versions.includes(d.version)));
+    return drawAssembly(data, token, restore ? returning.recipe : resume ? available : recipe.length ? recipe : null,
+      Boolean(restore), check, record, resume);
   });
 }
 
@@ -41,11 +49,14 @@ function packGroupOf(choice) {
   return ["built", "building"].includes(choice.status) ? choice.status : "idea";
 }
 
-function drawAssembly(data, token, initialRecipe = null, returningFromProduct = Boolean(initialRecipe), boxCheckStart = null) {
+function drawAssembly(data, token, initialRecipe = null, returningFromProduct = Boolean(initialRecipe), boxCheckStart = null,
+    record = null, resuming = false) {
   const sortKey = `packing-order.${state.profile?.id || "guest"}`;
-  const view = { token, hash: location.hash, profile: state.profile?.id, choices: data.choices.filter(item => !item.error && item.versions?.length),
+  const view = { token, hash: location.hash, profile: state.profile?.id, space: ownSpace(), choices: data.choices.filter(item => !item.error && item.versions?.length),
     selected: (initialRecipe || data.selections || data.decks).map(packSelectedChoice), seq: 0, timer: null,
-    sortKey, order: local.get(sortKey) === "storage" ? "storage" : "name", storageRule: packStorageRule(null), boxCheckStart };
+    sortKey, order: local.get(sortKey) === "storage" ? "storage" : "name", storageRule: packStorageRule(null), boxCheckStart,
+    checklist: packChecklistSession(record) };
+  if (resuming && view.checklist) view.checklist.resume = record.checklist;
   view.root = el("div", { class: "pack-page" });
   view.results = el("div", { class: "pack-results", "aria-live": "polite" });
   view.message = el("p", { class: "pack-message", role: "status" });
@@ -82,8 +93,8 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   view.chooserSlot = el("div", { class: "pack-chooser-slot" }, view.chooserRail);
   view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.sortControl, view.results);
   add(view.root, [
-    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id, parseHash().params.get("version")), fromDeck.title || "The deck"] : null,
-      title: fromDeck ? (data.decks[0]?.completion?.status === "built" ? "Review build" : "Build deck") : routeH1("assembly"),
+    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id), fromDeck.title || "The deck"] : ["#/collection", "Collection"],
+      title: fromDeck ? (data.decks[0]?.completion?.status === "built" ? "Review box" : "Build deck") : routeH1("assembly"),
       badge: fromDeck ? null : accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
       description: fromDeck ? null : "Each physical copy goes into one deck." }),
     el("div", { class: "pack-layout" }, view.chooserSlot, view.planMain)]);
@@ -98,7 +109,10 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
     view.productReturnRefresh = returningFromProduct;
     view.sortControl.hidden = true;
     packRun(view);
-  } else renderAssemblyPlan(view, data);
+  } else {
+    packAcceptChecklistPlan(view, data);
+    renderAssemblyPlan(view, data);
+  }
   return view;
 }
 
@@ -106,7 +120,7 @@ function assemblyActive(view) {
   return view.token === routeToken && view.profile === state.profile?.id && view.root.isConnected;
 }
 
-/** The checklist of decks, grouped by status, each with its list (planned or play-now) once it's chosen. */
+/** The checklist of decks, grouped by status, each with any sideboard choices. */
 function drawPackPicks(view) {
   const presentation = packChooserBeforeDraw(view);
   clear(view.picks);
@@ -133,12 +147,7 @@ function drawPackPicks(view) {
           }
           packChanged(view);
         } });
-      const versions = picked && (choice.versions || []).length > 1
-        ? el("div", { class: "segmented pack-version", role: "group", "aria-label": `${choice.title}: which list` },
-          choice.versions.map(v => el("button", { type: "button", "aria-pressed": String(picked.version === v), text: listName(v),
-            "data-pack-id": choice.id, "data-pack-control": `version:${v}`,
-            onclick: event => packChooseVersion(view, picked, v, event.currentTarget) }))) : null;
-      return el("li", {}, el("label", { class: "choice" }, box, el("span", { text: choice.title })), versions,
+      return el("li", {}, el("label", { class: "choice" }, box, el("span", { text: choice.title })),
         packSideboardChoice(view, choice, picked));
     }));
     // Ideas and products are folded until one of them is chosen.
@@ -153,6 +162,8 @@ function drawPackPicks(view) {
 /** A choice changed: redraw the checklist and work the plan out again shortly after. */
 function packChanged(view) {
   if (assemblyActive(view)) packProductReviewReturn = null;
+  view.saveAfterPreview = true;
+  if (view.checklist) { view.checklist.resume = null; view.checklist.resumed = false; }
   view.boxCheckStart = null;
   closeAssemblySheets(false);
   ++view.seq;
@@ -193,9 +204,22 @@ async function packRun(view) {
       view.selected = result.selections.map(packSelectedChoice);
       drawPackPicks(view);
     } else if (statusesChanged) drawPackPicks(view);
+    packAcceptChecklistPlan(view, result);
     renderAssemblyPlan(view, result);
+    if (view.saveAfterPreview) {
+      view.saveAfterPreview = false;
+      packSaveChecklist(view);
+    }
   } catch (problem) {
     if (assemblyActive(view) && seq === view.seq) {
+      if (view.checklist?.resume && [400, 409].includes(problem.status)
+          && view.selected.some(d => d.sideboard || d.prefer)) {
+        // A saved sideboard or priority may no longer be legal. Preview the available lists afresh.
+        view.checklist.reviewRequired = true;
+        view.selected = view.selected.map(({ id, version }) => ({ id, version }));
+        drawPackPicks(view);
+        return packRun(view);
+      }
       view.previewing = false;
       view.message.textContent = problem.message;
       packClearBar(view);
@@ -250,7 +274,7 @@ function packProductReviewHere(view, data, recipe, link) {
 
 /** Review the existing storage choice separately; one settled plan recipe survives Browser Back. */
 function packProductReviewLink(view, data, product) {
-  const href = `${deckHref(product.deck_id)}&tab=overview`, recipe = JSON.stringify(view.selected.map(packSelectedChoice));
+  const href = deckHref(product.deck_id), recipe = JSON.stringify(view.selected.map(packSelectedChoice));
   const link = el("a", { class: "btn", href, text: `Review ${product.title}`, onclick: event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
     event.preventDefault();
@@ -264,8 +288,8 @@ function packProductReviewLink(view, data, product) {
     if (!progress?.loaded || progress.busy || progress.pending.size || progress.error) {
       packProductReviewReturn = null;
       view.message.textContent = progress?.error || progress?.pending.size
-        ? "Save the shared packing checks before reviewing this product."
-        : "Wait for the shared packing checks to finish loading, then review this product.";
+        ? "Save the packing checklist before reviewing this product."
+        : "Wait for the packing checklist to finish loading, then review this product.";
       return;
     }
     packProductReviewReturn = { profile: view.profile, hash: view.hash,
@@ -309,20 +333,24 @@ function assemblyTick(text, count = 1, context = null, key = text) {
 const PACK_TILE_SIZES = "(max-width: 599px) 50vw, 300px";
 
 /** A card to pull as a picture tile with a tick on its corner; id is its key for the saved ticks. */
-function packTile(view, name, { qty, meta, caption, id, label = name, finishes = [], overlap = null, printing = null }) {
+function packTile(view, name, { qty, meta, caption, id, label = name, finishes = [], overlap = null, printing = null,
+    move = null }) {
   const card = (view.cards || {})[name] || null;
   // These are the selected list's finishes; allocation still counts interchangeable copies by name.
   const special = finishes.some(item => ["foil", "etched"].includes(item.finish));
-  const finish = special && finishes.length === 1 ? finishes[0].finish : null;
+  const finish = !move && special && finishes.length === 1 ? finishes[0].finish : null;
   const finishWords = special ? finishes.map(item =>
     `${finishes.length > 1 ? `${item.quantity} ` : ""}${item.finish || "unspecified"}`).join(" · ") : "";
   const chips = special && !finish
     ? [el("span", { class: "chip chip-plain chip-foil", text: `List: ${finishWords}` })] : [];
-  const description = finishWords ? `${caption}. Deck list: ${finishWords}` : caption;
+  const example = move && (card?.img || card?.img_small);
+  const description = caption + (finishWords ? `. Deck list: ${finishWords}` : "") + (example ? ". Example art." : "");
+  const context = finishes.map(f => [f.finish, f.quantity]).sort();
+  if (move?.printing_key) context.push(move.printing_key);
   const tick = el("button", { type: "button", class: "tile-tick pack-tick", "aria-pressed": "false",
-    "aria-label": `${qty > 1 ? `${qty} × ` : ""}${label}: done`, "data-pack-tick": id, "data-pack-count": qty,
-    "data-pack-context": JSON.stringify(finishes.map(f => [f.finish, f.quantity]).sort()) });
-  const tile = cardTile(card, { qty, name: frontName(label), meta, finish, chips, state: tick, sizes: PACK_TILE_SIZES,
+    "aria-label": move ? `${label}: ${caption}. Done` : `${qty > 1 ? `${qty} × ` : ""}${label}: done`,
+    "data-pack-tick": id, "data-pack-count": qty, "data-pack-context": JSON.stringify(context) });
+  const tile = cardTile(card, { qty, name: frontName(label), meta: example ? `${meta} · Example art` : meta, finish, chips, state: tick, sizes: PACK_TILE_SIZES,
     onclick: card ? event => packOpenCard(view, event.currentTarget) : null,
     viewerGroup: "packing", caption: description, label: finishWords ? `${label}. ${description}` : card ? null : label });
   packRegisterCard(view, tile, card, description);
@@ -512,7 +540,13 @@ function assemblyKit(deck, need, view = null) {
         if (!event.currentTarget.isConnected || !assemblyActive(view) || view.hash !== location.hash
             || !view.data?.decks.includes(deck) || view.previewing || view.saving || view.reviewing) return;
         kitPicker({ holder: deck.id, field, need, title: deck.title, onPicked: () => {
-          if (assemblyActive(view) && view.hash === location.hash && view.data?.decks.includes(deck)) view.run();
+          if (!assemblyActive(view) || view.hash !== location.hash || !view.data?.decks.includes(deck)) return;
+          const chosePrinting = Object.values(view.boxPrintings || {}).some(cards =>
+            Object.values(cards).some(rows => rows.some(row => !row.only)));
+          if (view.checklist && !packCheckedIds(view).length && !Object.keys(view.buildKit || {}).length
+              && !chosePrinting) view.checklist.recipe = null;
+          view.saveAfterPreview = true;
+          view.run();
         } });
       } }) : null;
     return el("div", { class: "pack-kit-row" }, accessoryThumb(ref || { label: title }, 64),
@@ -540,6 +574,22 @@ function packStep(number, title, ...content) {
     el("div", { class: "pack-step-body" }, parts));
 }
 
+/** The same physical moves appear in the checklist, picture viewer and final box review. */
+function packTransferRows(plan, deck) {
+  const box = (id, title) => plan.decks.some(other => other.id !== id && other.title === title) ? `${title} (${id})` : title;
+  return (deck.steps || []).flatMap(step => (step.transfers || []).map(move => {
+    const source = box(move.from, move.from_title), destination = box(deck.id, deck.title);
+    const printings = move.printings || [];
+    const labels = printings.map(row => `${row.quantity} × ${row.label}`);
+    const unknown = move.quantity - printings.reduce((sum, row) => sum + row.quantity, 0);
+    if (unknown > 0) labels.push(labels.length ? `${unknown} with printing unrecorded` : "Printing unrecorded");
+    const route = `${source} to ${destination}` + (labels.length ? ` · ${labels.join(", ")}` : "");
+    return { name: step.name, qty: move.quantity, meta: `From ${route}`, finishes: deck.finishes?.[step.name], move,
+      caption: `Move ${move.quantity} from ${route}`, review: `${move.quantity} × ${step.name} from ${route}`,
+      id: `move|${step.name}|${move.from}`, overlap: { id: deck.id, version: deck.version } };
+  }));
+}
+
 /** A deck's plan, step by step. */
 function packDeck(view, deck) {
   const usable = (ref) => ref && ref.state !== "kind_mismatch" ? ref : null;     // a wrong-kind value gets no tick
@@ -552,8 +602,7 @@ function packDeck(view, deck) {
   const pulls = steps.filter(s => s.storage).map(s => ({ name: s.name, qty: s.storage, meta: packLocationMeta(view, s.name), finishes: deck.finishes?.[s.name],
     caption: `Pull ${s.storage} from storage for ${deck.title}`, id: `pull|${s.name}`, overlap: participant,
     printing: deck.completion?.already_built ? null : packPrintingControl(view, deck, s.name, s.storage) }));
-  const moves = steps.flatMap(s => s.transfers.map(t => ({ name: s.name, qty: t.quantity, meta: `From ${t.from_title}`, finishes: deck.finishes?.[s.name],
-    caption: `Move ${t.quantity} from ${t.from_title} to ${deck.title}; change sleeves`, id: `move|${s.name}|${t.from}`, overlap: participant })));
+  const moves = packTransferRows(view.data, deck);
   const basics = (deck.basics || []).map(b => ({ name: b.name, qty: b.quantity, meta: null, finishes: deck.finishes?.[b.name],
     caption: `${b.quantity} for ${deck.title}`, id: `basic|${b.name}` }));
   const markers = (deck.standins?.rows || []).filter(row => !row.using).map((row, index) => ({
@@ -582,7 +631,9 @@ function packDeck(view, deck) {
   };
   const cardStep = (kind, title, rows, ...intro) => {
     const count = rows.reduce((total, row) => total + row.qty, 0);
-    return rows.length ? step(kind, `${title} (${plural(count, "card")})`, ...intro, tiles(rows)) : null;
+    // A transfer's source is the other box, even when loose cards are grouped by filing location.
+    return rows.length ? step(kind, `${title} (${plural(count, "card")})`, ...intro,
+      kind === "move" ? packGrid(view, rows) : tiles(rows)) : null;
   };
   const kitNode = assemblyKit(deck, need, view);
   const keptNode = kept.length ? el("details", { class: "pack-fold" },
@@ -599,7 +650,8 @@ function packDeck(view, deck) {
     step("sleeves", "Sleeves and deck box", kitNode, sleeves && need ? el("ul", { class: "pack-list" },
       assemblyTick(`Get out ${need} ${assemblyKitName(sleeves)} sleeves`, 1, [sleeves.id || sleeves.value, need], "sleeves")) : null),
     cardStep("pull", "Pull from storage", packFilesBasics(view) ? [...pulls, ...basics] : pulls, pulls.length ? packLocationNote(view) : null),
-    cardStep("move", "Move from other decks", moves, el("p", { class: "sub", text: "Change their sleeves as you move them." })),
+    moves.length && view.data.transfer_issue ? step("move", "Unavailable transfers",
+      el("ul", {}, moves.map(row => el("li", { text: row.review })))) : cardStep("move", "Move from other decks", moves),
     !packFilesBasics(view) ? cardStep("basic", "Basic lands", basics) : null,
     cardStep("standin", "Physical placeholders", markers),
     !packFilesBasics(view) ? tokenStep() : null,
@@ -637,6 +689,17 @@ function renderAssemblyPlan(view, data) {
   packPreferenceBeforeRender(view);
   clear(view.results);
   view.data = data;
+  if (view.builtMessage) {
+    const current = el("button", { type: "button", class: "btn btn-quiet", text: "Open current packing plan",
+      onclick: () => {
+        if (!assemblyActive(view) || view.hash !== location.hash || view.data !== data || !current.isConnected
+            || view.previewing || view.saving || view.reviewing) return;
+        view.restoredTicks = [];
+        if (view.checklist) view.checklist.recipe = null;
+        view.run();
+      } });
+    view.results.append(el("div", { class: "box box-good" }, el("p", { text: view.builtMessage }), current));
+  }
   packStepsStart(view, data);
   packOverlapStart(view, data);
   view.bulk = [];
@@ -652,7 +715,7 @@ function renderAssemblyPlan(view, data) {
     return;
   }
   const standins = data.decks.reduce((sum, deck) => sum + (deck.standins?.rows || []).reduce((n, row) => n + row.qty, 0), 0);
-  const statusText = data.list_issue || (!data.counts_confirmed ? "Resolve the inventory warnings before relying on this plan."
+  const statusText = data.list_issue || data.transfer_issue || (!data.counts_confirmed ? "Resolve the inventory warnings before relying on this plan."
     : data.ready ? standins ? `Ready to pack with ${plural(standins, "physical placeholder")}. Check the cards before finishing.`
       : "Every card is here. Pull them below."
     : [data.totals.waiting ? `${plural(data.totals.waiting, "copy", "copies")} still on the way` : null,
@@ -700,15 +763,14 @@ function packCompletion(view, data) {
     "aria-describedby": message.id, onclick: event => packFinishClick(view, event.currentTarget) }) : null;
   view.finish = { message, error, button, label, data };
   packFinishError(view);
-  if (!count && !view.finishError && !data.buildWarnings?.length && !data.tableRefreshError) return null;
+  if (!count && !view.finishError && !data.buildWarnings?.length) return null;
   return el("section", { class: "panel pack-completion" }, el("h2", { text: "Finish building" }),
     count ? el("p", { class: "sub", text: "Marking built records the cards now in each box and reserves them for these decks: "
       + completion.decks.map(d => {
         const scope = data.decks.find(deck => deck.id === d.id)?.build_scope;
         return `${d.title} (${listName(d.version)}${scope ? `; ${scope.label}` : ""})`;
       }).join(", ") + "." }) : null,
-    warningsBox(data.buildWarnings || [], "Built, with notes"),
-    data.tableRefreshError ? tablesLaterNote("Some availability tables could not be updated.") : null, error);
+    warningsBox(data.buildWarnings || [], "Built, with notes"), error);
 }
 
 function packFinishError(view) {
@@ -724,6 +786,7 @@ function packFinishError(view) {
 
 function packCanFinish(view) {
   return Boolean(view.data?.completion?.can_mark_built && view.data.completion.decks.length
+    && packChecklistWritable(view) && (!view.checklist?.busy || view.progress?.pending.size)
     && !view.previewing && !view.saving && !view.reviewing && !view.finishError
     && view.progress?.loaded && !packUnsavedTicks(view) && !packProgressFailed(view)
     && (view.ticks || []).filter(t => t.tile).every(t => t.done));
@@ -752,6 +815,7 @@ async function packMarkBuilt(view) {
   if (data.completion.review) {
     view.reviewing = true; packProgress(view);
     review = await packReviewBuilt(view);
+    if (review && view.checklist?.busy && !view.progress?.pending.size) await view.checklist.savingPromise;
     view.reviewing = false;
     if (!assemblyActive(view) || view.data !== data) return;
     packProgress(view);
@@ -767,9 +831,7 @@ async function packMarkBuilt(view) {
     packSaving(view, false);
     const updated = answer.plan;
     // Keep the checked checklist in sight; a fresh allocation would make those completed pulls disappear.
-    const buildWarnings = [...(answer.warnings || [])];
-    if (answer.tables?.error) buildWarnings.push(`The decks were marked built, but their availability tables could not be updated: ${answer.tables.error}`);
-    const kept = { ...data, completion: updated.completion, buildWarnings, tableRefreshError: !!answer.tables?.error,
+    const kept = { ...data, completion: updated.completion, buildWarnings: answer.warnings || [],
       box_check_cards: updated.box_check_cards, take_along: updated.take_along,
       decks: data.decks.map(deck => {
         const saved = updated.decks.find(d => d.id === deck.id);
@@ -787,6 +849,9 @@ async function packMarkBuilt(view) {
       : `${answer.built.length} decks are now marked built.`;
     drawPackPicks(view);
     renderAssemblyPlan(view, kept);
+    if (view.checklist?.stored && view.checklist.recipe === JSON.stringify(view.checklist.stored.decks.map(packSelectedChoice))) {
+      packSaveChecklist(view, true);
+    }
     showToast(view.builtMessage);
   } catch (problem) {
     if (!assemblyActive(view) || view.data !== data) return;
@@ -799,6 +864,7 @@ async function packMarkBuilt(view) {
 
 /** All participants contribute copies; kit steps keep their own unit, and token ticks are in neither. */
 function packProgress(view) {
+  packChecklistNotice(view);
   packChooserSync(view);
   packViewerSync(view);
   packOpenRequestedBoxCheck(view);
@@ -812,6 +878,8 @@ function packProgress(view) {
   packBulkProgress(view);
   const ticks = view.ticks || [];
   packUpdateBar(view, ticks.filter(t => !t.optional), ticks.filter(t => t.tile), ticks.filter(t => !t.tile && !t.optional));
-  const clearButton = view.bar.node.querySelector(".pack-clear");
-  if (clearButton) clearButton.disabled = Boolean(view.saving) || !ticks.some(t => t.done);
+  packTickControls(view);
+  for (const control of view.printingControls || []) {
+    if (control.select) control.select.disabled = !packTickEditable(view);
+  }
 }

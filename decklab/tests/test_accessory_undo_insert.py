@@ -27,7 +27,7 @@ class AccessoryInsertUndoTests(unittest.TestCase):
         return self.store.audit[fixture.CHANGE_ID][0]
 
     def unused(self):
-        return guard.unused(self.store.snapshot, RID)
+        return guard.unused(self.store.snapshot, RID, "home")
 
     def refused(self):
         before, audit = self.store.snapshot, copy.deepcopy(self.store.audit)
@@ -107,6 +107,12 @@ class AccessoryInsertUndoTests(unittest.TestCase):
         self.store.snapshot = self.store.snapshot.replace(decks={**self.store.snapshot.decks, private.id: private})
         self.assertIsNone(self.unused())
         self.assertEqual(self.store.snapshot.deck(private.id), private)
+
+    def test_personal_kit_undo_checks_its_own_deck_headers(self):
+        self.deck("idea", f"- **Sleeves:** {RID}\n", space="user2")
+        with self.assertRaises(UndoConflict):
+            guard.unused(self.store.snapshot, RID, "user2")
+        self.assertIsNone(guard.unused(self.store.snapshot, RID, "user3"))
 
     def test_status_sheet_must_be_present_readable_complete_and_unambiguous(self):
         initial = self.store.snapshot

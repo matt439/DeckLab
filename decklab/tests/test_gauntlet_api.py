@@ -20,7 +20,8 @@ from unittest import mock
 from decklab.lib import access, api, jobs
 from decklab.lib.api import gauntlet_before, gauntlet_page, guard
 from decklab.lib import feature_routes
-from decklab.tests.test_api_permissions import PermissionTestCase
+from decklab.tests.test_api import _write
+from decklab.tests.test_api_permissions import PermissionTestCase, R_DECK
 
 GRUUL, ELVES, R_ELVES = "casual/gruul-test", "commander/elf-commander", "user2/casual/r-elves"
 SAMPLE = "sample:0123456789ab"
@@ -366,7 +367,7 @@ class GauntletRunTests(GauntletApiTestCase):
         key = f"gauntlet:home:{entry['card_sha']}:{SAMPLE}"
         self.assertIsNotNone(api.forge_runs.COORD_JOBS.get(key))
         self.assertEqual(api.forge_runs.COORD_JOBS.get(key).fn.via["link"],
-                         "#/deck?id=casual%2Fgruul-test&v=target&part=gauntlet")
+                         "#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=gauntlet&gsample=sample%3A0123456789ab")
         self.run_as("user1", GRUUL)                             # joins the run playing
         self.finish()
         self.assertEqual(self.g.runs, [(GRUUL, SAMPLE, "fixed:100", "Matt", "home")])
@@ -380,11 +381,11 @@ class GauntletRunTests(GauntletApiTestCase):
         self.playing()
         self.assertIsInstance(self.run_as("matt", GRUUL), dict)
         self.assertTrue(self.g.started.wait(WAIT))
-        self.assertEqual(self.run_as("user1", GRUUL, styles="aggro"), 409)       # another sample of the same list
+        self.assertEqual(self.run_as("user1", GRUUL, styles="aggro"), 400)       # another sample of the same list
         with self.as_("user1"):
             with self.assertRaises(api.ApiError) as raised:
                 api_run(body("user1", id=GRUUL, styles="aggro"))
-        self.assertEqual(str(raised.exception), gauntlet_page.ALREADY_PLAYING)
+        self.assertIn("styles", str(raised.exception))
         self.assertIsInstance(self.run_as("user1", GRUUL), dict)                  # the same sample joins
         answer = self.call("matt", api_stop, body("matt", id=GRUUL))
         self.assertEqual(answer["status"], "none")
@@ -419,6 +420,47 @@ class GauntletRunTests(GauntletApiTestCase):
         self.assertEqual(answer["notice"], "The gauntlet run was stopped by User2; every game that finished is kept.")
         self.assertEqual(self.call("user2", api_stop, body("user2", id=R_ELVES))["status"], "none")
 
+    def test_admin_stops_only_the_selected_private_benchmark_using_its_anonymous_handle(self):
+        other = "user2/casual/private-second"
+        _write(self.box.magic / "people/user2/decks/casual/private-second.md",
+               R_DECK.replace("# User2 Elves", "# Private second").replace("4 Llanowar Elves", "3 Llanowar Elves"))
+        self.set_mode("everyone")
+        api.forge_runs.COORD_JOBS.max_running = 1
+        self.playing()
+        self.assertIsInstance(self.run_as("user2", R_ELVES), dict)
+        self.assertTrue(self.g.started.wait(WAIT))
+        self.assertIsInstance(self.run_as("user2", other), dict)
+        with self.as_("user2"):
+            private = {row["status"]: row["key"] for row in api.matchups(running=True)["running"]}
+        with self.as_("matt"):
+            rows = api.matchups(running=True)["running"]
+            handles = {row["status"]: row["key"] for row in rows}
+            self.assertEqual(set(handles), {"running", "queued"})
+            self.assertEqual(len(set(handles.values())), 2)
+            for row in rows:
+                self.assertTrue(row["hidden"])
+                self.assertTrue(row["may_stop"])
+                self.assertRegex(row["key"], r"^stop:[0-9a-f]{32}$")
+                self.assertIsNone(row["link"])
+                self.assertIsNone(row["sides"])
+            for detail in (*private.values(), R_ELVES, other, SAMPLE, "Private second"):
+                self.assertNotIn(detail, json.dumps(rows))
+            self.assertApiError(404, api.stop_matchup, body("matt", key=private["queued"]))
+        self.assertEqual(self.call("user1", api.stop_matchup, body("user1", key=handles["queued"])), 404)
+        with self.as_("matt"):
+            for status in ("queued", "running"):
+                answer = api.stop_matchup(body("matt", key=handles[status]))
+                self.assertEqual(answer, {"key": handles[status], "hidden": True, "stopped": True})
+                self.assertApiError(404, api.stop_matchup, body("matt", key=handles[status]))
+                remaining = api.matchups(running=True)["running"]
+                self.assertEqual([row["key"] for row in remaining], [handles["running"]] if status == "queued" else [])
+        self.assertIsInstance(self.run_as("user2", R_ELVES), dict)
+        with self.as_("matt"):
+            restarted, = api.matchups(running=True)["running"]
+            self.assertNotEqual(restarted["key"], handles["running"])
+            self.assertApiError(404, api.stop_matchup, body("matt", key=handles["running"]))
+            self.assertTrue(api.stop_matchup(body("matt", key=restarted["key"]))["stopped"])
+
     def test_a_home_run_is_stopped_by_its_space_and_named_someone_elsewhere(self):
         self.set_mode("everyone")
         self.playing()
@@ -443,8 +485,8 @@ class GauntletRunTests(GauntletApiTestCase):
         with self.as_("user1"):
             items = api.forge_runs._running_items()
         self.assertEqual([(i["kind"], i["title"], i["link"], i.get("hidden")) for i in items],
-                         [("gauntlet", "Gauntlet run of Gruul Test", "#/deck?id=casual%2Fgruul-test&v=target&part=gauntlet",
-                           None)])
+                         [("gauntlet", "Forge 1v1 benchmark of Gruul Test", "#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=gauntlet"
+                           "&gsample=sample%3A0123456789ab", None)])
         self.assertTrue(items[0]["may_stop"])
         with self.as_("user2"):
             self.assertEqual(api.forge_runs._running_items(), [])

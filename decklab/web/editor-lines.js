@@ -4,7 +4,7 @@ Loaded after editor.js, editor-screen.js and editor-details.js and before editor
 editor-save.js and editor-deckpage.js (then matchups.js and the page's other scripts, core.js to app.js). It holds the
 list's sections (dense rows or picture stacks, and the Quick edit's compact rows), a line's caption, ⋯
 menu and steppers, typed quantities, removing a line ("Removed ... Undo"), Undo and moving a line to
-another section, and starting the Play-now list. It uses editor.js's `editor`, lines and history,
+another section. It uses editor.js's `editor`, lines and history,
 editor-screen.js's changed(), the counts and the bar, editor-cards.js's Add panel and printing sheet, and
 deck.js's card helpers.
 
@@ -26,7 +26,7 @@ function emptyPart(section) {
   const ed = editor;
   if (section === "Commander") {
     return el("p", { class: "sub empty-section" }, "No commander yet.",
-      noOwnedList() ? null : el("button", { type: "button", class: "btn", text: "Add a commander", onclick: () => {
+      el("button", { type: "button", class: "btn", text: "Add a commander", onclick: () => {
         ed.addSection = "Commander";
         drawAddTo();
         queueDraft();
@@ -35,7 +35,7 @@ function emptyPart(section) {
   }
   if (section === "Deck") {
     return el("p", { class: "sub empty-section" }, "No cards yet.",
-      noOwnedList() ? null : el("button", { type: "button", class: "btn", text: "Add cards", onclick: () => {
+      el("button", { type: "button", class: "btn", text: "Add cards", onclick: () => {
         ed.addSection = "Deck";
         drawAddTo();
         queueDraft();
@@ -108,7 +108,7 @@ function editorManaSortButton() {
 function updateEditorManaSort() {
   const ed = editor, button = ed.dom.mvSort;
   if (!button) return;
-  button.hidden = !!ed.quick || visualLook() || ed.tab !== "cards" || noOwnedList();
+  button.hidden = !!ed.quick || visualLook() || ed.tab !== "cards";
   button.textContent = ed.mvDescending ? "MV ↓" : "MV ↑";
   button.setAttribute("aria-label", `MV: mana value, ${ed.mvDescending ? "high to low" : "low to high"}. Reverse sort within each group`);
   button.title = "Sort each card group by mana value; saved list order stays unchanged";
@@ -121,20 +121,10 @@ function drawLines() {
   const focus = document.activeElement && host.contains(document.activeElement)
     ? document.activeElement.dataset.focus : null;
   clear(host);
-  const playNow = editorPlayNowButton(ed);
-  if (noOwnedList()) {
-    host.append(el("div", { class: "empty edit-empty" },
-      el("p", { text: `No ${listName("owned", true)} yet. It's the deck made only from cards you have or have on the way.` }),
-      el("div", { class: "actions" }, playNow,
-        el("button", { type: "button", class: playNow ? "btn" : "btn btn-primary",
-          text: `Start it from the ${listName("target", true)}`, onclick: startOwned }))));
-    return;
-  }
   const kind = currentKind();
   const visual = visualLook();
   host.classList.toggle("is-visual", visual);
   const total = Object.values(ed.lists).reduce((n, lines) => n + lines.length, 0);
-  if (playNow) host.append(el("div", { class: "actions" }, playNow));
   if (!total && ed.mode === "new" && !ed.from) host.append(startFromPart());
   // A removed line stays where it was, as "Removed ... Undo", while the editor is open.
   const rows = (entries) => entries.sort((a, b) => compareEditorLines(a.line, b.line))
@@ -189,17 +179,6 @@ function refreshCounts() {
     const lines = (ed.lists[section] || []).filter((l) => !group || typeGroup(l.card) === group);
     span.textContent = countWords(copies(lines));
   }
-}
-
-function startOwned() {
-  const ed = editor;
-  ed.starting = true;
-  ed.lists = copyList(ed.view.lists.target);
-  ed.removed = [];
-  syncSections();
-  drawEditor();
-  changed({ list: false });
-  toast(`The ${listName("owned", true)} starts as a copy of the ${listName("target", true)}.`);
 }
 
 /** The viewer's line for a line of the list: "2 copies · Deck · FDN 227". */
@@ -286,7 +265,7 @@ function editorRowChangeNodes(line, section) {
  * share an aggregate change, but cannot truthfully claim that one particular row "was N". */
 function syncEditorRowChanges(ed = editor) {
   if (!ed || ed !== editor || !ed.dom.lines) return;
-  const saved = ed.mode === "edit" && ed.hasFileList && !ed.starting && ed.base?.lists
+  const saved = ed.mode === "edit" && ed.hasFileList && ed.base?.lists
     && ed.view?.lists?.[ed.version] != null;
   const before = saved ? tally(ed.base.lists) : new Map();
   const after = saved ? tally(ed.lists) : new Map();
@@ -329,7 +308,7 @@ function syncEditorRowChanges(ed = editor) {
   }
 }
 
-/** A line's ⋯ menu: a short Play-now line's stand-ins (editor-swaps.js), its printing, its category
+/** A line's ⋯ menu: a missing card's stand-ins (editor-swaps.js), its printing, its category
  * (deck-categories.js), moving it to another section, and Remove (last). */
 function rowMenuButton(line) {
   const uid = line.uid;

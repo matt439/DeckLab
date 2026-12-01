@@ -264,9 +264,8 @@ def _inventory_audit_rows(c, ids, spec):
     found = c.execute("select id, change_set_id, table_name, op, row_key, before, after from audit.row_change "
                       "where change_set_id = any(%s) and not table_name = any(%s) order by id",
                       (ids, tables)).fetchall()
-    merged = {}
-    for rid, set_id, table, op, key, old, new in found:
-        merged.setdefault(set_id, []).append((rid, {"table": table, "op": op, "key": key, "before": old, "after": new}))
+    from decklab.db import kit_history
+    merged = kit_history.activity_rows(c, found)
     extra = {set_id: {"groups": [], "more": 0, "past": {}, "total": total, "kit": kit} for set_id, total, kit in c.execute(
         "select change_set_id, count(*), coalesce(bool_or(" + _KIT_CHANGED + "), false) from audit.row_change "
         "where change_set_id = any(%s) group by 1", (ids,)).fetchall()}
@@ -701,7 +700,15 @@ class PgStore:
                 return dict(sorted(u.result.items()))
         return self._cached_write(("settings", pid), work)
 
-    # ------------------------------------------------------------------ shared packing progress
+    def packing_checklist(self, profile, space):
+        from . import packing_checklist
+        return packing_checklist.pg_get(self, profile, space)
+
+    def packing_checklist_put(self, profile, space, expect, content):
+        from . import packing_checklist
+        return packing_checklist.pg_put(self, profile, space, expect, content)
+
+    # ------------------------------------------------------------------ historical shared packing progress
 
     @staticmethod
     def _packing_ticks(cur, ids):
@@ -876,50 +883,6 @@ class PgStore:
                 return unchanged.result
         return self._call(work)
 
-    # ------------------------------------------------------------------ the shops' postage (E5-S27)
-
-    @staticmethod
-    def _shop_postage(cur):
-        # Read between installing code and applying migration 0021: a known missing optional
-        # table is Unavailable, never an empty record, and never trips the shared breaker.
-        cur.execute("select to_regclass('public.shop_postage') is not null")
-        if not cur.fetchone()[0]:
-            raise Unavailable(MIGRATE_MESSAGE)
-        cur.execute("select revision, content from shop_postage where id = true")
-        row = cur.fetchone()
-        return {"revision": row[0], "postage": row[1]} if row else {"revision": 0, "postage": {"v": 1, "shops": {}}}
-
-    def shop_postage(self):
-        """{revision, postage: {v, shops: {key: {postage_aud, free_over_aud}}}}, revision 0 when
-        never saved. Not cached: writes check the revision again under the record's lock."""
-        return self._call(lambda c: self._shop_postage(c.cursor()))
-
-    def shop_postage_put(self, postage, expected_revision, actor, message, *, known=None):
-        """Replace the whole record after checking its revision. An unchanged save writes nothing."""
-        from . import shop_postage as rules_postage
-        postage = rules_postage.normalize(postage, known)
-        expected_revision = rules_postage.expectation(expected_revision)
-        rules.check_write(actor, message)
-
-        def work(c):
-            from psycopg.types.json import Jsonb
-            try:
-                with self._change(c, actor, message) as (cur, _):
-                    self._lock(cur, "shop-postage:home")
-                    saved = self._shop_postage(cur)
-                    if saved["revision"] != expected_revision:
-                        raise Conflict(rules_postage.CHANGED)
-                    if saved["postage"] == postage:
-                        raise _Unchanged(saved)
-                    revision = saved["revision"] + 1
-                    cur.execute("insert into shop_postage (id, revision, content) values (true, %s, %s) "
-                                "on conflict (id) do update set revision = excluded.revision, content = excluded.content",
-                                (revision, Jsonb(postage)))
-                    return {"revision": revision, "postage": copy.deepcopy(postage)}
-            except _Unchanged as unchanged:
-                return unchanged.result
-        return self._call(work)
-
     # ------------------------------------------------------------------ the price settings (E11-S53)
 
     def pricing_setting(self, *, fresh=False):
@@ -1002,7 +965,10 @@ class PgStore:
         # wishlist/settings writes against an otherwise healthy database.
         if c.execute("select to_regclass('public.visibility') is null").fetchone()[0]:
             raise Unavailable(MIGRATE_MESSAGE)
+        # Before the conversion home kit switches belonged to profile ids or "shared".
+        # Keep those historical choices in storage, but never apply them to a collection.
         rows = c.execute("select owner, thing, set_by, set_by_name, since from visibility "
+                         "where thing <> 'accessories' or owner in (select id from space) "
                          "order by owner, thing").fetchall()
         return visibility.view((owner, thing, actor, name, _iso(since))
                                for owner, thing, actor, name, since in rows)
@@ -1027,12 +993,10 @@ class PgStore:
         The caller checks ownership/readiness: this storage seam activates no request reader."""
         owner, thing = visibility.switch(owner, thing, on)
         rules.check_write(actor, message)
-        profiles = (owner,) if thing == "accessories" and owner != "shared" else ()
-        spaces = ("home",) if thing == "accessories" else (owner,)
 
         def work(c):
             try:
-                with self._change(c, actor, message, profile_ids=profiles, space_ids=spaces) as (cur, _):
+                with self._change(c, actor, message, space_ids=(owner,)) as (cur, _):
                     self._lock(cur, "visibility")
                     saved = self._visibility(cur)
                     if ((owner, thing) in saved) == on:
@@ -1074,6 +1038,16 @@ class PgStore:
             rows = c.execute(f"select {_PLAY_COLUMNS} from play_record where kind = %s order by id",
                              (kind,)).fetchall()
             return [self._record(kind, row) for row in rows]
+        return self._call(work)
+
+    def play_history_snapshot(self):
+        """All play records and their current Public switches in one read-only snapshot."""
+        def work(c):
+            with c.transaction():
+                c.execute("set transaction isolation level repeatable read, read only")
+                switches = self._visibility(c)
+                rows = c.execute(f"select kind, {_PLAY_COLUMNS} from play_record order by kind, id").fetchall()
+                return switches, [self._record(row[0], row[1:]) for row in rows]
         return self._call(work)
 
     def play_put(self, kind, record, expected_sha, actor, message):
@@ -1143,13 +1117,15 @@ class PgStore:
                 return True
         return self._call(work)
 
+    def original_kit_notes(self, profile_id):
+        from . import original_kit_notes
+        return self._call(lambda c: original_kit_notes.read(c, profile_id))
+
     def activity(self, before=None, limit=50, *, visible=None, inventory=None):
         """The audit trail, newest first: {"changes": [...], "next": id or None}.
 
-        Each change is {id, at (ISO, UTC), actor, source, via, message, reason, rows}, and each
-        row {table, op, key, before, after}: the row_change as recorded (key, before and after
-        are to_jsonb's dicts, None where there's none; a timestamptz in them is text in the
-        server's TimeZone, so compare times parsed, never as text). The rows are raw, private
+        Each change includes its raw before/after row images; compare their timestamps as
+        parsed values because the server's TimeZone controls their text. The rows are raw, private
         data included: visible(change), when given, decides what a viewer may see
         (rules.activity_page, which also says how paging and the SCAN_CAP work). before:
         return only change sets older than this id; limit: 1 to rules.MAX_LIMIT.

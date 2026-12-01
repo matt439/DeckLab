@@ -12,11 +12,11 @@
  *
  * Find cards uses a lab card grid and casual rows, each with its own viewer group so hidden
  * layouts do not duplicate swipe items; its filters apply as they're typed, and the address follows them (replaceState).
- * The viewer's words for a card say how many are owned, lent, free and in which decks, with "Edit copies".
+ * The viewer's words for a card say how many are owned, free and in which decks, with "Edit copies".
  * The Card list is a dense table of the rows, sortable and paged, with a filter for rows whose
  * condition or language isn't recorded and each row's estimated price (its own printing and finish,
  * collection_edit._prices; the sort puts unpriced rows last both ways) and an "In storage only" filter
- * (collection_edit._storage: each row's loans and copies in built decks and intact products, a guess where
+ * (collection_edit._storage: each row's copies in built decks and intact products, a guess where
  * the decks' lists name another printing); a row's thumbnail opens the viewer (its own group) and its
  * name selects its printing/finish preview in the lab, with Edit copies opening the existing row sheet.
  * Casual rows open the viewer with recorded notes and an Edit copies action when permitted. "Set condition &
@@ -30,7 +30,6 @@
  * added in one change. "Add a precon" (precon-add.js, lib/api/precons.py)
  * finds a published precon, previews its cards, then adds them and makes its built deck in one go.
  * "Scan cards" (collection-scan.js) reads photos of cards on the PC into a pending list for the import preview.
- * "Record a trade" (collection-trade.js) saves the copies that left and the cards that came in as one change.
  * "Storage setup" (storage-setup.js) says where the space's loose cards are kept (E8-S25).
  * "Precons we could build" (precon-coverage.js) ranks precons by how much of each the free pool covers, and
  * "Commanders we could build" (commander-candidates.js) the free commanders by the role targets it covers. */
@@ -51,7 +50,7 @@ const COL_LANGUAGES = [["", "Not recorded"], ["en", "English"], ["ja", "Japanese
   ["sa", "Sanskrit"], ["ph", "Phyrexian"], ["qya", "Quenya"]];
 const COL_FILTER_KEYS = ["q", "color", "type", "role", "mv", "availability", "page"];
 const COL_AVAILABILITY = [["all", "All"], ["free", "Free now"], ["incoming", "On the way"], ["held", "Held"],
-  ["lent", "Lent out"], ["spare", "Spare"]];
+  ["spare", "Spare"]];
 const COL_IMPORT_MAX = 4 * 1024 * 1024;     // bytes: the server's limit (collection_edit.MAX_IMPORT; 20,000 rows)
 const COL_NOTES_MAX = 500;
 const COL_ROWS_PAGE = 100;                  // Card list rows a page
@@ -197,6 +196,7 @@ function showCollection(params, token) {
   }
   const query = new URLSearchParams();
   for (const key of COL_FILTER_KEYS) if (params.get(key)) query.set(key, params.get(key));
+  if (query.has("availability") && !COL_AVAILABILITY.some(([option]) => option === query.get("availability"))) query.delete("availability");
   // An older or hand-typed colour (card colour's single letters, another letter order) still loads.
   if (query.has("color")) { const color = colIdentityValue(query.get("color")); if (color) query.set("color", color); else query.delete("color"); }
   const asked = new URLSearchParams(query);
@@ -221,10 +221,8 @@ function colOpenAsked(cv, open, precon = null) {
 
 /** What a page of the collection holds for its writes: cv ("collection view"). */
 function colView(data, space, token, kind) {
-  const { storage_forecast: forecast, ...viewData } = data;
-  const cv = { token: token == null ? routeToken : token, profile: state.profile && state.profile.id, space, kind,
-    forecastProfile: state.profile, forecastHash: location.hash,
-    data: viewData, busy: false, seq: 0,
+  return { token: token == null ? routeToken : token, profile: state.profile && state.profile.id, space, kind,
+    data, busy: false, seq: 0, rowsRevision: 0,
     // A server that doesn't know spaces yet answers with home's cards and no "space": a person's isn't shown.
     unsupported: space !== HOME_SPACE && data.space === undefined,
     editable: data.editable === true && (data.space === undefined || data.space === space),
@@ -234,8 +232,6 @@ function colView(data, space, token, kind) {
     storage: colStorage(data.storage), locations: colLocations(data.locations), storageBoxCount: data.storage_box || null,
     storageSetup: colStorageSetup(data.storage_setup),
     message: el("div", { class: "col-message", role: "status", "aria-live": "polite" }) };
-  cv.storageForecast = colStorageForecast(forecast, cv);
-  return cv;
 }
 
 /** A prices answer (collection_edit._prices) as the page keeps it: its rows always an object. */
@@ -260,13 +256,12 @@ function colWithoutHints(storage) {
   })) };
 }
 
-/** A printing's deck, loan and storage counts. Deck and storage counts are null for basic lands. */
+/** A printing's deck and storage counts. Deck and storage counts are null for basic lands. */
 function colHeld(cv, row) {
   const s = cv.storage && cv.storage.rows[colKey(row)];
   const held = s && s.held == null ? null : Number(s?.held) || 0;
-  const lent = Number.isSafeInteger(s?.lent) && s.lent > 0 ? s.lent : 0;
-  const free = held == null ? null : Math.max(0, Number(row.quantity || 0) - held - lent);
-  return { held, lent, free, guess: s?.guess === true };
+  const free = held == null ? null : Math.max(0, Number(row.quantity || 0) - held);
+  return { held, free, guess: s?.guess === true };
 }
 
 /** Whether some of a row's copies may be in the storage box (a basic land's always may). */
@@ -333,11 +328,16 @@ function colHead(cv, query) {
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
   cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
-    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
-    cv.editable && !cv.unsupported ? el("a", { href: colHash(cv.space, "map"), text: "Storage map",
-      "aria-current": cv.kind === "map" ? "page" : null }) : null);
+    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }));
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const canAdd = cv.editable && !cv.unsupported;
+  const tools = el("nav", { class: "actions col-tools", "aria-label": "Collection tools" },
+    canAdd && canPackCollection(cv.space) ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null,
+    canAdd ? el("a", { class: "btn", href: colHash(cv.space, "map"), text: "Storage map",
+      "aria-current": cv.kind === "map" ? "page" : null }) : null,
+    !cv.unsupported && seesInventory(cv.space) ? el("a", { class: "btn", href: tokHash(cv.space), text: routeH1("tokens") }) : null,
+    cv.space === ownSpace() && mayDo("see_accessories")
+      ? el("a", { class: "btn", href: "#/accessories", text: routeH1("accessories") }) : null);
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
   const action = (text, open) => el("button", { type: "button", class: "btn btn-primary col-mutate", text,
     "data-focus": "add", "aria-haspopup": "dialog", onclick: event => {
@@ -349,22 +349,19 @@ function colHead(cv, query) {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
   const manage = cv.kind === "map" || cv.unsupported ? null : menuButton(canExplore ? "Explore collection" : "Manage collection", [
-    canAdd ? { label: "Record a trade…", onclick: () => openTradeSheet(cv) } : null,
-    canAdd ? { label: "Loans…", onclick: () => openCollectionLoans(cv) } : null,
     canExplore ? { label: "Find commanders…", onclick: explore(openCommanderCandidates) } : null,
     canExplore ? { label: "Find precons…", onclick: explore(openCoverageSheet) } : null,
-    canAdd || canExplore ? "sep" : null,
+    canExplore ? "sep" : null,
     { label: "Download collection (CSV)", onclick: () => downloadCollection(cv) },
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
   ], { buttonClass: "btn btn-quiet" });
-  cv.emptyTools = cv.kind === "find" && canAdd ? el("a", { class: "btn btn-quiet", href: colHash(cv.space, "map"),
-    text: "Storage map", hidden: true }) : null;
   return [
     ...pageHead({ title: colTitle(cv.space),
       description: cv.kind === "rows" ? "Every recorded printing and finish." : null,
       primary: primary || manage ? [primary, manage] : null }),
     cv.switches = el("div", { class: "col-switches" }, picker, cv.views),
+    tools.children.length ? tools : null,
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
       : !cv.editable && cv.data.space !== undefined ? el("p", { class: "sub col-read-only",
@@ -399,12 +396,10 @@ function setCollectionBusy(cv, busy, shown = null) {
   refreshKeyboardHints();
 }
 
-/** Say what happened (and toast it); stale: a save's stale_tables, the decks' tables it left out of date
- * (library-tables.js's line, linking to the Decks page's list). */
-function colSay(cv, words, stale) {
+function colSay(cv, words) {
   clear(cv.message);
   if (!words) return;
-  add(cv.message, [el("p", { text: words }), staleTablesNote(stale)]);
+  cv.message.append(el("p", { text: words }));
   toast(words);
 }
 
@@ -416,7 +411,7 @@ function colChangeLink(cv) {
 async function colEnsureRows(cv, { refresh = false } = {}) {
   if (!refresh && cv.sha256 && cv.rows) return;
   const profile = state.profile, profileId = cv.profile, token = cv.token;
-  const hash = location.hash, root = cv.root, revision = cv.forecastRevision || 0;
+  const hash = location.hash, root = cv.root, revision = cv.rowsRevision;
   const pending = cv.rowsPending;
   if (pending && pending.profile === profile && pending.hash === hash && pending.root === root
       && pending.revision === revision && pending.token === token && pending.profileId === profileId) return pending.promise;
@@ -429,15 +424,12 @@ async function colEnsureRows(cv, { refresh = false } = {}) {
     let data;
     try { data = await api(colPath("/api/collection/rows", cv.space)); }
     catch (error) {
-      if (!colForecastAllowed(cv)) { cv.storageForecast = null; drawColStorageForecast(cv); }
-      if (here() && revision !== (cv.forecastRevision || 0) && ready()) return;
+      if (here() && revision !== cv.rowsRevision && ready()) return;
       if (!here()) throw moved();
       throw error;
     }
-    if (!here()) {
-      cv.storageForecast = null; drawColStorageForecast(cv); throw moved();
-    }
-    if (revision !== (cv.forecastRevision || 0)) {
+    if (!here()) throw moved();
+    if (revision !== cv.rowsRevision) {
       if (ready()) return; // a newer saved/checked rows answer is already authoritative
       throw moved();
     }
@@ -467,19 +459,19 @@ function colChanged(cv, answer, words, filing = null) {
   if (!colActive(cv)) { if (words && state.profile?.id === cv.profile) toast(words); return; }
   if (cv.kind === "rows") {
     drawColRowList(cv);
-    colSay(cv, words, answer && answer.stale_tables);
+    colSay(cv, words);
     if (words) colChangeLink(cv);
     if (filing) add(cv.message, [colFilingGuide(cv, filing)]);
     setCollectionBusy(cv, false);
     return;
   }
-  colReload(cv, words, answer && answer.stale_tables, filing, true);
+  colReload(cv, words, filing, true);
 }
 
 /** Load the view again from the server, then say what happened there: the Find cards counts, or the Card
  * list after an import, come from the server. */
-function colReload(cv, words, stale, filing = null, changed = false) {
-  state.colNotice = { space: cv.space, profile: cv.profile, words, stale, filing, changed };
+function colReload(cv, words, filing = null, changed = false) {
+  state.colNotice = { space: cv.space, profile: cv.profile, words, filing, changed };
   route();
 }
 
@@ -488,7 +480,7 @@ function colTakeNotice(cv) {
   const notice = state.colNotice;
   state.colNotice = null;
   if (notice && notice.space === cv.space && (!notice.profile || notice.profile === cv.profile) && notice.words) {
-    colSay(cv, notice.words, notice.stale);
+    colSay(cv, notice.words);
     if (notice.changed) colChangeLink(cv);
     if (notice.filing) add(cv.message, [colFilingGuide(cv, notice.filing)]);
   }
@@ -643,8 +635,7 @@ async function colLoadFind(cv, query, paging) {
       if (data.page > 1) cv.query.set("page", String(data.page)); else cv.query.delete("page");
       history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
     }
-    const { storage_forecast, ...pageData } = data;
-    cv.data = { ...cv.data, ...pageData };
+    cv.data = { ...cv.data, ...data };
     colTakeLocations(cv, data);
     drawCollectionResults(cv, data);
     if (paging) cv.results.scrollIntoView({ block: "start", behavior: scrollBehaviour() });
@@ -666,7 +657,6 @@ function drawCollectionResults(cv, data) {
   const empty = !filtered && data.total === 0 && !cards.length;
   cv.filters.hidden = cv.views.hidden = empty;
   cv.switches.hidden = empty && !cv.switches.querySelector(".col-spaces");
-  if (cv.emptyTools) cv.emptyTools.hidden = !empty;
   if (empty) {
     add(clear(cv.results), [warningsBox(data.warnings, "Collection counts need attention"), colFindEmpty(cv, false)]);
     return;
@@ -701,19 +691,18 @@ function colFindEmpty(cv, filtered, total = 0) {
       el("a", { class: "btn", href: colHash(cv.space, "find"), text: "Clear the filters" }));
   }
   return el("div", { class: "empty col-empty" }, el("p", { text: cv.editable
-    ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }), cv.emptyTools);
+    ? "No cards recorded yet. Start with one card or a small pile." : "No cards recorded yet." }));
 }
 
 /** Use the selected availability as the answer; keep ownership and the other counts as evidence. */
 function colFindCounts(cv, row) {
-  const { owned, free_now: free, held, lent = 0 } = row;
-  const short = held + lent > owned;
+  const { owned, free_now: free, held } = row;
+  const short = held > owned;
   const counts = {
     all: `${owned} owned`,
     free: !row.basic && free > 0 ? `${free} free now` : null,
     incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
     held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
-    lent: lent > 0 ? `${lent} lent out` : null,
     spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
   };
   const filter = cv.query.get("availability") || "all";
@@ -828,7 +817,7 @@ async function openCopiesSheet(cv, name, opts = {}) {
     if (repair) {
       const fresh = await api(colPath("/api/collection/rows", cv.space));
       if (!allowed() || sheet.closed) return;
-      if (fresh?.editable !== true || fresh.space !== HOME_SPACE || !/^[a-f0-9]{64}$/.test(fresh.sha256 || "") || !boxCollectionRows(fresh.rows))
+      if (fresh?.editable !== true || fresh.space !== cv.space || !/^[a-f0-9]{64}$/.test(fresh.sha256 || "") || !boxCollectionRows(fresh.rows))
         throw new Error("The current collection rows couldn't be verified.");
       cv.sha256 = fresh.sha256; colTakeRows(cv, fresh);
       if (fresh.pictures) Object.assign(cv.pictures, fresh.pictures);
@@ -1066,7 +1055,7 @@ async function applyImport(ctx, skipProblems) {
     invalidateLibrary();
     const words = `Imported ${plural(added.cards || 0, "card")} (${plural(added.rows || 0, "row")}).`
       + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "") + colImportExcludedWords(answer) + scanRate;
-    if (here && !document.querySelector("dialog[open]")) colReload(cv, words, answer.stale_tables, colFilingSnapshot(answer, cv), true);
+    if (here && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true);
     else if (state.profile?.id === cv.profile) toast(words);
   } catch (error) {
     if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed) return;

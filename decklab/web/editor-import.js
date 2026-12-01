@@ -138,7 +138,7 @@ function openPaste(seed = null) {
 
   function presentParsed(answer) {
     parsed = answer;
-    choices = editorImportChoices(ed, parsed.sections, parsed, !!seeded?.answer);
+    choices = editorImportChoices(ed, parsed.sections, parsed);
     drawEditorImportChoices(choiceHost, choices, () => { if (editorImportHere(owner)) drawParsed(); });
     drawParsed();
   }
@@ -250,15 +250,15 @@ function afterBulkChange(sections) {
 /** A new Commander deck started from a commander (E9-S28's New deck from it): the card goes in the Commander
  * section as one change (one Undo step, kept in the draft), titled with its name when the title is empty.
  * A draft of a new deck already holding cards is kept as it is, and says why the commander wasn't added.
- * The address loses commander= either way, so a reload brings back the draft and never adds it twice. */
-async function startFromCommander(name, partner = null) {
-  const ed = editor;
+ * The route has already consumed commander= so reloading restores the draft. */
+async function startFromCommander(name, partner = null, keptRead = null) {
+  const ed = editor, initial = ed.snap;
+  const current = () => editorKeyboardCurrent(ed) && ed.mode === "new" && ed.snap === initial
+    && !ed.saving && !ed.asking && !ed.leaving && !document.querySelector("dialog[open]");
+  await keptRead;
+  if (!current()) return false;
   const names = partner && partner !== name ? [name, partner] : [name];
-  const params = new URLSearchParams({ kind: "commander" });
-  if (ed.space && ed.space !== HOME_SPACE) params.set("space", ed.space);
-  if (location.hash.startsWith("#/new?")) history.replaceState(history.state, "", `#/new?${params}`);
-  const lines = Object.values(ed.lists).reduce((n, list) => n + list.length, 0);
-  if (lines) {
+  if (ed.notice || ed.kept?.draft || isDirty() || Object.values(ed.lists).some(list => list.length)) {
     const already = names.every((n) => (ed.lists.Commander || []).some((l) => l.name === n));
     if (!already) toast(`Your unsaved new deck is still here, so ${names.join(" and ")} ${names.length > 1 ? "weren't" : "wasn't"} added. Save or discard it, then start from the commander again.`);
     return false;
@@ -270,10 +270,10 @@ async function startFromCommander(name, partner = null) {
       answer = await api(`/api/cards/search?q=${encodeURIComponent(n)}&limit=20&detail=1`);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
-      if (editor === ed) toast(`${n} couldn't be looked up: ${e.message}`);
+      if (current()) toast(`${n} couldn't be looked up: ${e.message}`);
       return false;
     }
-    if (editor !== ed || ed.mode !== "new") return false;
+    if (!current()) return false;
     const card = ((answer && answer.cards) || []).find((c) => c.name === n);
     if (!card) { toast(`${n} isn't a card Deck Lab knows. Add the commander with the search.`); return false; }
     found.push(card);
@@ -314,17 +314,14 @@ function startFromPart() {
       act("Start empty", openEditorSearchDock),
       act("Import a list", () => openPaste({text: "", title: "Import a list"})),
       inventory && createTargets().some(target => target.space === ed.space)
-        ? act("Build from my cards", () => openEditorCollectionStarter(ed)) : null,
-      ed.tonight && !ed.notice && !isDirty() ? el("button", { type: "button", class: "btn", text: "Review collection draft",
-        onclick: event => { if (editor === ed && event.currentTarget.isConnected) openTonightDraft(ed.tonight); } }) : null),
+        ? act("Build from my cards", () => openEditorCollectionStarter(ed)) : null),
     el("details", {class: "more"}, el("summary", {text: "Other ways to start"}),
       el("div", {class: "actions"},
         act("Copy another deck’s planned list", openDeckStart),
-        inventory ? act("Use a published precon list", openPreconStart) : null,
-        inventory ? act("Try a precon", () => openTrialSearch(ed.space)) : null,
+        act("Use a published precon list", openPreconStart),
         inventory && ed.space === ownSpace() ? el("a", {class: "btn", text: "I own this precon",
           href: ownedPreconHref(ed.space)}) : null),
-      inventory ? el("p", {class: "sub", text: "Using a list fills this draft. Trying a precon saves a deck idea for simulations. Recording an owned precon adds its cards after review."}) : null));
+      inventory ? el("p", {class: "sub", text: "Use a published list to start a draft and test the saved deck in Analysis. Record an owned precon to add its cards to your collection."}) : null));
 }
 
 function openEditorCollectionStarter(ed) {
@@ -346,7 +343,7 @@ function openEditorCollectionStarter(ed) {
   return sheet;
 }
 
-/** Choose in the current editor so a title, player or other draft details stay in place. */
+/** Choose in the current editor so a title or other draft details stay in place. */
 function openEditorCommanderCandidates(ed) {
   if (!editorKeyboardCurrent(ed) || ed.mode !== "new" || ed.fields.kind !== "commander" || ed.from
       || Object.values(ed.lists).some(lines => lines.length) || !seesInventory(ed.space)
@@ -354,14 +351,17 @@ function openEditorCommanderCandidates(ed) {
   const sheet = colOpenSheet("Commanders we could build", { wide: true });
   const owner = editorImportOwner(ed, sheet), initial = ed.snap;
   const ownsReply = () => editorImportHere(owner, null, true, false) && ed.snap === initial;
-  return commanderCandidatesSheet(ed.space, sheet, ownsReply, (candidate, tonight) => {
+  return commanderCandidatesSheet(ed.space, sheet, ownsReply, candidate => {
     if (!editorImportHere(owner) || ed.snap !== initial) return;
     const faces = candidateFaces(candidate);
-    const params = new URLSearchParams({ space: ed.space, commander: faces[0].name });
-    if (faces[1]) params.set("partner", faces[1].name);
     sheet.close();
-    if (tonight) openTonightDraft(params, true);
-    else applyCollectionDraft(faces, []);
+    if (!norm("title", ed.fields.title)) {
+      const names = faces.map(face => face.name.split(" // ")[0]);
+      ed.fields.title = (names.length === 1 ? names[0] : names.map(n => n.split(",")[0]).join(" and ")).slice(0, 100);
+    }
+    ed.addSection = "Deck";
+    mergeLines({ Commander: faces.map(face => ({ qty: 1, name: face.name, card: face.card })) });
+    drawDetails();
   });
 }
 
@@ -376,7 +376,8 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   const here = (sequence, control = null) => sequence === seq && ed.snap === initial && editorImportHere(owner, control);
   const input = el("input", { type: "search", class: "search-input", placeholder, "aria-label": placeholder, autocomplete: "off" });
   const list = el("ul", { class: "choice-list", "aria-live": "polite" });
-  let seq = 0, timer = 0;
+  const error = el("div", {class: "form-error", role: "alert"});
+  let seq = 0, pick = 0, timer = 0;
   const run = async () => {
     const mine = ++seq;
     if (!here(mine)) return;
@@ -395,9 +396,18 @@ function choiceSheet(title, placeholder, words, find, onPick) {
       onclick: async event => {
         const button = event.currentTarget;
         if (!here(mine, button)) return;
+        const selection = ++pick;
+        const current = () => selection === pick && here(mine) && button.isConnected;
+        error.textContent = "";
         busy(button, "Loading…");
-        if (await onPick(item.value, () => here(mine) && button.isConnected)) sheet.close();
-        else if (button.isConnected) unbusy(button);
+        try {
+          if (await onPick(item.value, current)) sheet.close();
+        } catch (e) {
+          if (!(e instanceof ApiError)) throw e;
+          if (current()) error.textContent = e.message;
+        } finally {
+          if (button.isConnected) unbusy(button);
+        }
       } },
     el("b", { text: item.label }), item.sub ? el("small", { text: item.sub }) : null)))
       : [el("li", {}, q ? emptyBox(words.noMatch(q), el("button", { type: "button", class: "btn btn-quiet", text: "Clear the search",
@@ -406,19 +416,32 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   };
   input.addEventListener("input", () => {
     seq++;
+    error.textContent = "";
     clear(list);
     clearTimeout(timer);
     timer = setTimeout(run, 250);
   });
-  sheet.body.append(input, list);
+  sheet.body.append(input, error, list);
   sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
   input.focus();
   run();
   return sheet;
 }
 
-/** "A precon": MTGJSON's paper decks (GET /api/precons), and the picked one's lists (its preview, which
- * changes nothing) go into the new deck. */
+/** A former trial bookmark opens the ordinary list picker after the editor has restored its drafts. */
+async function openBookmarkedPreconStart(keptRead) {
+  const ed = editor;
+  await keptRead;
+  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving
+      || document.querySelector("dialog[open]")) return;
+  if (ed.notice || ed.kept?.draft || isDirty()) {
+    toast("Review your existing new-deck draft before starting another deck.");
+    return;
+  }
+  openPreconStart();
+}
+
+/** Put the validated published list into the editor draft. */
 function openPreconStart() {
   const ed = editor;
   return choiceSheet("Use a published precon list", "Search precons, e.g. Goblins", { looking: "Looking for precons…", what: "The precons",
@@ -427,14 +450,7 @@ function openPreconStart() {
     return (a.decks || []).map((d) => ({ label: d.name, sub: [d.set_name || d.code.toUpperCase(), d.type, d.released].filter(Boolean).join(" · "),
       value: d }));
   }, async (deck, here) => {
-    let p;
-    try {
-      p = await api(`/api/precons/preview?file=${encodeURIComponent(deck.file)}&space=${encodeURIComponent(ed.space || HOME_SPACE)}`);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (here()) toast(`That precon couldn't be read: ${e.message}`);
-      return false;
-    }
+    const p = await api(`/api/precons/list?file=${encodeURIComponent(deck.file)}`);
     if (!here()) return false;
     if (!norm("title", ed.fields.title)) ed.fields.title = p.title;
     if (!ed.from && p.kind && p.kind !== ed.fields.kind) setField("kind", p.kind, false);
@@ -454,114 +470,10 @@ function openDeckStart() {
     return (library.decks || []).filter((d) => words.every((w) => d.title.toLowerCase().includes(w)))
       .slice(0, 40).map((d) => ({ label: d.title, sub: d.format || FORMAT_WORDS[d.kind] || "", value: d }));
   }, async (deck, here) => {
-    let view;
-    try {
-      view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
-    } catch (e) {
-      if (!(e instanceof ApiError)) throw e;
-      if (here()) toast(`That deck couldn't be read: ${e.message}`);
-      return false;
-    }
+    const view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
     if (!here()) return false;
     const n = mergeLines(view.lists.target || {});
     toast(`Started from ${deck.title}: ${plural(n, "card")}.`);
     return true;
   });
-}
-
-/** Review a candidate against physical copies before adding its list to the new editor. */
-function openTonightDraft(params, fromEditor = false) {
-  const ed = editor, space = params.get("space") || HOME_SPACE;
-  if (!editorKeyboardCurrent(ed) || ed.mode !== "new" || ed.space !== space ||
-      !createTargets().some(target => target.space === space)) return null;
-  if ((!fromEditor && (ed.notice || ed.dirty)) || ed.fields.kind !== "commander"
-      || Object.values(ed.lists).some(lines => lines.length)) {
-    toast("Your unsaved new deck is still here. Save or discard it before building from the collection.");
-    return null;
-  }
-  const name = params.get("commander"), partner = params.get("partner");
-  const sheet = colOpenSheet("Build from cards free tonight", { wide: true });
-  const owner = editorImportOwner(ed, sheet);
-  const locks = el("textarea", { rows: 3, placeholder: "One card name per line" });
-  locks.value = ed.tonightLocks || "";
-  const status = el("p", { role: "status", "aria-live": "polite" });
-  const result = el("div");
-  const refresh = el("button", { type: "button", class: "btn", text: "Preview draft" });
-  const accept = el("button", { type: "button", class: "btn btn-primary", text: "Use this draft", hidden: true });
-  sheet.body.append(el("h3", { text: [name, partner].filter(Boolean).join(" and ") }),
-    el("p", { class: "sub", text: "Picks fill missing roles and look for cards that support the commander’s abilities. The preview explains each pick. You can change the list and check combos and its bracket in the editor." }),
-    el("label", { class: "field" }, el("span", { text: "Theme cards to keep" }), locks), status, result);
-  sheet.foot.append(el("button", { type: "button", class: "btn", text: "Cancel", onclick: () => sheet.close() }), refresh, accept);
-  let request = 0, preview = null;
-  function here(control) { return editorImportHere(owner, control) && ed.snap === initial; }
-  const initial = ed.snap;
-  function invalidate() {
-    request++;
-    preview = null;
-    accept.hidden = true;
-    status.textContent = "";
-    clear(result);
-  }
-  locks.addEventListener("input", () => {
-    if (!here(locks)) return;
-    ed.tonightLocks = locks.value;
-    invalidate();
-  });
-  async function loadDraft() {
-    if (!here(refresh)) return;
-    invalidate();
-    const seq = request, written = locks.value || "";
-    const locked = written.split(/\r?\n/).map(line => line.trim()).filter(Boolean);
-    status.textContent = "Finding cards free tonight…";
-    try {
-      const answer = await apiWrite("/api/commanders/draft", { space, name, ...(partner ? { partner } : {}), locked });
-      if (!here() || seq !== request || written !== (locks.value || "")) return;
-      preview = answer;
-      drawTonightDraft(result, answer);
-      status.textContent = `${answer.picked} of ${answer.target} cards outside the command zone. ${plural(answer.open_slots, "open slot")} (${answer.open_lands} lands, ${answer.open_spells} spells).`;
-      accept.hidden = false;
-    } catch (error) {
-      if (here() && seq === request) status.textContent = error.message;
-    }
-  }
-  refresh.addEventListener("click", loadDraft);
-  accept.addEventListener("click", () => {
-    if (!here(accept) || !preview || accept.hidden) return;
-    sheet.close();
-    applyCollectionDraft(preview.commanders, preview.picks);
-  });
-  loadDraft();
-  return sheet;
-}
-
-function applyCollectionDraft(commanders, picks) {
-  const ed = editor;
-  if (!norm("title", ed.fields.title)) {
-    const fronts = commanders.map(row => row.name.split(" // ")[0]);
-    ed.fields.title = (fronts.length === 1 ? fronts[0] : fronts.map(n => n.split(",")[0]).join(" and ")).slice(0, 100);
-  }
-  ed.addSection = "Deck";
-  mergeLines({
-    Commander: commanders.map(row => ({ qty: 1, name: row.name, card: row.card })),
-    Deck: picks.map(row => ({ qty: row.quantity, name: row.name, card: row.card })),
-  });
-  drawDetails();
-}
-
-function drawTonightDraft(host, draft) {
-  const picks = draft.picks.map(row => el("li", {}, el("strong", { text: `${row.quantity} × ${row.name}` }),
-    ` — ${row.reason}`, row.assumed_basic && row.locked ? " Uses the assumed ordinary basic-land supply." : ""));
-  clear(host);
-  add(host, [warningsBox(draft.warnings || [], "Commander draft notes")]);
-  host.append(el("h3", { text: "Role coverage" }),
-    el("p", { class: "sub" }, "Includes commanders. A card can cover several roles.",
-      draft.source ? el("span", {}, " Targets from ", el("a", { href: draft.source.url, target: "_blank", rel: "noopener", text: draft.source.title }), ".") : ""),
-    el("ul", {}, draft.roles.map(row => el("li", { text: `${row.label}: ${row.count} of ${row.target}` }))),
-    el("h3", { text: "Mana sources" }), el("p", { text: draft.mana_sources.map(row => `${row.colour}: ${row.count}`).join(" · ") || "Colourless identity" }),
-    el("h3", { text: "Draft picks" }));
-  if (draft.affinity_source) host.append(el("p", { class: "sub" }, "Inclusion figures from ",
-    el("a", { href: draft.affinity_source, target: "_blank", rel: "noopener", text: "EDHREC" }), "."));
-  host.append(el("ul", {}, picks));
-  if (draft.incoming.length) host.append(el("details", {}, el("summary", { text: "On the way (outside this draft)" }),
-    el("ul", {}, draft.incoming.map(row => el("li", { text: `${row.quantity} × ${row.name}` })))));
 }

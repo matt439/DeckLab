@@ -7,10 +7,9 @@ builds the whole deck's model.
 """
 import itertools
 import re
-from collections import Counter
+from collections import Counter, defaultdict, deque
 
-from decklab.lib import stats
-from .cast_metrics import category_queues
+from decklab.lib import cards, stats
 from . import special_mana
 
 from .common import (ANY_MANA, BITS, IF_BASICS, IF_EARLY, IF_FEW, IF_MANY, IF_MANY_TYPE, IF_MULTIPLAYER, IF_REVEAL,
@@ -545,6 +544,34 @@ def _card_model(card, identity):
     return model, special, notes
 
 
+def _cache_category_queues(sections):
+    """The original v6 model hash includes the categories of individual copies.
+    Keep that descriptor so saved results for existing annotated lists can be read."""
+    labels = sorted({line.category for section in ("Commander", "Deck") for line in sections.get(section, [])
+                     if getattr(line, "category", None)}, key=lambda name: (name.casefold(), name))
+    queues = defaultdict(deque)
+    if not labels:
+        return queues, []
+    ids = {name: i for i, name in enumerate(labels)}
+    info = [{"name": name, "cards": 0, "spells": 0, "unresolved": 0} for name in labels]
+    for section in ("Commander", "Deck"):
+        for line in sections.get(section, []):
+            exact = cards.resolve(line.name)
+            card = cards.card(exact) if exact else None
+            if card is not None and line.set and line.number:
+                printed = cards.printing_card(line.set, line.number)
+                if printed is not None and printed["name"] == card["name"]:
+                    card = printed
+            category = ids.get(getattr(line, "category", None))
+            if category is not None:
+                info[category]["cards"] += line.quantity
+                if card is None:
+                    info[category]["unresolved"] += line.quantity
+            key = (section, card["name"], card["oracle_id"]) if card else (section, line.name, None)
+            queues[key].extend([category] * line.quantity)
+    return queues, info
+
+
 def compile_deck(sections, kind):
     """(model, info): the deck as plain data for the simulation, and what the
     result reports about its cards (special rules, not modelled, unresolved,
@@ -560,7 +587,7 @@ def compile_deck(sections, kind):
         for e in commanders:
             identity |= _mask(e.card.get("color_identity"))
     models, ids = [], {}
-    categories, category_info = category_queues(sections)
+    categories, category_info = _cache_category_queues(sections)
     copy_categories, commander_categories = [], []
     special, not_modelled = Counter(), Counter()
     deck, commander_ids = [], []

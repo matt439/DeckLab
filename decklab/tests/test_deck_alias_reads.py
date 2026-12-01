@@ -9,17 +9,15 @@ import json
 from datetime import timedelta
 from unittest import mock
 
-from decklab.lib import access, accessories, api, config, decks, inventory, purchases
+from decklab.lib import access, accessories, api, config, decks, inventory, profiles, purchases
 from decklab.lib.api import accessories as accessory_api
 from decklab.lib.api import (assembly_standins, commits, deck_aliases, guard, history, opponents, retirement,
                              saving, shopping, wishlists)
-from decklab.lib.api import play_records as play
 from decklab.lib.inventory import ops_decks
 from decklab.lib.inventory.model import Deck
 from decklab.tests.test_api import ApiTestCase, GRUUL
 from decklab.tests.test_collection_edit import ROLES
 from decklab.tests.test_deck_history import SHA_A, WHEN, revision
-from decklab.tests.test_play_records import PlayFixture, encoded
 
 
 OLD = "casual/gruul-test"
@@ -28,6 +26,10 @@ OLDER = "casual/earlier-gruul"
 OTHER = "commander/elf-commander"
 OTHER_ALIAS = "commander/old-elves"
 SOURCE = "magic/decks/casual/gruul-test.md"
+
+
+def encoded(data):
+    return json.dumps(data).encode()
 
 
 class AliasHistory:
@@ -207,9 +209,9 @@ class DeckAliasReadTests(AliasReadFixture):
         text = self.text.replace("- **Status:** building", "- **Status:** built\n- **Built version:** target\n"
                                  "- **Sleeves:** fixture-sleeves\n- **Deck box:** fixture-box")
         snapshot = self.snapshot.with_deck(self.snapshot.deck(NEW).replace(text=text)).with_accessories([
-            {"id": "fixture-sleeves", "kind": "sleeves", "owner": "shared", "name": "Fixture sleeves",
+            {"id": "fixture-sleeves", "kind": "sleeves", "owner": "home", "name": "Fixture sleeves",
              "quantity": "100"},
-            {"id": "fixture-box", "kind": "deck_box", "owner": "shared", "name": "Fixture box",
+            {"id": "fixture-box", "kind": "deck_box", "owner": "home", "name": "Fixture box",
              "quantity": "1", "capacity": "100"}])
         with inventory.pinned(snapshot):
             old, current = accessories.kit(OLD), accessories.kit(NEW)
@@ -249,7 +251,7 @@ class DeckAliasRaceTests(AliasReadFixture):
     def setUp(self):
         super().setUp()
         self.before = self.box.inventory.load()
-        self.profile = ROLES["profiles"][0]
+        self.profile = profiles.find("matt", profiles.read(ROLES))
         self.refusal = ops_decks.DeckRefused("The old deck is gone", code=404, ids=[OLD])
 
     def test_failed_save_reloads_fresh_alias_without_replacing_the_requests_old_pin(self):
@@ -409,21 +411,18 @@ class DeckAliasStaleWriteTests(AliasReadFixture):
         self.assertEqual(error.extra["canonical_id"], NEW)
         apply.assert_not_called()
 
-    def test_private_kit_owner_is_checked_before_current_identity_is_disclosed(self):
-        private = self.snapshot.with_deck(self.snapshot.deck(NEW).replace(
-            text=self.text.replace("- **Played by:** either", "- **Played by:** wife")))
-        self.backend.snapshot = private
+    def test_former_home_player_cannot_use_a_kit_write_to_discover_the_current_id(self):
         (self.box.root / "config.json").write_text(json.dumps(ROLES), encoding="utf-8")
-        payload = {"profile": "matt", "holder": OLD, "field": "sleeves", "id": None,
-                   "holder_sha256": private.deck(NEW).sha256}
-        with inventory.pinned(private), access.using({"profile": "matt", "email": "", "remote": True}), \
+        payload = {"profile": "user1", "holder": OLD, "field": "sleeves", "id": None,
+                   "holder_sha256": self.snapshot.deck(NEW).sha256}
+        with inventory.pinned(self.snapshot), access.using({"profile": "user1", "email": "", "remote": True}), \
                 mock.patch.object(inventory, "apply") as apply:
             error = self.assertApiError(403, accessory_api.assign_accessory, encoded(payload))
-        self.assertEqual(error.extra, {"reason": "kit_ownership"})
+        self.assertEqual(error.extra, {})
         self.assertNotIn(NEW, error.message)
         apply.assert_not_called()
 
-    def test_restoration_uses_current_id_and_exact_last_text_preserving_old_alias(self):
+    def test_restoration_uses_current_id_and_removes_only_the_retired_header(self):
         snapshot = self.snapshot.without_deck(NEW)
         self.backend.snapshot = snapshot
         self.revisions.append(revision(NEW, 3, None, op="D", at=WHEN + timedelta(days=2)))
@@ -445,7 +444,7 @@ class DeckAliasStaleWriteTests(AliasReadFixture):
         self.assertEqual(value["id"], NEW)
         self.assertTrue(value["restored"])
         self.assertEqual(len(applied), 1)
-        self.assertEqual(applied[0].deck(NEW).text, self.text)
+        self.assertEqual(applied[0].deck(NEW).text, self.text.replace("- **Played by:** either\n", ""))
         self.assertIsNone(applied[0].deck(OLD))
         self.assertEqual(dict(applied[0].deck_aliases), {OLD: NEW})
 
@@ -487,41 +486,3 @@ class DeckAliasOpponentTests(AliasReadFixture):
         self.assertEqual(value["opponents"], [])
         self.assertNotIn(OTHER_ALIAS, json.dumps(value))
         self.assertNotIn(OTHER, json.dumps(value))
-
-
-class DeckAliasPlayTests(PlayFixture, ApiTestCase):
-    def setUp(self):
-        super().setUp()
-        self.write_decks()
-
-    def test_canonical_and_old_filters_find_unchanged_historical_games_and_plans(self):
-        game = self.save(self.game())
-        plan = self.save(self.plan(), play.save_sideboard)
-        before_games = copy.deepcopy(self.box.state.play_list("games"))
-        before_plans = copy.deepcopy(self.box.state.play_list("sideboards"))
-        before_audit = copy.deepcopy(self.box.state.changes())
-        snapshot = renamed_snapshot(inventory.current())
-        with inventory.pinned(snapshot):
-            for requested in (NEW, OLD):
-                with self.subTest(requested=requested):
-                    value = play.play_overview(requested)
-                    self.assertEqual(value["games"], [{"record": game["record"], "sha256": game["sha256"],
-                                                       "can": {"sides": [True, True], "result": True, "delete": False}}])
-                    self.assertEqual(value["sideboards"][0]["record"], plan["record"])
-                    self.assertEqual(value["sideboards"][0]["sha256"], plan["sha256"])
-                    self.assertEqual(value["games"][0]["record"]["sides"][0]["id"], OLD)
-                    self.assertIn(NEW, {item["id"] for item in value["lists"]})
-                    self.assertNotIn(OLD, {item["id"] for item in value["lists"]})
-            self.assertEqual(play.play_overview("casual/absent")["games"], [])
-        self.assertEqual(self.box.state.play_list("games"), before_games)
-        self.assertEqual(self.box.state.play_list("sideboards"), before_plans)
-        self.assertEqual(self.box.state.changes(), before_audit)
-
-    def test_renamed_home_game_is_not_exposed_to_a_person_space_viewer(self):
-        self.save(self.game())
-        (self.box.root / "config.json").write_text(json.dumps(ROLES), encoding="utf-8")
-        self.enterContext(mock.patch.object(config, "REPO", self.box.root))
-        with inventory.pinned(renamed_snapshot(inventory.current())), \
-                access.using({"profile": "user2", "email": "", "remote": True}):
-            for requested in (OLD, NEW):
-                self.assertEqual(play.play_overview(requested)["games"], [])

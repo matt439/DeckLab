@@ -32,7 +32,7 @@ async function metrics(page) {
       }
       return rows;
     };
-    const styleRows = [...document.querySelectorAll('.vt-row-dropped,.vt-row-dropped .sub,.vt-row-dropped a,.gt-muted,.fv-muted,.gb-meta,.gb-note,.gt-small')]
+    const styleRows = [...document.querySelectorAll('.vt-row-dropped,.vt-row-dropped .sub,.vt-row-dropped a,.gt-muted,.gt-small')]
       .slice(0, 30).map(node => ({ text: node.textContent.trim(), box: box(node), ancestors: ancestorStyles(node) }));
     const typeSample = selector => {
       const node = [...document.querySelectorAll(selector)].find(n => {
@@ -66,15 +66,12 @@ async function metrics(page) {
         .map(node => ({ text: node.textContent.trim(), box: box(node) })),
       headingText: [...document.querySelectorAll('#main h1,#main h2,#main h3')].map(node => node.textContent.trim()),
       typeSamples: ['.page-head h1', '#main h2', '#main h3', '.nav-item', '.tabbar a',
-        '.segmented > *', '.gb-title', '.gb-scope', '.gb-help > summary', '.gb-meta', '.gb-note',
+        '.segmented > *', '.vt-words', '.vt-how > summary',
         '.btn-primary', '.btn-quiet', '#main input:not([type="checkbox"],[type="radio"],[type="hidden"])',
         '#main select', 'table.data thead th', 'table.data tbody td', 'table.data tbody td.num',
         '.rcpt-section-head h2', '.rcpt-blanks', '.edit-card .nm-text', '.edit-print-words',
         '.vt-head h1', '.vt-page h2', '.vt-row-dropped .sub', '.vt-group-table th',
         '.vt-group-table td', '.vt-axis', '.gt-small', '.mu-meta'].map(typeSample),
-      boardRows: [...document.querySelectorAll('.gb-row')].map(node => ({ state: node.dataset.state,
-        identity: box(node.querySelector('.gb-name')), evidence: box(node.querySelector('.gb-score')),
-        actions: box(node.querySelector('.gb-actions')) })),
       editorRows: [...document.querySelectorAll('.edit-list > .edit-row:not(.edit-removed)')].map(node => ({
         row: box(node), identity: box(node.querySelector('.edit-card')), printing: box(node.querySelector('.edit-print-words')) })),
       errorText: [...document.querySelectorAll('#main .load-failed,#main .form-error,#main [role=alert]')]
@@ -88,7 +85,7 @@ async function metrics(page) {
 
 async function checkDisclosures(page, spec) {
   const selectors = spec.receipt ? ['.rcpt-order-details', '.rcpt-checking-help']
-    : spec.name.startsWith('board-') ? ['.gb-help'] : [];
+    : spec.name.startsWith('paired-result-') ? ['.vt-how'] : [];
   const result = [];
   for (const selector of selectors) {
     const details = page.locator(selector).first();
@@ -105,33 +102,14 @@ async function checkDisclosures(page, spec) {
   return result;
 }
 
-async function checkBoardControls(page, width) {
-  if (width === 320) {
-    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-    const extent = await page.locator('.gb-score-historical').first().evaluate(badge => ({
-      right: badge.getBoundingClientRect().right, page: document.documentElement.scrollWidth,
-      viewport: document.documentElement.clientWidth,
-    }));
-    assert(extent.right <= extent.viewport && extent.page <= extent.viewport, 'The enlarged historical result overflows the phone');
-  }
-  const views = page.getByRole('group', {name:'Results view'});
-  const matchups = views.getByRole('button', {name:'Deck vs deck', exact:true});
-  await matchups.focus();
-  await page.keyboard.press('Enter');
-  assert(await matchups.evaluate(node => document.activeElement === node), 'Selecting Matchups lost focus');
-  await page.keyboard.press('Tab');
-  assert(await views.getByRole('button', {name:'Rankings'}).evaluate(node => document.activeElement === node),
-    'Tab did not advance from the selected view');
-}
-
 function matrix(routes) {
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of [1440, 320]) {
-      specs.push({ name: `board-mixed-${width}-${theme}`, route: routes.board, ready: '.gb-row',
+      specs.push({ name: `paired-result-${width}-${theme}`, route: routes.home_variant, ready: '.vt-words',
         width, height: width === 320 ? 844 : 900, coarse: width === 320, theme });
     }
-    specs.push({ name: `board-mixed-393-${theme}`, route: routes.board, ready: '.gb-row',
+    specs.push({ name: `paired-result-393-${theme}`, route: routes.home_variant, ready: '.vt-words',
       width: 393, height: 700, coarse: true, theme, fullPage: false });
     for (const state of ['failed', 'running']) {
       specs.push({ name: `variant-${state}-1440-${theme}`, route: routes.home_variant, ready: '.vt-page',
@@ -201,7 +179,6 @@ async function capture(review, spec, index) {
     await page.screenshot({ path: path.join(review.out, result.png), fullPage: spec.fullPage !== false,
       animations: 'disabled', timeout: 30000 });
     result.disclosures_checked = await checkDisclosures(page, spec);
-    if (spec.name.startsWith('board-')) await checkBoardControls(page, spec.width);
     if (spec.wishlist === 'zoom') result.wishlist.cancel = await checkWishlistCancel(page);
     if (spec.coarse && spec.receipt) assert(result.metrics.blankTarget.height >= 44, 'Receipt recovery target is too short');
     if (spec.root200) {
@@ -242,12 +219,12 @@ run('capture', async review => {
   const full = matrix(review.config.ready.routes);
   const specs = review.options.smoke
     ? full.filter(spec => spec.wishlist || spec.guide
-      || ['board-mixed-1440-light', 'receipt-430-coarse-dark'].includes(spec.name)) : full;
+      || ['paired-result-1440-light', 'receipt-430-coarse-dark'].includes(spec.name)) : full;
   review.report.results = [];
   review.report.expected_captures = specs.length;
   review.report.scope = {
     full_matrix_captures: full.length, themes: ['light', 'dark'], dpr: 2,
-    board: 'Synthetic mixed Commander and constructed rows; most Details targets are intentionally unseeded.',
+    paired_result: 'Completed paired test, including the uncertainty range and the explanation of its stopping point.',
     variant: 'Synthetic failed/running and member control; adapter does not qualify backend masking.',
     receipt: '429/430 and 999/1000 CSS-pixel boundaries with fine/coarse emulation; one local check only.',
     editor: '320 CSS pixels with root-font 200% stress; dry-check POST is permitted, Save is never invoked.',

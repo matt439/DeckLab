@@ -9,8 +9,8 @@ Decided (Matt, 2026-10-31): three sources, grouped in this order:
 - "collection" ("Collection & arrivals"): the viewer's own space's collection, only when it may see that
   space's inventory (guard.sees_inventory; home's for a script naming nobody), matched on the card name,
   matched as "cards" matches a name (cards.search_names' order: starts, word starts, the words typed in
-  order, anywhere), each with the Collection page's counts (owned, incoming, in_use, free and lent when
-  positive; null in_use and free for a tracked basic land) and never a holder's name or loan details;
+  order, anywhere), each with the Collection page's counts (owned, incoming, in_use and free;
+  null in_use and free for a tracked basic land) and never a holder's name;
 - "cards" ("Card catalogue"): every Scryfall card in the local card index (cards.search_names, paper cards),
   leaving out every name the viewer's collection holds, so an owned card never shows as another card.
 
@@ -128,7 +128,7 @@ def _decks(space, q, limit):
 
 def _collection(space, key, limit):
     """The collection group and every name the collection holds (left out of Other cards)."""
-    from .collection import _lent_copies, _special_basics, recorded_printings
+    from .collection import _special_basics, recorded_printings
     try:
         p = pool.load_pool() if space == spaces.HOME else pool.load_pool(space)
         special, special_incoming = _special_basics(space)
@@ -150,12 +150,10 @@ def _collection(space, key, limit):
         basic = decks.is_basic_land(name)
         incoming = special_incoming[name] if basic else sum(qty for _, qty in p.on_the_way.get(name, []))
         owned = special[name] if basic else max(0, p.owned[name] - incoming)
-        lent = _lent_copies(p, name) if not basic else 0
-        in_use = None if basic else sum(holder.cards[name] for holder in p.in_use if holder.why != "lent out")
+        in_use = None if basic else sum(holder.cards[name] for holder in p.in_use)
         card = cards.card(name)
         items.append({"name": name, "owned": owned, "incoming": incoming, "in_use": in_use,
-                      "free": None if in_use is None else max(0, owned - in_use - lent), "basic": basic,
-                      **({"lent": lent} if lent else {}),
+                      "free": None if in_use is None else max(0, owned - in_use), "basic": basic,
                       "card": _card_json(card, recorded.get(name) or _shown_printing(card)) if card else None})
     group = _group("collection", items, len(matched), limit)
     group["space"] = space

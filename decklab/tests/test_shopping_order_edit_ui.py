@@ -31,8 +31,7 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
           const previewAnswer = {preview: "signed-change", revision: "revision-1", order: pending.id,
             summary: "Correct this order's record", changes: ["Order record"],
             record: {seller: "", ordered_on: "", notes: "Updated delivery note", sources: ["magic/buylists/new.md"]},
-            checks: [{component: "cards", checks: ["Confirm the art", "Check the reverse"]}],
-            tables: {written: [], skipped: [], error: null}};
+            checks: [{component: "cards", checks: ["Confirm the art", "Check the reverse"]}]};
           toast = () => {};
         """ + scenario)
 

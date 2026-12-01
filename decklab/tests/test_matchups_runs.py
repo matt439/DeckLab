@@ -12,7 +12,7 @@ from decklab.lib import forge as real_forge
 from decklab.tests import test_forge
 from decklab.tests.test_api import _write
 from decklab.tests.test_matchups_api import (
-    GRUUL_ID, MatchupTestCase, WAIT, body, deck_file,
+    ELF_TEST_ID, GRUUL_ID, MatchupTestCase, WAIT, body, deck_file, seed_matchup,
 )
 
 
@@ -63,7 +63,7 @@ class RealForgeTests(MatchupTestCase):
         cards._tag_cache.clear()
 
     def run_red_green(self, games=200, profile="matt"):
-        answer = api.run_matchup(body(profile=profile, a=self.RED_ID, b=self.GREEN_ID, games=games))
+        answer = seed_matchup(profile=profile, a=self.RED_ID, b=self.GREEN_ID, games=games)
         self.assertIn(answer["status"], ("queued", "running"))
         return answer["key"]
 
@@ -297,10 +297,9 @@ class AdaptiveRunTests(MatchupTestCase):
 
     def test_a_mode_plays_an_adaptive_run(self):
         self.playing()
-        answer = self.play(mode="assess", games=123)            # games is read only with "fixed"
-        self.assertIsNone(answer["joined"])
+        self.play(mode="assess", games=123)            # games is read only with "fixed"
         self.assertTrue(self.forge.started.wait(WAIT))
-        job = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")["job"]
+        job = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")["job"]
         self.assertEqual((job["mode"], job["plan"]["mode"], job["plan"]["planned"]), ("assess", "assess", 400))
         first = self.a_first()
         self.assertEqual(job["range"], {"value": 0.6, "low": 0.5, "high": 0.7} if first
@@ -308,31 +307,11 @@ class AdaptiveRunTests(MatchupTestCase):
         running = api.matchups()["running"][0]
         self.assertEqual((running["kind"], running["mode"], running["plan"]["mode"]), ("matchup", "assess", "assess"))
         self.finish()
-        self.assertEqual(self.adaptive_calls, [(GRUUL_ID, GRUUL_ID, "assess", "Matt")])
+        self.assertEqual(self.adaptive_calls, [(GRUUL_ID, ELF_TEST_ID, "assess", "Matt")])
         self.assertEqual(self.forge.runs[-1][2], 400)
 
-    def test_the_profiles_mode_is_the_default_and_games_mean_fixed(self):
-        api.put_settings("matt", b'{"matchup_mode": "ahead"}')
-        api.run_matchup(body(profile="matt", a=GRUUL_ID, av="target", b=GRUUL_ID, bv="owned"))
-        self.finish()
-        self.assertEqual(self.adaptive_calls[-1][2], "ahead")
-        api.run_matchup(body(profile="matt", a=GRUUL_ID, av="target", b=GRUUL_ID, bv="owned", games=200))
-        self.finish()
-        self.assertEqual((len(self.adaptive_calls), self.forge.runs[-1][2]), (1, 200))
-        self.refused(400, self.play, mode="both", contains="mode must be one of")
-        self.refused(400, self.play, mode="fixed", games=123, contains="games must be one of")
-
-    def test_joining_a_run_says_which(self):
-        self.playing()
-        self.play(mode="ahead")
-        self.assertTrue(self.forge.started.wait(WAIT))
-        joined = self.play(mode="fixed", games=800, profile="user1")
-        self.assertEqual(joined["joined"], {"mode": "ahead", "by": "Matt"})
-        self.assertEqual(joined["status"], "running")
-        self.finish()
-
     def test_estimates_come_from_forge_estimate(self):
-        self.assertIsNone(api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")["estimates"])     # no estimator
+        self.assertIsNone(api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")["estimates"])     # no estimator
         seen = []
 
         def matchup(entry_a, entry_b, games, p=0, results_dir=None, choices=()):
@@ -340,7 +319,7 @@ class AdaptiveRunTests(MatchupTestCase):
             return {"fixed": {"200": [1, 2]}, "assess": [3, 4], "ahead": [5, 6]}
 
         with mock.patch.object(self.forge, "estimate", types.SimpleNamespace(matchup=matchup), create=True):
-            answer = api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")
+            answer = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
         self.assertEqual(answer["estimates"], {"fixed": {"200": [1, 2]}, "assess": [3, 4], "ahead": [5, 6]})
         self.assertEqual(seen, [("constructed", [], 0, list(self.forge.GAME_CHOICES))])
 
@@ -348,7 +327,7 @@ class AdaptiveRunTests(MatchupTestCase):
             raise RuntimeError("no")
 
         with mock.patch.object(self.forge, "estimate", types.SimpleNamespace(matchup=broken), create=True):
-            self.assertIsNone(api.matchup(GRUUL_ID, "target", GRUUL_ID, "owned")["estimates"])
+            self.assertIsNone(api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")["estimates"])
 
     def test_a_stopped_runs_range_is_from_the_pages_side(self):
         self.play(mode="fixed", games=200)
@@ -362,9 +341,9 @@ class AdaptiveRunTests(MatchupTestCase):
             return dict(real_view(result, perspective_sha), adaptive_last=summary)
 
         with mock.patch.object(self.forge, "view", view):
-            for a, b in (("target", "owned"), ("owned", "target")):
-                shown = api.matchup(GRUUL_ID, a, GRUUL_ID, b)["result"]["adaptive_last"]["range"]
-                first = self.a_first((GRUUL_ID, a), (GRUUL_ID, b))
+            for a, b in ((GRUUL_ID, ELF_TEST_ID), (ELF_TEST_ID, GRUUL_ID)):
+                shown = api.matchup(a, "target", b, "target")["result"]["adaptive_last"]["range"]
+                first = self.a_first((a, "target"), (b, "target"))
                 self.assertEqual(shown["value"], 0.6 if first else 0.4)
 
     def coordinator(self, key, detail):
@@ -378,6 +357,7 @@ class AdaptiveRunTests(MatchupTestCase):
 
         class Coordinator:
             by = "User1"
+            base = detail["deck"]
 
             def __call__(self, progress):
                 progress(140, 400, detail)
@@ -390,32 +370,27 @@ class AdaptiveRunTests(MatchupTestCase):
         return job
 
     def test_coordinator_jobs_are_listed_and_play_a_matchups_pair(self):
-        sha = self.sha(GRUUL_ID)
-        pair_key = self.forge.matchup_key(*(self.forge.entry(GRUUL_ID, v, "", "constructed",
-                                                             decks.load_deck(GRUUL_ID, v)) for v in ("target", "owned")))
+        pair_key = self.forge.matchup_key(*(self.forge.entry(deck_id, "target", "", "constructed",
+                                                             decks.load_deck(deck_id, "target")) for deck_id in (GRUUL_ID, ELF_TEST_ID)))
         detail = {"budget": "standard", "phase": "floor",
                   "deck": {"id": GRUUL_ID, "version": "target", "title": "Gruul Test"},
-                  "pairs": {pair_key: {"opponent": {"id": GRUUL_ID, "version": "owned", "title": "Gruul Test"},
+                  "pairs": {pair_key: {"opponent": {"id": ELF_TEST_ID, "version": "target", "title": "Elf Test"},
                                        "done": 140, "total": 200, "wins": 77, "other": 3, "playing": True}}}
-        job = self.coordinator(f"field:home:{sha}:Constructed", detail)
+        job = self.coordinator("variant:" + "9" * 64, detail)
         running = api.matchups()["running"]
-        self.assertEqual(running, [{"key": job.key, "kind": "field", "title": "Field run of Gruul Test",
+        self.assertEqual(running, [{"key": job.key, "kind": "variant", "title": "Test of a change to Gruul Test",
                                     "by": "User1", "done": 140, "total": 400,
-                                    "link": f"#/deck/{GRUUL_ID}?version=target#field", "status": "running",
+                                    "link": "#/variant?test=" + "9" * 64, "status": "running",
                                     "ahead": 0, "sides": None, "may_stop": True}])
         self.assertEqual([r["key"] for r in api.deck_view(GRUUL_ID, "target")["matchups"]["running"]], [job.key])
-        self.assertEqual(api.deck_view(GRUUL_ID, "owned")["matchups"]["running"], [])
+        self.assertEqual(api.deck_view(ELF_TEST_ID, "target")["matchups"]["running"], [])
         # The pair's record, as a matchup page of that pair shows it (F's _job_for_key hands the job over).
         snap = api.forge_runs.COORD_JOBS.snapshot(job)
-        sides = [{"id": GRUUL_ID, "version": "owned"}, {"id": GRUUL_ID, "version": "target"}]
+        sides = [{"id": ELF_TEST_ID, "version": "target"}, {"id": GRUUL_ID, "version": "target"}]
         shown = api.forge_runs._job_json(job, snap, False, key=pair_key, sides=sides)
         self.assertEqual((shown["done"], shown["total"], shown["wins"], shown["other"]), (140, 200, [60, 77], 3))
-        self.assertEqual(shown["via"], {"kind": "field", "job": job.key, "title": "Field run of Gruul Test",
-                                        "link": f"#/deck/{GRUUL_ID}?version=target#field", "by": "User1"})
-        variant = api.forge_runs._via_json(types.SimpleNamespace(key="variant:" + "9" * 64, fn=None),
-                                           {"deck": {"title": "Gruul Test"}})
-        self.assertEqual((variant["title"], variant["link"]), ("Test of a change to Gruul Test",
-                                                               "#/variant?test=" + "9" * 64))
+        self.assertEqual(shown["via"], {"kind": "variant", "job": job.key, "title": "Test of a change to Gruul Test",
+                                        "link": "#/variant?test=" + "9" * 64, "by": "User1"})
 
 
 

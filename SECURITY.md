@@ -37,15 +37,19 @@ operator interface. Never place the secret in a URL, web storage or browser code
 - Collections, token cards, decks and games are private to their space. An admin has
   no override for another space's private records. Refusals do not identify hidden
   people or content; a hidden deck answers like a missing deck.
-- Home orders, receipts, products, shopping and packing records stay within home.
-  Home members may read those records; their administrative writes require the
-  relevant home-admin permission.
+- A collector's buying list uses only their own space’s decks and available copies.
+  Home orders, receipts, products, purchase queue and retailer records stay within home.
+  A collector manages their space’s physical cards, packing, decks and kit. Home orders, receipts
+  and products also require their administrative permissions. Historical home profiles
+  retain access to their own private records. Each packing checklist belongs to the
+  profile and space that saved it.
 - The deck upgrade checklist belongs to one profile, including in the shared home
   space. GET and POST on `/api/profiles/{profile}/deck-checklist` require that
   profile as the viewer. Saves check the revision. Checklist titles and card
   choices stay out of Activity, public deck views and the home-only data export.
-- Accessories and their saved pictures follow their owner, with shared home kit
-  available to the home profiles. Another owner's Public kit remains read-only.
+- Accessories and pictures follow their collection’s kit switch. The home collector
+  manages the converted kit. Its switch starts private independently of the former
+  players’ kit switches. Public readers may view a picture but cannot replace it.
 - Owner-controlled Public switches grant read-only access to signed-in viewers and to visitors on the home listener without a chosen profile. Remote access requires Cloudflare Access sign-in.
   Publishing a deck does not publish its private inventory counts, token packing,
   table state or kit. Public read access never grants a write.
@@ -175,3 +179,5 @@ on any server. The route-access fixture check fails when a source migration is a
 - `0029_upgrade_checklist.sql`
 - `0030_deck_upgrade_checklist.sql`
 - `0031_collection_section_audit.sql`
+- `0032_packing_checklist.sql`
+- `0033_home_collection.sql`

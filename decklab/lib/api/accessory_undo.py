@@ -60,7 +60,7 @@ def _project(plan, change_id, owners):
         raise ApiError(503, UNCONFIRMED)
     action = plan["action"]
     cropping = action in undo.PHOTO_ACTIONS
-    flags = ("reason_required", "confirmation_required", *undo.UPDATE_CONFIRMATIONS.values())
+    flags = ("reason_required", "confirmation_required", "owner_confirmation_required", *undo.UPDATE_CONFIRMATIONS.values())
     try:
         source = undo.source_record([plan.get("source")], owners)
         removing = action == "accessory_remove"
@@ -72,7 +72,6 @@ def _project(plan, change_id, owners):
         if source.get("key") != {"id": identity["id"]} or source.get("id") != plan.get("row_change_id") \
                 or type(source.get("id")) is not int or not 0 < source["id"] < 10 ** 18 \
                 or not removing and not adding and (action != undo.update_action(old, new) \
-                    or old["owner"] != new["owner"] and not undo.owner_pair(old, new) \
                     or {field for field in undo.RAW if old[field] != new[field]} - set(undo.UPDATE_FIELDS[action])):
             raise inventory.Invalid("Bad source proof")
         wide = action in undo.UPDATE_CONFIRMATIONS
@@ -147,7 +146,6 @@ def apply_accessory_undo(body):
     removing = plan["action"] == "accessory_remove"
     adding = plan["action"] == "accessory_add"
     stock = plan["action"] == "accessory_stock_update"
-    ownership = plan["action"] == "accessory_owner_update"
     kind_change = plan["action"] == "accessory_kind_update"
     record = plan["action"] in ("accessory_record_update", "accessory_photo_record_update")
     cropping = plan["action"] in undo.PHOTO_ACTIONS
@@ -174,4 +172,4 @@ def apply_accessory_undo(body):
             **({"added_id": result["added_id"]} if adding else {}),
             **({"photo": photo} if cropping else {}),
             "revision": result["revision"], "summary": f"Undo change #{change_id}: " + (
-                "restore a deleted accessory record" if adding else "remove an unused added accessory" if removing else "restore recorded accessory details and crop on the current photo" if cropping and record else "restore a crop on the current accessory photo" if cropping else "restore a combined accessory correction" if record else "restore the recorded accessory kind" if kind_change else "restore recorded accessory sharing" if ownership else "restore a recorded accessory count" if stock else "restore recorded accessory details")}
+                "restore a deleted accessory record" if adding else "remove an unused added accessory" if removing else "restore recorded accessory details and crop on the current photo" if cropping and record else "restore a crop on the current accessory photo" if cropping else "restore a combined accessory correction" if record else "restore the recorded accessory kind" if kind_change else "restore a recorded accessory count" if stock else "restore recorded accessory details")}

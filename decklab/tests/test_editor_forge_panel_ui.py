@@ -85,18 +85,14 @@ class EditorForgePanelTests(unittest.TestCase):
           assert.equal(presentationRequests.length,0);
         ''')
 
-    def test_trial_versions_new_copy_quick_and_unstarted_modes_keep_the_original_scope(self):
+    def test_trial_new_copy_and_quick_modes_keep_the_original_scope(self):
         self.run_js(r'''
-          for(const version of ['target','owned']) {
-            const ed=full({may_save:false},{version});assert(ed.readOnly);swapDraft(ed);
-            assert(ed.dom.forge.isConnected&&!ed.dom.forge.hidden&&!ed.dom.forgeTest.vt.button.disabled);
-            assert(!ed.dom.barParts.save);assert.equal(main.querySelectorAll('.vt-test-btn').length,1);
-          }
+          const ed=full({may_save:false});assert(ed.readOnly);swapDraft(ed);
+          assert(ed.dom.forge.isConnected&&!ed.dom.forge.hidden&&!ed.dom.forgeTest.vt.button.disabled);
+          assert(!ed.dom.barParts.save);assert.equal(main.querySelectorAll('.vt-test-btn').length,1);
           startEditor({mode:'new',kind:'casual',restoreDraft:false});assert(editor.dom.forge.hidden&&editor.dom.forgeTest.hidden);
           startEditor({mode:'new',kind:'casual',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copied fixture'}}),restoreDraft:false});
           assert(editor.dom.forge.hidden&&editor.dom.forgeTest.hidden);
-          const ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          assert(noOwnedList());assert(!ed.dom.forge&&!ed.dom.forgeTest&&!ed.dom.barParts.test);
           window.matchMedia('(min-width: 600px)').matches=false;begin({}, {restoreDraft:false});
           assert(editor.quick&&!editor.dom.forge&&!editor.dom.forgeTest&&!editor.dom.barParts.test);
           assert.equal(presentationRequests.length,0);
@@ -111,4 +107,29 @@ class EditorForgePanelTests(unittest.TestCase):
           assert(row.vt.button===action&&ed.dom.forgeTest===row);action.click();assert.equal(opened,2);
           assert.equal(JSON.stringify(draftBody()),body);assert.equal(ed.history.length,history);assert.equal(ac.seq,seq);
           assert.equal(presentationRequests.length,0);
+        ''')
+
+    def test_saving_a_proposal_only_saves_the_deck_even_with_a_remembered_old_retest(self):
+        self.run_js(r'''
+          local.set('editor.testPopular.matt','1');
+          const baseline='b'.repeat(64), revised='c'.repeat(64);
+          const ed=full({forge_lists:{target:baseline}});
+          assert.equal(editorSavedForgeFingerprint(ed),baseline);
+          setQty(ed.lists.Deck[0].uid,3);
+          setQty(ed.lists.Deck[1].uid,57);
+          assert.equal(editorSavedForgeFingerprint(ed),baseline);
+          assert(!ed.dom.forge.querySelector('input'));
+          const writes=[];
+          apiWrite=async(path,body)=>{
+            writes.push(path);
+            return {id:ed.id,title:ed.title,changed:true,deck:view({sha256:revised,
+              forge_lists:{target:revised},lists:{target:structuredClone(ed.lists)}})};
+          };
+          removeDraft=()=>true;showToast=()=>{};
+          await doSave(null,ed.dom.barParts.save);
+          same(writes,['/api/deck/save']);assert.equal(presentationRequests.length,0);
+          assert.equal(editorSavedForgeFingerprint(editor),revised);
+          window.matchMedia('(min-width: 600px)').matches=false;
+          const quick=begin({forge_lists:{target:baseline}}, {restoreDraft:false});
+          assert.equal(editorSavedForgeFingerprint(quick),baseline);
         ''')

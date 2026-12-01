@@ -1,23 +1,10 @@
-/* The deck page's side of stand-ins for missing cards (E2-S07): owned cards that could play a missing
- * card's slot, and the swaps the Play-now list already makes, with their Substitutes notes.
- *
- * deckSwapFinder: the Missing filter's substitute actions on each existing card line. The
- * viewer must be able to read this deck's collection. One lookup serves both List and Pictures.
- *
- * deckSwapsSection: on the Play-now list's Overview and Cards tab, each swap the list makes (/api/deck's
- * "swaps", worked out from the two lists and the Substitutes write-up, which every viewer of the deck
- * sees), with its note or "No note yet", and "Edit notes" (the editor's Notes tab) for whoever may change
- * the deck. Not the Packing plan's physical stand-ins (deck-standins.js), which never change a list.
- *
- * neverCastReplacements (the Matchups tab) and shortColourLands (the Stats tab's colour sources, E3-S25): free
- * pool cards for a card never cast, and free dual lands for a colour short of sources, each with Test this swap.
- */
+/* Find substitutes for missing cards and test proposed replacements for spells and lands. */
 "use strict";
 
 /** True when the deck on screen is an ordinary deck whose collection the visitor may see. */
 function deckSwapsOffered(data) {
   const s = data.summary;
-  return !/^(product|pairing)\//.test(s.id) && Boolean(data.owned) && seesInventory(s.space || deckSpaceOf(s.id));
+  return data.version !== "owned" && !/^(product|pairing)\//.test(s.id) && Boolean(data.owned) && seesInventory(s.space || deckSpaceOf(s.id));
 }
 
 /** Fill each displayed missing line in place. A single status line handles loading and retry. */
@@ -78,13 +65,10 @@ function openDeckSwapSheet(data, entry, section, printings) {
   const s = data.summary;
   const editable = canEditDeck(s);
   const canCheck = deckUpgradeChecklistOffered(data);
-  // Only when the Play-now list is short of it too: else the editor would have nothing to swap.
-  const out = !(entry.list_missing > 0);
   const sheet = openSheet({ title: `Substitute cards for ${entry.name}`, side: true });
   sheet.dialog.classList.add("swap-sheet");
   add(sheet.body, [
     el("p", { class: "sub swap-head", text: `${plural(entry.missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
-    out ? el("p", { class: "note", text: `The ${listName("owned", true)} isn't short of it: it plays the copies you have, or something else instead.` }) : null,
     el("ul", { class: "swap-list" }, entry.candidates.map((c) => el("li", { class: "swap-row" },
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-swaps",
         chips: !c.basic && !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${entry.name}` }),
@@ -96,41 +80,18 @@ function openDeckSwapSheet(data, entry, section, printings) {
           openDeckUpgradeChecklist(data, [c.name]);
         } }) : null))),
     entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
-  if (editable && !out) {
+  if (editable) {
     const choices = new Map(printings.map(p => [swapLineKey(p), p]));
     const links = [...choices].map(([key, p]) => {
       const params = new URLSearchParams({swap: entry.name, swapSection: section, swapLine: key});
-      return el("a", { class: "btn", href: `${editHref(s.id, "owned")}&${params}`,
-        text: choices.size === 1 ? `Swap into the ${listName("owned", true)}` : [printingText(p), p.category].filter(Boolean).join(" · ") });
+      return el("a", { class: "btn", href: `${editHref(s.id, "target")}&${params}`,
+        text: choices.size === 1 ? "Propose a substitute" : [printingText(p), p.category].filter(Boolean).join(" · ") });
     });
     if (choices.size === 1) sheet.foot.append(el("span", { class: "sub", text: "Opens the editor to review the list change." }), ...links);
-    else sheet.body.append(el("h3", { text: `Choose the line to swap in the ${listName("owned", true)}` }),
+    else sheet.body.append(el("h3", { text: "Choose a line to replace" }),
       el("div", { class: "actions" }, links));
   }
 }
-
-/** "Swaps from the Planned list": the Play-now list's swaps and their notes, or null. */
-function deckSwapsSection(data) {
-  const found = data.swaps;
-  if (data.version !== "owned" || !found || (!found.swaps.length && !found.unpaired.length)) return null;
-  const s = data.summary;
-  const rows = new Map(((data.owned && data.owned.rows) || []).map((r) => [r.name, r]));
-  const coming = (name) => (rows.get(name) && rows.get(name).on_the_way > 0 ? [status("info", "On the way")] : []);
-  const words = (swap) => (swap.using.length
-    ? `${swap.using.map((u) => `${u.qty} ${u.name}`).join(" + ")} for ${swap.out_qty} ${swap.for}`
-    : `${swap.out_qty} ${swap.for} out`);
-  return el("section", { class: "deck-section deck-swaps", "aria-labelledby": "h-swaps" },
-    el("h2", { id: "h-swaps", text: `Substitute cards from the ${listName("target", true)}` }),
-    el("div", {}, found.swaps.map((swap) => {
-      const card = (swap.using[0] && swap.using[0].card) || swap.card;
-      return cardRow(card, { name: words(swap), meta: swap.note || "No note yet in Substitutes",
-        chips: swap.using.flatMap((u) => coming(u.name)), viewerGroup: "deck-swaps", caption: words(swap) });
-    })),
-    found.unpaired.length ? el("p", { class: "sub",
-      text: `Also in the ${listName("owned", true)}: ${found.unpaired.map((u) => `${u.qty} ${u.name}`).join(", ")}.` }) : null,
-    canEditDeck(s) ? el("a", { class: "btn btn-quiet", href: `${editHref(s.id, "owned")}&tab=notes`, text: "Edit notes" }) : null);
-}
-
 
 // ------------------------------------------------- free replacements for cards never cast (E3-S25)
 
@@ -145,7 +106,7 @@ function neverCastReplacements(data, row) {
       || !/^(?:[^/]+\/)?(?:casual|commander)\//.test(data.summary.id)) return null;
   const box = el("div", { class: "mu-replace" }, loadingBox("Looking for free replacements…", { small: true }));
   const viewer = state.profile && state.profile.id;
-  const version = data.version === "owned" ? "owned" : "target";
+  const version = "target";
   const key = `${viewer || ""}|${version}|${row.name}`;
   if (!replacementAsks.has(data)) replacementAsks.set(data, new Map());
   const asks = replacementAsks.get(data);
@@ -195,8 +156,8 @@ function drawReplacements(box, data, answer) {
  * open (variant.js vtOpenTestFromRoute). Copies the list no longer plays aren't swapped. Nothing more is done
  * once the person has left the page or switched profile, and the button waits while it works. */
 async function testReplacementSwap(data, card, candidate, button, ownership = null) {
-  if (button && button.disabled) return;
-  const version = data.version === "owned" ? "owned" : "target";
+  if (data.version === "owned" || button?.disabled) return;
+  const version = "target";
   const token = routeToken, hash = location.hash, profile = state.profile && state.profile.id;
   const here = () => token === routeToken && hash === location.hash && (state.profile && state.profile.id) === profile && (!ownership || ownership());
   if (button) button.disabled = true;
@@ -289,7 +250,7 @@ function shortColourLands(data) {
   const short = shortColours(data && data.stats);
   if (!short.length || !data.summary || !deckSwapsOffered(data)
       || !/^(?:[^/]+\/)?(?:casual|commander)\//.test(data.summary.id)) return null;
-  const version = data.version === "owned" ? "owned" : "target";
+  const version = "target";
   const words = short.map((c) => COLOUR_WORDS[c] || c).join(" and ");
   const body = el("div", { class: "dual-lands" });
   const part = el("details", { class: "more dual-lands-part" }, el("summary", { text: `Free dual lands for ${words}` }), body);

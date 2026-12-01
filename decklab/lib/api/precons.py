@@ -7,6 +7,7 @@ Secret Lair drops opt into the same source and token review, but import cards
 only: no deck, deck history or reservations are created (E7-S40).
 
     GET  /api/precons?q=<words>                    precons_view(): paper decks MTGJSON lists, newest first
+    GET  /api/precons/list?file=<f>                list_view(): the published list for a deck draft
     GET  /api/precons/product?file=<f>             product_list_view(): a sealed product's list, bonus card included
     GET  /api/precons/preview?file=<f>&space=<id>  precon_preview(): what adding it would do
     POST /api/precons/add                          add_precon(body): add its cards, then make its deck
@@ -151,20 +152,71 @@ def _short(name):
     return name.split(" // ")[0].split(",")[0].strip()
 
 
-def _build(entry, space, *, fetch_bonus=False, bonus_choices=None, bonus_source_sha256=None):
-    """Everything a preview shows and an add writes, for a listed deck."""
+def _source_data(entry):
+    """Read the published deck file, including any extra product contents."""
     _require_cards()
     try:
-        data = precons.deck(entry["file"])
+        return precons.deck(entry["file"])
     except precons.PreconError as e:
         raise ApiError(502, _public(e)) from None
     except LookupError:
         raise ApiError(404, f"MTGJSON lists no paper deck called {entry['file']}") from None
+
+
+def _deck_list(entry, lines):
+    """Playable sections shared by the deck editor and physical precon intake."""
+    has_commander = any(line["section"] == "Commander" for line in lines)
+    kind = "commander" if entry["type"] == "Commander Deck" and has_commander else "casual"
+    sections = {}
+    for line in lines:
+        name = cards.resolve(line["name"]) or line["name"]
+        section = line["section"] if kind == "commander" or line["section"] != "Commander" else "Deck"
+        row = {"name": name, "finish": line["finish"], "notes": "; full art" if line["full_art"] else ""}
+        if rules.ordinary_basic(row):
+            card = {"name": name, "qty": line["count"]}
+        else:
+            card = {"name": name, "qty": line["count"], "set": line["set"], "number": line["number"],
+                    "finish": line["finish"]}
+        same = next((c for c in sections.setdefault(section, []) if c.keys() == card.keys()
+                     and all(c[k] == card[k] for k in card if k != "qty")), None)
+        if same:
+            same["qty"] += card["qty"]
+        else:
+            sections[section].append(card)
+    sections = {s: sections[s] for s in decks.SECTIONS if sections.get(s)}
+    commanders = [c["name"] for c in sections.get("Commander", [])]
+    title = f"{' & '.join(_short(n) for n in commanders)}: {entry['name']}" if commanders else entry["name"]
+    return {"kind": kind, "title": title[:saving.MAX_TITLE], "sections": sections}
+
+
+def published_list(file):
+    """A complete, editor-valid stock list. Every non-basic carries its published printing."""
+    entry = _entry(file)
+    read = precons.cards_of(_source_data(entry))
+    deck = _deck_list(entry, read["lines"])
+    problems = [{"line": None, "message": problem} for problem in read["problems"]]
+    if not deck["sections"] and not problems:
+        problems.append({"line": None, "message": "The published list has no playable cards."})
+    draft = drafts._read_draft({"lists": {"target": deck["sections"]}}, deck["kind"])
+    problems.extend({"line": None, "message": block["problem"]} for block in draft.blocks)
+    if problems:
+        raise ApiError(400, f"{entry['name']} couldn't be loaded as a complete deck. {problems[0]['message']}",
+                       problems=problems)
+    return entry, deck
+
+
+def list_view(file=None):
+    """GET /api/precons/list: public source and card data for the ordinary new-deck editor."""
+    _, deck = published_list(file)
+    return {"kind": deck["kind"], "title": deck["title"], "lists": _lists_with_cards(deck["sections"])}
+
+
+def _build(entry, space, *, fetch_bonus=False, bonus_choices=None, bonus_source_sha256=None):
+    """Everything a physical intake preview shows and an add writes, for a listed product."""
+    data = _source_data(entry)
     read = precons.cards_of(data)
     cards_only = entry["type"] in precons.PRODUCT_TYPES
     lines, left_out = read["lines"], dict(read["left_out"])
-    has_commander = any(line["section"] == "Commander" for line in lines)
-    kind = "commander" if entry["type"] == "Commander Deck" and has_commander else "casual"
     note = f"{entry['name']} {'drop' if cards_only else 'precon'} ({entry['set_name'] or entry['code'].upper()})"
     # A display commander is a card for the collection when it's one to play with, else only counted.
     display = [line for line in read["display"] if _pickable(cards.printing(line["set"], line["number"]))]
@@ -190,34 +242,14 @@ def _build(entry, space, *, fetch_bonus=False, bonus_choices=None, bonus_source_
         problems.append({"line": None, "message": "This drop has no published card list yet. Nothing can be added."})
     good = [r for r in rows if not r["problem"]]
 
-    sections = {}
-    for line in lines:
-        p = cards.printing(line["set"], line["number"])
-        name = cards.resolve(p["name"]) if p else None
-        name = name or cards.resolve(line["name"]) or line["name"]
-        section = line["section"] if kind == "commander" or line["section"] != "Commander" else "Deck"
-        row = {"name": name, "finish": line["finish"], "notes": "; full art" if line["full_art"] else ""}
-        if rules.ordinary_basic(row):
-            card = {"name": name, "qty": line["count"]}
-        else:
-            card = {"name": name, "qty": line["count"], "set": line["set"], "number": line["number"],
-                    "finish": line["finish"]}
-        same = next((c for c in sections.setdefault(section, []) if c.keys() == card.keys()
-                     and all(c[k] == card[k] for k in card if k != "qty")), None)
-        if same:
-            same["qty"] += card["qty"]
-        else:
-            sections[section].append(card)
-    sections = {s: sections[s] for s in decks.SECTIONS if sections.get(s)}
+    deck = _deck_list(entry, lines)
     # The checks every new deck's list gets (plan_new_deck's), so a list the add would refuse isn't offered.
-    draft = None if cards_only else drafts._read_draft({"lists": {"target": sections}}, kind, space=space)
+    draft = None if cards_only else drafts._read_draft({"lists": {"target": deck["sections"]}}, deck["kind"], space=space)
     deck_problems = [{"line": None, "message": b["problem"]} for b in draft.blocks] if draft else []
 
-    commanders = [c["name"] for c in sections.get("Commander", [])]
-    title = f"{' & '.join(_short(n) for n in commanders)}: {entry['name']}" if commanders else entry["name"]
-    return {"entry": entry, "kind": kind, "title": title[:saving.MAX_TITLE], "text": text, "rows": rows,
+    return {**deck, "entry": entry, "text": text, "rows": rows,
             "good": good, "problems": problems, "deck_problems": deck_problems, "dropped": dropped,
-            "sections": sections, "left_out": left_out, "tokens": read["tokens"], "sha256": sha,
+            "left_out": left_out, "tokens": read["tokens"], "sha256": sha,
             "bonus_import": bonus, "notes": notes, "cards_only": cards_only,
             "source_tokens": [{"name": item["name"].strip(), "count": precons._count(item)}
                               for item in precons._entries(data, "tokens")
@@ -230,7 +262,7 @@ def _build(entry, space, *, fetch_bonus=False, bonus_choices=None, bonus_source_
 def _may_add(space, cards_only=False):
     profile = guard.viewer()
     return guard.sees_deck({"space": space}, profile) and guard.allowed(profile, "collection.edit", space) and \
-        (cards_only or guard.allowed(profile, "deck.create", {"space": space, "player": None}))
+        (cards_only or guard.allowed(profile, "deck.create", {"space": space}))
 
 
 def _token_import(built, space, profile):
@@ -239,7 +271,7 @@ def _token_import(built, space, profile):
     infer physical quantity, printing or reverse-face pairing."""
     candidate = built["token_candidates"]
     editable = guard.sees_deck({"space": space}, profile) and guard.allowed(profile, "collection.edit", space) \
-        and (built["cards_only"] or guard.allowed(profile, "deck.create", {"space": space, "player": None})) \
+        and (built["cards_only"] or guard.allowed(profile, "deck.create", {"space": space})) \
         and guard.allowed(profile, "tokens.edit", space)
     result = {"editable": editable, "ready": False, "rows": precon_tokens.offered_rows(candidate),
         "cards": candidate["cards"], "source_sha256": precon_tokens.source_sha256(candidate),
@@ -328,22 +360,24 @@ def precon_preview(file=None, space=None):
 
 
 def _free_title(built, space, profile=False):
-    """built's suggested title, unless a trial deck of this precon (E3-S39) that this request (or
-    profile, as precon_trial.trials) sees already has it, as a trial made with the default title
-    does: then the first of "<title> 2", "<title> 3", ... that no deck of the space has, so the
-    bought precon's deck can be added beside its trial (whose games follow the list)."""
+    """Offer a distinct title if a visible older trial of this precon already uses the default."""
     title = built["title"]
     slug = decks.title_slug(title)
     taken = decks.existing_deck_id(slug, space) if decks.valid_slug(slug) else None
     if taken is None:
         return title
-    from .precon_trial import trials
     with common.state_errors():
-        if taken not in {t["id"] for t in trials(built["entry"]["file"], space, profile)}:
+        if not guard.sees_deck(taken, profile):
+            return title
+        existing = decks.find_summary(taken)
+        if not existing or existing.get("space") != space or existing.get("trial") != built["entry"]["file"]:
             return title
         for n in range(2, 100):
             suffix = f" {n}"
-            candidate = title[:saving.MAX_TITLE - len(suffix)].rstrip() + suffix
+            stem = title[:saving.MAX_TITLE - len(suffix)].rstrip()
+            while len(decks.title_slug(stem)) > decks.MAX_SLUG - len(suffix):
+                stem = stem[:-1].rstrip()
+            candidate = stem + suffix
             slug = decks.title_slug(candidate)
             if decks.valid_slug(slug) and decks.existing_deck_id(slug, space) is None:
                 return candidate
@@ -392,8 +426,7 @@ def add_precon(body):
     default), in one change (precon.add). sha256 is the collection's, as the
     preview gave it. Returns {"collection": import/apply's answer without
     its rows, or None when only plain basics were left to add,
-    "deck": POST /api/decks's answer, "trials": [{"id", "title"}] of the space's trial decks of
-    this precon the viewer sees (E3-S39: the page offers to retire them)}. 400 with "problems" for a precon that
+    "deck": POST /api/decks's answer or None for a cards-only product}. 400 with "problems" for a precon that
     can't be added as it is; 409 for a changed collection ({error, sha256,
     rows}) or a taken title ({error, conflict}); 403 without collection.edit
     and deck.create. Nothing is saved when anything is refused."""
@@ -452,11 +485,8 @@ def add_precon(body):
             except Exception:      # optional advice cannot fail a saved precon or encourage adding it twice
                 added["filing"] = collection_filing.unknown(space, profile, facts, counts["cards"])
                 added["filing"]["message"] = collection_filing.PRECON_UNKNOWN
-        from .precon_trial import trials
         return {"collection": added, "cards_only": made["built"]["cards_only"],
-                "deck": None if made["built"]["cards_only"] else saving.created_answer(made["plan"], made["deck_id"], made["table"], made["text"]),
-                **({"stale_tables": ce._stale_tables(space)} if made["built"]["cards_only"] else {}),
-                "trials": trials(made["built"]["entry"]["file"], space, profile),
+                "deck": None if made["built"]["cards_only"] else saving.created_answer(made["plan"], made["deck_id"], made["text"]),
                 **({"tokens": {"cards": summary.counts["token_cards"], "rows": summary.counts["token_rows"]}} if add_tokens else {})}
 
 
@@ -465,11 +495,9 @@ def plan_add(space, file, title, fields, profile, author, sha=None, *, add_token
              capture_filing=False, bonus_choices=None, bonus_source_sha256=None, preview=False):
     """Everything adding a precon checks and works out before anything is saved, for the page's
     add_precon and the command line's collection add-precon (decklab/db/inv_collection.py):
-    {"built" (_build's), "plan" (saving.plan_new_deck's), "whose", "deck_id", "table", "text"
-    (the deck's, its table worked out against the collection as the import leaves it), "op"
+    {"built" (_build's), "plan" (saving.plan_new_deck's), "whose", "deck_id", "text" (the deck's), "op"
     (the precon.add operation to apply), "message" (the page's words for the change),
-    "refused" (_precon_refused, for saving.apply_op), "trials" (precon_trial.trials: the
-    space's trial decks of this precon that profile sees, left for retiring)}. profile: whose rights the checks are
+    "refused" (_precon_refused, for saving.apply_op)}. profile: whose rights the checks are
     made with (None: a script naming nobody, such as the command line, which may do
     everything); title: the deck's (None: the preview's suggestion); author: the name in the
     deck's Notes ("by Matt"); sha: the collection's
@@ -540,36 +568,26 @@ def plan_add(space, file, title, fields, profile, author, sha=None, *, add_token
     with common.state_errors():
         cards_words = ops.message(inventory.current(), "collection.import", collection)
     refused = _precon_refused(space, whose, plan)
-    # The deck's table counts the cards this precon adds: worked out against the collection as
-    # the import would leave it (nothing is written; precon.add still saves both as one change).
-    if built["cards_only"]:
-        deck_id, table, text = None, {}, None
-    elif built["good"]:
-        try:
-            merged, _ = inventory.preview(inventory.Op("collection.import", collection), refresh=False)
-        except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as e:    # as precon.add would be
-            raise (refused(e) or saving._refused(e)) from None
-        except ValueError as e:
-            raise ApiError(409, _public(e)) from None
-        with inventory.pinned(merged):
-            deck_id, table, text = saving.new_deck_text(plan)
-    else:
-        deck_id, table, text = saving.new_deck_text(plan)
+    deck_id, text = saving.new_deck_text(plan) if plan else (None, None)
     op = inventory.Op("precon.add", {"space": space, "kind": plan["kind"] if plan else None,
                                      "slug": plan["slug"] if plan else None, "text": text,
                                      "collection": collection, "owners": guard.accessory_owners(profile), **token_params,
                                      **({"cards_only": True} if built["cards_only"] else {}),
                                      **({"capture_filing": True} if capture_filing else {})})
+    if preview:
+        try:
+            inventory.preview(op)
+        except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as e:
+            raise (refused(e) or saving._refused(e)) from None
+        except ValueError as e:
+            raise ApiError(409, _public(e)) from None
     message = (f"{cards_words}; cards only, no deck created" if built["cards_only"] else
                f"{cards_words}; new deck {plan['title']}" if built["good"] else
                f"add the {name} precon's deck {plan['title']} to {whose}")
     if add_tokens:
         message += f"; add {built['token_candidates']['cards']} token cards with printing and reverse face unconfirmed"
-    from .precon_trial import trials
-    with common.state_errors():
-        found = trials(built["entry"]["file"], space, profile)
-    return {"built": built, "plan": plan, "whose": whose, "deck_id": deck_id, "table": table, "text": text,
-            "op": op, "message": message, "refused": refused, "trials": found}
+    return {"built": built, "plan": plan, "whose": whose, "deck_id": deck_id, "text": text,
+            "op": op, "message": message, "refused": refused}
 
 
 def _token_stale():

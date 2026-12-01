@@ -30,8 +30,6 @@ from decklab.tests.test_api import ApiTestCase, GRUUL
 WHEN = datetime(2026, 10, 5, 22, 30, tzinfo=timezone.utc)      # 2026-10-06 08:30 at home (UTC+10)
 SHA_A, SHA_B = "a" * 40, "b" * 40
 MATT_ACTOR = Actor("claude", "migration")
-ACCESSORIES = "id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n" \
-              "dragon-shield-matte-black,sleeves,matt,Dragon Shield,Matte,black,100,,,,,,\n"
 
 
 class WithHistory:
@@ -43,6 +41,9 @@ class WithHistory:
 
     def __getattr__(self, name):
         return getattr(self.inner, name)
+
+    def historical_home_kit(self):
+        return WHEN + timedelta(days=30), {"user": "matt", "wife": "user1"}, {"matt", "user1"}
 
     def deck_revisions(self, deck_id):
         return [dataclasses.replace(r, text=None) for r in reversed(self.revisions.get(deck_id, []))]
@@ -104,6 +105,17 @@ class HistoryApiTests(ApiTestCase):
             self.assertEqual(value["history"]["subject"], "Add Gruul")
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(len(history.deck_revision(self.deck_id, "1", "owned")["sections"]["Deck"]), 1)
+
+    def test_archive_only_revision_opens_without_a_target_to_restore_or_test(self):
+        text = self.old.replace("## Decklist", "## Earlier plan")
+        inventory.backend().revisions[self.deck_id].append(revision(self.deck_id, 3, text))
+        saved = history.deck_revision(self.deck_id, 3)
+        self.assertFalse(saved["has_list"])
+        self.assertEqual(saved["sections"], {})
+        self.assertIn("Llanowar Elves", saved["legacy_alternative"]["list"])
+        self.assertApiError(404, history.deck_revision, self.deck_id, 3, "target", "1")
+        old = history.deck_revision(self.deck_id, 3, "owned")
+        self.assertEqual(old["sections"]["Deck"][0]["name"], "Llanowar Elves")
 
     def test_bad_revisions_and_decks(self):
         for bad, status in (("HEAD", 400), ("--all", 400), ("../magic", 400), ("0", 400), ("-1", 400), (0, 400),
@@ -266,18 +278,18 @@ class RevisionChangeTests(ApiTestCase):
 
     def test_sleeves_and_deck_box_only_for_those_who_see_them(self):
         from decklab.lib import access
-        mine = [t.replace("- **Played by:** either", "- **Played by:** user") for t in self.texts]
-        sleeved = mine[-1].replace("- **Status:** built", "- **Status:** built\n- **Sleeves:** dragon-shield-matte-black")
+        old = self.texts[-1].replace("- **Played by:** either", "- **Played by:** wife")
+        sleeved = old.replace("- **Status:** built", "- **Status:** built\n- **Sleeves:** dragon-shield-matte-black")
         backend = inventory.backend()
-        backend.revisions[self.deck_id] = [revision(self.deck_id, 1, mine[-1], op="A"),
+        backend.revisions[self.deck_id] = [revision(self.deck_id, 1, old, op="A"),
                                            revision(self.deck_id, 2, sleeved, at=WHEN + timedelta(hours=1))]
         seen = {}
         for who in ("matt", "user1"):
             with access.using({"profile": who, "email": "", "remote": True}):
                 seen[who] = self.changes()[0]
-        self.assertEqual(seen["matt"]["fields"], [{"key": "Sleeves", "before": None, "after": "dragon-shield-matte-black"}])
-        self.assertEqual((seen["user1"]["kind"], seen["user1"]["fields"]), ("none", []))
-        self.assertNotIn("dragon-shield", json.dumps(seen["user1"]))
+        self.assertEqual(seen["user1"]["fields"], [{"key": "Sleeves", "before": None, "after": "dragon-shield-matte-black"}])
+        self.assertEqual((seen["matt"]["kind"], seen["matt"]["fields"]), ("none", []))
+        self.assertNotIn("dragon-shield", json.dumps(seen["matt"]))
 
 
 class FilesBackendTests(ApiTestCase):
@@ -328,6 +340,43 @@ def _snapshot(lists=False):
         parts["magic/watchlist.csv"] = (b"name,set,collector_number,finish,quantity,for,printing,listed_aud,"
                                         b"listed_at,in_stock,checked,notes,state,source\n")
     return files.build(parts), {}
+
+
+class HistoricalHomeReaderDbTests(db_support.DbTestCase):
+    def test_legacy_kit_reader_requires_continuous_membership_and_an_unambiguous_player(self):
+        from decklab.db import migrate, profiles_sync
+        from decklab.lib.inventory.pg import PgInventory
+        from decklab.tests.test_inventory_contract import FIXTURE_PROFILES
+
+        db_support.reset(self.dbname, (*db_support.STATE_TABLES, *db_support.INVENTORY_TABLES,
+                                      "profile_email", "profile", "space"))
+        with self.connect("owner") as c:
+            db_support.roll_back_schema(c, 32)
+        backend = PgInventory(dbname=self.dbname)
+        self.assertEqual(backend.historical_home_kit(), (None, {}, set()))
+        first, second = FIXTURE_PROFILES[:2]
+        profiles_sync.sync(listed=[first, second], dbname=self.dbname)
+        readers = {first["id"], second["id"]}
+        self.assertEqual(backend.historical_home_kit(),
+                         (None, {"user": first["id"], "wife": second["id"]}, readers))
+        competitor = dict(second, id="other", name="Other")
+        profiles_sync.sync(listed=[first, second, competitor], dbname=self.dbname)
+        profiles_sync.sync(listed=[first, second], dbname=self.dbname)
+        migrate.apply(dbname=self.dbname)
+        with self.connect() as c:
+            cutoff, = c.execute("select applied_at from schema_migration where version=33").fetchone()
+        self.assertEqual(backend.historical_home_kit(), (cutoff, {"user": first["id"]}, readers))
+
+        # The retired labels can be removed from config after conversion. Recycling an ID
+        # or moving a former home profile into a personal space ends its old access.
+        profiles_sync.sync(listed=[dict(first, plays_as=None), second, competitor], dbname=self.dbname)
+        self.assertEqual(backend.historical_home_kit(), (cutoff, {"user": first["id"]}, readers))
+        profiles_sync.sync(listed=[second], dbname=self.dbname)
+        profiles_sync.sync(listed=[first, second], dbname=self.dbname)
+        self.assertEqual(backend.historical_home_kit(), (cutoff, {}, {second["id"]}))
+        profiles_sync.sync(listed=[first, dict(second, space=second["id"], plays_as=None)], dbname=self.dbname)
+        profiles_sync.sync(listed=[first, second], dbname=self.dbname)
+        self.assertEqual(backend.historical_home_kit(), (cutoff, {}, set()))
 
 
 class _Db(db_support.DbTestCase):

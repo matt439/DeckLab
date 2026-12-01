@@ -11,7 +11,6 @@ class OrderQueueUndoUiTests(unittest.TestCase):
 
     def order_js(self, scenario):
         self.run_js(r'''
-          state.profiles[0]={id:'matt',name:'Matt',role:'admin',space:'home'};
           const qrow=quantity=>({name:'Llanowar Elves',set:'m19',collector_number:'314',finish:'nonfoil',quantity,for:'Fixture deck',printing:'exact',
             listed_aud:'',listed_at:'',in_stock:'',checked:'',notes:'Current intent',state:'ready',source:'',buy_under_aud:''});
           const queue=()=>({available:true,id:42,expect:'c'.repeat(64),kind:'watchlist',space:'home',action:'watchlist_update',label:'Updates to 1 purchase-queue row',
@@ -21,11 +20,11 @@ class OrderQueueUndoUiTests(unittest.TestCase):
               {name:'Llanowar Elves',set:'m19',collector_number:'314',finish:'nonfoil',quantity:'3',condition:'',language:'',notes:'Recorded counted-copy facts'}]}]});
           const orderPreview=()=>({available:true,id:42,expect:'a'.repeat(64),kind:'order_queue',space:'home',action:'order_queue_restore',
             label:'recorded order and its purchase-queue intent',order_id:'2026-11-11-fixture-order',source_action:'added',row_count:4,queue_count:1,
-            current:record(),restored:null,queue:queue(),reason_required:true,tables:{written:[],needs_attention:false}});
+            current:record(),restored:null,queue:queue(),reason_required:true});
           const orderSaved=p=>({saved:true,source_id:p.id,expect:p.expect,kind:'order_queue',space:'home',action:p.action,order_id:p.order_id,
             order:p.restored,queue:{saved:true,source_id:p.id,expect:p.queue.expect,kind:'watchlist',space:'home',action:'watchlist_update',row_count:1,
               restored_rows:[{watch_row_id:7,row:p.queue.rows[0].restored}],sha256:'b'.repeat(64),revision:'3',summary:'Queue restored'},
-            revision:'3',summary:'Recorded order and queue restored',tables:{written:[],needs_attention:false}});
+            revision:'3',summary:'Recorded order and queue restored'});
           const reason=sheet=>sheet.body.querySelector('input');
           const typeReason=sheet=>{reason(sheet).value='Mistaken recorded order';reason(sheet).fire('input');};
         ''' + scenario)
@@ -35,7 +34,7 @@ class OrderQueueUndoUiTests(unittest.TestCase):
           const p=orderPreview(),{sheet}=await open(p),text=sheet.body.textContent;
           for(const value of ['Current order','Restored by Undo','No recorded order','2026-11-11-fixture-order','Fixture shop',
               'Recorded counted-copy facts','Condition: Not recorded','Language: Not recorded','Current queue','Queue restored by Undo',
-              'Current deck lists, prose and kit are retained'])assert(text.includes(value),value);
+              'Contact the shop separately'])assert(text.includes(value),value);
           assert.equal(sheet.body.querySelectorAll('input').length,1);assert.equal(sheet.body.querySelectorAll('input[type=checkbox]').length,0);
           assert(save(sheet).disabled);assert(!text.includes('NM'));assert(!text.includes('English'));assert(!text.includes('999'));
         ''')
@@ -85,8 +84,9 @@ class OrderQueueUndoUiTests(unittest.TestCase):
 
     def test_read_only_home_member_or_other_space_never_receives_a_checked_order_controller(self):
         self.order_js(r'''
-          const p=orderPreview(),mounted=mount();state.profile.role='member';api=async()=>p;mounted.trigger.click();await settle();
-          assert(!save([...colSheets].at(-1)));state.profile.role='admin';
+          const p=orderPreview(),mounted=mount([candidate()],null,{kind:null,actor:null},state.profiles[1]);
+          api=async()=>p;mounted.trigger.click();await settle();
+          assert(!save([...colSheets].at(-1)));
           assert.equal(activityUndoOrderQueueEvidence(p,'user2','matt'),false);
         ''')
 

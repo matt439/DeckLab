@@ -14,7 +14,7 @@ from .card_lookup import (_card_printings, _default_printing, _lines_json, _not_
                           _pool_counts, _resolve)
 from .carddata import _require_cards
 from .card_terms import parse as _find_terms, matches as _term_fits
-from .commits import _deck_file, _parse_file, _stored, _table_json, _without_own_built_warning
+from .commits import _deck_file, _parse_file, _stored, _without_own_built_warning
 from .card_lookup import DID_YOU_MEAN, MAX_SEARCH as MAX_SEARCH_TEXT, _card_json, _shown_printing
 from .common import LINE_FINISHES, _CONTROL_RE
 from .common import MAX_QTY, ApiError, _flag, _keys, _lazy, _parse_body, _public, _scrub, _sha, _unique
@@ -40,14 +40,13 @@ def _forge_lists(deck):
     try:
         from decklab.lib.forge.lists import card_sha
         kind = "commander" if deck.kind == "commander" else "constructed"
-        return {version: card_sha(sections, kind) if sections is not None and (version == "target" or sections) else None
-                for version, sections in (("target", deck.target), ("owned", deck.owned))}
+        return {"target": card_sha(deck.target, kind)}
     except Exception:
         common._log(f"The editor's optional Forge identities can't be worked out:\n{traceback.format_exc()}")
         return {}
 
 
-def _file_edit_json(deck, p, warnings):
+def _file_edit_json(deck, warnings):
     """edit_view()'s answer for a deck file."""
     why_not = None
     if not decks.valid_slug(deck.slug):
@@ -56,12 +55,9 @@ def _file_edit_json(deck, p, warnings):
                    f"here).")
     elif not deck.has_decklist:
         why_not = f"The deck has {decks.NO_DECKLIST}."
-    home = deck.space == spaces.HOME
-    # A person's deck has no Played by (drafts._HOME_ONLY), unless the file has one.
-    editable_fields = ["status", "player", "archetype"] if home or deck.get_field("Played by") is not None \
-        else ["status", "archetype"]
-    # A Built version left on a deck that isn't built (any more) is offered too, so it can be removed.
-    if (deck.status == "built" and deck.owned) or deck.built_version is not None:
+    editable_fields = ["status", "archetype"]
+    # A stray field can be removed. Pack decks chooses the list for an existing box.
+    if deck.status != "built" and deck.built_version is not None:
         editable_fields.append("built_version")
     if deck.kind == "commander":
         editable_fields.append("target_bracket")
@@ -75,13 +71,13 @@ def _file_edit_json(deck, p, warnings):
     answer = {
         "id": deck_id, "space": deck.space, "kind": deck.kind, "title": deck.title, "source": deck_id,
         "editable": why_not is None, "why_not": why_not, "sha256": deck.sha256 if why_not is None else None,
-        "fields": {"format": deck.format, "status": deck.status, "player": deck.player,
+        "fields": {"format": deck.format, "status": deck.status,
                    "archetype": deck.get_field("Archetype"), "built_version": deck.built_version,
                    "target_bracket": deck.target_bracket, "sleeves": deck.sleeves, "deck_box": deck.deck_box},
-        "field_text": {key: deck.get_field(key) for key in decks.OWNED_FIELDS},
+        "field_text": {key: deck.get_field(key) for key in decks.OWNED_FIELDS if key != "Played by"},
         "editable_fields": editable_fields if why_not is None else [],
-        "sections": _offered_sections(deck.kind, deck.target, deck.owned),
-        "lists": {"target": _lines_json(deck.target, warnings), "owned": _lines_json(deck.owned or None, warnings),
+        "sections": _offered_sections(deck.kind, deck.target),
+        "lists": {"target": _lines_json(deck.target, warnings),
                   "considering": _lines_json({"Considering": deck.considering or []}, warnings)["Considering"]},
         # These identify only the playable lists, using Forge's exact main/commander semantics.
         # Work from this parsed snapshot rather than loading the deck again after a concurrent save.
@@ -90,10 +86,9 @@ def _file_edit_json(deck, p, warnings):
         "prose": drafts.prose_of(deck.text),
         "new_deck": None,
     }
-    if guard.sees_inventory(deck.space):        # the table note shows the space's inventory (R6d)
-        answer["table"] = _table_json(deck, p)
+    if guard.sees_inventory(deck.space):
         from decklab.lib.decks import assembled
-        if deck.status == "built" and assembled.get(deck) is not None and guard.sees_kit(deck):
+        if deck.status == "built" and guard.sees_kit(deck):
             answer["assembled_need"] = accessories.sleeve_need(assembled.sections(deck))
     return answer
 
@@ -125,37 +120,30 @@ def edit_view(deck_id):
     lib/permissions.py's reason if not; the editor still opens, for "Try a
     change", without Save, and check_draft still answers),
     sha256 (send it back with the save; the conflict check compares it),
-    fields (parsed: format, status, player, archetype, built_version "target"
+    fields (parsed: format, status, archetype, built_version "target"
     or "owned", target_bracket 1-5, sleeves; None when absent or unreadable),
     field_text (Deck Lab's header fields as written), editable_fields,
-    sections (the ones the editor offers), lists {"target", "owned" (None
-    when the file has none)} in deck_view's line format, forge_lists (each saved
-    version's playable card_sha, ignoring printings/order/sideboard as Forge does), changed_on (the
-    "Decklist changed" date), prose ({"substitutes", "notes"}: the
-    write-up's text, each None when the deck has no such section;
-    drafts.prose_of), table (the out-of-date note, _table_json; left
-    out for a visitor who may not see the deck's space's inventory,
-    guard.sees_inventory: the phase 4 design's R6d, and then the pool isn't
-    read), new_deck None, brackets ([{"number",
+    sections (the ones the editor offers), lists (target and considering), forge_lists
+    (the saved list's playable card_sha), changed_on (the "Decklist changed" date),
+    prose (the editable notes), new_deck None, brackets ([{"number",
     "name"}] of the Commander Brackets, for the bracket picker) and warnings.
-    editable_fields has built_version for a built deck with both lists, and
-    for any deck whose file has a Built version (so a stray one can be removed);
+    editable_fields has built_version for a stray field on an unbuilt deck;
     sleeves and deck_box likewise for a building or built deck (a member's too, E8-S25) or a file with that line
     (fields.sleeves and fields.deck_box are an accessory id, or older free
     text). other_sleeves lists the sleeves other holders use ([{"id",
     "title", "sleeves"}], drafts.built_sleeves), for the Sleeves hint.
     accessories is {"sleeves": [...], "deck_box": [...]}, the rows of each
     kind for the pickers (_accessories_json; both [] when they can't be read):
-    only those this deck may take (its owner's or shared, guard.holder_owner).
-    Holders the visitor can't see are named only as "one of User1's decks".
-    A visitor who may not see the deck's owner's accessories (guard.sees_kit) gets
+    only those belonging to this deck's collection (guard.holder_owner).
+    Holders the visitor can't see have a generic label.
+    A visitor who may not see the collection's accessories (guard.sees_kit) gets
     none of them (_hide_accessories): fields.sleeves and fields.deck_box and
     their field_text None, neither in editable_fields, other_sleeves [] and
     both pickers empty. The editor sends only the fields it changed, so a
     save from such a visitor leaves the file's lines as they are.
 
     A product deck, Beginner Box half or pairing is read-only: the same keys,
-    with editable False, sha256/table None, and new_deck {"from", "kind"
+    with editable False, sha256 None, and new_deck {"from", "kind"
     ("commander" for a Commander precon, else "casual"), "title", "slug",
     "exists"}: what "Save as a new deck" suggests (create_deck).
     """
@@ -164,10 +152,8 @@ def edit_view(deck_id):
     summary = _scrub_summary(dict(_find_summary(deck_id)))
     space, kind, rest = spaces.split_deck_id(summary["id"])
     warnings = []
-    # The space's pool only for those who may see its inventory (R6d): it's read for the table note.
-    p = _load_pool(warnings, space) if guard.sees_inventory(space) else None
     if kind in decks.KINDS:
-        answer = _file_edit_json(_snapshot_deck(kind, rest, space), p, warnings)
+        answer = _file_edit_json(_snapshot_deck(kind, rest, space), warnings)
         # A visitor who may not change this deck still gets the editor ("Try a change"), without Save.
         # editable stays about the file itself; may_save says whether this visitor may save it.
         why = permissions.reason(guard.viewer(), "deck.edit", summary, script=guard.script())
@@ -190,17 +176,15 @@ def edit_view(deck_id):
             "editable": False,
             "why_not": "Product decks and Beginner Box pairings stay as they came: changes are saved as a new deck.",
             "sha256": None,
-            "fields": {"format": summary["format"], "status": None, "player": None, "archetype": None,
+            "fields": {"format": summary["format"], "status": None, "archetype": None,
                        "built_version": None, "target_bracket": None, "sleeves": None, "deck_box": None},
-            "field_text": {key: None for key in decks.OWNED_FIELDS},
+            "field_text": {key: None for key in decks.OWNED_FIELDS if key != "Played by"},
             "editable_fields": [], "sections": _offered_sections(new_kind, sections),
-            "lists": {"target": _lines_json(sections, warnings), "owned": None},
-            "changed_on": None, "table": None, "prose": None,
+            "lists": {"target": _lines_json(sections, warnings)},
+            "changed_on": None, "prose": None,
             "new_deck": {"from": summary["id"], "kind": new_kind, "title": title, "slug": slug,
                          "exists": bool(slug) and decks.existing_deck_id(slug) is not None},
         }
-        if not guard.sees_inventory(space):     # absent, as a deck file's (R6d): None means "can't say"
-            del answer["table"]
     answer["brackets"] = _brackets()
     deck_aliases.metadata(answer, deck_id)
     if not guard.sees_kit(summary):
@@ -418,6 +402,9 @@ def _new_source(data):
     from data["from"] (a library id; a Commander precon gives a commander
     deck, anything else casual) or data["kind"]."""
     from_id = data.get("from")
+    version = data.get("from_version", "target")
+    if "from_version" in data and (from_id is None or version not in ("target", "owned")):
+        raise ApiError(400, "from_version needs a source deck and must be target or owned")
     if from_id is None:
         if data.get("kind") not in decks.KINDS:
             raise ApiError(400, "kind must be casual or commander")
@@ -427,7 +414,7 @@ def _new_source(data):
     if summary.get("error"):
         raise ApiError(500, f"{inventory_paths.place(summary['source'])} can't be read: {summary['error']}")
     try:
-        sections = decks.load_deck(summary["id"])
+        sections = decks.load_deck(summary["id"], version)
     except decks.DeckNotFound as e:
         raise ApiError(404, _public(e)) from None
     except (decks.DeckFileError, OSError) as e:
@@ -469,15 +456,14 @@ def check_draft(body):
     create_deck would give it (_new_fields: Target bracket 2 by default)."""
     data = _parse_body(body)
     profile = _writer(data)
-    _keys(data, ("profile",), ("lists", "fields", "id", "sha256", "kind", "from", "space", "confirm_empty",
+    _keys(data, ("profile",), ("lists", "fields", "id", "sha256", "kind", "from", "from_version", "space", "confirm_empty",
                                "prose", "mark_current", "kit_rows"))
     _flag(data, "confirm_empty")
     _flag(data, "mark_current")
     prose_problems = []
-    prose = drafts._read_prose(data, prose_problems)
     deck = source = deck_id = file_changed = None
     if data.get("id") is not None:
-        if data.get("kind") is not None or data.get("from") is not None or data.get("space") is not None:
+        if "from_version" in data or any(data.get(key) is not None for key in ("kind", "from", "space")):
             raise ApiError(400, "Send id for a saved deck, or kind or from (and space) for a new deck, not both")
         kind, slug, path = _deck_file(data["id"])
         sha = _sha(data["sha256"]) if data.get("sha256") is not None else None
@@ -492,6 +478,7 @@ def check_draft(body):
         space = drafts._new_space(data, profile)
         _require_cards()
         kind, source, _ = _new_source(data)
+    prose = drafts._read_prose(data, prose_problems)
     draft = drafts._read_draft(data, kind, deck, source, space)
     if "kit_rows" in data:
         from .saving import reviewed_kit_rows
@@ -499,10 +486,10 @@ def check_draft(body):
     if deck is None:
         if draft.lists["target"] is None:
             draft.lists["target"] = decks.clean_sections(source)      # as create_deck would start it
-        draft.fields = _new_fields(draft, kind, profile, space)
+        draft.fields = _new_fields(draft, kind)
     # A dry run: anyone may check a draft of any deck ("Try a change"); save and create check permissions.
     bracket = _rule_warnings(draft, deck)
-    target, owned = _final(draft, deck)
+    target = _final(draft, deck)
     changes = {"decklist": deck is None and bool(target), "fields": sorted(draft.fields) if deck is None else []}
     if deck is None and (prose or prose_problems or data.get("mark_current")):
         raise ApiError(400, "A new deck's write-up is written after it's created: send prose and mark_current "
@@ -511,7 +498,7 @@ def check_draft(body):
         blocked = bool(draft.blocks)
         trial = decks.parse_deck(deck.text.encode("utf-8"), deck.slug, deck.kind, deck.path, deck.space)
         try:
-            changes = decks.apply_edit(trial, draft.lists["target"], draft.lists["owned"], draft.fields,
+            changes = decks.apply_edit(trial, draft.lists["target"], None, draft.fields,
                                        bracket_names=_bracket_names(), considering=draft.lists["considering"])
         except ValueError as e:
             if not blocked:
@@ -532,7 +519,7 @@ def check_draft(body):
             draft.block(problem, field="prose")
     # A blocked line or field is left out of the lists and fields read, but
     # it's still a change the page has made (once fixed, the save makes it).
-    if any(b["list"] in ("target", "owned") for b in draft.blocks):
+    if any(b["list"] == "target" for b in draft.blocks):
         changes["decklist"] = True
     if any(b["list"] == "considering" for b in draft.blocks):
         changes["considering"] = True
@@ -543,7 +530,7 @@ def check_draft(body):
     changes["prose"] = sorted(key for key, text in prose.items() if (current.get(key) or "") != text)
     changes["marker"] = bool(deck is not None and data.get("mark_current") and deck.changed_on)
     warnings = []
-    lines = {"target": _lines_json(target, warnings), "owned": _lines_json(owned, warnings)}
+    lines = {"target": _lines_json(target, warnings)}
     if deck is not None:
         considering = draft.lists["considering"]
         if considering is None:
@@ -557,15 +544,13 @@ def check_draft(body):
         # The pool names a deck by its id (decks.list_decks' source).
         warnings = _without_own_built_warning(warnings, deck_id)
     preview = None
-    availability = {"target": None, "owned": None}
+    availability = {"target": None}
     if p is not None:
         preview = _owned_json(pool.compare(target, p, pool.self_ids(deck_id) if deck_id else (), listed=True), p)
         availability["target"] = preview
-        if owned is not None:
-            availability["owned"] = _owned_json(pool.compare(owned, p, pool.self_ids(deck_id) if deck_id else ()), p)
     shown, about = _warnings_json(draft.warnings + warnings, draft.about)
     return {"ok": not draft.blocks, "blocks": draft.blocks, "warnings": shown, "warning_cards": about,
-            "lists": lines, "counts": {"target": _counts(target), "owned": _counts(owned)},
+            "lists": lines, "counts": {"target": _counts(target)},
             "bracket": bracket, "brackets": _brackets() if kind == "commander" else [],
             "owned": preview, "availability": availability, "changes": changes, "file_changed": file_changed}
 

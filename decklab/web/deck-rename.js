@@ -187,7 +187,7 @@ function openSavedDeckEditor(view, version, after = null) {
     if (!raw) return null;
     return { id, key: oldKey, raw };
   }).filter(Boolean);
-  const enter = () => { startEditor({ mode: "edit", view, version }); if (after) after(); };
+  const enter = () => startEditor({ mode: "edit", view, version, onOpen: after });
   if (!drafts.length) { enter(); return; }
   const current = local.get(key), error = el("p", { class: "form-error", role: "alert" });
   const open = () => { if (here()) { clear($("#main")); enter(); } };

@@ -37,14 +37,6 @@ function payload() {
     ]};
 }
 
-function history() {
-  return {queued: true, scope: 'any printing', shops: [
-    {shop: 'MTGMate', counts_stock: true, days: [{on: '2026-11-09', listed: true, in_stock: true, stock: 2,
-      price: '0.25', set: 'fdn', number: '227', finish: 'nonfoil', condition: 'Near Mint', language: 'English', lowest: true}]},
-    {shop: 'Games Portal', counts_stock: false, days: []},
-  ]};
-}
-
 async function metrics(page) {
   return page.evaluate(() => {
     const box = node => {
@@ -68,14 +60,14 @@ async function metrics(page) {
           state: node.dataset.shopSnapshot, text: node.textContent.trim()}))})),
       tableRegions: [...document.querySelectorAll('.shop-queue-table-wrap')].map(node => ({...box(node), scrollWidth: node.scrollWidth})),
       duplicates: {viewers: document.querySelectorAll('[data-shop-queue] .card-row[data-viewer]').length,
-        histories: document.querySelectorAll('.shop-history-open').length, moves: document.querySelectorAll('.shop-category-move').length,
+        moves: document.querySelectorAll('.shop-category-move').length,
         details: document.querySelectorAll('.shop-queue-edit').length, snapshots: document.querySelectorAll('.shop-snapshot-list').length}};
   });
 }
 
 function geometry(result) {
   assert.equal(result.scrollWidth > result.clientWidth, false, 'Queue page caused document overflow');
-  assert.deepEqual(result.duplicates, {viewers: 4, histories: 4, moves: 4, details: 4, snapshots: 4}, 'Queue controls or source nodes duplicated');
+  assert.deepEqual(result.duplicates, {viewers: 4, moves: 4, details: 4, snapshots: 4}, 'Queue controls or source nodes duplicated');
   for (const region of result.tableRegions)
     assert(region.x >= -1 && region.right <= result.clientWidth + 1, 'Lab scroll region left the viewport');
   if (result.lab) return; // Table columns retain their existing local horizontal scrolling.
@@ -108,7 +100,7 @@ async function sameNodes(page, originals, casual) {
       move: current.querySelector('.shop-category-move') === original.move,
       details: current.querySelector('.shop-queue-edit') === original.details,
       actions: current.querySelector('.shop-queue-actions') === original.actions,
-      history: original.history.isConnected, snapshot: original.snapshot.isConnected,
+      snapshot: original.snapshot.isConnected,
       checkNodes: original.checks.every(node => node.isConnected),
       research: !casual || current.querySelector('.shop-queue-research') === original.research};
   }), {originals, casual});
@@ -119,7 +111,7 @@ async function sameNodes(page, originals, casual) {
 
 run('shopping-queue-cards', async review => {
   review.report.results = [];
-  review.report.scope = 'Invented purchase queue cards, recorded reference facts and dated shop checks. Original controls/source nodes survive grouping and density projections. Native menus, cancelled details, viewer and intercepted history GET only; no writes or retailer fetch.';
+  review.report.scope = 'Invented purchase queue cards, recorded reference facts and dated shop checks. Original controls/source nodes survive grouping and density projections. Native menus, cancelled details and viewer; no writes or retailer fetch.';
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of (review.options.smoke ? [393, 1440] : [320, 393, 430, 600, 820, 999, 1000, 1440]))
@@ -129,7 +121,7 @@ run('shopping-queue-cards', async review => {
   }
   review.report.expected_captures = specs.length;
   for (const spec of specs) {
-    const result = {spec, status: 'failed', page_errors: [], http_errors: [], writes: [], history_requests: []};
+    const result = {spec, status: 'failed', page_errors: [], http_errors: [], writes: []};
     let context, originals, page;
     try {
       review.select('matt'); context = await review.context(spec);
@@ -141,10 +133,6 @@ run('shopping-queue-cards', async review => {
       });
       const source = JSON.stringify(payload());
       await page.route('**/api/shopping', route => route.fulfill({status: 200, contentType: 'application/json', body: source}));
-      await page.route('**/api/shopping/price-history?*', route => {
-        const url = new URL(route.request().url()); result.history_requests.push({name: url.searchParams.get('name'), row: url.searchParams.get('row')});
-        return route.fulfill({status: 200, contentType: 'application/json', body: JSON.stringify(history())});
-      });
       await page.route('**/api/cards/rulings?*', route => route.fulfill({status: 200, contentType: 'application/json',
         body: JSON.stringify({name: NAMES[0], available: true, updated: '2026-11-10', rulings: []})}));
       await page.route('**/api/cards/decks?*', route => route.fulfill({status: 200, contentType: 'application/json',
@@ -159,7 +147,7 @@ run('shopping-queue-cards', async review => {
       if (spec.width >= 1000) {await page.setViewportSize({width: 393, height: 1000}); await page.waitForTimeout(100);}
       originals = await page.evaluateHandle(() => [...document.querySelectorAll('[data-shop-queue]')].map(row => ({id: row.dataset.shopQueue, row,
         viewer: row.querySelector('.card-row'), research: row.querySelector('.shop-queue-research'), snapshot: row.querySelector('.shop-snapshot-list'),
-        checks: [...row.querySelectorAll('[data-shop-snapshot]')], history: row.querySelector('.shop-history-open'),
+        checks: [...row.querySelectorAll('[data-shop-snapshot]')],
         move: row.querySelector('.shop-category-move'), details: row.querySelector('.shop-queue-edit'), actions: row.querySelector('.shop-queue-actions')})));
       result.casual = await metrics(page); geometry(result.casual);
       const first = page.locator('[data-shop-queue="1"]'), second = page.locator('[data-shop-queue="2"]');
@@ -196,12 +184,6 @@ run('shopping-queue-cards', async review => {
       await activate(page, detailSheet.getByRole('button', {name: 'Cancel', exact: true}), spec.root200);
       await page.waitForFunction(() => !document.querySelector('dialog[open]'));
       assert.equal(await details.evaluate(node => document.activeElement === node), true);
-      const historyButton = first.locator('.shop-history-open'); await activate(page, historyButton, spec.root200);
-      const historySheet = page.locator('dialog[open]').last(); await historySheet.locator('.shop-history-shop').first().waitFor();
-      assert((await historySheet.innerText()).includes('A$0.25'));
-      await activate(page, historySheet.getByRole('button', {name: 'Close', exact: true}).last(), spec.root200);
-      await page.waitForFunction(() => !document.querySelector('dialog[open]'));
-      assert.equal(await historyButton.evaluate(node => document.activeElement === node), true);
       await activate(page, first.locator('.card-row'), spec.root200);
       const viewer = page.locator('dialog.viewer[open]'); await viewer.waitFor();
       await activate(page, viewer.getByRole('button', {name: 'Close', exact: true}), spec.root200);
@@ -210,7 +192,7 @@ run('shopping-queue-cards', async review => {
       assert.equal(await first.locator('.card-row').evaluate(node => document.activeElement === node), true);
       for (const order of ['shop', 'state', 'shop']) {
         const control = page.locator(`[data-queue-order="${order}"]`); await activate(page, control, spec.root200);
-        assert.equal(await control.getAttribute('aria-pressed'), 'true');
+        await page.locator(`[data-queue-order="${order}"][aria-pressed="true"]`).waitFor();
         await sameNodes(page, originals, true); geometry(await metrics(page));
       }
       await move.focus(); result.density_identity = [];
@@ -222,7 +204,6 @@ run('shopping-queue-cards', async review => {
           'Density change lost the original focused Move control');
       }
       assert.equal(await page.locator('[data-queue-order="shop"]').getAttribute('aria-pressed'), 'true');
-      assert.deepEqual(result.history_requests, [{name: NAMES[0], row: '1'}]);
       result.saved_reply_unchanged = await page.evaluate(async expected =>
         JSON.stringify(await (await fetch('/api/shopping')).json()) === expected, source);
       assert.equal(result.saved_reply_unchanged, true, 'Saved synthetic reply changed');

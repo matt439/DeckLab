@@ -18,7 +18,7 @@ function edhrecCutsHere(ctx, control = null) {
 }
 function openDeckCuts(data) { return openEdhrecSheet(data, null, { cuts: true }); }
 function editorCutsSections(ed) {
-  const planned = ed.version === "owned" ? ed.planned || ed.view?.lists?.target : ed.lists;
+  const planned = ed.lists;
   if (!planned) return null;
   return Object.fromEntries(["Commander", "Deck", "Companion"].filter(section => planned[section])
     .map(section => [section, (planned[section] || []).map(sendLine)]));

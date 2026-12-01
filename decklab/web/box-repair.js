@@ -86,8 +86,7 @@ function boxRepairOffer(deck, evidence, review, options) {
         throw new Error("The corrected box couldn't be confirmed. Reload the plan to see what was saved.");
       pending = false; options.busy(false);
       clear(options.host).append(el("p", { role: "status", tabindex: "-1", class: "box-repair-saved",
-        text: "The recorded box now matches this check, and the check date is " + answer.checked_on + "." }),
-        answer.stale_tables?.length ? tablesLaterNote("Other decks' availability tables need updating.") : "");
+        text: "The recorded box now matches this check, and the check date is " + answer.checked_on + "." }));
       options.saved(answer);
       return;
     } catch (failure) {

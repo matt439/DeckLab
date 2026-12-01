@@ -211,14 +211,12 @@ def jsonb_time(value):
 # ------------------------------------------------------------------ play records
 
 def record_bytes(record):
-    """A play record as its file was written (api/play_records._bytes): sorted keys, indent 2,
-    a trailing newline, UTF-8."""
+    """The historical file format used by record and captured-list hashes."""
     return (json.dumps(record, ensure_ascii=False, sort_keys=True, indent=2) + "\n").encode("utf-8")
 
 
 def record_sha(record):
-    """A play record's concurrency token, sha256 of record_bytes(record): what the page sends
-    back as expected_sha (api/play_records._hash(_bytes(record)))."""
+    """The SHA-256 used to compare a stored play record or verify a captured list."""
     return hashlib.sha256(record_bytes(record)).hexdigest()
 
 

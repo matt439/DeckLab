@@ -10,13 +10,6 @@ the inventory registered with inventory.register, so the Collection page, "Add a
     collection.locations {space, keys, sha256, locations_sha256, location, whose?}
     collection.import   {space, sources, uploads?, sha256?, whose?, message?, limit?, fmt?,
                          problems?, dropped_basics?, expected_repeats?, excluded_groups?, capture_additions?}
-    collection.trade    {space, gave, got, sha256?, whose?, expect_decks_revision?}
-
-collection.trade (E7-S22) is a trade as one change: gave is [[set, collector_number, finish,
-quantity]] of listed rows, each lowered by quantity (removed when none are left), and got is rows
-merged in as an import merges them (merge_rows), with no raw import kept: a trade isn't an import.
-A printing may not be both given and got, and no row may be given twice or more copies than it has.
-
 location (E8-S22), when given to an add or an edit, is the row's storage location ("Row 2, B";
 "" clears it; rules.clean_location's rules); left out, an edit keeps the row's location, moving it
 with the row when the edit changes its printing or finish. A location lives beside the row
@@ -318,7 +311,7 @@ def _rows_word(n):
     return f"{n} row{'' if n == 1 else 's'}"
 
 
-@register("collection.locations", refresh=False)
+@register("collection.locations")
 def bulk_locations(inv, space, keys, sha256, locations_sha256, location, whose=None):
     """Set only exact rows' locations after both reviewed receipts are checked under the lock.
 
@@ -490,95 +483,6 @@ def merge(inv, space, sources, uploads=(), sha256=None, whose=None, message=None
     return inv.with_collection(space, merged), Summary(
         text, counts=counts, extra={"body": body, "imports": imports, "raw": raw,
                                   **({"excluded_groups": excluded_groups} if excluded_groups else {}), **extra})
-
-
-# ------------------------------------------------------------------ trades
-
-def _copies_word(n):
-    return f"{n} {'copy' if n == 1 else 'copies'}"
-
-
-@register("collection.trade")
-def trade(inv, space, gave, got, sha256=None, whose=None, expect_decks_revision=None):
-    """The copies given lowered or removed and the copies got merged in, as one change (see the
-    module docstring). extra["gave"] is [(row before, copies given)], extra["got"] the rows got as
-    checked; counts are merge_rows' for the cards got plus "gave" (copies) and "removed" (rows)."""
-    whose = whose or collection_name(space)
-    _expect_decks(inv, expect_decks_revision)
-    rows = _rows(inv, space, sha256, whose)
-    by_key = {rules.ident(r): r for r in rows}
-    if not gave or not got:
-        raise Invalid("A trade needs both the cards that left and the cards that came in.")
-    given, seen = [], set()
-    for item in gave:
-        set_code, number, finish, quantity = (str(v) for v in item)
-        key = (set_code, number, finish)
-        if key in seen:
-            raise Invalid(f"{set_code.upper()} {number} {finish} is given twice; give each printing once.")
-        seen.add(key)
-        if not re.fullmatch(r"[0-9]+", quantity) or int(quantity) <= 0:
-            raise Invalid(f"{set_code.upper()} {number} {finish}: the copies given must be a positive whole "
-                          f"number, got {quantity!r}")
-        old = by_key.get(key)
-        if old is None:
-            raise Missing(space)
-        if int(quantity) > int(old["quantity"]):
-            raise Invalid(f"{_label(old)}: {whose} has {_copies_word(int(old['quantity']))}, "
-                          f"so {quantity} can't be given.")
-        given.append((dict(old), int(quantity)))
-    got = [_row(r, "A card got") for r in got]
-    both = sorted({_label(r) for r in got if rules.ident(r) in seen})
-    if both:
-        raise Invalid(f"{', '.join(both)} is both given and got; leave it out of both.")
-    kept, removed = [], 0
-    for row in rows:
-        left = next((n for old, n in given if rules.ident(old) == rules.ident(row)), 0)
-        if left and left == int(row["quantity"]):
-            removed += 1
-            continue
-        kept.append({**row, "quantity": str(int(row["quantity"]) - left)} if left else row)
-    try:
-        merged, counts = rules.merge_rows(kept, [("the cards got", got)])
-    except rules.InvalidCards as e:
-        raise Invalid(f"The cards got can't be added: {e}") from None
-    copies = sum(n for _, n in given)
-    text = f"trade in {whose}: gave {copies} {'card' if copies == 1 else 'cards'}, got {counts['cards']}"
-    return inv.with_collection(space, merged), Summary(
-        text, counts={**counts, "gave": copies, "removed": removed}, extra={"gave": given, "got": got})
-
-
-TRADE_NAMED = 10                    # cards each side of a trade's words names before "and N more"
-
-
-def _trade_side(items):
-    """"2 Llanowar Elves (FDN 227), 1 Sol Ring (C21 263)": (row, copies) pairs, at most TRADE_NAMED."""
-    parts = [f"{n} {row['name']} ({row['set'].upper()} {row['collector_number']}"
-             + ("" if row["finish"] == "nonfoil" else f" {row['finish']}") + ")" for row, n in items]
-    if len(parts) > TRADE_NAMED:
-        parts = parts[:TRADE_NAMED] + [f"and {len(parts) - TRADE_NAMED} more"]
-    return ", ".join(parts)
-
-
-def trade_words(gave, got, who=""):
-    """A trade's words for its change set's message, both sides and no prices ("Trade with T:
-    gave 2 Llanowar Elves (FDN 227); got 1 Sol Ring (C21 263)"): gave [(row, copies)], got the
-    rows kept (trade_tracked)."""
-    return (f"Trade{' with ' + who if who else ''}: gave {_trade_side(gave)}; "
-            f"got {_trade_side([(row, int(row['quantity'])) for row in got]) or 'nothing tracked'}")
-
-
-def trade_tracked(got, rows):
-    """The rows got that a trade keeps: an ordinary basic land only when rows (the collection
-    before it) already track that printing, as merge_rows keeps it."""
-    keys = {rules.ident(r) for r in rows}
-    return [row for row in got if not rules.ordinary_basic(row) or rules.ident(row) in keys]
-
-
-def trade_message(message, gave, got, who=""):
-    """The change set's message: message (the caller's words, may be blank), then trade_words."""
-    words = trade_words(gave, got, who)
-    message = (message or "").strip()
-    return f"{message}{'' if message[-1] in '.!?' else '.'} {words}" if message else words
 
 
 # ------------------------------------------------------------------ messages

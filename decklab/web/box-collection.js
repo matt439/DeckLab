@@ -34,14 +34,10 @@ function boxCollectionAfterSheet(sheet, guard, go) {
   afterClose();
 }
 
-function boxCollectionScope() {
-  return Boolean(state.profile?.id) && ownSpace() === HOME_SPACE && seesHomeInventory(state.may) && canEditSpace(HOME_SPACE);
-}
-
 function boxCollectionDifference(deck, evidence, row, direction) {
   const text = value => typeof value === "string" && value === value.trim() && value.length > 0 && value.length <= 200
     && !/[\u0000-\u001f\u007f]/.test(value);
-  if (!boxCollectionScope() || !deck || !/^(casual|commander)\/[^/]+$/.test(deck.id) || !text(deck.title)
+  if (!deck || !ownBoxDeck(deck.id) || !text(deck.title)
       || !evidence || !/^[a-f0-9]{64}$/.test(evidence.meta?.expect || "") || !/^[a-f0-9]{64}$/.test(evidence.meta?.recipe_sha256 || "")
       || !["missing", "extra"].includes(direction) || !row || !BOX_CHECK_SECTIONS.includes(row.section)
       || !["card", "marker"].includes(row.kind) || !text(row.name) || !Number.isSafeInteger(row.quantity) || row.quantity < 1 || row.quantity > 9999
@@ -60,11 +56,11 @@ function boxCollectionNavigate(difference, returnHash = null) {
 /** A different person, address or second arrival discards the receipt. */
 function boxCollectionRoute(path, token) {
   retireDepartedBoxChecks();
-  if (boxCollectionReturn && (!boxCollectionScope() || boxCollectionReturn.profile !== state.profile
+  if (boxCollectionReturn && (!canPackCollection() || boxCollectionReturn.profile !== state.profile
       || path !== "collection" || location.hash !== "#/collection")) boxCollectionReturn = null;
   const handoff = boxCollectionHandoff;
   if (!handoff) return;
-  if (!boxCollectionScope() || handoff.profile !== state.profile || path !== "collection" || location.hash !== "#/collection"
+  if (!canPackCollection() || handoff.profile !== state.profile || path !== "collection" || location.hash !== "#/collection"
       || handoff.route !== null) { boxCollectionHandoff = null; return; }
   handoff.route = token;
 }
@@ -102,10 +98,10 @@ async function boxCollectionConsume(cv) {
   const handoff = boxCollectionHandoff;
   if (!handoff) return;
   boxCollectionHandoff = null;
-  if (handoff.route !== cv.token || handoff.profile !== state.profile || !boxCollectionScope() || !colActive(cv)
-      || cv.space !== HOME_SPACE || !cv.editable || cv.unsupported || location.hash !== "#/collection") return;
+  if (handoff.route !== cv.token || handoff.profile !== state.profile || !colActive(cv)
+      || !ownBoxDeck(handoff.difference.id) || cv.space !== ownSpace() || !cv.editable || cv.unsupported || location.hash !== "#/collection") return;
   const hash = location.hash, profile = state.profile;
-  const here = () => colActive(cv) && state.profile === profile && boxCollectionScope() && cv.space === HOME_SPACE
+  const here = () => colActive(cv) && state.profile === profile && canPackCollection(cv.space)
     && cv.editable && location.hash === hash && parseHash().path === "collection";
   await boxCollectionCheckSource(cv, handoff.difference, here, handoff.returnHash);
 }
@@ -113,8 +109,8 @@ async function boxCollectionConsume(cv) {
 function boxCollectionReturnLink(cv) {
   const returning = boxCollectionReturn;
   const parent = cv.message.parentNode;
-  if (returning?.profile !== state.profile || !parent || !boxCollectionScope() || !colActive(cv)
-      || cv.space !== HOME_SPACE || !cv.editable || location.hash !== "#/collection"
+  if (returning?.profile !== state.profile || !parent || !canPackCollection(cv.space) || !colActive(cv)
+      || !cv.editable || location.hash !== "#/collection"
       || parent.querySelector(".return-to-box-check")) return;
   parent.insertBefore(el("p", { class: "sub return-to-box-check" },
     el("a", { class: "btn btn-quiet", href: returning.hash, text: "Return to box check" })), cv.message);
@@ -126,7 +122,7 @@ async function boxCollectionCheckSource(cv, difference, here, returnHash = null)
   const waiting = loadingBox("Checking the box review's deck…", { small: true });
   clear(cv.message).append(waiting);
   const back = () => el("a", { class: "btn btn-quiet", href: returnHash || "#/assembly",
-    text: returnHash ? "Return to box check" : "Back to Build decks" });
+    text: returnHash ? "Return to box check" : "Back to Pack decks" });
   try {
     const source = await api(`/api/deck/edit?id=${encodeURIComponent(difference.id)}`);
     if (!here()) return;

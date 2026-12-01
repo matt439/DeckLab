@@ -13,7 +13,7 @@ import hashlib
 import json
 from unittest import mock
 
-from decklab.lib import access, config, inventory
+from decklab.lib import access, config, inventory, pool
 from decklab.lib.api import collection, collection_edit as ce
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests.test_api import ApiTestCase, _write
@@ -227,7 +227,7 @@ class RowsTests(CollectionEditTestCase):
             self.assertTrue(self.rows("user2")["editable"])
             self.assertApiError(403, self.rows, "home")         # home's isn't his to see
         with self.as_("user1"):
-            self.assertTrue(self.rows("home")["editable"])       # home's is User1's as Matt's (E10-S43)
+            self.assertFalse(self.rows("home")["editable"])
         with self.as_("matt"):
             self.assertTrue(self.rows("home")["editable"])
             # An admin opens no other space's (E10-S29): the 403 a missing space gets, naming no one.
@@ -307,7 +307,7 @@ class SaveTests(CollectionEditTestCase):
         self.assertEqual(len(answer["rows"]), 2)
         self.assertEqual(list(answer["pictures"]), ["m19|314|nonfoil"])       # the saved row's thumbnail
 
-    def test_a_save_lists_its_space_s_decks_whose_tables_are_now_out_of_date(self):
+    def test_a_collection_save_leaves_both_spaces_deck_texts_intact_and_updates_its_live_availability(self):
         table = ("\n## Owned vs needed\n\n| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |\n"
                  "|---|---|---|---|---|---|---|\n| Llanowar Elves | 4 | {owned} | **{missing}** | | | |\n"
                  "| **Total to buy** | | | **{missing}** | | | |\n")
@@ -318,30 +318,16 @@ class SaveTests(CollectionEditTestCase):
         # A home deck whose table is out of date already: not the person's save's business.
         _write(self.box.magic / "decks" / "casual" / "home-table.md",
                deck.format(title="Home Table", played="- **Played by:** wife\n") + table.format(owned=4, missing=0))
-        self.assertEqual(ce._stale_tables("user2"), [])
+        before = inventory.current().decks
         with self.as_("user2"):
             answer = self.save("user2", "user2", action="add",
                                row={"name": "Llanowar Elves", "set": "fdn", "collector_number": "227",
                                     "finish": "nonfoil", "quantity": 1, "condition": "NM", "language": "en"})
-        [stale] = answer["stale_tables"]
-        self.assertEqual((stale["id"], stale["title"], stale["count"], stale["may_update"]),
-                         ("user2/casual/r-table", "R Table", 1, True))
-        self.assertEqual(stale["changes"][0]["now"]["owned"], 3)
-        # Home's save lists home's deck only; User1 may update it (she plays it).
-        with self.as_("user1"):
-            self.assertEqual([(s["id"], s["may_update"]) for s in ce._stale_tables("home")],
-                             [("casual/home-table", True)])
-        # A visitor who can't see the space's inventory gets none (R6d).
-        with self.as_("user1"):
-            self.assertEqual(ce._stale_tables("user2"), [])
-
-    def test_stale_tables_that_cant_be_worked_out_never_fail_the_save(self):
-        with mock.patch("decklab.lib.api.commits._stale_list", side_effect=RuntimeError("no")):
-            answer = self.save(action="add", row={"name": "Black Lotus", "set": "lea", "collector_number": "232",
-                                                  "finish": "nonfoil", "quantity": "1", "condition": "NM",
-                                                  "language": "en"})
         self.assertTrue(answer["ok"])
-        self.assertEqual(answer["stale_tables"], [])
+        self.assertNotIn("stale_tables", answer)
+        self.assertEqual(inventory.current().decks, before)
+        [row] = pool.owned_vs_needed("user2/casual/r-table", prices=False)["rows"]
+        self.assertEqual((row["owned"], row["missing"]), (3, 1))
 
     def test_adding_a_listed_printing_adds_to_it(self):
         answer = self.save(action="add", row={"name": "Black Lotus", "set": "lea", "collector_number": "232",
@@ -469,7 +455,6 @@ class BulkTests(CollectionEditTestCase):
         self.assertEqual(answer["sha256"], sha(text))
         self.assertEqual(answer["prices"]["rows"]["fdn|227|nonfoil"], {"usd": 0.25, "aud": 0.5})
         self.assertIn("storage", answer)
-        self.assertEqual(answer["stale_tables"], [])
 
     def test_overwrites_when_only_blank_is_false(self):
         answer = self.bulk(language="en", only_blank=False)
@@ -513,7 +498,7 @@ class BulkTests(CollectionEditTestCase):
         self.assertEqual(answer["rows"][0]["language"], "ja")
         self.assertEqual(self.last_write(), ("edit 1 row in User2's collection", "User2"))
         with self.as_("user1"):
-            self.assertEqual(self.bulk(profile="user1", language="en")["changed"], 2)
+            self.assertApiError(403, self.bulk, profile="user1", language="en")
 
     def test_bad_requests_are_400(self):
         for data, words in (({"condition": "Mint"}, "condition must be"),
@@ -658,7 +643,6 @@ class ImportTests(CollectionEditTestCase):
         raw = self.box.magic / "people" / "user2" / "imports" / "2026-10-10-my-cards-oct.csv"
         self.assertEqual(raw.read_text(encoding="utf-8"), OWN_COLUMNS + "Llanowar Elves,fdn,227,nonfoil,2,NM,en,\n")
         self.assertEqual(answer["raw"], "magic/people/user2/imports/2026-10-10-my-cards-oct.csv")
-        self.assertEqual(answer["stale_tables"], [])        # no deck of User2's has a table
         self.assertEqual(self.last_write(),
                          ("import 5 cards into User2's collection from My Cards (Oct).csv", "User2"))
         after = self.magic_files()
@@ -668,7 +652,7 @@ class ImportTests(CollectionEditTestCase):
         # Applied once: the preview is gone.
         self.assertApiError(410, self.apply, preview, "user2")
 
-    def test_an_import_lists_the_space_s_decks_whose_tables_it_left_out_of_date(self):
+    def test_an_import_updates_live_availability_and_preserves_the_saved_deck(self):
         _write(self.box.magic / "people" / "user2" / "decks" / "casual" / "r-table.md",
                "# R Table\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** idea\n\n## Decklist\n\n"
                "```\nDeck\n4 Llanowar Elves (FDN) 227\n```\n"
@@ -676,10 +660,12 @@ class ImportTests(CollectionEditTestCase):
                "|---|---|---|---|---|---|---|\n| Llanowar Elves | 4 | 2 | **2** | | | |\n"
                "| **Total to buy** | | | **2** | | | |\n")
         preview = self.preview(OWN_COLUMNS + "Llanowar Elves,fdn,227,nonfoil,2,NM,en,\n", "user2", "more.csv")
+        before = inventory.current().decks
         answer = self.apply(preview, "user2")
-        [stale] = answer["stale_tables"]
-        self.assertEqual((stale["id"], stale["count"], stale["may_update"]), ("user2/casual/r-table", 1, True))
-        self.assertEqual(stale["changes"][0]["now"]["owned"], 4)
+        self.assertTrue(answer["ok"])
+        self.assertEqual(inventory.current().decks, before)
+        [row] = pool.owned_vs_needed("user2/casual/r-table", prices=False)["rows"]
+        self.assertEqual((row["owned"], row["missing"]), (4, 0))
 
     def test_problems_block_unless_skipped(self):
         preview = self.preview(MANABOX)
@@ -703,7 +689,7 @@ class ImportTests(CollectionEditTestCase):
         self.assertApiError(400, ce._load_preview, preview["token"], "user2", {"id": "matt"})
         self.assertTrue(path.exists())
         with self.as_("user1"):            # Matt's preview isn't User1's to apply, at home too
-            self.assertApiError(410, self.apply, preview, "home", "user1")
+            self.assertApiError(403, self.apply, preview, "home", "user1")
 
     def test_previews_expire(self):
         preview = self.preview(MOXFIELD)

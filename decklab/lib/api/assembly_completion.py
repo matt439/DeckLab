@@ -5,7 +5,7 @@ import traceback
 
 from decklab.lib import accessories, decks, inventory, spaces, tokens
 from decklab.lib.decks import assembled, standins
-from decklab.lib.inventory import ops_decks, refresh
+from decklab.lib.inventory import ops_decks
 
 from . import assembly_sections, common, drafts, guard, saving
 from .carddata import _require_cards
@@ -15,11 +15,13 @@ from .settings import _writer
 CHANGED = "The decks or collection changed after this plan was checked. Refresh the plan and check it again."
 
 
-def _fingerprint(snapshot, selected):
+def _fingerprint(snapshot, selected, moves=None, reconciled=None):
     # The selections are part of the receipt: changing the chosen version must
     # never reuse the confirmation of another list at the same inventory revision.
-    text = json.dumps([snapshot.revision, snapshot.decks_revision, selected],
-                      sort_keys=True, separators=(",", ":"))
+    facts = [snapshot.revision, snapshot.decks_revision, selected]
+    if moves:
+        facts.append([moves, reconciled])
+    text = json.dumps(facts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
@@ -41,7 +43,7 @@ def decorate(plan, selected, profile=False):
     for item in plan["decks"]:
         stored = snapshot.deck(item["id"])
         parsed = _parsed(stored)
-        mutable = parsed is not None and parsed.space == spaces.HOME
+        mutable = parsed is not None and parsed.space == plan["space"]
         effective = assembled.version(parsed) if parsed else None
         desired = assembly_sections.selected_sections(plan, item["id"]) if mutable else None
         already = bool(parsed and parsed.status == "built" and effective == item["version"]
@@ -56,11 +58,18 @@ def decorate(plan, selected, profile=False):
             changed.append(_review(item, parsed, profile, editable, desired))
             if not editable:
                 denied.append(item["title"])
+    moves = [[step["name"], move] for deck in plan["decks"] for step in deck.get("steps", [])
+             for move in step.get("transfers", [])]
+    reconciled = {deck["id"]: deck["reconciled_printings"] for deck in plan["decks"] if "reconciled_printings" in deck}
+    changing = {item["id"] for item in changed}
+    unsaved_box = any(move["from"] not in changing or move["to"] not in changing for _, move in moves)
     reason = None
     if denied:
         reason = "You cannot mark these decks built: " + ", ".join(denied) + "."
     elif plan.get("list_issue"):
         reason = plan["list_issue"]
+    elif unsaved_box:
+        reason = "This transfer needs two editable deck boxes. Choose decks whose boxes can both be updated."
     elif not changed:
         reason = ("These decks are already marked built." if any(d["completion"]["already_built"]
                   for d in plan["decks"]) else "Product decks and pairings are read-only here.")
@@ -68,7 +77,10 @@ def decorate(plan, selected, profile=False):
         reason = "The card counts need checking before these decks can be marked built."
     elif not plan["ready"]:
         reason = "All cards must be available now before these decks can be marked built."
-    plan["completion"] = {"fingerprint": _fingerprint(snapshot, selected), "review": True,
+    if moves and (unsaved_box or denied):
+        plan["transfer_issue"] = reason
+        plan["ready"] = False
+    plan["completion"] = {"fingerprint": _fingerprint(snapshot, selected, moves, reconciled), "review": True,
                           "can_mark_built": reason is None, "reason": reason, "decks": changed}
     return plan
 
@@ -76,13 +88,12 @@ def decorate(plan, selected, profile=False):
 def _review(item, parsed, profile, editable, selected_sections):
     """Only expose a kit's current values when its owner lets this viewer choose it."""
     result = {key: item[key] for key in ("id", "title", "version")}
-    result.update(versions=["target", "owned"] if parsed.owned else ["target"],
-                  owner=None, kit=None, kit_why_not=None)
+    result.update(owner=None, kit=None, kit_why_not=None)
     if item["build_scope"]["sideboard_intended"] or item["build_scope"]["return_count"]:
         result["build_scope"] = item["build_scope"]
         result["returns"] = item["returns"]
     if not guard.sees_kit(parsed, guard.accessory_owners(profile)):
-        result["kit_why_not"] = "Only this deck's owner can choose its sleeves and deck box."
+        result["kit_why_not"] = "Only the collection account can choose this deck's sleeves and box."
         return result
     result["owner"] = guard.holder_owner(parsed)
     if not editable:
@@ -100,7 +111,7 @@ def _review(item, parsed, profile, editable, selected_sections):
 
 
 class _BuildPlan:
-    """Normal deck saves, all or none, including final-pool table rewrites.
+    """Save the participating decks and their physical assignments together.
 
     Every rendered text is prepared before the write. The revision is checked
     inside the backend's transaction/lock, covering all reservations and supply,
@@ -155,12 +166,13 @@ def _kit_fields(plan, choices, profile):
     if any(deck_id not in participants for deck_id in choices):
         raise ApiError(400, "Choose kit only for the decks being marked built.")
     inv, result = None, {}
+    owners = guard.accessory_owners(profile)
     for deck_id, fields in choices.items():
         if not isinstance(fields, dict) or set(fields) != set(ops_decks.KIT_FIELDS):
             raise ApiError(400, "Each kit choice needs sleeves and deck_box (an accessory id or null).")
         parsed = ops_decks.parsed_deck(inventory.current().deck(deck_id))
         guard.require(profile, "deck.edit", parsed)
-        guard.require_kit_choice(profile, parsed, fields)
+        guard.require_kit_choice(profile, parsed, {})
         for key, value in fields.items():
             if value is None:
                 continue
@@ -170,8 +182,9 @@ def _kit_fields(plan, choices, profile):
                 continue                    # retain an unchanged older free-text value
             inv = accessories.read() if inv is None else inv
             row = inv.rows_by_id.get(value)
-            if row is None or row["kind"] != key:
+            if row is None or not accessories.visible(row["owner"], owners) or row["kind"] != key:
                 raise ApiError(400, f"Choose {'sleeves' if key == 'sleeves' else 'a deck box'} from the accessories list.")
+        guard.require_kit_choice(profile, parsed, fields)
         result[deck_id] = dict(fields)
     return result
 
@@ -183,11 +196,12 @@ class _TokenPacking:
     the decks before it in this save pack taken out), one line per card. A deck that already has
     a line keeps it. Nothing is filled while the card index or the token cards can't be read."""
 
-    def __init__(self):
+    def __init__(self, space=spaces.HOME):
+        self.space = space
         self.extra = {}
         try:
-            self.inv = tokens.read(space=spaces.HOME)
-            self.inc, _ = tokens.incoming()
+            self.inv = tokens.read(space=space)
+            self.inc = tokens.incoming()[0] if space == spaces.HOME else []
         except Exception:       # the decks are still marked built, without packed token cards
             common._log("Token cards couldn't be read for Finish building:\n" + traceback.format_exc())
             self.inv = None
@@ -207,7 +221,7 @@ class _TokenPacking:
     def _fill(self, deck, sections):
         if decks.has_token_cards(deck):
             return
-        holds = tokens.reserve.holds(self.inv, spaces.HOME, extra=self.extra)
+        holds = tokens.reserve.holds(self.inv, self.space, extra=self.extra)
         result = tokens.deck_tokens(sections, self.inv, self.inc,
                                     tokens.reserve.held_elsewhere(holds, deck.deck_id))
         rows = []
@@ -236,22 +250,21 @@ def _texts(plan, profile, kit=None, chosen=None):
     kit = _kit_fields(plan, kit, profile)
     participants = {item["id"]: item for item in plan["decks"]}
     items, warnings = [], []
-    packing = _TokenPacking()
+    packing = _TokenPacking(plan["space"])
     for item in plan["completion"]["decks"]:
         stored = snapshot.deck(item["id"])
         parsed = ops_decks.parsed_deck(stored)
         guard.require(profile, "deck.edit", parsed)
         fields = {"status": "built"}
         fields.update(kit.get(item["id"], {}))
-        if parsed.owned:
-            fields["built_version"] = item["version"]
-        elif parsed.built_version is not None:
-            fields["built_version"] = None
         draft = drafts._read_draft({"fields": fields}, stored.kind, parsed)
-        guard.require(profile, "deck.edit", guard.deck_after(parsed, draft.fields))
         if draft.blocks:
             raise drafts._blocks_error(draft.blocks)
         decks.apply_edit(parsed, None, None, draft.fields, saving._today(), drafts._bracket_names())
+        # The fingerprint and confirmation cover this physical list selection.
+        built_version = item["version"] if parsed.owned else None
+        if parsed.built_version != built_version:
+            decks.set_built_version(parsed, built_version)
         participant = participants[item["id"]]
         try:
             assembled.install(parsed, item["version"], assembly_sections.selected_sections(plan, item["id"]),
@@ -263,7 +276,7 @@ def _texts(plan, profile, kit=None, chosen=None):
         proposed = participants[item["id"]].get("standins")
         if proposed is not None:
             standins.install_stand_ins(parsed, item["version"], proposed["rows"], proposed["choices"])
-        record(parsed, (chosen or {}).get(item["id"], []))
+        record(parsed, participant, (chosen or {}).get(item["id"], []))
         text = decks.render_deck_file(parsed)
         before = ops_decks.parsed_deck(stored)
         changes = saving._kit_changes(stored.id, before, parsed)
@@ -272,33 +285,10 @@ def _texts(plan, profile, kit=None, chosen=None):
         items.append({"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
                       "allow_assembled": True,
                       "kit_changes": changes,
-                      "owners": guard.accessory_owners(profile), "building": before.status != "built"})
+                      "owners": guard.accessory_owners(profile)})
         warnings.extend(draft.warnings)
 
-    # Compute every affected table from the FINAL reservations, including the
-    # selected decks themselves (refresh.in_op deliberately skips changed decks).
-    try:
-        after, _ = inventory.preview(_BuildPlan(snapshot, items))
-    except ops_decks.DeckRefused as error:
-        raise ApiError(error.code, str(error), **(getattr(error, "extra", None) or {})) from None
-    except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as error:
-        raise saving._refused(error) from None
-    tables = {"written": [], "skipped": [], "error": None}
-    try:
-        with inventory.pinned(after):
-            planned = refresh.plan_texts(only={spaces.HOME})
-    except Exception as error:       # as the normal inventory table refresh: saved, with an explicit warning
-        tables["error"] = refresh.public_error(error)
-        planned = []
-    by_id = {item["deck_id"]: item for item in items}
-    for deck_id, title, _, text in planned:
-        if deck_id in by_id:
-            by_id[deck_id]["text"] = text
-        else:
-            by_id[deck_id] = {"deck_id": deck_id, "text": text,
-                              "base_sha256": snapshot.deck(deck_id).sha256}
-        tables["written"].append({"id": deck_id, "title": title})
-    return list(by_id.values()), _scrub(warnings), tables
+    return items, _scrub(warnings)
 
 
 def mark_built(body):
@@ -308,8 +298,8 @@ def mark_built(body):
     optional). kit maps changed deck ids to {sleeves,deck_box}, each an accessory
     id or null; omitting it preserves the stored kit. printings maps deck ids to the printings
     chosen for the cards they pull ([{name, set, collector_number, finish, quantity}], one of the
-    plan's printing_choices), written as their Printings in box lines; leaving a card out, or
-    the whole key, records nothing for it. All mutable changed
+    plan's printing_choices). Recorded copies from transfer tasks follow their cards into the
+    receiving boxes even when the optional storage picks are omitted. All mutable changed
     participants are saved together, so transfers between selected decks cannot
     leave copies reserved twice. Synthetic product
     decks and pairings remain read-only. The result includes the fresh plan.
@@ -318,7 +308,7 @@ def mark_built(body):
     data = _parse_body(body)
     _keys(data, ("profile", "decks", "fingerprint", "confirmed"), ("kit", "printings"))
     profile = _writer(data)
-    guard.require_sees_home_records(profile)
+    assembly.packing_space(profile)
     if "kit" in data and not isinstance(data["kit"], dict):
         raise ApiError(400, "kit must map selected deck ids to sleeves and deck_box choices.")
     if not _flag(data, "confirmed"):
@@ -342,9 +332,9 @@ def mark_built(body):
         chosen = picks(data.get("printings"), plan)
         if set(chosen) - {item["id"] for item in built}:
             raise ApiError(400, "printings may name only the decks this save marks built")
-        items, warnings, tables = _texts(plan, profile, data.get("kit"), chosen)
+        items, warnings = _texts(plan, profile, data.get("kit"), chosen)
         snapshot = inventory.current()
         saving.apply_op(_BuildPlan(snapshot, items), profile,
                         "mark built: " + ", ".join(item["title"] for item in built))
         return {"saved": True, "built": built, "plan": assembly._preview(data["decks"], profile=profile),
-                "warnings": warnings, "tables": tables}
+                "warnings": warnings}

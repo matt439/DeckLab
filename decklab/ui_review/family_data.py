@@ -18,12 +18,12 @@ def seed(fixture):
         dict(front="Dog", back="Beast", quantity="1", back_details="3/3", notes="Synthetic token awaiting details"),
     ])
     write("accessories.csv", accessories.FIELDS, [
-        dict(id="review-sleeves", kind="sleeves", owner="shared", brand="Example", name="Matte",
-             colour="green", quantity="120", notes="Synthetic shared sleeves"),
-        dict(id="review-box", kind="deck_box", owner="matt", brand="Example", name="Deck box",
+        dict(id="review-sleeves", kind="sleeves", owner="home", brand="Example", name="Matte",
+             colour="green", quantity="120", notes="Synthetic sleeves"),
+        dict(id="review-box", kind="deck_box", owner="home", brand="Example", name="Deck box",
              colour="black", quantity="1", capacity="100", notes="Synthetic deck box"),
-        dict(id="review-mat", kind="playmat", owner="shared", brand="Example", name="Plain",
-             colour="blue", quantity="1", notes="Synthetic shared playmat"),
+        dict(id="review-mat", kind="playmat", owner="home", brand="Example", name="Plain",
+             colour="blue", quantity="1", notes="Synthetic playmat"),
     ])
     write("watchlist.csv", purchases.QUEUE_FIELDS, [
         dict(name=name, quantity="2", printing="any", finish="nonfoil", state=state,

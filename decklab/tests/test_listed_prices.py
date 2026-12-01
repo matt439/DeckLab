@@ -134,13 +134,6 @@ class CompareTests(PoolTestCase):
         listed = pool.compare(sections, pool.load_pool(), pool.self_ids("casual/a"), listed=True)
         self.assertTrue(LISTED_KEYS <= set(listed["rows"][0]))
 
-    def test_the_saved_table_still_prices_the_cheapest_printing(self):
-        result, _ = self.rows("Deck\n3 Llanowar Elves (FDN) 227 *F*\n")
-        rows_out, total, _ = pool.table_rows(result)
-        self.assertEqual(decks.format_table_row(rows_out[0]),
-                         "| Llanowar Elves | 3 | 0 | **3** | ~$0.40 | ~$1.20 |  |")
-        self.assertEqual((total.missing, total.aud_missing), (3, "~$1.20"))
-
 
 if __name__ == "__main__":
     unittest.main()

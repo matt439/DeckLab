@@ -2,7 +2,7 @@
 
     profile = guard.writer(data, "accessories.edit")        # settings._writer, then the check
     guard.require(profile, "deck.edit", deck)               # 403 with the reason, or nothing
-    guard.allowed(profile, "tables.update", deck)           # True or False
+    guard.allowed(profile, "deck.edit", deck)           # True or False
     guard.visitor()                                         # the remote visitor's profile, or None
     guard.viewer()                                          # the login's, or at home the chooser's (None: nobody)
     guard.local()                                           # not through the tunnel (the home listener, or no request)
@@ -46,14 +46,8 @@ carry a fixed reason for guidance after the refusal, without any record or ident
 
 The routes and what each checks:
 
-    POST /api/decks                               deck.create {"space", "player"}; require_kit_choice
-                                                  too when it sets Sleeves or Deck box
-    POST /api/deck/save                           deck.edit on the deck as stored and as saved;
-                                                  require_kit_choice too when Sleeves or Deck box
-                                                  change (accessories_changed), or when Played by
-                                                  changes on a building or built deck holding them (the
-                                                  stored owner's kit must be the profile's to see,
-                                                  saving._require_kit_moves)
+    POST /api/decks                               deck.create on the space; require_kit_choice when setting kit
+    POST /api/deck/save                           deck.edit on the stored deck; require_kit_choice for a kit change
     POST /api/deck/cover                          deck.edit on the deck as stored (as a save of its text)
     POST /api/deck/considering                    as /api/deck/save (it is one): deck.edit on the deck as stored
     POST /api/deck/draft                          the viewer's own draft only (the body's profile must be the
@@ -65,17 +59,14 @@ The routes and what each checks:
                                                   and the deck it copies seen; not audited
     POST /api/deck/token-cards                    deck.edit on the deck as stored (as a save of its text), and
                                                   its space's inventory (require_sees_inventory)
-    POST /api/deck/printings                      the same as /api/deck/token-cards (a home deck only)
-    POST /api/deck/box-check, /api/deck/box-repair  deck.edit on the home deck as stored, and home's records
-                                                  (require_sees_home_records); box-repair's preview writes nothing
+    POST /api/deck/printings, /api/deck/box-check, /api/deck/box-repair
+                                                  deck.edit on the built deck and collection.edit in its space
     POST /api/tokens/plan                         its space's inventory (require_sees_inventory), and
                                                   deck.edit on every deck whose Token cards line it changes
     POST /api/deck/check, /api/decklist/parse     nothing: dry runs, open to whoever sees the deck ("Try a change";
                                                   GET /api/deck/edit says editable False, with why_not)
     POST /api/deck/swaps                          nothing to write: a dry run, with GET's reading rule (the
                                                   deck's 404, then its space's inventory: require_sees_inventory)
-    POST /api/tables/update                       tables.update on each deck (others are skipped)
-    POST /api/play/game, /api/play/sideboard      play.record on the record's decks (old and new)
     POST /api/receipt/preview|apply               receipts.apply, and the profile must see home's
                                                   inventory (require_sees_inventory, below)
     POST /api/shopping/check                      orders.edit, and the profile must see home's
@@ -99,69 +90,33 @@ The routes and what each checks:
                                                   deck.create as POST /api/decks (its fields)
     POST /api/precons/start                       deck.create on the body's "space" as POST /api/decks
                                                   (the space's decks seen first); nothing is added
-    POST /api/precons/trial                       the same (E3-S39: a trial deck of the precon)
     POST /api/precons/trial/keep                  deck.edit on the trial deck (a hidden one: 404)
 
-A space's collection and tokens are changed only by its own profiles: an
-admin only his own space's, a home member (User1) home's as Matt can
-(E10-S29, E10-S43). The same goes for every deck write: an admin changes
-every deck of his own space and none of another's. Matt asks Claude for
-upkeep in another space; the command line writes every space.
+Each collection account edits the decks, inventory and tokens in its space.
+The operator command line handles requested upkeep in another space.
     POST /api/profiles/<id>/wishlist              wishlist.edit on <id>
     PUT  /api/profiles/<id>/settings              settings.edit on <id>, for the viewer (the body
                                                   names no profile: the login, or the header)
     POST /api/arrivals/dismiss                    settings.edit on the writer's own profile (its arrival
                                                   notices are kept with its settings, E6-S19)
-    POST /api/matchup|field|variant/stop          run.stop (an admin, by role, for now: E10-S30)
-    POST /api/matchup/run, /api/field/run, /api/variant/run|more
-                                                  run.start (require_start: the simulations setting,
-                                                  api/simulations.py)
-    POST /api/gauntlet/run                        the deck seen first (its 404), then run.start as
-                                                  /api/field/run (api/gauntlet_page.py)
-    POST /api/gauntlet/stop                       the deck seen first, then run.stop as /api/field/stop
-    POST /api/field/group/run                     the deck and every chosen deck seen first (their 404),
-                                                  then run.start as /api/field/run (api/field_group.py)
-    POST /api/field/group/stop                    the deck seen first, then run.stop as /api/field/stop
-    POST /api/play/sideboard-test                 the plan preview's reading rule (its own space, both
-                                                  lists visible), then run.start as /api/variant/run
+    POST /api/variant/run|more, /api/gauntlet/run  run.start follows the simulations setting
+    POST /api/matchup|variant|gauntlet/stop       run.stop on the selected run
     PUT  /api/simulations                         simulations.edit (an admin, by role)
     PUT  /api/commander-night                     commander_night.edit (a home admin)
-    PUT  /api/shop-postage                        postage.edit (a home admin; GET: home's record readers)
     PUT  /api/pricing-setting                     pricing.edit (a home admin; GET: home's record readers)
     PUT  /api/storage                             storage.edit on the space (its own people, as
                                                   collection.edit; GET: the space's inventory readers)
     POST /api/storage/preview                     storage.edit as PUT /api/storage (it writes nothing)
-    POST /api/field/policy/preview, /api/field/policy
-                                                  field.edit (a home admin; the preview writes nothing)
-    POST /api/assembly/preview                    run (it writes nothing)
-    POST /api/assembly/ticks                      home's inventory; a changes patch requires a real
-                                                  home writer, a read-only poll no profile
+    GET /api/assembly, POST /api/assembly/preview  collection.edit in the viewer's own space
+    GET, POST /api/assembly/checklist             the collector's own saved packing checklist
 
 GET /api/commander-night and its optional home Commander-deck projection use
 permissions.sees_commander_night: home viewers only, even when another space's
 viewer is an admin. The table's Activity rows and mixed-change words follow it.
 
-One rule is about reading (permissions.accessory_owners): each accessory
-is seen only by its owner, a shared one by every home profile, and a
-person with their own space (User2, User3, User4) sees only their own
-(E8-S25), never the shared ones. The
-viewer is the tunnel login's profile, or on the home network the profile
-the page's chooser names in access.VIEWER_HEADER (none named: everything for
-a script, none for anyone else). A deck's sleeves and deck box are seen only by those who
-see its owner's (sees_kit: the profile whose plays_as is its Played by, or
-shared for "either" decks and products), so another's deck shows no kit;
-everywhere else, holders the viewer can't see are named only as "one of
-User1's decks" (accessories.hidden_title). GET /api/accessories and
-/accessory-img/ answer 403 (require_sees_accessories), and the answers that
-carry them leave them out (hide_kit and the like): the library and deck page
-(summary sleeves, deck_box, kit, holder_sha256 None; no kit warnings or
-info), the editor (fields and field_text of Sleeves and Deck box None, not
-in editable_fields, no other_sleeves or accessory rows, also in a save's or
-create's "deck"), a deck's history revision, "Try a change" (no sleeve
-warnings) and the packing plan (sleeves, kit, sleeves_need None). Such a
-visitor can't save a deck that has those lines (another kit owner's
-decks), and the editor only sends
-changed fields, so leaving them out can't clear them.
+The collector can change the kit in their collection. Public collection kit grants read
+access to the catalog and pictures. Reading a deck's own kit also requires that deck to
+be visible. Routes use accessory_owners for writes and accessory_readers for reads.
 
 A second rule is about reading wishlists (permissions.sees_wishlist): a
 wishlist is seen only by its owner, the viewer found as above. GET
@@ -175,22 +130,22 @@ A third rule is about reading the inventory (permissions.sees_inventory,
 the viewer found as above; E10-S29): a space's collection and tokens are
 seen only by its own profiles (home's by Matt and User1, User2's only by
 User2), whatever their role: the admin role opens no other space's. Home's
-records (the orders, products, watchlist, checks, receipts and packing
-plan) are sees_home_records': the home profiles only, never anyone else
+records (the orders, products, watchlist, checks and receipts)
+use sees_home_records: the home profiles only, never anyone else
 (require_sees_home_records). A script naming nobody sees everything, as for
 accessories; any other request naming nobody (the page before anyone is
 chosen) and a login that isn't set up nothing. On the home network the
 reads, like the writes, follow the profile the chooser names (home profiles
 only). Each route answers 403 for a space it may not see, naming no space
-or person (E10-S38): home's records INVENTORY_HIDDEN ("The shopping list,
-deliveries and packing plan are private."), and any space's collection and
+or person (E10-S38): home's records INVENTORY_HIDDEN ("The purchase queue
+and deliveries are private."), and any space's collection and
 tokens, one that doesn't exist included (collection.space_param),
 COLLECTION_HIDDEN, "That collection isn't public.":
 
     GET  /api/shopping                            home's records
+    GET  /api/shopping/combined                   deck choices and purchase needs within the viewer's own collection
     GET  /api/receipt                             home's records
     POST /api/receipt/preview|apply               home's records, for the body's profile (after receipts.apply)
-    GET  /api/assembly, POST /api/assembly/preview   home's records (the packing plan is the home pool's)
     GET  /api/collection, /api/collection/rows, /api/collection/download    the ?space= (home by default)
     GET  /api/tokens                              the ?space= (home by default)
     GET  /api/precons/preview                     the ?space=, and collection.edit there too
@@ -200,9 +155,8 @@ The collection and tokens writes ask the read rule first
 (require_space_write), so a write to a space the writer can't see gets that
 same 403 with only {"error"}, before its sha256 is looked at. Inside the
 answers, a deck is named only when the viewer may see it (the sixth rule):
-the Collection page's holders, the Tokens page's uses and missing decks,
-and the held spaces' unknown cards on the Tables out of date list name
-another one as "one of the home decks"; the Tokens page's pending token
+the Collection page's holders and the Tokens page's uses and missing decks
+name another one as "one of the home decks"; the Tokens page's pending token
 orders, and home's pool warnings about its order and product files, go
 only to whoever sees home's records. These answer for what it may see
 instead: /api/collection's "spaces" lists only those spaces; the printing
@@ -213,16 +167,14 @@ never another space's; GET /api/deck/find counts its "id" (pool.self_ids)
 only for a deck the viewer may see. The Activity page's inventory and deck rows ask
 their own-space rule (activity_scope), independently from public readers. Since phase 4 (the design's R6d,
 the user's decision) the deck pages follow it too: anyone who may see a deck
-sees its list, guide, stats, practice hands and matchups, but GET /api/deck's
-"owned", "table" and "tokens", the library's missing and on-the-way counts
-and token chips, GET /api/deck/edit's "table", and the decks GET
-/api/tables/stale (and a save's "stale_tables") lists are left out for a
-space it may not see, and home's pool warnings go only to those who see
-home. "Try a change" (POST /api/deck/check) leaves out that space's pool,
+sees its list, guide, stats, practice hands and matchups. The deck's live availability,
+token chips and library counts follow the collection's inventory visibility. The raw
+archived table and unpublished substitution notes are restricted to the deck's space.
+Home's pool warnings go only to those who see home. "Try a change" (POST /api/deck/check) leaves out that space's pool,
 and its default printings don't follow that space's copies. Writes to a collection or tokens need collection.edit or
 tokens.edit, as above. GET /api/me's "may" carries "see_inventory" (the
-spaces, None for all) so the page hides the Shopping, Receipts and packing
-plan pages and the spaces it may not see; on the home network the page
+spaces, None for all), "see_home_records" for Shopping and Receipts, and
+"spaces" for packing in an editable collection. On the home network the page
 works out the whole "may" from the profile chosen (core.js's deriveMay).
 
 A fourth rule is about reading the audit trail (GET /api/activity,
@@ -237,7 +189,7 @@ only), and the inventory's rows of the spaces it
 sees (the third rule: home's collection, tokens, orders, products and
 watchlist for a home profile, a person's own collection, tokens and
 imports for that person; at most activity.ROW_CAP listed per change), and
-the deck rows of those spaces (id, title, status, Played by); an accessory
+the deck rows of those spaces (id, title and status); an accessory
 row is seen only by whoever sees that owner's accessories (the first rule,
 admins too), and a change with any accessory row or kit change shows its
 message and reason only to whoever made it. Settings rows of a profile config.json doesn't
@@ -253,22 +205,18 @@ messages cannot name hidden decks. A request naming nobody that isn't a script (
 profile config.json no longer lists) is shown nothing; through the tunnel
 with no profile visitor() has already refused it.
 
-A fifth rule is about reading the Game log (permissions.sees_play_record,
-the viewer found as above): GET /api/play (api/play_records.py's
-play_overview) sends only the games and sideboard plans with a deck of the
-viewer's own space in them (a game's two sides, a plan's deck only), so
-Matt and User1 see every one with a home deck and a member only those
-with one of their own decks; a script naming nobody sees every one, an
-admin by role only his own space's (E10-S29), any other request naming
-nobody none, and a login that isn't set up gets 403 (visitor()). Inside a
-game, a side whose deck the viewer may not see is only "one of the home
-decks" with no list, and another space's notes and plans are left out; each
-side's space changes only its own side, the date, result and notes only the
-recording space, and no save names a deck its writer may not see (decision
-G, E10-S32: play_records.py's module docstring). A record that can't be shown is warned about only to
-a viewer who may see it. Its "lists" and "decks" hold only the decks the
-viewer may see (the sixth rule). The Activity page's play_record rows ask
-the same rule.
+A fifth rule covers the historical game download
+(permissions.sees_play_record, GET /api/play/download).
+Games are visible to each participating space and when a participating
+space publishes its games. Sideboard plans belong to their deck's space.
+A trusted home visitor before profile selection can read public games.
+Admins follow these rules too. A script naming nobody sees all records,
+and a tunnel login that isn't set up gets 403 (visitor()). Inside a
+game, a hidden deck is identified only by its space and its list is omitted.
+The download also masks recording-space notes and pod seat labels from
+other spaces. Only an authorized reader receives a warning for a damaged
+record. Activity applies the same ownership rule to play_record rows with
+no Public games access.
 
 A sixth rule is about reading the decks (sees_deck over
 permissions.sees_deck, E10-S30; the viewer found as above, or the writer
@@ -290,24 +238,21 @@ that's checked before anything of the deck is read and before any 403 or
   retirement previews and the variant tests;
 - every write route asks it first, then the permission (403), then the
   conflict (409): commits._stored and _conflict for a save, the cover, a
-  draft check and a table update, deck_aliases.reject_alias for the rename,
+  draft check, deck_aliases.reject_alias for the rename,
   retirement, restore and opponents writes;
 - the Forge answers keep to it coarsely (forge_runs._Seen): GET
-  /api/matchups (and ?running=1), /api/matchup, /api/field, /api/variant
+  /api/matchups (and ?running=1), /api/matchup, /api/variant
   and /api/variants carry only the results, runs and tests whose every
   side the viewer sees, names from other spaces as "someone", and an
   admin's running list the other runs as anonymous items; for now only an
   admin stops a run ("run.stop");
-- GET /api/gauntlet/board (api/gauntlet_board.py, E3-S35) lists only those decks
+- GET /api/library/gauntlet summarises the outside benchmark only for visible decks
   (visible_decks), never reading, counting or naming a hidden one.
 Until E10-S28's switches (public_deck_spaces) a deck is public nowhere.
 """
 from decklab.lib import access, permissions
 
 from .common import ApiError
-
-KIT_OWNERSHIP = "kit_ownership"
-
 
 def local():
     """True for a request on the home network (or outside any request): "not
@@ -357,18 +302,10 @@ def writer(data, action, target=None):
     return profile
 
 
-def deck_after(deck, fields):
-    """A deck file as a save of these header fields leaves it, for deck.edit:
-    {"space", "player"} (a member can't hand their deck to someone else by
-    changing its Played by)."""
-    return {"space": deck.space, "player": fields["player"] if "player" in fields else deck.player}
-
-
 def accessories_changed(deck, fields):
     """True when a save of these header fields changes a deck's Sleeves or
     Deck box (deck: the DeckFile as it is on disk, None for a new deck), so
-    the save needs accessories.edit as well: a member may edit their deck
-    but not hand out the home's sleeves and boxes. Taking a built deck apart
+    the save needs accessories.edit as well: the kit must belong to the same collection. Taking a built deck apart
     (status built -> building or idea), or making a building deck an idea,
     clears both, and that alone doesn't count: it frees them rather than
     choosing them."""
@@ -419,26 +356,17 @@ def accessory_readers(profile=False):
             profile = viewer()
         except ApiError:
             return frozenset()
-    return permissions.accessory_readers(profile, script=script(), public=public_owners("accessories"))
+    return permissions.accessory_readers(profile, script=script(), public=public_spaces("accessories"))
 
 
 def require_kit_choice(profile, deck, fields):
-    """For a deck save that changes Sleeves or Deck box (accessories_changed):
-    accessories.edit, the deck's owner's accessories must be the profile's
-    to choose (sees_kit), and each id chosen must be one it sees that the
-    deck may take (its owner's or shared). Older free text isn't checked.
-    ApiError 403 or 400 otherwise. deck: {"space", "player"} as saved."""
+    """A deck save can choose only kit belonging to its collection. Preserve older free text."""
     from decklab.lib import accessories
     require(profile, "accessories.edit")
     owners = accessory_owners(profile)
     owner = holder_owner(deck)
-    if profile and (permissions._get(deck, "space") or "home") != permissions._space_of(profile):
-        # Another space's deck (E8-S25: every space has kit owners now): an ordinary refusal naming
-        # nobody, never the private-owner one, which belongs to home's own kit owners.
-        raise ApiError(403, permissions.ACCESSORIES_PRIVATE)
     if owner is None or not accessories.visible(owner, owners):
-        raise ApiError(403, f"This deck's sleeves and deck box are {accessories.owner_name(owner)}'s to choose.",
-                       reason=KIT_OWNERSHIP)
+        raise ApiError(403, permissions.ACCESSORIES_PRIVATE)
     inv = None
     for key in accessories.HOLDER_FIELDS:
         value = fields.get(key)
@@ -466,29 +394,9 @@ def sees_accessories():
 
 
 def holder_owner(target):
-    """The owner of a holder's accessories: a deck (a library summary or a
-    DeckFile; a product deck's is its product's) or a holder id. SHARED for
-    a product, pairing or "either" deck, the profile whose plays_as is a
-    home deck's Played by, and for a deck in a person's space that space's
-    owner (E8-S25: accessories.space_owner, the member themselves)."""
-    from decklab.lib import accessories, spaces
-    deck_id = target if isinstance(target, str) else permissions._get(target, "id")
-    if isinstance(deck_id, str) and deck_id.startswith(("product/", "pairing/")):
-        return accessories.SHARED
-    space = (spaces.space_of(target) if isinstance(target, str) else permissions._get(target, "space")) or "home"
-    if space != "home":
-        return accessories.space_owner(space)
-    if isinstance(target, str):
-        summary = _summary(target)
-        player = summary.get("player") if summary else None
-    else:
-        player = permissions._get(target, "player")
-    return accessories.player_owner(player)
-
-
-def _summary(deck_id):
-    from decklab.lib import decks
-    return decks.find_summary(deck_id)
+    """The collection whose sleeves or box can be assigned to this holder."""
+    _, space = _target_deck(target)
+    return space
 
 
 def sees_kit(target, owners=False):
@@ -546,7 +454,8 @@ def public_owners(thing):
 def public_spaces(thing):
     """Configured spaces with that Public switch; orphan rows confer no read rights."""
     from decklab.lib import spaces
-    return public_owners(thing) & frozenset(spaces.space_ids())
+    published = public_owners(thing)
+    return published & frozenset(spaces.space_ids()) if published else published
 
 
 def public_deck_spaces():
@@ -676,7 +585,7 @@ def require_space_write(profile, action, space):
 
 def sees_home_records(profile=False):
     """True when this request (or profile, as inventory_spaces) may see home's records: the
-    orders, products, watchlist, receipts and packing plan (permissions.sees_home_records: the
+    orders, products, watchlist and receipts (permissions.sees_home_records: the
     home profiles and a script only, whatever the switches say)."""
     if profile is False:
         try:
@@ -700,9 +609,9 @@ def inventory_hidden(space):
     return COLLECTION_HIDDEN
 
 
-# The 403 for home's records (the shopping list, deliveries and packing plan), to anyone outside
+# The 403 for home's records (the shopping list and deliveries), to anyone outside
 # the home: it names no space (E10-S38).
-INVENTORY_HIDDEN = "The shopping list, deliveries and packing plan are private."
+INVENTORY_HIDDEN = "The purchase queue and deliveries are private."
 # The 403 for any space's collection and tokens (or a space that doesn't exist), to anyone outside it.
 COLLECTION_HIDDEN = "That collection isn't public."
 # The 403 for a new deck in a space whose decks its maker can't see, or one that doesn't exist.

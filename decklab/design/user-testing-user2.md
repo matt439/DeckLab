@@ -38,7 +38,6 @@ Once his device is confirmed, cross out the device notes in section 3 that don't
 | Deck change (T5) | A test deck in his space, status `idea`, with a title that says so, such as "Test deck (to delete)". Best made by User2 himself with **New deck** on Decks, as a warm-up. If Matt makes it beforehand (with his agreement): `python -m decklab.db deck new casual <slug> --space user2 --from FILE`, its text with an empty owned-vs-needed table, then `deck tables user2/casual/<slug> --reprice --apply`, since a deck without that table blocks his space's table refreshes | A real change he's been meaning to make to one of his decks | Afterwards, the deck's More, **Retire deck…** (only for a deck that isn't built). History keeps every revision. |
 | Collection quantity (T6) | One fewer or one more of a card, then change it back | A count that really is wrong | Set the count back in the same sheet. Going to 0 means **Remove…** instead. |
 | Wishlist (T7) | A card he doesn't want | A card he does want | Remove it from the Wishlist (it has an Undo). |
-| Game (T8) | A practice record, cancelled with **Undo** before the 8-second toast runs out. He must stay on the page until he has tapped Undo: locking the phone or leaving the app while "Saving the game…" shows saves it at once, and it can't be undone | A game he really played (safer) | I found no way to delete a saved game on the page. Agree beforehand which it is. |
 
 Agreed: ______________________________________________
 
@@ -71,7 +70,7 @@ Success: he gives the right count and names a card that really is missing (check
 > **For Matt (don't read out):** the banner under the title says "N missing, about A$X" (plus "· N held by other decks" when other decks hold copies; those count as missing), with **Show missing**; or "Ready to build: you have every card" (not built), "Every card is here" (built), "Ready once N cards arrive", or "Whether you have every card couldn't be worked out". If he opened the deck from its library tile, the Cards tab may already be filtered to Missing (see T2), so he may have seen the answer already. The Cards tab has All / Missing / On the way / In other decks chips, and missing cards are greyed out. "On the way" never applies to his space. There may be a "Planned list | Play-now list" switch, with an **i** button.
 
 **T4b. Prepare for a shop visit.** "You want to take a list of the cards you still need for all your decks to the shop. Where would you start? Show me how you'd take the list with you."
-Observe the first place he looks, whether he finds **Cards to get** unaided, and whether he expects the quantities to cover one deck or all his saved Planned decks. Let him read his list privately.
+Observe the first place he looks, whether he finds **Shopping** unaided, which decks he selects, and whether he can explain how one loose copy affects the quantities when two decks need it. Let him read his list privately.
 
 **T5. Change a deck and check it stuck.** *(adapt)* "In [the test deck / the deck you chose], swap one card for another, save it, and then show me that Deck Lab kept the change."
 Success: a "Saved …" message, and the change is still there after he leaves the deck and comes back, or in its History.
@@ -85,9 +84,9 @@ Success: the count shown for that card changes to the new number.
 Success: the "… is on your wishlist" message, and the card shows on the list.
 > **For Matt (don't read out):** the Wishlist is under More. "Find a card to add" needs at least 2 letters, then **Add**. It searches by name only.
 
-**T8. Record a game.** *(adapt)* "Record [a game you played recently / a practice game we'll cancel] with one of your decks."
-Success: "Game saved." and the game shows under Played games. For a practice record, he cancels it with **Undo** instead, staying on the page until he has tapped it.
-> **For Matt (don't read out):** Game log is under More, or on the deck page's More. One of the decks must be his; the opponent's deck can be anyone's, and that list is long. The other player defaults to "Opponent", which can be renamed under More details. The buttons are "User2 won", "Opponent won" and "Draw", and a "Saving the game…" toast with Undo shows for 8 seconds. If he locks the phone or leaves the app while it's showing, the game is saved at once and can't be undone. For a practice record, ask him to stay on the page until he has tapped Undo, or prefer option B (a real game).
+**T8. Find your past games.** "Where would you go to get a copy of the game records available to you?"
+Success: he finds **Download game history (JSON)** in Help. He can stop there or download the file privately. An empty history is a valid result.
+> **For Matt (don't read out):** More → Help → Game history. Observe whether he finds the download and understands whose history it contains. Let him keep the contents private.
 
 **T9. Search with a filter.** "Find your creatures with vigilance. Now narrow that to a colour of your choice. Now just one mana value, you pick." Optional: "Now find creatures with vigilance that you don't own yet."
 Success: he gets a grid of his creatures with vigilance in his chosen colour, then his chosen mana value, and judges whether they fit (an empty grid is fine when that's the right answer).
@@ -95,7 +94,7 @@ Success: he gets a grid of his creatures with vigilance in his chosen colour, th
 
 **T10. His own job.** *(adapt)* "Is there something you'd want Deck Lab for that we haven't done? Have a go at it."
 Success: whatever he says it is. Write it down before he starts.
-> **For Matt (don't read out):** if it's a Forge matchup, he'll see "Only Matt can start simulations right now. Saved results still show." That's expected while **Who can start them** is admins only (checked in section 2); record whether the wording makes sense to him. Shopping, Sleeves & boxes, Build decks and Settings are hidden from him.
+> **For Matt (don't read out):** if it's a Forge matchup, he'll see "Only Matt can start simulations right now. Saved results still show." That's expected while **Who can start them** is admins only (checked in section 2); record whether the wording makes sense to him. Shopping, packing and kit use his own collection. Home’s queue and orders are private. Settings requires an admin.
 
 **T11. Come back later.** "Close Deck Lab completely, then get back into it the way you would tomorrow." (Use the Home Screen icon if he added one.)
 Success: he's back in, on Decks with the "User2's decks" button, with or without a new code. Afterwards, tap the avatar to confirm "Signed in as User2".
@@ -200,7 +199,7 @@ One block per task, with room to write under each line. Leave every result blank
 - Impact (blocks / needs help / minor friction): ____
 - Follow-up (story id, new story, or none): ____
 
-**T8 Game: "Game saved." and listed (or undone)**
+**T8 Game history download found**
 
 - Outcome (U / H + help step / N): ____
 - Observed (tagged, with where):<br><br>

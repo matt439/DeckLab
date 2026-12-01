@@ -63,6 +63,7 @@ class LibraryShelfTests(_Shelf):
           as("matt", MAY.admin);
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           const gruul = tile("Gruul");
+          assert.equal(main.querySelector('[aria-label="Collections"]'), null);
           assert.equal(gruul.tag, "a");
           assert.equal(gruul.querySelectorAll("a").length, 0);             // nothing nested: the tile is the link
           assert.equal(gruul.querySelector(".deck-cover-img").getAttribute("src"), "/img/fdn/1/art_crop");
@@ -89,9 +90,9 @@ class LibraryShelfTests(_Shelf):
           assert.equal(tile("Otters").querySelector(".deck-status").textContent, "Building");
           // The format line is gone (the group says it); one meta line instead.
           assert(!gruul.textContent.includes("Casual 60-card"));
-          assert.equal(gruul.querySelector(".deck-meta").textContent, "Matt · 60 cards");
-          // Each fact whole, its dot in front (a wrapped line's first dot is clipped by CSS); "Either" for both of you.
-          same(gruul.querySelector(".deck-meta").querySelectorAll(".fact").map((f) => f.textContent), ["Matt", " · 60 cards"]);
+          assert.equal(gruul.querySelector(".deck-meta").textContent, "60 cards");
+          // The tile shows the card count without a player label.
+          same(gruul.querySelector(".deck-meta").querySelectorAll(".fact").map((f) => f.textContent), ["60 cards"]);
           // The tile has one availability result. Its full breakdown stays on the deck.
           same(gruul.querySelectorAll(".status").map(s => s.textContent), ["All counted cards here"]);
           assert.equal(main.querySelector(".deck-owned"), null);
@@ -101,21 +102,15 @@ class LibraryShelfTests(_Shelf):
           same(otters.querySelectorAll(".status").map(s => s.textContent), ["8 missing from records"]);
           assert.equal(otters.getAttribute("href"), deckHref("casual/otters") + "&tab=cards&filter=missing");
           assert.equal(tile("Angels").querySelector(".status").textContent, "All counted cards here");
-          assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "Either · 60 cards");
+          assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "60 cards");
           assert.equal(tile("Giada").querySelector(".status").textContent, "3 missing from records");
           assert(!main.textContent.includes("Ready to play"));
           assert.equal(tile("Vampires").querySelector(".status").textContent, "2 on the way");
-          for (const [target, missing, waiting, version, filter, text] of [
-            [0, 2, 0, "owned", "missing", "Alternative list · 2 missing from records"],
-            [3, 0, 1, "owned", "coming", "Alternative list · 1 on the way"],
-            [3, 0, 0, "target", "missing", "Planned list · 3 missing from records"],
-          ]) {
-            const d = {...DECKS[1], status: "built", built_version: "owned",
-              missing: {target, owned: missing}, on_the_way: {target: 0, owned: waiting}};
-            const card = deckCard(d);
-            assert.equal(card.querySelector(".status").textContent, text);
-            assert.equal(card.getAttribute("href"), deckHref(d.id, version) + "&tab=cards&filter=" + filter);
-          }
+          const packed = {...DECKS[1], status: "built", built_version: "owned",
+            missing: {target: 3, owned: 0}, on_the_way: {target: 0, owned: 1}};
+          const packedCard = deckCard(packed);
+          assert.equal(packedCard.querySelector(".status").textContent, "3 missing from records");
+          assert.equal(packedCard.getAttribute("href"), deckHref(packed.id) + "&tab=cards&filter=missing");
           // A count that can't be trusted keeps its chip and gets no bar.
           clear(main);
           drawLibrary({ ...DATA, decks: [deck("casual/q", "Q", { ...counts(2, 0, { availability_confirmed: { target: false } }) })] },
@@ -126,7 +121,7 @@ class LibraryShelfTests(_Shelf):
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           // The availability filter says what the chips say.
           same(Object.values(LIB_READINESS), ["All counted cards here", "Cards on the way", "Missing from records", "Availability needs checking"]);
-          assert.equal(tile("Giada").querySelector(".deck-meta").textContent, "User1 · 60 cards · Bracket 2");
+          assert.equal(tile("Giada").querySelector(".deck-meta").textContent, "60 cards · Bracket 2");
           // A visitor who may not see the space's collection gets no counts, so no chip and a plain link.
           clear(main);
           const hidden = DECKS.map(({ missing, on_the_way, availability_confirmed, ...rest }) => rest);
@@ -231,71 +226,6 @@ class LibraryShelfTests(_Shelf):
           assert(main.querySelectorAll(".deck-card").length > 2);
         """)
 
-    def test_tested_decks_have_a_forge_line_tiles_rows_and_detail(self):
-        # E11-S30 slice 8 (4.1, 4.2): the field average from /api/library/forge, drawn in once it comes. A tile
-        # has a Forge line only when tested; a lab row has the column, "—" for an untested casual deck and blank
-        # for a Commander deck while its popular-decks numbers aren't known (this stub refuses
-        # /api/library/gauntlet: E3-S36's test is below); the detail pane has the summary with the way to the
-        # field view.
-        self.run_js("""
-          as("matt", MAY.admin);
-          const asked = [];
-          const tested = new Date(Date.now() - 2 * 864e5).toISOString();
-          api = async (path) => {
-            asked.push(path);
-            if (path !== "/api/library/forge") throw new Error("not in this test");
-            return { error: null, decks: {
-              "casual/otters": { version: "target", rate: { value: 0.61, low: 0.59, high: 0.63 }, partial: true,
-                counted: 3, of: 4, games: 1200, tested },
-              "casual/angels": { version: "target", rate: null, partial: false, counted: 0, of: 4, games: 0, tested: null } } };
-          };
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          assert.equal(main.querySelectorAll(".deck-forge").length, 0);        // nothing until the numbers come
-          await flush();
-          assert.equal(asked.filter((p) => p === "/api/library/forge").length, 1);
-          const lines = main.querySelectorAll(".deck-forge");
-          assert.equal(lines.length, 1);                                        // no "not tested" line
-          const otters = tile("Otters");
-          const figure = otters.querySelector(".wr");
-          assert(figure.getAttribute("class").includes("wr-tile"));
-          assert.equal(otters.querySelector(".wr-value").textContent, "61%");
-          assert.equal(otters.querySelector(".wr-caption").textContent, "Forge field");
-          assert(figure.getAttribute("aria-label").startsWith("Forge field win rate 61 percent, range 59 to 63"));
-          assert(!otters.querySelector(".fresh").getAttribute("class").includes("on-tint"));
-          // The lab: the column on every row, the summary in the detail pane.
-          const wide = window.matchMedia(LIB_LAB_QUERY);
-          wide.matches = true;
-          wide.fire("change");
-          const cell = (id) => main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === id)
-            .querySelector(".deck-row-forge");
-          assert.equal(cell("casual/otters").querySelector(".wr-value").textContent, "61%");
-          assert.equal(cell("casual/otters").querySelector(".wr-range").textContent, "59–63");
-          assert.equal(cell("casual/otters").querySelector(".range-bar").getAttribute("aria-hidden"), "true");
-          assert(cell("casual/otters").querySelector(".fresh").getAttribute("class").includes("fresh-row"));
-          assert.equal(cell("casual/angels").textContent, "—");               // tested but no rate yet
-          assert.equal(cell("casual/gruul").textContent, "—");                // not in the answer
-          assert.equal(cell("commander/giada").textContent, "");              // Commander: blank (no numbers)
-          main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === "casual/otters")
-            .fire("click", { detail: 1, button: 0 });
-          const summary = main.querySelector(".lib-detail-forge");
-          assert.equal(summary.querySelector(".wr").getAttribute("class").includes("wr-hero"), true);
-          assert.equal(summary.querySelector(".lib-detail-forge-note").textContent,
-                       "Against 3 of the 4 decks in the field so far.");
-          assert.equal(summary.querySelector(".btn").getAttribute("href"), deckHref("casual/otters", "target") + "&part=field");
-          // Gruul (untested) has no summary; another profile's numbers are never shown.
-          main.querySelectorAll(".deck-row")[0].fire("click", { detail: 1, button: 0 });
-          assert.equal(main.querySelector(".lib-detail-forge"), null);
-          as("user1", MAY.user1);
-          state.libraryForge.profile = "matt";
-          assert.equal(libForge(DECKS[1]), undefined);
-          // The numbers can't be worked out: the lines are left out, not shown as untested.
-          state.libraryForge = null;
-          api = async () => ({ error: "The Forge numbers can't be worked out on the PC now.", decks: {} });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert.equal(main.querySelectorAll(".deck-row-untested").length, 0);
-        """)
-
     def test_popular_decks_detail_distinguishes_played_without_a_figure_from_untested(self):
         self.run_js("""
           as("matt", MAY.admin);
@@ -323,7 +253,7 @@ class LibraryShelfTests(_Shelf):
     def test_popular_decks_figures_tiles_rows_detail_and_sort(self):
         # E3-S36: /api/library/gauntlet's standing, once per draw: a Commander tile's Forge line, its lab row's cell
         # ("—" untested), its detail pane's hero with the way to its Testing tab; a muted figure from before the
-        # list's last change; a 60-card deck's second line; another profile's answer never shown.
+        # list's last change; both formats use the outside benchmark; another profile's answer never shown.
         self.run_js("""
           as("matt", MAY.admin);
           const asked = [];
@@ -347,23 +277,23 @@ class LibraryShelfTests(_Shelf):
           api = async (path) => {
             asked.push(path);
             if (path === "/api/library/gauntlet") return GT;
-            if (path === "/api/library/forge") return { error: null, decks: {} };
             throw new Error("not in this test");
           };
           drawLibrary(data, libraryFilters(new URLSearchParams("all=1")));
           assert.equal(main.querySelectorAll(".lib-gauntlet").length, 0);     // nothing until the numbers come
           await flush();
           assert.equal(asked.filter((p) => p === "/api/library/gauntlet").length, 1);
+          assert(!asked.includes("/api/library/forge"));
           const giada = tile("Giada");
           assert.equal(giada.querySelectorAll("a").length, 0);                // still one link
           assert.equal(giada.querySelector(".wr-value").textContent, "55%");
-          assert.equal(giada.querySelector(".wr-caption").textContent, "vs popular decks");
-          assert(giada.querySelector(".wr").getAttribute("aria-label").startsWith("Win rate against popular decks 55 percent"));
+          assert.equal(giada.querySelector(".wr-caption").textContent, "Forge 1v1 vs popular decks");
+          assert(giada.querySelector(".wr").getAttribute("aria-label").startsWith("Forge 1v1 win rate against popular decks 55 percent"));
           const zada = tile("Zada").querySelector(".lib-gauntlet");
           assert(zada.getAttribute("class").includes("is-stale"));
           assert.equal(zada.querySelector(".fresh-words").textContent, "before the last change");
           assert.equal(tile("Xira").querySelector(".lib-gauntlet"), null);    // untested: no line
-          assert.equal(tile("Otters").querySelector(".lib-gauntlet"), null);  // 60-card tiles: the field's line only
+          assert.equal(tile("Otters").querySelector(".wr-value").textContent, "48%");
           // The lab: the Commander cells, then the detail panes.
           const wide = window.matchMedia(LIB_LAB_QUERY);
           wide.matches = true;
@@ -377,12 +307,12 @@ class LibraryShelfTests(_Shelf):
           assert(cell("commander/zada").getAttribute("class").includes("is-stale"));
           row("commander/giada").fire("click", { detail: 1, button: 0 });
           let part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
-          assert.equal(part.querySelector(".lib-detail-label").textContent, "vs popular decks");
+          assert.equal(part.querySelector(".lib-detail-label").textContent, "Forge 1v1 vs popular decks");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".lib-detail-forge-note").textContent, "Against 12 of the 20 popular decks so far.");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("commander/giada", "target") + "&tab=matchups&part=gauntlet");
-          assert.equal(part.querySelector(".btn").textContent, "Popular decks view");
+                       deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
+          assert.equal(part.querySelector(".btn").textContent, "Open test in Analysis");
           row("commander/xira").fire("click", { detail: 1, button: 0 });
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("Not tested against popular decks yet."));
@@ -392,10 +322,10 @@ class LibraryShelfTests(_Shelf):
           assert(part.textContent.includes("The list changed since its last test"));
           row("casual/otters").fire("click", { detail: 1, button: 0 });
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
-          assert(part.getAttribute("class").includes("lib-gauntlet-second"));
+          assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".wr-value").textContent, "48%");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("casual/otters", "target") + "&tab=matchups&part=gauntlet");
+                       deckHref("casual/otters", "target") + "&tab=analysis&part=gauntlet");
           row("casual/gruul").fire("click", { detail: 1, button: 0 });
           assert(main.querySelector(".lib-detail").querySelector(".lib-gauntlet").textContent
                  .includes("Not tested against popular decks yet."));
@@ -454,7 +384,7 @@ class LibraryShelfTests(_Shelf):
         """)
 
     def test_late_numbers_keep_the_focused_tile_or_row(self):
-        # E3-S36 review: the popular-decks answer (and the Forge one) redraws the shelf after it was drawn; the
+        # E3-S36 review: the popular-decks answer redraws the shelf after it was drawn; the
         # tile, row or link that had keyboard focus keeps it rather than dropping to the page.
         self.run_js("""
           as("matt", MAY.admin);
@@ -557,7 +487,7 @@ class LibraryShelfTests(_Shelf):
           clear(main); drawLibrary(DATA, libraryFilters(new URLSearchParams()));
           assert(!main.textContent.includes("Showing 0"));
           // Only Mine is on (no filter chosen): it says so, and offers every deck.
-          assert(main.querySelector(".empty").textContent.includes("You don't play any decks yet."));
+          assert(main.querySelector(".empty").textContent.includes("Your collection has no decks yet."));
           assert(main.querySelector(".empty").textContent.includes("Show every deck"));
         """)
 
@@ -572,7 +502,8 @@ class LibraryShelfTests(_Shelf):
           assert(sheet.textContent.includes("Format") && sheet.textContent.includes("Sort"));
           // The sheet's sort field has its label shown, so its options don't repeat "Sort:" (the row's do).
           same(sheet.querySelector("#sheet-filter-sort").querySelectorAll("option").map((o) => o.textContent),
-               ["Ready first", "Recently changed", "Least recently played (1v1)", "Strongest vs popular decks", "Name"]);
+               ["Ready first", "Recently changed", "Strongest vs popular decks", "Name"]);
+          assert.equal(libraryFilters(new URLSearchParams("sort=played")).sort, "ready");
           assert.equal(main.querySelector("#filter-sort").querySelector("option").textContent, "Sort: Ready first");
           const format = sheet.querySelector("#sheet-filter-format");
           format.focus();
@@ -603,6 +534,7 @@ class LibraryShelfTests(_Shelf):
           assert.equal(main.querySelector(".space-person"), null);
           assert.equal(main.querySelector(".deck-group").querySelector("h2").textContent, "Commander decks(1)");
           same(titles(), ["Lathliss"]);
+          assert(button(main, "My collection") && button(main, "All collections"));
           assert.equal(tile("Lathliss").querySelector(".deck-meta").textContent, "60 cards");
           // Among all decks, theirs is a part of its own after the home decks.
           clear(main);
@@ -654,7 +586,7 @@ class LibraryShelfTests(_Shelf):
 
     def test_choosing_deck_pictures(self):
         self.run_js("""
-          as("user1", MAY.user1);
+          as("matt", MAY.admin);
           let opened = null;
           openCoverPicker = (id, done) => { opened = { id, done }; };
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
@@ -662,7 +594,7 @@ class LibraryShelfTests(_Shelf):
           const item = main.querySelectorAll("button").find((b) => b.textContent === "Choose deck pictures");
           item.click();
           assert.equal(main.querySelector(".lib-picking").hidden, false);
-          // User1 may change the decks Played by her: none of Matt's, none of the products.
+          // The collector may change every ordinary home deck.
           const pick = main.querySelectorAll(".lib-pick");
           same(pick.map((b) => b.querySelector(".deck-title").textContent).sort(),
                DECKS.filter((d) => libCoverEditable(d)).map((d) => d.title).sort());
@@ -686,7 +618,7 @@ class LibraryShelfTests(_Shelf):
           done({ name: "Old Card", art: "/img/abc/1/art_crop", auto: false }, 5);
           assert.equal(replaced, 0);
           assert.equal(main.querySelector("#other-page").textContent, "A deck page");
-          as("user1", MAY.user1);
+          as("matt", MAY.admin);
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           main.querySelectorAll("button").find((b) => b.textContent === "Choose deck pictures").click();
           button(main, "Done").click();
@@ -865,220 +797,6 @@ class CoverPickerTests(_Shelf):
         """)
 
 
-TABLES = r"""
-  const sha = (c) => c.repeat(64);
-  const entry = (id, title, count, may) => ({ id, title, sha256: sha(id[7]), count, changes: [], may_update: may });
-  const STALE = { warnings: [],
-    stale: [entry("casual/gruul", "Gruul", 2, true), entry("commander/giada", "Giada", 1, false),
-            entry("casual/otters", "Otters", 1, true)],
-    blocked: [{ id: "casual/otters", title: "Otters", space: "home", reason: "unknown_cards", version: "owned",
-                cards: ["Bogus Card", "Other Bogus"], why: "..." },
-              { id: "casual/otters", title: "Otters", space: "home", reason: "no_table", version: null, cards: [], why: "..." }],
-    held: [{ space: "user2", warnings: [], unknown: [{ name: "Bogus Card", where: ["user2/casual/elves"] }], why: "Cannot refresh" }] };
-  const posted = [];
-  let decksAsked = 0;
-  function serve(stale = STALE) {
-    api = async (path) => {
-      if (path === "/api/tables/stale") return stale;
-      if (path === "/api/decks") { decksAsked += 1; return DATA; }
-      throw new ApiError(404, "unexpected " + path);
-    };
-  }
-  const panel = () => main.querySelector("#stale-tables");
-  const items = (list) => list.querySelectorAll("li").map((li) => li.textContent);
-"""
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class LibraryTablesTests(_Shelf):
-    """The Decks page's Tables out of date list (library-tables.js, E7-S09), and the notes linking to it."""
-
-    def run_js(self, scenario):
-        super().run_js(TABLES + scenario)
-
-    def test_the_list_names_stale_and_blocked_decks_and_updates_all_in_one_change(self):
-        self.run_js("""
-          as("matt", MAY.admin);
-          serve();
-          apiWrite = async (path, body) => { posted.push([path, body]);
-            return { updated: [{ id: "casual/gruul", title: "Gruul", sha256: sha("d"), repriced: true, note: null }],
-              unchanged: [], skipped_not_allowed: [], warnings: [], stale_tables: [STALE.stale[1], STALE.stale[2]] }; };
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          // Drawn with the shelf but hidden until its own request answers: it never holds the shelf up.
-          assert(panel().hidden);
-          assert(tiles().length > 0);
-          await flush();
-          assert(!panel().hidden);
-          assert(!isOpen(panel().querySelector("details")));
-          assert.equal(panel().querySelector("summary").textContent, "Availability needs updating");
-          // Under the warnings, before the filters.
-          assert(main.children.indexOf(panel()) < main.children.indexOf(main.querySelector(".lib-filters")));
-          // A blocked deck is listed only under "Can't be updated", once, with every reason in plain words.
-          assert.equal(panel().querySelector("h2").textContent, "2 decks' owned-vs-needed tables are out of date");
-          const [stale, blocked] = panel().querySelectorAll(".sources-list");
-          same(items(stale), ["Gruul (2 cards changed)", "Giada (1 card changed)"]);
-          assert.equal(stale.querySelector("a").getAttribute("href"), deckHref("casual/gruul"));
-          assert.equal(panel().querySelector("h3").textContent, "Can't be updated");
-          same(items(blocked), [`Otters: card names Deck Lab doesn't know in its ${listName("owned", true)}: Bogus Card, Other Bogus; it has no owned-vs-needed table.`]);
-          assert(panel().querySelector(".note").textContent.includes(
-            `Update all leaves ${spaceName("user2")}'s decks' tables as they are until this is fixed: card names Deck Lab doesn't know: Bogus Card (in user2/casual/elves).`));
-          assert(panel().textContent.includes("Update all updates the 1 deck you may change; the others wait for whoever plays them."));
-          // Update all is a plain button: New deck is the page's one primary action.
-          const all = button(panel(), "Update all");
-          assert(!all.getAttribute("class").includes("btn-primary"));
-          all.click();
-          await flush();
-          // One change, only the decks this visitor may update.
-          same(posted, [["/api/tables/update", { decks: [{ id: "casual/gruul", sha256: sha("g") }] }]]);
-          assert(panel().textContent.includes("Updated 1 table. Saved in Deck Lab."));
-          // What's left: Giada (someone else's), and not Otters (blocked, so still under Can't be updated).
-          assert.equal(panel().querySelector("h2").textContent, "A deck's owned-vs-needed table is out of date");
-          same(items(panel().querySelector(".sources-list")), ["Giada (1 card changed)"]);
-          assert.equal(button(panel(), "Update all"), null);
-          assert(panel().textContent.includes("You can't change these decks, so their tables wait for whoever plays them."));
-          // The shelf's counts follow the tables: its decks are fetched again.
-          assert.equal(decksAsked, 1);
-          assert(!/git|commit/i.test(panel().textContent));
-        """)
-
-    def test_an_incomplete_collection_holds_its_space_s_tables(self):
-        self.run_js("""
-          as("matt", MAY.admin);
-          serve({ stale: [STALE.stale[0]], blocked: [], warnings: [],
-                  held: [{ space: "home", warnings: [], unknown: [{ name: "Bogus Card", where: ["casual/otters"] }], why: "x" }] });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          // Gruul is listed, but Update all would work it out from a collection the refresh refuses.
-          same(items(panel().querySelector(".sources-list")), ["Gruul (2 cards changed)"]);
-          assert.equal(button(panel(), "Update all"), null);
-          assert(panel().textContent.includes("These tables wait until the problem below is fixed."));
-          assert(panel().querySelector(".note").textContent.startsWith("Update all, receipts and orders leave the home decks' tables as they are"));
-        """)
-
-    def test_nothing_out_of_date_or_a_failure_leaves_it_hidden(self):
-        self.run_js("""
-          as("user1", MAY.user1);
-          serve({ stale: [], blocked: [], held: [], warnings: [] });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert(panel().hidden);
-          assert.equal(panel().children.length, 0);
-          clear(main);
-          api = async () => { throw new ApiError(503, "The database can't be reached."); };
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert(panel().hidden);
-          assert(tiles().length > 0);
-          // Only blocked decks: the panel's heading says so.
-          clear(main);
-          serve({ stale: [], held: [], warnings: [], blocked: [STALE.blocked[1]] });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert.equal(panel().querySelector("h2").textContent, "A deck's owned-vs-needed table can't be updated");
-          same(items(panel().querySelector(".sources-list")), ["Otters: it has no owned-vs-needed table."]);
-          assert.equal(button(panel(), "Update all"), null);
-        """)
-
-    def test_personal_table_explanation_matches_the_personal_pool(self):
-        self.run_js("""
-          as("user2", MAY.member);
-          serve({ stale: [entry("user2/casual/elves", "Elves", 1, true)], blocked: [], held: STALE.held });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("tables=1")));
-          await flush();
-          assert(isOpen(panel().querySelector("details")));
-          assert.match(panel().textContent, /Collection edits and cards held in built decks/);
-          assert.doesNotMatch(panel().textContent, /order|receipt/i);
-        """)
-
-    def test_the_address_scrolls_to_it_once(self):
-        self.run_js("""
-          as("matt", MAY.admin);
-          serve();
-          const urls = [];
-          history.replaceState = (s, t, url) => urls.push(url);
-          location.hash = "#/library?all=1&tables=1";
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1&tables=1")));
-          assert.equal(panel().scrolled, undefined);
-          await flush();
-          assert.equal(panel().scrolled, 1);
-          assert(isOpen(panel().querySelector("details")));
-          assert.equal(document.activeElement, panel().querySelector("summary"));
-          assert.equal(panel().scrollOptions.block, "start");
-          // The address drops the ask (the filters stay), so coming back doesn't scroll again.
-          same(urls, ["#/library?all=1"]);
-          // Without it, nothing scrolls and the address stays.
-          clear(main);
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert.equal(panel().scrolled, undefined);
-          same(urls, ["#/library?all=1"]);
-          assert.equal(filtersHash(libraryFilters(new URLSearchParams("tables=1"))), "#/library");
-        """)
-
-    def test_a_changed_deck_lists_them_again(self):
-        self.run_js("""
-          as("matt", MAY.admin);
-          serve();
-          apiWrite = async () => { throw new ApiError(409, "Changed.", { conflict: { decks: [
-            { title: "Gruul", by: "User1", deck_lab: true, when: null }] } }); };
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          serve({ ...STALE, blocked: [], held: [] });
-          button(panel(), "Update all").click();
-          await flush();
-          assert(panel().querySelector(".form-error").textContent.includes(
-            "Since this list was worked out, User1 saved Gruul in Deck Lab. No tables were updated."));
-          // The list as it is now: Otters isn't blocked any more, so it's back in it.
-          same(items(panel().querySelector(".sources-list")),
-               ["Gruul (2 cards changed)", "Giada (1 card changed)", "Otters (1 card changed)"]);
-          assert.equal(panel().querySelector("h3"), null);
-        """)
-
-    def test_after_a_save_only_the_decks_the_visitor_may_update(self):
-        self.run_js("""
-          as("user1", MAY.user1);
-          const part = staleTablesPart([entry("commander/giada", "Giada", 1, true), entry("casual/gruul", "Gruul", 2, false)]);
-          assert.equal(part.querySelector("h3").textContent, "Another deck's owned-vs-needed table is out of date");
-          same(items(part), ["Giada (1 card changed)"]);
-          assert(button(part, "Update its table").getAttribute("class").includes("btn-primary"));
-          // Nothing they may update: nothing at all.
-          assert.equal(staleTablesPart([entry("casual/gruul", "Gruul", 2, false)]).children.length, 0);
-        """)
-
-    def test_the_collection_and_receipt_notes_link_to_the_list(self):
-        self.run_js("""
-          as("matt", MAY.admin);
-          assert.equal(staleTablesNote([]), null);
-          assert.equal(staleTablesNote(undefined), null);
-          const two = staleTablesNote(STALE.stale.slice(0, 2));
-          assert.equal(two.textContent, "Availability needs updating for 2 decks. Review on Decks");
-          assert.equal(two.querySelector("a").getAttribute("href"), "#/library?tables=1");
-          assert(staleTablesNote(STALE.stale.slice(0, 1)).textContent.startsWith("Availability needs updating for 1 deck."));
-          // The Collection page's message carries it under what the save did.
-          const cv = { message: el("div") };
-          colSay(cv, "Shock (FDN 1) added.", STALE.stale.slice(0, 2));
-          assert.equal(cv.message.querySelectorAll("p").length, 2);
-          assert.equal(cv.message.querySelector("a").getAttribute("href"), TABLES_HREF);
-          colSay(cv, "Shock (FDN 1) added.");
-          assert.equal(cv.message.querySelectorAll("p").length, 1);
-          // After an import the page is drawn again (colReload): the note survives the redraw.
-          const realRoute = route;
-          route = () => {};
-          colReload({ space: "home" }, "Imported 5 cards.", STALE.stale.slice(0, 2));
-          route = realRoute;
-          const redrawn = { space: "home", message: el("div") };
-          colTakeNotice(redrawn);
-          assert.equal(redrawn.message.querySelector("a").getAttribute("href"), TABLES_HREF);
-          assert(redrawn.message.textContent.includes("Availability needs updating for 2 decks."));
-          assert.equal(state.colNotice, null);
-          // Receive delivery's note: one sentence (a .note is a flex row), with the link in it.
-          const note = tablesLaterNote("Not updated: Beta Deck.");
-          assert.equal(note.children.length, 1);
-          assert.equal(note.textContent, "Not updated: Beta Deck. On Decks, open Availability needs updating and choose Update all.");
-        """)
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
 class LibraryGlanceTests(_Shelf):
     """The lab's detail pane past its summary (library-glance.js): the guide's opening and the key cards."""
 
@@ -1089,7 +807,7 @@ class LibraryGlanceTests(_Shelf):
           assert.equal(libGlanceText(""), "");
         """)
 
-    def test_how_to_play_links_to_the_existing_overview_guide(self):
+    def test_how_to_play_links_to_the_guide_on_cards(self):
         self.run_js(r"""
           for (const id of ["casual/otters", "commander/giada"]) {
             const data = {guide: {sections: [{title: "Plan", markdown: "Hold up interaction."}]}};
@@ -1097,7 +815,7 @@ class LibraryGlanceTests(_Shelf):
             const href = part.querySelector("a").getAttribute("href");
             assert.equal(href, deckHref(id) + "&part=guide");
             same(deckViewOf(new URLSearchParams(href.split("?")[1])),
-              {tab: "overview", filter: "all", part: "guide"});
+              {tab: "cards", filter: "all", part: "guide"});
           }
           assert.equal(libGlancePlan({id: "casual/empty"}, {guide: {sections: []}}), null);
         """)

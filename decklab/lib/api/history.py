@@ -22,8 +22,7 @@ guarded editor.
   The texts are read in one query (inventory.deck_revisions_with_text).
 - GET /api/deck/revision?id=&revision=&version= gives one revision's list: revision is its number,
   or the full 40-64 hex git commit an imported revision came from (so a link from before the
-  database still opens). Its Sleeves and Deck box show as today's rule says, by the old
-  revision's Played by (guard.sees_kit).
+  database still opens). Pre-conversion home revisions keep their original kit privacy.
 - Every read asks guard.sees_deck first (deck_aliases.canonical_id, by the id, whose space is a
   retired deck's former space), before a revision is looked up: a deck the viewer may not see
   answers exactly as a missing one, 404 "No deck <id>" (E10-S30).
@@ -32,10 +31,11 @@ guarded editor.
   The files backend keeps no history: an empty list for an active deck.
 """
 import re
+from functools import cached_property
 
 from decklab.lib import decks, inventory, permissions, profiles, spaces
+from decklab.lib.decks import legacy_alternative
 from decklab.lib.decks.decklist import SECTIONS
-from decklab.lib.inventory import refresh
 from . import deck_aliases, guard
 from .activity import ACTOR_NAMES, SOMEONE
 from .card_lookup import _lines_json
@@ -46,6 +46,8 @@ from .library import _find_summary, check_deck_id
 
 MAX_REVISIONS = 100
 MAX_CHANGES = 60                # card changes listed per revision; the rest are counted in "more"
+_SUBSTITUTE_HEADING = re.compile(r"^#{1,6}[ \t]+(?:Owned-only version|Substitute version)[^\r\n]*", re.MULTILINE | re.IGNORECASE)
+_SUBSTITUTE_AVAILABILITY = re.compile(r"<!-- decklab:substitute-availability -->[^\r\n]*")
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 _COMMIT = re.compile(r"[0-9a-f]{40,64}")
 
@@ -139,7 +141,7 @@ def _subject(message):
     return None if message is None else message.split("\n", 1)[0].strip()
 
 
-def revision_json(rev, viewer_id, everything, people, *, space, table_refresh=False):
+def revision_json(rev, viewer_id, everything, people, *, space, table_refresh=False, kit_subject=True):
     """The server's complete message and actor rule, for both history endpoints. A public
     deck exposes no Activity rows to outsiders, so none of its change-set or migrated git
     subjects are theirs to read. Being an admin or the change's actor doesn't widen that.
@@ -154,7 +156,7 @@ def revision_json(rev, viewer_id, everything, people, *, space, table_refresh=Fa
     else:
         author = rev.actor if everything else SOMEONE
     if everything or own == space:
-        subject = _subject(rev.message_for(viewer_id, everything))
+        subject = _subject(rev.message_for(viewer_id, everything)) if kit_subject else None
     else:
         subject = "Tables refreshed" if rev.op == "M" and table_refresh else {
             "A": "Created the deck", "D": "Retired the deck"}.get(rev.op, "Saved the deck")
@@ -167,7 +169,7 @@ def revision_json(rev, viewer_id, everything, people, *, space, table_refresh=Fa
 def _table_refresh(deck, older):
     """Whether the stored text changed a generated table or substitute availability note.
     Read the actual revisions, never their free-form messages: an order or receipt may have
-    any -m subject. These are the only parts inventory.refresh rewrites, and no order id or
+    any -m subject. These are the parts older Deck Lab releases refreshed, and no order id or
     table contents are included in the summary. Unreadable/missing predecessors fail closed
     to the ordinary save summary."""
     if not deck or not older:
@@ -175,8 +177,8 @@ def _table_refresh(deck, older):
 
     def generated(parsed):
         table = parsed.spans.get("table")
-        heading = refresh.HEADING_RE.search(parsed.text)
-        note = refresh.AVAILABILITY_RE.search(parsed.text)
+        heading = _SUBSTITUTE_HEADING.search(parsed.text)
+        note = _SUBSTITUTE_AVAILABILITY.search(parsed.text)
         return (parsed.text[slice(*table)] if table else None,
                 heading.group(0) if heading else None, note.group(0) if note else None)
 
@@ -201,11 +203,15 @@ def deck_history(deck_id=None):
     people = _profiles()
     texts = [_revision_deck(rev, kind, slug, space) for rev in found]
     cards_ready = _cards_ready()
+    kit = _RevisionKit(viewer_id, everything)
     rows = []
     for i, rev in enumerate(found[:MAX_REVISIONS]):
         immediate = i + 1 < len(found) and found[i + 1].revision == rev.revision - 1
+        earlier = texts[i + 1] if immediate else None
+        previous = found[i + 1] if immediate else None
         row = revision_json(rev, viewer_id, everything, people, space=space,
-                            table_refresh=_table_refresh(texts[i], texts[i + 1]) if immediate else False)
+                            table_refresh=_table_refresh(texts[i], earlier),
+                            kit_subject=kit.subject(rev, texts[i], previous, earlier))
         # Against the nearest earlier revision that can be read (or a deletion), past any that can't.
         j = i + 1
         while j < len(found) and texts[j] is False:
@@ -216,7 +222,7 @@ def deck_history(deck_id=None):
             older, older_deck = rev, False      # nothing earlier that was read can be
         else:
             older, older_deck = None, None      # the first revision
-        row["change"] = revision_change(rev, texts[i], older, older_deck, cards_ready, skipped=j - i - 1)
+        row["change"] = revision_change(rev, texts[i], older, older_deck, cards_ready, skipped=j - i - 1, kit=kit)
         rows.append(row)
     # The save's own rule, as the editor's may_save: the viewer's (the login through the tunnel, the
     # profile the page's chooser names at home); a script naming nobody may.
@@ -225,7 +231,7 @@ def deck_history(deck_id=None):
     return deck_aliases.metadata({"id": deck_id, "title": parsed.title,
             "sha256": None if retired else deck.sha256, "revisions": rows,
             "truncated": len(found) > MAX_REVISIONS, "may_save": not retired and why is None,
-            "versions": ["target", *(["owned"] if parsed.owned is not None else [])],
+            "versions": ["target", *(["owned"] if retired and parsed.owned is not None else [])],
             "retired": retired, "may_restore": retired and _may_restore(parsed), "retired_revision": deleted},
             requested_id, deck_id)
 
@@ -304,21 +310,58 @@ def _fields(deck, hidden):
 
 
 def _holder(deck):
-    """A parsed revision as guard.sees_kit reads a holder: its id, space and Played by (a
-    DeckFile names its id deck_id, which holder_owner wouldn't find), as the deck page's."""
-    return {"id": deck.deck_id, "space": deck.space, "player": deck.player}
+    """Collection and identity of a historical deck, including a retired one."""
+    return {"id": deck.deck_id, "space": deck.space}
 
 
-def _hidden(*parsed):
-    """The header fields this viewer doesn't see: Sleeves and Deck box, unless it sees the
-    accessories of each of these revisions' decks (guard.sees_kit, by each one's Played by)."""
-    for deck in parsed:
-        if not guard.sees_kit(_holder(deck)):
-            return ("Sleeves", "Deck box")
-    return ()
+class _RevisionKit:
+    """Access to kit in a historical text, independently of whether that kit still exists."""
+
+    def __init__(self, viewer_id, script):
+        self.viewer_id = viewer_id
+        self.script = script
+
+    @cached_property
+    def lineage(self):
+        read = getattr(inventory.backend(), "historical_home_kit", None)
+        if read is not None:
+            try:
+                return read()
+            except inventory.Unavailable:
+                pass
+        # A backend without a conversion boundary or proven owners cannot grant access.
+        return None, {}, set()
+
+    def sees(self, rev, deck):
+        if self.script:
+            return True
+        if not deck:
+            return False
+        if deck.space != spaces.HOME:
+            return guard.sees_kit(_holder(deck))
+        cutoff, players, shared_readers = self.lineage
+        assigned = [value for key, value in deck.fields if key.casefold() == "played by"]
+        if not assigned and not rev.git_commit and cutoff is not None and rev.at >= cutoff:
+            return guard.sees_kit(_holder(deck))
+        if self.viewer_id not in shared_readers:
+            return False
+        if not assigned:
+            return True                    # a legacy home deck with no assignment used shared kit
+        if len(assigned) != 1 or deck.player is None:
+            return False
+        return deck.player == "either" or players.get(deck.player) == self.viewer_id
+
+    def subject(self, rev, deck, previous, older):
+        if not rev.kit or self.script or self.viewer_id != rev.actor:
+            return True                    # message_for still enforces actor-only subjects
+        if rev.op != "D" and not self.sees(rev, deck):
+            return False
+        if rev.op == "A":
+            return True
+        return previous is not None and self.sees(previous, older)
 
 
-def revision_change(rev, deck, older, older_deck, cards_ready=True, skipped=0):
+def revision_change(rev, deck, older, older_deck, cards_ready=True, skipped=0, kit=None):
     """What revision rev (deck: its parsed text, None for a deletion, False when unreadable)
     changed against the revision before it (older, with its older_deck; older None for the
     first; skipped: how many unreadable revisions between them were passed over): {kind, cards:
@@ -344,7 +387,8 @@ def revision_change(rev, deck, older, older_deck, cards_ready=True, skipped=0):
         return dict(change, kind="unreadable_before")
     cards = _list_changes("target", older_deck.target, deck.target, cards_ready)
     cards += _list_changes("owned", older_deck.owned, deck.owned, cards_ready)
-    hidden = _hidden(deck, older_deck)
+    kit = kit or _RevisionKit(*_viewer())
+    hidden = () if kit.sees(rev, deck) and kit.sees(older, older_deck) else ("Sleeves", "Deck box")
     before, after = _fields(older_deck, hidden), _fields(deck, hidden)
     fields = [{"key": key, "before": before[key], "after": after[key]} for key in after if before[key] != after[key]]
     past = cards[MAX_CHANGES:]
@@ -401,32 +445,43 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
         if stats == "1":
             raise ApiError(500, "This revision's list couldn't be read safely.") from None
         raise
-    sections = old.target if version == "target" else old.owned
-    if not old.has_decklist or sections is None:
-        raise ApiError(404, "This revision has no selected list")
+    sections = (old.target if old.has_decklist else None) if version == "target" else old.owned
     if stats == "1":
+        if sections is None:
+            raise ApiError(404, "This revision has no selected list")
         from .comparison_lists import snapshot
         answer = snapshot(sections, {"id": deck_id, "title": old.title, "kind": kind,
                                     "format": old.format, "colors": None}, version,
                           {"kind": "revision", "revision": number,
                            "date": rev.at.astimezone().isoformat(timespec="seconds"),
                            "bracket_note": "Bracket judged using today's card data and Commander lists."})
-        answer["versions"] = ["target", *(["owned"] if old.owned is not None else [])]
+        answer["versions"] = [name for name, present in (("target", old.has_decklist), ("owned", old.owned is not None))
+                              if present]
         return deck_aliases.metadata(answer, requested_id, deck_id)
     warnings = []
-    # The Sleeves and Deck box lines only for those who see the deck's owner's accessories.
-    hidden = () if guard.sees_kit(_holder(old)) else ("Sleeves", "Deck box")
     viewer_id, everything = _viewer()
-    # The list already reads adjacent texts at once; a single-revision request needs its
-    # immediate predecessor only for an outsider's generated-table summary.
+    kit = _RevisionKit(viewer_id, everything)
+    hidden = () if kit.sees(rev, old) else ("Sleeves", "Deck box")
     people = _profiles()
     viewer = people.get(viewer_id)
     own = (viewer.get("space") or spaces.HOME) if viewer else None
-    older = inventory.deck_revision(deck_id, number - 1) if not everything and own != space and number > 1 else None
-    table_refresh = _table_refresh(old, _revision_deck(older, kind, slug, space)) if older else False
-    return deck_aliases.metadata({"id": deck_id, "revision": number, "version": version, "title": old.title,
-            "sections": _lines_json(sections, warnings),
+    need_previous = not everything and (own != space or rev.kit and viewer_id == rev.actor)
+    older = inventory.deck_revision(deck_id, number - 1) if need_previous and number > 1 else None
+    previous_deck = _revision_deck(older, kind, slug, space) if older else None
+    table_refresh = _table_refresh(old, previous_deck)
+    own_space = everything or own == space
+    alternative = legacy_alternative.archive(old, own_space=own_space)
+    archived_table = old.archived_table if own_space else None
+    if sections is None and (version != "target" or alternative is None and archived_table is None):
+        raise ApiError(404, "This revision has no selected list")
+    answer = {"id": deck_id, "revision": number, "version": version, "title": old.title,
+            "sections": _lines_json(sections or {}, warnings), "legacy_alternative": alternative,
             "fields": {key: None if key in hidden else old.get_field(key) for key in decks.OWNED_FIELDS},
-            "history": revision_json(rev, viewer_id, everything, people, space=space, table_refresh=table_refresh),
-            "current": None if retired else edit_view(deck_id), "retired": retired, "warnings": warnings},
-            requested_id, deck_id)
+            "history": revision_json(rev, viewer_id, everything, people, space=space, table_refresh=table_refresh,
+                                    kit_subject=kit.subject(rev, old, older, previous_deck)),
+            "current": None if retired else edit_view(deck_id), "retired": retired, "warnings": warnings}
+    if sections is None:
+        answer["has_list"] = False
+    if archived_table is not None:
+        answer["archived_table"] = archived_table
+    return deck_aliases.metadata(answer, requested_id, deck_id)

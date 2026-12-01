@@ -335,8 +335,11 @@ class CancelTests(RunnerTestCase):
         self.assertFalse(runner.cancel("b"))            # already over
         # A new run for the key starts afresh.
         again = self.gate(result="again")
+        replacement = runner.submit("b", again, rerun=True)
+        self.assertNotEqual(b.stop_handle, replacement.stop_handle)
+        self.assertFalse(runner.cancel("b", expected=b))
         again.release()
-        self.assertEqual(self.finish(runner, runner.submit("b", again, rerun=True))["result"], "again")
+        self.assertEqual(self.finish(runner, replacement)["result"], "again")
 
     def test_a_running_job_stops_at_its_next_report(self):
         runner = self.runner(max_running=1)

@@ -1,21 +1,20 @@
-"""Tests for E3-S39, Try a precon before buying it: decklab.lib.decks.trial (the Trial header line,
-kept by every save but a status change), the library summary's "trial", and
-decklab.lib.api.precon_trial (GET/POST /api/precons/trial and POST /api/precons/trial/keep), plus
-Add a precon's "trials" answer and the command line's line about them.
+"""Compatibility checks for stored precon trials, including explicit conversion and owned imports.
 
-MTGJSON is never reached (test_precons' fixture lists in the sandbox's cache) and nothing is
-written outside the sandbox's files. Runs in test_collection_edit's sandbox (roles, the user2
-and user3 spaces).
-
-Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_precon_trial
+The file-backed fixtures recreate an older deck with its Trial header, independent of the
+current precon importer. The published lists and card data come from the disposable sandbox.
 """
-import contextlib
-import io
+import json
 import unittest
+from unittest import mock
 
-from decklab.lib import decks
+from decklab.lib import decks, inventory
+from decklab.lib.api import field_page, gauntlet_history
 from decklab.lib.api import precon_trial as api
 from decklab.lib.api import precons as add
+from decklab.lib.api import shopping_combined
+from decklab.lib.forge import field, gauntlet
+from decklab.tests.test_api import _write
+from decklab.tests.test_forge import stored as stored_games
 from decklab.tests.test_precons import PreconTestCase, card
 
 # A 60-card Theme Deck: casual, and big enough to test against the 60-card field and gauntlet.
@@ -25,7 +24,7 @@ BIG_ELVES = {"data": {
                   card("Forest", "FDN", "280", 52)],
 }}
 
-TEXT = """# Trial Deck
+TEXT = """# Big Elves
 
 - **Format:** Casual 60-card, 1v1
 - **Status:** idea
@@ -35,8 +34,14 @@ TEXT = """# Trial Deck
 
 ```
 Deck
-4 Llanowar Elves
+4 Llanowar Elves (FDN) 227
+4 Elvish Mystic (CMM) 648
+52 Forest
 ```
+
+## Notes
+
+Keep the opening-hand test results with this list.
 """
 
 
@@ -46,15 +51,12 @@ def parsed(text=TEXT, kind="casual"):
 
 class TrialLineTests(unittest.TestCase):
 
-    def test_parse_and_format(self):
+    def test_parse_trial_file(self):
         self.assertEqual(decks.parse_trial("precon BigElves_TST"), "BigElves_TST")
         self.assertEqual(decks.parse_trial("  precon   BigElves_TST "), "BigElves_TST")
         for value in (None, "", "precon", "BigElves_TST", "precon ../escape", "precon a b", "product X"):
             with self.subTest(value=value):
                 self.assertIsNone(decks.parse_trial(value))
-        self.assertEqual(decks.format_trial("BigElves_TST"), "precon BigElves_TST")
-        with self.assertRaises(ValueError):
-            decks.format_trial("../escape")
 
     def test_a_trial_is_an_idea_deck_with_the_line(self):
         self.assertEqual(decks.trial_of(parsed()), "BigElves_TST")
@@ -63,16 +65,13 @@ class TrialLineTests(unittest.TestCase):
         self.assertIsNone(decks.trial_of(parsed(TEXT.replace("precon BigElves_TST", "precon ../x"))))
         self.assertIsNone(decks.trial_of(parsed(TEXT.replace("- **Trial:** precon BigElves_TST\n", ""))))
 
-    def test_set_trial_adds_replaces_and_removes_only_its_line(self):
-        deck = parsed()
-        decks.set_trial(deck, "BigElves_TST")
-        self.assertEqual(decks.render_deck_file(deck), TEXT)            # a no-op keeps it verbatim
-        decks.set_trial(deck, "Other_TST")
-        self.assertIn("- **Trial:** precon Other_TST\n", decks.render_deck_file(deck))
-        decks.set_trial(deck, None)
-        self.assertEqual(decks.render_deck_file(deck), TEXT.replace("- **Trial:** precon BigElves_TST\n", ""))
-        decks.set_trial(deck, "BigElves_TST")
-        self.assertIn("- **Status:** idea\n- **Trial:** precon BigElves_TST\n", decks.render_deck_file(deck))
+    def test_remove_trial_strips_only_its_headers(self):
+        expected = TEXT.replace("- **Trial:** precon BigElves_TST\n", "")
+        for text in (TEXT, expected, TEXT.replace("- **Trial:**", "- **Trial:** precon Other_TST\n- **Trial:**")):
+            with self.subTest(text=text):
+                deck = parsed(text)
+                decks.remove_trial(deck)
+                self.assertEqual(decks.render_deck_file(deck), expected)
 
     def test_a_status_other_than_idea_ends_the_trial(self):
         deck = parsed()
@@ -93,123 +92,11 @@ class TrialApiTestCase(PreconTestCase):
         super().setUp()
         self.listed("BigElves_TST", BIG_ELVES, kind="Theme Deck")
 
-    def start(self, profile="user2", space="user2", file="BigElves_TST", **data):
-        with self.as_(profile):
-            return self.call(api.start_trial, profile, space=space, file=file, **data)
-
-    def view(self, profile="user2", space="user2", file="BigElves_TST"):
-        with self.as_(profile):
-            return api.trial_view(file, space)
-
-    def deck_text(self, deck_id):
-        space, kind, slug = deck_id.split("/") if deck_id.count("/") == 2 else ("home", *deck_id.split("/"))
+    def saved_trial(self, space="user2", title="Big Elves"):
         folder = self.box.magic if space == "home" else self.box.magic / "people" / space
-        return (folder / "decks" / kind / f"{slug}.md").read_text(encoding="utf-8")
-
-
-class TrialViewTests(TrialApiTestCase):
-
-    def test_a_testable_precon_with_no_trial_yet(self):
-        view = self.view()
-        self.assertEqual(view["deck"]["file"], "BigElves_TST")
-        self.assertEqual((view["kind"], view["title"], view["cards"]), ("casual", "Big Elves", 60))
-        self.assertEqual((view["trial"], view["owned_deck"], view["may_create"]), (None, None, True))
-        self.assertEqual((view["testable"], view["why_not_testable"]), (True, None))
-
-    def test_a_commander_precon_is_testable_and_a_small_list_isnt(self):
-        dinos = self.view(file="TestDinos_TST")
-        self.assertEqual((dinos["kind"], dinos["title"], dinos["testable"]), ("commander", "Ghalta: Test Dinos", True))
-        elves = self.view(file="ElfTheme_TST")
-        self.assertEqual((elves["kind"], elves["testable"]), ("casual", False))
-        self.assertEqual(elves["why_not_testable"], "Its 8-card list is too small to test against 60-card decks.")
-
-    def test_it_names_a_trial_the_viewer_sees(self):
-        made = self.start()
-        self.assertEqual(self.view()["trial"], {"id": made["id"], "title": "Big Elves"})
-        # Another space's trial of the same precon is never named.
-        self.assertIsNone(self.view("user3", "user3")["trial"])
-
-    def test_a_space_the_viewer_cant_see_or_a_bad_file(self):
-        for profile, space in (("user2", "user3"), ("matt", "user2"), ("user2", "home")):
-            with self.subTest(profile=profile, space=space):
-                self.assertApiError(403, self.view, profile, space)
-        self.assertApiError(404, self.view, file="Nothing_TST")
-        self.assertApiError(400, self.view, file="../escape")
-        with self.as_("user1"):
-            self.assertFalse(api.trial_view("BigElves_TST", "home")["trial"])
-
-
-class StartTrialTests(TrialApiTestCase):
-
-    def test_a_trial_deck_in_the_members_own_space(self):
-        before = self.rows("user2")
-        made = self.start()
-        self.assertEqual(made["id"], "user2/casual/big-elves")
-        self.assertEqual(self.rows("user2"), before)            # nothing goes into the collection
-        self.assertEqual(self.last_write(), ("new deck Big Elves", "User2"))
-        text = self.deck_text(made["id"])
-        self.assertIn("- **Status:** idea\n", text)
-        self.assertIn("- **Trial:** precon BigElves_TST\n", text)
-        self.assertIn("A trial of the Big Elves precon (Test Commander, Theme Deck), which this space doesn't own, "
-                      "made on 2026-10-10 by User2 to test it in Forge against our decks and popular decks before "
-                      "buying it.", text)
-        self.assertIn("Add a precon offers to remove it once it's bought. The list is MTGJSON's.", text)
-        summary = decks.find_summary(made["id"])
-        self.assertEqual((summary["trial"], summary["status"]), ("BigElves_TST", "idea"))
-        # The deck page's summary carries it too.
-        from decklab.lib.api import deck_page
-        with self.as_("user2"):
-            self.assertEqual(deck_page.deck_view(made["id"])["summary"]["trial"], "BigElves_TST")
-
-    def test_a_home_member_at_home_and_a_title(self):
-        made = self.start("user1", "home", title="Her Trial")
-        self.assertEqual(made["id"], "casual/her-trial")
-        self.assertIn("- **Played by:** wife", self.deck_text(made["id"]))
-
-    def test_a_second_trial_is_409_with_the_existing_one(self):
-        made = self.start()
-        before = self.writes_made()
-        error = self.assertApiError(409, self.start, title="Another")
-        self.assertEqual(error.extra, {"existing": made["id"]})
-        self.assertEqual(self.writes_made(), before)
-        # Another precon, or another space's trial of this one, is no conflict.
-        self.start(file="TestDinos_TST")
-        self.start("user3", "user3")
-
-    def test_a_taken_title_is_409_with_the_conflict(self):
-        with self.as_("user2"):
-            from decklab.lib.api import precon_coverage
-            self.call(precon_coverage.start_deck, "user2", space="user2", file="ElfTheme_TST", title="Big Elves")
-        error = self.assertApiError(409, self.start)
-        self.assertEqual(error.extra["conflict"]["id"], "user2/casual/big-elves")
-
-    def test_refused_as_creating_a_deck_is(self):
-        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2")):
-            with self.subTest(profile=profile, space=space):
-                before = self.writes_made()
-                error = self.assertApiError(403, self.start, profile, space)
-                self.assertEqual(error.extra, {})
-                self.assertEqual(self.writes_made(), before)
-
-    def test_signed_out_is_refused(self):
-        before = self.writes_made()
-        from decklab.lib.api.common import ApiError
-        with self.as_(None):
-            for body in (b'{"file": "BigElves_TST"}', b'{"profile": null, "file": "BigElves_TST"}'):
-                with self.subTest(body=body), self.assertRaises(ApiError) as caught:
-                    api.start_trial(body)
-                self.assertIn(caught.exception.status, (400, 403))
-        self.assertEqual(self.writes_made(), before)
-
-    def test_not_testable_or_unmatched_cards_is_400(self):
-        before = self.writes_made()
-        error = self.assertApiError(400, self.start, file="ElfTheme_TST")
-        self.assertIn("too small to test against 60-card decks", str(error))
-        error = self.assertApiError(400, self.start, file="Unfinished_TST")
-        self.assertTrue(error.extra["problems"])
-        self.assertIn("A trial can't be made of Unfinished yet", str(error))
-        self.assertEqual(self.writes_made(), before)
-        self.assertApiError(404, self.start, file="Nothing_TST")
+        slug = decks.title_slug(title)
+        _write(folder / "decks" / "casual" / f"{slug}.md", TEXT.replace("# Big Elves", f"# {title}"))
+        return f"casual/{slug}" if space == "home" else f"{space}/casual/{slug}"
 
 
 class KeepTrialTests(TrialApiTestCase):
@@ -219,77 +106,103 @@ class KeepTrialTests(TrialApiTestCase):
             return self.call(api.keep_trial, profile, id=deck_id, expected_sha=sha)
 
     def test_keep_removes_only_the_trial_line(self):
-        made = self.start()
-        text = self.deck_text(made["id"])
-        answer = self.keep(made["id"], made["sha256"])
-        after = self.deck_text(made["id"])
-        self.assertEqual(after, text.replace("- **Trial:** precon BigElves_TST\n", ""))
-        self.assertEqual(answer, {"ok": True, "id": made["id"], "sha256": decks.text_sha(after)})
-        self.assertEqual(self.last_write(), ("keep Big Elves as a deck idea, no longer a trial", "User2"))
-        self.assertIsNone(decks.find_summary(made["id"])["trial"])
-        # Not a trial any more: 400.
-        self.assertApiError(400, self.keep, made["id"], answer["sha256"])
+        for space, owner in (("home", "matt"), ("user2", "user2")):
+            with self.subTest(space=space):
+                deck_id = self.saved_trial(space)
+                before = inventory.current()
+                old = before.deck(deck_id)
+                with self.as_(owner):
+                    self.assertApiError(400, shopping_combined.combined_view, deck_id)
+                    answer = self.keep(deck_id, old.sha256, owner)
+                    shopping = shopping_combined.combined_view()
+                self.assertIn(deck_id, [deck["id"] for deck in shopping["choices"]])
+                after = inventory.current()
+                expected = TEXT.replace("- **Trial:** precon BigElves_TST\n", "")
+                self.assertEqual(after.deck(deck_id).data.decode(), expected)
+                self.assertEqual(answer, {"ok": True, "id": deck_id, "sha256": decks.text_sha(expected)})
+                self.assertIsNone(decks.find_summary(deck_id)["trial"])
+                self.assertEqual(after.collection(space), before.collection(space))
+                self.assertApiError(400, self.keep, deck_id, answer["sha256"], owner)
+
+    def test_saved_outside_result_follows_the_converted_deck(self):
+        deck_id = self.saved_trial()
+        with self.as_("user2"):
+            _, entry = field_page._field_entry(self.box.forge, deck_id, "target")
+        sha, sample = entry["card_sha"], "sample:0123456789ab"
+        cards = {"Main": [[4, "Elvish Mystic"], [52, "Forest"], [4, "Llanowar Elves"]]}
+        result = stored_games([(0, "win", 0), (1, "win", 1)], cards_a=cards)
+        mine, opponent = result["sides"]
+        mine.update(card_sha=sha, card_count=60)
+        mine["seen_as"][0].update(id=deck_id, title="Big Elves")
+        opponent["seen_as"][0].update(id="gauntlet:forge/duels/bears", title="Bears")
+        folder = self.box.data / "gauntlet-results"
+        _write(folder / f"{result['key']}.json", json.dumps(result))
+        note = {"sample": sample, "deck": {"id": deck_id, "version": "target"},
+                "when": result["updated"], "played": 2, "per_opponent": {result["key"]: 2}}
+        _write(field._notes_path(entry, folder, space="user2"), json.dumps({"runs": [note]}))
+
+        def read_receipt():
+            index = gauntlet_history.history_view(deck_id, archive="samples")
+            detail = gauntlet_history.history_view(deck_id, archive=sample, list_sha=sha)
+            return index, detail
+
+        with mock.patch.object(gauntlet, "RESULTS_DIR", folder):
+            with self.as_("user2"):
+                index, detail = read_receipt()
+                receipt, = index["samples"]
+                self.assertEqual((receipt["list_sha"], receipt["games_added"], receipt["current"]), (sha, 2, True))
+                row, = detail["opponents"]
+                self.assertEqual((row["title"], row["games"], detail["cards"]), ("Bears", 2, cards))
+                self.keep(deck_id, inventory.current().deck(deck_id).sha256)
+                self.assertEqual(read_receipt(), (index, detail))
+            with self.as_("user3"):
+                self.assertApiError(404, gauntlet_history.history_view, deck_id, archive="samples")
+                self.assertApiError(404, gauntlet_history.history_view, deck_id, archive=sample, list_sha=sha)
 
     def test_a_stale_sha_another_space_or_no_edit_right(self):
-        made = self.start()
-        before = self.writes_made()
-        self.assertApiError(409, self.keep, made["id"], "0" * 64)
-        self.assertApiError(404, self.keep, made["id"], made["sha256"], "user3")
-        self.assertApiError(400, self.keep, made["id"], "short")
-        self.assertEqual(self.writes_made(), before)
-        home = self.start("matt", "home")            # Played by user: Matt's
-        self.assertApiError(403, self.keep, home["id"], home["sha256"], "user1")
+        deck_id = self.saved_trial()
+        sha = inventory.current().deck(deck_id).sha256
+        home = self.saved_trial("home")
+        home_sha = inventory.current().deck(home).sha256
+        before = self.magic_files()
+        self.assertApiError(409, self.keep, deck_id, "0" * 64)
+        self.assertApiError(404, self.keep, deck_id, sha, "user3")
+        self.assertApiError(400, self.keep, deck_id, "short")
+        self.assertApiError(403, self.keep, home, home_sha, "user1")
+        self.assertEqual(self.magic_files(), before)
+        self.assertEqual(self.writes_made(), 0)
 
 
 class AddAfterTrialTests(TrialApiTestCase):
 
-    def test_add_a_precon_names_its_trials(self):
-        trial = self.start("user2", "user2", file="TestDinos_TST", title="Dinos Trial")
+    def test_long_precon_title_leaves_room_for_the_owned_deck_suffix(self):
+        title = "Big Elves and Their Allies from the Old Forest Beyond the Northern Mountains"
+        self.listed("BigElves_TST", {"data": {**BIG_ELVES["data"], "name": title}}, kind="Theme Deck")
+        trial_id = self.saved_trial(title=title)
         with self.as_("user2"):
-            planned = add.plan_add("user2", "TestDinos_TST", None, None, {"id": "user2", "name": "User2",
-                                                                           "role": "member", "space": "user2"},
-                                   "User2")
-        self.assertEqual(planned["trials"], [{"id": trial["id"], "title": "Dinos Trial"}])
-        with self.as_("user2"):
-            answer = self.add("TestDinos_TST", "user2")
-        self.assertEqual(answer["trials"], [{"id": trial["id"], "title": "Dinos Trial"}])
-        # The bought deck is built and no trial; the trial stays until it's retired.
-        self.assertIsNone(decks.find_summary(answer["deck"]["id"])["trial"])
+            answer = self.add("BigElves_TST", "user2")
+            again = add.precon_preview("BigElves_TST", "user2")
+        self.assertNotEqual(answer["deck"]["id"], trial_id)
+        self.assertTrue(answer["deck"]["id"].endswith("-2"))
+        self.assertTrue(again["title"].endswith(" 3"))
+        self.assertIsNone(again["exists"])
+
+    def test_importing_an_owned_precon_preserves_the_earlier_trial(self):
+        trial_id = self.saved_trial()
+        old = inventory.current().deck(trial_id)
         with self.as_("user3"):
-            self.assertEqual(self.add("TestDinos_TST", "user3")["trials"], [])
-
-    def test_a_trial_with_the_default_title_leaves_add_a_precon_a_free_one(self):
-        trial = self.start("user2", "user2", file="TestDinos_TST")
-        self.assertEqual(trial["title"], "Ghalta: Test Dinos")          # Add a precon's own suggestion
+            own_preview = add.precon_preview("BigElves_TST", "user3")
+            self.assertEqual((own_preview["title"], own_preview["exists"]), ("Big Elves", None))
         with self.as_("user2"):
-            preview = add.precon_preview("TestDinos_TST", "user2")
-            self.assertEqual((preview["title"], preview["exists"]), ("Ghalta: Test Dinos 2", None))
-            answer = self.add("TestDinos_TST", "user2")
-            self.assertEqual(answer["trials"], [{"id": trial["id"], "title": "Ghalta: Test Dinos"}])
-            self.assertEqual(answer["deck"]["id"], "user2/commander/ghalta-test-dinos-2")
-            again = add.precon_preview("TestDinos_TST", "user2")      # while the trial stays, a free one again
-        self.assertEqual((again["title"], again["exists"]), ("Ghalta: Test Dinos 3", None))
-
-    def test_coverage_says_whether_it_can_be_tried(self):
-        from decklab.lib.api import precon_coverage
-        with self.as_("user2"):
-            big = precon_coverage.coverage_deck("BigElves_TST", "user2")
-            small = precon_coverage.coverage_deck("ElfTheme_TST", "user2")
-        self.assertEqual((big["testable"], big["why_not_testable"]), (True, None))
-        self.assertEqual((small["testable"], small["why_not_testable"]),
-                         (False, "Its 8-card list is too small to test against 60-card decks."))
-
-    def test_the_command_line_says_to_retire_it(self):
-        from decklab.db.__main__ import main
-        trial = self.start("user2", "user2", file="TestDinos_TST", title="Dinos Trial")
-        out, err = io.StringIO(), io.StringIO()
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            code = main(["collection", "add-precon", "TestDinos_TST", "--space", "user2", "-m", "bought it"])
-        self.assertEqual(code, 0, err.getvalue())
-        lines = out.getvalue().rstrip().splitlines()
-        self.assertEqual(lines[-1], f"The trial deck {trial['id']} of this precon is still in the library: "
-                                    "retire it on its deck page.")
-        self.assertTrue(lines[-2].startswith("Added "))
+            preview = add.precon_preview("BigElves_TST", "user2")
+            self.assertEqual((preview["title"], preview["exists"]), ("Big Elves 2", None))
+            answer = self.add("BigElves_TST", "user2")
+        self.assertEqual(answer["deck"]["id"], "user2/casual/big-elves-2")
+        self.assertEqual(answer["collection"]["added"]["cards"], 8)
+        self.assertNotIn("trials", answer)
+        bought = decks.find_summary(answer["deck"]["id"])
+        self.assertEqual((bought["status"], bought["trial"]), ("built", None))
+        self.assertEqual(inventory.current().deck(trial_id), old)
 
 
 if __name__ == "__main__":

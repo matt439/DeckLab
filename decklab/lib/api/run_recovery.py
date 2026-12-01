@@ -83,14 +83,9 @@ def _engine(forge, *, read_only=False):
 def _canonical(kind, request, run, profile):
     data = copy.deepcopy(request)
     data["profile"] = profile["id"]
-    if kind in ("field", "group", "gauntlet"):
-        data.update(id=run.entry["id"], version=run.entry["version"], budget=run.budget,
-                    expected_card_sha=run.entry["card_sha"])
-        if kind == "gauntlet":
-            data = {key: data[key] for key in ("profile", "id", "version", "budget", "expected_card_sha")}
-            data["sample"] = run.full["id"]
-        elif kind == "group":
-            data["opponents"] = [entry["id"] + "@" + entry["version"] for entry in run.chosen]
+    if kind == "gauntlet":
+        data = {"profile": profile["id"], "id": run.entry["id"], "version": run.entry["version"], "budget": run.budget,
+                "expected_card_sha": run.entry["card_sha"], "sample": run.full["id"]}
     elif kind == "variant":
         data.update(id=run.base["id"], version=run.version, mode=run.mode)
         if isinstance(run.against, str) and run.against.startswith("gauntlet:"):
@@ -138,24 +133,16 @@ def _prepare(forge, kind, run, profile, request):
         remaining = plan["remaining"]
         work = {"games": remaining, "approximate": False}
         extras = {"pod_key": run.key, "target": run.games}
-    elif kind in ("field", "group", "gauntlet"):
+    elif kind == "gauntlet":
         base = run.entry
-        if kind == "gauntlet":
-            plan = run.g.plan(run.entry, run.sample, run.budget)
-        else:
-            options = dict(run.options)
-            if kind == "group":
-                options["opponent_entries"] = run.chosen
-            plan = forge.field.plan(run.entry, run.budget, **options)
+        plan = run.g.plan(run.entry, run.sample, run.budget)
         opponents = [pair["opponent"] for pair in plan["pairs"]]
         refs = _refs([run.entry, *opponents], forge, engine)
         keys = sorted(pair["key"] for pair in plan["pairs"])
         target = plan["per_opponent"]
         remaining = plan["new_games"]
         work = {"games": remaining, "approximate": True}
-        extras = {"target": target, "pair_keys": keys, "budget": run.budget}
-        if kind == "gauntlet":
-            extras["sample"] = run.sample["id"]
+        extras = {"target": target, "pair_keys": keys, "budget": run.budget, "sample": run.sample["id"]}
     else:
         base = run.base
         from . import variant_page
@@ -242,13 +229,21 @@ def submit(forge, kind, run, profile, request, key, *, rerun=True):
 
 
 def _dispatch(kind, request):
+    body = json.dumps(request).encode("utf-8")
+    if kind in ("field", "group"):
+        raise ApiError(409, "Household field and custom opponent runs are retired. Saved games are kept.")
     if kind == "pods":
         from . import forge_pods
-        return forge_pods.run_pods(json.dumps(request).encode("utf-8"))
-    from . import field_group, field_page, gauntlet_page, variant_page
-    functions = {"field": field_page.run_field, "group": field_group.run_group, "gauntlet": gauntlet_page.run_gauntlet,
-                 "variant": variant_page.run_variant, "variant_more": variant_page.more_variant}
-    return functions[kind](json.dumps(request).encode("utf-8"))
+        return forge_pods.run_pods(body)
+    if kind == "gauntlet":
+        from . import gauntlet_page
+        return gauntlet_page.run_gauntlet(body, resume_saved=True)
+    from . import variant_page
+    if kind == "variant":
+        return variant_page.run_variant(body, resume_saved=True)
+    if kind == "variant_more":
+        return variant_page.more_variant(body)
+    raise ApiError(409, "This type of run cannot be resumed.")
 
 
 def _preview(record):
@@ -311,11 +306,22 @@ def _offer(record, profile):
     label = "Unfinished " + LABELS[record["kind"]]
     if isinstance(title, str) and title:
         label += ": " + title[:160]
+    link = None
     if record["kind"] == "pods":
         key = record["manifest"].get("pod_key")
-        link = "#/forge-pods?key=" + key if isinstance(key, str) and SHA.fullmatch(key) else None
-    else:
-        link = "#/deck?id=" + quote(base["id"], safe="") if isinstance(base.get("id"), str) else None
+        if isinstance(key, str) and SHA.fullmatch(key):
+            link = "#/forge-pods?key=" + key
+    elif record["kind"] in ("variant", "variant_more"):
+        test = record["manifest"].get("test")
+        if isinstance(test, str) and SHA.fullmatch(test):
+            link = "#/variant?test=" + test
+    elif isinstance(base.get("id"), str):
+        link = "#/deck?id=" + quote(base["id"], safe="") + "&tab=analysis"
+        if record["kind"] == "gauntlet":
+            link += "&part=gauntlet"
+            sample = record["request"].get("sample")
+            if isinstance(sample, str):
+                link += "&gsample=" + quote(sample, safe="")
     return {"id": record["id"], "kind": record["kind"], "title": label, "created": record["created"],
             "may_resume": may, "why_not": why,
             "link": link}

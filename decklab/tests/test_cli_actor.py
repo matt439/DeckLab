@@ -57,7 +57,6 @@ WRITES = [
     ("deck", "push", "casual/test", "deck.md", "--expect", "1", "-m", "Save"),
     ("deck", "new", "casual", "test", "--from", "deck.md", "-m", "Create"),
     ("deck", "delete", "casual/test", "--expect", "1", "-m", "Remove", "--reason", "Gone"),
-    ("deck", "tables", "--apply"),
     ("accessories", "add", "--kind", "playmat", "--name", "Mat", "--expect", "none", "-m", "Add"),
     ("accessories", "edit", "mat", "--expect", "a" * 12, "-m", "Edit"),
     ("accessories", "remove", "mat", "--expect", "a" * 12, "-m", "Remove", "--reason", "Gone"),
@@ -141,11 +140,10 @@ class CommandTests(ApiTestCase):
             self.succeed("image", "put", "mat.png", picture, "-m", "Picture")
             self.succeed("deck", "new", "casual", "actor-test", "--from", deck, "-m", "Build")
             self.succeed("collection", "merge", cards, "-m", "Trade")
-            self.succeed("deck", "tables", "--apply", "-m", "Refresh")
         calls = apply.call_args_list
         self.assertEqual([call.args[0].kind for call in calls], [
             "watchlist.set", "order.add", "product.add", "receipt.receive", "tokens.add", "accessory.add",
-            "image.put", "deck.create", "collection.import", "deck.update_tables"])
+            "image.put", "deck.create", "collection.import"])
         self.assertTrue(all(call.args[1] == state.Actor("matt", "Matt", None, "cli") for call in calls))
 
     def test_unknown_actor_is_refused_without_an_audited_write(self):

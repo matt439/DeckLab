@@ -1,10 +1,7 @@
-"""Bounded cached-shop inputs for explicit reference/target reviews; never a shop request."""
-import hashlib
-import json
+"""Bounded cached-shop inputs for explicit reference reviews; never a shop request."""
 import os
 
 from decklab.lib import cards, config, pricing_setting, shops, state
-from decklab.lib.inventory.model import QUEUE_FIELDS
 from decklab.lib.state import pricing as pricing_rules
 
 from .shop_references import Unconfirmed
@@ -34,28 +31,6 @@ def context(*, fresh=True):
         raise Unconfirmed("The saved shop inputs couldn't be confirmed") from None
     return {"preference": record.get("listing_preferences"), "adapters": {adapter.key: adapter for adapter in enabled},
             "data": data}
-
-
-def receipt(row, source):
-    """Even a target without an eligible quote reviews the actual unchanged cache context."""
-    name = str(row.get("name") or "").casefold()
-    entries = {}
-    for key, snapshot in source["data"].items():
-        if snapshot is None:
-            entries[key] = None
-            continue
-        if not isinstance(snapshot, dict) or not isinstance(snapshot.get("cards"), dict):
-            raise Unconfirmed("The saved shop inputs couldn't be confirmed")
-        entries[key] = {"shop": snapshot.get("shop"), "site": snapshot.get("site"), "version": snapshot.get("version"),
-                        "entries": {written: entry for written, entry in snapshot["cards"].items()
-                                    if isinstance(written, str) and written.casefold() == name}}
-    value = {"row": {key: str(row.get(key) or "") for key in QUEUE_FIELDS}, "sources": entries,
-             "preference": source["preference"], "enabled": sorted(source["adapters"])}
-    try:
-        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False).encode("utf-8")
-    except (ValueError, TypeError, UnicodeError):
-        raise Unconfirmed("The saved shop inputs couldn't be confirmed") from None
-    return hashlib.sha256(raw).hexdigest()
 
 
 def confirm_printing(name, code, number, finish):

@@ -266,7 +266,9 @@ class DatesTests(HistoryCase):
                 revision(GRUUL, 3, _text(9), at=_at(3)),
                 revision(GRUUL, 4, _text(9) + "\n| Table |\n", at=_at(4))]
         self.history({GRUUL: revs})
-        summary, entry = gauntlet_history.field_page._field_entry(self.forge, GRUUL, "owned")
+        summary, _, entry = gauntlet_history.field_page._field_list(self.forge, GRUUL, "owned", archived=True)
+        archived = self.timeline(version="owned")
+        self.assertFalse(archived["lists"][0]["current"])
         dates = {}
         found, _, _ = gauntlet_before._earlier(self.forge, summary, entry, dates)
         self.assertEqual(found, [])
@@ -290,6 +292,10 @@ class PrivacyTests(HistoryCase):
         with mock.patch.object(inventory, "deck_revisions_with_text", side_effect=AssertionError("read")):
             self.assertEqual(self.timeline("user2", GRUUL), 404)
             self.assertEqual(self.timeline("matt", R_ELVES), 404)
+            for deck, viewer in ((GRUUL, "user2"), (R_ELVES, "matt")):
+                with self.subTest(deck=deck):
+                    self.assertEqual(self.call(viewer, gauntlet_history.history_view, deck, archive="samples"), 404)
+                    self.assertEqual(self.call(viewer, gauntlet_history.history_view, deck, archive="invalid"), 404)
         self.assertEqual(self.g.views, [])
 
     def test_no_revision_actor_message_or_other_deck_in_the_answer(self):

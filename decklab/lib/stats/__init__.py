@@ -5,7 +5,6 @@ deck rules and the minimum Commander Bracket.
 
 Usage (from the repo root):
     python -m decklab.lib.stats casual/gruul-ramp       a summary of one deck
-        [--owned]      the deck file's owned-only list instead of the target list
         [--json]       the whole result as JSON
     python -m decklab.lib.stats --all [--pairings]      headline numbers for every deck
     Exit codes: 0 done; 1 a deck that can't be found or read (with --all it's skipped, with a
@@ -553,7 +552,6 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m decklab.lib.stats",
                                      description="Deck stats for a Deck Lab deck.")
     parser.add_argument("deck_id", nargs="?", help='e.g. casual/gruul-ramp, "pairing/cats+elves"')
-    parser.add_argument("--owned", action="store_true", help="the owned-only list")
     parser.add_argument("--json", action="store_true", help="print the whole result as JSON")
     parser.add_argument("--all", action="store_true", help="headline numbers for every deck")
     parser.add_argument("--pairings", action="store_true", help="with --all: the 45 Beginner Box pairings too")
@@ -605,7 +603,7 @@ def _run(args):
         if summary.get("error"):
             print(f"{args.deck_id} can't be read: {summary['error']}", file=sys.stderr)
             return 1
-        result = deck_stats(decks.load_deck(summary["id"], "owned" if args.owned else "target"),
+        result = deck_stats(decks.load_deck(summary["id"], "target"),
                             decks.engine_kind(summary))
     except _DECK_ERRORS as e:
         print(e, file=sys.stderr)

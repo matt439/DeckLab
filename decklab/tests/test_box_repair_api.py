@@ -39,6 +39,20 @@ class BoxRepairCase(BoxCheckCase):
 
 
 class BoxRepairApiTests(BoxRepairCase):
+    def test_member_repair_counts_and_updates_only_its_collection(self):
+        body = self.payload()
+        deck_id = self.member_box()
+        body.update(id=deck_id, profile="user2", expect=inventory.current().deck(deck_id).sha256,
+                    extras=[{"section": "Deck", "name": POISON, "quantity": 1}])
+        home = self.record().sha256
+        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
+            preview = self.repair(body)
+            self.assertEqual([(r["name"], r["owned"], r["short"]) for r in preview["held"]], [(POISON, 0, 1)])
+            saved = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+            self.assertTrue(saved["saved"])
+            self.assertEqual(self.record().sha256, home)
+            self.assertEqual(next(h.cards[POISON] for h in pool.load_pool("user2").in_use if h.id == deck_id), 1)
+
     def test_preview_writes_nothing_and_shows_the_corrected_build(self):
         body = self.found(self.payload(), "Deck", ELF, 3)
         body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 1}]
@@ -110,21 +124,26 @@ class BoxRepairApiTests(BoxRepairCase):
         self.assertEqual((held[ELF], held[POISON]), (2, 1))
 
     def test_collection_shortfall_is_reported_but_not_blocking(self):
+        self.cards_csv("orders/arrival.csv", (POISON, "mkm", "170", "nonfoil", 2))
         body = self.payload()
+        self.assertEqual(sum(count for _, count in pool.load_pool().on_the_way[POISON]), 2)
         body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 5}]
         preview = self.repair(body)
         self.assertEqual([(row["name"], row["owned"], row["short"]) for row in preview["held"]], [(POISON, 3, 2)])
 
-    def test_other_decks_tables_go_out_of_date_and_are_returned(self):
+    def test_freeing_copies_preserves_the_other_decks_recorded_table(self):
         self.deck("b", "B", "building", f"Deck\n4 {MYSTIC}\n",
                   table=f"| {MYSTIC} | 4 | 0 | 4 |  |  | 2 in use in A |\n")
         self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 8),
                        (MYSTIC, "cmm", "648", "nonfoil", 2), (POISON, "mkm", "170", "nonfoil", 3))
-        self.assertNotIn("casual/b", [entry["id"] for entry in pool.stale_tables()])
+        other = inventory.current().deck("casual/b")
+        self.assertEqual(self.held()[MYSTIC], 2)
         body = self.found(self.payload(), "Sideboard", MYSTIC, 0)
         preview = self.repair(body)
         answer = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
-        self.assertIn("casual/b", [entry["id"] for entry in answer["stale_tables"]])
+        self.assertEqual(self.held()[MYSTIC], 0)
+        self.assertEqual(inventory.current().deck("casual/b"), other)
+        self.assertNotIn("stale_tables", answer)
 
     def test_matching_box_changed_preview_and_empty_main_refuse(self):
         before = self.record().text

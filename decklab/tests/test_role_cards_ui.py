@@ -16,6 +16,7 @@ SETUP = PAGE + """
   const commanderPage = () => { const page = makePage();
     page.summary.id = 'commander/ghalta'; page.summary.kind = 'commander'; page.version = 'owned';
     page.stats = {commander: {}}; return page; };
+  location.hash = '#/deck?id=commander%2Fghalta&v=owned&tab=analysis';
   const asks = [];
   let answer = {version: 'owned', tags_available: true, colours: ['G'], roles: [
     role('ramp', [pick('Sol Ring', 2, 1), pick('Llanowar Elves'), pick('Elvish Mystic', 1, 0)], {more: 3}), role('removal'),
@@ -63,6 +64,21 @@ class RoleCardsUiTests(unittest.TestCase):
           await openPart(part);
           assert(part.textContent.includes('Role tags are unavailable'), part.textContent);
           assert(!part.textContent.includes('Ramp'), part.textContent);
+        """)
+
+    def test_switching_from_cards_and_back_preserves_the_current_list_read(self):
+        self.run_js("""
+          location.hash = '#/deck?id=commander/ghalta&v=owned&tab=cards';
+          const part = rolePoolPart(commanderPage());
+          main.append(part);
+          location.hash = '#/deck?id=commander%2Fghalta&v=owned&tab=analysis';
+          await openPart(part);
+          assert.equal(asks.length, 1);
+          assert(part.textContent.includes('Llanowar Elves 1 free now'));
+          location.hash = '#/deck?id=commander%2Fghalta&v=target&tab=analysis';
+          const previous = rolePoolPart(commanderPage());
+          await openPart(previous);
+          assert.equal(asks.length, 1);
         """)
 
     def test_only_for_an_ordinary_deck_whose_collection_is_seen(self):

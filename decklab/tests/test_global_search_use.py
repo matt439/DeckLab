@@ -42,10 +42,11 @@ class ShortUseTests(CardDecksTestCase):
         again = next(i for i in self.search("matt")["cards"]["items"] if i["name"] == other["name"])
         self.assertEqual((again["decks"], again["free"]), (1, 0))
 
-    def test_each_deck_s_lists_are_read_once_for_every_shown_card(self):
-        with mock.patch.object(cd, "_lists", wraps=cd._lists) as reads:
+    def test_each_decks_saved_list_is_read_once_for_all_shown_cards(self):
+        with mock.patch.object(cd, "_wanted", wraps=cd._wanted) as reads:
             self.search("matt")
         read = [call.args[0]["id"] for call in reads.call_args_list]
+        self.assertIn("casual/gruul-test", read)
         self.assertEqual(len(read), len(set(read)))
 
     def test_a_basic_land_has_no_deck_count(self):

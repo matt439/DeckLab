@@ -1,6 +1,6 @@
 """New feature routes through real loopback HTTP, over a temporary repository.
 
-Mutation handlers are mocked: even valid receipt/game requests never touch user
+Mutation handlers are mocked: even valid receipt requests never touch user
 data. Collection and assembly reads use the sandbox's real inventory and cards.
 """
 from contextlib import ExitStack
@@ -8,12 +8,11 @@ import json
 from unittest import mock
 
 from decklab.lib import config, pool
-from decklab.lib.api import card_combos, card_details
+from decklab.lib.api import card_combos, card_details, precons
 from decklab.lib.api import deck_cuts, edhrec
 from decklab.lib.api import bracket_fixes
 from decklab.lib.api import forge_pods
-from decklab.lib.api import small_swaps
-from decklab.lib.api import (accessories, activity, activity_undo, assembly, assembly_completion, assembly_ticks, collection, compare, comparison_lists, cover, editor, history, play_records,
+from decklab.lib.api import (accessories, activity, activity_undo, assembly, assembly_checklist, assembly_completion, collection, compare, comparison_lists, cover, editor, history, play_records,
                              precon_coverage, precon_trial, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens)
 from decklab.tests.test_server import ServerTestCase, WRITE
 
@@ -25,13 +24,15 @@ GETS = (
     ("/api/cards/combos", card_combos, "card_combos", "name=Rhystic+Study", {"name": "Rhystic Study"}),
     ("/api/cards/copies", card_details, "copies_view", "name=Llanowar+Elves&space=home", {"name": "Llanowar Elves", "space": "home"}),
     ("/api/collection", collection, "collection_view", "q=elves&color=G&limit=3", {"q": "elves", "color": "G", "limit": "3"}),
+    ("/api/assembly/checklist", assembly_checklist, "checklist_view", "", {}),
     ("/api/assembly", assembly, "assembly_view", "deck=casual%2Fgruul-test&version=owned",
      {"deck": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/shared", compare, "shared_view", "a=casual%2Fgruul-test&av=target&b=commander%2Felf-commander&bv=owned",
      {"a": "casual/gruul-test", "av": "target", "b": "commander/elf-commander", "bv": "owned"}),
     ("/api/compare/deck", comparison_lists, "current_view", "id=casual%2Fgruul-test&version=owned", {"deck_id": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/precon", comparison_lists, "precon_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
-    ("/api/play", play_records, "play_overview", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
+    ("/api/precons/list", precons, "list_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
+    ("/api/play/download", play_records, "play_history_download", "", {}),
     ("/api/deck/history", history, "deck_history", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
     ("/api/deck/revision", history, "deck_revision", "id=casual%2Fgruul-test&version=owned&revision=" + "a" * 40,
      {"deck_id": "casual/gruul-test", "version": "owned", "revision": "a" * 40}),
@@ -50,11 +51,8 @@ GETS = (
      {"space": "user2", "format": "commander", "type": "Theme Deck", "limit": "5"}),
     ("/api/precons/coverage/deck", precon_coverage, "coverage_deck", "file=TestDinos_TST&space=user2",
      {"file": "TestDinos_TST", "space": "user2"}),
-    ("/api/precons/trial", precon_trial, "trial_view", "file=TestDinos_TST&space=user2",
-     {"file": "TestDinos_TST", "space": "user2"}),
 )
 POSTS = (
-    ("/api/deck/small-swaps", small_swaps, "suggest_small_swaps"),
     ("/api/forge/pods/plan", forge_pods, "plan_pods"),
     ("/api/forge/pods/run", forge_pods, "run_pods"),
     ("/api/forge/pods/stop", forge_pods, "stop_pods"),
@@ -63,10 +61,7 @@ POSTS = (
     ("/api/activity/undo", activity_undo, "apply_undo"),
     ("/api/assembly/preview", assembly, "assembly_preview"),
     ("/api/assembly/built", assembly_completion, "mark_built"),
-    ("/api/assembly/ticks", assembly_ticks, "packing_ticks"),
-    ("/api/play/game", play_records, "save_game"),
-    ("/api/play/game/delete", play_records, "delete_game"),
-    ("/api/play/sideboard", play_records, "save_sideboard"),
+    ("/api/assembly/checklist", assembly_checklist, "save_checklist"),
     ("/api/receipt/preview", receipts, "preview_receipt"),
     ("/api/receipt/apply", receipts, "apply_receipt"),
     ("/api/shopping/check", shopping, "resolve_check"),
@@ -80,7 +75,6 @@ POSTS = (
     ("/api/accessories/assign", accessories, "assign_accessory"),
     ("/api/tokens/save", tokens, "save_token"),
     ("/api/precons/start", precon_coverage, "start_deck"),
-    ("/api/precons/trial", precon_trial, "start_trial"),
     ("/api/precons/trial/keep", precon_trial, "keep_trial"),
 )
 
@@ -170,11 +164,44 @@ class FeatureRouteTests(ServerTestCase):
                 self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}',
                                  headers=dict(WRITE, Origin=f"http://127.0.0.1:{self.port}"))
 
+    def test_precon_trial_creation_and_preview_are_retired(self):
+        self.assertError("/api/precons/trial?file=TestDinos_TST&space=home", 404)
+        self.assertError("/api/precons/trial", 404, method="POST", body=b'{"profile":"matt","file":"TestDinos_TST"}')
+
+    def test_loan_routes_are_retired(self):
+        self.assertError("/api/collection/loans?space=home", 404)
+        for action in ("lend", "return"):
+            with self.subTest(action=action):
+                self.assertError("/api/collection/" + action, 404, method="POST", body=b'{"profile":"matt"}')
+        self.assertEqual(self.box.state.changes(), [])
+
+    def test_automatic_commander_list_generation_is_retired(self):
+        self.assertError("/api/commanders/draft", 404, method="POST", body=b'{"profile":"matt","name":"Test Elf"}')
+
+    def test_one_basic_trial_route_is_retired(self):
+        self.assertError("/api/goldfish/what-if", 404, method="POST", body=b'{"profile":"matt"}')
+
+    def test_specialist_swap_routes_are_retired(self):
+        for path in ("/api/deck/small-swaps", "/api/deck/precon-upgrades"):
+            with self.subTest(path=path):
+                self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}')
+
+    def test_at_the_table_routes_are_retired(self):
+        for path in ("play", "play/pairs", "commander-night/lineup", "play/sideboard-preview", "play/sideboard-tests"):
+            with self.subTest(path=path):
+                self.assertError("/api/" + path, 404)
+        for path in ("play/game", "play/game/delete", "play/pod", "play/sideboard", "play/sideboard-test"):
+            with self.subTest(path=path):
+                self.assertError("/api/" + path, 404, method="POST", body=b'{"profile":"matt"}')
+        self.assertEqual(self.box.state.play_list("games"), [])
+        self.assertEqual(self.box.state.play_list("sideboards"), [])
+        self.assertEqual(self.box.state.changes(), [])
+
     def test_id_routes_normalize_pairing_plus_but_refuse_traversal(self):
-        with mock.patch.object(play_records, "play_overview", return_value={}) as handler:
-            self.get_json("/api/play?id=pairing/cats+elves")
+        with mock.patch.object(history, "deck_history", return_value={}) as handler:
+            self.get_json("/api/deck/history?id=pairing/cats+elves")
             handler.assert_called_once_with(deck_id="pairing/cats+elves")
-        for path in ("/api/play", "/api/deck/history", "/api/deck/revision"):
+        for path in ("/api/deck/history", "/api/deck/revision"):
             self.assertError(path + "?id=casual%2F..%2Foutside", 400)
 
     def test_real_collection_and_assembly_reads_only_the_sandbox(self):
@@ -186,9 +213,9 @@ class FeatureRouteTests(ServerTestCase):
         self.assertEqual(found["cards"][0]["owned"], 5)
         plan = self.get_json("/api/assembly?deck=casual%2Fgruul-test&version=owned")
         self.assertEqual(plan["decks"][0]["id"], "casual/gruul-test")
-        self.assertEqual(plan["decks"][0]["version"], "owned")
-        self.assertEqual(plan["totals"]["need"], 4)
-        body = json.dumps({"profile": "matt", "decks": [{"id": "casual/gruul-test", "version": "owned"}]}).encode()
+        self.assertEqual(plan["decks"][0]["version"], "target")
+        self.assertEqual(plan["totals"]["need"], 16)
+        body = json.dumps({"profile": "matt", "decks": [{"id": "casual/gruul-test", "version": "target"}]}).encode()
         preview = self.get_json("/api/assembly/preview", method="POST", body=body)
         self.assertEqual(plan["usual_opponents"], {})
         self.assertEqual(preview, {key: value for key, value in plan.items() if key not in ("choices", "usual_opponents")})

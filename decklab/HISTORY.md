@@ -1,5 +1,69 @@
 # Deck Lab: history
 
+## Retire the automatic deck builder, specialist swaps, trades and loans (2026-12-01)
+
+Choose a commander or pair, search your collection by role and build the list in the editor. The full-list generator, casual small-swap suggestions and precon early-interaction suggestions have retired. Decks keep their saved cards, drafts and test results. Older commander links open the editor, and cards in Considering can still be moved into the deck and tested.
+
+Record cards coming in or leaving through the ordinary Collection controls. Trade entry, lending and returns have retired. Eligible past trades still have whole-trade Undo in Activity. Camera, grid and batch scanning remain available for intake, and admins can still review visit analytics. [Simplification decisions](design/product-simplification.md#further-candidates)
+
+## Test a published precon as an ordinary deck idea (2026-12-01)
+
+In **New deck**, choose **Use a published precon list**, save the idea and open **Analysis → Deck tests**. The editor checks the published cards and printings before changing the draft. **Collection → Add cards → Add a precon** records a product you physically own after review.
+
+Existing trials keep their addresses, saved lists and simulation results. They stay out of Shopping and packing until the collector keeps the idea or changes its build status. Former trial-creation bookmarks open the published-list starter. [Simplification plan and remaining candidates](design/product-simplification.md#further-candidates)
+
+## One shopping list for the decks being built (2026-12-01)
+
+Open **Find and buy cards** on a deck, or choose up to twelve decks in **Shopping → Cards to buy**. Each loose copy counts once across the selection. Home and personal collectors can adjust quantities, see dated cheapest-printing estimates, copy a list and check uncertain copies against their private checklist.
+
+At home, queue the reviewed cards or enter the printings actually ordered. An incoming copy reduces what is left to buy. It becomes available to pack when its delivery is recorded. A partial receipt adds the delivered printing and keeps the outstanding copies on the order. **Orders & deliveries** keeps order history and follow-ups. Shopping retains dated shop references and retires the summed shortage report, comparison of buying plans, alternative baskets, postage optimization, price histories, buy-under targets and reprint monitoring. [Buying and ordering](design/product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
+
+## Test a deck and follow its results in Analysis (2026-12-01)
+
+Open **Analysis → Deck tests** to benchmark a saved list against standard outside opponents. Even a collector’s first deck has a field to play against. An eligible same-size edit can be tested against its saved list with the same opponents and paired games. Commander duels are labelled 1v1. Four-player Forge pods and the optional independent XMage check have their own results.
+
+The standalone Simulate page, household field rankings, exclusion controls and custom opponent groups have retired. Saved results remain available on the deck, including results from earlier lists. **Active and unfinished runs** provides progress, stop and recovery for supported tests. [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
+## One editable decklist and live availability (2026-12-01)
+
+Edit the saved list or compare a proposed change in the editor. On **Cards**, an older deck’s **Archived Alternative list** preserves the cards and substitution notes for its own collection. Public deck readers can see the archived cards and the substitution notes previously shared in the current write-up. History keeps the archive for each saved revision, with raw comments and earlier notes restricted to the deck’s collection. **Help → Your deck drafts** recovers a profile’s earlier unsaved Alternative changes. An older box inferred from the Alternative list keeps its reserved cards and its provisional status until the collector checks or repacks it.
+
+Cards and the library read availability from the current pool. Imports, loans, orders and deliveries can change what a deck needs without changing its saved revision. A partial receipt can proceed even when an unrelated deck has no availability table. Members of the deck’s own collection can read the original handwritten notes and dated prices in **Cards → Archived availability table** or in a saved revision in History. [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
+## Evaluate a deck and compare a proposed edit (2026-12-01)
+
+Open **Cards** for the saved list, notes, availability and **Build deck / Review box**. Open **Analysis** to check the list’s rules, mana, draw and interaction, or to test it against opponents. An empty collection can run the same deck-quality checks as a stocked one. Analysis keeps the opening-hand and land-drop estimates. The manual mulligan, category-timing and one-basic-land drills have been retired.
+
+In the editor, **Compare lists** shows how the proposed edit differs from the latest saved list, including quantities, sections and printings. Continue editing, save the draft for later or keep the proposed cards as a separate idea. Editing the list preserves the cards reserved in a built deck’s box. When an older home deck’s Alternative list is the only record of its box, availability for that deck and lists competing for those copies is provisional until the collector checks or repacks the box. [Deck evaluation and remaining work](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
+## One collector per physical collection (2026-12-01)
+
+The household collector can manage every home deck, sleeve design, deck box and playmat from one account. Migration `0033_home_collection` keeps the card pool together, transfers kit in place and preserves quantities, pictures, and assignments to decks and intact products. A deck’s earlier revisions still show its original text. The consolidated kit starts private.
+
+Existing logins keep access to their own private records. In **Help**, the original profile can download notes from accessories it used to own and recover deck drafts from the server or the browser where they were made. Notes on previously shared kit stay with the item. [Collector setup](../SELF-HOSTING.md#4-write-decklabconfigjson) · [Conversion and packing](design/product-simplification.md#start-with-one-collector)
+
+## Transfers, box labels and current storage capacity (2026-12-01)
+
+**Pack decks** shows the quantity and card moving from one named deck to another. The same move appears in the final build review. Confirming it updates both boxes together and carries over known printing details. Each deck keeps its assigned kit.
+
+**Print box label** prints a plain 63 × 88 mm label for a built deck or an intact product. **Collection → Card list** shows current loose playing-card counts and flags containers over capacity. The **Storage map** includes loose tokens in the space they occupy. Incoming quantities remain in Shopping, where they count toward cards still needed. [Physical collection workflows](design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
+
+## Resume packing in Collection (2026-12-01)
+
+**Collection → Pack decks** lets a home or personal collector put several deck lists side by side and see who gets each loose copy. Opening a deck’s build uses the same packing workflow. The collector can leave and resume the selected lists, copy priorities, kit, exact printing choices and ticks on another device. Reopening checks the physical plan again. A newer checklist on another device takes precedence over a stale save.
+
+Finishing a build reserves its cards in the deck’s own collection. Taking it apart releases them there. Public viewers cannot change the box. Migration `0032_packing_checklist` stores one private checklist per profile and space. Earlier shared ticks have no individual owner, so each collector starts with a fresh checklist. [Packing and storage design](design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection)
+
+## Retire At the table (2026-12-01)
+
+Past duels, Commander pods and saved sideboard plans are available as a [game history download](README.md#download-game-history) from Help, or from the profile chooser for public records on the home network. Each download uses the viewer’s current access. Owners can change public access to future downloads under **Who sees what → Game history**.
+
+The live counters, game recording and correction APIs, opponent-specific sideboard tests, pair suggestions and venue line-ups have been retired. Deck, library and simulation pages no longer summarize human games. Decks keep their Sideboard section and written notes. Home Commander decks show the saved venue, bracket and house rules in **Check deck**. Forge four-player simulations continue in **Simulate**.
+
+## Download game history (2026-12-01, E10-S32)
+
+**Help → Game history** and **At the table → Game history** offer a JSON download of saved duels, Commander pods and sideboard plans. Each download uses the requesting viewer’s current access to the games, captured lists and notes. A trusted home visitor can download public game history from **Who are you?**. [Game history download guide](README.md#download-game-history)
+
 ## Simulation results, buying quantities and workflow blockers (2026-11-30, E11-S30)
 
 **Popular decks** shows the average Forge 1v1 win rate with its estimated range, opponent coverage and game count. Earlier lists and partly tested lists carry their qualifications beside the result. **How to read results** explains the confidence level. Rankings lead with position in the connected group. Simulated pods show four comparable win shares, and the Game log starts with wins out of decided pods.
@@ -101,7 +165,7 @@ The [20 November UI review](design/ui-ux-review-2026-11-20.md) followed physical
 
 The starter recognises some specific commander abilities and explains which picks support them. It considers printed power for creature-cast rewards, relevant spell types, cards that can leave the player's graveyard, and creatures or tokens of a rewarded type. It also recognises a blanket artifact upkeep tax when building around artifact casts.
 
-The [public precon study](design/commander-starter-study.md) compares the old and revised drafts for five commanders in two competing pools each. It includes the cases where the revised builder still passed a useful card. Run `python -m scripts.study_commander_starters` with the public caches to repeat the comparison.
+The [public precon study](design/commander-starter-study.md) compares the old and revised drafts for five commanders in two competing pools each. It includes the cases where the revised builder still passed a useful card and links to the source revision for repeating the comparison.
 
 ## Compare which decks to finish first (2026-11-20, E5-S42)
 

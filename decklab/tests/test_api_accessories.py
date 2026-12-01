@@ -19,7 +19,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import access, accessories, accessory_fetch, config, decks, inventory
+from decklab.lib import access, accessories, profiles, accessory_fetch, config, decks, inventory
 from decklab.lib.api import accessories as api_acc
 from decklab.lib.api import common
 from decklab.lib.api.common import ApiError
@@ -31,14 +31,14 @@ from decklab.tests import db_support
 from decklab.tests.test_accessories import PROFILES, STATUS_HEADER, deck_md
 from decklab.tests.test_accessory_fetch import jpeg, png
 
-SLEEVES = {"kind": "sleeves", "owner": "shared", "brand": "Dragon Shield", "name": "Matte", "colour": "black", "quantity": 100}
-BOX_ROW = {"kind": "deck_box", "owner": "shared", "brand": "Ultimate Guard", "name": "Boulder 100+", "colour": "black",
+SLEEVES = {"kind": "sleeves", "owner": "home", "brand": "Dragon Shield", "name": "Matte", "colour": "black", "quantity": 100}
+BOX_ROW = {"kind": "deck_box", "owner": "home", "brand": "Ultimate Guard", "name": "Boulder 100+", "colour": "black",
            "quantity": 1}
 BLACK = "dragon-shield-matte-black"
 BOX = "ultimate-guard-boulder-100-black"
 PRODUCT = "deck,section,name,quantity,finish,set,collector_number\nRed,deck,Lightning Bolt,60,nonfoil,lea,161\n"
 NAMES = {p["id"]: p["name"] for p in PROFILES["profiles"]}
-BY_ID = {p["id"]: p for p in PROFILES["profiles"]}
+BY_ID = {p["id"]: p for p in profiles.parse(PROFILES["profiles"])}
 CURRENT_STATUS_HEADER = ",".join(rules.STATUS_FIELDS) + "\n"
 
 
@@ -163,7 +163,7 @@ class SaveTests(AccessoriesApiTestCase):
         raw = accessories.PATH.read_bytes()
         self.assertNotIn(b"\r", raw)
         self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
-        self.assertEqual(sorted(answer["data"]), ["exists", "holders_options", "items", "owners", "problems",
+        self.assertEqual(sorted(answer["data"]), ["exists", "holders_options", "items", "problems",
                                                   "products", "sha256"])
 
     def test_edit_replaces_the_picture_and_removes_the_old_one(self):
@@ -572,7 +572,7 @@ class ViewTests(AccessoriesApiTestCase):
         view = self.view()
         self.assertEqual((view["sha256"], view["exists"], view["items"], view["problems"]), (None, False, [], []))
         options = {o["id"]: o for o in view["holders_options"]}
-        self.assertEqual(sorted(options), ["casual/gruul", "casual/otters", "product/test-product"])
+        self.assertEqual(sorted(options), ["casual/gruul", "casual/hers", "casual/otters", "product/test-product"])
         self.assertEqual(options["casual/otters"]["need"], 75)
         self.assertEqual((options["casual/otters"]["status"], options["product/test-product"]["status"]),
                          ("built", None))
@@ -586,7 +586,7 @@ class ViewTests(AccessoriesApiTestCase):
         self.write("decks/casual/wip.md", deck_md("Work in Progress", status="building", deck="60 Shock\n",
                                                   sideboard="15 Shock\n", owned="40 Shock\n"))
         options = {o["id"]: o for o in self.view()["holders_options"]}
-        self.assertEqual(sorted(options), ["casual/gruul", "casual/otters", "casual/wip", "product/test-product"])
+        self.assertEqual(sorted(options), ["casual/gruul", "casual/hers", "casual/otters", "casual/wip", "product/test-product"])
         self.assertEqual((options["casual/wip"]["status"], options["casual/wip"]["need"],
                           options["casual/wip"]["sleeves"]), ("building", 75, None))
         self.assertIsNotNone(options["casual/wip"]["holder_sha256"])
@@ -673,18 +673,17 @@ class PictureTests(AccessoriesApiTestCase):
 
 
 class OwnerTests(AccessoriesApiTestCase):
-    """Each row is its owner's: Matt and User1 change only their own and the shared ones, and a deck
-    takes only its player's or shared ones (casual/hers is Played by wife, so User1's)."""
+    """Each collector can assign their collection's kit to its decks."""
 
     def add_as(self, profile, row):
         return self.add(row, profile=profile)["changed_id"]
 
     def test_a_new_row_is_its_writers(self):
-        rid = self.add_as("user1", {k: v for k, v in SLEEVES.items() if k != "owner"})
-        self.assertEqual(accessories.read().rows_by_id[rid]["owner"], "user1")
+        rid = self.add_as("user2", {k: v for k, v in SLEEVES.items() if k != "owner"})
+        self.assertEqual(accessories.read().rows_by_id[rid]["owner"], "user2")
 
     def test_another_owners_row_is_not_found(self):
-        rid = self.add_as("user1", {**SLEEVES, "owner": "user1"})
+        rid = self.add_as("user2", {**SLEEVES, "owner": "user2"})
         sha256 = self.view()["sha256"]
         for action, extra in (("edit", {"row": {"quantity": 5}}), ("remove", {})):
             e = self.error(api_acc.save_accessory, sha256=sha256, action=action, id=rid, **extra)
@@ -694,156 +693,58 @@ class OwnerTests(AccessoriesApiTestCase):
     def test_another_owners_change_never_refuses_a_save_nor_shows(self):
         self.add()                                  # shared
         mine = self.view("matt")["sha256"]
-        self.add_as("user1", {**SLEEVES, "colour": "pink", "owner": "user1"})
+        self.add_as("user2", {**SLEEVES, "colour": "pink", "owner": "user2"})
         self.assertEqual(self.view("matt")["sha256"], mine)
-        self.assertNotEqual(self.view("user1")["sha256"], mine)
+        self.assertNotEqual(self.view("user2")["sha256"], mine)
         self.save(sha256=mine, action="edit", id=BLACK, row={"quantity": 50})
         self.assertEqual(accessories.read().rows_by_id[BLACK]["quantity"], 50)
 
     def test_a_row_cant_be_given_to_another(self):
         e = self.error(api_acc.save_accessory, sha256=self.view()["sha256"], action="add",
-                       row={**SLEEVES, "owner": "user1"})
+                       row={**SLEEVES, "owner": "user2"})
         self.assertEqual(e.status, 403)
-        rid = self.add_as("matt", {**SLEEVES, "owner": "matt"})
+        rid = self.add_as("matt", {**SLEEVES, "owner": "home"})
         e = self.error(api_acc.save_accessory, sha256=self.view()["sha256"], action="edit", id=rid,
-                       row={"owner": "user1"})
+                       row={"owner": "user2"})
         self.assertEqual(e.status, 403)
-        self.assertEqual(accessories.read().rows_by_id[rid]["owner"], "matt")
+        self.assertEqual(accessories.read().rows_by_id[rid]["owner"], "home")
 
-    def test_an_owner_its_holders_cant_use_is_409(self):
-        self.add()                                          # shared
-        self.assign("casual/otters", BLACK)                 # an "either" deck: shared ones only
-        e = self.error(api_acc.save_accessory, sha256=self.view()["sha256"], action="edit", id=BLACK,
-                       row={"owner": "matt"})
-        self.assertEqual(e.status, 409)
-        self.assertEqual(e.extra["blocks"], [{"id": "casual/otters", "title": "Izzet Otters"}])
-        self.assertEqual(accessories.read().rows_by_id[BLACK]["owner"], "shared")
-
-    def test_assign_only_to_your_decks_and_only_what_they_may_take(self):
-        mine = self.add_as("matt", {**SLEEVES, "owner": "matt"})
-        hers = self.add_as("user1", {**SLEEVES, "colour": "pink", "owner": "user1"})
+    def test_home_kit_can_move_between_any_home_deck_and_product(self):
         self.add()
-        e = self.error(api_acc.assign_accessory, holder="casual/hers", field="sleeves", id=BLACK,
-                       holder_sha256=self.deck_sha("hers"))
-        self.assertEqual(e.status, 403)
-        e = self.error(api_acc.assign_accessory, profile="user1", holder="casual/hers", field="sleeves",
-                       id=mine, holder_sha256=self.deck_sha("hers"))
-        self.assertEqual(e.status, 400)
-        # An "either" deck isn't one User1 may edit (E10-S42), so it's refused before its kit is looked at.
-        e = self.error(api_acc.assign_accessory, profile="user1", holder="casual/otters", field="sleeves",
-                       id=hers, holder_sha256=self.deck_sha("otters"))
-        self.assertEqual((e.status, e.message), (403, "You can change the home decks played by you."))
-        self.assertNotIn("Sleeves", self.deck_text("otters"))
-        self.assign("casual/hers", hers, profile="user1")
-        self.assertIn(f"- **Sleeves:** {hers}", self.deck_text("hers"))
+        self.assign("casual/hers", BLACK)
+        self.assign("product/test-product", BLACK, move_from="casual/hers")
+        self.assertNotIn("Sleeves", self.deck_text("hers"))
+        self.assertEqual(inventory.current().status.rows[0].text("sleeves"), BLACK)
+        self.assign("casual/otters", BLACK, move_from="product/test-product")
+        self.assertEqual(inventory.current().status.rows[0].text("sleeves"), "")
+        self.assertIn(f"- **Sleeves:** {BLACK}", self.deck_text("otters"))
 
-    def test_a_deck_she_cant_edit_is_refused_whatever_its_kit(self):
-        # E10-S42: choosing or clearing a deck's sleeves or deck box is an edit of that deck (deck.edit), as
-        # the deck page's editor save is, even though an "either" deck's kit is shared and so User1's to see.
+    def test_second_home_profile_cannot_reassign_deck_or_product_kit(self):
         self.add()
-        self.add(BOX_ROW)
-        self.assign("casual/otters", BLACK)
-        before = self.deck_text("otters")
-        applied = self.applies()
-        for field, value in (("sleeves", None), ("sleeves", BLACK), ("deck_box", BOX)):
-            with self.subTest(field=field, value=value):
-                e = self.error(api_acc.assign_accessory, profile="user1", holder="casual/otters", field=field,
-                               id=value, holder_sha256=self.deck_sha("otters"))
-                self.assertEqual((e.status, e.message), (403, "You can change the home decks played by you."))
-        self.assertEqual(applied.call_count, 0)
-        self.assertEqual(self.deck_text("otters"), before)
+        self.assign("casual/hers", BLACK)
+        before = self.deck_text("hers")
+        for holder, sha in (("casual/hers", self.deck_sha("hers")), ("product/test-product", self.status_sha())):
+            self.assertEqual(self.error(api_acc.assign_accessory, profile="user1", holder=holder, field="sleeves",
+                                        id=BLACK, holder_sha256=sha).status, 403)
+        self.assertEqual(self.deck_text("hers"), before)
+        self.assertEqual(inventory.current().status.rows[0].text("sleeves"), "")
 
-    def test_moving_sleeves_off_a_deck_she_cant_edit_is_refused(self):
-        # The move's source is changed too (its Sleeves line is cleared), so it needs deck.edit as well.
+    def test_operation_rechecks_deck_edit_inside_the_move(self):
         self.add()
         self.assign("casual/otters", BLACK)
-        otters, hers = self.deck_text("otters"), self.deck_text("hers")
-        applied = self.applies()
-        e = self.error(api_acc.assign_accessory, profile="user1", holder="casual/hers", field="sleeves", id=BLACK,
-                       holder_sha256=self.deck_sha("hers"), move_from="casual/otters")
-        self.assertEqual((e.status, e.message), (403, "You can change the home decks played by you."))
-        self.assertEqual(applied.call_count, 0)
-        self.assertEqual((self.deck_text("otters"), self.deck_text("hers")), (otters, hers))
-        # Sharing them, without the move, is hers to do.
-        self.assign("casual/hers", BLACK, profile="user1")
-        self.assertIn(f"Sleeves:** {BLACK}", self.deck_text("otters"))
-        self.assertIn(f"Sleeves:** {BLACK}", self.deck_text("hers"))
-        # Matt, an admin, may move them between any home decks.
-        self.assign("casual/gruul", BLACK, move_from="casual/otters")
-        self.assertNotIn("Sleeves", self.deck_text("otters"))
-
-    def test_the_operation_checks_deck_edit_again_under_the_lock(self):
-        # A move's source isn't sha-checked, so its Played by could change between the route's check and the
-        # write: kit.set checks deck.edit itself on every deck holder, for the editor the route passes.
-        self.add()
-        self.assign("casual/otters", BLACK)
-        before = self.deck_text("otters")
         with self.assertRaises(ops_accessories.AccessoryRefused) as caught:
             inventory.apply(inventory.Op("kit.set", {
-                "holders": [{"id": "casual/otters", "expected": None},
-                            {"id": "casual/hers", "expected": self.deck_sha("hers")}],
-                "changes": [{"holder": "casual/otters", "field": "sleeves", "value": None, "expect": BLACK},
-                            {"holder": "casual/hers", "field": "sleeves", "value": BLACK}],
-                "owners": frozenset({"user1", "shared"}), "editor": dict(BY_ID["user1"])}),
-                Actor("user1", "User1"), "move sleeves")
-        self.assertEqual((caught.exception.code, str(caught.exception)),
-                         (403, "You can change the home decks played by you."))
-        self.assertEqual(self.deck_text("otters"), before)
-        self.assertNotIn("Sleeves", self.deck_text("hers"))
-
-    def test_a_products_kit_keeps_the_rights_it_had(self):
-        # A product kept intact has no Played by: its kit is shared, chosen by either home profile on the
-        # Sleeves & boxes page's Products kept intact panel, as before E10-S42.
-        self.add()
-        self.assign("product/test-product", BLACK, profile="user1")
-        self.assertIn(f"test-product.csv,owned,yes,{BLACK},,", (self.magic / "products/status.csv").read_text())
-        self.assign("casual/hers", BLACK, profile="user1", move_from="product/test-product")
-        self.assertIn("test-product.csv,owned,yes,,,", (self.magic / "products/status.csv").read_text())
-        with mock.patch.object(api_acc.guard, "sees_home_records", return_value=False):     # E10-S29
-            e = self.error(api_acc.assign_accessory, profile="user1", holder="product/test-product",
-                           field="sleeves", id=BLACK, holder_sha256=self.status_sha())
-        self.assertEqual(e.status, 403)
-
-    def test_the_view_is_the_viewers(self):
-        self.add()                                          # shared, on User1's deck
-        self.assign("casual/hers", BLACK, profile="user1")
-        self.add_as("user1", {**SLEEVES, "colour": "pink", "owner": "user1"})
-        view = self.view("matt")
-        self.assertEqual([i["id"] for i in view["items"]], [BLACK])
-        self.assertEqual(view["items"][0]["used_by"],
-                         [{"holder": None, "title": "one of User1's decks", "kind": "deck", "need": 60}])
-        self.assertNotIn("casual/hers", [o["id"] for o in view["holders_options"]])
-        self.assertTrue(next(o for o in view["holders_options"] if o["id"] == "casual/otters")["editable"])
-        self.assertNotIn("Her Deck", json.dumps(view))
-        view = self.view("user1")
-        self.assertEqual(len(view["items"]), 2)
-        options = {o["id"]: o for o in view["holders_options"]}
-        self.assertTrue(options["casual/hers"]["editable"])
-        self.assertFalse(options["casual/otters"]["editable"])
-        self.assertEqual(view["owners"], [{"id": "user1", "name": "User1"}, {"id": "shared", "name": "shared"}])
-
-    def test_shared_sleeves_name_a_hidden_holder_only_as_theirs(self):
-        self.add()
-        self.assign("casual/hers", BLACK, profile="user1")
-        with access.viewing("matt"):
-            answer = self.assign("casual/otters", BLACK)
-        self.assertEqual(answer["holder"]["shared_with"], ["one of User1's decks"])
-        self.assertNotIn("Her Deck", json.dumps(answer))
-        self.assertIn(f"Sleeves:** {BLACK}", self.deck_text("hers"))
-
-    def test_a_taken_deck_box_names_a_hidden_holder_only_as_theirs(self):
-        self.add(BOX_ROW)
-        self.assign("casual/hers", BOX, field="deck_box", profile="user1")
-        e = self.error(api_acc.assign_accessory, holder="casual/otters", field="deck_box", id=BOX,
-                       holder_sha256=self.deck_sha("otters"))
-        self.assertEqual(e.status, 409)
-        self.assertEqual(e.extra["taken_by"], [{"holder": None, "title": "one of User1's decks"}])
-        self.assertNotIn("Her Deck", str(e))
+                "holders": [{"id": "casual/otters", "expected": self.deck_sha("otters")}],
+                "changes": [{"holder": "casual/otters", "field": "sleeves", "value": None}],
+                "owners": {"home"}, "editor": dict(BY_ID["user1"])}),
+                Actor("user1", "User1"), "try to clear sleeves")
+        self.assertEqual(caught.exception.code, 403)
+        self.assertIn(f"- **Sleeves:** {BLACK}", self.deck_text("otters"))
 
     def test_a_picture_is_its_owners(self):
-        rid = self.add({**SLEEVES, "owner": "user1"}, image=self.staged(png()), profile="user1")["changed_id"]
+        rid = self.add({**SLEEVES, "owner": "user2"}, image=self.staged(png()), profile="user2")["changed_id"]
         name, version = f"{rid}.png", image_version(png())
-        with access.viewing("user1"):
+        with access.viewing("user2"):
             self.assertEqual(api_acc.image_file(name, version)[1], "image/png")
         with access.viewing("matt"):
             with self.assertRaises(ApiError) as caught:
@@ -851,7 +752,7 @@ class OwnerTests(AccessoriesApiTestCase):
             self.assertEqual(caught.exception.status, 404)
 
     def test_a_stale_token_never_says_whether_another_owner_has_a_row(self):
-        hers = self.add_as("user1", {**SLEEVES, "colour": "pink", "owner": "user1"})
+        hers = self.add_as("user2", {**SLEEVES, "colour": "pink", "owner": "user2"})
         for rid in (hers, "dragon-shield-matte-nothing"):
             with self.subTest(rid=rid):
                 e = self.error(api_acc.save_accessory, sha256="0" * 64, action="edit", id=rid,
@@ -861,13 +762,13 @@ class OwnerTests(AccessoriesApiTestCase):
 
     def test_another_owners_first_or_last_row_doesnt_change_the_token(self):
         self.assertEqual((self.view("matt")["sha256"], self.view("matt")["exists"]), (None, False))
-        hers = self.add_as("user1", {**SLEEVES, "colour": "pink", "owner": "user1"})
+        hers = self.add_as("user2", {**SLEEVES, "colour": "pink", "owner": "user2"})
         self.assertEqual((self.view("matt")["sha256"], self.view("matt")["exists"]), (None, False))
-        self.assertTrue(self.view("user1")["exists"])
-        self.save(sha256=None, action="add", row={**SLEEVES, "owner": "matt"})     # the token Matt's page had
+        self.assertTrue(self.view("user2")["exists"])
+        self.save(sha256=None, action="add", row={**SLEEVES, "owner": "home"})     # the token Matt's page had
         mine = self.view("matt")["sha256"]
-        self.save(profile="user1", sha256=self.view("user1")["sha256"], action="remove", id=hers)
-        self.assertEqual((self.view("user1")["sha256"], self.view("user1")["exists"]), (None, False))
+        self.save(profile="user2", sha256=self.view("user2")["sha256"], action="remove", id=hers)
+        self.assertEqual((self.view("user2")["sha256"], self.view("user2")["exists"]), (None, False))
         self.assertEqual(self.view("matt")["sha256"], mine)
 
 
@@ -941,8 +842,9 @@ class DatabaseTests(AccessoriesApiTestCase, db_support.DbTestCase):
     def test_a_changed_list_names_who_changed_a_row_the_viewer_sees_without_its_words(self):
         self.add()
         old = self.view("matt")["sha256"]
-        self.save(profile="user1", sha256=self.view("user1")["sha256"], action="edit", id=BLACK,
-                  row={"quantity": 80})
+        inventory.apply(inventory.Op("accessory.edit", {"sha256": old, "owners": {"home"}, "id": BLACK,
+                                                        "row": {"quantity": 80}}),
+                        Actor("user1", "User1", "home"), "edit sleeves")
         e = self.error(api_acc.save_accessory, sha256=old, action="edit", id=BLACK, row={"quantity": 90})
         conflict = e.extra["conflict"]
         self.assertEqual((conflict["reason"], conflict["by"], conflict["deck_lab"], conflict["subject"]),
@@ -952,7 +854,7 @@ class DatabaseTests(AccessoriesApiTestCase, db_support.DbTestCase):
                                              "Deck Lab "), e.message)
         # Her own rows are hers: changing one refuses nothing of Matt's, and names nothing.
         now = self.view("matt")["sha256"]
-        self.add({**SLEEVES, "colour": "pink", "owner": "user1"}, profile="user1")
+        self.add({**SLEEVES, "colour": "pink", "owner": "user2"}, profile="user2")
         self.save(sha256=now, action="edit", id=BLACK, row={"quantity": 70})
 
     def test_a_changed_deck_names_its_last_revision(self):
@@ -1019,27 +921,19 @@ class DatabaseTests(AccessoriesApiTestCase, db_support.DbTestCase):
 
     def test_activity_shows_accessory_and_kit_changes_to_their_owners_only(self):
         from decklab.lib import state
-        from decklab.lib.api import activity, settings
+        from decklab.lib.api import activity
         from decklab.lib.state import pg as state_pg
         self.addCleanup(state.use(state_pg.PgStore(dbname=self.dbname, breaker=state_pg.Breaker())))
-        patcher = mock.patch.object(settings, "_config_profiles", return_value=[dict(p) for p in PROFILES["profiles"]])
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        self.add({**SLEEVES, "colour": "pink", "owner": "user1"}, profile="user1")
-        self.assign("casual/hers", "user1-dragon-shield-matte-pink", profile="user1")
+        self.add({**SLEEVES, "colour": "pink"})
+        self.assign("casual/hers", "dragon-shield-matte-pink")
         with access.viewing("matt"):
-            seen = activity.activity_view()
-        with access.viewing("user1"):
-            user1 = json.dumps(activity.activity_view())
-        matt = json.dumps(seen)
-        # Matt (an admin) sees neither her accessory nor what her kit change was: only that her deck
-        # (home's, so his to see) changed, with no words.
-        for words in ("pink", "Dragon Shield", "set sleeves"):
-            self.assertNotIn(words, matt)
-        kit = [c for c in seen["changes"] if c["actor"] == "user1"]
-        self.assertEqual([(c["message"], [r["table"] for r in c["rows"]]) for c in kit], [(None, ["deck"])])
-        self.assertIn("add sleeves Dragon Shield Matte (pink)", user1)
-        self.assertIn("set sleeves for Her Deck", user1)
+            own = json.dumps(activity.activity_view())
+        with access.viewing("user2"):
+            other = json.dumps(activity.activity_view())
+        self.assertIn("add sleeves Dragon Shield Matte (pink)", own)
+        self.assertIn("set sleeves for Her Deck", own)
+        for words in ("pink", "Dragon Shield", "Her Deck"):
+            self.assertNotIn(words, other)
 
 
 if __name__ == "__main__":

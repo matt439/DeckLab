@@ -72,7 +72,7 @@ function askCollectionInUse(warnings, action) {
         el("ul", {}, warning.holders.map(holder => el("li", {}, `${holder.qty} × in `,
           el("a", { href: deckHref(holder.id), text: holder.title }))))));
     }
-    sheet.body.append(el("p", { text: "Take these cards out of the deck or break up the intact product first. You can continue if the collection records need correcting. Update the out-of-date deck tables afterwards to show the shortage." }));
+    sheet.body.append(el("p", { text: "Take these cards out of the deck or break up the intact product first. You can continue if the collection records need correcting." }));
     sheetActions(sheet, [{ text: "Keep the collection", onclick: () => sheet.close(false) },
       { text: action === "remove" ? "Remove anyway" : "Save anyway", kind: "danger btn-primary", onclick: () => sheet.close(true) }]);
   });

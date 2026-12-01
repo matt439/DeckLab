@@ -318,9 +318,9 @@ class StoreContract:
         self.assertEqual(self.store.visibility_set("home", "decks", True, USER1, "Keep public"), first)
         self.assertEqual(len(self.trail()), 1)
         self.store.visibility_set("home", "games", True, USER1, "Make games public")
-        self.store.visibility_set("shared", "accessories", True, USER1, "Make shared kit public")
+        self.store.visibility_set("home", "accessories", True, MATT, "Make home kit public")
         view = self.store.visibility_set("home", "decks", False, CLAUDE, "Make the home decks private")
-        self.assertEqual(set(view), {("home", "games"), ("shared", "accessories")})
+        self.assertEqual(set(view), {("home", "games"), ("home", "accessories")})
         self.assertEqual(self.store.visibility_cached(), view)
         audit = self.trail()[0]
         self.assertEqual((audit["actor"], audit["source"], audit["via"]), ("claude", "cli", None))
@@ -330,8 +330,9 @@ class StoreContract:
     def test_visibility_inputs_are_strict_and_answers_are_independent_copies(self):
         for owner, thing, on in (("Home", "decks", True), ("", "decks", True), ("x" * 65, "decks", True),
                                  ("home", "tokens", True), ("home", "decks", 1), ("home", "decks", "on"),
-                                 ("user2", "accessories", True), ("home", [], True)):
-            with self.subTest(owner=owner, thing=thing, on=on), self.assertRaises(Invalid):
+                                 ("missing-space", "accessories", True), ("home", [], True)):
+            with self.subTest(owner=owner, thing=thing, on=on), \
+                    mock.patch("decklab.lib.spaces.exists", return_value=False), self.assertRaises(Invalid):
                 self.store.visibility_set(owner, thing, on, MATT, "Bad switch")
         with self.assertRaises(ValueError):
             self.store.visibility_set("home", "decks", True, MATT, " ")
@@ -387,7 +388,6 @@ class StoreContract:
                                              "Save")["extra"], [10 ** 16, True, None])
 
     def test_a_play_record_round_trips_with_the_same_hash(self):
-        from decklab.lib.api import play_records
         for record in (game(ID_A, notes="Ünïcode — notes ✓"), game(ID_C, created="2026-10-11T00:00:00+00:00"),
                        plan(ID_B)):
             with self.subTest(id=record["id"]):
@@ -396,8 +396,22 @@ class StoreContract:
                 saved = self.store.play_put(kind, record, None, MATT, "Save")
                 self.assertEqual(saved, record)
                 loaded = self.store.play_get(kind, record["id"])
-                self.assertEqual(play_records._bytes(loaded), play_records._bytes(record))
-                self.assertEqual(rules.record_sha(loaded), play_records._hash(play_records._bytes(record)))
+                self.assertEqual(rules.record_bytes(loaded), rules.record_bytes(record))
+                self.assertEqual(rules.record_sha(loaded), rules.record_sha(record))
+
+    def test_play_history_snapshot_returns_both_kinds_as_independent_records(self):
+        self.assertEqual(self.store.play_history_snapshot(), ({}, []))
+        switch = self.store.visibility_set("home", "games", True, MATT, "Publish fixture games")
+        duel, sideboard = game(ID_B), plan(ID_A)
+        for record in (sideboard, duel):
+            self.store.play_put(record["kind"], record, None, MATT, "Save fixture history")
+        before = self.trail()
+        visibility, records = self.store.play_history_snapshot()
+        self.assertEqual((visibility, records), (switch, [duel, sideboard]))
+        visibility.clear()
+        records[0]["sides"][0]["title"] = "Changed download"
+        self.assertEqual(self.store.play_history_snapshot(), (switch, [duel, sideboard]))
+        self.assertEqual(self.trail(), before)
 
     def test_play_conflicts_and_listing(self):
         first = self.store.play_put("games", game(ID_B), None, MATT, "Save")
@@ -746,6 +760,26 @@ class PgStoreTests(StoreContract, db_support.DbTestCase):
         self.assertEqual(self.store.settings_cached("matt"), {"theme": "light"})
         self.assertEqual(self.store.simulation_mode_cached()["mode"], "paused")
 
+    def test_play_history_reads_revocation_and_records_from_one_database_snapshot(self):
+        from decklab.lib.state import pg
+        self.store._clock = lambda: 1000.0
+        public = self.store.visibility_set("home", "games", True, MATT, "Publish fixture games")
+        first = self.store.play_put("games", game(ID_A), None, MATT, "Save fixture game")
+        other = pg.PgStore(dbname=self.dbname, breaker=pg.Breaker())
+        read_switches = self.store._visibility
+
+        def revoke_and_record(connection):
+            switches = read_switches(connection)
+            self.assertEqual(connection.execute("show transaction_read_only").fetchone(), ("on",))
+            other.visibility_set("home", "games", False, MATT, "Withdraw fixture games")
+            other.play_put("games", game(ID_B), None, MATT, "Record after withdrawal")
+            return switches
+
+        with mock.patch.object(self.store, "_visibility", revoke_and_record):
+            self.assertEqual(self.store.play_history_snapshot(), (public, [first]))
+        self.assertEqual(self.store.visibility_cached(), public)
+        self.assertEqual(self.store.play_history_snapshot(), ({}, [first, game(ID_B)]))
+
     def racing(self, write):
         """The store's _call wrapped so that the first database call (a read) does write()
         after reading, before its answer comes back: a write that committed mid-read."""
@@ -890,9 +924,9 @@ class StateModuleTests(unittest.TestCase):
         self.assertNotIn(".", rules.jsonb_time(when.replace(microsecond=0)))
 
     def test_record_bytes_match_the_play_files(self):
-        from decklab.lib.api import play_records
-        record = game(ID_A, notes="Ünïcode")
-        self.assertEqual(rules.record_bytes(record), play_records._bytes(record))
+        record = {"notes": "Ünïcode", "date": "2026-10-08"}
+        expected = '{\n  "date": "2026-10-08",\n  "notes": "Ünïcode"\n}\n'.encode("utf-8")
+        self.assertEqual(rules.record_bytes(record), expected)
 
 
 if __name__ == "__main__":

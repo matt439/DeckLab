@@ -58,22 +58,19 @@ const start = () => context.watchMatchupUpdates({ token: context.routeToken, hos
   onFresh: (data) => { received.push(data); active = !!data.running?.length; } });
 const tests = {
   async idle_discovery_and_completion() {
-    const drawn = [], changes = [];
-    context.replaceMatchupContent = (target, draw) => draw();
-    context.followList(host, 1, { running: [], results: [] }, view, (data) => changes.push(data),
-      (data) => drawn.push(data));
+    start();
     await advance(14999); assert.equal(requests.length, 0);
     await advance(1); assert.equal(requests.length, 1);
     assert.equal(requests[0].url, "/api/matchups");
     const run = { running: [{ key: "other-device", status: "running" }], results: [] };
     requests[0].resolve(run); await flush();
-    assert.equal(drawn.length, 1); assert.equal(changes[0].running[0].key, "other-device");
+    assert.equal(received.length, 1); assert.equal(received[0].running[0].key, "other-device");
     await advance(2000); assert.equal(requests.length, 2);
     requests[1].resolve(run); await flush();
-    assert.equal(drawn.length, 1, "unchanged data must not rebuild focused links");
+    assert.equal(received[1].running[0].key, "other-device");
     await advance(2000); assert.equal(requests.length, 3);
     requests[2].resolve({ running: [], results: [{ key: "finished" }] }); await flush();
-    assert.equal(drawn.length, 2);
+    assert.equal(received.at(-1).results[0].key, "finished");
     await advance(14999); assert.equal(requests.length, 3);
     await advance(1); assert.equal(requests.length, 4, "completion must not stop discovery");
   },

@@ -1,16 +1,37 @@
-/* Four-player Commander simulations (E9-S11, E9-S21, E9-S22, E3-S55). A reviewed pod is separate from
- * head-to-head tests and the Game log's physical games. No request starts a run except Start.
+/* Four-player Commander simulations (E9-S11, E9-S21, E9-S22, E3-S55). A run starts when the player confirms the reviewed pod.
  * Loaded with the matchup scripts; every response belongs to one route, profile and connected page. */
 "use strict";
 
 const FP_GAMES = [16, 32, 64, 128];
 const FP_KEY = /^[0-9a-f]{64}$/;
+const FP_PRECON_QUALIFICATION = "The published precon lineup is awaiting qualification on the installed Forge engine.";
 
-function fpHref(key = null) { return "#/forge-pods" + (key ? `?key=${encodeURIComponent(key)}` : ""); }
+function fpHref(key, deck) {
+  return "#/forge-pods?" + new URLSearchParams({ key, ...(deck ? { deck } : {}) });
+}
+
+function fpDeckHref(id) { return deckHref(id, "target") + "&tab=analysis&part=pod"; }
+
+function deckPodLink(data) {
+  if (data.summary.kind !== "commander") return null;
+  const root = el("section", { class: "deck-section", id: "sec-pod", "aria-labelledby": "h-pod" },
+    el("h2", { id: "h-pod", text: "Four-player Commander pod" }),
+    el("p", { class: "sub", text: "Forge tests this deck against three Commander opponents. Seats rotate between games." }));
+  const { params } = parseHash();
+  const key = params.get("part") === "pod" ? params.get("pod") : null;
+  const open = el("button", { type: "button", class: "btn", text: "Choose a pod", onclick: () => {
+    if (!root.isConnected || open.hidden) return;
+    open.hidden = true;
+    fpLoad(root, routeToken, key, { id: data.summary.id, version: data.version });
+  } });
+  root.append(open);
+  if (params.get("part") === "pod") Promise.resolve().then(() => open.click());
+  return root;
+}
 
 function fpHere(ctx) {
   return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.root.isConnected &&
-    ctx.address === location.hash;
+    (ctx.origin ? ctx.screen === deckScreen : ctx.address === location.hash);
 }
 
 function fpChoiceKey(deck) { return `${deck.id}|${deck.version || "target"}`; }
@@ -28,6 +49,8 @@ function fpChoiceProblem(ctx) {
   const decks = fpChosen(ctx);
   const lineup = fpLineup(ctx);
   if (ctx.lineup && !lineup) return "This published precon lineup is unavailable. Choose another lineup.";
+  if (ctx.origin && !decks.some(deck => deck && fpChoiceKey(deck) === fpChoiceKey(ctx.origin)))
+    return "This deck's saved list is unavailable for a new pod.";
   if (decks.some(deck => !deck)) return ctx.lineup ? "Choose a saved Commander deck." : "Choose four Commander decks.";
   if (!lineup && new Set(decks.map(deck => sameDeckId(deck.id))).size !== 4) return "Choose four different decks.";
   const brackets = [...decks.map(deck => deck.target_bracket), ...(lineup ? [lineup.target_bracket] : [])];
@@ -57,9 +80,11 @@ function fpControls(ctx) {
   ctx.start.disabled = !!ctx.busy || !!fpStartProblem(ctx);
   ctx.start.setAttribute("aria-describedby", "fp-start-reason");
   ctx.reason.textContent = fpStartProblem(ctx) || "Seats rotate between batches. Start plays only this reviewed pod.";
-  ctx.selectedControls.forEach(control => { control.disabled = !!ctx.busy; });
-  ctx.lineupControl.disabled = !!ctx.busy;
-  ctx.gamesControl.disabled = !!ctx.busy;
+  if (!ctx.savedDetail) {
+    ctx.selectedControls.forEach((control, i) => { control.disabled = !!ctx.busy || i === ctx.fixedSeat; });
+    ctx.lineupControl.disabled = !!ctx.busy;
+    ctx.gamesControl.disabled = !!ctx.busy;
+  }
   if (!ctx.plan) clear(ctx.review);
 }
 
@@ -75,16 +100,26 @@ function fpPaintLineup(ctx) {
   ctx.firstDeckLabel.textContent = precons ? "Saved Commander deck" : "Deck 1";
   ctx.deckFields.slice(1).forEach(field => { field.hidden = precons; });
   ctx.lineupHelp.textContent = precons
-    ? "The saved deck and the precons must be within one target bracket."
+    ? `The saved deck and the precons must be within one target bracket. ${FP_PRECON_QUALIFICATION}`
     : "Choose four different Commander decks you can see. Their declared target brackets must be at most one apart. Targets are aims, not a guarantee of equal power.";
   const lineup = fpLineup(ctx);
   add(clear(ctx.lineupInfo), [lineup ? el("ul", {}, lineup.precons.map(fpLineupDeck)) : null]);
 }
 
 function fpForm(ctx) {
+  ctx.check = el("button", { type: "button", class: "btn", text: "Check this pod", onclick: () => fpCheck(ctx) });
+  ctx.start = el("button", { type: "button", class: "btn btn-primary", text: "Start", onclick: () => fpStart(ctx) });
+  ctx.reason = el("p", { class: "sub run-blocked", id: "fp-start-reason" });
+  ctx.review = el("div", { class: "fp-plan", "aria-live": "polite" });
+  ctx.message = el("div", { class: "fp-message", role: "status" });
+  const actions = [el("div", { class: "actions" }, ctx.check), ctx.review,
+    el("div", { class: "actions" }, ctx.start), ctx.reason, ctx.message];
+  if (ctx.savedDetail) return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
+    el("h2", { id: "fp-choose-heading", text: "Resume this pod" }),
+    el("p", { text: `Check the saved lists and remaining games in this ${ctx.games}-game sample before resuming.` }), actions);
   const selectDeck = index => {
     const select = el("select", { class: "fp-deck", id: `fp-deck-${index}`, onchange: () => {
-      if (!fpHere(ctx) || ctx.busy) return;
+      if (!fpHere(ctx) || select.disabled) return;
       ctx.selected[index] = select.value;
       fpInvalidate(ctx);
     } });
@@ -94,8 +129,16 @@ function fpForm(ctx) {
     return el("label", { class: "fp-field", for: `fp-deck-${index}` }, label, select);
   };
   ctx.lineupControl = el("select", { id: "fp-lineup", onchange: () => {
-    if (!fpHere(ctx) || ctx.busy) return;
+    if (!fpHere(ctx) || ctx.lineupControl.disabled) return;
     ctx.lineup = ctx.lineupControl.value;
+    if (ctx.lineup && ctx.origin && ctx.fixedSeat > 0) {
+      const previous = ctx.fixedSeat;
+      ctx.selected[previous] = ctx.selected[0];
+      ctx.selectedControls[previous].value = ctx.selected[previous];
+      ctx.fixedSeat = 0;
+      ctx.selected[0] = fpChoiceKey(ctx.origin);
+      ctx.selectedControls[0].value = ctx.selected[0];
+    }
     fpPaintLineup(ctx);
     fpInvalidate(ctx);
   } });
@@ -108,11 +151,6 @@ function fpForm(ctx) {
     fpInvalidate(ctx);
   } }, FP_GAMES.map(games => el("option", { value: String(games), text: `${games} pod games` })));
   ctx.gamesControl.value = String(ctx.games);
-  ctx.check = el("button", { type: "button", class: "btn", text: "Check this pod", onclick: () => fpCheck(ctx) });
-  ctx.start = el("button", { type: "button", class: "btn btn-primary", text: "Start", onclick: () => fpStart(ctx) });
-  ctx.reason = el("p", { class: "sub run-blocked", id: "fp-start-reason" });
-  ctx.review = el("div", { class: "fp-plan", "aria-live": "polite" });
-  ctx.message = el("div", { class: "fp-message", role: "status" });
   return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
     el("h2", { id: "fp-choose-heading", text: "Choose the pod" }),
     el("label", { class: "fp-field", for: "fp-lineup" }, "Lineup", ctx.lineupControl),
@@ -120,29 +158,34 @@ function fpForm(ctx) {
     el("div", { class: "fp-choices" }, ctx.deckFields),
     el("label", { class: "fp-field", for: "fp-games" }, "How many games?", ctx.gamesControl),
     el("p", { class: "sub", text: "Four-player games can take considerably longer than a head-to-head test. The PC stays awake while they play." }),
-    el("div", { class: "actions" }, ctx.check), ctx.review,
-    el("div", { class: "actions" }, ctx.start), ctx.reason, ctx.message);
+    actions);
 }
 
-function fpUrl(ctx) {
+function fpUrl(ctx, key = ctx.key) {
   const q = new URLSearchParams();
-  if (ctx.key) q.set("key", ctx.key);
+  if (key) q.set("key", key);
+  if (ctx.origin) q.set("deck", ctx.origin.id);
   return "/api/forge/pods" + (q.size ? `?${q}` : "");
 }
 
 async function showForgePods(params, token) {
   const root = el("div", { class: "fp-page" });
   clear($("#main")).append(root);
-  const ctx = { root, token, profile: state.profile?.id, address: location.hash,
-    key: params.get("key") || null, answer: null, selected: ["", "", "", ""], games: FP_GAMES[0],
+  const back = el("div", {}, crumb("#/library", routeFor("library").label));
+  add(root, [back, pageHead({ title: "Four-player Commander pod" })]);
+  await fpLoad(root, token, params.get("key"), null, back, params.get("deck"));
+  if (token === routeToken && root.isConnected) afterRender();
+}
+
+async function fpLoad(root, token, key, origin, back = null, returnDeck = null) {
+  const ctx = { root, token, profile: state.profile?.id, address: location.hash, origin, back, returnDeck,
+    screen: origin ? deckScreen : null, fixedSeat: origin ? 0 : null, savedDetail: !!key && !origin,
+    key, answer: null, selected: [origin ? fpChoiceKey(origin) : "", "", "", ""], games: FP_GAMES[0],
     selectedControls: [], lineup: "", plan: null, busy: false, uncertain: false, initialized: false, watcher: null,
     choicesSignature: null, lineupsSignature: null };
-  add(root, [crumb("#/matchups", routeFor("matchups").label), pageHead({ title: "Simulate a four-player pod",
-    description: "Test four Commander decks together with Forge's AI." })]);
   if (ctx.key && !FP_KEY.test(ctx.key)) {
     root.append(errorBox("This pod couldn't be opened", new ApiError(404, "That link is not a pod run's address."), null,
-      [fpHref(), "Choose a pod"]));
-    afterRender();
+      [origin ? fpDeckHref(origin.id) : "#/library", origin ? "Choose a pod" : "Decks"]));
     return;
   }
   ctx.refresh = matchupRefreshStatus();
@@ -150,7 +193,6 @@ async function showForgePods(params, token) {
   root.append(ctx.refresh.node, ctx.content);
   ctx.content.append(loadingBox("Loading four-player pods…"));
   await fpRead(ctx);
-  if (fpHere(ctx)) afterRender();
 }
 
 async function fpRead(ctx) {
@@ -160,12 +202,12 @@ async function fpRead(ctx) {
   try {
     let answer;
     try {
-      answer = await api(requestedKey ? `/api/forge/pods?key=${encodeURIComponent(requestedKey)}` : "/api/forge/pods");
+      answer = await api(fpUrl(ctx, requestedKey));
     } catch (error) {
       // After an unconfirmed Start, read that exact run first. A definite missing run permits
       // a fresh read of the chooser, without repeating a write or assuming it started.
       if (!ctx.uncertain || error.status !== 404 || !fpHere(ctx)) throw error;
-      answer = await api("/api/forge/pods");
+      answer = await api(fpUrl(ctx, null));
     }
     if (!fpHere(ctx) || ctx.busy) return;
     ctx.uncertain = false;
@@ -178,6 +220,7 @@ async function fpRead(ctx) {
     if (!fpHere(ctx) || ctx.busy) return;
     ctx.plan = null;
     ctx.answer = null;
+    fpBack(ctx);
     clear(ctx.content).append(loadFailed("Four-player pods", error, () => fpRead(ctx)));
     ctx.initialized = false;
     ctx.selectedControls = [];
@@ -188,7 +231,16 @@ async function fpRead(ctx) {
 
 function fpAddress(ctx, key) {
   ctx.key = key;
-  ctx.address = fpHref(key);
+  if (ctx.origin) {
+    const { path, params } = parseHash();
+    if (path !== "deck" || ctx.screen?.view.tab !== "analysis") return;
+    ctx.screen.view.part = "pod";
+    params.set("part", "pod");
+    params.set("pod", key);
+    ctx.address = "#/deck?" + params;
+  } else {
+    ctx.address = fpHref(key, ctx.returnDeck);
+  }
   history.replaceState(history.state, "", ctx.address);
 }
 
@@ -196,7 +248,7 @@ function fpWatch(ctx) {
   ctx.watcher?.stop();
   if (ctx.privacyRefused) return;
   ctx.watcher = watchMatchupUpdates({ token: ctx.token, host: () => ctx.root, url: fpUrl(ctx),
-    active: () => fpPlaying(ctx.answer), interval: 2000, view: ctx.refresh,
+    active: () => fpPlaying(ctx.answer), interval: 2000, embedded: !!ctx.origin, view: ctx.refresh,
     onFresh: answer => { if (fpHere(ctx)) fpAnswer(ctx, answer); },
     onLost: error => {
       if (!fpHere(ctx)) return;
@@ -204,16 +256,29 @@ function fpWatch(ctx) {
         ctx.watcher?.stop();
         ctx.plan = null;
         ctx.answer = null;
+        fpBack(ctx);
         clear(ctx.content).append(loadFailed("This pod", error));
       }
     } });
 }
 
+function fpBack(ctx) {
+  if (!ctx.back) return;
+  const current = new Set((ctx.answer?.choices || []).map(deck => deck.id));
+  const ids = (ctx.answer?.sides || []).map(side => side.id).filter(id => current.has(id));
+  const id = ids.includes(ctx.returnDeck) ? ctx.returnDeck : ids[0];
+  if (id !== ctx.backDeck) {
+    ctx.backDeck = id;
+    clear(ctx.back).append(id ? crumb(fpDeckHref(id), "Deck analysis") : crumb("#/library", routeFor("library").label));
+  }
+}
+
 function fpAnswer(ctx, answer) {
   ctx.answer = answer;
+  fpBack(ctx);
   if (!ctx.initialized) {
     ctx.initialized = true;
-    const games = answer.result?.planned ?? answer.result?.games ?? answer.plan?.games ?? answer.default_games;
+    const games = answer.result?.planned ?? answer.result?.games ?? answer.plan?.games ?? answer.job?.total ?? answer.default_games;
     if (FP_GAMES.includes(games)) ctx.games = games;
     ctx.form = fpForm(ctx);
     ctx.live = el("div", { class: "fp-live" });
@@ -223,6 +288,10 @@ function fpAnswer(ctx, answer) {
     if (answer.sides?.length === 4) {
       ctx.lineup = answer.lineup || "";
       ctx.selected = ctx.lineup ? [fpChoiceKey(answer.sides[0]), "", "", ""] : answer.sides.map(fpChoiceKey);
+      if (ctx.origin) {
+        ctx.fixedSeat = Math.max(0, answer.sides.findIndex(side => side.id === ctx.origin.id));
+        ctx.selected[ctx.fixedSeat] = fpChoiceKey(ctx.origin);
+      }
     }
   }
   const lineups = answer.lineups || [];
@@ -230,15 +299,17 @@ function fpAnswer(ctx, answer) {
   if (lineupsSignature !== ctx.lineupsSignature) {
     ctx.lineupsSignature = lineupsSignature;
     if (ctx.lineup) ctx.plan = null;
-    clear(ctx.lineupControl).append(el("option", { value: "", text: "Four saved Commander decks" }),
-      ...lineups.map(lineup => el("option", { value: lineup.id, text: `Published precons · ${lineup.title}` })));
-    if (ctx.lineup && !fpLineup(ctx)) {
-      ctx.lineupControl.append(el("option", { value: ctx.lineup, disabled: true, text: "Saved lineup unavailable" }));
-    } else if (!lineups.length) {
-      ctx.lineupControl.append(el("option", { disabled: true, text: "Published precon lineup unavailable" }));
+    if (!ctx.savedDetail) {
+      clear(ctx.lineupControl).append(el("option", { value: "", text: "Four saved Commander decks" }),
+        ...lineups.map(lineup => el("option", { value: lineup.id, text: `Published precons · ${lineup.title}` })));
+      if (ctx.lineup && !fpLineup(ctx)) {
+        ctx.lineupControl.append(el("option", { value: ctx.lineup, disabled: true, text: "Saved lineup unavailable" }));
+      } else if (!lineups.length) {
+        ctx.lineupControl.append(el("option", { disabled: true, text: "Published precon lineup unavailable" }));
+      }
+      ctx.lineupControl.value = ctx.lineup;
+      fpPaintLineup(ctx);
     }
-    ctx.lineupControl.value = ctx.lineup;
-    fpPaintLineup(ctx);
   }
   const choices = answer.choices || [];
   const signature = JSON.stringify(choices);
@@ -252,6 +323,7 @@ function fpAnswer(ctx, answer) {
           const bracket = deck.target_bracket == null ? "target bracket not set" : `target bracket ${deck.target_bracket}`;
           return el("option", { value: fpChoiceKey(deck), text: `${title} · ${bracket}${deck.public ? " · Public" : ""}` });
         }));
+      if (ctx.origin && i === ctx.fixedSeat) ctx.selected[i] = fpChoiceKey(ctx.origin);
       if (!choices.some(deck => fpChoiceKey(deck) === ctx.selected[i])) ctx.selected[i] = "";
       select.value = ctx.selected[i];
     });
@@ -259,12 +331,17 @@ function fpAnswer(ctx, answer) {
   replaceMatchupContent(ctx.live, () => {
     clear(ctx.live);
     if (fpPlaying(answer)) ctx.live.append(fpLivePart(ctx, answer));
-    if (!ctx.key && answer.running?.length) ctx.live.append(fpRunningPart(answer.running));
+    if (!ctx.key && answer.running?.length) ctx.live.append(fpRunningPart(answer.running, ctx.origin?.id));
     if (answer.notice) ctx.live.append(el("p", { class: "note", text: answer.notice }));
     if (answer.error) ctx.live.append(markedBox("crit", "h2", "The last run did not finish", el("p", { text: answer.error })));
   });
   replaceMatchupContent(ctx.result, () => add(clear(ctx.result), [fpResultPart(answer)]));
-  replaceMatchupContent(ctx.history, () => add(clear(ctx.history), [fpHistoryPart(answer)]));
+  replaceMatchupContent(ctx.history, () => add(clear(ctx.history), [fpHistoryPart(answer, ctx.origin?.id)]));
+  if (ctx.savedDetail) {
+    const saved = answer.result;
+    const remaining = answer.plan?.remaining ?? saved?.remaining ?? (ctx.games - (saved?.completed ?? saved?.summary?.pods));
+    ctx.form.hidden = fpPlaying(answer) || !Number.isInteger(remaining) || remaining <= 0;
+  }
   fpControls(ctx);
 }
 
@@ -295,6 +372,7 @@ function fpWriteFailure(ctx, error, uncertain = false) {
     ctx.privacyRefused = true;
     ctx.watcher?.stop();
     ctx.answer = null;
+    fpBack(ctx);
     ctx.initialized = false;
     ctx.selected = ["", "", "", ""];
     ctx.lineup = "";
@@ -321,6 +399,8 @@ async function fpCheck(ctx) {
     const answer = await apiWrite("/api/forge/pods/plan", body);
     if (!fpHere(ctx) || signature !== fpSignature(ctx)) return;
     if (!FP_KEY.test(answer.key || "")) throw new Error("The PC did not return a reviewed pod. Refresh and check it again.");
+    if (ctx.savedDetail && answer.key !== ctx.key) throw new Error(
+      "The saved lists or Forge engine have changed. Open Deck analysis to choose a new pod.");
     fpAnswer(ctx, answer);
     if (signature !== fpSignature(ctx) || fpChoiceProblem(ctx)) {
       throw new Error("The available decks changed. Choose the pod and check it again.");
@@ -383,13 +463,13 @@ function fpLivePart(ctx, answer) {
   return node;
 }
 
-function fpRunningPart(running) {
+function fpRunningPart(running, deck) {
   const visible = running.filter(run => !run.hidden && FP_KEY.test((run.key || "").replace(/^pods:/, "")));
   if (!visible.length) return el("div");
   return el("section", { class: "box", "aria-labelledby": "fp-running-heading" },
     el("h2", { id: "fp-running-heading", text: "Pods playing now" }),
     el("ul", { class: "mu-list" }, visible.map(run => el("li", {},
-      el("a", { class: "mu-row", href: run.link || fpHref(run.key.replace(/^pods:/, "")) },
+      el("a", { class: "mu-row", href: fpHref(run.key.replace(/^pods:/, ""), deck) },
         rowNames({ title: run.title || "Four-player Commander pod" }, null, false),
         el("span", { class: "sub", text: run.status === "queued" ? "Waiting to play"
           : `${thousands(run.done || 0)} of ${thousands(run.total || 0)} pod games completed` }))))));
@@ -460,7 +540,8 @@ function fpResultPart(answer) {
     ? sides.map(side => ({ ...byDeck[side.id], ...side })) : result.decks || [];
   const section = el("section", { class: "box fp-results", "aria-labelledby": "fp-results-heading" },
     el("h2", { id: "fp-results-heading", text: "Pod win shares" }),
-    el("p", { class: "sub", text: "Forge simulation · 4-player Commander · Default AI" }));
+    el("p", { class: "sub", text: "Forge simulation · 4-player Commander · Default AI" }),
+    result.lineup || answer.lineup ? el("p", { class: "sub", text: FP_PRECON_QUALIFICATION }) : null);
   const planned = result.planned ?? result.games, completed = result.completed ?? summary.pods;
   if (Number.isInteger(planned) && planned > 0 && Number.isInteger(completed) && completed >= 0) {
     const remaining = Number.isInteger(result.remaining) ? result.remaining : Math.max(0, planned - completed);
@@ -499,14 +580,14 @@ function fpResultPart(answer) {
   return section;
 }
 
-function fpHistoryPart(answer) {
+function fpHistoryPart(answer, deck) {
   const results = (answer.results || []).filter(result => FP_KEY.test(result.key || ""));
   if (!results.length) return !answer.key && Array.isArray(answer.results)
     ? emptyBox("No saved pod runs yet.") : null;
   return el("section", { class: "fp-history-list", "aria-labelledby": "fp-history-heading" },
     el("h2", { id: "fp-history-heading", text: "Saved pod runs" }),
     el("ul", { class: "mu-list" }, results.map(result => el("li", {},
-      el("a", { class: "mu-row", href: fpHref(result.key) },
+      el("a", { class: "mu-row", href: fpHref(result.key, deck) },
         rowNames({ title: (result.sides || result.decks || []).map(deck => deck.title).filter(Boolean).join(" · ") || "Four-player pod" }, null, false),
         el("span", { class: "sub", text: `${thousands(result.summary?.counted || 0)} counted pod games` }))))));
 }

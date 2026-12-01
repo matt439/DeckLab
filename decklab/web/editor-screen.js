@@ -3,7 +3,7 @@
 Loaded after editor.js and before editor-details.js, editor-lines.js, editor-cards.js, editor-save.js and
 editor-deckpage.js (then matchups.js and the page's other scripts, core.js to app.js). It holds the
 editor's page and its head, the banners (a draft brought back, changes re-applied, a deck deleted or
-changed since, a save that left other decks' tables out of date), the main tabs (Cards and Notes: the
+changed since), the main tabs (Cards and Notes: the
 list's place, the look switch, and the write-up), the side panel's tabs (Add, Stats and Checks),
 changed() and the bar at the bottom with its split Save. Deck details are editor-details.js's and the
 list's rows editor-lines.js's. It uses editor.js's constants, `editor`, lines, fields, drafts, history
@@ -21,7 +21,7 @@ A new deck on a phone is the Quick edit with its title and format.
 "use strict";
 
 const DECK_SIZE = { casual: 60, commander: 100 };
-const FILE_FIELDS = { status: "Status", player: "Played by" };     // field_text keys for "the deck says"
+const FILE_FIELDS = { status: "Status" };     // field_text keys for "the deck says"
 const SIDE_TABS = [["add", "Add"], ["stats", "Stats"], ["checks", "Checks"]];
 const CURVE_TOP = 7;            // the curve's last column: 7 or more
 
@@ -41,12 +41,11 @@ function drawEditor() {
   setTitle(ed.mode === "edit" ? `Edit ${ed.title}` : ed.from ? "Save as a new deck" : "New deck");
   const back = ed.mode === "edit" ? [deckHref(ed.id, ed.version), ed.title]
     : ed.from ? [deckHref(ed.from), ed.view.title] : [state.libraryHash || "#/library", routeFor("library").label];
-  const listOpen = !noOwnedList();
   ed.dom.banners = el("div", { class: "edit-banners" });
   ed.dom.lines = el("div", { class: "edit-lines" });
   ed.dom.check = el("section", { class: "edit-check", id: "edit-check", "aria-labelledby": "h-check", tabindex: "-1" });
   ed.dom.bar = el("div", { class: "edit-bar" });
-  const side = ed.quick || !listOpen ? null : sidePanel();
+  const side = ed.quick ? null : sidePanel();
   // Deck details, the side panel and the list share one grid (editor.css): the side panel starts level with
   // Deck details on a wide screen.
   const work = el("div", { class: "edit-work" + (side ? "" : " edit-work-single") },
@@ -58,7 +57,7 @@ function drawEditor() {
       editorHead(),
       ed.dom.banners,
       work,
-      side || !listOpen ? null : ed.dom.check,
+      side ? null : ed.dom.check,
       ed.dom.bar]))]);
   ed.dom.keyboardOwner = { page: ed.dom.page, token: routeToken, profile: ed.profile };
   mountEditorPanes();
@@ -66,40 +65,12 @@ function drawEditor() {
   drawBanners();
   drawCheck();
   drawBar();
-  if (typeof mountEditorForgeSummary === "function") mountEditorForgeSummary(ed);
   mountEditorSearchDock(ed);
   registerEditorKeyboardHelp(ed);
   if (focus) {
     const again = main.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
     if (again) again.focus({ preventScroll: true });
   }
-}
-
-/** A new deck's "Whose deck" choice, when the visitor may add decks in more than one space (an admin);
- * null otherwise. Changing it sets Played by to suit the space (none in a person's space). */
-function spaceField() {
-  const ed = editor;
-  const spaces = [...new Set(createTargets().map((t) => t.space))];
-  if (spaces.length < 2) return null;
-  const group = el("div", { class: "segmented", role: "group", "aria-labelledby": "f-space" });
-  for (const space of spaces) {
-    group.append(el("button", { type: "button", "aria-pressed": String(ed.space === space), "data-space": space,
-      text: space === HOME_SPACE ? "Home" : spaceName(space),
-      onclick: () => {
-        if (ed.space === space) return;
-        const previousSpace = ed.space;
-        const previousFrame = keyboardEditorFrame(ed);
-        ed.space = space;
-        ed.fields.player = newDeckPlayer(space);
-        if (typeof loadKeptDraft === "function") loadKeptDraft(ed);   // the new space's draft kept for later
-        drawDetails();
-        drawTitleHint();
-        if (rebindEditorKeyboardSpace(ed, previousSpace) && ed.dom.barParts?.owner.frame === previousFrame)
-          ed.dom.barParts.owner.frame = keyboardEditorFrame(ed);
-        changed({ list: false });
-      } }));
-  }
-  return el("div", { class: "field field-wide field-space" }, el("span", { id: "f-space", text: "Whose deck" }), group);
 }
 
 /** As decks.identity.deck_colors: readable commanders first, else Commander/Companion/Deck.
@@ -196,16 +167,10 @@ function editorHead() {
     head.append(ed.dom.headerColour.node, el("p", { class: "edit-kicker", text: "Editing" }),
       el("div", { class: "edit-title-row" },
       el("h1", { text: ed.title }),
-      ed.readOnly ? status("info", "Trying a change") : null),
-    el("nav", { class: "version-pick", "aria-label": "Which list to edit" },
-      el("div", { class: "segmented" }, ["target", "owned"].map((v) => el("a", {
-        href: editHref(ed.id, v), "aria-current": v === ed.version ? "page" : null },
-      listName(v), v === "owned" && ed.view.lists.owned == null ? el("span", { class: "none-yet", text: " (none yet)" }) : null)))));
-    head.append(el("p", { class: "sub", text: "The Alternative list can use incoming cards. Check availability before packing." }));
+      ed.readOnly ? status("info", "Trying a change") : null));
     if (ed.readOnly) {
-      head.append(el("p", { class: "sub edit-read-only", text: ed.space === HOME_SPACE
-        ? "Only the people this deck belongs to can save it. Try changes and test them; nothing is saved."
-        : `Only ${spaceName(ed.space)} can save this deck. Try changes and test them; nothing is saved.` }));
+      head.append(el("p", { class: "sub edit-read-only",
+        text: "You can compare a proposed edit with this saved list. Only its collector can save changes to this deck." }));
     }
   } else {
     add(head, [el("h1", { text: ed.from ? "Save as a new deck" : "New deck" }),
@@ -220,7 +185,6 @@ function drawBanners() {
   if (!host) return;
   clear(host);
   if (typeof boxEditorContextBanner === "function") add(host, [boxEditorContextBanner(ed)]);
-  if (typeof editorRetestNotice === "function") add(host, [editorRetestNotice(ed)]);
   if (typeof keptDraftBanner === "function") add(host, [keptDraftBanner(ed)]);
   if (ed.draftRemoveFailed) {
     host.append(el("div", { class: "box box-warn banner", role: "alert" },
@@ -251,14 +215,6 @@ function drawBanners() {
       n.why ? el("p", { text: n.why.replace(/ Your changes weren't saved\.$/, "") }) : null,
       el("p", { text: "Check the list and the details, then save again." }),
       notes(n.notes)));
-  }
-  if (n && n.kind === "saved" && n.stale && n.stale.length) {
-    // A save in place: other decks' tables it left out of date, with "Update their tables".
-    const box = el("section", { class: "box box-stale banner saved-stale" },
-      el("button", { type: "button", class: "btn btn-quiet sheet-close", "aria-label": "Close this note", text: "×",
-        onclick: () => { ed.notice = null; box.remove(); } }),
-      staleTablesPart(n.stale));
-    host.append(box);
   }
   if (ed.gone) {
     // The deck was deleted since it was loaded: nothing here can be saved into it.
@@ -349,7 +305,7 @@ function mainTabs() {
     tabindex: ed.tab === key ? "0" : "-1",
     onclick: () => { if (ed.tab !== key) { ed.tab = key; drawMain(); } } }, label);
   ed.dom.look = el("div", { class: "segmented edit-look", role: "group", "aria-label": "Show the list as" });
-  const lookOffered = !ed.quick && !noOwnedList();
+  const lookOffered = !ed.quick;
   // A new deck's Cards heading needs no tab bar.
   return el("div", { class: "edit-main-head" },
     notes ? el("div", { class: "tabs edit-tabs", role: "tablist", "aria-label": "Edit", onkeydown: tabArrows },
@@ -429,31 +385,24 @@ function drawMain() {
 
 // The write-up ----------------------------------------------------------------------
 
-/** The Notes tab: the deck's write-up (its Notes and Substitutes sections, which Deck Lab doesn't write) in
- * text boxes, and "Mark write-up as current" while the deck says its list changed since. Saved with Save. */
+/** The Notes tab: the deck's written notes in a text box, and "Mark write-up as current" while the deck says its list changed since. Saved with Save. */
 function notesPart() {
   const ed = editor;
   const changedOn = ed.view && ed.view.changed_on;
-  const box = (key, label, rows) => {
-    const id = `prose-${key}`;
-    const area = el("textarea", { id, class: "prose-area", rows, spellcheck: "true", "data-focus": `prose:${key}`,
-      value: (ed.prose && ed.prose[key]) || "" });
-    area.value = (ed.prose && ed.prose[key]) || "";
-    area.title = "Markdown: ### starts a heading";
-    // The box grows with what's in it, so the write-up reads as a page rather than in a small window.
-    const fit = () => {
-      if (!area.style || !area.isConnected) return;
-      area.style.height = "auto";
-      area.style.height = `${area.scrollHeight + 2}px`;
-    };
-    area.addEventListener("input", () => {
-      ed.prose = { ...(ed.prose || {}), [key]: area.value };
-      fit();
-      changed({ list: false });
-    });
-    if (typeof requestAnimationFrame === "function") requestAnimationFrame(fit);
-    return el("label", { class: "field field-wide", for: id }, el("span", { text: label }), area);
+  const area = el("textarea", { id: "prose-notes", class: "prose-area", rows: 18, spellcheck: "true",
+    "data-focus": "prose:notes", title: "Markdown: ### starts a heading" });
+  area.value = ed.prose?.notes || "";
+  const fit = () => {
+    if (!area.style || !area.isConnected) return;
+    area.style.height = "auto";
+    area.style.height = `${area.scrollHeight + 2}px`;
   };
+  area.addEventListener("input", () => {
+    ed.prose.notes = area.value;
+    fit();
+    changed({ list: false });
+  });
+  requestAnimationFrame(fit);
   const marker = !changedOn ? null : ed.markCurrent
     ? el("div", { class: "note note-good edit-marker" },
       el("p", { text: "The write-up will be marked as current when you save." }),
@@ -464,8 +413,8 @@ function notesPart() {
       el("button", { type: "button", class: "btn", text: "Mark write-up as current", onclick: () => {
         ed.markCurrent = true; changed({ list: false }); drawMain(); } }));
   return el("section", { class: "edit-notes", "aria-label": "Write-up" }, marker,
-    box("notes", "Notes: game plan, mulligans, sideboarding", 18),
-    box("substitutes", "Substitutes: what to play until missing cards arrive", 6));
+    el("label", { class: "field field-wide", for: "prose-notes" },
+      el("span", { text: "Notes on the game plan, mulligans and sideboarding" }), area));
 }
 
 /** Something changed: redraw what shows it, keep the draft and the undo history, and check again soon. */
@@ -504,7 +453,7 @@ function sidePanel() {
   ed.dom.forge = ed.dom.forgeTest ? el("section", { class: "edit-forge", hidden: true,
     "aria-labelledby": "h-editor-forge" },
     el("h3", { id: "h-editor-forge", text: "Forge" }),
-    el("p", { class: "sub", text: "Compare this draft with the saved list using Forge." }), ed.dom.forgeTest) : null;
+    el("p", { class: "sub", text: "Forge plays the saved list and your proposed edit against the same standard outside opponents in 1v1 games." }), ed.dom.forgeTest) : null;
   const search = el("section", { class: "edit-search-pane edit-side-body", id: "edit-pane-add" },
     el("h2", { class: "edit-pane-heading", id: "h-editor-add", tabindex: "-1", text: "Add cards" }), ed.dom.addPart);
   const stats = el("section", { class: "edit-stats-pane", id: "edit-pane-stats" },
@@ -717,7 +666,7 @@ function revealEditorPaneFocus(context, target) {
     return;
   }
   const ed = context.ed, key = editorPaneOf(context, target);
-  // A new deck can change space without rebuilding this tree. A queued scroll still belongs to its old scope.
+  // A queued scroll belongs to the deck, list and collection where focus started.
   const scope = JSON.stringify([ed.id, ed.version, ed.space]), hash = location.hash;
   const owned = () => Boolean(editorPanesCurrent(context) && context.hash === hash && hash === location.hash && key && ed.tab === "cards"
     && scope === JSON.stringify([ed.id, ed.version, ed.space])
@@ -844,9 +793,9 @@ function listStats(ed = editor) {
 }
 
 /** Only an actual saved list of this edit can be a comparison. Read-only trials still have that
- * readable baseline; new/copy/start-Play-now drafts do not. Unknown card data is not a zero count. */
+ * readable baseline; new and copied decks have none. Unknown card data is not a zero count. */
 function editorCurveBaseline(ed) {
-  if (ed.mode !== "edit" || !ed.hasFileList || ed.starting || !["target", "owned"].includes(ed.version)) return null;
+  if (ed.mode !== "edit" || !ed.hasFileList) return null;
   const sections = currentKind() === "commander" ? ["Commander", "Deck"] : ["Deck"];
   const usable = line => line && Number.isSafeInteger(line.qty) && line.qty > 0 && line.card
     && typeof line.card.type_line === "string" && Number.isFinite(line.card.cmc) && line.card.cmc >= 0;
@@ -920,7 +869,7 @@ function drawStats() {
     host.append(emptyBox(removedSpells
       ? "No cards in this draft. The curve compares it with the saved list."
       : "Add cards to see the curve, lands and colours.",
-    noOwnedList() ? null : el("button", { type: "button", class: "btn btn-quiet", text: "Add cards", onclick: focusSearch })));
+    el("button", { type: "button", class: "btn btn-quiet", text: "Add cards", onclick: focusSearch })));
     return;
   }
   add(host, [
@@ -941,16 +890,10 @@ function drawStats() {
 
 // The bar at the bottom --------------------------------------------------------------
 
-/** True while the play-now editor has no list yet (the deck has none and it hasn't been started). */
-function noOwnedList() {
-  const ed = editor;
-  return ed.mode === "edit" && ed.version === "owned" && !ed.hasFileList && !ed.starting;
-}
-
 /** One change per exact card group, field, write-up section or current-marker choice, not per copy.
  * List order/split changes can be dirty without changing any group's quantities or printings. */
 function editorBarChangeSummary(ed) {
-  if (ed.mode !== "edit" || !ed.hasFileList || ed.starting || ed.view?.lists?.[ed.version] == null) return null;
+  if (ed.mode !== "edit" || !ed.hasFileList || ed.view?.lists?.target == null) return null;
   const before = tally(ed.base.lists), after = tally(ed.lists), groups = new Set(), totals = new Map();
   const note = (items, side) => {
     for (const item of items.values()) {
@@ -973,7 +916,7 @@ function editorBarChangeSummary(ed) {
   }
   const structure = groups.size === 0 && listSignature(ed.lists) !== listSignature(ed.base.lists);
   const count = groups.size + Number(structure) + Object.keys(changedFields()).length
-    + Object.keys(changedProse()).length + Number(!!ed.markCurrent) + Number(editorConsideringChanged(ed)) + Number(editorPromotionChanged(ed));
+    + Object.keys(changedProse()).length + Number(!!ed.markCurrent) + Number(editorConsideringChanged(ed));
   return { count, added, removed };
 }
 
@@ -990,9 +933,10 @@ function editorBarActionCurrent(ed, parts, key, confirming = false) {
 function updateEditorBarChanges(ed, p) {
   const summary = editorBarChangeSummary(ed), dirty = !!ed.dirty;
   p.changes.hidden = !dirty;
+  p.compare.hidden = !(dirty && ed.mode === "edit" && listChanged());
   p.changeCount.textContent = ed.readOnly ? "Trial changes" : ed.mode === "new" ? "Unsaved deck"
     : summary ? plural(summary.count || 1, "unsaved change")
-      : editorPromotionChanged(ed) ? "Unsaved Planned changes" : ed.starting ? `Unsaved ${listName(ed.version, true)}` : "Unsaved changes";
+      : "Unsaved changes";
   const copies = summary && !ed.readOnly && (summary.added || summary.removed);
   p.changeCopies.hidden = !copies;
   p.changeSpoken.hidden = !copies;
@@ -1031,7 +975,9 @@ function drawBar() {
     p.changeCopies = el("span", { class: "bar-change-copies", "aria-hidden": "true" },
       p.added, p.copySeparator, p.removed, " copies");
     p.changeSpoken = el("span", { class: "sr-only" });
-    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken);
+    p.compare = el("button", { type: "button", class: "bar-compare", text: "Compare lists", hidden: true,
+      onclick: () => { if (editorBarActionCurrent(ed, p, "compare")) compareEditorLists(ed); } });
+    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken, p.compare);
     p.undo = el("button", { type: "button", class: "btn btn-quiet bar-undo", "data-focus": "bar:undo",
       "aria-label": "Undo last change", text: "Undo", onclick: () => {
         if (editorBarActionCurrent(ed, p, "undo")) undoLast();
@@ -1043,7 +989,7 @@ function drawBar() {
       } });
     p.historyActions = el("div", { class: "bar-history-actions", hidden: true }, p.undo, p.discard);
     // The Quick edit's search sheet; below 1,100 px (editor.css) a jump to the Add panel above the list.
-    p.addCards = noOwnedList() ? null : el("button", { type: "button", class: "btn bar-add" + (ed.quick ? "" : " bar-add-jump"),
+    p.addCards = el("button", { type: "button", class: "btn bar-add" + (ed.quick ? "" : " bar-add-jump"),
       "aria-label": "Add cards", "data-focus": "bar:add", onclick: ed.quick ? openAddSheet : focusSearch },
       "Add", el("span", { class: "bar-add-detail", text: " cards" }));
     if (!ed.readOnly) {
@@ -1075,19 +1021,13 @@ function drawBar() {
   const empty = n === 0;
   const blocks = (a ? a.blocks.length : 0) + (typedTitleProblem() ? 1 : 0);
   const warnings = a && !empty ? a.warnings.length : 0;
-  const none = noOwnedList();
-  if (none) {
-    clear(p.count).append(el("span", { class: "bar-none", text: `No ${listName("owned", true)} yet` }));
-    p.count.removeAttribute("aria-label");
-  } else {
-    // No size warning until the list has cards.
-    add(clear(p.count), [
-      el("span", { class: "bar-n" }, el("b", { text: String(n) }), el("span", { class: "bar-of", text: ` / ${size}` })),
-      empty ? null : el("span", { class: `bar-sub${ok ? "" : " bar-short"}` }, state_, side ? ` · +${side} sideboard` : "")]);
-    if (kind === "commander" && n > 100) p.count.append(editorCutsLink(ed, n));
-    p.count.setAttribute("aria-label", `${n} of ${size} cards${kind === "commander" ? " with the commander" : ""}` +
-      (empty ? "" : `, ${state_}`) + (side ? `, ${side} in the sideboard` : ""));
-  }
+  // No size warning until the list has cards.
+  add(clear(p.count), [
+    el("span", { class: "bar-n" }, el("b", { text: String(n) }), el("span", { class: "bar-of", text: ` / ${size}` })),
+    empty ? null : el("span", { class: `bar-sub${ok ? "" : " bar-short"}` }, state_, side ? ` · +${side} sideboard` : "")]);
+  if (kind === "commander" && n > 100) p.count.append(editorCutsLink(ed, n));
+  p.count.setAttribute("aria-label", `${n} of ${size} cards${kind === "commander" ? " with the commander" : ""}` +
+    (empty ? "" : `, ${state_}`) + (side ? `, ${side} in the sideboard` : ""));
   let words = null;
   if (ed.checkError) words = status("crit", "Not checked");
   else if (blocks || warnings) words = status(blocks ? "crit" : "warn", blocks ? plural(blocks, "problem") : plural(warnings, "warning"));
@@ -1096,13 +1036,10 @@ function drawBar() {
   if (words) clear(p.checks).append(words);
   p.dot.hidden = !(ed.dirty && ed.mode === "edit");
   updateEditorBarChanges(ed, p);
-  // One primary per view: Save is the main action only while there's something to save (an unstarted
-  // play-now list has its own "Start it" button).
-  const consideringSave = (editorConsideringChanged(ed) || editorPromotionChanged(ed)) && editorConsideringSupported(ed);
-  const mainSave = ed.mode === "new" || (ed.dirty && (!none || consideringSave));
+  const mainSave = ed.mode === "new" || ed.dirty;
   for (const b of [p.save, p.saveMore]) if (b) b.classList.toggle("btn-primary", mainSave);
   if (p.saveMore && ed.quick) p.saveMore.hidden = !keptDraftMenu(ed).length;
-  if (p.save && !p.save.dataset.busy) p.save.disabled = (none && !consideringSave) || !!ed.consideringUnavailable || !!ed.promotionUnavailable || !!ed.promoting;
+  if (p.save && !p.save.dataset.busy) p.save.disabled = !!ed.consideringUnavailable || !!ed.promotionUnavailable || !!ed.promoting;
   if (p.test) {
     vtSyncTestRow(p.test);
     if (ed.dom.forge) ed.dom.forge.hidden = p.test.hidden;
@@ -1110,7 +1047,6 @@ function drawBar() {
     const why = p.test.vt && p.test.vt.why;
     if (why) p.test.vt.button.title = why.textContent || "";
   }
-  if (typeof syncEditorForgeSummary === "function") syncEditorForgeSummary(ed);
   drawSideTabs();
   refreshKeyboardHints();
 }

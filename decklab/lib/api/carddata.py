@@ -130,6 +130,37 @@ def _cached_rate(code=None):
     return None
 
 
+def add_buying_estimates(rows):
+    """Attach a dated, per-copy estimate when both the printing price and local FX cache exist."""
+    try:
+        code = currency.code()
+        rate = _cached_rate(code)
+        if not rate or type(rate["rate"]) not in (int, float) or not math.isfinite(rate["rate"]) or rate["rate"] <= 0:
+            return
+        price_date = cards.price_date()
+        if any(datetime.date.fromisoformat(day).isoformat() != day for day in (price_date, rate["date"])):
+            return
+    except Exception:  # an unreadable cache never prevents reviewing the purchase quantities
+        return
+    for row in rows:
+        try:
+            cheapest = cards.cheapest_usd(row["name"])
+            if cheapest is None:
+                continue
+            usd, set_code, number, finish = cheapest
+            if type(usd) not in (int, float) or not math.isfinite(usd) or usd < 0:
+                continue
+            amount = usd * rate["rate"]
+            if not math.isfinite(amount) or finish not in ("nonfoil", "foil", "etched") or not all(
+                    isinstance(v, str) and 0 < len(v) <= 500 for v in (set_code, number)):
+                continue
+            row["estimate"] = {"aud": round(amount, 2), "set": set_code, "collector_number": number, "finish": finish,
+                               "price_date": price_date, "rate": rate["rate"], "rate_date": rate["date"],
+                               **currency.tag(code)}
+        except Exception:  # one damaged printing must leave estimates for the other cards available
+            continue
+
+
 def _freshness(info, code):
     """E11-S85, for a named admin: {"stale", "warning"}, card_freshness's judgement of the loaded
     index's Scryfall date and the day the rate was last fetched; None to anyone else, or while there's

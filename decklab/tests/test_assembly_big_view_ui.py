@@ -14,7 +14,7 @@ SETUP = """
     a.basics=[{name:'Gamma',quantity:1}];a.printing_choices=offers;
     const data=plan([a]);data.cards.Beta={...beta,img:'/img/b/1/normal',img_small:'/img/b/1/small'};
     data.cards.Gamma={...alpha,name:'Gamma',img:'/img/g/1/normal',img_small:'/img/g/1/small'};return data;};
-  const openPlan=async(data=bigData())=>{viewerState=null;drawAssembly(data,routeToken);await settle();return packingProgressView;};
+  const openPlan=async(data=bigData())=>{viewerState=null;drawChecklist(data);await settle();return packingProgressView;};
   const openBig=(v,index=0)=>{v.packViewerEntries[index].trigger.click();viewerDom.dialog.open=true;viewerDom.dialog.setAttribute('open','');return v.viewerPanel;};
   const shut=()=>{viewerDom.dialog.open=false;viewerDom.dialog.removeAttribute('open');viewerClosed();};
   const tileTick=(v,task)=>v.ticks.find(t=>t.node.getAttribute('data-pack-tick')===task);
@@ -40,10 +40,10 @@ class AssemblyBigViewUiTests(unittest.TestCase):
           panel.tick.click();await settle();
           assert(tick.done);assert.equal(tick.node.getAttribute('aria-pressed'),'true');assert(tick.tile.classList.contains('is-ticked'));
           assert.equal(panel.tick.textContent,'Ticked ×3');assert.equal(panel.tick.getAttribute('aria-pressed'),'true');
-          assert(serverTicks.has(tick.id));
+          assert(record.checklist.ticks.includes(tick.id));
           assert.equal(viewerState.index,0,'a tick never moves on to the next card');
           tick.node.click();await settle();
-          assert.equal(panel.tick.textContent,'Tick off ×3');assert(!serverTicks.has(tick.id));
+          assert.equal(panel.tick.textContent,'Tick off ×3');assert(!record.checklist.ticks.includes(tick.id));
           panel.tick.click();await settle();panel.tick.click();await settle();assert(!tick.done);
         """)
 
@@ -66,15 +66,15 @@ class AssemblyBigViewUiTests(unittest.TestCase):
           panel.printing.select.focus();goViewer(2);assert(document.activeElement===viewerDom.close);
         """)
 
-    def test_another_device_and_clear_and_undo_reach_the_open_view(self):
+    def test_tile_clear_and_undo_update_the_open_view(self):
         self.run_js("""
           const v=await openPlan(),panel=openBig(v),tick=tileTick(v,'pull|Alpha');
-          serverTicks.add(tick.id);await packSync(v,{resync:true});await settle();
+          tick.node.click();await settle();
           assert.equal(panel.tick.getAttribute('aria-pressed'),'true');assert.equal(panel.tick.textContent,'Ticked ×3');
           let undo;showToast=(text,opts)=>{undo=opts?.undo;};packClearTicks(v);await settle();
           assert.equal(panel.tick.getAttribute('aria-pressed'),'false');undo();await settle();
           assert.equal(panel.tick.getAttribute('aria-pressed'),'true');
-          serverTicks.delete(tick.id);await packSync(v,{resync:true});await settle();
+          tick.node.click();await settle();
           assert.equal(panel.tick.getAttribute('aria-pressed'),'false');
         """)
 
@@ -92,7 +92,7 @@ class AssemblyBigViewUiTests(unittest.TestCase):
           renderAssemblyPlan(v,smaller);await settle();
           assert(panel.tick.disabled);assert.equal(panel.tick.textContent,'Not in this plan');assert(panel.slot.hidden);
           assert(panel.note.textContent.includes('no longer in the plan'));
-          const before=[...serverTicks];panel.tick.click();await settle();same([...serverTicks],before);
+          const before=record.revision;panel.tick.click();await settle();assert.equal(record.revision,before);
         """)
 
     def test_the_view_refuses_while_saving_or_previewing_and_says_so(self):
@@ -108,17 +108,14 @@ class AssemblyBigViewUiTests(unittest.TestCase):
           packSaving(v,false);assert(!panel.tick.disabled);
         """)
 
-    def test_failed_progress_is_said_and_a_press_still_takes_the_shared_path(self):
+    def test_failed_save_keeps_the_viewer_and_tile_ticked_until_retry(self):
         self.run_js("""
-          const data=bigData();drawAssembly(data,routeToken);const v=packingProgressView;
-          const panel=openBig(v);assert(panel.note.textContent.includes('Loading shared ticks'));
-          await settle();assert(panel.note.hidden);
-          const real=apiWrite;apiWrite=async()=>{throw new Error('The server went away.');};
-          v.progress.loaded=false;await packSync(v,{resync:true});await settle();
-          assert(panel.note.textContent.includes('may be ticked already'));assert(!panel.tick.disabled);
+          const v=await openPlan(),panel=openBig(v),real=apiWrite;
+          apiWrite=async()=>{throw new Error('The server went away.');};
           panel.tick.click();await settle();const tick=tileTick(v,'pull|Alpha');
-          assert(tick.done,'the local tick shows, as on the tile');assert(panel.note.textContent.includes("haven't been saved"));
-          apiWrite=real;await packSync(v);await settle();assert(panel.note.hidden);assert(serverTicks.has(tick.id));
+          assert(tick.done);assert(panel.note.textContent.includes("haven't been saved"));
+          apiWrite=real;shut();button(v.progressNote,'Retry').click();await settle();
+          assert(record.checklist.ticks.includes(tick.id));assert(openBig(v).note.hidden);
         """)
 
     def test_closing_the_view_stops_it_following_the_plan(self):
@@ -187,10 +184,10 @@ class AssemblyBigViewUiTests(unittest.TestCase):
           assert.equal(tile.value,'made');assert.equal(panel.printing.select.value,'made');
         """)
 
-    def test_a_poll_never_rebuilds_a_picker_in_use(self):
+    def test_a_tick_save_keeps_the_open_printing_picker(self):
         self.run_js("""
           const v=await openPlan(),panel=openBig(v),before=panel.printing.select.children[1];
-          await packSync(v,{resync:true});await settle();packProgress(v);
+          panel.tick.click();await settle();
           assert(panel.printing.select.children[1]===before);
         """)
 
@@ -247,13 +244,19 @@ class AssemblyBigViewUiTests(unittest.TestCase):
 
     def test_the_big_view_says_what_a_tick_means_and_for_which_deck(self):
         self.run_js("""
-          const data=bigData();data.decks[0].steps[0].transfers=[{from:'casual/b',from_title:'B',quantity:1}];
+          const data=bigData();data.decks[0].steps[0].transfers=[{from:'casual/b',from_title:'B',quantity:2,
+            printings:[{quantity:1,label:'M19 2 foil'}],printing_key:'fixture-key'}];
           data.decks[0].standins={rows:[{for:'Gamma',qty:1,using:false}]};
           const v=await openPlan(data),panel=openBig(v);
           assert(viewerDom.marks.contains(panel.task));
           assert.equal(panel.task.textContent,'Pull 3 from storage for Elves');
           const words=v.packViewerEntries.map((_,i)=>{goViewer(i);return panel.task.textContent;});
-          assert(words.includes('Move 1 from B to Elves; change sleeves'));assert(words.includes('1 for Elves'));
+          const route='B to Elves · 1 × M19 2 foil, 1 with printing unrecorded';
+          assert(words.includes('Move 2 from '+route+'. Example art.'));assert(words.includes('1 for Elves'));
+          const move=tileTick(v,'move|Alpha|casual/b');
+          assert.equal(move.tile.querySelector('.card-tile-meta').textContent,'From '+route+' · Example art');
+          assert.equal(move.node.getAttribute('aria-label'),'Alpha: Move 2 from '+route+'. Done');
+          assert(move.id.includes('fixture-key'));
           assert(words.includes('Pack 1 spare card for Gamma in Elves'),'the caption names the packed deck');
         """)
 

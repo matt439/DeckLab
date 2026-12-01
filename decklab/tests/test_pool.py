@@ -22,13 +22,13 @@ from unittest import mock
 from decklab.lib import cards, decks, inventory, pool
 from decklab.lib.inventory import rules
 from decklab.lib.inventory.files import FileInventory
-from decklab.tests import deck_files, pre_db
+from decklab.tests import pre_db
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
 
 def assert_page_list_names(case, warnings):
-    """Warnings reach the page (Collection, the packing plan), which names the lists Planned and Play-now: the old
+    """Warnings reach the page (Collection, the packing plan), which names the lists Planned and Alternative: the old
     names may appear only as a Built version field's literal value."""
     for text in warnings:
         bare = re.sub(r"'Built version: [^']*'(, which isn't target or owned-only)?", "", text)
@@ -59,7 +59,7 @@ def tearDownModule():
 def deck_md(title, status, target, owned=None, table="", built_version=None, note=""):
     """A minimal deck file; target/owned are decklist text ending in a newline."""
     built = f"- **Built version:** {built_version}\n" if built_version else ""
-    text = (f"# {title}\n\n- **Format:** Casual 60-card, 1v1\n- **Played by:** either\n"
+    text = (f"# {title}\n\n- **Format:** Casual 60-card, 1v1\n"
             f"- **Status:** {status}\n{built}\n## Decklist\n\n```\n{target}```\n")
     if table:
         note = f"{note}\n\n" if note else ""
@@ -185,9 +185,7 @@ class CountingTests(PoolTestCase):
         self.assertEqual(decks.parse_line("4 Llanowar Elves (fdn)").name, "Llanowar Elves (fdn)")
         self.assertEqual((rows["Llanowar Elves"]["owned"], rows["Llanowar Elves"]["missing"]), (4, 0))
         self.assertEqual(result["unresolved"], [("Hazmat Suit (Used)", "decklist")])   # not in the fixtures
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        decks.set_table(deck, *pool.deck_table(deck, prices=False))     # the rows still match the list
-        self.assertEqual([r.card for r in deck.rows], ["Hazmat Suit (Used)", "Llanowar Elves"])
+        self.assertEqual(set(rows), {"Hazmat Suit (Used)", "Llanowar Elves"})
 
     def test_basic_lands_are_left_out_everywhere(self):
         self.cards_csv("collection.csv", ("Forest", "blb", "", "foil", 11),
@@ -455,7 +453,7 @@ class InUseTests(PoolTestCase):
         self.assertEqual(rows["Sol Ring"]["in_use_elsewhere"], [("Deck B", 2)])
         self.assertEqual(rows["Wrath of God"]["in_use_elsewhere"], [])
         self.assertIn("casual/b is built but has no 'Built version' field", "\n".join(result["warnings"]))
-        self.assertIn("counting its Play-now list as in use", "\n".join(result["warnings"]))
+        self.assertIn("counting its archived Alternative list as in use", "\n".join(result["warnings"]))
         assert_page_list_names(self, result["warnings"])
 
     def test_a_built_version_that_isnt_target_or_owned_only_says_so(self):
@@ -490,7 +488,7 @@ class InUseTests(PoolTestCase):
         self.assertEqual(rows["Sol Ring"]["in_use_elsewhere"], [("Deck B", 1)])
         self.assertEqual(rows["Wrath of God"]["in_use_elsewhere"], [("Deck C", 1)])
         self.assertEqual(len(result["warnings"]), 1)
-        self.assertIn("casual/c has 'Built version: owned-only' but no Play-now list; counting its Planned list",
+        self.assertIn("casual/c has 'Built version: owned-only' but no archived Alternative list; counting its Planned list",
                       result["warnings"][0])
         assert_page_list_names(self, result["warnings"])
 
@@ -622,10 +620,6 @@ class MathAndPriceTests(PoolTestCase):
         _, rows = self.check("casual/a")
         self.assertEqual((rows["Sol Ring"]["available"], rows["Sol Ring"]["missing"]), (0, 2))
         self.assertEqual((rows["Wrath of God"]["owned"], rows["Wrath of God"]["missing"]), (9, 0))
-        rows_out, _, prices = pool.table_rows(pool.owned_vs_needed("casual/a", prices=False))
-        self.assertIsNone(prices)
-        self.assertEqual([(r.card, r.need, r.owned, r.missing) for r in rows_out],
-                         [("Sol Ring", 2, 0, 2), ("Wrath of God", 2, 2, 0)])
 
     def test_rows_put_missing_cards_first_then_go_by_name(self):
         self.cards_csv("collection.csv", ("Wrath of God", "8ed", "58", "nonfoil", 2))
@@ -665,9 +659,6 @@ class MathAndPriceTests(PoolTestCase):
         self.assertEqual(result["price_error"], "offline, nothing cached")
         self.assertIsNone(rows["Sol Ring"]["aud_each"])
         self.assertIsNone(result["totals"]["aud_missing"])
-        rows_out, total, prices = pool.table_rows(result)
-        # None: no price was worked out (set_table keeps old cells that still apply).
-        self.assertEqual((rows_out[0].aud_each, total, prices), (None, decks.TotalRow(1, None), None))
 
     def test_an_index_without_a_price_date_means_no_prices(self):
         # cards.update() records "unknown" when bulk.json is missing; a stamp
@@ -679,15 +670,12 @@ class MathAndPriceTests(PoolTestCase):
                 self.assertIn("doesn't say when Scryfall's prices were pulled", result["price_error"])
                 self.assertEqual((result["rate"], result["price_date"], rows["Sol Ring"]["aud_each"]),
                                  (None, None, None))
-                self.assertIsNone(pool.table_rows(result)[2])
 
     def test_a_card_with_only_foil_or_etched_prices_says_so(self):
         self.deck("a", "A", "idea", "Deck\n2 Abaddon the Despoiler\n")
         result, rows = self.check("casual/a", prices=True)
         self.assertEqual((rows["Abaddon the Despoiler"]["aud_each"], rows["Abaddon the Despoiler"]["priced_printing"]),
                          (0.84, "40K 319 etched"))
-        self.assertEqual(decks.format_table_row(pool.table_rows(result)[0][0]),
-                         "| Abaddon the Despoiler | 2 | 0 | **2** | ~$0.84 (etched) | ~$1.68 |  |")
         # The command line says so too.
         out = io.StringIO()
         with contextlib.redirect_stdout(out):
@@ -711,59 +699,7 @@ class MathAndPriceTests(PoolTestCase):
         self.assertEqual(pool.compare(sections, loaded, {"casual/b"}, prices=False)["rows"][0]["missing"], 0)
 
 
-class TableRowTests(PoolTestCase):
-
-    TABLE = ("| Llanowar Elves | 4 | 4 | 0 | | | keep these |\n"
-             "| Sol Ring | 1 | 0 | **1** | ~$9.99 | ~$9.99 |  |\n"
-             "| **Total to buy** | | | **1** | | **~$9.99** | |\n")
-
-    def setUp(self):
-        super().setUp()
-        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 1),
-                       ("Sol Ring", "ecc", "57", "nonfoil", 5),
-                       ("Wrath of God", "8ed", "58", "nonfoil", 1))
-        self.deck("a", "A", "idea",
-                  "Deck\n4 Llanowar Elves\n1 Sol Ring\n2 Wrath of God\n10 Forest\n\nSideboard\n1 Black Lotus\n",
-                  table=self.TABLE)
-
-    STAMP = decks.PriceStamp(2.0, "2026-09-28", "2026-09-28")
-    NOTE = ("Prices are **estimates in AUD**: Scryfall's cheapest paper non-foil printing (USD), "
-            "converted at 1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28.")
-
-    def test_rows_in_the_files_order_and_format(self):
-        rows, total, prices = pool.table_rows(pool.owned_vs_needed("casual/a"))
-        self.assertEqual([decks.format_table_row(r) for r in rows] + [decks.format_total_row(total)], [
-            "| Black Lotus | 1 | 0 | **1** | no price | |  |",
-            "| Llanowar Elves | 4 | 1 | **3** | ~$0.40 | ~$1.20 |  |",
-            "| Wrath of God | 2 | 1 | **1** | ~$9.60 | ~$9.60 |  |",
-            "| Sol Ring | 1 | 1 | 0 | | |  |",      # 5 owned, capped at Need
-            # The total says what it leaves out.
-            "| **Total to buy** | | | **5** | | **~$10.80** | not counted, no price: Black Lotus |",
-        ])
-        self.assertEqual(prices, self.STAMP)
-
-    def test_rows_go_into_the_deck_file_keeping_notes(self):
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        decks.set_table(deck, *pool.table_rows(pool.owned_vs_needed("casual/a")))
-        # Only the table changes, and the rate it was priced at goes above it;
-        # Llanowar Elves keeps its note.
-        self.assertEqual(decks.render_deck_file(deck), deck.text.replace(
-            decks.TABLE_HEADER, f"{self.NOTE}\n\n{decks.TABLE_HEADER}").replace(self.TABLE, (
-                "| Black Lotus | 1 | 0 | **1** | no price | |  |\n"
-                "| Llanowar Elves | 4 | 1 | **3** | ~$0.40 | ~$1.20 | keep these |\n"
-                "| Wrath of God | 2 | 1 | **1** | ~$9.60 | ~$9.60 |  |\n"
-                "| Sol Ring | 1 | 1 | 0 | | |  |\n"
-                "| **Total to buy** | | | **5** | | **~$10.80** | not counted, no price: Black Lotus |\n")))
-
-    def test_an_old_rate_above_the_table_is_replaced(self):
-        old = "Prices converted at 1 USD = 1.4224 AUD (ECB rate of 2026-09-25), pulled 2026-09-26; see buylist."
-        self.deck("a", "A", "idea", "Deck\n1 Sol Ring\n", table=self.TABLE, note=old)
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        decks.set_table(deck, *pool.table_rows(pool.owned_vs_needed("casual/a")))
-        text = decks.render_deck_file(deck)
-        self.assertIn("\nPrices converted at 1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28; "
-                      "see buylist.\n\n| Card |", text)
-        self.assertEqual(decks.parse_deck(text.encode(), "a", "casual").prices, self.STAMP)
+class AvailabilityLabelTests(PoolTestCase):
 
     def test_labels_for_cards_on_the_way_and_cards_other_decks_hold(self):
         # AGENTS.md: label on-the-way cards, and flag conflicts with other decks.
@@ -775,13 +711,11 @@ class TableRowTests(PoolTestCase):
             "| Llanowar Elves | 2 | 0 | **2** | | | on the way (Old precon); keep these |\n"
             "| Sol Ring | 1 | 1 | 0 | | | on the way (Old precon) |\n"
             "| **Total to buy** | | | **2** | | | |\n"))
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        decks.set_table(deck, *pool.table_rows(pool.owned_vs_needed("casual/a")))
-        rows = {r.card: r.notes for r in decks.parse_deck(decks.render_deck_file(deck).encode(), "a", "casual").rows}
-        self.assertEqual(rows, {
-            "Llanowar Elves": "2 on the way (order 2026-10-01-test); keep these",
-            "Sol Ring": "",                                     # arrived: the old label goes
-            "Wrath of God": "1 in use in Deck B",
+        parts = {row["name"]: pool.row_labels(row) for row in pool.owned_vs_needed("casual/a")["rows"]}
+        self.assertEqual(parts, {
+            "Llanowar Elves": {"on_the_way": [("order 2026-10-01-test", 2)], "in_use": []},
+            "Sol Ring": {"on_the_way": [], "in_use": []},
+            "Wrath of God": {"on_the_way": [], "in_use": [("Deck B", 1)]},
         })
 
     def test_on_the_way_labels_count_only_the_copies_this_deck_uses(self):
@@ -792,15 +726,6 @@ class TableRowTests(PoolTestCase):
         self.status(("angels.csv", "preordered", ""), ("zombies.csv", "preordered", ""))
         self.cards_csv("collection.csv", ("Wrath of God", "8ed", "58", "nonfoil", 1))
         self.deck("a", "A", "idea", "Deck\n3 Llanowar Elves\n2 Sol Ring\n1 Wrath of God\n")
-        rows, _, _ = pool.table_rows(pool.owned_vs_needed("casual/a"))
-        self.assertEqual([(r.card, r.owned, r.missing, r.labels) for r in rows], [
-            # 1 of the 3 is coming; the other 2 still have to be bought.
-            ("Llanowar Elves", 1, 2, ("1 on the way (order 2026-10-01-test)",)),
-            # 3 are coming and 2 are needed: the order's, then the first precon's.
-            ("Sol Ring", 2, 0, ("1 on the way (order 2026-10-01-test)", "1 on the way (angels, preordered)")),
-            ("Wrath of God", 1, 0, ()),
-        ])
-        # row_labels is the same as data, for the page.
         result = {r["name"]: pool.row_labels(r) for r in pool.owned_vs_needed("casual/a")["rows"]}
         self.assertEqual(result, {
             "Llanowar Elves": {"on_the_way": [("order 2026-10-01-test", 1)], "in_use": []},
@@ -813,66 +738,9 @@ class TableRowTests(PoolTestCase):
         self.deck("b", "Gruul Ramp; big creatures", "built", "Deck\n1 Sol Ring\n")
         self.deck("c", "Finneas, Ace Archer: Rabbits | Tokens", "built", "Deck\n1 Sol Ring\n")
         self.deck("a", "A", "idea", "Deck\n1 Sol Ring\n", table="| **Total to buy** | | | **0** | | | |\n")
-        path = self.magic / "decks" / "casual" / "a.md"
-        loaded = pool.load_pool()
-        for _ in range(3):                       # every save gives the same cell
-            deck = decks.read_deck_file(path)
-            decks.set_table(deck, *pool.deck_table(deck, loaded, prices=False))
-            deck_files.write_deck_file(path, decks.render_deck_file(deck), deck.sha256)
-        self.assertEqual(decks.read_deck_file(path).rows[0].notes,
-                         "1 in use in Gruul Ramp, big creatures; 1 in use in Finneas, Ace Archer: Rabbits / Tokens")
-
-    def test_the_table_always_describes_the_target_list(self):
-        self.deck("a", "A", "idea", "Deck\n4 Llanowar Elves\n1 Sol Ring\n", owned="Deck\n1 Llanowar Elves\n",
-                  table=self.TABLE)
-        with self.assertRaisesRegex(ValueError, "describes its target list"):
-            pool.table_rows(pool.owned_vs_needed("casual/a", "owned"))
-        # Rows for any other list (here the owned-only one) are refused too.
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        rows = pool.table_rows(pool.compare(deck.owned, pool.load_pool(), prices=False))
-        with self.assertRaisesRegex(ValueError, r"Llanowar Elves \(list 4, table 1\), Sol Ring \(list 1, table 0\)"):
-            decks.set_table(deck, *rows)
-
-    def test_deck_table_counts_an_edit_that_isnt_saved(self):
-        # The decks package docstring's usage: edit the list, then work the table out from it.
-        path = self.magic / "decks" / "casual" / "a.md"
-        deck = decks.read_deck_file(path)
-        deck.target["Deck"][0].quantity = 3                      # 4 -> 3 Llanowar Elves
-        with self.assertRaisesRegex(ValueError, r"Llanowar Elves \(list 3, table 4\)"):
-            decks.set_table(deck, *pool.table_rows(pool.owned_vs_needed("casual/a")))   # the list on disk
-        decks.set_table(deck, *pool.deck_table(deck))
-        again = decks.parse_deck(decks.render_deck_file(deck).encode(), "a", "casual")
-        self.assertEqual(next(r for r in again.rows if r.card == "Llanowar Elves").need, 3)
-        self.assertEqual(again.target["Deck"][0].quantity, 3)
-
-    def test_a_rewrite_without_prices_keeps_the_prices_that_still_apply(self):
-        path = self.magic / "decks" / "casual" / "a.md"
-        deck = decks.read_deck_file(path)
-        decks.set_table(deck, *pool.deck_table(deck))
-        deck_files.write_deck_file(path, decks.render_deck_file(deck), deck.sha256)
-        priced = path.read_text(encoding="utf-8")
-        # No prices and nothing changed: the file stays as it is.
-        deck = decks.read_deck_file(path)
-        decks.set_table(deck, *pool.deck_table(deck, prices=False))
-        self.assertEqual(decks.render_deck_file(deck), priced)
-        # A card's counts change: its cells and the total go blank, the rest
-        # keep the prices the rate line above them describes.
-        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 2),
-                       ("Sol Ring", "ecc", "57", "nonfoil", 5), ("Wrath of God", "8ed", "58", "nonfoil", 1))
-        with mock.patch.object(cards, "usd_to_aud", side_effect=RuntimeError("offline, nothing cached")):
-            decks.set_table(deck, *pool.deck_table(deck))
-        self.assertEqual(decks.render_deck_file(deck), priced.replace(
-            "| Llanowar Elves | 4 | 1 | **3** | ~$0.40 | ~$1.20 | keep these |",
-            "| Llanowar Elves | 4 | 2 | **2** | | | keep these |").replace(
-            "| **Total to buy** | | | **5** | | **~$10.80** |", "| **Total to buy** | | | **4** | | |"))
-        self.assertIn(self.NOTE, priced)
-
-    def test_a_row_named_by_its_front_face_keeps_its_notes(self):
-        self.cards_csv("collection.csv", ("Fire // Ice", "apc", "128", "nonfoil", 1))
-        self.deck("a", "A", "idea", "Deck\n1 Fire\n", table="| Fire | 1 | 1 | 0 | | | the foil one |\n")
-        deck = decks.read_deck_file(self.magic / "decks" / "casual" / "a.md")
-        decks.set_table(deck, *pool.deck_table(deck, prices=False))
-        self.assertEqual([(r.card, r.notes) for r in deck.rows], [("Fire // Ice", "the foil one")])
+        row = pool.owned_vs_needed("casual/a")["rows"][0]
+        self.assertCountEqual(pool.row_labels(row)["in_use"], [
+            ("Gruul Ramp; big creatures", 1), ("Finneas, Ace Archer: Rabbits | Tokens", 1)])
 
     def test_no_label_when_arrived_copies_are_enough(self):
         self.cards_csv("collection.csv", ("Sol Ring", "ecc", "57", "nonfoil", 1),
@@ -880,14 +748,11 @@ class TableRowTests(PoolTestCase):
         self.cards_csv("orders/2026-10-01-test.csv", ("Sol Ring", "ecc", "57", "nonfoil", 1))
         self.deck("b", "Deck B", "built", "Deck\n1 Wrath of God\n")
         self.deck("a", "A", "idea", "Deck\n1 Sol Ring\n2 Wrath of God\n")
-        rows, _, _ = pool.table_rows(pool.owned_vs_needed("casual/a"))
-        self.assertEqual([(r.card, r.labels) for r in rows], [("Sol Ring", ()), ("Wrath of God", ())])
+        rows = pool.owned_vs_needed("casual/a")["rows"]
+        self.assertTrue(all(pool.row_labels(row) == {"on_the_way": [], "in_use": []} for row in rows))
 
 
 class EditorHelperTests(PoolTestCase):
-    """printing_counts (the printing picker) and the stale-table check."""
-
-    TABLE = "| Llanowar Elves | 4 | 4 | 0 | | | mine |\n| **Total to buy** | | | **0** | | | |\n"
 
     def test_printing_counts(self):
         self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 2),
@@ -903,44 +768,6 @@ class EditorHelperTests(PoolTestCase):
         self.assertEqual(counts[("fdn", "291", "foil")], {"owned": 3, "on_the_way": 0})     # special basics count
         self.assertEqual(counts[("tst", "1", "nonfoil")], {"owned": 0, "on_the_way": 1})    # the preordered precon
         self.assertNotIn(("ecc", "57", "nonfoil"), counts)                                  # a bad row is skipped
-
-    def test_stale_tables(self):
-        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 4))
-        self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n", table=self.TABLE)
-        self.deck("b", "B", "idea", "Deck\n2 Llanowar Elves\n")                 # no table: never stale
-        self.deck("Bad_Name", "C", "idea", "Deck\n1 Llanowar Elves\n", table=self.TABLE)
-        self.assertEqual(pool.stale_tables(), [])
-        self.deck("b", "B", "built", "Deck\n2 Llanowar Elves\n")                 # now B holds two
-        stale = pool.stale_tables()
-        self.assertEqual([(s["id"], s["title"], s["count"]) for s in stale], [("casual/a", "A", 1)])
-        self.assertEqual(stale[0]["sha256"], decks.read_deck_file(self.magic / "decks/casual/a.md").sha256)
-        self.assertEqual(stale[0]["changes"], [{"card": "Llanowar Elves",
-                                                "was": {"need": 4, "owned": 4, "missing": 0, "labels": []},
-                                                "now": {"need": 4, "owned": 2, "missing": 2,
-                                                        "labels": ["2 in use in B"]}}])
-        self.assertEqual(pool.stale_tables(exclude={"casual/a"}), [])
-        # Rewriting the table (as update_tables does) brings it up to date.
-        deck = decks.read_deck_file(self.magic / "decks/casual/a.md")
-        decks.set_table(deck, *pool.deck_table(deck, prices=False))
-        (self.magic / "decks/casual/a.md").write_text(decks.render_deck_file(deck), encoding="utf-8", newline="")
-        self.assertEqual(pool.stale_tables(), [])
-        self.assertIn("| Llanowar Elves | 4 | 2 | **2** | | | 2 in use in B; mine |", decks.render_deck_file(deck))
-
-    def test_stale_tables_of_some_spaces_and_a_pool_that_cant_be_read(self):
-        self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 4))
-        self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n", table=self.TABLE)
-        self.deck("b", "B", "built", "Deck\n2 Llanowar Elves\n")
-        self.assertEqual([s["id"] for s in pool.stale_tables(only={"home"})], ["casual/a"])
-        self.assertEqual(pool.stale_tables(only={"user2"}), [])
-        # A space whose pool can't be loaded leaves out only its decks (table_blockers names it).
-        with mock.patch.object(pool, "for_space", side_effect=ValueError("bad row")):
-            self.assertEqual(pool.stale_tables(), [])
-            found = pool.table_blockers()
-        self.assertEqual(found["spaces"], [])       # table_blockers loads with load_pool, not for_space
-        with mock.patch.object(pool, "load_pool", side_effect=ValueError("bad row")):
-            found = pool.table_blockers()
-        self.assertEqual(found["spaces"], [{"space": "home", "warnings": [], "unknown": [],
-                                            "why": "home's card pool can't be read: bad row"}])
 
 
 class CommandLineTests(PoolTestCase):

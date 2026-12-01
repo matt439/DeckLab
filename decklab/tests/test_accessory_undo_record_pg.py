@@ -64,10 +64,10 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
             "sha256": accessories.view_sha256(listing, owners)}), ACTOR, "Correct a disposable accessory record")
         return self.sql("select max(id) from audit.change_set")[0][0]
 
-    def add(self, kind, quantity=1, owner="matt", name="Record fixture"):
+    def add(self, kind, quantity=1, name="Record fixture"):
         from decklab.tests.test_accessory_fetch import jpeg
         listing = accessories.from_sheet(self.fresh().accessories, strict=True)
-        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": owner,
+        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "home",
             "name": name, "quantity": quantity, "capacity": "100" if kind == "deck_box" else "",
             "crop": "0.1,0.1,0.8,0.8", "notes": "Historical record note"},
             "owners": fixture.OWNERS, "image": jpeg(), "sha256": accessories.view_sha256(listing, fixture.OWNERS)}),
@@ -93,29 +93,21 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
                 self.assertEqual(after[table], before[table], table)
         self.assertEqual(self.fresh().accessory_images, snapshot.accessory_images)
 
-    def test_four_category_sets_both_owner_directions_and_six_kind_pairs_restore_one_whole_record(self):
+    def test_kind_and_quantity_changes_restore_the_whole_record(self):
         switches = state_pg.PgStore(dbname=self.dbname, breaker=state_pg.Breaker())
-        switches.visibility_set("matt", "accessories", True, ACTOR, "Synthetic current owner visibility")
+        switches.visibility_set("home", "accessories", True, ACTOR, "Synthetic current owner visibility")
         self.add("deck_box", name="A box survivor")
         self.add("playmat", name="A playmat survivor")
-        cases = (
-            ("owner-kind", ("matt", "deck_box", 100), ("shared", "playmat", 100)),
-            ("owner-kind", ("shared", "playmat", 0), ("matt", "sleeves", 0)),
-            ("owner-quantity", ("matt", "sleeves", 40), ("shared", "sleeves", 100)),
-            ("owner-quantity", ("shared", "playmat", 0), ("matt", "playmat", 1)),
-            ("kind-quantity", ("matt", "sleeves", 0), ("matt", "deck_box", 1)),
-            ("kind-quantity", ("matt", "deck_box", 1), ("matt", "sleeves", 100)),
-            ("all-three", ("matt", "sleeves", 100), ("shared", "playmat", 0)),
-            ("all-three", ("shared", "playmat", 0), ("matt", "deck_box", 2)),
-        )
-        for number, (label, historical, current) in enumerate(cases):
-            old_owner, old_kind, old_quantity = historical
-            owner, kind, quantity = current
-            rid = self.add(old_kind, old_quantity, old_owner, f"Middle record fixture {number}")
-            cid = self.edit({"owner": owner, "kind": kind, "quantity": quantity,
+        cases = ((("sleeves", 0), ("deck_box", 1)), (("deck_box", 1), ("sleeves", 100)),
+                 (("sleeves", 100), ("playmat", 0)), (("playmat", 0), ("deck_box", 2)))
+        for number, (historical, current) in enumerate(cases):
+            old_kind, old_quantity = historical
+            kind, quantity = current
+            rid = self.add(old_kind, old_quantity, f"Middle record fixture {number}")
+            cid = self.edit({"kind": kind, "quantity": quantity,
                              "capacity": "40" if kind == "deck_box" else "", "notes": "Changed record note"}, rid)
             source, before, snapshot = self.backend.undo_audit(cid), self.persisted(), self.fresh()
-            with self.subTest(categories=label, historical=historical, current=current):
+            with self.subTest(historical=historical, current=current):
                 preview = api.accessory_undo_view(cid)
                 self.assertEqual((preview["action"], preview["record_confirmation_required"]), ("accessory_record_update", True))
                 self.assertEqual(len(preview["restored"]), 11)
@@ -135,16 +127,16 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
                 self.assertEqual(self.backend.undo_audit(cid), source)
                 self.assert_other_data(before, snapshot)
 
-    def test_owner_quantity_record_is_unused_even_when_current_holder_could_keep_restored_owner(self):
-        self.edit({"quantity": 40})
-        cid = self.edit({"owner": "shared", "quantity": 100})
+    def test_kind_and_quantity_record_rechecks_holder_before_undo(self):
+        self.edit({"kind": "playmat", "quantity": 40})
+        cid = self.edit({"kind": "sleeves", "quantity": 100})
         preview = api.accessory_undo_view(cid)
         self.kit("b-shared")
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         known = self.fresh()
         self.apply(cid, preview)
         self.assertEqual(self.fresh().decks, known.decks)
-        cid = self.edit({"owner": "shared", "quantity": 100})
+        cid = self.edit({"kind": "sleeves", "quantity": 100})
         preview = api.accessory_undo_view(cid)
         self.kit("a-sleeves")
         before = self.persisted()
@@ -170,14 +162,13 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
                     self.apply(cid, preview, **{flag: value})
                 self.assertEqual(error.exception.status, 400)
                 self.assertEqual(self.persisted(), before)
-        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}), \
+        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}), \
                 self.assertRaises(api.ApiError) as hidden:
-            api.apply_accessory_undo(json.dumps({"profile": "user1", "id": cid, "expect": "bad", "confirm_record": None}).encode())
+            api.apply_accessory_undo(json.dumps({"profile": "user2", "id": cid, "expect": "bad", "confirm_record": None}).encode())
         self.assertEqual((hidden.exception.status, hidden.exception.message), (404, api.NO_CHANGE))
         self.assertEqual(self.persisted(), before)
         for fields, action in (({"notes": "Metadata only"}, "accessory_update"),
                                ({"quantity": 2}, "accessory_stock_update"),
-                               ({"owner": "shared"}, "accessory_owner_update"),
                                ({"kind": "deck_box", "capacity": "100"}, "accessory_kind_update")):
             cid = self.edit(fields)
             preview, before = api.accessory_undo_view(cid), self.persisted()
@@ -187,17 +178,7 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
             self.assertEqual(error.exception.status, 400)
             self.assertEqual(self.persisted(), before)
 
-    def test_scripts_cannot_use_combined_correction_for_other_owners_and_global_mixed_source_is_not_partial(self):
-        for historical, owner in (("matt", "user1"), ("user2", "shared"), ("orphan", "shared")):
-            self.edit({"owner": historical, "quantity": 0}, owners=None)
-            cid = self.edit({"owner": owner, "quantity": 1}, owners=None)
-            before = self.persisted()
-            with self.subTest(historical=historical, current=owner), self.assertRaises(inventory.Invalid):
-                self.backend.accessory_undo_review(cid, None)
-            with self.assertRaises(inventory.Invalid):
-                self.backend.accessory_undo_apply(cid, None, "bad", ACTOR, "Refused synthetic record recovery", confirm_record=True)
-            self.assertEqual(self.persisted(), before)
-        self.edit({"owner": "matt", "quantity": 100}, owners=None)
+    def test_global_mixed_source_is_not_partial(self):
         listing = accessories.from_sheet(self.fresh().accessories, strict=True)
         class Mixed:
             kind = "fixture.mixed-record"
@@ -214,7 +195,7 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
         self.assertEqual(self.persisted(), before)
 
     def test_wrong_actual_owner_kind_quantity_and_direct_audit_reason_roll_back_then_same_review_saves(self):
-        cid = self.edit({"owner": "shared", "kind": "playmat", "quantity": 0})
+        cid = self.edit({"kind": "playmat", "quantity": 0})
         preview, before, snapshot = api.accessory_undo_view(cid), self.persisted(), self.fresh()
         original = undo.verify_saved
         for field, value in (("owner", "shared"), ("kind", "playmat"), ("quantity", "0")):
@@ -236,9 +217,9 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
         self.assertEqual(self.sql("select reason from audit.change_set order by id desc limit 1"), [(None,)])
 
     def test_scoped_hidden_compound_edit_preserves_preview_but_visible_change_and_record_aba_refuse(self):
-        cid = self.edit({"owner": "shared", "kind": "deck_box", "quantity": 1, "capacity": "100"})
+        cid = self.edit({"kind": "deck_box", "quantity": 1, "capacity": "100"})
         preview = api.accessory_undo_view(cid)
-        self.edit({"kind": "playmat", "quantity": 1}, "c-hidden", frozenset({"user1", "shared"}))
+        self.edit({"kind": "playmat", "quantity": 1}, "c-hidden", frozenset({"user3"}))
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         self.edit({"notes": "Shared correction"}, "b-shared")
         before = self.persisted()
@@ -246,8 +227,8 @@ class AccessoryRecordUndoPgTests(db_support.DbTestCase):
             self.apply(cid, preview)
         self.assertEqual(stale.exception.status, 409)
         self.assertEqual(self.persisted(), before)
-        self.edit({"owner": "matt", "kind": "sleeves", "quantity": 100, "capacity": ""})
-        self.edit({"owner": "shared", "kind": "deck_box", "quantity": 1, "capacity": "100"})
+        self.edit({"kind": "sleeves", "quantity": 100, "capacity": ""})
+        self.edit({"kind": "deck_box", "quantity": 1, "capacity": "100"})
         before = self.persisted()
         with self.assertRaises(api.ApiError) as aba:
             api.accessory_undo_view(cid)

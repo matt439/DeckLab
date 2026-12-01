@@ -12,8 +12,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import decks, inventory, state
-from decklab.lib.forge import engine, field, field_exclusions as counts, field_membership, field_policy_overlay as overlay
-from decklab.lib.forge import lists, rankings
+from decklab.lib.forge import field, field_exclusions as counts, field_policy_overlay as overlay
 from decklab.lib.inventory import deck_epoch
 from decklab.lib.inventory.model import Deck, Inventory
 from decklab.lib.inventory.pg import PgInventory
@@ -149,26 +148,26 @@ class OverlayTests(fixtures.FieldTestCase):
         self.assertNotIn("casual/alpha", {entry["id"] for entry in selected})
         self.assertEqual(number, 1)
 
-    def test_include_pins_a_list_and_masks_a_legacy_removal(self):
+    def test_include_of_retired_alternative_falls_back_and_masks_a_legacy_removal(self):
         self.configure(remove=["casual/gamma", "casual/alpha"])
         store = Store({"Constructed": _policy("Constructed", {"epoch": _epoch("casual/gamma"), "mode": "include",
                                                                "version": "owned"})})
         (selected, _), number = self.selected(store)
         names = self.names(selected)
-        self.assertIn("casual/gamma@owned", names)
-        self.assertNotIn("casual/gamma@target", names)
+        self.assertIn("casual/gamma@target", names)
+        self.assertNotIn("casual/gamma@owned", names)
         self.assertNotIn("casual/alpha@target", names)
         self.assertEqual(number, 1)  # only the file's alpha removal remains
 
     def test_use_field_rules_masks_old_directives_and_restores_the_automatic_list(self):
-        self.configure(add=["casual/beta@target"], remove=["casual/alpha"])
+        self.configure(add=["casual/beta@owned"], remove=["casual/alpha"])
         store = Store({"Constructed": _policy(
             "Constructed", {"epoch": _epoch("casual/alpha"), "mode": "rules"},
             {"epoch": _epoch("casual/beta"), "mode": "rules"})})
         (selected, _), number = self.selected(store)
         names = self.names(selected)
         self.assertIn("casual/alpha@target", names)
-        self.assertIn("casual/beta@owned", names)  # its Built version, not the file's @target
+        self.assertIn("casual/beta@target", names)
         self.assertEqual(number, 0)
 
     def test_include_of_a_list_the_deck_no_longer_has_follows_the_rules_with_a_note(self):
@@ -213,10 +212,6 @@ class OverlayTests(fixtures.FieldTestCase):
                 self.assertEqual(notes, [*before_notes, overlay.UNREADABLE])
                 self.assertIsNone(number)
                 self.assertNotIn("private", " ".join(notes))
-        with state.use(Store(error=state.Unavailable("down"))):
-            view = field_membership.view(self.entry("casual/beta"))
-        self.assertFalse(view["complete"])
-        self.assertIsNone(view["counts"])
 
     def test_an_unproved_incarnation_keeps_legacy_selection_and_marks_the_count_unknown(self):
         self.configure(remove=["casual/alpha"])
@@ -239,24 +234,6 @@ class OverlayTests(fixtures.FieldTestCase):
         self.assertEqual(self.selected(store), (before, 1))
 
     # ---------------------------------------------------------------- the readers that follow it
-
-    def test_membership_and_rankings_explain_a_saved_exclusion_as_a_manual_one(self):
-        store = Store({"Constructed": _policy(
-            "Constructed", {"epoch": _epoch("casual/alpha"), "mode": "exclude"},
-            {"epoch": _epoch("casual/gamma"), "mode": "include", "version": "owned"})})
-        with state.use(store):
-            view = field_membership.view(self.entry("casual/beta"))
-            observer = counts.Observation()
-            with lists.one_snapshot():
-                rows, _ = rankings._catalog("Constructed", eng={"kind": engine.KIND_DECKLAB}, exclusions=observer)
-        reasons = {(row["id"], row["version"]): row["reason"] for row in view["rows"]}
-        self.assertEqual(reasons[("casual/alpha", "target")], "configured_remove")
-        self.assertEqual(reasons[("casual/gamma", "owned")], "configured_add")
-        self.assertEqual(reasons[("casual/gamma", "target")], "other_version")
-        self.assertEqual(view["counts"]["manual_excluded"], 1)
-        alpha = next(row for row in rows if row["id"] == "casual/alpha")
-        self.assertEqual(alpha["exclusion"], "Left out by the field configuration.")
-        self.assertEqual(counts.count(observer), 1)
 
     def test_a_field_runs_opponents_follow_the_saved_choice(self):
         store = Store({"Constructed": _policy("Constructed", {"epoch": _epoch("casual/gamma"), "mode": "exclude"})})

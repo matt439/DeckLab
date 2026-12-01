@@ -39,7 +39,7 @@ const HOME_KINDS = ["casual", "commander", "product", "pairing"];   // first par
 const state = {
   profiles: [],           // GET /api/profiles: the visitor's own space's profiles, plus public spaces' by name (E10-S38)
   admins: [],             // GET /api/profiles' admins: their display names only, for "Ask Alex" wording (adminWords)
-  profile: null,          // {id, name, plays_as?, role, space} for this visit
+  profile: null,          // {id, name, role, space, collector} for this visit
   me: null,               // GET /api/me: {profile, name, remote, may}
   may: null,              // what this visitor may change (permissions.summary on the server); see mayDo()
   remote: false,          // over the tunnel: the login picks the profile, and there's no switching
@@ -61,7 +61,7 @@ const libraryAnswerOwners = new WeakMap();
 
 /** All saved-data changes invalidate the same cache group; an old in-flight answer cannot refill it. */
 function invalidateLibrary() {
-  state.library = null; state.libraryForge = null; state.libraryGauntlet = null;
+  state.library = null; state.libraryGauntlet = null;
   state.libraryEpoch = (state.libraryEpoch || 0) + 1;
 }
 
@@ -382,106 +382,63 @@ function ownSpace() {
   return (state.profile && state.profile.space) || HOME_SPACE;
 }
 
-/** What a profile may change, by lib/permissions.py's summary() rules: a fallback for when /api/me doesn't
- * say (an older server, or its answer couldn't be had), since /api/me answers for the profile chosen on the
- * home network as it does for the login over the tunnel. A chosen profile has its own rights wherever it is
- * (admin by role only), and an admin's only in his own space (E10-S29); with nobody chosen, nothing anywhere
- * (only a script on the PC, never this page, may do everything). */
-function deriveMay(profile, remote) {
-  const admin = Boolean(profile) && profile.role === "admin";
-  const sees = Boolean(profile) && seesAccessoriesAs(profile);
+/**
+ * Temporary permissions while /api/me is unavailable. Home collection writes need the
+ * collector flag from the server's roster. Server administration is a separate role.
+ */
+function deriveMay(profile) {
+  const admin = profile?.role === "admin";
   const own = profile ? profile.space || HOME_SPACE : null;
-  const homeAdmin = admin && own === HOME_SPACE;
-  const base = { admin, runs: true, accessories: sees, receipts: homeAdmin, products: homeAdmin, orders: homeAdmin,
-    see_accessories: sees, see_inventory: profile ? inventorySpacesAs(profile) : [],
-    see_home_records: own === HOME_SPACE };
-  if (!own) return { ...base, spaces: [], deck_spaces: [], home_player: null, create: [] };
-  if (own !== HOME_SPACE || admin) {
-    return { ...base, spaces: [own], deck_spaces: [own], home_player: null, create: [{ space: own, player: null }] };
-  }
-  const player = profile.plays_as && profile.plays_as !== "either" ? profile.plays_as : null;
-  return { ...base, spaces: [HOME_SPACE], deck_spaces: [], home_player: player,
-    create: player ? [{ space: HOME_SPACE, player }] : [] };
+  const collector = Boolean(own && (own === HOME_SPACE ? profile.collector === true : own === profile.id));
+  const homeOrders = admin && collector && own === HOME_SPACE;
+  return { admin, runs: true, accessories: collector, receipts: homeOrders, products: homeOrders, orders: homeOrders,
+    see_accessories: collector, see_inventory: own ? [own] : [], see_home_records: own === HOME_SPACE,
+    spaces: collector ? [own] : [], deck_spaces: collector ? [own] : [],
+    create: collector ? [{ space: own, player: null }] : [] };
 }
 
-/** Whether a profile sees any sleeves, deck boxes and playmats (lib/permissions.py's sees_accessories):
- * a home profile does (its own and the shared ones), and so does a person with their own space (Jordan, say:
- * their own, E8-S25). */
-function seesAccessoriesAs(profile) {
-  return true;
-}
-
-/** The spaces whose inventory a profile sees (lib/permissions.py's inventory_spaces): its own space's, an
- * admin's too (E10-S29), so home's collection, tokens, shopping and receipts only for a home profile (Alex,
- * Sam) and Jordan's only for Jordan. deriveMay gives nobody chosen none. */
-function inventorySpacesAs(profile) {
-  if (!profile) return null;
-  return [profile.space || HOME_SPACE];
-}
-
-/** True when the visitor may see a space's inventory: its collection and tokens, and for home also the
- * shopping list, receipts and packing plan (/api/me's "may".see_inventory; the server answers 403 otherwise).
+/** True when the visitor may see a space's collection and tokens (/api/me's "may".see_inventory).
  * Without an answer yet, nothing is hidden. */
 function seesInventory(space) {
   const seen = state.may ? state.may.see_inventory : null;
   return !Array.isArray(seen) || seen.includes(space || HOME_SPACE);
 }
 
-/** The owner of a deck's accessories (lib/accessories.py's deck_owner): for a home deck the home profile whose
- * plays_as is its Played by, or "shared" for "either" (and products); for a deck in a person's own space,
- * that person (E8-S25: the profile whose space it is, else the space's id). */
-function accessoryOwnerOf(player, space = HOME_SPACE) {
-  if ((space || HOME_SPACE) !== HOME_SPACE) {
-    const member = state.profiles.find((p) => p.space === space && p.id === space)
-      || state.profiles.find((p) => p.space === space);
-    return member ? member.id : space;
-  }
-  const found = player && player !== "either"
-    ? state.profiles.find((p) => (p.space || HOME_SPACE) === HOME_SPACE && p.plays_as === player) : null;
-  return found ? found.id : "shared";
-}
-
-/** True when owner is a person with their own space (lib/accessories.py's member_owners). */
-function memberOwner(owner) {
-  return state.profiles.some((p) => p.id === owner && (p.space || HOME_SPACE) !== HOME_SPACE);
-}
-
-/** True when a deck of owner may take an accessory row of row.owner: its owner's own, or a shared one for
- * a home deck (a member's deck takes only the member's own: the shared kit is home's, E8-S25). */
-function accessoryUsable(row, owner) {
-  if (row.owner === owner) return true;
-  return (!row.owner || row.owner === "shared") && !memberOwner(owner);
-}
-
-/** True when the visitor may do this (a key of /api/me's "may": admin, accessories, receipts, products,
- * orders, runs, see_accessories). Without an answer yet, nothing is hidden (the server checks every write
- * anyway). see_accessories and accessories are each home profile's own (its accessories and the shared
- * ones), so an admin's "may" doesn't override them (deriveMay and /api/me give them per profile). */
+/** Use the capability supplied for this action, including for an administrator. */
 function mayDo(key) {
   const may = state.may;
   if (!may) return true;
   if (key === "see_accessories") return may.see_accessories !== false;
-  if (key === "accessories") return may.accessories !== false && may.see_accessories !== false;
-  return Boolean(may.admin || may[key]);
+  if (key === "accessories") return may.accessories === true && may.see_accessories !== false;
+  return Boolean(may[key]);
 }
 
-/** True when the visitor may change the collection and tokens of a space: its own space's ("may".spaces),
- * home's for a home member as for an admin (E10-S43); an admin's role opens no other space (E10-S29). */
+/** The spaces in which the current collector can change the collection and tokens. */
 function canEditSpace(space) {
   const may = state.may;
   return !may || (may.spaces || []).includes(space || HOME_SPACE);
 }
 
+/** Packing always uses the signed-in collector's own editable space. */
+function canPackCollection(space = ownSpace()) {
+  return Boolean(state.profile?.id) && space === ownSpace() && canEditSpace(space);
+}
+
+/** Saved boxes belong to ordinary decks in the collector's space. */
+function ownBoxDeck(id) {
+  if (typeof id !== "string" || !canPackCollection(deckSpaceOf(id))) return false;
+  const localId = ownSpace() === HOME_SPACE ? id : id.slice(ownSpace().length + 1);
+  return /^(casual|commander)\/[^/]+$/.test(localId);
+}
+
 /** True when the visitor may change a deck: a library summary, a deck page's summary or an editor view
- * ({space, player, read_only}). Products and pairings are never changed in place. An admin changes every
- * deck of his own space ("may".deck_spaces) and none of another's (E10-S29). */
+ * ({space, read_only}). Products and pairings are never changed in place. Each collector edits the decks of their own space. */
 function canEditDeck(deck) {
   if (!deck || deck.read_only) return false;
   const may = state.may;
   if (!may) return true;
   const space = deck.space || deckSpaceOf(deck.id);
-  if ((may.deck_spaces || []).includes(space)) return true;
-  return space === HOME_SPACE && Boolean(may.home_player) && deck.player === may.home_player;
+  return (may.deck_spaces || []).includes(space);
 }
 
 /** canEditDeck for a deck known only by its id: looked up in the last library answer. */
@@ -491,7 +448,7 @@ function canEditDeckId(id) {
   return deck ? canEditDeck(deck) : false;
 }
 
-/** Where the visitor may add decks: [{space, player}] (player null: any). */
+/** Collection targets from /api/me for creating a deck. */
 function createTargets() {
   const may = state.may;
   if (!may) return spaceList().map((s) => ({ space: s.id, player: null }));
@@ -512,14 +469,7 @@ const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
-    visible: (profile, may) => seesHomeInventory(may) },
-  { path: "play", label: "At the table", h1: "At the table", title: "At the table", icon: "log", nav: "more", task: "Play and prepare" },
-  { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more", task: "Play and prepare" },
-  { path: "assembly", label: "Pack decks together", h1: "Pack decks together", title: "Pack decks together",
-    icon: "plan", nav: "more", task: "Play and prepare", visible: (profile, may) => seesHomeInventory(may) },
-  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", icon: "tokens", nav: "more", task: "Manage cards and kit" },
-  { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", icon: "sleeves",
-    nav: "more", task: "Manage cards and kit", visible: (profile, may) => may ? may.see_accessories !== false : seesAccessoriesAs(profile) },
+    visible: profile => Boolean(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
   { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
   { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
@@ -528,6 +478,9 @@ const ROUTES = [
   { path: "settings", label: "Administration", h1: "Administration", title: "Administration", icon: "settings", nav: "account",
     task: "Help and settings", visible: (profile, may) => isAdminProfile(profile, may) },
   // Child pages: reached from a page above, never from the nav.
+  { path: "assembly", label: "Pack decks", h1: "Pack decks", title: "Pack decks", parent: "collection" },
+  { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", parent: "collection" },
+  { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", parent: "collection" },
   { path: "deck", label: "Deck", h1: "Deck", title: "Deck", parent: "library" },
   { path: "edit", label: "Edit deck", h1: "Edit deck", title: "Edit deck", parent: "deck" },
   { path: "new", label: "New deck", h1: "New deck", title: "New deck", parent: "library" },
@@ -535,9 +488,9 @@ const ROUTES = [
   { path: "compare", label: "Compare decks", h1: "Compare decks", title: "Compare decks", parent: "library" },
   { path: "variant", label: "Test of a change", h1: "Test of a change", title: "Test of a change", parent: "deck" },
   { path: "receipt", label: "Receive delivery", h1: "Receive delivery", title: "Receive delivery", parent: "shopping" },
-  { path: "matchup", label: "Matchup", h1: "Matchup", title: "Matchup", parent: "matchups" },
+  { path: "matchup", label: "Matchup", h1: "Matchup", title: "Matchup", parent: "deck" },
   { path: "forge-pods", label: "Simulate a four-player pod", h1: "Four-player Commander simulations",
-    title: "Four-player Commander simulations", parent: "matchups" },
+    title: "Four-player Commander simulations", parent: "deck" },
 ];
 
 /** The route of a path ("library", "deck", ...); the library's for an unknown one, as route() shows it. */
@@ -566,11 +519,12 @@ function navRoutes(group, profile = state.profile, may = state.may) {
 /** A route's heading ("Build decks"), for the pages' h1. */
 function routeH1(path) { return routeFor(path).h1; }
 
-/** Whether a "may" lets its visitor see home's records: the shopping list, receipts and packing plan
+/** Whether a "may" lets its visitor see home's records: the shared queue, orders and receipts
  * ("may".see_home_records, the home profiles only, E10-S29; an older server's answer by see_inventory). */
 function seesHomeInventory(may) {
   if (may && typeof may.see_home_records === "boolean") return may.see_home_records;
-  const seen = may ? may.see_inventory : null;
+  if (!state.profile || ownSpace() !== HOME_SPACE) return false;
+  const seen = may?.see_inventory;
   return !Array.isArray(seen) || seen.includes(HOME_SPACE);
 }
 
@@ -601,9 +555,7 @@ function scrollBehaviour() {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
 
-/* The two lists a deck can have, in all of the page's wording (decision 2 of the review). The deck text's own
-headings ("## Decklist", "### Substitute version (owned and incoming cards)") and the version keys (target,
-owned) don't change. */
+/* Current deck plans and older recorded lists share these names in history, boxes and simulation evidence. */
 const LIST_NAME = { target: "Planned list", owned: "Alternative list" };
 
 /** The name for a saved list version; lower: "planned list", inside a sentence. */

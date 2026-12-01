@@ -3,7 +3,7 @@ import json
 from datetime import timedelta
 from unittest import mock
 
-from decklab.lib import access, inventory, permissions
+from decklab.lib import access, inventory, permissions, state
 from decklab.lib.api import history
 from decklab.tests.test_api import ApiTestCase, GRUUL
 from decklab.tests.test_deck_history import SHA_A, WHEN, install, revision
@@ -70,12 +70,9 @@ class RetiredHistoryTests(ApiTestCase):
         self.assertEqual(value["retired_revision"], 2)
         self.assertEqual(len(value["revisions"]), 2)
 
-    def test_restore_permission_uses_final_retired_owner_not_selected_old_revision(self):
-        for profile, expected in (({"id": "matt", "role": "member", "space": "home", "plays_as": "user"}, False),
-                                  ({"id": "user1", "role": "member", "space": "home", "plays_as": "wife"}, True)):
-            with self.subTest(profile=profile["id"]), \
-                    mock.patch.object(history.guard, "viewer", return_value=profile), \
-                    mock.patch.object(history.guard, "local", return_value=False):
+    def test_restore_permission_belongs_to_the_collector_regardless_of_the_old_player(self):
+        for who, expected in (("matt", True), ("user1", False)):
+            with self.subTest(who=who), access.using({"profile": who, "email": "", "remote": True}):
                 value = history.deck_history(self.deck_id)
                 self.assertEqual(value["may_restore"], expected)
                 self.assertFalse(value["may_save"])
@@ -162,6 +159,41 @@ class RetiredHistoryTests(ApiTestCase):
                 else:
                     self.assertEqual(value["revisions"][0]["subject"], "Retire user1-private")
                     self.assertEqual(selected["fields"]["Sleeves"], "user1-private")
+
+    def test_current_public_kit_does_not_publish_old_private_or_shared_assignments(self):
+        for feature in ("decks", "accessories"):
+            self.box.state.visibility_set("home", feature, True, state.Actor("matt", "Matt"), "Publish collection")
+        cutoff, _, _ = self.backend.historical_home_kit()
+        old = self.last.replace("- **Status:**", "- **Deck box:** retired-box\n- **Status:**")
+        shared = old.replace("Played by:** wife", "Played by:** either").replace("retired-box", "old shared box")
+        unassigned = shared.replace("- **Played by:** either\n", "")
+        converted = unassigned.replace("old shared box", "collection-box")
+        self.backend.revisions[self.deck_id] = [
+            revision(self.deck_id, 1, old, op="A"), revision(self.deck_id, 2, shared),
+            revision(self.deck_id, 3, unassigned), revision(self.deck_id, 4, converted, at=cutoff),
+            revision(self.deck_id, 5, None, op="D", at=cutoff + timedelta(days=1))]
+        with access.answering(False), access.viewing(None):
+            for number in (1, 2, 3):
+                self.assertIsNone(history.deck_revision(self.deck_id, number)["fields"]["Deck box"])
+            self.assertEqual(history.deck_revision(self.deck_id, 4)["fields"]["Deck box"], "collection-box")
+            value = json.dumps(history.deck_history(self.deck_id))
+            self.assertNotIn("retired-box", value)
+            self.assertNotIn("old shared box", value)
+        with access.viewing("matt"):
+            self.assertEqual(history.deck_revision(self.deck_id, 2)["fields"]["Deck box"], "old shared box")
+            self.assertEqual(history.deck_revision(self.deck_id, 3)["fields"]["Deck box"], "old shared box")
+            self.assertNotIn("retired-box", json.dumps(history.deck_history(self.deck_id)))
+
+    def test_ambiguous_alias_and_reused_actor_cannot_recover_private_kit(self):
+        private = self.last.replace("- **Status:**", "- **Sleeves:** missing-old-row\n- **Status:**")
+        self.backend.revisions[self.deck_id] = [
+            revision(self.deck_id, 1, private, op="A", actor="user1", kit=True, message="Use missing-old-row"),
+            revision(self.deck_id, 2, None, op="D", actor="user1", kit=True, message="Free missing-old-row")]
+        for players, shared in (({}, {"matt", "user1"}), ({"wife": "user1"}, {"matt"})):
+            with self.subTest(players=players), access.using({"profile": "user1", "email": "", "remote": True}), \
+                    mock.patch.object(self.backend, "historical_home_kit", return_value=(None, players, shared)):
+                for answer in (history.deck_history(self.deck_id), history.deck_revision(self.deck_id, 1)):
+                    self.assertNotIn("missing-old-row", json.dumps(answer))
 
     def test_unknown_actor_is_masked_in_retired_history(self):
         self.backend.revisions[self.deck_id][-1] = revision(self.deck_id, 3, None, op="D", actor="zed")

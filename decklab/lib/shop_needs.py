@@ -119,7 +119,7 @@ def _summaries(snapshot):
             if decks.trial_of(parsed) is not None:
                 continue    # a trial deck (E3-S39): a precon not bought, so none of its cards are needs
             found.append({"id": canonical, "title": parsed.title, "kind": stored.kind,
-                          "player": parsed.player, "status": parsed.status,
+                          "status": parsed.status,
                           "versions": ["target"] if parsed.has_decklist else []})
         except Exception:  # noqa: BLE001 - one unreadable target remains explicitly partial
             errors.append({"message": "A saved home deck could not be read."})

@@ -1,16 +1,14 @@
-"""Pure source/printing/policy receipts and conservative same-scope retained lows."""
+"""Pure source/printing/policy receipts."""
 import copy
-from datetime import datetime, timezone
 import unittest
 from unittest import mock
 
 from decklab.lib import shop_references as refs, shops
 from decklab.lib.shops import rows
 from decklab.tests.test_shop_quality_matching import PREFERENCE, offer
-from decklab.tests.test_shop_baskets import entry, mtgmate, row
+from decklab.tests.shop_snapshots import entry, mtgmate, row
 
 AT = "2026-11-11T12:00:00+00:00"
-NOW = datetime(2026, 11, 11, 14, tzinfo=timezone.utc)
 
 
 def asked(**changes):
@@ -26,10 +24,6 @@ def proof(name, code, number, finish):
     if rows.fold_set(code) == "fdn" and rows.fold_number(number) == "227" and finish == "nonfoil":
         return {"name": name, "set": "fdn", "collector_number": "227", "finish": finish}
     return None
-
-
-def reading(on, *listings, **extra):
-    return {"on": on, "at": on + "T12:00:00+00:00", "listings": list(listings), **extra}
 
 
 class ShopReferenceRulesTests(unittest.TestCase):
@@ -80,22 +74,3 @@ class ShopReferenceRulesTests(unittest.TestCase):
             bad["cards"]["Llanowar Elves"]["listings"][1].update(change)
             with self.subTest(change=change), self.assertRaises(refs.Unconfirmed):
                 self.quote(data=bad)
-
-    def test_today_low_uses_the_same_finish_and_preference_and_needs_an_earlier_reading(self):
-        data = snapshot()
-        quote = self.quote(data=data)
-        history = {"history": {"Llanowar Elves": [reading("2026-11-10", offer("4.00", "NM", "en")),
-            reading("2026-11-09", offer("0.50", "DMG", "ja"))]}}
-        low = refs.lowest_kept(asked(), quote, data, history, shops.ADAPTER, preference=PREFERENCE, now=NOW)
-        self.assertEqual((low["days"], low["readings"]), (90, 2))
-        history["history"]["Llanowar Elves"].append(reading("2026-11-08", offer("2.00", "LP", "en")))
-        self.assertIsNone(refs.lowest_kept(asked(), quote, data, history, shops.ADAPTER, preference=PREFERENCE, now=NOW))
-        self.assertIsNone(refs.lowest_kept(asked(), quote, data, {}, shops.ADAPTER, preference=PREFERENCE, now=NOW))
-
-    def test_partial_malformed_stale_or_future_history_does_not_invent_a_low(self):
-        data, quote = snapshot(), self.quote()
-        for history in ({"history": {"Llanowar Elves": [reading("2026-11-10", offer("1.00", "NM", "en"), partial=True)]}},
-                        {"history": {"Llanowar Elves": [{"on": "not a date", "listings": []}]}},
-                        {"history": {"Llanowar Elves": [reading("2026-01-01", offer("5.00", "NM", "en"))]}}):
-            with self.subTest(history=history):
-                self.assertIsNone(refs.lowest_kept(asked(), quote, data, history, shops.ADAPTER, preference=PREFERENCE, now=NOW))

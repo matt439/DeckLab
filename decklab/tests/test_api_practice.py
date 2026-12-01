@@ -59,7 +59,7 @@ class GoldfishTests(ApiTestCase):
         self.assertEqual(api.practice.JOBS._jobs, {})
 
     def test_each_list_and_kind(self):
-        for deck_id, version, kind in (("casual/gruul-test", "owned", "constructed"),
+        for deck_id, version, kind in (("casual/gruul-test", "target", "constructed"),
                                        ("commander/elf-commander", "target", "commander"),
                                        ("product/fdc-test-precon", "target", "commander"),
                                        ("pairing/elves+cats", "target", "constructed")):
@@ -115,7 +115,7 @@ class GoldfishTests(ApiTestCase):
         self.assertEqual((practice["status"], practice["result"]["cached"]), ("done", True))
         self.assertNotRegex(practice["result"]["warnings"][0], r"[A-Za-z]:[\\/]")
         json.dumps(practice, allow_nan=False)
-        self.assertIsNone(api.deck_view("casual/gruul-test", "owned")["practice"])     # not played yet
+        self.assertIsNone(api.deck_view("pairing/cats+elves", "target")["practice"])     # not played yet
         self.assertEqual(len(self.fake.runs), 1)
 
     def test_the_deck_view_includes_a_finished_run_that_was_not_saved(self):
@@ -126,9 +126,9 @@ class GoldfishTests(ApiTestCase):
         self.assertEqual((practice["status"], practice["result"]["cached"]), ("done", False))
         # A failed run isn't: the page asks goldfish(), which says so and offers Try again.
         self.fake.error = RuntimeError("worker crashed")
-        api.goldfish("casual/gruul-test", "owned")
+        api.goldfish("pairing/cats+elves", "target")
         self.box.wait_for_jobs()
-        self.assertIsNone(api.deck_view("casual/gruul-test", "owned")["practice"])
+        self.assertIsNone(api.deck_view("pairing/cats+elves", "target")["practice"])
 
     def test_the_deck_view_says_when_a_deck_is_too_small_to_deal(self):
         self.fake.key_error = ValueError("the deck has 3 cards to draw from; the simulation needs at least 8")
@@ -172,7 +172,7 @@ class GoldfishTests(ApiTestCase):
                 if self.fake.runs:
                     break
                 threading.Event().wait(0.01)
-            waiting = api.goldfish("casual/gruul-test", "owned")
+            waiting = api.goldfish("pairing/cats+elves", "target")
             self.assertEqual((waiting["status"], waiting["queued"], waiting["ahead"]), ("running", True, 1))
             self.assertEqual(waiting["progress"], {"done": 0, "total": None})
             self.assertApiError(503, api.goldfish, "commander/elf-commander", contains="busy")

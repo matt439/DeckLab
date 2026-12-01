@@ -190,7 +190,7 @@ def _map(space, record, rows, locations, storage, saved):
         if held is None:
             basics += qty
             continue
-        free = max(0, qty - held - usage.get("lent", 0))
+        free = max(0, qty - held)
         if free:
             location = locations.get(key, "")
             name = names[row["name"]]
@@ -216,6 +216,7 @@ def _map(space, record, rows, locations, storage, saved):
         for row in section["rows"]:
             row.pop("mana_value", None)
         section["quantity"] = sum(row["quantity"] for row in section["rows"])
+        section["token_quantity"] = sum(row["quantity"] for row in section["rows"] if "token" in row)
         sections.append(section)
     return sections, excluded
 

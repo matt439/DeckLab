@@ -80,7 +80,7 @@ class CategoryProjectionPgTests(db_support.DbTestCase):
         saved = self.tag()
         self.assertTrue(saved["saved"])
         self.assertIsNone(saved["marked"])
-        self.assertFalse(saved["table"]["rewritten"])
+        self.assertNotIn("table", saved)
         after = self.persisted()
         self.assertEqual(len(after["audit.change_set"]), len(before["audit.change_set"]) + 1)
         self.assertEqual(after["collection_card"], before["collection_card"])
@@ -102,8 +102,12 @@ class CategoryProjectionPgTests(db_support.DbTestCase):
         self.old_schema()
         self.tag()
         before = self.persisted()
-        applied = migrate.apply(dbname=self.dbname)
-        self.assertEqual(applied[0], "0027_deck_line_categories.sql")   # later migrations follow it
+        # Isolate 0027's projection. A later home conversion intentionally adds
+        # a revision when this legacy deck still has a Played by line.
+        self.addCleanup(migrate.apply, dbname=self.dbname)
+        with mock.patch.object(migrate, "available", return_value=[f for f in migrate.available() if f["version"] <= 27]):
+            applied = migrate.apply(dbname=self.dbname)
+        self.assertEqual(applied, ["0027_deck_line_categories.sql"])
         after = self.persisted()
         for table in before.keys() - {"audit.change_set"}:
             self.assertEqual(after[table], before[table], table)

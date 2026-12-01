@@ -118,8 +118,6 @@ function shopSnapshotOne(snap, card = null, view = null) {
   return el("span", {class: `shop-snapshot shop-snapshot-${snap.status}`, "data-shop-snapshot": snap.status,
     "data-shop-snapshot-shop": snap.shop || "MTGMate", title: snap.status === "unknown" && snap.error ? snap.error : null},
     chip, shopSnapshotSummary(snap, words),
-    snap.lowest_kept ? status("good", "Lowest in kept 90 days") : null,
-    snap.target_comparison?.at_or_below === true ? status("good", `At or below ${listedAud(Number(snap.target_comparison.amount_aud))} target`) : null,
     printing ? el("small", {class: "shop-snapshot-printing"}, shopSnapshotLink(snap, printing)) : null,
     ["in_stock", "out_of_stock"].includes(snap.status) ? el("small", {class: "shop-snapshot-quality", text: shopSnapshotQuality(snap)}) : null,
     snap.skipped_cheaper ? el("small", {class: "shop-snapshot-skipped", text: "Cheaper copy skipped by household preference"}) : null,
@@ -153,7 +151,6 @@ function shopSnapshotMarker(card) {
     const lead = snap.back_in_stock ? "Back in stock. " : snap.newly_in_stock ? "Newly in stock. " : "";
     const quality = ["in_stock", "out_of_stock"].includes(snap.status) ? `; ${shopSnapshotQuality(snap)}` : "";
     return `${lead}${words}${printing ? ` (${printing})` : ""}${quality}${snap.skipped_cheaper ? "; cheaper copy skipped by household preference" : ""}`
-      + (snap.lowest_kept ? "; lowest in kept 90 days" : "") + (snap.target_comparison?.at_or_below === true ? "; at or below AUD unit-price target" : "")
       + (snap.partial === true ? `, ${SHOP_SNAPSHOT_PARTIAL}` : "");
   }).join(list.length > 1 ? "; " : "");
   return el("span", {class: `shop-q-snap shop-q-snap-${best}${back ? " shop-q-snap-back" : ""}`,

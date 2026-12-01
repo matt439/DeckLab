@@ -93,10 +93,17 @@ class AnswersUiTests(unittest.TestCase):
 
     def test_the_pool_pointer_shows_only_to_inventory_readers(self):
         self.run_js("""
-          const words = 'Find cards by role';
-          assert(answersPanel(found([creatures]), {owned: {}}).textContent.includes(words));
-          assert(!answersPanel(found([creatures]), {owned: null}).textContent.includes(words));
-          assert(!answersPanel(found([creatures])).textContent.includes(words));
+          const pool = el('details', {}, el('summary', {text: 'Find cards by role'}));
+          const gaps = found([creatures, kind('artifact', 'Artifacts')]);
+          const panel = answersPanel(gaps, pool);
+          main.append(pool, panel);
+          const go = panel.querySelector('button');
+          assert.equal(go.textContent, 'Find cards by role in the collection');
+          go.click();
+          assert(pool.open);
+          assert.equal(document.activeElement, pool.querySelector('summary'));
+          assert.equal(answersPanel(gaps).querySelector('button'), null);
+          assert.equal(answersPanel(found([creatures]), pool).querySelector('button'), null);
         """)
 
     def test_the_check_deck_tab_names_the_list_and_folds_advanced_answers(self):

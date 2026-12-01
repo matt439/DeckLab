@@ -1,5 +1,5 @@
-"""The deck page's "Against popular decks" part (web/gauntlet.js) through its real renderers over an isolated
-Node DOM: the missing catalogue's command, the empty state's Play, the choices, the groups and opponents, and a
+"""The deck page's "Test this deck" section (web/gauntlet.js) through its real renderers over an isolated
+Node DOM: the missing catalogue's command, the standard benchmark, archived samples, the groups and opponents, and a
 run's poll and Stop. Every answer is a fixture; no live server, network, configuration, database or simulation
 is used.
 
@@ -29,7 +29,7 @@ SETUP = PAGE + """
     build_command:'python -m decklab.lib.forge gauntlet build --format constructed',credit:'Average decks from EDHREC.',
     options:{sizes:[12,24,36],colours:'WUBRG',styles:['aggro','midrange','control','combo','ramp'],
       tiers:['precon','easy','medium','hard','very hard'],budgets:['fixed:50','fixed:100','fixed:200']},
-    default_budget:'fixed:100',default_size:24,forge:{ready:true},catalogue:{playable:3},
+    default_budget:'fixed:100',default_size:24,forge:{ready:true},catalogue:{playable:3},is_standard:true,
     sample:{id:'sample:0123456789ab',size:24,filters:{colours:null,styles:null,tiers:['hard','medium']},decks:3},
     opponents:[],groups:{},games:0,note:null,notes:[],status:'none',job:null,notice:null,error:null,
     budgets:{'fixed:100':{games:100,new_games:300,minutes:[3,5]}},...extra});
@@ -56,26 +56,45 @@ class GauntletUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_the_running_lists_link_opens_matchups_at_the_gauntlet(self):
+    def test_a_saved_run_link_opens_analysis_at_the_gauntlet(self):
         self.run_js("""
           answers=[base()];const jumps=[];jumpTo=(id)=>jumps.push(id);
           open('#/deck?id=casual%2Ftest&v=target&part=gauntlet');await settle();
           flushTimers();
-          assert.equal(panel('matchups').hidden,false);assert.equal(panel('overview').hidden,true);
-          assert(panel('matchups').querySelector('#sec-gauntlet'));
+          assert.equal(panel('analysis').hidden,false);assert.equal(panel('cards').hidden,true);
+          assert(panel('analysis').querySelector('#sec-gauntlet'));
           same(jumps,['sec-gauntlet']);
-          assert(!location.hash.includes('part='));assert(location.hash.includes('tab=matchups'));
+          assert.equal(parseHash().params.get('part'), 'gauntlet');
+          assert.equal(parseHash().params.get('tab'), 'analysis');
         """)
 
-    def test_no_tier_ticked_asks_for_every_tier(self):
+    def test_only_the_selected_deck_shows_its_test_results_after_navigation(self):
         self.run_js("""
-          const c={size:24,colours:'',styles:[],tiers:[]};
-          same(gtTiersAsked(c,base()),['precon','easy','medium','hard','very hard']);
-          same(gtTiersAsked({...c,tiers:['hard']},base()),['hard']);
-          assert(gtChoiceWords(c,base()).includes('every tier'));
-          answers=[base()];const node=await draw();
-          const ctx={answer:base(),choice:c,budget:'fixed:100',id:'casual/test',version:'target'};
-          assert(gtUrl(ctx).includes('tiers=precon%2Ceasy%2Cmedium%2Chard%2Cvery+hard'),gtUrl(ctx));
+          const pending = new Map();
+          api = async path => {
+            if (path.startsWith('/api/gauntlet?')) {
+              const id = new URLSearchParams(path.split('?')[1]).get('id');
+              return new Promise(resolve => pending.set(id, resolve));
+            }
+            return path === '/api/decks' ? {decks: []} : {tests: []};
+          };
+          const loadDeck = id => {
+            clear(main); routeToken++;
+            location.hash = deckHref(id, 'target') + '&tab=analysis&part=gauntlet';
+            const data = makePage(); data.summary.id = id;
+            drawDeck(data, deckViewOf(parseHash().params));
+          };
+          loadDeck('casual/first');
+          loadDeck('casual/test');
+          pending.get('casual/test')(base()); await settle();
+          const evidence = panel('analysis').querySelector('#sec-gauntlet');
+          assert(evidence.textContent.includes(listName('target')));
+          assert(evidence.textContent.includes('Forge 1v1 against outside opponents'));
+          assert(evidence.textContent.includes('No games against popular decks yet.'));
+          const shown = evidence.textContent;
+          pending.get('casual/first')(played()); await settle();
+          assert.equal(evidence.textContent, shown);
+          assert.equal(writes.length, 0);
         """)
 
     def test_a_missing_catalogue_shows_the_command_and_no_play(self):
@@ -100,10 +119,10 @@ class GauntletUiTests(unittest.TestCase):
             status:'running',job:{status:'running',done:0,total:100,ahead:0,pairs:{}},budgets:{}})];
           const node=await draw();
           assert(!buttonText(node,'Back to the standard sample'));
-          assert(node.textContent.includes('Not the standard sample. The standard sample shows again when this run ends.'));
+          assert(node.textContent.includes('This run uses an earlier opponent sample.'));
         """)
 
-    def test_the_empty_state_plays_its_choices_with_the_saved_list(self):
+    def test_the_empty_state_plays_the_standard_sample_with_the_saved_list(self):
         self.run_js("""
           answers=[base()];
           const node=await draw();
@@ -112,23 +131,17 @@ class GauntletUiTests(unittest.TestCase):
           const play=buttonText(node,'Play them');assert(play&&!play.disabled);
           play.click();await settle();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/gauntlet/run');
-          same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',size:24,colours:'',styles:'',
-            tiers:'hard,medium',expected_card_sha:sha});
+          same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',expected_card_sha:sha});
         """)
 
-    def test_choices_draw_the_sample_again_without_playing(self):
+    def test_the_opponent_preview_lists_all_names_before_any_games(self):
         self.run_js("""
-          answers=[base()];
-          const node=await draw();
-          const summary=node.querySelector('.gt-choices').querySelector('summary');
-          assert.equal(summary.textContent,'3 opponents · Hard, Medium · any colours · any style');
-          buttonText(node,'Control').click();await settle();
-          assert(calls.at(-1).includes('styles=control'));assert(calls.at(-1).includes('size=24'));
-          buttonText(node,'Red').click();await settle();
-          assert(calls.at(-1).includes('colours=R'));
-          buttonText(node,'12').click();await settle();
-          assert(calls.at(-1).includes('size=12'));
-          assert.equal(writes.length,0);
+          const opponents=Array.from({length:24},(_,i)=>({title:'Outside deck '+(i+1),games:0}));
+          answers=[base({opponents})];const node=await draw();
+          assert(!node.querySelector('.gt-choices'));assert(!buttonText(node,'Same commander'));
+          assert(node.textContent.includes('Opponents awaiting games (24)'));
+          assert(node.textContent.includes('Outside deck 24'));
+          assert.equal(calls.length,1);assert.equal(writes.length,0);
         """)
 
     def test_results_by_group_with_the_caveat_and_each_opponent_hardest_first(self):
@@ -181,16 +194,19 @@ class GauntletUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ E3-S33: the standard sample and headline
 
-    def test_simulate_tab_leads_with_popular_decks(self):
+    def test_analysis_offers_the_outside_duel_for_either_format_and_pods_for_commander(self):
         self.run_js("""
           answers=[base()];
-          const ids=()=>panel('matchups').children.map(n=>n.getAttribute('id'));
-          open('#/deck?id=casual%2Ftest&v=target&tab=matchups');await settle();
-          same(ids(),['sec-gauntlet','sec-matchups','sec-field','sec-group','sec-tests','sec-crosscheck']);
-          clear(main);location.hash='#/deck?id=commander%2Ftest&v=target&tab=matchups';
+          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');await settle();
+          const evidence=()=>panel('analysis').querySelector('#sec-gauntlet');
+          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert(!panel('analysis').querySelector('#sec-pod'));
+          clear(main);location.hash='#/deck?id=commander%2Ftest&v=target&tab=analysis&part=gauntlet';
           const page=makePage();page.summary={...page.summary,id:'commander/test',kind:'commander'};
           drawDeck(page,deckViewOf(parseHash().params));await settle();
-          same(ids(),['sec-gauntlet','sec-matchups','sec-field','sec-group','sec-tests','sec-crosscheck']);
+          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert(panel('analysis').querySelector('#sec-pod'));
+          assert.equal(writes.length,0);
         """)
 
     def test_the_headline_and_verdicts_come_before_the_play_box(self):
@@ -263,34 +279,21 @@ class GauntletUiTests(unittest.TestCase):
         self.run_js("""
           const std={id:'sample:ffffffffffff',size:24,tiers:['hard','medium']};
           const saved={...base().sample,saved:true};
-          const other=base({standard:std,is_standard:false,sample:saved});
+          const other={...played(),standard:std,is_standard:false,sample:saved};
           answers=[other];
-          open('#/deck?id=casual%2Ftest&v=target&tab=matchups&gsample=sample:0123456789ab');await settle();
+          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet&gsample=sample:0123456789ab');await settle();
           const asked=calls.filter(c=>c.startsWith('/api/gauntlet?'));
           assert(asked[0].includes('sample=sample%3A0123456789ab'),asked[0]);
           assert(!asked[0].includes('size='));
           assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
           // The tabs' address keeps it (deckAddress), so a reload asks for the same sample.
-          tab('overview').click();assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
-          tab('matchups').click();
+          tab('cards').click();assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
+          tab('analysis').click();
           const node=main.querySelector('#sec-gauntlet');
-          assert(node.textContent.includes('Not the standard sample.'));
-          // Playing it plays the saved sample by its id.
-          buttonText(node,'Play them').click();await settle();
-          same(writes.at(-1).body,{id:'casual/test',version:'target',budget:'fixed:100',sample:'sample:0123456789ab',
-            expected_card_sha:sha});
-          // A choice draws again from the filters; that sample isn't saved, so the address doesn't keep its id.
-          answers=[base({standard:std,is_standard:false,sample:{id:'sample:aaaaaaaaaaaa',size:24,
-            filters:{colours:null,styles:['control'],tiers:['hard','medium']},decks:3,saved:false}})];
-          buttonText(node,'Control').click();await settle();
-          assert(!calls.at(-1).includes('sample='));assert(calls.at(-1).includes('styles=control'));
-          assert(!location.hash.includes('gsample'),location.hash);
-          // Once played (saved), it does.
-          answers=[base({standard:std,is_standard:false,sample:{id:'sample:aaaaaaaaaaaa',size:24,
-            filters:{colours:null,styles:['control'],tiers:['hard','medium']},decks:3,saved:true}})];
-          buttonText(node,'Control').click();await settle();buttonText(node,'Control').click();await settle();
-          assert(location.hash.includes('gsample=sample%3Aaaaaaaaaaaaa'),location.hash);
-          // Back to the standard sample: no choices, so the server's standard sample, and none in the address.
+          assert(node.textContent.includes('Results for an earlier opponent sample.'));
+          assert(node.textContent.includes('Some Precon'));assert(node.textContent.includes('300 games'));
+          assert(!buttonText(node,'Play them'));assert(!node.textContent.includes('Try a change against this sample'));
+          assert.equal(writes.length,0);
           answers=[base({standard:{...std,id:'sample:0123456789ab'},is_standard:true})];
           buttonText(node,'Back to the standard sample').click();await settle();
           same([...new URLSearchParams(calls.at(-1).split('?')[1]).keys()],['id','version','profile']);
@@ -300,7 +303,7 @@ class GauntletUiTests(unittest.TestCase):
 
     def test_a_sample_that_isnt_saved_falls_back_to_the_standard_sample(self):
         self.run_js("""
-          location.hash='#/deck?id=casual%2Ftest&v=target&tab=matchups&gsample=sample:0123456789ab';
+          location.hash='#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet&gsample=sample:0123456789ab';
           answers=[new ApiError(404,"There's no saved gauntlet sample with that id."),
             base({standard:{id:'sample:0123456789ab',size:24,tiers:['hard','medium']},is_standard:true})];
           const node=await draw();
@@ -316,27 +319,6 @@ class GauntletUiTests(unittest.TestCase):
         """)
 
     # ------------------------------------------------------------------ E3-S38: larger runs
-
-    def test_commander_sizes_include_all_and_play_it(self):
-        self.run_js("""
-          const cmd=(extra={})=>base({format:'commander',default_size:20,options:{...base().options,
-            sizes:[6,12,20,40,'all'],tiers:['core','upgraded','precon'],overnight_minutes:120},
-            sample:{id:'sample:0123456789ab',size:20,filters:{colours:null,styles:null,tiers:['core','upgraded']},decks:20},
-            ...extra});
-          answers=[cmd()];
-          const node=await draw();
-          const sizes=node.querySelector('.gt-choices').querySelector('.segmented').querySelectorAll('button').map(b=>b.textContent);
-          same(sizes,['6','12','20','40','All']);
-          answers=[cmd({sample:{id:'sample:bbbbbbbbbbbb',size:169,all:true,
-            filters:{colours:null,styles:null,tiers:['core','upgraded']},decks:169}})];
-          buttonText(node,'All').click();await settle();
-          assert(calls.at(-1).includes('size=all'),calls.at(-1));
-          assert(node.querySelector('.gt-choices').querySelector('summary').textContent.startsWith('169 opponents'));
-          assert(node.textContent.includes('All: every playable deck of the chosen tiers'));
-          buttonText(node,'Play them').click();await settle();
-          assert.equal(writes.at(-1).body.size,'all');
-          assert.equal(gtChoiceOf(cmd()).size,20);
-        """)
 
     def test_the_run_time_is_plain_and_says_when_its_an_overnight_run(self):
         self.run_js("""

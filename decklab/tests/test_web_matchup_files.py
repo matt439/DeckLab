@@ -6,7 +6,7 @@ no Node. The shared helpers (_scripts, _styles, _function, ...) stay in test_web
 import re
 import unittest
 
-from decklab.tests.test_web import MATCHUP_SCRIPTS, SCRIPTS, _enclosing_function, _function, _inner, _lib_text, _scripts, _styles, _text
+from decklab.tests.test_web import MATCHUP_SCRIPTS, SCRIPTS, _enclosing_function, _function, _lib_text, _scripts, _styles, _text
 
 
 class MatchupFileTests(unittest.TestCase):
@@ -16,20 +16,18 @@ class MatchupFileTests(unittest.TestCase):
         # /api/matchup, POST run and stop, the deck view's "matchups", the "matchup_games" setting). The deck
         # page's Matchups tab is deck-tools.js's.
         script = _scripts([*MATCHUP_SCRIPTS, "deck-tools.js"])
-        for text in ('"/api/matchups"', "/api/matchup?", '"/api/matchup/run"', '"/api/matchup/stop"',
-                     "matchup_games", "default_games", "data.choices", "not_meaningful", "commander_unplayable",
+        for text in ('"/api/matchups"', "/api/matchup?", '"/api/matchup/stop"',
+                     "not_meaningful", "commander_unplayable",
                      "team_pump", "cannot_play", "never_cast", "games_per_min", "eta_s", "job.ahead", "current",
                      "data.notice", "data.error", "data.matchups", "winrate", "on_play", "on_draw",
                      "r.starter", "ai_timeouts"):
             with self.subTest(text=text):
                 self.assertIn(text, script)
-        # The games choice saves the profile's setting through the settings write.
-        self.assertIn('{ matchup_games: String(n) }, "PUT"', _function(script, "saveGames"))
 
     def test_matchup_polling_stops_when_the_page_is_left(self):
         # All views use the same lifecycle-aware watcher; runtime tests cover cancellation.
         script = _scripts(MATCHUP_SCRIPTS)
-        for name in ("follow", "followList"):
+        for name in ("follow",):
             body = _function(script, name)
             with self.subTest(function=name):
                 self.assertIn("watchMatchupUpdates(", body)
@@ -38,7 +36,7 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn('removeEventListener("visibilitychange"', watcher)
 
     def test_stopping_a_matchup_asks_first(self):
-        script = _scripts(MATCHUP_SCRIPTS)
+        script = _scripts([*MATCHUP_SCRIPTS, "runs-pill.js"])
         calls = [m.start() for m in re.finditer(r'apiWrite\("/api/matchup/stop"', script)]
         self.assertEqual(len(calls), 2)     # the pair page, and an anonymous admin row/pill
         for at in calls:
@@ -53,19 +51,18 @@ class MatchupFileTests(unittest.TestCase):
         # "Matchups").
         app = _scripts()
         route = _function(app, "route")
-        self.assertIn('path === "matchups"', route)
+        self.assertIn('["matchups", "testing", "simulate"].includes(path)', _function(app, "parseHash"))
         self.assertIn('path === "matchup"', route)
-        self.assertIn('{ path: "matchups", label: "Simulate"', app)
+        self.assertNotIn('{ path: "matchups", label: "Simulate"', app)
         self.assertNotIn('href: "#/matchups"', _function(app, "drawLibrary"))     # the shell has it, not the page
-        # The deck page's tabs: Matchups after Practice, drawn when it opens (the matchups part, the field and
-        # popular decks, and the tests of changes). The price table is on the Cards tab, null for a visitor who may not see the
-        # deck's collection.
+        # The full tests open inside Analysis. Inspecting Cards or quality alone skips their requests.
         tabs = re.search(r"const DECK_TABS = \[(.*?)\];", app, re.S).group(1)
-        self.assertLess(tabs.index('"practice"'), tabs.index('["matchups", "Simulate"]'))
+        self.assertEqual(tabs, '["cards", "Cards"], ["analysis", "Analysis"]')
         parts = _function(app, "deckTabParts")
-        # The popular-deck simulation leads for both formats.
-        self.assertIn("return [gauntletSection(data), deckMatchupsPart(data), fieldSection(data), groupSection(data), variantTestsSection(data), crosscheckSection(data)];",
-                      parts)
+        self.assertIn("statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)])", parts)
+        disclosure = _function(app, "deckTestsDisclosure")
+        for name in ["gauntletSection", "variantTestsSection", "deckPodLink", "crosscheckSection", "deckMatchupsPart"]:
+            self.assertIn(f"{name}(data)", disclosure)
         self.assertIn("ownedSection(data)", _function(app, "cardsParts"))
         self.assertIn('if (!("owned" in data)) return null;', _function(app, "ownedSection"))
         self.assertIn('id: "sec-matchups"', _function(_scripts(["deck-tools.js"]), "deckMatchupsPart"))
@@ -79,7 +76,7 @@ class MatchupFileTests(unittest.TestCase):
         # is sim-ui.js's mono figure in ink with its range bar on the fixed 20-80% scale, on the rows, the pair
         # page's verdict, a live run and the field part, and the old bar is gone. Beside a figure the bar is
         # decorative, the figure saying it once. The opponent views do not colour figures by win rate.
-        script = _scripts([*MATCHUP_SCRIPTS, "field.js"])
+        script = _scripts(MATCHUP_SCRIPTS)
         self.assertNotRegex(script, r"\bwinBar\(|drawWinBar|winBarKey|wb-bar")
         self.assertNotIn(".wb-", _styles())
         row = _function(script, "resultRow")
@@ -90,14 +87,8 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("rangeBar(wr, { axis: true, muted, decorative: true })", verdict)
         self.assertIn("rangeKey()", verdict)
         self.assertIn("rangeBar(job.range, { live: true", _function(script, "liveBox"))
-        rows = _function(script, "fvRows")
-        self.assertIn("rangeBar(o.rate, { compact: true, muted: o.not_meaningful, decorative: true })", rows)
-        self.assertIn("winRateFigure(o.rate, { what, barred: true })", rows)
-        headline = _function(script, "fvHeadline")
-        self.assertIn('winRateFigure(average, { size: "hero", what, games: fvGames(a) || null, barred: true })', headline)
-        self.assertIn("rangeBar(average, { axis: true, decorative: true })", headline)
         # Not a role="img" bar repeating the figure's words in a row link's name.
-        self.assertNotRegex(row + rows, r"rangeBar\([^)]*\bwhat\b")
+        self.assertNotRegex(row, r"rangeBar\([^)]*\bwhat\b")
         matchups = re.sub(r"/\*.*?\*/", "", _text("matchups.css"), flags=re.S)
         shaded = [line for line in matchups.splitlines() if re.search(r"var\(--(win|loss)\)", line)]
         self.assertEqual(shaded, [])
@@ -105,29 +96,6 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn(".range-point {", sim)
         self.assertIn(".wr-value { font-family: var(--font-mono);", sim)
 
-    def test_opponents_use_semantic_views_for_each_density_and_pointer(self):
-        # P1 slice 10: a mouse gets a real table; casual and touch lab use a list of whole-row links.
-        # Pointer-specific CSS keeps the hidden representation out of keyboard and accessibility navigation.
-        script = _scripts(MATCHUP_SCRIPTS)
-        table = _function(script, "matchupOpponentTable")
-        links = _function(script, "matchupOpponentLinks")
-        self.assertIn('el("table", { class: "data" }', table)
-        self.assertIn('el("th", { scope: "col", text }', table)
-        self.assertIn('el("th", { scope: "row" }', table)
-        self.assertIn('el("ul", { class: "mu-opponent-links" }', links)
-        self.assertIn('"aria-label": matchupOpponentLabel(entry)', links)
-        self.assertNotRegex(table + links, r'role: "(?:row|cell|columnheader)"')
-        css = _text("matchups.css")
-        self.assertIn(".mu-opponent-table { display: none; }", css)
-        fine = re.search(r"@media \(min-width: 1000px\) and \(pointer: fine\) \{(.*?)\n\}", css, re.S).group(1)
-        self.assertIn(".mu-opponent-table { display: block; }", fine)
-        self.assertIn(".mu-opponent-links { display: none; }", fine)
-        coarse = re.search(r"@media \(min-width: 1000px\) and \(pointer: coarse\) \{(.*?)\n\}", css, re.S).group(1)
-        self.assertIn("min-height: var(--row-h)", coarse)
-        self.assertIn(".mu-opponent-row:active { background: var(--accent-soft); }", coarse)
-        self.assertIn(".mu-opponent-row:focus-visible { outline-offset: -3px; }", coarse)
-        self.assertNotIn(":hover", coarse)
-        self.assertNotRegex(css, r"\.mu-matrix|\.mu-phone-part|\.mu-cell")
 
     # Milestone 5 review, round 2 (the matchup screens).
 
@@ -166,33 +134,8 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn('if (engineTag && earlierEngine(item)) tags.push(status("plain", "Earlier engine"));', body)
         script = _scripts(MATCHUP_SCRIPTS)
         self.assertIn("anyTodaysEngine(results)", _function(script, "allEarlierLine"))
-        self.assertIn("engineTag: engines && !pair.newer && earlierEngine(item)", _function(script, "matchupEntries"))
-        self.assertIn("matchupEntries(deck, decks, pairs, format, engines)", _function(script, "deckMatchupList"))
         self.assertIn("engineTag: engines && !e.all.some((item) => !earlierEngine(item))", _function(script, "deckResultParts"))
 
-    def test_list_answers_leave_the_form_error_alone(self):
-        # PAGE-2: the list's answers came every 2 s while a run went and called changed(), which cleared
-        # the form's error before it could be read. The form is a sheet now (openPlaySheet), which reads the
-        # page's latest answer (live()) without the list's answers ever touching its error.
-        script = _scripts(MATCHUP_SCRIPTS)
-        draw = _function(script, "drawMatchups")
-        follow = draw[draw.index("followList("):]
-        self.assertNotIn("changed(", follow)
-        self.assertNotIn("error.textContent", follow)
-        sheet = _function(script, "openPlaySheet")
-        self.assertNotIn("error.textContent", _inner(sheet, "refresh"))
-        self.assertIn('error.textContent = ""', _inner(sheet, "changed"))
-        self.assertIn("const data = live();", _inner(sheet, "refresh"))
-
-    def test_picker_words_a_run_of_these_lists_by_its_status(self):
-        # PAGE-3: a waiting run isn't "playing now"; one way to it (the button), not a link as well; and
-        # the games choice, which a joined run ignores, is hidden meanwhile.
-        refresh = _inner(_function(_scripts(MATCHUP_SCRIPTS), "openPlaySheet"), "refresh")
-        self.assertIn("waiting their turn", refresh)
-        self.assertIn("are playing now", refresh)
-        self.assertIn("games.node.hidden = !!running", refresh)
-        running = refresh[refresh.index("if (running) {"):refresh.index("} else if (saved)")]
-        self.assertNotIn('el("a"', running)
 
     def test_matchup_links_are_big_enough_to_tap(self):
         # PAGE-4: the deck titles in the matchup page's deck boxes were 20 px tall.
@@ -254,7 +197,7 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("balanced for going first and second", score)
         self.assertIn("scorePanel(r, ta, tb, wr)", _function(script, "resultPart"))
 
-    def test_bad_matchup_addresses_lead_back_to_matchups(self):
+    def test_bad_matchup_addresses_lead_back_to_decks(self):
         # PAGE-10: "key must be the 64-character key of a matchup (error 400)" with "Try again" (which
         # can't help) and "Back to the library".
         app = _scripts()
@@ -267,7 +210,7 @@ class MatchupFileTests(unittest.TestCase):
         self.assertLess(show.index("/^[0-9a-f]{64}$/i.test("), show.index("load("))
         self.assertIn("That link isn't a matchup's address", show)
         self.assertIn("MATCHUP_ERROR);", show)
-        self.assertIn('back: ["#/matchups", "Back to Simulate"]', script)
+        self.assertIn('back: ["#/library", "Back to Decks"]', script)
 
     def test_pairing_links_name_both_halves(self):
         # PAGE-11: "+ Vampires" looked like an "add" button and read as "plus Vampires"; the Matchups part
@@ -301,28 +244,6 @@ class MatchupFileTests(unittest.TestCase):
         for name in ("liveBox", "runningRow"):
             self.assertIn("checkBar(", _function(both, name))
 
-    def test_rough_time_follows_forge_plan(self):
-        # QUALITY-9: roughMinutes copies forge.plan's batch rule; the server's worker count wins when it sends
-        # one, and the page's own numbers match config.json's default and forge/lists.py's smallest batch.
-        # Since 2026-10-03 (R02) the rule is batchPlan, a copy of lists._batch_count, and config.json's
-        # forge_batch_games (the server's "batch_games") no longer matters. test_forge_batchplan runs both.
-        from decklab.lib import config
-        script = _scripts(MATCHUP_SCRIPTS)
-        forge = _lib_text("forge")
-        consts = dict(re.findall(r"^const (FORGE_WORKERS|BIG_BATCH|SMALL_BATCH) = (\d+);", script, re.M))
-        self.assertEqual(int(consts["FORGE_WORKERS"]), config.FORGE_WORKERS_MAX)
-        self.assertNotIn("BIG_BATCH", consts)
-        self.assertEqual(consts["SMALL_BATCH"], re.search(r"^SMALL_BATCH = (\d+)", forge, re.M).group(1))
-        self.assertIn("Math.max(2, Math.min(workers, Math.floor(games / SMALL_BATCH)))", _function(script, "batchPlan"))
-        self.assertIn("max(2, min(workers, games // SMALL_BATCH))",
-                      re.search(r"^def _batch_count\(.*?(?=^\S|\Z)", forge, re.M | re.S).group(0))
-        self.assertIn("batchPlan(games, workers)", _function(script, "roughMinutes"))
-        self.assertIn("data.workers", _function(script, "batching"))
-        self.assertNotIn("batch_games", _function(script, "batching"))
-        # Wave 3's runModeChoice, which every place a run starts uses (the play sheet, a new matchup's play box
-        # and "More games").
-        self.assertEqual(script.count("const split = batching(data);"), 1)
-        self.assertIn("{ commander, split, estimates: estimates && estimates.fixed", _function(script, "runModeChoice"))
 
     def test_matchup_page_reads_what_the_server_sends(self):
         # QUALITY-10: fallbacks for keys view() never sends (r.clock_s, adding up runs' batches), a string

@@ -97,14 +97,11 @@ class ReplacementTests(ReplacementsTestCase):
         self.assertApiError(400, api.swaps.suggest_replacements, "commander/ghalta", None,
                             "Ghalta, Primal Hunger", contains="isn't in the Deck section")
 
-    def test_the_play_now_list(self):
+    def test_refuses_archived_list(self):
         rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
                 "Deck\n1 Elvish Mystic (CMM) 648\n1 Llanowar Elves (FDN) 227\n20 Forest\n```\n")
         self.write("never-cast", base.deck_text(MYSTICS, title="Never Cast", rest=rest))
-        answer = api.swaps.suggest_replacements(DECK_ID, "owned", "Elvish Mystic")
-        # Counted against the Play-now list: its own Llanowar Elves leaves 2 free, for its 1 Mystic.
-        self.assertEqual((answer["version"], answer["card"]["qty"]), ("owned", 1))
-        self.assertEqual(self.names(answer), [("Llanowar Elves", 2, 2, 1)])
+        self.assertApiError(400, api.swaps.suggest_replacements, DECK_ID, "owned", "Elvish Mystic")
         self.assertApiError(400, api.swaps.suggest_replacements, DECK_ID, "owned", "Black Lotus")
 
     def test_cards_that_cant_be_replaced_and_bad_requests(self):
@@ -117,7 +114,7 @@ class ReplacementTests(ReplacementsTestCase):
         self.assertApiError(400, api.swaps.suggest_replacements, DECK_ID, None, "Sol Ring",
                             contains="isn't in the Deck section")
         self.assertApiError(400, api.swaps.suggest_replacements, DECK_ID, "both", "Elvish Mystic")
-        self.assertApiError(404, api.swaps.suggest_replacements, DECK_ID, "owned", "Elvish Mystic")
+        self.assertApiError(400, api.swaps.suggest_replacements, DECK_ID, "owned", "Elvish Mystic")
         self.assertApiError(400, api.swaps.suggest_replacements, None, None, "Elvish Mystic")
         for deck_id in ("product/fdc-test-precon", "pairing/cats+elves"):
             with self.subTest(deck_id):

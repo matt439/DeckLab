@@ -22,7 +22,7 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.db import inv_collection, read_notices
-from decklab.lib import cards, inventory
+from decklab.lib import cards, inventory, pool
 from decklab.lib.inventory import Op, ops_collection as ops, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import QUEUE_FIELDS
@@ -536,7 +536,7 @@ class CollectionCliSandboxTests(tce.CollectionEditTestCase):
         lotus = next(r for r in self.rows("user2")["rows"] if r["name"] == "Black Lotus")
         self.assertEqual(lotus["quantity"], "2")
 
-    def test_merge_names_the_space_s_decks_whose_tables_are_now_out_of_date(self):
+    def test_merge_leaves_the_space_s_original_table_and_updates_live_counts(self):
         deck = ("# R Table\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** idea\n\n## Decklist\n\n"
                 "```\nDeck\n4 Llanowar Elves (FDN) 227\n```\n\n## Owned vs needed\n\n"
                 "| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |\n|---|---|---|---|---|---|---|\n"
@@ -546,29 +546,10 @@ class CollectionCliSandboxTests(tce.CollectionEditTestCase):
         path.write_text(deck, encoding="utf-8")
         trade = self.box.root / "trade.csv"
         trade.write_text(tce.HEADER + "Llanowar Elves,fdn,227,nonfoil,1,NM,en,\n", encoding="utf-8")
-        output = self.merge(trade)
-        self.assertIn("1 deck's owned-vs-needed table is now out of date: user2/casual/r-table (R Table).", output)
-        # deck tables --apply plans every space, so the sandbox's home decks (one without a decklist,
-        # some without a table) are named instead of the command (test_inv_decks has the command).
-        self.assertIn("deck tables --apply would refuse until this is fixed:", output)
-        self.assertIn("casual/broken (Broken) has no decklist", output)
-        self.assertNotIn("Update it:", output)
-        # A deck of the space's own that would make it refuse is named too.
-        path.with_name("r-bad.md").write_text(
-            deck.replace("R Table", "R Bad").replace("Llanowar Elves", "Not A Real Card Name"), encoding="utf-8")
-        output = self.merge(trade, message="Another")
-        self.assertIn("deck tables --apply would refuse until this is fixed:", output)
-        self.assertIn("user2/casual/r-bad (R Bad) has card names Scryfall doesn't know in its target list: "
-                      "Not A Real Card Name.", output)
-        self.assertNotIn("Update it:", output)
-
-    def test_merge_says_nothing_of_tables_when_none_is_stale_and_never_fails_on_them(self):
-        trade = self.box.root / "trade.csv"
-        trade.write_text(tce.HEADER + "Black Lotus,lea,232,nonfoil,1,NM,en,\n", encoding="utf-8")
-        self.assertNotIn("out of date", self.merge(trade))
-        with mock.patch("decklab.lib.pool.stale_tables", side_effect=RuntimeError("no card data")):
-            output = self.merge(trade, message="Again")
-        self.assertIn("Whether other decks' tables are out of date couldn't be worked out (no card data).", output)
+        self.merge(trade)
+        self.assertEqual(path.read_text(encoding="utf-8"), deck)
+        [row] = pool.owned_vs_needed("user2/casual/r-table", prices=False)["rows"]
+        self.assertEqual((row["owned"], row["missing"]), (3, 1))
 
     def test_merge_refuses_recorded_orders(self):
         order = self.box.magic / "orders" / "2026-10-10-x.csv"
@@ -657,13 +638,10 @@ class CollectionEditCliTests(tce.CollectionEditTestCase):
         path.write_text(self.BUILT, encoding="utf-8")
         output = self.edit(quantity=1, dry_run=True)
         self.assertIn("In use: Llanowar Elves: 2 -> 1 copies, but 2 are held (2 in R Elves)", output)
-        self.assertIn("Would leave 1 deck's owned-vs-needed table out of date: user2/casual/r-elves (R Elves).",
-                      output)
         output = self.edit(quantity=1, code=1)
         self.assertIn("Not saved: fewer copies would be left than built decks or intact products hold", output)
         self.assertEqual((self.writes, self.elves()["quantity"]), ([], "2"))
-        output = self.edit(quantity=1, allow_in_use=True)
-        self.assertIn("1 deck's owned-vs-needed table is now out of date: user2/casual/r-elves (R Elves).", output)
+        self.edit(quantity=1, allow_in_use=True)
         self.assertEqual(self.elves()["quantity"], "1")
 
     def test_the_command_is_registered(self):
@@ -890,7 +868,6 @@ class CollectionApplyCliTests(tce.CollectionEditTestCase):
         self.assertEqual(self.writes, [])
         output = self.run_apply(self.file(text), allow_in_use=True)
         self.assertIn("2 rows changed, 0 removed, 1 unchanged", output)
-        self.assertIn("1 deck's owned-vs-needed table is now out of date: user2/casual/r-elves (R Elves).", output)
         self.assertEqual((self.by_key()["fdn", "227"]["quantity"], len(self.writes)), ("1", 1))
 
     def test_the_command_is_registered(self):

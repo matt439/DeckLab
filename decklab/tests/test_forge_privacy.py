@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import api, inventory, permissions, state
-from decklab.lib.api import field_page, forge_runs, guard, variant_page
+from decklab.lib.api import forge_runs, guard, variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests.test_api import GRUUL, _write
@@ -27,7 +27,7 @@ class SavedVisibilityTests(MatchupTestCase):
         self.addCleanup(state.use(MemoryStore(mode="everyone")))
 
     def test_private_latest_name_uses_the_viewers_identical_list(self):
-        key = self.play(bv="target")["key"]
+        key = self.play(b=GRUUL_ID)["key"]
         self.finish()
         with _as("user2"):
             item, = api.matchups()["results"]
@@ -41,7 +41,7 @@ class SavedVisibilityTests(MatchupTestCase):
         self.assertNotIn("Gruul", json.dumps((item, answer, deck["matchups"])))
 
     def test_a_visible_older_alias_keeps_results_after_its_list_changes(self):
-        key = self.play(bv="target")["key"]
+        key = self.play(b=GRUUL_ID)["key"]
         self.finish()
         for side in self.forge.saved[key]["sides"]:
             side["seen_as"].insert(0, {"id": R_DECK_ID, "version": "target", "title": "Earlier User2"})
@@ -54,9 +54,9 @@ class SavedVisibilityTests(MatchupTestCase):
         self.assertEqual(deck["matchups"]["results"][0]["key"], key)
 
     def test_hidden_opponent_excludes_card_and_ai_totals(self):
-        visible = self.play(bv="target")["key"]
+        visible = self.play(b=GRUUL_ID)["key"]
         self.finish()
-        hidden = self.play()["key"]                 # Play-now list has no visible identical alias
+        hidden = self.play()["key"]                 # the opponent has no visible identical alias
         self.finish()
         with _as("user2"):
             found = api.deck_view(R_DECK_ID)["matchups"]
@@ -85,7 +85,7 @@ class SavedVisibilityTests(MatchupTestCase):
         self.finish()
 
     def test_deleted_alias_is_private_to_its_former_space(self):
-        key = self.play(bv="target")["key"]
+        key = self.play(b=GRUUL_ID)["key"]
         self.finish()
         for side in self.forge.saved[key]["sides"]:
             side["seen_as"] = [{"id": "casual/gone", "version": "target", "title": "Private retired title"}]
@@ -93,14 +93,11 @@ class SavedVisibilityTests(MatchupTestCase):
         with mock.patch.object(guard, "public_deck_spaces", return_value={"home"}), _as("user2"):
             self.assertEqual(api.matchups()["results"], [])
             self.assertApiError(404, lambda: api.matchup(key=key))
-            note = {"opponents": [], "last_run": {"deck": {"id": "casual/gone", "title": "Private retired title"}}}
-            shown, _, _ = field_page._seen_field(note, [], forge_runs._Seen())
-            self.assertIsNone(shown["last_run"])
         with _as("user1"):
             self.assertEqual(api.matchups()["results"][0]["sides"][0]["title"], "Private retired title")
 
     def test_hash_fallback_prefers_own_space_before_an_identical_public_list(self):
-        key = self.play(bv="target")["key"]
+        key = self.play(b=GRUUL_ID)["key"]
         self.finish()
         for side in self.forge.saved[key]["sides"]:
             side["seen_as"] = [{"id": "user4/casual/hidden", "version": "target", "title": "Private alias"}]

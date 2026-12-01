@@ -161,7 +161,7 @@ class ReceiptLayoutTests(unittest.TestCase):
           assert(!JSON.stringify(sent).includes('guidance'));assert(!JSON.stringify(sent).includes('Alpha Deck'));
           assert(view.previewSheet.foot.querySelectorAll('button').some(b=>b.textContent==='Record arrival'));
           const token=view.preview.token,oldGuidance=view.guidance;apiWrite=async(path,b)=>{calls.push([path,b]);return {received:true,
-            totals:ready.totals,tables:{written:[],skipped:[],error:null}};};
+            totals:ready.totals};};
           await applyDelivery(view);same(calls[1],['/api/receipt/apply',{profile:'matt',preview:token}]);
           assert(view.done);assert(!oldGuidance.isConnected);assert(!main.querySelector('.rcpt-guidance'));
           const success=main.textContent;rcptSyncLayout(view,{copies:999,ticked:999,blanks:999});assert.equal(main.textContent,success);

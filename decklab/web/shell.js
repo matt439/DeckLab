@@ -8,8 +8,7 @@ choice. core.js's routes table (ROUTES) says what each page is called, where it 
   turning ring while a run plays), the global search (#global-search, global-search.js: E11-S31), then the avatar.
   Under 1000 px (casual: the phone, and the iPad in portrait; design/visual-design.md section 6 decision 5):
   a 56 px header (the way back, or the logo; the page's title once its heading has scrolled away; the run
-  activity; the avatar) and a tab bar fixed to the bottom (Decks, Collection, Shopping, More; a
-  member's has no Shopping) above the safe-area inset, under every page's own bar. More opens a sheet with the rest.
+  activity; the avatar) and a tab bar fixed to the bottom (Decks, Collection, Shopping, More) above the safe-area inset, under every page's own bar. More opens a sheet with the rest.
   The avatar menu: Theme (Auto, Light, Dark), Switch person and "This is my device" (on the home network
   only: over the tunnel the login is the person), and Administration for an admin.
 
@@ -27,12 +26,10 @@ const ICONS = {
   decks: "M8 3h10a2 2 0 0 1 2 2v13M6 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
   collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   shopping: "M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9zM9 8V7a3 3 0 0 1 6 0v1",
-  matchups: "M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4",
   pod: "M7 7h10v10H7zM10 3h4m-4 18h4M3 10v4m18-4v4",
   tokens: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   sleeves: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6 7h12",
   plan: "M9 6h11M9 12h11M9 18h11M4 5.5l1 1 1.8-2M4 11.5l1 1 1.8-2M4 17.5l1 1 1.8-2",
-  log: "M6 3h11a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM8 8h6M8 12h6",
   wishlist: "M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z",
   activity: "M3 12h4l3-7 4 14 3-7h4",
   settings: "M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4",
@@ -216,7 +213,7 @@ function drawShell() {
     watchTabbarHeight(bar);
   }
   const list = byId("more-list");
-  if (list) clear(list).append(...moreRouteGroups(sheetRoutes));
+  if (list) clear(list).append(...moreRouteGroups(sheetRoutes), runActivityButton());
   syncAccountMenu();
   if (typeof drawGlobalSearch === "function") drawGlobalSearch();
   syncShell();
@@ -229,7 +226,7 @@ function navLink(route, cls, icon = false) {
   return el("a", { class: cls, href: `#/${route.path}`, "data-route": route.path },
     icon ? shellIcon(route.icon) : null,
     el("span", { class: icon ? "tab-label" : null, text: route.label }),
-    route.path === "shopping" ? el("span", { class: "nav-badge", "data-deliveries": "", "aria-hidden": "true", hidden: true }) : null);
+    route.path === "shopping" && seesHomeInventory(state.may) ? el("span", { class: "nav-badge", "data-deliveries": "", "aria-hidden": "true", hidden: true }) : null);
 }
 
 /** The "Who are you?" screen: no navigation, no avatar. */
@@ -344,7 +341,7 @@ function openMoreSheet() {
 // ----------------------------------------------------------- deliveries
 
 /** The count of deliveries waiting (orders with a part still on the way), on the Shopping link: asked when a
- * profile is chosen (at most once a minute), and only for a visitor who may see home's shopping; the Shopping
+ * profile is chosen (at most once a minute), and only for a visitor who may see home's orders; the Shopping
  * page brings it up to date from its own answer (noteDeliveries). */
 async function loadDeliveries(force = false) {
   if (!state.profile || !seesHomeInventory(state.may)) return showDeliveries(0);

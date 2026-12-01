@@ -218,8 +218,7 @@ class DeckPageSideTests(token_fixture.TokensApiTestCase):
         with access.using({"profile": profile, "email": "", "remote": True}), access.answering(False), \
                 mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"home"})), \
                 mock.patch.object(guard, "public_spaces", return_value=frozenset()), \
-                mock.patch.object(guard, "public_owners", return_value=frozenset()), \
-                mock.patch.object(deck_page, "played_extras", lambda summaries: None):
+                mock.patch.object(guard, "public_owners", return_value=frozenset()):
             return {d["id"]: d for d in deck_page.decks_index()["decks"]}
 
     def test_the_library_counts_the_opponents_tokens_apart_only_for_the_space(self):

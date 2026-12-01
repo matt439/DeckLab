@@ -9,8 +9,6 @@ feature_routes.dispatch, like the Tokens page's API.
     POST /api/collection/bulk               bulk_set(body): set many rows' condition and language at once
     POST /api/collection/import/preview     import_preview(body): read an upload, match it to Scryfall
     POST /api/collection/import/apply       import_apply(body): merge a preview, with the raw file
-    POST /api/collection/trade/preview      collection_trade.preview_trade(body): a trade's preview (E7-S22)
-    POST /api/collection/trade              collection_trade.save_trade(body): a trade as one change
     GET  /api/printings?name=<exact name>   printings_view(): a card's paper printings, newest first
 
 A space (lib/spaces.py; "space" in the query or body, home by default) is
@@ -281,11 +279,10 @@ def _prices(rows):
 
 def _storage(space, rows, prices, *, sources=True):
     """Card list allocation counts by printing (E7-S28, E7-S42). Held counts built decks and intact
-    products and is null for untracked basics. Lent counts active loans by exact printing.
-    Both reduce the copies in storage. For each card name, deck allocations follow Printings in box
+    products and is null for untracked basics. For each card name, deck allocations follow Printings in box
     records first, then saved list hints, then the cheapest available printings (unpriced last).
     The recorded count is exact. Guess is true when another row might have held the same copies.
-    A nonbasic row with neither held nor lent copies has no entry. Collection sources adds visible,
+    A nonbasic row with no held copies has no entry. Collection sources adds visible,
     uncontested hints as listed_holders and leaves the remaining deck copies unattributed.
     The rows are already only for viewers who may see this space's inventory.
     Error says why counts are unavailable, or is None. Without sources, callers get just the
@@ -297,13 +294,6 @@ def _storage(space, rows, prices, *, sources=True):
         return {"rows": {}, "error": "The card data isn't ready yet."}
     try:
         p = pool.load_pool() if space == spaces.HOME else pool.load_pool(space)
-        holders, lent = [], Counter()
-        for holder in p.in_use:
-            if holder.why == "lent out":
-                for printing, count in holder.recorded.items():
-                    lent["|".join(printing[1:]).lower()] += count
-            else:
-                holders.append(holder)
         by_name = {}
         capacity = {}
         for row in rows:
@@ -313,11 +303,9 @@ def _storage(space, rows, prices, *, sources=True):
                 answer["rows"][key] = {"held": None, "guess": False}
             else:
                 by_name.setdefault(name, []).append(row)
-                capacity[key] = max(0, int(row["quantity"]) - lent[key])
-                if lent[key]:
-                    answer["rows"][key] = {"held": 0, "guess": False, "lent": lent[key]}
+                capacity[key] = max(0, int(row["quantity"]))
         held, hinted, recorded = Counter(), Counter(), Counter()
-        for deck in holders:
+        for deck in p.in_use:
             held.update(deck.cards)
             # A Printings in box record says where a card's copies are; its saved list's hints don't.
             exact = {key[0] for key, copies in deck.recorded.items() if copies > 0}
@@ -356,7 +344,7 @@ def _storage(space, rows, prices, *, sources=True):
                 if choice:
                     guessed.add(key)
             for key, copies in given.items():
-                answer["rows"].setdefault(key, {}).update(held=copies, guess=key in guessed)
+                answer["rows"][key] = {"held": copies, "guess": key in guessed}
                 if exact.get(key):
                     answer["rows"][key]["recorded"] = exact[key]
     except (ValueError, OSError, csv.Error, RuntimeError) as error:
@@ -369,21 +357,19 @@ def _storage(space, rows, prices, *, sources=True):
         sees, records = guard.deck_reader(), guard.sees_home_records()
     except VISIBILITY_READ_ERRORS:
         return anonymous(answer)
-    return annotate(answer, holders, by_name, sees=sees, records=records)
+    return annotate(answer, p.in_use, by_name, sees=sees, records=records)
 
 
 def _extras(space, shown):
-    """The rows' prices, storage counts/locations, current box count and optional home-only
-    pending-card scenario, for every answer that sends rows."""
-    from . import collection_forecast, collection_locations as places
+    """The rows' prices, locations and current storage counts for this collection."""
+    from . import collection_locations as places
     prices = _prices(shown)
     storage = _storage(space, shown, prices)
     setup = places.setup_view(space)        # the space's storage setup (E8-S25), read once
     box = places.storage_box(space, shown, storage, _picture_key, setup)
     locations = places.locations(space, _picture_key)
     return {"prices": prices, "storage": storage, "locations": locations, "storage_box": box,
-            "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations),
-            "storage_forecast": collection_forecast.build(space, shown, box, setup["storage"])}
+            "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations)}
 
 
 def _stale(space, *, message=None):
@@ -552,7 +538,7 @@ def _reduction_guard(op, profile, confirmation):
     with common.state_errors():
         before = inventory.current()
         try:
-            after, _ = inventory.preview(op, refresh=False)
+            after, _ = inventory.preview(op)
         except ops.Stale:
             raise _stale(space) from None
         except ops.Missing as exc:
@@ -647,9 +633,8 @@ def save_card(body):
     tracked) unless it's foil or its notes say full art.
 
     Returns {ok, sha256, rows (the whole new list), pictures (_pictures of
-    the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged,
-    stale_tables (_stale_tables)}. Only an add also returns added {rows, cards} and
-    informational filing advice for its actual added copies; 409 {error,
+    the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged}.
+    Only an add also returns added {rows, cards} and informational filing advice for its actual added copies; 409 {error,
     sha256, rows} when the file has changed since sha256."""
     data = _parse_body(body, MAX_SAVE_BODY)
     profile = _writer(data)
@@ -703,7 +688,7 @@ def save_card(body):
     changed = [r for r in shown if row is not None and _picture_key(r) == _picture_key(row)]
     with inventory.pinned(result) if filing else contextlib.nullcontext():
         answer = {"ok": True, "sha256": now, "rows": shown, "pictures": _pictures(changed), **_extras(space, shown),
-                  "merged": bool(summary.counts.get("merged")), "stale_tables": _stale_tables(space)}
+                  "merged": bool(summary.counts.get("merged"))}
         if filing:
             counts, facts = summary.counts, summary.extra.get("added_printings")
             answer["added"] = {"rows": counts["added_rows"], "cards": counts["cards"]}
@@ -713,21 +698,6 @@ def save_card(body):
                 answer["filing"] = collection_filing.unknown(space, profile, facts, counts["cards"])
                 answer["filing"]["message"] = collection_filing.ADD_UNKNOWN
     return answer
-
-
-def _stale_tables(space):
-    """The decks of space whose owned-vs-needed tables are out of date after a collection write
-    (commits._stale_list of that space's decks: {"id", "title", "sha256", "count", "changes",
-    "may_update"}; only for a visitor who may see the space's inventory, R6d). The collection's
-    writes don't refresh them (only receipts and order changes do). [] when they can't be
-    worked out: the save stands either way."""
-    from .commits import _stale_list          # when used: the editor's modules, which this
-    from .library import _load_pool           # page's reads never need
-    try:
-        return _stale_list(_load_pool([], space), only={space})
-    except Exception as e:      # noqa: BLE001 - only a note after a saved write
-        common._log(f"The out-of-date tables after a collection save can't be worked out: {type(e).__name__}: {e}")
-        return []
 
 
 # ---- many rows at once
@@ -761,7 +731,7 @@ def bulk_set(body):
 
     The changed rows are one collection.apply ("edit 91 rows in the home collection"), one change
     set. Returns {ok, sha256, rows (the whole list), prices and storage (_extras), changed (rows
-    changed), stale_tables (_stale_tables)}; with nothing to change, changed 0 and nothing is
+    changed)}; with nothing to change, changed 0 and nothing is
     written. 409 {error, sha256, rows} when the collection changed since sha256 or a key isn't
     listed (as save_card's)."""
     data = _parse_body(body, MAX_BULK_BODY)
@@ -799,14 +769,13 @@ def bulk_set(body):
             edits.append([list(key), new])
     if not edits:
         shown = _rows_json(rows)
-        return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": 0, "stale_tables": []}
+        return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": 0}
     op = inventory.Op("collection.apply", {"space": space, "sha256": sha, "whose": _whose(space),
                                            "edits": edits, "removals": []})
     sheet, _ = _apply(space, op, _web_actor(profile))
     rows, now = _view(sheet)
     shown = _rows_json(rows)
-    return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": len(edits),
-            "stale_tables": _stale_tables(space)}
+    return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": len(edits)}
 
 
 # ---- imports
@@ -958,7 +927,7 @@ def import_apply(body):
     valid ones included; excluded_groups reports those separately. The choices are mutually
     exclusive. Returns {ok, sha256,
     rows (the whole new list), prices and storage (_extras), added {"rows" (new rows), "cards"}, skipped
-    (problem rows left out), raw (the saved upload's repo path), stale_tables (_stale_tables)}; 409
+    (problem rows left out), raw (the saved upload's repo path)}; 409
     {error, sha256, rows} when the collection changed since sha256, 410 for
     an expired preview. If the matching earlier uploads changed, 409 with
     repreview_required:true asks for a fresh preview before anything is written."""
@@ -1013,7 +982,7 @@ def merge_upload(space, profile, sha, record, message=None, filing=False):
     with inventory.pinned(result) if filing else contextlib.nullcontext():
         answer = {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown),
                   "added": {"rows": counts["added_rows"], "cards": counts["cards"]}, "skipped": len(problems),
-                  "raw": summary.extra["raw"][0], "stale_tables": _stale_tables(space),
+                  "raw": summary.extra["raw"][0],
                   **({"excluded_groups": record["excluded_groups"]} if "excluded_groups" in record else {})}
         if filing:
             facts = summary.extra.get("added_printings")

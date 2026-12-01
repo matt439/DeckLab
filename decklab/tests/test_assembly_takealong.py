@@ -30,7 +30,7 @@ def mat(owner, name, quantity=1):
 class TakeAlongProjectionTests(unittest.TestCase):
     def project(self, participants=None, counters=None, inv=None):
         plan = {"decks": [built()] if participants is None else participants, "counters": counters or {}}
-        with mock.patch.object(takealong.guard, "accessory_owners", return_value={"matt", "shared"}):
+        with mock.patch.object(takealong.guard, "accessory_owners", return_value={"home"}):
             return takealong.project(plan, inv or accessories.Inventory())
 
     def test_built_details_are_visible_printing_specific_and_read_only(self):
@@ -72,8 +72,8 @@ class TakeAlongProjectionTests(unittest.TestCase):
         self.assertIn("Token cards: None recorded", text)
 
     def test_only_own_and_shared_positive_playmats_are_reminders(self):
-        rows = [mat("matt", "My mat"), mat("shared", "Shared mat"), mat("user1", "Another public mat"),
-                mat("user2", "Member mat"), mat("matt", "Used up mat", 0)]
+        rows = [mat("home", "My mat"), mat("home", "Shared mat"), mat("user1", "Another public mat"),
+                mat("user2", "Member mat"), mat("home", "Used up mat", 0)]
         inv = accessories.Inventory(rows_by_id={str(index): row for index, row in enumerate(rows)})
         result = self.project(inv=inv)
         self.assertEqual(result["playmats"], ["My mat", "Shared mat"])
@@ -89,10 +89,17 @@ class TakeAlongProjectionTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertIsNone(self.project([{**built(), **change}]))
 
-    def test_mismatched_or_unreadable_physical_build_has_guidance(self):
+    def test_mismatched_build_uses_the_box_records_and_an_unreadable_box_is_withheld(self):
         deck = built()
         deck["completion"]["already_built"] = False
-        self.assertEqual(self.project([deck]), {"available": False, "reason": takealong.PHYSICAL_REQUIRED})
+        deck["take_apart"].update(version="owned", sections={"Sideboard": [
+            {"name": "Physical marker", "for": "Former spell", "quantity": 2}]})
+        with mock.patch.object(takealong.counters, "deck_counters", return_value={"needs": []}) as read, \
+                mock.patch.object(assembly_counters, "read_sources", return_value=assembly_counters.Sources()):
+            actual = self.project([deck], {"needs": [{"name": "Only on current list"}]})
+        read.assert_called_once_with([("Former spell", 2, "Sideboard")])
+        self.assertTrue(actual["available"])
+        self.assertEqual(actual["counters"], [])
         deck["completion"]["already_built"] = True
         deck["take_apart"]["available"] = False
         self.assertEqual(self.project([deck]), {"available": False, "reason": takealong.FAILED})

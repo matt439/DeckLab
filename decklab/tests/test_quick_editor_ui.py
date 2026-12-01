@@ -16,11 +16,11 @@ SETUP = r"""
   window.localStorage = {getItem: key => saved[key] ?? null,
     setItem: (key, value) => { saved[key] = String(value); },
     removeItem: key => { delete saved[key]; }};
-  state.profiles = [{id:'matt',name:'Matt',space:'home',plays_as:'user',role:'admin'},
-    {id:'user1',name:'User1',space:'home',plays_as:'wife',role:'member'},
+  state.profiles = [{id:'user1',name:'User1',space:'home',role:'member'},
+    {id:'matt',name:'Matt',space:'home',role:'admin'},
     {id:'other',name:'Other',space:'other',role:'member'}];
   state.profile = state.profiles[1];
-  state.may = {home_player:'wife',see_accessories:true,accessories:true,see_inventory:['home']};
+  state.may = {deck_spaces:['home'],create:[{space:'home'}],see_accessories:true,accessories:true,see_inventory:['home']};
   window.matchMedia('(min-width: 600px)').matches = false;
   scheduleCheck = () => {};
   const elves = {name:'Llanowar Elves',type_line:'Creature',cmc:1,color_identity:['G'],mana_cost:'{G}',
@@ -34,7 +34,7 @@ SETUP = r"""
   function view(extra = {}) {
     return {id:'casual/sample',space:'home',kind:'casual',title:'Sample',sha256:'a'.repeat(64),
       sections:['Deck','Sideboard'],editable:true,may_save:true,changed_on:'2026-10-05',
-      fields:{status:'built',player:'wife',archetype:'Elves',built_version:'target',sleeves:null,deck_box:null},
+      fields:{status:'built',archetype:'Elves',built_version:'target',sleeves:null,deck_box:null},
       field_text:{},prose:{notes:'### Game plan\n\nMake elves.',substitutes:'Existing substitutes.'},
       lists:{target:structuredClone(list),owned:structuredClone(list)},
       accessories:{sleeves:[{id:'green',label:'Green sleeves',quantity:100,used_by:[]}],
@@ -86,7 +86,7 @@ class QuickEditorUiTests(unittest.TestCase):
           assert(panel.textContent.includes('follows the deck-building rules'));assert(!panel.textContent.includes('copies'));
         """)
 
-    def test_details_edit_the_same_fields_and_preserve_member_choices(self):
+    def test_details_edit_the_collections_list_and_kit(self):
         self.run_js(r"""
           begin();
           assert(main.querySelector('.edit-details-quick'));
@@ -95,35 +95,32 @@ class QuickEditorUiTests(unittest.TestCase):
           assert(details, 'Other details fold beneath the status');
           assert.equal(details.getAttribute('open'), null);
           input('f-archetype', 'Elves and ramp');
-          const player = document.getElementById('f-player').parentNode;
-          same(player.querySelectorAll('button').map(node => node.textContent), ['User1']);
-          button(document.getElementById('f-built_version').parentNode, 'Alternative list').click();
+          assert.equal(document.getElementById('f-player'),null);
+          assert.equal(document.getElementById('f-built_version'), null, 'Only Pack decks changes a built box to another list');
           main.querySelector('[data-focus="field:sleeves:green"]').click();
           main.querySelector('[data-focus="field:deck_box:box"]').click();
-          same(draftBody().fields, {archetype:'Elves and ramp',built_version:'owned',sleeves:'green',deck_box:'box'});
+          same(draftBody().fields, {archetype:'Elves and ramp',sleeves:'green',deck_box:'box'});
           assert.equal(draftBody().lists, undefined);
         """)
 
-    def test_notes_substitutes_and_current_survive_tabs_and_draft_restore(self):
+    def test_notes_and_current_marker_survive_tabs_and_draft_restore(self):
         self.run_js(r"""
           const original = view();
           begin();
           document.getElementById('edit-tab-notes').click();
           input('prose-notes', '### Game plan\n\nAttack early.');
-          input('prose-substitutes', 'Use another elf.');
+          assert(!document.getElementById('prose-substitutes'));
           button(main, 'Mark write-up as current').click();
           assert.equal(editor.markCurrent, true);
           document.getElementById('edit-tab-cards').click();
           document.getElementById('edit-tab-notes').click();
           assert.equal(document.getElementById('prose-notes').value, '### Game plan\n\nAttack early.');
-          assert.equal(document.getElementById('prose-substitutes').value, 'Use another elf.');
           same(draftBody(), {id:'casual/sample',sha256:'a'.repeat(64),
-            prose:{substitutes:'Use another elf.',notes:'### Game plan\n\nAttack early.'},mark_current:true});
+            prose:{notes:'### Game plan\n\nAttack early.'},mark_current:true});
           assert(saveDraft(editor));
           startEditor({mode:'edit',view:original,version:'target'});
           assert.equal(editor.notice.kind, 'draft');
           assert.equal(editor.prose.notes, '### Game plan\n\nAttack early.');
-          assert.equal(editor.prose.substitutes, 'Use another elf.');
           assert.equal(editor.markCurrent, true);
           assert.equal(draftBody().lists, undefined);
           document.getElementById('edit-tab-notes').click();
@@ -220,7 +217,7 @@ class QuickEditorUiTests(unittest.TestCase):
           begin({id:'other/casual/sample',space:'other',
             fields:{status:'built',archetype:'Elves',built_version:'target'}});
           assert(document.getElementById('f-archetype'));
-          assert(document.getElementById('f-built_version'));
+          assert.equal(document.getElementById('f-built_version'), null);
           assert.equal(document.getElementById('f-player'), null);
           assert.equal(main.querySelector('[data-kit="sleeves"]'), null);
           assert.equal(main.querySelector('[data-kit="deck_box"]'), null);
@@ -234,28 +231,21 @@ class QuickEditorUiTests(unittest.TestCase):
           await saveNow(); assert.equal(saves, 0);
         """)
 
-    def test_commander_bracket_and_unstarted_play_now_keep_shared_rules(self):
+    def test_commander_editor_checks_target_bracket(self):
         self.run_js(r"""
-          begin({kind:'commander',fields:{status:'idea',player:'wife',target_bracket:2}});
+          begin({kind:'commander',fields:{status:'idea',target_bracket:2}});
           assert(document.getElementById('f-target_bracket'));
           assert.equal(main.querySelector('[data-kit="sleeves"]'), null);
           const bracket = document.getElementById('f-target_bracket');
           bracket.value = '3'; bracket.fire('change');
           assert.equal(draftBody().fields.target_bracket, 3);
-          begin({lists:{target:structuredClone(list),owned:null}}, {version:'owned'});
-          assert.equal(noOwnedList(), true);
-          assert.equal(main.querySelector('.bar-add'), null);
-          document.getElementById('edit-tab-notes').click();
-          input('prose-notes', 'A write-up without starting the list.');
-          assert.equal(draftBody().lists, undefined);
         """)
 
-    def test_reapplying_latest_keeps_notes_substitutes_and_current_selection(self):
+    def test_reapplying_latest_keeps_notes_and_current_selection(self):
         self.run_js(r"""
           begin();
           document.getElementById('edit-tab-notes').click();
           input('prose-notes', '### Game plan\n\nMy revised plan.');
-          input('prose-substitutes', 'My revised substitutes.');
           button(main, 'Mark write-up as current').click();
           const latest = view({sha256:'b'.repeat(64),
             prose:{notes:'A plan saved elsewhere.',substitutes:'Existing substitutes.'}});
@@ -264,10 +254,49 @@ class QuickEditorUiTests(unittest.TestCase):
           await reapplyLatest(null, {message:'The deck changed after you opened it.'}, null);
           same(requests, ['/api/deck/edit?id=casual%2Fsample']);
           assert.equal(document.getElementById('prose-notes').value, '### Game plan\n\nMy revised plan.');
-          assert.equal(document.getElementById('prose-substitutes').value, 'My revised substitutes.');
           assert.equal(editor.markCurrent, true);
-          assert(editor.notice.notes.some(note => note.includes('Notes write-up changed') && note.includes('yours is kept')));
+          assert(editor.notice.notes.some(note => note.includes('Notes changed') && note.includes('keeps your edits')));
           same(draftBody(), {id:'casual/sample',sha256:'b'.repeat(64),
-            prose:{substitutes:'My revised substitutes.',notes:'### Game plan\n\nMy revised plan.'},mark_current:true});
+            prose:{notes:'### Game plan\n\nMy revised plan.'},mark_current:true});
           assert.equal(editor.base.prose.notes, 'A plan saved elsewhere.');
+        """)
+
+    def test_private_substitution_draft_download_precedes_resuming_the_other_edits(self):
+        self.run_js(r"""
+          for (const newer of [false,true]) {
+            const ed=begin({}, {restoreDraft:false}), key=draftKey(ed), draft=draftRecord(ed);
+            closeEditor();
+            draft.base.prose.substitutes='Previously saved note';
+            draft.prose={notes:draft.prose.notes,substitutes:'Private substitution change'};
+            draft.fields.archetype='My separate change';
+            const stored=JSON.stringify(draft);local.set(key,stored);
+            const source=view(newer?{sha256:'b'.repeat(64),prose:{notes:'Newer saved notes'}}:{});
+            const downloads=[];downloadJsonFile=()=>{throw Error('download unavailable');};
+            startEditor({mode:'edit',view:source});
+            assert.equal(editor,null);assert(!main.textContent.includes(draft.prose.substitutes));
+            const resume=button(main,'Download original draft and resume');resume.click();
+            assert(main.textContent.includes('could not be downloaded'));assert.equal(local.get(key),stored);
+            closeEditor();window.fire('pagehide');assert.equal(local.get(key),stored);
+            downloadJsonFile=(data,name)=>downloads.push([structuredClone(data),name]);
+            const profile=state.profile;state.profile=state.profiles[0];resume.click();state.profile=profile;
+            assert.equal(downloads.length,0);
+            local.set(key,'new device draft');resume.click();assert.equal(local.get(key),'new device draft');
+            assert.equal(downloads.length,0);assert.equal(editor,null);local.set(key,stored);
+            resume.click();assert.equal(downloads.length,1);
+            assert.equal(downloads[0][0].profile,ed.profile);assert.equal(JSON.stringify(downloads[0][0].device),JSON.stringify(draft));
+            assert.equal(editor.prose.notes,source.prose.notes);assert(!JSON.stringify(draftBody()).includes('Private substitution'));
+            same(draftBody().fields,{archetype:'My separate change'});assert.equal(draftBody().prose,undefined);
+            assert(saveDraft(editor));closeEditor();startEditor({mode:'edit',view:source});
+            assert(editor);assert(!JSON.stringify(draftRecord(editor)).includes('Private substitution'));
+          }
+        """)
+
+    def test_unchanged_historical_substitution_text_is_ignored_on_draft_restore(self):
+        self.run_js(r"""
+          const ed=begin(), draft=draftRecord(ed);
+          draft.base.prose={notes:'Older plan',substitutes:'Saved private text'};
+          draft.prose={notes:'My deck notes',substitutes:'Saved private text'};
+          closeEditor();startEditor({mode:'edit',view:view(),keptDraft:draft});
+          assert.equal(editor.prose.notes,'My deck notes');same(draftBody().prose,{notes:'My deck notes'});
+          assert(!JSON.stringify(draftBody()).includes('Saved private text'));
         """)

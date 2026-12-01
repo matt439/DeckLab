@@ -1121,7 +1121,7 @@ def view(test, results_dir=None, *, visible=None):
 
 
 def tests_for(deck_id, version, results_dir=None):
-    """The summaries of a deck's list's tests (its id and version), newest first."""
+    """The summaries of a deck's list's tests (its id and optional version), newest first."""
     folder = _tests_dir(results_dir)
     try:
         paths = list(folder.glob("*.json"))
@@ -1131,7 +1131,7 @@ def tests_for(deck_id, version, results_dir=None):
     for path in paths:
         summary = load_summary(path.stem, results_dir)
         if summary and deck_identity.same(summary["base"].get("id"), deck_id) and \
-                summary["base"].get("version") == version:
+                (version is None or summary["base"].get("version") == version):
             out.append(summary)
     return sorted(out, key=lambda s: s.get("created") or "", reverse=True)
 

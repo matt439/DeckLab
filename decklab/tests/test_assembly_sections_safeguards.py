@@ -76,7 +76,7 @@ class AssemblySectionsSafeguardsTests(PreparationCase):
         self.assertEqual(assembled.sections(deck), decks.parse_decklist(MAIN))
         self.assertEqual(self.held(), {"casual/a": Counter({"Llanowar Elves": 4})})
         self.assertEqual(answer["plan"]["decks"][0]["build_scope"]["sideboard_count"], 0)
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
 
     def test_empty_main_is_refused_as_an_input_error_without_a_partial_write(self):
         self.deck("a", "A", "building", "Sideboard\n1 Elvish Mystic\n", table=TABLE)

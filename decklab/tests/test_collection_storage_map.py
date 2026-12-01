@@ -53,14 +53,15 @@ class StorageMapTests(CollectionEditTestCase):
                "Forest,fdn,280,foil,7,NM,en,full art\n")
         _write(self.box.magic / "locations.csv", "set,collector_number,finish,location\ncon,1,nonfoil,Row 2\n")
         elk = pool.InUse("casual/piled", "Hidden title", "built", Counter({"Llanowar Elves": 2}))
-        loan = pool.InUse("loan/fixture", "Hidden borrower", "lent out", Counter({"Llanowar Elves": 1}),
-                          recorded=Counter({("Llanowar Elves", "fdn", "227", "nonfoil"): 1}))
-        different = pool.Pool(Counter({"Llanowar Elves": 70}), {"Llanowar Elves": [("in the mail", 65)]}, [elk, loan])
+        packed = pool.InUse("casual/packed", "Hidden box", "built", Counter({"Llanowar Elves": 1}),
+                            recorded=Counter({("Llanowar Elves", "fdn", "227", "nonfoil"): 1}))
+        different = pool.Pool(Counter({"Llanowar Elves": 70}), {"Llanowar Elves": [("in the mail", 65)]}, [elk, packed])
         with mock.patch.object(pool, "load_pool", return_value=different):
             answer = storage_map.view()
             self.assertTrue(answer["ready"])
             self.assertEqual(answer["containers"],
-                             [{"name": "Storage box", "sections": ["Row 1", "Row 2", "Row 3", "Row 4"]}])
+                             [{"name": "Storage box", "sections": ["Row 1", "Row 2", "Row 3", "Row 4"],
+                               "capacity": 2400}])
             populated = {section["label"]: (section["quantity"], section["place"])
                          for section in answer["sections"] if section["quantity"]}
             self.assertEqual(populated, {"Green creatures": (3, "Row 1"), "White creatures": (9, "Row 2"),
@@ -76,13 +77,13 @@ class StorageMapTests(CollectionEditTestCase):
     def test_configured_sections_keep_the_setup_order_including_empty_ones(self):
         record = {"default": "box", "containers": [
             {"id": "box", "name": "Box", "kind": "box", "sections": ["Back", "Front"],
-             "order": "colour-type", "holds": {"Front": "creatures"}},
+             "order": "colour-type", "holds": {"Front": "creatures"}, "capacity": 6},
             {"id": "binder", "name": "Binder", "kind": "binder", "sections": [], "order": "set"},
         ]}
         self.box.state.space_storage_put("home", record, 0, state.Actor("matt", "Matt", "home"), "Set storage")
         answer = storage_map.view()
-        self.assertEqual(answer["containers"], [{"name": "Box", "sections": ["Back", "Front"]},
-                                                {"name": "Binder", "sections": []}])
+        self.assertEqual(answer["containers"], [{"name": "Box", "sections": ["Back", "Front"], "capacity": 6},
+                                                {"name": "Binder", "sections": [], "capacity": None}])
         self.assertFalse(any(item["place"] == "Back" for item in answer["sections"]))
 
     def test_double_faced_tokens_count_once_and_packed_copies_are_excluded(self):
@@ -96,6 +97,7 @@ class StorageMapTests(CollectionEditTestCase):
             row, = review["rows"]
             saved = self.record(review, counts={row["key"]: 2})["section"]["audit"]
         self.assertEqual((review["section"]["quantity"], review["section"]["place"]), (3, "Row 4"))
+        self.assertEqual(review["section"]["token_quantity"], 3)
         self.assertEqual([row["quantity"] for row in review["rows"]], [3])
         self.assertIn("Goblin", review["rows"][0]["name"])
         self.assertIn("Treasure", review["rows"][0]["name"])
@@ -112,8 +114,10 @@ class StorageMapTests(CollectionEditTestCase):
             before = self.magic_files()
             counts = {row["key"]: row["quantity"] for row in review["rows"]}
             counts.update({"cmm|648|foil": 0, "cmm|648|nonfoil": 3})
-            with self.as_("user1"):  # the other authorised home profile can count this section
-                result = self.record(review, counts, extra=1, profile="user1")["section"]["audit"]
+            with self.as_("user1"):
+                self.assertApiError(403, self.record, review, counts, extra=1, profile="user1")
+            with self.as_("matt"):
+                result = self.record(review, counts, extra=1, profile="matt")["section"]["audit"]
             reread = self.review()["section"]["audit"]
             adjacent = self.section("White creatures")["audit"]
         self.assertEqual(reread, result)

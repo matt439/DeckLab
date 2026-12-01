@@ -45,6 +45,7 @@ class CommanderNightUiTests(unittest.TestCase):
           const data = deckNight(), note = commanderNightPart(data);
           assert(note.textContent.includes('Tuesday social'));
           assert(note.textContent.includes('Venue: Fixture venue'));
+          assert.equal(note.querySelector('a'),null);
           assert(note.textContent.includes('Household aim: Bracket 2'));
           assert(note.textContent.includes('Published venue range: Brackets 1–4'));
           assert(note.textContent.includes("target matches the household's Bracket 2 aim"));
@@ -64,6 +65,11 @@ class CommanderNightUiTests(unittest.TestCase):
           as('matt',false);
           const night = {...recorded(),target_bracket:null,house_rules:'<img src=x onerror=alert(1)>\nSecond line',checked_on:''};
           const data = deckNight(night,3), note = commanderNightPart(data);
+          const edit = note.querySelector('a');
+          assert.equal(edit.textContent,'Edit venue notes');
+          assert.equal(edit.getAttribute('href'),'#/settings?part=commander-night');
+          data.commander_night.can_edit = false;
+          assert.equal(commanderNightPart(data).querySelector('a'),null);
           assert(note.textContent.includes('No household target recorded'));
           assert(note.textContent.includes('target Bracket 3 is within the recorded venue range'));
           assert(note.textContent.includes('Checked date unknown'));

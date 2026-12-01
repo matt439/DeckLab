@@ -119,6 +119,50 @@ def _revision(row, text=None):
     return DeckRevision(*row, text=text)
 
 
+def historical_home_kit(c):
+    """Prove a single owner for old player labels, including lists imported from git.
+
+    Those revisions can predate the first profile sync. Only the original home roster
+    can be matched across the entire history. A reused ID or change of space breaks
+    that proof. Slot changes can invalidate a player label without ending membership.
+    """
+    rows = c.execute("""
+        with conversion as (
+            select max(applied_at) as cutoff,
+                   max((to_jsonb(m)->>'legacy_kit_audit_through')::bigint) as last_row
+            from schema_migration m where version=33 and name='home_collection'
+        ), events as (
+            select id, change_set_id, op, before->>'id' as old_id, after->>'id' as new_id,
+                   before->>'space_id' as old_space, after->>'space_id' as new_space,
+                   before->>'plays_as' as old_player, after->>'plays_as' as new_player
+            from audit.row_change where table_name='profile'
+        ), legacy as (
+            select e.* from events e cross join conversion m where m.cutoff is null or e.id <= m.last_row
+        ), first_roster as (
+            select change_set_id from legacy where old_space='home' or new_space='home' order by id limit 1
+        ), uninterrupted as (
+            select b.new_id as account, b.new_player as player
+            from first_roster f join legacy b using (change_set_id)
+            join profile p on p.id=b.new_id and p.space_id='home'
+            where b.op='INSERT' and b.new_space='home' and not exists (
+                select 1 from events e where e.id<>b.id and b.new_id in (e.old_id, e.new_id)
+                and (e.old_id is distinct from e.new_id or e.old_space is distinct from e.new_space)
+            )
+        )
+        select m.cutoff, u.account,
+            case when u.player in ('user','wife') and not exists (
+                select 1 from legacy e where
+                    (e.old_space='home' and ((e.old_id=u.account and e.old_player is distinct from u.player)
+                                         or (e.old_id<>u.account and e.old_player=u.player)))
+                 or (e.new_space='home' and ((e.new_id=u.account and e.new_player is distinct from u.player)
+                                         or (e.new_id<>u.account and e.new_player=u.player)))
+            ) then u.player end
+        from conversion m left join uninterrupted u on true
+    """).fetchall()
+    players = {player: account for _, account, player in rows if player}
+    return rows[0][0], players, {account for _, account, _ in rows if account}
+
+
 def revisions(c, deck_id):
     """[DeckRevision] of a deck's history, newest first, without texts."""
     return [_revision(r) for r in c.execute(f"select {REVISION_COLUMNS} from deck_revision where deck_id = any(%s) "

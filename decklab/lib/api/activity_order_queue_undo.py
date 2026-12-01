@@ -27,14 +27,6 @@ def hint(change, shown, profile):
     return None
 
 
-def tables_of(summary):
-    tables = (summary.extra or {}).get("tables") or {}
-    sees = guard.deck_reader()
-    return {"written": [{"id": row["id"], "title": row["title"]} for row in tables.get("written", [])
-                         if isinstance(row, dict) and isinstance(row.get("id"), str) and isinstance(row.get("title"), str) and sees(row["id"])],
-            "needs_attention": bool(tables.get("error") or tables.get("skipped"))}
-
-
 def check(plan, change_id, space, profile):
     if space != "home" or plan.get("space") != "home" or plan.get("change_id") != change_id:
         raise ApiError(503, UNCONFIRMED)
@@ -42,15 +34,10 @@ def check(plan, change_id, space, profile):
     guard.require_sees_home_records(profile)
     operation = inventory.Op("inventory.undo_order_queue", {"change_id": change_id, "space": "home", "expect": plan["expect"],
                                                             "reason": "Preview the complete order and queue inverse"})
-    try:
-        # The locked review's snapshot belongs to this receipt; request caches never
-        # replace it with an older read. Preview still rechecks the live audit fence.
-        with inventory.pinned(plan["proof"]["base_snapshot"]):
-            after, summary = inventory.preview(operation)
-            summary = undo_order_queue_verify.prepare(plan["proof"]["base_snapshot"], after, summary)
-    except (inventory.Invalid, inventory.Conflict, inventory.Unavailable):
-        raise
-    return {**plan, "tables": tables_of(summary)}
+    with inventory.pinned(plan["proof"]["base_snapshot"]):
+        after, summary = inventory.preview(operation)
+        undo_order_queue_verify.prepare(plan["proof"]["base_snapshot"], after, summary)
+    return plan
 
 
 def _order(raw, order_id):
@@ -102,7 +89,7 @@ def project(plan):
     return {"available": True, "id": plan["change_id"], "expect": plan["expect"], "kind": order_undo.KIND, "space": "home",
             "action": order_undo.ACTION, "label": plan["label"], "source_action": plan["source_action"], "order_id": plan["order_id"],
             "row_count": plan["row_count"], "queue_count": plan["queue_count"], "current": current, "restored": restored,
-            "queue": queue, "reason_required": True, "tables": plan.get("tables", {"written": [], "needs_attention": False})}
+            "queue": queue, "reason_required": True}
 
 
 def apply(data, plan, profile, change_id, refused, changed):
@@ -136,4 +123,4 @@ def apply(data, plan, profile, change_id, refused, changed):
         raise ApiError(503, UNCONFIRMED)
     return {"saved": True, "source_id": change_id, "expect": data["expect"], "kind": order_undo.KIND, "space": "home",
             "action": order_undo.ACTION, "order_id": plan["order_id"], "order": actual, "queue": queue,
-            "revision": after.revision, "summary": summary.text, "tables": tables_of(summary)}
+            "revision": after.revision, "summary": summary.text}

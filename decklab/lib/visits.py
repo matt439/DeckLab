@@ -41,7 +41,7 @@ from datetime import datetime
 
 CHANNELS = ("home", "remote")
 # The page's routes (web/core.js ROUTES); an unknown one isn't recorded.
-ROUTES = frozenset({"library", "collection", "shopping", "matchups", "tokens", "accessories", "assembly", "play",
+ROUTES = frozenset({"library", "collection", "shopping", "matchups", "tokens", "accessories", "assembly",
                     "wishlist", "activity", "settings", "deck", "edit", "new", "history", "variant", "receipt",
                     "matchup", "visibility", "forge-pods"})
 DECK_ROUTES = frozenset({"deck", "edit", "history"})     # routes whose ?id= is a deck, kept with them

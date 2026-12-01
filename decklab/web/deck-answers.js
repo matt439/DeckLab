@@ -29,7 +29,7 @@ function answerKindDetails(kind, found) {
     el("summary", { text: `${kind.label}: ${num(kind.count)}` }), parts);
 }
 
-function answersPanel(found, data = null) {
+function answersPanel(found, rolePool = null) {
   if (!found) return null;
   const panel = el("section", { class: "panel answers", "aria-labelledby": "h-answers" },
     el("h3", { id: "h-answers", text: "What it can answer" }));
@@ -42,6 +42,11 @@ function answersPanel(found, data = null) {
   const kinds = found.kinds || [];
   if ((found.gaps || []).length) {
     panel.append(el("p", { class: "note note-warn answers-gaps", text: `No answer to: ${found.gaps.join(", ")}.` }));
+    if (rolePool) panel.append(el("button", { type: "button", class: "btn", text: "Find cards by role in the collection",
+      onclick: () => {
+        rolePool.open = true;
+        rolePool.querySelector("summary").focus();
+      } }));
   }
   const speedLabel = (key) => ((found.speeds || []).find((s) => s.speed === key) || { label: key }).label;
   const heads = ["Kind", "Cards", "Targeted", "Mass", speedLabel("instant"), speedLabel("sorcery"), speedLabel("permanent")];
@@ -71,8 +76,6 @@ function answersPanel(found, data = null) {
       "\"Not split\" means the tags don't say.",
     "Speed is read from the card: instants and cards with flash are instant speed, sorceries sorcery speed. An " +
       "ability or an enters trigger is \"On a permanent\": its timing isn't read.",
-    data && data.owned ? "To fill a gap from the pool, Find cards by role (under Card types and roles) lists the " +
-      "removal and counterspells free in the collection." : null,
     "The counts only inform: they don't change the bracket."));
   return panel;
 }

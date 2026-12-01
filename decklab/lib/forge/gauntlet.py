@@ -578,17 +578,22 @@ def noted(fmt, space="home"):
     return out
 
 
-def notes_keys(deck_entry, space="home", limit=300):
-    """The matchup keys the list's gauntlet runs in the space played (its run notes, newest run
-    first), at most limit distinct ones; [] when it has none. Only this space's notes are read."""
+def run_notes(deck_entry, space):
+    """Only the run notes saved under this exact list, format and collection."""
     try:
         found = json.loads(field._notes_path(deck_entry, results_dir(), space=space).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     runs = found.get("runs") if isinstance(found, dict) else None
+    return [note for note in runs if isinstance(note, dict)] if isinstance(runs, list) else []
+
+
+def notes_keys(deck_entry, space="home", limit=300):
+    """The matchup keys the list's gauntlet runs in the space played (its run notes, newest run
+    first), at most limit distinct ones; [] when it has none. Only this space's notes are read."""
     out, seen = [], set()
-    for note in reversed(runs if isinstance(runs, list) else []):
-        for key in (note.get("per_opponent") or {}) if isinstance(note, dict) else ():
+    for note in reversed(run_notes(deck_entry, space)):
+        for key in (note.get("per_opponent") or {}):
             if isinstance(key, str) and key not in seen:
                 seen.add(key)
                 out.append(key)
@@ -607,6 +612,26 @@ def _opponent_side(result, card_sha):
             seen = [s for s in side.get("seen_as") or [] if isinstance(s, dict)]
             return side, (seen[-1].get("id") if seen else side.get("id"))
     return None, None
+
+
+def saved_opponent(deck_entry, key, keep):
+    """Evidence from the saved pair, independent of today's catalogue and engine."""
+    result = saved.load(key, results_dir())
+    if not result or not keep(result):
+        return None
+    side, deck_id = _opponent_side(result, deck_entry["card_sha"])
+    labels = [s for s in side.get("seen_as", []) if isinstance(s, dict) and s.get("id") == deck_id]
+    title = (labels[-1] if labels else side).get("title") or deck_id
+    opponent = {"title": title, "id": deck_id}
+    pair = field._numbers({"key": key}, deck_entry, result)
+    row = field._row(deck_entry, opponent, pair)
+    mine = next(s for s in result["sides"] if s["card_sha"] == deck_entry["card_sha"])
+    cards = mine.get("cards") or {}
+    tested_cards = {zone: [[n, name] for n, name in cards.get(zone) or []]
+                    for zone in ("Commander", "Main") if cards.get(zone)}
+    return {"title": title, "card_sha": side.get("card_sha"), "engine": (result.get("engine") or {}).get("forge"),
+            "games": row["n"], "rate": _rate(row["numbers"]) if not row["not_meaningful"] else None,
+            "not_meaningful": row["not_meaningful"], "tested_cards": tested_cards}
 
 
 def _why(result, side, opponent, eng, deck_entry):

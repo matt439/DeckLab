@@ -15,7 +15,7 @@ function side(baseline=false,version='target'){
   const bucket=Array.from({length:8},(_,index)=>({mv:index===7?'7+':String(index),creatures:0,noncreatures:0,total:0,cards:[]}));
   Object.assign(bucket[1],{creatures:one,total:one});Object.assign(bucket[baseline?3:2],{creatures:60,total:60});
   return {summary:{id:ID,title:baseline?'Synthetic earlier list':'Synthetic current deck',kind:'commander',format:'Commander',colors:['G']},
-    version,versions:['target','owned'],sections,stats_unknown:false,stats_kind:'commander',warnings:[],stats:{
+    version,versions:baseline?['target','owned']:['target'],sections,stats_unknown:false,stats_kind:'commander',warnings:[],stats:{
       curve:{average_mv:baseline?181/61:123/63,creatures:60+one,noncreatures:0,buckets:bucket,outside:[],x_spells:null},
       lands:{effective:forest,recommended:37,verdict:'ok'},colours:{colours:[{colours:'G',name:'green',land_sources:forest,
         ok:true,hardest:{have:forest,needed:20}}]},types:[{type:'creature',count:61+one,cards:[]},{type:'land',count:forest,cards:[]}],
@@ -59,10 +59,10 @@ run('compare-baselines',async review=>{
       });
       await page.route('**/api/compare/precon?*',route=>route.fulfill({status:200,json:baseline('precon')}));
       await page.route('**/api/deck/history?*',route=>route.fulfill({status:200,json:{id:ID,title:'Synthetic current deck',
-        versions:['target','owned'],retired:false,may_save:false,truncated:false,sha256:'a'.repeat(64),revisions:[
+        versions:['target'],retired:false,may_save:false,truncated:false,sha256:'a'.repeat(64),revisions:[
           {revision:3,date:'2026-10-06T12:00:00+00:00',op:'M',author:'Matt',subject:null,
             change:{kind:'cards',cards:[],fields:[],lists:['target'],size:{target:100,owned:100},more:0}}]}}));
-      await page.route('**/api/decks',route=>route.fulfill({status:200,json:{decks:[{...side().summary,versions:['target','owned']}]}}));
+      await page.route('**/api/decks',route=>route.fulfill({status:200,json:{decks:[{...side().summary,versions:['target']}]}}));
       await page.route('**/api/precons?*',route=>route.fulfill({status:200,json:{decks:[{file:FILE,name:'Synthetic published precon with a long release name'}],more:false}}));
       const q=new URLSearchParams({a:ID});
       if(spec.mode==='precon'||spec.mode==='picker')q.set('bp',FILE);else{q.set('b',ID);q.set('br','3');}
@@ -87,10 +87,12 @@ run('compare-baselines',async review=>{
         await page.waitForSelector('#h-compare-deltas');
       }
       await page.evaluate(()=>document.fonts.ready);
-      assert.equal(await page.locator('#h-compare-shared,#h-compare-h2h').count(),0);
-      assert(!result.reads.some(row=>['/api/compare/shared','/api/play','/api/deck'].includes(row.path)),'Baseline fetched pool/results readers');
+      assert.equal(await page.locator('#h-compare-shared').count(),0);
+      assert(!result.reads.some(row=>['/api/compare/shared','/api/deck'].includes(row.path)),'Baseline fetched pool/deck readers');
       const labels=await page.locator('.compare-title').allTextContents();
       assert(labels[1].includes(spec.mode==='precon'||spec.mode==='picker'?'Published precon:':'Revision 3,'));
+      if(spec.mode==='precon'||spec.mode==='picker')
+        assert.equal(await page.getByRole('button',{name:/find early interaction/i}).count(),0);
       result.metrics=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,
         labels:[...document.querySelectorAll('.compare-title')].map(node=>node.innerText),
         headings:[...document.querySelectorAll('#main h2')].map(node=>node.innerText)}));

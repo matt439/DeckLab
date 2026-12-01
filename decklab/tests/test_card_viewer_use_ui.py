@@ -182,7 +182,7 @@ class ViewerUseLineTests(unittest.TestCase):
         self.run_js("""
           answers[path("Llanowar Elves")] = answer();
           state.may = {see_inventory: ["home"]};
-          for (const hash of ["#/library", "#/wishlist", "#/shopping", "#/edit?id=casual/gruul-test", "#/play"]) {
+          for (const hash of ["#/library", "#/wishlist", "#/shopping", "#/edit?id=casual/gruul-test", "#/tokens"]) {
             location.hash = hash;
             show([elves]);
             await flush();

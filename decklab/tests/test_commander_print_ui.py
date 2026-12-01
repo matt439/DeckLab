@@ -23,10 +23,12 @@ SETUP = READINESS + """
     printDeck(data);
     return document.querySelector('.print-sheet');
   };
-  // The sheet's At the table part: everything from its heading to the guide's notes line.
+  // The printed Commander findings, up to the guide's next heading.
   const tablePart = (sheet) => {
-    const text = sheet.textContent, from = text.indexOf('At the table');
-    return from < 0 ? '' : text.slice(from, text.indexOf('Guide notes may discuss both lists'));
+    const at = sheet.children.findIndex(child => child.textContent === 'At the table');
+    if (at < 0) return '';
+    const rest = sheet.children.slice(at + 1), end = rest.findIndex(child => child.tag === 'h2');
+    return (end < 0 ? rest : rest.slice(0, end)).map(child => child.textContent).join(' ');
   };
 """
 

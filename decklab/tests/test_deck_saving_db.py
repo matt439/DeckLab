@@ -2,7 +2,7 @@
 throwaway database (the phase 4 design's R4; area B): each save is one inventory operation and
 one deck revision, a 409 names who saved the deck since from its revisions (by, when, the
 message's first line, and nothing about git), a deleted deck's 409 names it
-by its last title, a deck that never existed is 404, update_tables is one change, and a precon's
+by its last title, a deck that never existed is 404, and a precon's
 cards and deck are one change. The sandbox's deck files are deleted after the import, so every
 deck read or written here is the database's.
 
@@ -18,7 +18,7 @@ from decklab.lib.inventory import Op
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state import Actor
 from decklab.tests import db_support
-from decklab.tests.test_editor import TABLE_DECK, EditorTestCase
+from decklab.tests.test_editor import EditorTestCase
 from decklab.tests.test_precons import PreconTestCase
 from decklab.tests.test_pool import deck_md
 
@@ -112,14 +112,14 @@ class DatabaseSaveTests(EditorTestCase, _Profiles):
 
     def test_a_save_is_one_revision_in_the_database(self):
         before = self.text("casual/table-test")
-        answer = self.save("casual/table-test", fields={"status": "built"}, profile="user1")
+        answer = self.save("casual/table-test", fields={"status": "built"})
         self.assertFalse((self.box.magic / "decks").exists())               # nothing written to files
         self.assertEqual((answer["changed"], answer["sha256"]), (True, self.sha("casual/table-test")))
         self.assertNotIn("commit", answer)
         self.assertIn("- **Status:** built", self.text("casual/table-test"))
         self.assertNotEqual(self.text("casual/table-test"), before)
         self.assertEqual(self.revisions("casual/table-test"),
-                         [(1, "A", "claude", "Import", True), (2, "M", "user1", "save Table Test", True)])
+                         [(1, "A", "claude", "Import", True), (2, "M", "matt", "save Table Test", True)])
         self.assertEqual(answer["deck"]["sha256"], answer["sha256"])
         # A save that changes nothing saves no revision.
         again = self.save("casual/table-test", fields={"status": "built"})
@@ -128,14 +128,14 @@ class DatabaseSaveTests(EditorTestCase, _Profiles):
 
     def test_the_409_names_who_saved_it_from_the_revisions(self):
         view = api.edit_view("casual/table-test")
-        self.save("casual/table-test", fields={"status": "built"}, profile="user1")
+        self.save("casual/table-test", fields={"status": "built"})
         error = self.assertApiError(409, api.save_deck, self.body(
             id="casual/table-test", sha256=view["sha256"], fields={"status": "idea"}))
-        self.assertRegex(error.message, r"^Table Test changed after you opened it: User1 saved it in Deck Lab at "
+        self.assertRegex(error.message, r"^Table Test changed after you opened it: Matt saved it in Deck Lab at "
                                         r"\d{1,2}:\d\d [ap]m today\. Your changes weren't saved\.$")
         conflict = error.extra["conflict"]
         self.assertEqual({k: v for k, v in conflict.items() if k != "when"},
-                         {"reason": "changed", "by": "User1", "deck_lab": True, "subject": "save Table Test"})
+                         {"reason": "changed", "by": "Matt", "deck_lab": True, "subject": "save Table Test"})
         self.assertTrue(conflict["when"])
         # The check of a draft from the old view says it changed too.
         self.assertTrue(api.check_draft(self.body(id="casual/table-test", sha256=view["sha256"]))["file_changed"])
@@ -182,32 +182,13 @@ class DatabaseSaveTests(EditorTestCase, _Profiles):
                             contains="No deck 'casual/never-was'")
 
     def test_a_new_deck_and_a_taken_name(self):
-        created = api.create_deck(self.body("user1", title="Lórien Elves", kind="casual"))
+        created = api.create_deck(self.body(title="Lórien Elves", kind="casual"))
         self.assertEqual(created["id"], "casual/lorien-elves")
         self.assertEqual(created["sha256"], self.sha("casual/lorien-elves"))
-        self.assertEqual(self.revisions("casual/lorien-elves"), [(1, "A", "user1", "new deck Lórien Elves", True)])
+        self.assertEqual(self.revisions("casual/lorien-elves"), [(1, "A", "matt", "new deck Lórien Elves", True)])
         error = self.assertApiError(409, api.create_deck, self.body(title="Lorien Elves", kind="commander"))
         self.assertEqual(error.extra["conflict"], {"reason": "exists", "id": "casual/lorien-elves"})
         self.assertFalse((self.box.magic / "decks").exists())
-
-    def test_update_tables_is_one_change(self):
-        two = TABLE_DECK.replace("# Table Test", "# Table Two")
-        inventory.register("test.add_two")(lambda inv: (inv.with_deck(inv.deck("casual/table-test").replace(
-            slug="table-two", text=two)), inventory.Summary("add Table Two")))
-        self.addCleanup(inventory.unregister, "test.add_two")
-        inventory.apply(Op("test.add_two"), USER1, "add Table Two")
-        stale = api.stale_view()["stale"]
-        self.assertEqual([s["id"] for s in stale], ["casual/table-test", "casual/table-two"])
-        sets = self.sql("select count(*) from audit.change_set")[0][0]
-        answer = api.update_tables(self.body(decks=[{"id": s["id"], "sha256": s["sha256"]} for s in stale]))
-        self.assertEqual([u["id"] for u in answer["updated"]], ["casual/table-test", "casual/table-two"])
-        self.assertEqual(self.sql("select count(*) from audit.change_set")[0][0], sets + 1)
-        self.assertEqual(self.sql("select message from audit.change_set order by id desc limit 1"),
-                         [("update the owned-vs-needed tables of Table Test and Table Two",)])
-        self.assertEqual(api.stale_view()["stale"], [])
-        self.assertEqual([u["sha256"] for u in answer["updated"]],
-                         [self.sha("casual/table-test"), self.sha("casual/table-two")])
-
 
 @unittest.skipIf(db_support.unavailable(), db_support.unavailable() or "")
 class DatabasePreconTests(PreconTestCase, _Profiles):

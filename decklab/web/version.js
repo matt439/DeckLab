@@ -60,13 +60,13 @@ function databaseMessages(db) {
       out.push((n ? `Deck Lab's database has ${n} migration${n === 1 ? "" : "s"} waiting.` :
         "Deck Lab's database migrations need attention.") +
         " Run python -m decklab.db migrate on the PC (decklab/data/logs/db.log says more)." +
-        (db.usable === false ? " Until then, wishlists, settings and play records can't be read or saved." : ""));
+        (db.usable === false ? " Until then, wishlists, settings and game history downloads are unavailable." : ""));
     } else if (db.error === "database newer") {
       // It holds migrations this code has no file for (a checkout put back to an older commit): nothing to migrate.
       out.push("Deck Lab's database is newer than this code: it was migrated by a later version. " +
         "Update the code on the PC (python -m decklab.update, or git pull and a restart); there's nothing to " +
         "migrate (decklab/data/logs/db.log names the migrations)." +
-        (db.usable === false ? " Until then, wishlists, settings and play records can't be read or saved." : ""));
+        (db.usable === false ? " Until then, wishlists, settings and game history downloads are unavailable." : ""));
     } else if (db.error === "check failed") {
       out.push("Deck Lab couldn't check its database just now; decklab/data/logs/db.log on the PC says why. " +
         "It checks again in a minute.");
@@ -75,8 +75,8 @@ function databaseMessages(db) {
         + " Run python -m decklab.db setup on the PC; decklab/data/logs/db.log says more.");
     } else {
       out.push((db.error === "no answer" ? "Nothing answered at the configured PostgreSQL host and port." :
-        "Deck Lab couldn't verify a database connection.") + " Wishlists, settings and play records can't be " +
-        "read or saved right now. Check the PostgreSQL service and run python -m decklab.db status on the PC.");
+        "Deck Lab couldn't verify a database connection.") + " Wishlists, settings and game history downloads are unavailable. " +
+        "Check the PostgreSQL service and run python -m decklab.db status on the PC.");
       if (db.error === "psycopg missing") out.push("The server's Python can't use the database: " +
         (db.venv || "psycopg isn't installed for it") + ".");
     }
@@ -291,7 +291,6 @@ function renderSimulations(s) {
   state.simulations = s;
   for (const summary of document.querySelectorAll("[data-simulation-policy]")) drawSimulationPolicy(summary);
   syncRunControls();
-  if (typeof syncEditorForgeSummary === "function") syncEditorForgeSummary();
   const loading = $("#sim-loading");
   if (loading) loading.hidden = true;
   const box = $("#sim-settings");

@@ -13,7 +13,7 @@ class PodActivityTests(unittest.TestCase):
         self.profile = {"id": "user2", "name": "User2", "role": "member", "space": "user2"}
         self.sides = [{"id": f"user2/commander/deck-{i}", "version": "target", "title": f"Deck {i}"}
                       for i in range(4)]
-        self.job = SimpleNamespace(key="pods:" + "a" * 64, fn=SimpleNamespace(
+        self.job = SimpleNamespace(key="pods:" + "a" * 64, stop_handle="stop:" + "b" * 32, fn=SimpleNamespace(
             kind="pods", entry=self.sides[0], chosen=self.sides[1:], sides=self.sides,
             by="User2", by_id="user2"))
         self.snap = {"status": jobs.RUNNING, "progress": {"done": 4, "total": 16}, "ahead": 0,
@@ -44,6 +44,16 @@ class PodActivityTests(unittest.TestCase):
         self.assertIsNone(item["sides"])  # Generic coordinator UI never formats a two-seat score.
         self.assertTrue(item["may_stop"])
 
+    def test_every_pod_seat_can_follow_the_job_from_analysis_before_the_first_game(self):
+        self.snap.update(status=jobs.QUEUED, detail=None)
+        seen = self.seen()
+        for side in self.sides:
+            item, = forge_runs._running_items("a" * 64, (side["id"], "target"), seen)
+            self.assertEqual(item["link"], "#/forge-pods?key=" + "a" * 64)
+        self.assertEqual(forge_runs._running_items("a" * 64, ("user2/commander/other", "target"), seen), [])
+        private = self.seen(visible=[side["id"] for side in self.sides[:-1]])
+        self.assertEqual(forge_runs._running_items("a" * 64, (self.sides[0]["id"], "target"), private), [])
+
     def test_revoking_any_one_side_hides_the_entire_job_from_a_member(self):
         for hidden in range(4):
             with self.subTest(hidden=hidden):
@@ -56,6 +66,8 @@ class PodActivityTests(unittest.TestCase):
         self.assertTrue(item["hidden"])
         self.assertTrue(item["may_stop"])
         self.assertIsNone(item["link"])
+        self.assertEqual(item["key"], self.job.stop_handle)
+        self.assertNotIn(self.job.key, json.dumps(item))
         self.assertNotIn("Deck 0", json.dumps(item))
         self.assertIsNone(item["sides"])
         self.assertEqual(item["by"], "someone")

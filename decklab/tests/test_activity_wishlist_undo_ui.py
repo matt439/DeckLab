@@ -25,6 +25,17 @@ class WishlistUndoUiTests(unittest.TestCase):
             p.fields=['set','number','notes','source'].filter(field=>p.current[field]!==p.restored[field]).map(field=>({field,before:p.current[field],after:p.restored[field]}));return{...p,...extra};};
         ''' + scenario)
 
+    def test_secondary_home_profile_keeps_its_private_wishlist_undo(self):
+        self.run_js(r'''
+          const secondary=state.profiles[1], filter={kind:null, actor:null};
+          const {view,trigger}=mount([candidate(43,{undo:undefined}),wishChange()],null,filter,secondary);
+          assert.deepEqual(state.may.spaces,[]);assert.equal(view.days.querySelectorAll('.activity-review-undo').length,1);
+          const asked=[];api=async path=>{asked.push(path);return wishPreview({profile:secondary.id});};
+          trigger.click();await settle();
+          same(asked,['/api/activity/wishlist-undo?id=42']);
+          const sheet=[...colSheets].at(-1);assert(save(sheet));assert(sheet.body.textContent.includes('Historical note'));
+        ''')
+
     def test_wishlist_hint_uses_only_the_separate_hardcoded_endpoint(self):
         self.run_js(r'''
           const {trigger}=mount([wishChange()]);const reads=[];api=async path=>{reads.push(path);return wishPreview();};trigger.click();await settle();

@@ -1,4 +1,4 @@
-"""Shared packing progress with deterministic requests, without a running server."""
+"""Private packing checklist progress with deterministic requests, without a running server."""
 import json
 import subprocess
 import unittest
@@ -15,15 +15,19 @@ SETUP = """
   const saved = {};
   window.localStorage = {getItem:k => saved[k] ?? null,
     setItem:(k,v) => { saved[k] = String(v); }, removeItem:k => { delete saved[k]; }};
-  const server = new Set(), posts = [];
+  const server = new Set(), posts = [], records = new Map();
+  const record = () => records.get(state.profile.id) ||
+    {space:state.profile.space, revision:0, checklist:null};
   const apply = body => {
-    for (const change of body.changes || []) {
-      if (change.done) server.add(change.id); else server.delete(change.id);
-    }
-    return {ticks:body.ids.filter(id => server.has(id))};
+    if (body.expect !== record().revision) throw Object.assign(new Error('The checklist changed.'), {status:409});
+    const answer = {space:state.profile.space, revision:body.expect+1, checklist:structuredClone(body.checklist)};
+    records.set(state.profile.id, answer);
+    server.clear();
+    for (const id of answer.checklist?.ticks || []) server.add(id);
+    return answer;
   };
   apiWrite = async (path,body) => {
-    assert.equal(path,'/api/assembly/ticks');
+    assert.equal(path,'/api/assembly/checklist');
     posts.push(body); return apply(body);
   };
   const item = (id='casual/a', extra={}) => ({id,title:id,version:'target',
@@ -31,10 +35,13 @@ SETUP = """
     steps:[{name:'Alpha',keep:0,storage:2,transfers:[],waiting:0,missing:0}],...extra});
   const plan = (decks=[item()], fingerprint='first') => ({
     choices:decks.map(d => ({id:d.id,title:d.title,status:'building',versions:['target','owned']})),
-    decks,rows:[],ready:true,counts_confirmed:true,unresolved:[],warnings:[],note:'',token_note:'',
+    decks,plan_key:'a'.repeat(64),rows:[],ready:true,counts_confirmed:true,unresolved:[],warnings:[],note:'',token_note:'',
     totals:{waiting:0,missing:0},tokens:[],token_plan:[],cards:{Alpha:alpha,Beta:beta},
     completion:{fingerprint,can_mark_built:false,reason:'Read only.',decks:[]}});
-  const open = data => { drawAssembly(data,routeToken); return main.children.at(-1); };
+  const open = data => {
+    drawAssembly(data,routeToken,null,false,null,record(),true);
+    return main.children.at(-1);
+  };
   const tiles = root => root.querySelectorAll('.pack-tick');
   const checked = root => tiles(root).map(t => t.getAttribute('aria-pressed'));
   const settle = async () => { for (let i=0;i<32;i++) await null; };
@@ -50,15 +57,14 @@ class AssemblyProgressUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_another_profile_and_device_load_the_same_server_progress(self):
+    def test_only_the_same_profile_resumes_its_checked_task(self):
         self.run_js("""
           const first = open(plan()); await settle();
-          tiles(first)[0].click(); await settle();
-          assert.equal(server.size,1);
+          tiles(first)[0].click(); await settle(); assert.equal(server.size,1);
+          clear(main); const second = open(plan()); await settle(); same(checked(second),['true']);
           state.profile = {id:'user1',name:'User1',space:'home',role:'member',plays_as:'wife'};
-          clear(main); const second = open(plan()); await settle();
-          same(checked(second),['true']);
-          assert(posts.some(p => p.changes?.some(c => c.done)));
+          clear(main); const other = open(plan()); await settle(); same(checked(other),['false']);
+          assert.equal(posts.length,1);
         """)
 
     def test_selection_title_sort_and_unrelated_revisions_keep_unchanged_tasks(self):
@@ -154,22 +160,13 @@ class AssemblyProgressUiTests(unittest.TestCase):
           assert.equal(ticked(root),false,'changed physical identity needs a fresh check');
         """)
 
-    def test_simultaneous_devices_patch_only_their_own_changed_task(self):
+    def test_sort_and_redraw_drop_detached_tick_controls(self):
         self.run_js("""
-          const data = plan([item('casual/a'),item('casual/b')]);
-          const first = open(data), firstView = packingProgressView;
-          const second = open(data), secondView = packingProgressView; await settle();
-          const pending = [];
-          apiWrite = (path,body) => { posts.push(body);
-            return new Promise(resolve => pending.push({body,resolve})); };
-          tiles(first)[0].click(); tiles(second)[1].click(); await settle();
-          assert.equal(pending.length,2);
-          assert(pending.every(p => p.body.changes.length === 1));
-          for (const call of pending.splice(0).reverse()) call.resolve(apply(call.body));
-          await settle(); assert.equal(server.size,2);
-          apiWrite = async (path,body) => { posts.push(body); return apply(body); };
-          await packSync(firstView); await packSync(secondView);
-          same(checked(first),['true','true']); same(checked(second),['true','true']);
+          const root = open(plan()); await settle();
+          const old = tiles(root)[0];
+          root.querySelector('.pack-sort').querySelectorAll('button').find(b => b.textContent === 'Storage order').click();
+          await settle(); old.fire('click'); await settle(); same(checked(root),['false']); assert.equal(posts.length,0);
+          tiles(root)[0].click(); await settle(); same(checked(root),['true']); assert.equal(server.size,1);
         """)
 
     def test_a_stale_save_ack_cannot_overwrite_a_newer_local_uncheck(self):
@@ -178,130 +175,38 @@ class AssemblyProgressUiTests(unittest.TestCase):
           const pending = [];
           apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
           const tick = tiles(root)[0]; tick.click(); await settle();
-          assert.equal(pending.length,1);
+          assert.equal(pending.length,1); assert.equal(pending[0].body.checklist.ticks.length,1);
           tick.click(); same(checked(root),['false']);
           pending[0].resolve(apply(pending[0].body)); await settle();
           same(checked(root),['false']); assert.equal(pending.length,2);
           pending[1].resolve(apply(pending[1].body)); await settle();
-          same(checked(root),['false']); assert.equal(server.size,0);
+          assert.equal(server.size,0); same(checked(root),['false']);
         """)
 
-    def test_a_late_initial_read_cannot_erase_a_click_made_while_loading(self):
-        self.run_js("""
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          const root = open(plan()); await settle(); assert.equal(pending.length,1);
-          tiles(root)[0].click(); same(checked(root),['true']);
-          assert.equal(pending.length,1,'requests remain serial while the initial read is pending');
-          pending[0].resolve({ticks:[]}); await settle(); same(checked(root),['true']);
-          assert.equal(pending.length,2); assert.equal(pending[1].body.changes[0].done,true);
-          pending[1].resolve(apply(pending[1].body)); await settle(); assert.equal(server.size,1);
-        """)
-
-    def test_a_late_poll_cannot_erase_a_click_and_the_poll_sees_other_devices(self):
+    def test_completed_checklist_keeps_the_receipt_and_disables_check_changes(self):
         self.run_js("""
           const root = open(plan()); await settle();
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          await poll(); assert.equal(pending.length,1); assert(!pending[0].body.changes);
-          tiles(root)[0].click(); same(checked(root),['true']);
-          pending[0].resolve({ticks:[]}); await settle(); same(checked(root),['true']);
-          assert.equal(pending.length,2);
-          pending[1].resolve(apply(pending[1].body)); await settle();
-          server.clear();
-          apiWrite = async (path,body) => apply(body);
-          await poll(); same(checked(root),['false']);
+          const tick = tiles(root)[0]; tick.click(); await settle();
+          const view = packingProgressView, previous = posts.length;
+          view.builtMessage = 'The deck is now marked built.';
+          packProgress(view);
+          const clearButton = root.querySelector('.pack-clear');
+          assert(tick.disabled); assert(clearButton.disabled);
+          tick.fire('click'); clearButton.fire('click'); await settle();
+          same(checked(root),['true']); assert.equal(posts.length,previous);
         """)
 
-    def test_a_failed_initial_read_can_retry_without_losing_checked_work(self):
+    def test_failed_save_keeps_visible_work_and_retry_saves_it(self):
         self.run_js("""
+          const root = open(plan()); await settle();
           apiWrite = async () => { throw new Error('Connection lost'); };
-          const root = open(plan()); await settle();
-          assert(/couldn.t be checked|couldn.t be read/i.test(root.textContent),root.textContent);
           tiles(root)[0].click(); await settle(); same(checked(root),['true']);
-          apiWrite = async (path,body) => apply(body);
-          root.querySelectorAll('button').find(b => b.textContent === 'Retry').click();
-          await settle(); same(checked(root),['true']); assert.equal(server.size,1);
-        """)
-
-    def test_pending_changes_finish_saving_after_leaving_the_route(self):
-        self.run_js("""
-          const root = open(plan()); await settle();
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          tiles(root)[0].click(); await settle();
-          tiles(root)[0].click(); same(checked(root),['false']);
-          ++routeToken; clear(main); main.append(el('p',{text:'Another page'}));
-          pending[0].resolve(apply(pending[0].body)); await settle();
-          assert.equal(pending.length,2,'a queued uncheck still reaches the server after navigation');
-          pending[1].resolve(apply(pending[1].body)); await settle();
-          assert.equal(server.size,0); assert.equal(main.textContent,'Another page');
-        """)
-
-    def test_profile_switch_does_not_send_queued_changes_as_the_new_person(self):
-        self.run_js("""
-          const root = open(plan()); await settle();
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          tiles(root)[0].click(); await settle(); tiles(root)[0].click();
-          state.profile = {id:'user1',name:'User1',space:'home',role:'member',plays_as:'wife'};
-          pending[0].resolve(apply(pending[0].body)); await settle();
-          assert.equal(pending.length,1,'old queued changes cannot be attributed to the new viewer');
-          same(checked(root),['false']);
-        """)
-
-    def test_selection_changes_during_a_save_keep_old_ticks_and_read_new_tasks(self):
-        self.run_js("""
-          const root = open(plan()); await settle(); const view = packingProgressView;
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          tiles(root)[0].click(); await settle();
-          renderAssemblyPlan(view,plan([item(),item('casual/b')]));
-          same(checked(root),['true','false']);
-          server.add(view.ticks[1].id);
-          pending[0].resolve(apply(pending[0].body)); await settle();
-          assert.equal(pending.length,2,'the new selection gets its own scoped read');
-          pending[1].resolve(apply(pending[1].body)); await settle();
-          same(checked(root),['true','true']); assert.equal(server.size,2);
-        """)
-
-    def test_late_tick_save_after_a_failed_preview_cannot_revive_or_mutate_the_old_plan(self):
-        self.run_js("""
-          const data=plan(), root=open(data); await settle(); const view=packingProgressView;
-          let resolveSave,saveBody;
-          apiWrite=(path,body) => {
-            if (path === '/api/assembly/preview') return Promise.reject(new Error('Could not load the plan'));
-            assert.equal(path,'/api/assembly/ticks');
-            return new Promise(resolve => { resolveSave=resolve; saveBody=body; });
-          };
-          const oldTick=tiles(root)[0]; oldTick.click(); await settle();
-          assert.equal(oldTick.getAttribute('aria-pressed'),'true'); assert(resolveSave);
-          await packRun(view); await settle();
-          assert.equal(tiles(root).length,0); assert.equal(view.data,null);
-          assert(root.querySelector('.pack-message').textContent.includes('Could not load the plan'));
-          resolveSave(apply(saveBody)); await settle();
-          assert.equal(server.size,1); assert.equal(tiles(root).length,0);
-          assert.equal(oldTick.getAttribute('aria-pressed'),'true','the detached checklist stays untouched');
-          assert(root.querySelector('.pack-message').textContent.includes('Could not load the plan'));
-          apiWrite=async (path,body) => path === '/api/assembly/preview' ? data : apply(body);
-          await packRun(view); await settle();
-          same(checked(root),['true']); assert.equal(root.querySelector('.pack-message').textContent,'');
-        """)
-
-    def test_outage_retries_automatically_and_hidden_or_departed_pages_do_not_poll(self):
-        self.run_js("""
-          const root = open(plan()); await settle();
-          apiWrite = async () => { throw new Error('Connection lost'); };
-          tiles(root)[0].click(); await settle(); assert.equal(server.size,0);
-          let requests=0;
-          apiWrite = async (path,body) => { requests++; return apply(body); };
-          await poll(); assert.equal(server.size,1); same(checked(root),['true']);
-          const before=requests; document.hidden=true;
-          await poll(); await poll(); assert.equal(requests,before);
-          server.clear(); document.hidden=false; document.fire('visibilitychange'); await settle();
-          assert(requests>before); same(checked(root),['false']);
-          const after=requests; ++routeToken; clear(main);
-          await poll(); await poll(); assert.equal(requests,after);
+          assert.equal(server.size,0);
+          assert(root.textContent.includes('Connection lost'),root.textContent);
+          const retry = root.querySelectorAll('button').find(b => /retry/i.test(b.textContent));
+          assert(retry);
+          apiWrite = async (path,body) => { posts.push(body); return apply(body); };
+          retry.click(); await settle(); assert.equal(server.size,1); same(checked(root),['true']);
         """)
 
     def test_clear_undo_cannot_reapply_ticks_to_a_different_selection(self):
@@ -314,49 +219,22 @@ class AssemblyProgressUiTests(unittest.TestCase):
           undo(); await settle(); same(checked(root),['false']); assert.equal(server.size,0);
         """)
 
-    def test_clear_and_undo_change_only_visible_tasks(self):
+    def test_clear_and_undo_restore_checked_tasks(self):
         self.run_js("""
-          let root = open(plan([item(),item('casual/b')])); await settle();
-          tiles(root).forEach(t => t.click()); await settle(); assert.equal(server.size,2);
-          clear(main); root = open(plan()); await settle();
+          const root = open(plan([item(),item('casual/b')])); await settle();
+          const [first, second] = tiles(root); first.click(); await settle(); second.click(); await settle();
+          assert.equal(server.size,2);
           let undo;
           showToast = (text,options) => { undo=options?.undo; return {close() {}}; };
           root.querySelector('.pack-clear').click(); await settle();
-          same(checked(root),['false']); assert.equal(server.size,1);
+          same(checked(root),['false','false']); assert.equal(server.size,0);
           assert.equal(typeof undo,'function'); undo(); await settle();
-          same(checked(root),['true']); assert.equal(server.size,2);
-          clear(main); root = open(plan([item('casual/b')])); await settle(); same(checked(root),['true']);
+          same(checked(root),['true','true']); assert.equal(server.size,2);
         """)
 
-    def test_failed_save_keeps_visible_work_and_retry_saves_it(self):
-        self.run_js("""
-          const root = open(plan()); await settle();
-          apiWrite = async () => { throw new Error('Connection lost'); };
-          tiles(root)[0].click(); await settle(); same(checked(root),['true']);
-          assert.equal(server.size,0);
-          assert(/not saved|unsaved|couldn.t save|haven.t been saved/i.test(root.textContent),root.textContent);
-          const retry = root.querySelectorAll('button').find(b => /retry/i.test(b.textContent));
-          assert(retry);
-          apiWrite = async (path,body) => { posts.push(body); return apply(body); };
-          retry.click(); await settle(); assert.equal(server.size,1); same(checked(root),['true']);
-        """)
-
-    def test_legacy_browser_ticks_cannot_overwrite_server_progress(self):
+    def test_previous_browser_and_old_shared_ticks_never_seed_a_new_personal_checklist(self):
         self.run_js("""
           saved['decklab.packing.casual/a:target.first'] = JSON.stringify(['casual/a:target|pull|Alpha']);
           const root = open(plan()); await settle(); same(checked(root),['false']);
-          assert.equal(server.size,0); assert(posts.every(p => !p.changes?.length));
-        """)
-
-    def test_a_departed_route_or_switched_profile_ignores_late_reads(self):
-        self.run_js("""
-          const pending = [];
-          apiWrite = (path,body) => new Promise(resolve => pending.push({body,resolve}));
-          const old = open(plan()); await settle(); assert.equal(pending.length,1);
-          ++routeToken; clear(main); main.append(el('p',{text:'Another page'}));
-          pending[0].resolve({ticks:pending[0].body.ids}); await settle();
-          assert.equal(main.textContent,'Another page'); same(checked(old),['false']);
-          const root = open(plan()); await settle(); assert.equal(pending.length,2);
-          state.profile = {id:'user1',name:'User1',space:'home',role:'member',plays_as:'wife'};
-          pending[1].resolve({ticks:pending[1].body.ids}); await settle(); same(checked(root),['false']);
+          assert.equal(server.size,0); assert.equal(posts.length,0);
         """)

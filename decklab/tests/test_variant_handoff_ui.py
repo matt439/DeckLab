@@ -70,6 +70,12 @@ class VariantHandoffUiTests(unittest.TestCase):
             for (const version of ['target', 'owned']) {
               location.hash = originalHash; stored.clear();
               const f = fixture(id, version); api = async path => { assert(path.includes(encodeURIComponent(id))); return f.view; };
+              if (version === 'owned') {
+                assert(!f.save); assert(!f.back);
+                assert(!vtVerdictPanel(f.page, f.data).textContent.includes('Simulate more games'));
+                assert.equal(stored.size, 0);
+                continue;
+              }
               await vtSaveChange(f.page, f.data, f.save);
               const draft = JSON.parse(stored.get(f.key));
               assert.equal(draft.sha256, 'saved-sha'); assert.equal(draft.starting, false);
@@ -128,6 +134,17 @@ class VariantHandoffUiTests(unittest.TestCase):
             assert.equal(stored.size, 0); assert.equal(location.hash, originalHash); assert.equal(f.save.disabled, false);
           }
           assert.equal(writes, 0);
+        """)
+
+    def test_trading_the_command_zone_and_main_deck_keeps_both_printings(self):
+        self.run_js("""
+          const oldLeader = {qty:1, name:'Old Leader // Back', set:'tst', number:'2'};
+          const newLeader = {qty:1, name:'New Leader', set:'xyz', number:'6'};
+          const main = [newLeader, {qty:98, name:'Forest'}];
+          const changed = vtApplyChange({Commander:[oldLeader], Deck:main},
+            {remove:[[1,'Old Leader'],[1,'New Leader']], add:[[1,'New Leader'],[1,'Old Leader']]},
+            {Commander:[[1,'New Leader']], Main:[[1,'Old Leader'],[98,'Forest']]});
+          same(changed.Commander,[newLeader]);same(changed.Deck,[main[1],oldLeader]);
         """)
 
     def test_readonly_wrong_deck_kind_or_missing_list_never_handoffs(self):

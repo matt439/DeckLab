@@ -1,17 +1,14 @@
 """Forge matchups (lib/forge/, imported when first needed: the server loads it
 at start-up for its warm pool): the runner FORGE_JOBS, GET /api/matchups and
-/api/matchup, POST /api/matchup/run and /api/matchup/stop, deck_view's
+/api/matchup, POST /api/matchup/stop, deck_view's
 matchups part, and stop_jobs, which stops both runners when the server stops.
 
 FORGE_JOBS and STOP_WAIT live here only: the server reads
 api.forge_runs.FORGE_JOBS, and tests patch both here. (It isn't called
 matchups.py because the package's matchups() would hide it.)
 
-Simulation wave 3 (forge-trial/sim-wave3-contract.md section 1) adds COORD_JOBS,
-the runner of the coordinators that play many matchups for one question (a
-field run, api/field_page.py; a variant test, api/variant_page.py), so one that
-plays for an hour never holds one of FORGE_JOBS's slots. It lives here only too,
-and stop_jobs() stops it.
+COORD_JOBS tracks the outside benchmark, paired edits and pod runs. The running list and
+Stop controls share the same visibility and ownership checks.
 """
 import importlib
 import sys
@@ -32,7 +29,6 @@ from .settings import _config_profiles, _current_settings, _require_profile, _wr
 # to the server log.
 MATCHUP_FAILED = ("Something went wrong on the PC while Forge was playing the games. Try again; if it keeps "
                   "happening, the server window says why.")
-MATCHUP_BUSY = "10 matchups are already waiting to be played. Try again when one of them has finished."
 MATCHUP_STOPPING = "Deck Lab is stopping on the PC, so no new matchup can start."
 MATCHUP_WAITING = (jobs.QUEUED, jobs.RUNNING)   # the statuses the server answers with HTTP 202
 STOP_WAIT = 10          # seconds stop_matchup() waits for a stopped run to save the games it finished
@@ -107,7 +103,7 @@ class _Seen:
         return bool(sides) and all(isinstance(side, dict) and self.historical(side.get("id")) for side in sides)
 
     def coordinator(self, job):
-        """True when the viewer sees a COORD_JOBS job: its deck, a test's one opponent and a group's decks."""
+        """True when the viewer sees a COORD_JOBS job: its base and every participating saved deck."""
         fn = job.fn
         deck = getattr(fn, "entry", None) or getattr(fn, "base", None)
         if not isinstance(deck, dict):          # else the deck its progress reports
@@ -118,7 +114,7 @@ class _Seen:
         against = getattr(fn, "against", None)
         if isinstance(against, dict) and not self.historical(against.get("id")):
             return False
-        chosen = getattr(fn, "chosen", None)     # a group run's decks (api/field_group.py), before any report
+        chosen = getattr(fn, "chosen", None)     # The pod's other saved decks, even before its first report.
         if isinstance(chosen, (list, tuple)) and not all(
                 isinstance(o, dict) and self.historical(o.get("id")) for o in chosen):
             return False
@@ -144,7 +140,7 @@ class _Seen:
         return permissions.can(self.profile, "run.stop", self.stop_target(job, visible), script=self.everything)
 
     def require_stop(self, job, visible, missing):
-        if not visible and not self.admin:
+        if not visible:
             raise ApiError(404, missing)
         guard.require(self.profile, "run.stop", self.stop_target(job, visible))
 
@@ -263,32 +259,6 @@ def _forge_module():
 # is known to within ±3 points ("assess") or one deck is clearly ahead or they're about even
 # ("ahead"). The profile setting matchup_mode is the default.
 RUN_MODES = ("fixed", "assess", "ahead")
-ADAPTIVE_MODES = ("assess", "ahead")
-
-
-class _MatchupRun:
-    """What a matchup job runs in FORGE_JOBS's thread (forge.run, or for an
-    adaptive mode forge.adaptive.run_adaptive), and what the answers need to
-    know about it while it waits or plays: the two lists as they were asked
-    for, a first (entries; sides, as the page gets them; lists, each
-    (sections, kind) for forge.ai_limits), the games asked for (None for an
-    adaptive run), its mode, and the name of whoever started it. (Whoever
-    pressed Stop is the job's cancelled_by, and forge.run saves it with the
-    run.)"""
-
-    def __init__(self, forge, entries, sides, lists, games, by, mode="fixed", by_id=None):
-        self.forge, self.entries, self.sides, self.lists = forge, entries, sides, lists
-        self.games, self.by, self.mode = games, by, mode
-        self.by_id = by_id
-
-    def __call__(self, progress):
-        if self.mode in ADAPTIVE_MODES:
-            saved = self.forge.adaptive.run_adaptive(self.entries[0], self.entries[1], self.mode, by=self.by,
-                                                     progress=progress)
-        else:
-            saved = self.forge.run(self.entries[0], self.entries[1], self.games, by=self.by, progress=progress)
-        # The answers read the saved result from disk, so the job keeps only its key.
-        return {"key": saved.get("key") if isinstance(saved, dict) else None}
 
 
 def _matchup_games(profile_id):
@@ -306,13 +276,6 @@ def _matchup_mode(profile_id):
     _require_profile(profile_id)
     mode = _current_settings(profile_id).get("matchup_mode")
     return mode if mode in RUN_MODES else "assess"
-
-
-def _mode(value):
-    """The run mode asked for: one of RUN_MODES; ApiError 400 otherwise."""
-    if value not in RUN_MODES:
-        raise ApiError(400, f"mode must be one of: {', '.join(RUN_MODES)}")
-    return value
 
 
 def _games(value, choices):
@@ -505,37 +468,28 @@ def _job_json(job, snap, flip, key=None, sides=None):
 def _coord_kind(job):
     """The kind of a COORD_JOBS job (its key's prefix), else None."""
     prefix = str(getattr(job, "key", "")).split(":", 1)[0]
-    return prefix if prefix in ("field", "variant", "gauntlet", "pods") else None
+    return prefix if prefix in ("variant", "gauntlet", "pods") else None
 
 
 def _coord_title(job, detail):
-    """A coordinator job's title: "Field run of <deck>", "Gauntlet run of <deck>" or "Test of a
-    change to <deck>"."""
-    deck = detail.get("deck") if isinstance(detail.get("deck"), dict) else {}
+    """Identify the test even while it is queued and has yet to report progress."""
+    deck = getattr(job.fn, "entry", None) or getattr(job.fn, "base", None) or detail.get("deck") or {}
     title = deck.get("title") or "a deck"
     kind = _coord_kind(job)
     if kind == "pods":
         return "Four-player Commander pod"
     if kind == "gauntlet":
-        return f"Gauntlet run of {title}"
-    if getattr(job.fn, "kind", None) == "group":       # a field run of chosen decks (api/field_group.py)
-        return f"Group run of {title}"
-    return f"Field run of {title}" if kind == "field" else f"Test of a change to {title}"
+        return f"Forge 1v1 benchmark of {title}"
+    return f"Test of a change to {title}"
 
 
-def _coord_link(job, detail):
-    """Where a coordinator job's page is: the deck page's field section, or the test's page."""
+def _coord_link(job):
+    """Open the benchmark on its deck or the specific paired test or pod."""
     if _coord_kind(job) == "pods":
         return "#/forge-pods?key=" + job.key.split(":", 1)[1]
     if _coord_kind(job) == "variant":
         return "#/variant?test=" + job.key.split(":", 1)[1]
-    if _coord_kind(job) == "gauntlet" or getattr(job.fn, "kind", None) == "group":
-        via = getattr(job.fn, "via", None)
-        return via.get("link") if isinstance(via, dict) else None
-    deck = detail.get("deck") if isinstance(detail.get("deck"), dict) else {}
-    if not deck.get("id"):
-        return None
-    return f"#/deck/{deck['id']}?version={deck.get('version') or 'target'}#field"
+    return getattr(job.fn, "via", {}).get("link")
 
 
 def _coord_by(job, detail):
@@ -545,7 +499,7 @@ def _coord_by(job, detail):
 def _via_json(job, detail):
     """The "via" of a matchup a coordinator job is playing (section 10.5)."""
     return {"kind": _coord_kind(job), "job": job.key, "title": _coord_title(job, detail),
-            "link": _coord_link(job, detail), "by": _coord_by(job, detail)}
+            "link": _coord_link(job), "by": _coord_by(job, detail)}
 
 
 def _pair_json(job, snap, key, sides=None):
@@ -588,7 +542,7 @@ def _running_json(job, first_sha=None):
         detail = snap["detail"] if isinstance(snap["detail"], dict) else {}
         return {**jobs.queue_work(snap), "key": job.key, "kind": _coord_kind(job), "title": _coord_title(job, detail),
                 "by": _coord_by(job, detail), "done": snap["progress"]["done"],
-                "total": snap["progress"]["total"], "link": _coord_link(job, detail), "status": snap["status"],
+                "total": snap["progress"]["total"], "link": _coord_link(job), "status": snap["status"],
                 "ahead": snap["ahead"], "sides": None}
     snap = FORGE_JOBS.snapshot(job)
     if snap["status"] not in MATCHUP_WAITING:
@@ -606,10 +560,9 @@ def _running_json(job, first_sha=None):
             "mode": progress["mode"], "plan": progress["plan"], "eta_s": progress["eta_s"]}
 
 
-def _hidden_run(item, title=HIDDEN_RUN):
-    """A Running item of a run the viewer may not see, as an admin is shown it (_Seen): its key,
-    kind, status and progress, nothing of its decks or who started it."""
-    return {**jobs.queue_work(item), "key": item["key"], "kind": item["kind"], "title": title, "by": SOMEONE,
+def _hidden_run(item, job, title):
+    """An admin may stop this specific job without learning its list, sample or exclusions from its key."""
+    return {**jobs.queue_work(item), "key": job.stop_handle, "kind": item["kind"], "title": title, "by": SOMEONE,
             "done": item["done"], "total": item["total"], "link": None, "status": item["status"],
             "ahead": item["ahead"], "sides": None, "hidden": True, "may_stop": True}
 
@@ -619,7 +572,7 @@ def _running_items(card_sha=None, deck=None, seen=None):
     _running_json makes it, those seen (a _Seen, this request's when None) only, and its names
     masked; an admin also gets the others, anonymous (_hidden_run), in the full list. With
     card_sha (the deck page), only that list's matchup runs (it first) and the coordinator jobs
-    of deck ((deck id, version): a field run or a test of it)."""
+    of deck ((deck id, version): a benchmark, a paired test or a participating pod seat)."""
     seen = _Seen() if seen is None else seen
     out = []
     for job in FORGE_JOBS.active():
@@ -631,13 +584,15 @@ def _running_items(card_sha=None, deck=None, seen=None):
         item = _running_json(job, card_sha)
         if item is not None:
             out.append(seen.mask(dict(item, may_stop=seen.can_stop(job))) if visible
-                       else _hidden_run(item, seen.hidden_title(job)))
+                       else _hidden_run(item, job, seen.hidden_title(job)))
     for job in COORD_JOBS.active():
         if card_sha is not None:
-            detail = COORD_JOBS.snapshot(job)["detail"]
-            mine = detail.get("deck") if isinstance(detail, dict) and isinstance(detail.get("deck"), dict) else {}
-            if deck is None or (_TodaysLists._id(mine.get("id")), mine.get("version") or "target") != (
-                    _TodaysLists._id(deck[0]), deck[1]):
+            seats = getattr(job.fn, "sides", None)
+            if not seats:
+                base = getattr(job.fn, "entry", None) or getattr(job.fn, "base", None)
+                seats = [base] if base else []
+            if deck is None or not any((_TodaysLists._id(side["id"]), side.get("version") or "target")
+                                       == (_TodaysLists._id(deck[0]), deck[1]) for side in seats):
                 continue
         visible = seen.coordinator(job)
         if not visible and (card_sha is not None or not seen.admin):
@@ -645,7 +600,9 @@ def _running_items(card_sha=None, deck=None, seen=None):
         item = _running_json(job)
         if item is not None:
             out.append(seen.mask(dict(item, may_stop=seen.can_stop(job))) if visible
-                       else _hidden_run(item, seen.hidden_title(job)))
+                       else _hidden_run(item, job, seen.hidden_title(job)))
+    from . import crosscheck_page
+    out.extend(crosscheck_page.running_items(seen, deck))
     return out
 
 
@@ -810,10 +767,8 @@ def _matchup_json(forge, key, sides, ai_lists, default_games, stored, default_mo
     fmt = full["format"] if full is not None else forge.fmt_for(ai_lists[0][1])
     if result is not None and isinstance(result.get("adaptive_last"), dict):
         result["adaptive_last"] = _adaptive_last(result["adaptive_last"], a_side)
-    from . import play_comparison
     return {"key": key, "format": fmt, "sides": sides, "status": status, "job": seen.mask(progress),
             "result": seen.mask(result), "notice": notice, "error": error, "choices": list(forge.GAME_CHOICES),
-            "real_games": play_comparison.summarize(sides, fmt, profile=seen.profile, script=seen.everything),
             "default_games": forge.DEFAULT_GAMES if default_games is None else default_games,
             "default_mode": default_mode,
             **_batching(), "forge": forge.status(), "earlier": _earlier(forge, key, fmt, sha_a, sha_b, seen),
@@ -1005,59 +960,19 @@ def matchup(a=None, av=None, b=None, bv=None, key=None, profile=None):
     return _matchup_json(forge, key, sides, ai_lists, default_games, forge.load(key), default_mode)
 
 
-def run_matchup(body):
-    """POST /api/matchup/run {"profile", "a", "b", "av"?, "bv"?, "mode"?,
-    "games"?}: play a matchup (or more games of one) in Forge.
-
-    mode (wave 3's R12, forge-trial/sim-wave3-contract.md section 9.3) is
-    "fixed", "assess" (until the win rate is known to within ±3 points) or
-    "ahead" (until one deck is clearly ahead, or they're about even). Left
-    out, it's "fixed" when games is given (as the page asked before wave 3),
-    else the profile's "matchup_mode" setting. games is read only with
-    "fixed": one of forge.GAME_CHOICES (the profile's "matchup_games"
-    setting when it's left out). A run for the same two lists that's already
-    waiting or playing is joined instead (its games and mode stand), and the
-    answer's "joined" says so: {"mode", "by"} of the run joined (None when
-    this request started the run). Returns what matchup() would, from a's
-    point of view, with "joined"; the run goes to FORGE_JOBS, where it plays
-    after any others waiting. ApiError as matchup() for the decks, 400 for a
-    mode not in RUN_MODES or games not in the choices, 403 without a
-    profile or while the simulations setting refuses (api/simulations.py), and 503 when Forge isn't ready (forge.status()'s problem), 10
-    runs are already waiting (MATCHUP_BUSY), or the server is stopping
-    (MATCHUP_STOPPING)."""
-    data = _parse_body(body, MAX_BODY)
-    profile = _writer(data)
-    guard.require_start(profile)        # the simulations setting (api/simulations.py)
-    _keys(data, ("profile", "a", "b"), ("av", "bv", "games", "mode"))
-    forge = _forge_module()
-    default_games = _matchup_games(profile["id"])
-    if "mode" in data:
-        mode = _mode(data["mode"])
-    else:
-        mode = "fixed" if "games" in data else _matchup_mode(profile["id"])
-    games = None
-    if mode == "fixed":
-        games = _games(data["games"], forge.GAME_CHOICES) if "games" in data else default_games
-    lists = _matchup_lists(forge, [(data["a"], data.get("av")), (data["b"], data.get("bv"))])
-    key, entries, sides, ai_lists = _asked(forge, lists)
-    state = forge.status()
-    if not state.get("ready"):
-        raise ApiError(503, state.get("problem") or "Forge isn't ready to play games on the PC.")
-    run = _MatchupRun(forge, entries, [dict(side) for side in sides], ai_lists, games, profile["name"], mode,
-                       by_id=profile["id"])
-    try:
-        cap = getattr(getattr(getattr(forge, "adaptive", None), "seqstats", None), "CAP", None)
-        work = {"games": games if mode == "fixed" else cap, "approximate": mode != "fixed"}
-        job = FORGE_JOBS.submit(key, run, rerun=True, planned_work=work)
-    except jobs.Busy as e:
-        raise ApiError(503, MATCHUP_STOPPING if e.stopping else MATCHUP_BUSY) from None
-    joined, seen = None, _Seen(profile)
-    if job.fn is not run:
-        joined = seen.mask({"mode": getattr(job.fn, "mode", "fixed"), "by": getattr(job.fn, "by", None)})
-    answer = _matchup_json(forge, key, sides, ai_lists, default_games, forge.load(key),
-                           _matchup_mode(profile["id"]), seen)
-    answer["joined"] = joined
-    return answer
+def _stop_anonymous(handle, profile):
+    from .crosscheck_page import CROSSCHECK_JOBS
+    seen = _Seen(profile)
+    if seen.admin:
+        for runner in (FORGE_JOBS, COORD_JOBS, CROSSCHECK_JOBS):
+            for job in runner.active():
+                if job.stop_handle == handle:
+                    guard.require(profile, "run.stop", seen.stop_target(job, visible=False))
+                    stopped = runner.cancel(job.key, by=profile["name"], expected=job)
+                    if stopped:
+                        job.wait(STOP_WAIT)
+                    return {"key": handle, "stopped": stopped, "hidden": True}
+    raise ApiError(404, MATCHUP_NO_KEY)
 
 
 def stop_matchup(body):
@@ -1072,15 +987,16 @@ def stop_matchup(body):
     and b; they must be the key's), else by key. ApiError 400 for a bad key,
     only one of the decks, or decks that aren't the key's, 403 without a
     profile, 404 for a key with no saved result or run, and 409 while a
-    field run or variant test plays the key (COORD_PLAYING: it's stopped
-    there). A visible run may be stopped by its starter (profile id), a profile of a deck's
-    space, or an admin. A hidden run answers 404 except for an admin, whose response is
-    only {"key", "stopped", "hidden": True}. Coordinator keys from the running list are
-    accepted too, so an admin can stop an anonymous field run or variant test here."""
+    coordinator plays the key (COORD_PLAYING: it is stopped there). A visible run may be
+    stopped by its starter (profile id), a profile of a deck's space, or an admin.
+    A private run's work key answers 404. Its anonymous admin row supplies an opaque
+    submission-specific Stop handle; only that handle and cancellation status are returned."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     _keys(data, ("profile", "key"), ("a", "av", "b", "bv"))
-    if isinstance(data["key"], str) and data["key"].startswith(("field:", "variant:", "gauntlet:", "pods:")):
+    if isinstance(data["key"], str) and data["key"].startswith("stop:"):
+        return _stop_anonymous(data["key"], profile)
+    if isinstance(data["key"], str) and data["key"].startswith(("variant:", "gauntlet:", "pods:")):
         seen = _Seen(profile)
         job = COORD_JOBS.get(data["key"])
         if job is None:
@@ -1123,8 +1039,6 @@ def stop_matchup(body):
     stopped = job is not None and FORGE_JOBS.cancel(key, by=profile["name"])
     if stopped:
         job.wait(STOP_WAIT)
-    if not visible:
-        return {"key": key, "stopped": stopped, "hidden": True}
     default_games, default_mode = _matchup_games(profile["id"]), _matchup_mode(profile["id"])
     if asked is not None:
         _, _, sides, ai_lists = asked
@@ -1170,7 +1084,8 @@ def _deck_matchups(summary, version, sections):
                     results.append(seen.item(forge, item, lists, sha, prefer))
                     continue
                 older = next((side["card_sha"] for side in visible["sides"]
-                              if lists.same(side, summary["id"], version)), None)
+                              if lists.same(side, summary["id"], version) or
+                              (version == "target" and lists.same(side, summary["id"], "owned"))), None)
                 if older is not None:
                     earlier.append(seen.item(forge, item, lists, older))
         results += earlier

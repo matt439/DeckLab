@@ -1,12 +1,12 @@
-"""Read-only counter and dice reminders, covered once across the selected home decks.
+"""Read-only counter and dice reminders, covered once across the selected decks.
 
 Nothing here creates a packing task, reservation or completion requirement. The assembly
-routes check home's inventory permission before reading these sources.
+routes check the collector's inventory permission before reading these sources.
 """
 from dataclasses import dataclass
 import traceback
 
-from decklab.lib import cards, inventory
+from decklab.lib import cards, inventory, spaces
 from decklab.lib.tokens import counters, dice_cover
 from . import common
 
@@ -21,11 +21,11 @@ class Sources:
     failed: bool = False
 
 
-def read_sources():
-    """Home's dice rows from this request's snapshot; a failure never means none owned."""
+def read_sources(space=spaces.HOME):
+    """Read the collection's dice rows from this request's inventory snapshot."""
     try:
         snapshot = inventory.current()
-        sheet = snapshot.dice_set()
+        sheet = snapshot.dice_set(space)
         if sheet.error is not None:
             raise ValueError("The dice and counters list couldn't be read")
         return Sources(tuple(row.as_dict() for row in sheet.rows), snapshot.dice_ready)

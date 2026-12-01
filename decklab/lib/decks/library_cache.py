@@ -4,7 +4,7 @@ A snapshot (lib/inventory's Inventory) never changes in place: a write makes a n
 request keeps one, and the database backend hands back the same object while nothing changed. So
 whatever the library works out from a snapshot (each deck's parse, list_decks()'s summaries, the
 product decks and the Beginner Box pairings) is kept on that snapshot object and worked out at most
-once, however many find_summary() and load_deck() lookups a Game log or Build decks request makes.
+once, however many find_summary() and load_deck() lookups a packing request makes.
 A write's new snapshot starts with nothing kept, so the next read sees it.
 
 What is kept is never handed out: every reader gets its own copy (copied() for summaries and

@@ -97,7 +97,6 @@ class AccessoryDeleteUndoPgTests(db_support.DbTestCase):
     def test_suffix_derives_exactly_but_changed_private_namespace_and_renamed_record_refuse_generically(self):
         additions.AccessoryInsertUndoPgTests.seed(self)
         base_id = self.rid
-        self.edit({"owner": "user1"}, base_id, owners=None)
         additions.AccessoryInsertUndoPgTests.seed(self)
         self.assertEqual(self.rid, base_id + "-2")
         cid = self.delete()
@@ -140,7 +139,7 @@ class AccessoryDeleteUndoPgTests(db_support.DbTestCase):
     def test_hidden_owner_edits_do_not_bind_expect_but_target_recreate_delete_aba_and_replay_refuse(self):
         cid = self.seed()
         preview = api.accessory_undo_view(cid)
-        self.edit({"notes": "Hidden current metadata"}, "c-hidden", frozenset({"user1", "shared"}))
+        self.edit({"notes": "Hidden current metadata"}, "c-hidden", frozenset({"user3"}))
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         self.apply(cid, preview)
         with self.assertRaises(api.ApiError) as repeated:

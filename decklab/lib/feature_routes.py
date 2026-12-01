@@ -1,15 +1,14 @@
-"""Routes for collection, physical play, delivery, accessories and tokens tools, the Activity page, and visits
+"""Routes for collection, game history downloads, delivery, accessories and tokens tools, the Activity page, and visits
 (the page's beacon, POST /api/visit, and the Settings page's GET /api/visits: api/visits.py).
 
 Use the server's normal query, method and same-origin write guards. Each
 part of the API is imported when first asked for. A POST takes at most
 api.MAX_EDIT_BODY bytes, except routes with their explicit bound, including
-pod records (play_pods.MAX_BODY), import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
-(collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts kept for later (deck_drafts.MAX_BODY), field choices
-(field_choices.MAX_BODY), a restart (server_restart.MAX_BODY)
-and accessory saves with a local picture (accessories.MAX_SAVE_BODY). The gauntlet's view, run and
-stop (api/gauntlet_page.py) and the group run's (api/field_group.py, E3-S31) answer 202 while their runs
-wait or play, as the field's do.
+import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
+(collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
+kept for later (deck_drafts.MAX_BODY), a restart (server_restart.MAX_BODY)
+and accessory saves with a local picture (accessories.MAX_SAVE_BODY). A queued or running
+simulation answers 202.
 """
 
 # Audit metadata, not a second permission engine. Existing handlers retain all access checks.
@@ -28,7 +27,6 @@ ACCESS = MappingProxyType({
     ('GET', 'changes'): 'viewer-filtered',
     ('GET', 'activity/product-kit-undo'): 'home-records',
     ('POST', 'activity/product-kit-undo'): 'home-records',
-    ('POST', 'goldfish/what-if'): 'deck',
     ('GET', 'deck/role-ranges'): 'deck',
     ('GET', 'space/download'): 'inventory',
     ('GET', 'space/needed'): 'inventory',
@@ -45,27 +43,21 @@ ACCESS = MappingProxyType({
     ('GET', 'collection/rows'): 'inventory',
     ('GET', 'collection/storage-map'): 'inventory-edit',
     ('GET', 'collection/download'): 'inventory',
-    ('GET', 'collection/loans'): 'inventory',
     ('GET', 'printings'): 'open',
     ('GET', 'precons'): 'open',
+    ('GET', 'precons/list'): 'open',
     ('GET', 'precons/product'): 'home-admin',
     ('GET', 'precons/preview'): 'inventory-edit',
     ('GET', 'precons/coverage'): 'inventory',
     ('GET', 'precons/coverage/deck'): 'inventory',
-    ('GET', 'precons/trial'): 'deck',
     ('GET', 'commanders/candidates'): 'inventory',
     ('GET', 'commanders/candidate'): 'inventory',
     ('GET', 'commanders/eligibility'): 'open',
-    ('POST', 'commanders/draft'): 'inventory',
-    ('GET', 'assembly'): 'home-records',
+    ('GET', 'assembly'): 'inventory-edit',
     ('GET', 'compare/shared'): 'deck',
     ('GET', 'compare/deck'): 'deck',
     ('GET', 'compare/precon'): 'open',
-    ('GET', 'play'): 'play',
-    ('GET', 'play/sideboard-preview'): 'play',
-    ('GET', 'play/sideboard-tests'): 'play',
-    ('GET', 'play/pairs'): 'profile',
-    ('GET', 'commander-night/lineup'): 'home-records',
+    ('GET', 'play/download'): 'play',
     ('GET', 'deck/history'): 'deck',
     ('GET', 'deck/retire'): 'deck',
     ('GET', 'deck/rename'): 'deck',
@@ -83,14 +75,11 @@ ACCESS = MappingProxyType({
     ('GET', 'deck/wishlist'): 'deck',
     ('GET', 'receipt'): 'home-records',
     ('GET', 'arrivals'): 'profile',
-    ('GET', 'rankings'): 'viewer-filtered',
-    ('GET', 'field/membership'): 'deck',
-    ('GET', 'field/group'): 'deck',
     ('GET', 'crosscheck'): 'deck',
-    ('GET', 'library/forge'): 'viewer-filtered',
     ('GET', 'library/gauntlet'): 'viewer-filtered',
     ('GET', 'product'): 'home-records',
     ('GET', 'accessories'): 'accessories',
+    ('GET', 'accessories/original-notes'): 'profile',
     ('GET', 'tokens'): 'inventory',
     ('GET', 'dice'): 'inventory',
     ('GET', 'tokens/plan'): 'inventory',
@@ -110,23 +99,16 @@ ACCESS = MappingProxyType({
     ('GET', 'gauntlet/summary'): 'deck',
     ('GET', 'gauntlet/history'): 'deck',
     ('GET', 'gauntlet/catalogue'): 'open',
-    ('GET', 'gauntlet/board'): 'viewer-filtered',
-    ('GET', 'shopping/compare'): 'home-records',
-    ('GET', 'shopping/combined'): 'home-records',
-    ('GET', 'shopping/price-history'): 'home-records',
+    ('GET', 'shopping/combined'): 'inventory',
     ('POST', 'activity/undo'): 'activity',
     ('POST', 'activity/wishlist-undo'): 'activity',
     ('POST', 'activity/accessory-undo'): 'activity',
     ('POST', 'activity/mixed-undo'): 'activity',
-    ('POST', 'assembly/preview'): 'home-records',
-    ('POST', 'assembly/built'): 'home-records',
-    ('POST', 'assembly/ticks'): 'home-records',
-    ('POST', 'assembly/standins'): 'home-records',
-    ('POST', 'play/game'): 'play',
-    ('POST', 'play/game/delete'): 'play',
-    ('POST', 'play/pod'): 'play',
-    ('POST', 'play/sideboard'): 'play',
-    ('POST', 'play/sideboard-test'): 'deck-run',
+    ('POST', 'assembly/preview'): 'inventory-edit',
+    ('POST', 'assembly/built'): 'inventory-edit',
+    ('GET', 'assembly/checklist'): 'profile',
+    ('POST', 'assembly/checklist'): 'profile',
+    ('POST', 'assembly/standins'): 'inventory-edit',
     ('POST', 'receipt/preview'): 'home-admin',
     ('POST', 'receipt/apply'): 'home-admin',
     ('POST', 'arrivals/dismiss'): 'profile',
@@ -152,22 +134,15 @@ ACCESS = MappingProxyType({
     ('POST', 'tokens/scan'): 'inventory-edit',
     ('POST', 'tokens/scan/add'): 'inventory-edit',
     ('POST', 'collection/save'): 'inventory-edit',
-    ('POST', 'collection/lend'): 'inventory-edit',
-    ('POST', 'collection/return'): 'inventory-edit',
     ('POST', 'collection/bulk'): 'inventory-edit',
     ('POST', 'collection/locations/bulk'): 'inventory-edit',
     ('POST', 'collection/storage-map'): 'inventory-edit',
     ('POST', 'collection/import/preview'): 'inventory-edit',
     ('POST', 'collection/import/apply'): 'inventory-edit',
     ('POST', 'collection/scan'): 'inventory-edit',
-    ('POST', 'collection/trade/preview'): 'inventory-edit',
-    ('POST', 'collection/trade'): 'inventory-edit',
     ('POST', 'precons/add'): 'inventory-edit',
     ('POST', 'precons/start'): 'inventory-edit',
-    ('POST', 'precons/trial'): 'inventory-edit',
     ('POST', 'precons/trial/keep'): 'deck-edit',
-    ('POST', 'field/policy/preview'): 'home-admin',
-    ('POST', 'field/policy'): 'home-admin',
     ('POST', 'deck/cover'): 'deck-edit',
     ('POST', 'deck/token-cards'): 'deck-edit',
     ('POST', 'deck/printings'): 'deck-edit',
@@ -180,9 +155,6 @@ ACCESS = MappingProxyType({
     ('POST', 'deck/cuts'): 'deck',
     ('POST', 'deck/bracket-replacements'): 'deck-edit',
     ('POST', 'deck/swaps'): 'deck',
-    ('POST', 'deck/play-now/preview'): 'deck',
-    ('POST', 'deck/small-swaps'): 'deck',
-    ('POST', 'deck/precon-upgrades'): 'deck',
     ('POST', 'deck/retire'): 'deck-edit',
     ('POST', 'deck/rename/preview'): 'deck-edit',
     ('POST', 'deck/rename'): 'deck-edit',
@@ -190,8 +162,6 @@ ACCESS = MappingProxyType({
     ('POST', 'server/restart'): 'home-admin',
     ('POST', 'gauntlet/run'): 'deck-run',
     ('POST', 'gauntlet/stop'): 'run-stop',
-    ('POST', 'field/group/run'): 'deck-run',
-    ('POST', 'field/group/stop'): 'run-stop',
     ('POST', 'crosscheck/run'): 'deck-run',
     ('POST', 'crosscheck/stop'): 'run-stop',
     ('POST', 'visit'): 'open',
@@ -208,8 +178,6 @@ LEGACY_ACCESS = MappingProxyType({
     ('GET', '/api/visibility/preview'): 'profile',
     ('GET', '/api/simulations'): 'viewer-filtered',
     ('PUT', '/api/simulations'): 'admin',
-    ('GET', '/api/shop-postage'): 'home-records',
-    ('PUT', '/api/shop-postage'): 'home-admin',
     ('GET', '/api/storage'): 'inventory',
     ('PUT', '/api/storage'): 'inventory-edit',
     ('POST', '/api/storage/preview'): 'inventory-edit',
@@ -234,19 +202,13 @@ LEGACY_ACCESS = MappingProxyType({
     ('POST', '/api/deck/check'): 'deck-edit',
     ('POST', '/api/deck/save'): 'deck-edit',
     ('POST', '/api/decklist/parse'): 'profile',
-    ('POST', '/api/tables/update'): 'deck-edit',
-    ('GET', '/api/tables/stale'): 'viewer-filtered',
     ('GET', '/api/goldfish'): 'deck',
     ('GET', '/api/matchups'): 'viewer-filtered',
     ('GET', '/api/matchup'): 'deck',
-    ('POST', '/api/matchup/run'): 'deck-run',
     ('POST', '/api/matchup/stop'): 'run-stop',
-    ('GET', '/api/field'): 'deck',
     ('GET', '/api/variant'): 'deck',
     ('GET', '/api/variant/estimate'): 'deck',
     ('GET', '/api/variants'): 'deck',
-    ('POST', '/api/field/run'): 'deck-run',
-    ('POST', '/api/field/stop'): 'run-stop',
     ('POST', '/api/variant/run'): 'deck-run',
     ('POST', '/api/variant/stop'): 'run-stop',
     ('POST', '/api/variant/more'): 'deck-run',
@@ -278,29 +240,6 @@ def declared_access(method, route):
 GAUNTLET_WAITING = ("queued", "running")       # a gauntlet answer's statuses sent with 202
 
 
-def _field_membership_view(**params):
-    """Load Forge's membership adapter only for an allowed field request."""
-    from decklab.lib.api.field_membership import membership_view
-    return membership_view(**params)
-
-
-def _field_choice_preview(body):
-    """Home's saved field choices (api/field_choices.py): a reviewed preview, writing nothing."""
-    from decklab.lib.api.field_choices import preview
-    return preview(body)
-
-
-def _field_choice_save(body):
-    from decklab.lib.api.field_choices import save
-    return save(body)
-
-
-def _price_history(**params):
-    """A queued card's daily shop readings (api/shop_history.py, E5-S29); writes nothing."""
-    from decklab.lib.api.shop_history import price_history_view
-    return price_history_view(**params)
-
-
 def _global_search(**params):
     """The top bar's global search (api/global_search.py, E11-S31): visible decks, the viewer's own
     collection and every Scryfall card; writes nothing."""
@@ -314,44 +253,9 @@ def _card_decks(**params):
     return card_decks(**params)
 
 
-def _precon_trial(name):
-    """One of api/precon_trial.py's functions (E3-S39, Try a precon), imported when first asked for."""
-    from decklab.lib.api import precon_trial
-    return getattr(precon_trial, name)
-
-
-def _trial_view(**params):
-    return _precon_trial("trial_view")(**params)
-
-
-def _trial_start(body):
-    return _precon_trial("start_trial")(body)
-
-
 def _trial_keep(body):
-    return _precon_trial("keep_trial")(body)
-
-
-def _sideboard_preview(**params):
-    """Load the sideboard preview, which reads Forge's paired-game budgets, only when asked for."""
-    from decklab.lib.api.sideboard_preview import preview_sideboard
-    return preview_sideboard(**params)
-
-
-def _sideboard_tests(**params):
-    """Load a sideboard plan's tests (api/sideboard_test.py, over Forge's variant tests) only when asked for."""
-    from decklab.lib.api.sideboard_test import sideboard_tests
-    return sideboard_tests(**params)
-
-
-def _start_sideboard_test(body):
-    from decklab.lib.api.sideboard_test import start_sideboard_test
-    return start_sideboard_test(body)
-
-
-def _shopping_compare(**params):
-    from decklab.lib.api.shopping_compare import compare_view
-    return compare_view(**params)
+    from decklab.lib.api.precon_trial import keep_trial
+    return keep_trial(body)
 
 
 def _shopping_combined(**params):
@@ -378,12 +282,6 @@ def _gauntlet_history(**params):
     return history_view(**params)
 
 
-def _gauntlet_board(**params):
-    """The Testing page's Popular decks board (api/gauntlet_board.py, E3-S35): saved games only."""
-    from decklab.lib.api.gauntlet_board import board_view
-    return board_view(**params)
-
-
 def _library_gauntlet(**params):
     """The library's popular-decks line (api/library_gauntlet.py, E3-S36): the board's cached rows."""
     from decklab.lib.api.library_gauntlet import library_gauntlet_view
@@ -405,22 +303,6 @@ def _gauntlet_stop(body):
     return stop_gauntlet(body)
 
 
-def _group_view(**params):
-    """The deck page's group run of chosen decks (api/field_group.py, E3-S31), loaded only when asked for."""
-    from decklab.lib.api.field_group import group_view
-    return group_view(**params)
-
-
-def _group_run(body):
-    from decklab.lib.api.field_group import run_group
-    return run_group(body)
-
-
-def _group_stop(body):
-    from decklab.lib.api.field_group import stop_group
-    return stop_group(body)
-
-
 def _crosscheck_view(**params):
     from decklab.lib.api.crosscheck_page import check_view
     return check_view(**params)
@@ -438,24 +320,21 @@ def _crosscheck_stop(body):
 
 GAUNTLET_ROUTES = {("gauntlet",), ("gauntlet", "run"), ("gauntlet", "stop"),
                    ("forge", "pods"), ("forge", "pods", "run"), ("forge", "pods", "stop"),
-                   ("field", "group"), ("field", "group", "run"), ("field", "group", "stop"),
                    ("crosscheck",), ("crosscheck", "run"), ("crosscheck", "stop")}
 
 
 def _status(key, answer):
-    """200, or 202 for a gauntlet or group answer whose run waits or plays."""
-    waiting = (key in GAUNTLET_ROUTES or key == ("goldfish", "what-if")) and isinstance(answer, dict) and answer.get("status") in GAUNTLET_WAITING
+    """200, or 202 for a simulation whose run waits or plays."""
+    waiting = key in GAUNTLET_ROUTES and isinstance(answer, dict) and answer.get("status") in GAUNTLET_WAITING
     return 202 if waiting else 200
 
 
 def route_tables():
     """Fresh handler bindings, so request-time patches and lazy imports retain one owner."""
-    from decklab.lib.api import play_now
     from decklab.lib.api import role_ranges
     from decklab.lib.api import space_download
-    from decklab.lib.api import precon_upgrades, small_swaps
-    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_completion, assembly_standins, assembly_ticks, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
-                                 library_forge, maintenance, opponents, play_pods, play_records, play_tonight, precon_coverage, precons, products, product_tokens, rankings, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
+    from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
+                                 maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
     from decklab.lib.api import changes
     from decklab.lib.api import data_sources
@@ -467,15 +346,13 @@ def route_tables():
     from decklab.lib.api import deck_cuts
     from decklab.lib.api import bracket_fixes
     from decklab.lib.api import error_reports
-    from decklab.lib.api import collection_loans, collection_storage_map
-    from decklab.lib.api import practice
+    from decklab.lib.api import collection_storage_map
     from decklab.lib.api import product_kit_undo
-    from decklab.lib.api import commander_lineup
     from decklab.lib.api import official_changes
     from decklab.lib.api import forge_pods
 
     gets = {
-        ("forge", "pods"): (forge_pods.pods_view, ("key",)),
+        ("forge", "pods"): (forge_pods.pods_view, ("key", "deck")),
         ("activity", "product-kit-undo"): (product_kit_undo.view, ("id",)),
         ("forge", "unfinished"): (run_recovery.view, ()),
         ("deck", "development"): (development.development_view, ("id", "version")),
@@ -494,26 +371,22 @@ def route_tables():
         ("collection", "rows"): (collection_edit.rows_view, ("space",)),
         ("collection", "storage-map"): (collection_storage_map.view, ("space", "section")),
         ("collection", "download"): (collection_edit.download_view, ("space",)),
-        ("collection", "loans"): (collection_loans.loans_view, ("space", "before", "include_returned")),
         ("printings",): (collection_edit.printings_view, ("name",)),
         ("precons",): (precons.precons_view, ("q", "products")),
+        ("precons", "list"): (precons.list_view, ("file",)),
         ("precons", "product"): (precons.product_list_view, ("file", "bonus")),
         ("precons", "preview"): (precons.precon_preview, ("file", "space")),
         ("precons", "coverage"): (precon_coverage.coverage_view, ("space", "format", "type", "limit")),
         ("precons", "coverage", "deck"): (precon_coverage.coverage_deck, ("file", "space")),
-        ("precons", "trial"): (_trial_view, ("file", "space")),
         ("commanders", "candidates"): (commander_candidates.candidates_view, ("space", "limit", "q")),
         ("commanders", "candidate"): (commander_candidates.candidate_view, ("name", "space", "partner")),
         ("commanders", "eligibility"): (commander_candidates.eligibility_view, ("name", "partner")),
         ("assembly",): (assembly.assembly_view, ("deck", "version")),
+        ("assembly", "checklist"): (assembly_checklist.checklist_view, ()),
         ("compare", "shared"): (compare.shared_view, ("a", "av", "b", "bv")),
         ("compare", "deck"): (comparison_lists.current_view, ("id", "version")),
         ("compare", "precon"): (comparison_lists.precon_view, ("file",)),
-        ("play",): (play_records.play_overview, ("id",)),
-        ("play", "sideboard-preview"): (_sideboard_preview, ("id", "sha256")),
-        ("play", "sideboard-tests"): (_sideboard_tests, ("id", "sha256")),
-        ("play", "pairs"): (play_tonight.pairs_view, ()),
-        ("commander-night", "lineup"): (commander_lineup.lineup_view, ()),
+        ("play", "download"): (play_records.play_history_download, ()),
         ("deck", "history"): (history.deck_history, ("id",)),
         ("deck", "retire"): (retirement.retirement_view, ("id",)),
         ("deck", "rename"): (rename.rename_view, ("id",)),
@@ -531,14 +404,11 @@ def route_tables():
         ("deck", "wishlist"): (wishlist_ideas.wishlist_ideas_view, ("id", "commander", "commander2", "space", "kind")),
         ("receipt",): (receipts.receipt_view, ("order",)),
         ("arrivals",): (arrivals.arrivals_view, ()),
-        ("rankings",): (rankings.rankings_view, ("format",)),
-        ("field", "membership"): (_field_membership_view, ("id", "version")),
-        ("field", "group"): (_group_view, ("id", "version", "opponents", "profile")),
         ("crosscheck",): (_crosscheck_view, ("id", "version", "opponent", "opponent_version", "test")),
-        ("library", "forge"): (library_forge.library_forge_view, ()),
         ("library", "gauntlet"): (_library_gauntlet, ()),
         ("product",): (products.product_state, ("stem",)),
         ("accessories",): (accessories.accessories_view, ()),
+        ("accessories", "original-notes"): (accessories.original_notes, ("profile",)),
         ("tokens",): (tokens.tokens_view, ("space",)),
         ("dice",): (dice.dice_view, ("space",)),
         ("tokens", "plan"): (token_plan.plan_view, ("space",)),
@@ -557,30 +427,20 @@ def route_tables():
         ("gauntlet",): (_gauntlet_view, ("id", "version", "sample", "size", "colours", "styles", "tiers", "commander",
                                            "profile")),
         ("gauntlet", "summary"): (_gauntlet_summary, ("id", "version", "profile")),
-        ("gauntlet", "history"): (_gauntlet_history, ("id", "version", "profile")),
+        ("gauntlet", "history"): (_gauntlet_history, ("id", "version", "profile", "archive", "list_sha")),
         ("gauntlet", "catalogue"): (_gauntlet_catalogue, ("format",)),
-        ("gauntlet", "board"): (_gauntlet_board, ("format", "profile")),
-        ("shopping", "compare"): (_shopping_compare, ("left", "right")),
         ("shopping", "combined"): (_shopping_combined, ("decks",)),
-        ("shopping", "price-history"): (_price_history, ("name", "row")),
     }
     posts = {
-        ("commanders", "draft"): (commander_draft.preview, MAX_BODY),
         ("activity", "product-kit-undo"): (product_kit_undo.apply, MAX_BODY),
-        ("goldfish", "what-if"): (practice.what_if, MAX_BODY),
         ("activity", "undo"): activity_undo.apply_undo,
         ("activity", "wishlist-undo"): wishlist_undo.apply_wishlist_undo,
         ("activity", "accessory-undo"): accessory_undo.apply_accessory_undo,
         ("activity", "mixed-undo"): activity_mixed_undo.apply_mixed_undo,
         ("assembly", "preview"): assembly.assembly_preview,
         ("assembly", "built"): assembly_completion.mark_built,
-        ("assembly", "ticks"): (assembly_ticks.packing_ticks, assembly_ticks.MAX_BODY),
+        ("assembly", "checklist"): (assembly_checklist.save_checklist, assembly_checklist.MAX_BODY),
         ("assembly", "standins"): assembly_standins.save_standins,
-        ("play", "game"): play_records.save_game,
-        ("play", "game", "delete"): play_records.delete_game,
-        ("play", "pod"): (play_pods.save_pod, play_pods.MAX_BODY),
-        ("play", "sideboard"): play_records.save_sideboard,
-        ("play", "sideboard-test"): _start_sideboard_test,     # run.start (require_start), after the preview's checks
         ("receipt", "preview"): receipts.preview_receipt,
         ("receipt", "apply"): receipts.apply_receipt,
         ("arrivals", "dismiss"): arrivals.dismiss_arrivals,
@@ -606,22 +466,15 @@ def route_tables():
         ("tokens", "scan"): (tokens_scan.scan_token, collection_scan.MAX_SCAN_BODY),     # nothing is written
         ("tokens", "scan", "add"): (tokens_scan.add_scanned, tokens_scan.MAX_ADD_BODY),
         ("collection", "save"): collection_edit.save_card,
-        ("collection", "lend"): collection_loans.lend,
-        ("collection", "return"): collection_loans.return_loan,
         ("collection", "bulk"): (collection_edit.bulk_set, collection_edit.MAX_BULK_BODY),
         ("collection", "locations", "bulk"): (collection_locations.bulk_set, collection_edit.MAX_BULK_BODY),
         ("collection", "storage-map"): (collection_storage_map.record, collection_storage_map.MAX_BODY),
         ("collection", "import", "preview"): (collection_edit.import_preview, collection_edit.MAX_IMPORT_BODY),
         ("collection", "import", "apply"): collection_edit.import_apply,
         ("collection", "scan"): (collection_scan.scan_photo, collection_scan.MAX_SCAN_BODY),     # nothing is written
-        ("collection", "trade", "preview"): (collection_trade.preview_trade, collection_trade.MAX_TRADE_BODY),
-        ("collection", "trade"): (collection_trade.save_trade, collection_trade.MAX_TRADE_BODY),
         ("precons", "add"): precons.add_precon,
         ("precons", "start"): precon_coverage.start_deck,
-        ("precons", "trial"): _trial_start,       # deck.create, as POST /api/precons/start
         ("precons", "trial", "keep"): _trial_keep,      # deck.edit on the trial deck
-        ("field", "policy", "preview"): (_field_choice_preview, 8192),     # a review: nothing is written
-        ("field", "policy"): (_field_choice_save, 8192),                  # field.edit: a home admin's
         ("deck", "cover"): cover.save_cover,
         ("deck", "token-cards"): token_cards.save_token_cards,
         ("deck", "printings"): deck_printings.save_printings,
@@ -634,9 +487,6 @@ def route_tables():
         ("deck", "cuts"): (deck_cuts.preview_cuts, deck_cuts.MAX_BODY),
         ("deck", "bracket-replacements"): (bracket_fixes.replacements, bracket_fixes.MAX_BODY),
         ("deck", "swaps"): swaps.suggest_draft_swaps,      # a dry run: nothing is written
-        ("deck", "play-now", "preview"): (play_now.preview, play_now.MAX_BODY),
-        ("deck", "small-swaps"): small_swaps.suggest_small_swaps,  # read-only recommendations
-        ("deck", "precon-upgrades"): precon_upgrades.suggest_upgrades,  # read-only recommendations
         ("deck", "retire"): retirement.retire_deck,
         ("deck", "rename", "preview"): rename.preview_rename,
         ("deck", "rename"): rename.rename_deck,
@@ -644,8 +494,6 @@ def route_tables():
         ("server", "restart"): (server_restart.restart, server_restart.MAX_BODY),     # a named home admin's
         ("gauntlet", "run"): _gauntlet_run,        # run.start (require_start), after the deck's 404
         ("gauntlet", "stop"): (_gauntlet_stop, MAX_BODY),     # run.stop: its starter, its deck's space or an admin
-        ("field", "group", "run"): _group_run,       # run.start (require_start), after every deck's 404
-        ("field", "group", "stop"): (_group_stop, MAX_BODY),  # run.stop, as the field's
         ("crosscheck", "run"): (_crosscheck_run, MAX_BODY),
         ("crosscheck", "stop"): (_crosscheck_stop, MAX_BODY),
         ("forge", "pods", "plan"): (forge_pods.plan_pods, MAX_BODY),
@@ -674,8 +522,7 @@ def dispatch(handler, route, query):
         function, names = gets[key]
         params = handler._query(query, names)
         if "id" in names and key not in {("activity", "undo"), ("activity", "wishlist-undo"), ("activity", "accessory-undo"),
-                                         ("activity", "mixed-undo"), ("activity", "product-kit-undo"), ("play", "sideboard-preview"),
-                                         ("play", "sideboard-tests")}:
+                                         ("activity", "mixed-undo"), ("activity", "product-kit-undo")}:
             params["deck_id"] = handler._deck_id(params) if "id" in params else None
             params.pop("id", None)
         answer = function(**params)

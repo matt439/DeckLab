@@ -5,7 +5,7 @@ revision), record, and optional cards/tokens/product/fulfils/extra_copies. Cards
 tokens take rows or csv and checks; a product takes columns/rows or csv plus its
 metadata, and skip_bonus (true: its bonus card was left out on purpose, so the preview
 doesn't offer it back as bonus_missing, E6-S29). Fulfilled queue rows are numbered {row, quantity}; omitted quantity means
-the whole row. No prices, unchecked imports or forced table failures are accepted.
+the whole row. No prices, unchecked imports or forced changes are accepted.
 
 POST /api/shopping/order/apply takes profile and the opaque preview token. The
 bounded, thirty-minute cache binds the validated operation to its writer and
@@ -17,8 +17,8 @@ import threading
 import time
 import uuid
 
-from decklab.lib import cards, config, decks, inventory
-from decklab.lib.inventory import changes, orders, refresh, rules
+from decklab.lib import cards, config, inventory
+from decklab.lib.inventory import orders, rules
 
 from . import common, guard
 from .carddata import _require_cards
@@ -143,30 +143,7 @@ def _operation(data):
         quantity = None if item.get("quantity") is None else int(_quantity(item["quantity"]))
         params["fulfils"].append({"select": f"#{row}", "quantity": quantity})
     params["extra_copies"] = _strings(data.get("extra_copies", []), "extra_copies")
-    return inventory.Op("order.add", params)
-
-
-def _tables(summary):
-    return (summary.extra or {}).get("tables") or {"written": [], "skipped": [], "error": None}
-
-
-def _preview(before, operation):
-    """The same refusal as inv_orders._refresh_refusal, using this one preview.
-
-    An existing table failure may be repaired by the order. Refuse only a failure
-    introduced by it; the CLI permits an existing failure and reports it clearly.
-    """
-    after, summary = inventory.preview(operation)
-    error = _tables(summary).get("error")
-    if error and error != inventory.DECK_SAVES_PAUSED:
-        try:
-            with inventory.pinned(before):
-                refresh.plan_refresh(refresh.spaces_of(changes.changed_paths(before, after)))
-        except (OSError, ValueError, RuntimeError, decks.DeckFileError, inventory.StateError):
-            pass
-        else:
-            raise ApiError(400, "After this order the deck tables couldn't be refreshed: " + _public(error))
-    return after, summary
+    return orders.check_pending(inventory.Op("order.add", params))
 
 
 def _result(before, after, summary, operation):
@@ -180,7 +157,7 @@ def _result(before, after, summary, operation):
     return {"order": order.id, "summary": summary.text, "counts": dict(summary.counts),
             "checks": [{"component": c.id, "checks": list(c.checks or [])} for c in order.components],
             "watchlist_reduced": reductions, "changes": inventory.changed_labels(before, after),
-            "tables": _tables(summary), "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
+            "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
 
 
 def _bonus_fix(product):
@@ -223,7 +200,7 @@ def preview_order(body):
         _require_cards()
         operation = _operation(data)
         with inventory.pinned(before):
-            after, summary = _preview(before, operation)
+            after, summary = inventory.preview(operation)
         result = _result(before, after, summary, operation)
         result["component_rows"] = {kind: operation.params[kind]["rows"] for kind in ("tokens", "product")
                                     if kind in operation.params}

@@ -73,7 +73,7 @@ def normalized(table, image):
 
 def images(inv):
     """Order resources only: another member's collection/deck errors never enter this read."""
-    relevant = inv.replace(collections={}, tokens={}, locations={}, loans={}, dice={}, imports={}, decks={}, deck_aliases={},
+    relevant = inv.replace(collections={}, tokens={}, locations={}, dice={}, imports={}, decks={}, deck_aliases={},
                           accessories=files.accessories_sheet(None), accessory_images={},
                           watchlist=model.Sheet(paths.WATCHLIST, tuple(model.QUEUE_FIELDS), (), True))
     source = table_rows.tables(relevant)

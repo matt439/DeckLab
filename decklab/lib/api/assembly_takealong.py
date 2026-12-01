@@ -1,4 +1,4 @@
-"""An optional take-along list for selected, authenticated physical home builds.
+"""An optional take-along list for a collector's selected physical builds.
 
 Only the existing privacy-filtered take-apart projection supplies kit and token details.
 Task contexts are bounded hashes of visible reminders and the existing physical receipts;
@@ -8,12 +8,12 @@ import hashlib
 import json
 import traceback
 
-from decklab.lib import accessories
-from . import common, guard
+from decklab.lib import accessories, spaces
+from decklab.lib.tokens import counters
+from . import assembly_counters, common, guard
 
 FAILED = "The take-along list couldn't be checked; the rest of the plan still works."
 PLAYMATS_FAILED = "Some playmat details couldn't be checked."
-PHYSICAL_REQUIRED = "Choose each deck's built list to use its take-along list."
 
 
 def _key(value):
@@ -56,33 +56,46 @@ def _deck_row(deck):
             "title": deck["title"], "lines": lines, "receipt": receipt}
 
 
-def _playmats(inv, profile):
-    """Own/shared reminders only; another owner's Public kit isn't suggested to take."""
+def _playmats(inv, profile, space):
+    """Only suggest mats available to pack from this collection."""
     owners = guard.accessory_owners(profile)
-    members = accessories.member_owners() if owners is None else frozenset()
     rows = [] if inv is None else inv.rows_by_id.values()
     shown = sorted((row for row in rows if row["kind"] == "playmat" and row["quantity"] > 0
-                    and accessories.visible(row["owner"], owners) and row["owner"] not in members),
+                    and row["owner"] == space and accessories.visible(space, owners)),
                    key=accessories._sort_key)
     # Global parse diagnostics can concern another owner's private row. Absence here never
     # claims no playmats are owned, so omit unreadable rows without exposing those diagnostics.
     return [accessories.label(row) for row in shown], PLAYMATS_FAILED if inv is None else None
 
 
-def project(plan, inv, profile=False):
-    """None outside an all-built ordinary home selection; otherwise a safe optional list or reason."""
+def _box_counters(decks, dice):
+    """Count what the boxed cards play as, including a named card represented by a placeholder."""
+    participants = []
+    for deck in decks:
+        rows = deck["take_apart"]["sections"]
+        played = [(row["for"] or row["name"], row["quantity"], section)
+                  for section, cards in rows.items() for row in cards]
+        participants.append({"id": deck["id"], "title": deck["title"],
+                             "tokens": {"counters": counters.deck_counters(played)}})
+    return assembly_counters.summary(participants, dice)
+
+
+def project(plan, inv, profile=False, *, dice=None):
+    """Only ordinary built decks from the packing collection may supply a take-along list."""
     decks = plan.get("decks") or []
+    space = plan.get("space", spaces.HOME)
     if not decks or any(deck.get("completion", {}).get("status") != "built"
-                        or not deck["id"].startswith(("casual/", "commander/")) for deck in decks):
+                        or spaces.space_of(deck["id"]) != space
+                        or deck["id"].startswith(("product/", "pairing/")) for deck in decks):
         return None
-    if any(not deck["completion"].get("already_built") for deck in decks):
-        return {"available": False, "reason": PHYSICAL_REQUIRED}
     if any(not (deck.get("take_apart") or {}).get("available") for deck in decks):
         return {"available": False, "reason": FAILED}
     try:
         deck_rows = [_deck_row(deck) for deck in decks]
         receipts = {deck["id"]: row.pop("receipt") for deck, row in zip(decks, deck_rows)}
         summary = plan.get("counters") or {}
+        if any(not deck["completion"].get("already_built") for deck in decks):
+            summary = _box_counters(decks, dice or assembly_counters.read_sources(space))
         counter_rows = []
         for need in summary.get("needs", []):
             lines = ["Used by " + ", ".join(source["title"] + (" (sideboard only)" if source.get("sideboard_only") else "")
@@ -92,7 +105,7 @@ def project(plan, inv, profile=False):
             sources = sorted((receipts[source["id"]] for source in need["decks"]), key=lambda item: item[0])
             counter_rows.append({"task": f"take-along|counter|{need['key']}",
                                  "context": _key([need["key"], sources, lines]), "title": need["name"], "lines": lines})
-        playmats, playmats_error = _playmats(inv, profile)
+        playmats, playmats_error = _playmats(inv, profile, space)
         return {"available": True, "decks": deck_rows, "counters": counter_rows,
                 "counter_note": summary.get("note"), "counter_error": summary.get("error"),
                 "playmats": playmats, "playmats_error": playmats_error}

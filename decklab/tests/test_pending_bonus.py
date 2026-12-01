@@ -187,7 +187,13 @@ class BonusUiTests(unittest.TestCase):
             clear(main);shopCloseQueueSheets();
             state.may={admin:true,orders:true,see_inventory:scenario==='private'?['user2']:['home'],see_home_records:scenario!=='private'};
             const data=queueData([]);data.bonus_printings=[{set:'fdn',collector_number:'2',finish:scenario==='finish'?'nonfoil':'foil',products:['Private fixture box']}];
-            pickPrinting=async()=>({set:'fdn',number:'2',finish:'foil'});drawShopping(data);const sheet=openAdd();type(sheet,'name','Alpha');
+            pickPrinting=async()=>({set:'fdn',number:'2',finish:'foil'});drawShopping(data);
+            if (scenario==='private') {
+              assert.equal(main.querySelector('.shop-queue-add'),null);
+              assert(!main.textContent.includes('Private fixture box'));
+              continue;
+            }
+            const sheet=openAdd();type(sheet,'name','Alpha');
             sheet.body.querySelectorAll('button').find(node=>node.textContent.startsWith('Choose exact printing')).click();await settle();
             assert(sheet.body.querySelector('.shop-bonus-warning').hidden);assert(!sheet.body.textContent.includes('Private fixture box'));
           }

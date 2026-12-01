@@ -68,16 +68,18 @@ class KitProjectionPermissionTests(AccessoriesApiTestCase):
     def test_public_reader_gets_kit_but_only_owner_can_choose_it(self):
         store = MemoryStore()
         self.addCleanup(state.use(store))
-        hers = self.add({**SLEEVES, "owner": "user1", "colour": "pink"}, profile="user1")["changed_id"]
-        self.assign("casual/hers", hers, profile="user1")
-        store.visibility_set("user1", "accessories", True, state.Actor("user1", "User1"), "Fixture publication")
-        summary = {"id": "casual/hers", "space": "home", "player": "wife", "status": "built"}
-        for viewer, editable in (("matt", False), ("user1", True)):
+        sleeves = self.add({**SLEEVES, "colour": "pink"})["changed_id"]
+        self.assign("casual/hers", sleeves)
+        summary = {"id": "casual/hers", "space": "home", "status": "built"}
+        with access.viewing("user1"):
+            self.assertFalse(guard.sees_kit(summary))
+        store.visibility_set("home", "accessories", True, state.Actor("matt", "Matt"), "Fixture publication")
+        for viewer, editable in (("matt", True), ("user1", False)):
             with self.subTest(viewer=viewer), access.viewing(viewer):
                 self.assertTrue(guard.sees_kit(summary))
                 warnings = []
                 kit, revision = deck_page._view_kit(summary, {}, warnings)
-                self.assertEqual(kit["sleeves"]["id"], hers)
+                self.assertEqual(kit["sleeves"]["id"], sleeves)
                 self.assertIs(kit["editable"], editable)
                 self.assertEqual(warnings, [])
                 self.assertTrue(revision)
