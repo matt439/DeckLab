@@ -12,16 +12,16 @@ Deck Lab has two primary jobs. A player can manage a physical collection, includ
 
 ### Start with one collector
 
-Design each retained workflow for one person with one physical collection first. Two people can share that collection, but a second player adds coordination only where it helps. A collector deciding which of their own decks gets the last copy of a card has the same problem as two players drawing from a shared box.
+One account manages a physical collection. Any number of people can play its decks or use its accessories. A single collector can keep all the records for those players. If several people do the bookkeeping, they can take turns using the same account. Edits are attributed to that account. Live co-editing and separate player profiles within the collection are outside the target workflow.
 
 | Workflow | Today | Planned treatment |
 |---|---|---|
-| Find cards, manage storage and kit, build and evaluate lists | Personal spaces already have their own cards, decks, tokens, storage and accessories. | Use the same Collection and Decks workflows. Show player and accessory-owner choices only where there is a meaningful choice. Preserve each owner's rights over their kit. |
-| Pack and check a deck box | Full packing, saved box checks and repairs use the home pool. Personal spaces can already do a temporary deck scan. | Let an owner pack one or several of their own decks, resume their checklist, confirm box contents, correct a discrepancy and take a deck apart. People sharing a collection can additionally see each other's permitted packing progress. |
-| Decide what to buy | Personal spaces can copy shortages across their own decks and keep private checklists. The full Shopping page and purchase queue are home-only. | Give every collector a direct route to select decks, count competing copies once and copy the resulting list. Keep personal wants private even in a shared collection. |
+| Find cards, manage storage and kit, build and evaluate lists | Personal spaces already have their own cards, decks, tokens, storage and accessories. | Decks and kit belong to the collection. Remove the **Played by** field, player filters, accessory-owner choices and hand-off steps. Keep which sleeves and box a deck uses, their quantities and where the cards are. |
+| Pack and check a deck box | Full packing, saved box checks and repairs use the home pool. Personal spaces can already do a temporary deck scan. | Pack one or several decks, save and resume a single checklist, confirm box contents, correct a discrepancy and take a deck apart. Retire the live checklist synchronization between players. |
+| Decide what to buy | Personal spaces can copy shortages across their own decks and keep private checklists. The full Shopping page and purchase queue are home-only. | Give every collector a direct route to select decks, count competing copies once and copy the resulting list. The account's wants and checklists are private to that account. |
 | Record orders and deliveries | Orders, product records and receipts belong to home. Personal spaces have no incoming orders. | Keep existing orders with their collection. Basic private orders and receipts would reopen decision E6-S22. A collector can finish the shopping-list workflow independently. [Order stories](stories.md#e6-record-orders-and-receive-cards) |
 
-For each retained action, identify the collection that supplies its records and the permission needed to change them. Public deck or inventory visibility grants read access. Packing progress, box corrections and purchases must stay with the collection performing the action. Existing household records remain in home. Server-wide controls such as simulator permissions and worker limits remain administrative. [Current member model](member-template.md) · [Current feature access](feature-inventory.md#sharing-personal-spaces-and-changes)
+Each account edits its own collection. Public visibility still grants read access only. Keep the existing household card pool together and preserve deck-to-box and deck-to-sleeve assignments. Previously private accessories, pictures, wishlists and notes retain their existing access until their owner explicitly moves them. Keep those records recoverable when retiring player profiles. Separate collections remain independent, and server-wide controls such as simulation permissions stay administrative. [Current member model](member-template.md) · [Current feature access](feature-inventory.md#sharing-personal-spaces-and-changes)
 
 ### 1. Retire At the table
 
@@ -31,7 +31,7 @@ Remove live duel and pod counters, table markers, game recording, rematches, gam
 
 ### 2. Keep packing, storage and accessories in Collection
 
-Put **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes** under Collection. Use one packing workflow whether someone selects one deck or several. Resolve previews, progress, physical allocations, box checks and confirmations against that collection. Keep pulls, transfers, returns, placeholders, exact printings, packed tokens, section audits and take-apart. Keep accessory pictures, playmats, dice and counters, sleeve assignments and quantities, box fit, filing locations and current capacity. Continue to check edit rights for each affected deck and accessory. [Physical collection workflows](feature-inventory.md#storage-sleeves-and-packing)
+Put **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes** under Collection. Use one packing workflow whether someone selects one deck or several. Resolve previews, progress, physical allocations, box checks and confirmations against that collection. Keep pulls, transfers, returns, placeholders, exact printings, packed tokens, section audits and take-apart. Keep accessory pictures, playmats, dice and counters, sleeve assignments and quantities, box fit, filing locations and current capacity. Check that the account can edit the collection and guard against a stale checklist when resuming. [Physical collection workflows](feature-inventory.md#storage-sleeves-and-packing)
 
 | Remove | What the player still needs |
 |---|---|
@@ -39,7 +39,7 @@ Put **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes** under Co
 | QR codes on deck and intact-product labels | Print the ordinary label with enough information to identify the box. |
 | Capacity forecasts after pending deliveries | Show current occupancy and capacity warnings, sleeve shortages, and whether the deck fits its box. Incoming card quantities still count in Shopping. |
 
-**Completion check.** Give a solo member two decks and one loose copy both need. From their own Collection, pack both decks, resume the checklist, confirm the copy in one box, then check the box and take it apart. Repeat with two home profiles on separate devices to verify shared progress and each player's edit rights. In both cases, a copy held in another space cannot satisfy a shortage, and someone who can read a public list cannot change its box.
+**Completion check.** Give one collection two decks that different people play and one loose copy both need. Create the decks, choose their sleeves and boxes, and pack them without naming either player. Close and later resume the checklist under the same account, confirm the copy in one box, then check the box and take it apart. Repeat with a separate collection on the installation. Its copies cannot satisfy the first collection's shortage, and a public reader cannot change either box.
 
 ### 3. Put deck evaluation on the deck
 
@@ -55,7 +55,7 @@ Retire the standalone Simulate destination, household field rankings and exclusi
 
 ### 4. Shorten the buying and ordering workflow
 
-Start from one deck’s missing cards, or choose several decks to build at once and allocate each available copy once. Show what is already on the way, a cheapest-printing estimate, and a way to check uncertain copies at home. Review quantities, copy the list or queue the selected cards. Record what was actually ordered, receive all or part, correct discrepancies, and add the delivered printings to the collection. A person’s wishlist and checklist stay private. [Buying and deliveries](feature-inventory.md#buying-wishlists-orders-and-deliveries)
+Start from one deck’s missing cards, or choose several decks to build at once and allocate each available copy once. Show what is already on the way, a cheapest-printing estimate, and a way to check uncertain copies at home. Review quantities, copy the list or queue the selected cards. Record what was actually ordered, receive all or part, correct discrepancies, and add the delivered printings to the collection. The account’s wishlist and checklist stay private to that account. [Buying and deliveries](feature-inventory.md#buying-wishlists-orders-and-deliveries)
 
 Cut the summed report of independently calculated shortages, comparisons between two buying plans, alternative shop baskets, postage optimization, price histories, buy-under targets and reprint monitoring. Keep a usable purchase list and order history. A straightforward shop reference can accompany a card.
 

@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Start the [simplification plan](decklab/design/product-simplification.md) with retirement of **At the table**. Design retained workflows for [one collector](decklab/design/product-simplification.md#start-with-one-collector), then add coordination for people who share a collection.
+**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Start the [simplification plan](decklab/design/product-simplification.md) with retirement of **At the table**. Design retained workflows for [one account managing a collection](decklab/design/product-simplification.md#start-with-one-collector). Several people can play its decks without recording who uses each deck or accessory.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 
