@@ -216,6 +216,8 @@ function playHistory(data, deckId = "", initial = "all") {
   draw();
   return el("section", { class: "play-section play-history", "aria-labelledby": "play-games-title" },
     el("h2", { id: "play-games-title", tabindex: -1, text: "Game history" }),
+    el("p", { class: "sub", text: "The download includes all games and sideboard plans you can see, across decks and formats." }),
+    gameHistoryDownload(),
     deckId || (duels.length || pods.length) && lists.size ? el("label", { class: "field play-filter", for: "play-filter" },
       el("span", { text: "Show games with" }), filter) : null, duels.length || pods.length || kind !== "all" ? filters : null, body);
 }

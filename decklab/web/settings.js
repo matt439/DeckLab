@@ -45,7 +45,11 @@ function showTerminology() {
   add(main, [pageHead({ title: routeH1("help") }),
     el("section", {class: "panel"}, el("dl", {}, words.map(([term, meaning]) =>
       [el("dt", {}, el("strong", {text: term})), el("dd", {}, meaning)])),
-    el("p", {}, el("a", {href: "#/library", text: "Back to Decks"})))]);
+    el("p", {}, el("a", {href: "#/library", text: "Back to Decks"}))),
+    el("section", { class: "panel", "aria-labelledby": "help-game-history" },
+      el("h2", { id: "help-game-history", text: "Game history" }),
+      el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
+      gameHistoryDownload())]);
   afterRender();
 }
 

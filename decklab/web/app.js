@@ -218,6 +218,44 @@ function backFromAway() {
   session.remove("hiddenAt");
 }
 
+/** Fetch the viewer's current archive on click, even on a filtered history page or before a home profile is chosen. */
+function gameHistoryDownload() {
+  const profile = state.profile, token = routeToken, hash = location.hash;
+  const message = el("span", { class: "sub", role: "status" });
+  const button = el("button", { class: "btn btn-quiet", type: "button",
+    text: profile ? "Download game history (JSON)" : "Download public game history (JSON)", onclick: download });
+  const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
+  async function download() {
+    if (button.disabled || !current()) return;
+    button.disabled = true;
+    message.textContent = "Preparing game history…";
+    try {
+      const data = await api("/api/play/download");
+      if (!current()) return;
+      if (data.version !== 1 || ![data.games, data.pods, data.sideboards, data.warnings].every(Array.isArray)) {
+        throw new Error("The server returned an unrecognized game history file.");
+      }
+      const file = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
+      const url = URL.createObjectURL(file);
+      const link = el("a", { href: url, download: "decklab-game-history.json" });
+      try {
+        document.body.append(link);
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      message.textContent = data.warnings.length ? "Download requested. Some records could not be included. See the warnings in the file."
+        : "Download requested.";
+    } catch (error) {
+      if (current()) message.textContent = `Game history couldn't be downloaded. ${error.message}`;
+    } finally {
+      if (current()) button.disabled = false;
+    }
+  }
+  return el("div", {}, button, message);
+}
+
 function drawWho() {
   closeAllSheets();
   stopMatchupRefresh();
@@ -239,7 +277,8 @@ function drawWho() {
         el("span", { class: "who-name", text: p.name }),
         el("span", { class: "who-sub", text: p.id === last ? "Last time on this device" : "Tap to continue" }))))),
     ordered.length ? null : emptyBox("No one has been added to Deck Lab yet. Profiles come from "
-      + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4.")));
+      + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4."),
+    gameHistoryDownload()));
   afterRender();
 }
 

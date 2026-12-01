@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Download game history (2026-12-01, E10-S32)
+
+**Help → Game history** and **At the table → Game history** offer a JSON download of saved duels, Commander pods and sideboard plans. Each download uses the requesting viewer’s current access to the games, captured lists and notes. A trusted home visitor can download public game history from **Who are you?**. [Game history download guide](README.md#download-game-history)
+
 ## Simulation results, buying quantities and workflow blockers (2026-11-30, E11-S30)
 
 **Popular decks** shows the average Forge 1v1 win rate with its estimated range, opponent coverage and game count. Earlier lists and partly tested lists carry their qualifications beside the result. **How to read results** explains the confidence level. Rankings lead with position in the connected group. Simulated pods show four comparable win shares, and the Game log starts with wins out of decided pods.

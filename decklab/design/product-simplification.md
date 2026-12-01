@@ -1,6 +1,6 @@
 # Deck Lab simplification plan
 
-**1 December 2026 · Planned work**
+**1 December 2026 · Implementation in progress**
 
 Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
 
@@ -32,6 +32,8 @@ Start with a read-only download of historical games and sideboard plans while th
 Remove live duel and pod counters, table markers, game recording, rematches, game-history screens, head-to-head and pod statistics, and opponent-specific sideboard plans and tests. Retire tonight’s pair suggestions and venue line-ups. Keep the household’s saved venue, bracket and house-rule notes with its Commander deck checks. Follow the retired features into the library, deck Overview, comparison pages, simulation results and admin settings to remove shortcuts, filters and summaries that rely on human game records. Decks still have sideboard slots and written notes. Commander deck checks and simulated four-player games belong in Analysis. [Real games and sideboarding](feature-inventory.md#play-and-record-real-games)
 
 **Completion check.** Compare downloads of the same mixed-space duel from both participating accounts with what each can see today. Include a hidden opponent list, a private sideboard plan and a pod with private seat labels. Turn off Public games and repeat as an unrelated reader. Once these checks pass, retire game recording at both the page and API. A player can still use a deck, its ordinary sideboard and its analysis without entering a game result.
+
+**First slice (1 December).** The [game history download](../README.md#download-game-history) is available from Help, Game history and the trusted home network’s profile chooser. [HTTP fixtures](../tests/test_play_download.py) compare the files with the Game log for both parties to a mixed duel and check private plans, pod labels and withdrawal. In a Chromium fixture walkthrough, switching Game log to Private removed the previously public duel from the next visitor download. The next slice removes the recording screens, APIs and their dependent features.
 
 ### 2. Keep packing, storage and accessories in Collection
 

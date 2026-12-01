@@ -32,6 +32,7 @@ GETS = (
     ("/api/compare/deck", comparison_lists, "current_view", "id=casual%2Fgruul-test&version=owned", {"deck_id": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/precon", comparison_lists, "precon_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
     ("/api/play", play_records, "play_overview", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
+    ("/api/play/download", play_records, "play_history_download", "", {}),
     ("/api/deck/history", history, "deck_history", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
     ("/api/deck/revision", history, "deck_revision", "id=casual%2Fgruul-test&version=owned&revision=" + "a" * 40,
      {"deck_id": "casual/gruul-test", "version": "owned", "revision": "a" * 40}),

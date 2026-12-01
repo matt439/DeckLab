@@ -784,6 +784,11 @@ class MemoryStore:
             self._check()
             return [self._record(self._play[key]) for key in sorted(k for k in self._play if k[0] == kind)]
 
+    def play_history_snapshot(self):
+        with self._lock:
+            self._check()
+            return self._visibility_view(), [self._record(self._play[key]) for key in sorted(self._play)]
+
     def play_put(self, kind, record, expected_sha, actor, message):
         kind = rules.play_kind(kind)
         header, content, deck_ids = rules.split_record(kind, record)

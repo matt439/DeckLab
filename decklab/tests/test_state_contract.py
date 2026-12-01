@@ -399,6 +399,20 @@ class StoreContract:
                 self.assertEqual(play_records._bytes(loaded), play_records._bytes(record))
                 self.assertEqual(rules.record_sha(loaded), play_records._hash(play_records._bytes(record)))
 
+    def test_play_history_snapshot_returns_both_kinds_as_independent_records(self):
+        self.assertEqual(self.store.play_history_snapshot(), ({}, []))
+        switch = self.store.visibility_set("home", "games", True, MATT, "Publish fixture games")
+        duel, sideboard = game(ID_B), plan(ID_A)
+        for record in (sideboard, duel):
+            self.store.play_put(record["kind"], record, None, MATT, "Save fixture history")
+        before = self.trail()
+        visibility, records = self.store.play_history_snapshot()
+        self.assertEqual((visibility, records), (switch, [duel, sideboard]))
+        visibility.clear()
+        records[0]["sides"][0]["title"] = "Changed download"
+        self.assertEqual(self.store.play_history_snapshot(), (switch, [duel, sideboard]))
+        self.assertEqual(self.trail(), before)
+
     def test_play_conflicts_and_listing(self):
         first = self.store.play_put("games", game(ID_B), None, MATT, "Save")
         with self.assertRaisesRegex(Conflict, "changed or was removed"):
@@ -745,6 +759,26 @@ class PgStoreTests(StoreContract, db_support.DbTestCase):
                 self.store.settings("matt")
         self.assertEqual(self.store.settings_cached("matt"), {"theme": "light"})
         self.assertEqual(self.store.simulation_mode_cached()["mode"], "paused")
+
+    def test_play_history_reads_revocation_and_records_from_one_database_snapshot(self):
+        from decklab.lib.state import pg
+        self.store._clock = lambda: 1000.0
+        public = self.store.visibility_set("home", "games", True, MATT, "Publish fixture games")
+        first = self.store.play_put("games", game(ID_A), None, MATT, "Save fixture game")
+        other = pg.PgStore(dbname=self.dbname, breaker=pg.Breaker())
+        read_switches = self.store._visibility
+
+        def revoke_and_record(connection):
+            switches = read_switches(connection)
+            self.assertEqual(connection.execute("show transaction_read_only").fetchone(), ("on",))
+            other.visibility_set("home", "games", False, MATT, "Withdraw fixture games")
+            other.play_put("games", game(ID_B), None, MATT, "Record after withdrawal")
+            return switches
+
+        with mock.patch.object(self.store, "_visibility", revoke_and_record):
+            self.assertEqual(self.store.play_history_snapshot(), (public, [first]))
+        self.assertEqual(self.store.visibility_cached(), public)
+        self.assertEqual(self.store.play_history_snapshot(), ({}, [first, game(ID_B)]))
 
     def racing(self, write):
         """The store's _call wrapped so that the first database call (a read) does write()

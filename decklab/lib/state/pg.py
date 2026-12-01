@@ -1076,6 +1076,16 @@ class PgStore:
             return [self._record(kind, row) for row in rows]
         return self._call(work)
 
+    def play_history_snapshot(self):
+        """All play records and their current Public switches in one read-only snapshot."""
+        def work(c):
+            with c.transaction():
+                c.execute("set transaction isolation level repeatable read, read only")
+                switches = self._visibility(c)
+                rows = c.execute(f"select kind, {_PLAY_COLUMNS} from play_record order by kind, id").fetchall()
+                return switches, [self._record(row[0], row[1:]) for row in rows]
+        return self._call(work)
+
     def play_put(self, kind, record, expected_sha, actor, message):
         """Save record (the whole dict, its revision, times and updated_by already set by the
         caller) as the kind's record with its id. expected_sha: rules.record_sha of the record

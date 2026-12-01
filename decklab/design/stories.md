@@ -5421,6 +5421,8 @@ Decided (Matt, 2026-10-18): a game's date, result and notes stay with the space 
 
 Now: built 2026-10-18 ([HISTORY.md, Mixed Game-log records](../HISTORY.md#mixed-game-log-records-2026-10-18)); the `games` switch came with E10-S28.
 
+The [historical game download](../README.md#download-game-history) follows these same read rules. Each request checks the current switches. A mixed-space duel can therefore produce different files for its two participants, and withdrawing Public games removes that space's grant for subsequent downloads.
+
 Evidence:
 - `decklab/lib/api/play_records.py`: _view, _owner_ids, SIDE_MESSAGE, RESULT_MESSAGE
 - `decklab/lib/permissions.py`: sees_play_record

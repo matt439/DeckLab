@@ -50,7 +50,7 @@ import uuid
 from collections import Counter
 from datetime import date, datetime, timezone
 
-from decklab.lib import cards, decks, hometime, inventory, permissions, spaces, state
+from decklab.lib import cards, decks, hometime, inventory, permissions, spaces, state, visibility
 from decklab.lib.state import pods, rules
 from .card_lookup import _line_json
 from .common import ApiError, _keys, _parse_body, _public, state_errors
@@ -660,11 +660,43 @@ def _plan_cards(record, warnings):
     return result
 
 
+def _history_order(record):
+    """Newest first when reversed, with same-day games ordered by when they were recorded."""
+    day = record["date"] if record["kind"] == "games" else record["updated_on"]
+    return day, record["created_on"], record["updated_on"]
+
+
+def play_history_download():
+    """Download saved records as this viewer sees them, using the switches at download time."""
+    viewer, script = guard.viewer(), guard.script()
+    with state_errors():
+        switches, records = state.store().play_history_snapshot()
+    answer = {"version": 1, "games": [], "pods": [], "sideboards": [], "warnings": []}
+    with visibility.pinned():
+        visibility.replace(switches)
+        for record in records:
+            kind = record["kind"]
+            if not _sees_record(kind, record, viewer, script):
+                continue
+            try:
+                _checked(kind, record["id"], record)
+                shown = _view(kind, record, viewer, script)
+            except (ApiError, AttributeError, KeyError, TypeError):
+                # A validation error may quote a card or deck hidden from this reader.
+                answer["warnings"].append("A saved record could not be read and was omitted.")
+                continue
+            bucket = "pods" if kind == "games" and pods.mode(record) == "pod" else kind
+            answer[bucket].append(shown)
+    for bucket in ("games", "pods", "sideboards"):
+        answer[bucket].sort(key=_history_order, reverse=True)
+    return answer
+
+
 def play_overview(deck_id=None):
     """GET /api/play: current list snapshots, and the real games and plans this request's viewer
     may see (permissions.sees_play_record over _owner_ids: a script naming nobody every one;
-    anyone else, an admin included, the games with a deck of their own space and the plans of
-    their own space's decks), each as _view sends it (a side or opponent they may not see
+    anyone else, an admin included, their space's games, games a participating space made Public
+    and the plans of their own space's decks), each as _view sends it (a side or opponent they may not see
     anonymised, another space's notes and plans left out). Each visible deck in "decks"
     has its player, status, can_record permission and optional library art URL so the quick
     record can start each player on a deck of theirs (a list snapshot itself carries only what a
@@ -743,13 +775,8 @@ def play_overview(deck_id=None):
                 warnings.append(f"A {kind} record could not be shown: {_public(exc)}")
                 if kind == "games":
                     answer["history_incomplete"] = True
-        # Newest first; games of the same day by when they were recorded, so "each player's last deck"
-        # (the quick record's start) is the last game's.
-        answer[kind].sort(key=lambda entry: (entry["record"].get("date", entry["record"]["updated_on"]),
-                                             entry["record"].get("created_on") or "",
-                                             entry["record"].get("updated_on") or ""), reverse=True)
-    answer["pods"].sort(key=lambda entry: (entry["record"]["date"], entry["record"].get("created_on") or "",
-                                         entry["record"].get("updated_on") or ""), reverse=True)
+    for bucket in ("games", "pods", "sideboards"):
+        answer[bucket].sort(key=lambda entry: _history_order(entry["record"]), reverse=True)
     if deck_id and reads(deck_id):
         answer["pod_summary"] = play_pods.summary(answer["pods"], deck_id, snapshot, viewer)
     return answer

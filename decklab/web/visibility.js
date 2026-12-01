@@ -5,7 +5,7 @@ complete public readers are ready, and enforces ownership and readiness again on
 const VISIBILITY_WORDS = {
   collection: ["Collection and tokens", "Shows your collection and physical token cards. Purchases, deliveries and raw imports stay private."],
   decks: ["Decks", "Shows each deck's lists and write-up as written. The alternative list and notes can reveal cards you own or ordered."],
-  games: ["Game log", "Shows games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private."],
+  games: ["Game log", "Public lets others view and download games involving your space. Hidden opponent decks stay anonymous, and sideboard plans stay private. Choosing Private changes future downloads."],
   accessories: ["Sleeves, deck boxes and playmats", "Shows these accessories and their pictures. A private holder deck stays anonymous."],
 };
 

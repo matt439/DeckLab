@@ -261,10 +261,10 @@ inventory writes answer 503 with "reason": "database":
                                          deck with a Trial line (409 {"existing"} when there's one)
     POST /api/precons/trial/keep         body {"profile", "id", "expected_sha"}: a trial deck kept as an
                                          ordinary idea (its Trial line removed)
-    GET  /api/play[?id=<deck id>]        list snapshots, and the played games and sideboard plans the
-                                         viewer may see (permissions.sees_play_record: those with a deck
-                                         of their own space; an admin or a script every one)
-                                         (each {"record", "sha256"}), with "warnings" and "today"
+    GET  /api/play[?id=<deck id>]        list snapshots, visible games and the viewer's space's sideboard
+                                         plans, with their edit hashes, warnings and today's date
+    GET  /api/play/download              historical duels, pods and sideboard plans as versioned JSON,
+                                         with the Game log's record, deck and private-note visibility
     GET  /api/play/pairs                 tonight's pairs: up to 3 ready home pairs, evenest and least lately
                                          played first, with reasons (home profiles only; lib/api/play_tonight.py)
     GET  /api/commander-night/lineup     home's Commander decks sorted into fits, above the aim (naming the

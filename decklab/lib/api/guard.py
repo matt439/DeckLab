@@ -253,14 +253,13 @@ messages cannot name hidden decks. A request naming nobody that isn't a script (
 profile config.json no longer lists) is shown nothing; through the tunnel
 with no profile visitor() has already refused it.
 
-A fifth rule is about reading the Game log (permissions.sees_play_record,
-the viewer found as above): GET /api/play (api/play_records.py's
-play_overview) sends only the games and sideboard plans with a deck of the
-viewer's own space in them (a game's two sides, a plan's deck only), so
-Matt and User1 see every one with a home deck and a member only those
-with one of their own decks; a script naming nobody sees every one, an
-admin by role only his own space's (E10-S29), any other request naming
-nobody none, and a login that isn't set up gets 403 (visitor()). Inside a
+A fifth rule covers the Game log and its historical download
+(permissions.sees_play_record, GET /api/play and GET /api/play/download).
+Games are visible to each participating space and when a participating
+space publishes its games. Sideboard plans belong to their deck's space.
+A trusted home visitor before profile selection can read public games.
+Admins follow these rules too. A script naming nobody sees all records,
+and a tunnel login that isn't set up gets 403 (visitor()). Inside a
 game, a side whose deck the viewer may not see is only "one of the home
 decks" with no list, and another space's notes and plans are left out; each
 side's space changes only its own side, the date, result and notes only the
