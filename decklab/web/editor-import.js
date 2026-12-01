@@ -138,7 +138,7 @@ function openPaste(seed = null) {
 
   function presentParsed(answer) {
     parsed = answer;
-    choices = editorImportChoices(ed, parsed.sections, parsed, !!seeded?.answer);
+    choices = editorImportChoices(ed, parsed.sections, parsed);
     drawEditorImportChoices(choiceHost, choices, () => { if (editorImportHere(owner)) drawParsed(); });
     drawParsed();
   }

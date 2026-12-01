@@ -206,8 +206,8 @@ class ClosedUiTests(unittest.TestCase):
 
     def test_membership_shows_fixed_words_when_the_choices_cant_be_read(self):
         self.run_js("""
-          const data=makePage();clear(main);location.hash=deckHref(data.summary.id,data.version)+'&tab=matchups';
-          deckScreen={data,view:{tab:'matchups'}};
+          const data=makePage();clear(main);location.hash=deckHref(data.summary.id,data.version)+'&tab=analysis&part=field';
+          deckScreen={data,view:{tab:'analysis',part:'field'}};
           api=async path=>{calls.push(path);return {deck:{id:data.summary.id,version:data.version,card_sha:'x'},
             format:'Constructed',rows:[],counts:null,complete:false,error:'SECRET words',choices_unreadable:true};};
           const details=fieldMembership(data);main.append(details);

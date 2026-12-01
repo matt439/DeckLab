@@ -1,4 +1,4 @@
-"""The deck page's "Against popular decks" part (web/gauntlet.js) through its real renderers over an isolated
+"""The deck page's "Test this deck" section (web/gauntlet.js) through its real renderers over an isolated
 Node DOM: the missing catalogue's command, the empty state's Play, the choices, the groups and opponents, and a
 run's poll and Stop. Every answer is a fixture; no live server, network, configuration, database or simulation
 is used.
@@ -56,15 +56,44 @@ class GauntletUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_the_running_lists_link_opens_matchups_at_the_gauntlet(self):
+    def test_a_saved_run_link_opens_analysis_at_the_gauntlet(self):
         self.run_js("""
           answers=[base()];const jumps=[];jumpTo=(id)=>jumps.push(id);
           open('#/deck?id=casual%2Ftest&v=target&part=gauntlet');await settle();
           flushTimers();
-          assert.equal(panel('matchups').hidden,false);assert.equal(panel('overview').hidden,true);
-          assert(panel('matchups').querySelector('#sec-gauntlet'));
+          assert.equal(panel('analysis').hidden,false);assert.equal(panel('cards').hidden,true);
+          assert(panel('analysis').querySelector('#sec-gauntlet'));
           same(jumps,['sec-gauntlet']);
-          assert(!location.hash.includes('part='));assert(location.hash.includes('tab=matchups'));
+          assert.equal(parseHash().params.get('part'), 'gauntlet');
+          assert.equal(parseHash().params.get('tab'), 'analysis');
+        """)
+
+    def test_only_the_selected_list_shows_its_test_results_after_navigation(self):
+        self.run_js("""
+          const pending = new Map();
+          api = async path => {
+            if (path.startsWith('/api/gauntlet?')) {
+              const version = new URLSearchParams(path.split('?')[1]).get('version');
+              return new Promise(resolve => pending.set(version, resolve));
+            }
+            return path === '/api/decks' ? {decks: []} : {tests: []};
+          };
+          const loadList = version => {
+            clear(main); routeToken++;
+            location.hash = deckHref('casual/test', version) + '&tab=analysis&part=gauntlet';
+            drawDeck({...makePage(), version}, deckViewOf(parseHash().params));
+          };
+          loadList('target');
+          loadList('owned');
+          pending.get('owned')(base()); await settle();
+          const evidence = panel('analysis').querySelector('#sec-gauntlet');
+          assert(evidence.textContent.includes(listName('owned')));
+          assert(evidence.textContent.includes('Forge 1v1 against outside opponents'));
+          assert(evidence.textContent.includes('No games against popular decks yet.'));
+          const shown = evidence.textContent;
+          pending.get('target')(played()); await settle();
+          assert.equal(evidence.textContent, shown);
+          assert.equal(writes.length, 0);
         """)
 
     def test_no_tier_ticked_asks_for_every_tier(self):
@@ -181,16 +210,19 @@ class GauntletUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ E3-S33: the standard sample and headline
 
-    def test_simulate_tab_leads_with_popular_decks(self):
+    def test_analysis_offers_the_outside_duel_for_either_format_and_pods_for_commander(self):
         self.run_js("""
           answers=[base()];
-          const ids=()=>panel('matchups').children.map(n=>n.getAttribute('id'));
-          open('#/deck?id=casual%2Ftest&v=target&tab=matchups');await settle();
-          same(ids(),['sec-gauntlet','sec-matchups','sec-field','sec-group','sec-tests','sec-crosscheck']);
-          clear(main);location.hash='#/deck?id=commander%2Ftest&v=target&tab=matchups';
+          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet');await settle();
+          const evidence=()=>panel('analysis').querySelector('#sec-gauntlet');
+          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert(!panel('analysis').querySelector('#sec-pod'));
+          clear(main);location.hash='#/deck?id=commander%2Ftest&v=target&tab=analysis&part=gauntlet';
           const page=makePage();page.summary={...page.summary,id:'commander/test',kind:'commander'};
           drawDeck(page,deckViewOf(parseHash().params));await settle();
-          same(ids(),['sec-gauntlet','sec-matchups','sec-field','sec-group','sec-tests','sec-crosscheck']);
+          assert.equal(evidence().querySelector('h2').textContent, 'Test this deck');
+          assert(panel('analysis').querySelector('#sec-pod'));
+          assert.equal(writes.length,0);
         """)
 
     def test_the_headline_and_verdicts_come_before_the_play_box(self):
@@ -265,14 +297,14 @@ class GauntletUiTests(unittest.TestCase):
           const saved={...base().sample,saved:true};
           const other=base({standard:std,is_standard:false,sample:saved});
           answers=[other];
-          open('#/deck?id=casual%2Ftest&v=target&tab=matchups&gsample=sample:0123456789ab');await settle();
+          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet&gsample=sample:0123456789ab');await settle();
           const asked=calls.filter(c=>c.startsWith('/api/gauntlet?'));
           assert(asked[0].includes('sample=sample%3A0123456789ab'),asked[0]);
           assert(!asked[0].includes('size='));
           assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
           // The tabs' address keeps it (deckAddress), so a reload asks for the same sample.
-          tab('overview').click();assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
-          tab('matchups').click();
+          tab('cards').click();assert(location.hash.includes('gsample=sample%3A0123456789ab'),location.hash);
+          tab('analysis').click();
           const node=main.querySelector('#sec-gauntlet');
           assert(node.textContent.includes('Not the standard sample.'));
           // Playing it plays the saved sample by its id.
@@ -300,7 +332,7 @@ class GauntletUiTests(unittest.TestCase):
 
     def test_a_sample_that_isnt_saved_falls_back_to_the_standard_sample(self):
         self.run_js("""
-          location.hash='#/deck?id=casual%2Ftest&v=target&tab=matchups&gsample=sample:0123456789ab';
+          location.hash='#/deck?id=casual%2Ftest&v=target&tab=analysis&part=gauntlet&gsample=sample:0123456789ab';
           answers=[new ApiError(404,"There's no saved gauntlet sample with that id."),
             base({standard:{id:'sample:0123456789ab',size:24,tiers:['hard','medium']},is_standard:true})];
           const node=await draw();

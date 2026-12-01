@@ -45,7 +45,7 @@ function libGlanceStats(d, data) {
   return el("section", { class: "lib-glance-part", "aria-label": "At a glance" },
     el("div", { class: "lib-glance-head" },
       el("p", { class: "lib-detail-label", text: "At a glance" }),
-      el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id)}&tab=stats`, text: "All the stats" })),
+      el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id)}&tab=analysis`, text: "Open Analysis" })),
     verdict, curve);
 }
 

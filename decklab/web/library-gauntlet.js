@@ -6,7 +6,7 @@ is drawn and drawn in when it comes.
 A Commander deck's tile shows it as its Forge line, its lab row in the empty Forge cell ("—" when untested,
 blank while the numbers load) and its detail pane as the hero figure; a 60-card deck's detail pane has it as a
 second block under its Forge field figure. A figure from before the list's last change is muted and says
-"before the last change". The detail pane links to the deck's Testing tab at its popular-decks part (tiles and
+"before the last change". The detail pane links to the deck's Analysis tab at its popular-decks test (tiles and
 rows are links already). The "Strongest vs popular decks" sort ranks by it (libGauntletRank), untested last.
 Until the numbers come, or when they can't be worked out, or the format has no catalogue, nothing is shown
 (never "not tested").
@@ -161,7 +161,7 @@ function libDetailGauntlet(d, leading = false) {
   if (n === undefined) return null;
   const hero = leading || d.kind === "commander", f = libGauntletFigure(n);
   const link = el("a", { class: "btn btn-quiet btn-inline", text: "Popular decks view",
-    href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet` });
+    href: `${deckHref(d.id, "target")}&tab=analysis&part=gauntlet` });
   const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : leading ? LIB_GT_SCOPE : LIB_GT_CAPTION;
   const parts = [el("p", { class: "lib-detail-label", text: caption })];
   if (leading && n?.state === "partial" && f) parts.push(el("strong", { class: "lib-strength-qualifier", text: "Partly tested" }));

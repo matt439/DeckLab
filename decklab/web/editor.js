@@ -357,7 +357,9 @@ function fieldOffered(key) {
     return (holdsKit(ed.fields.status) && !kitLeaves()) || strayKit(key);
   }
   if (ed.mode === "new") return key !== "built_version" && (key !== "target_bracket" || ed.fields.kind === "commander");
-  if (key === "built_version") return (ed.fields.status === "built" && hasBothLists()) || strayBuiltVersion();
+  if (key === "built_version") {
+    return (ed.base.fields.status !== "built" && ed.fields.status === "built" && hasBothLists()) || strayBuiltVersion();
+  }
   if (key === "target_bracket") return ed.kind === "commander";
   return EDIT_FIELDS.includes(key);
 }

@@ -279,7 +279,7 @@ function packProductReviewHere(view, data, recipe, link) {
 
 /** Review the existing storage choice separately; one settled plan recipe survives Browser Back. */
 function packProductReviewLink(view, data, product) {
-  const href = `${deckHref(product.deck_id)}&tab=overview`, recipe = JSON.stringify(view.selected.map(packSelectedChoice));
+  const href = deckHref(product.deck_id), recipe = JSON.stringify(view.selected.map(packSelectedChoice));
   const link = el("a", { class: "btn", href, text: `Review ${product.title}`, onclick: event => {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button > 0) return;
     event.preventDefault();

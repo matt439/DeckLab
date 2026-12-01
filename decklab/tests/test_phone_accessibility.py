@@ -98,7 +98,7 @@ class StructureTests(unittest.TestCase):
     def test_the_cards_tab_has_an_h2_over_its_type_groups(self):
         parts = _function(_text("deck.js"), "cardsParts")
         self.assertIn('el("h2", { class: "sr-only", text: listName(data.version) })', parts)
-        self.assertIn("return [heading, screen.cardsBar", parts)
+        self.assertIn("heading, screen.cardsBar, list", parts)
 
     def test_library_tiles_say_the_title_before_the_colours(self):
         card = _function(_text("library.js"), "deckCard")

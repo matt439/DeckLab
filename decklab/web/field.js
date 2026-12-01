@@ -45,8 +45,6 @@ function fieldSection(data) {
     // today's, so its empty state says why it's empty under them.
     earlierOnly: ((data.matchups || {}).results || []).length > 0 && !anyTodaysEngine(data.matchups.results) };
   fvRefresh(ctx);
-  const part = new URLSearchParams(location.hash.split("?")[1] || "").get("part");
-  if (part === "field") setTimeout(() => { if (ctx.token === routeToken) jumpTo("sec-field"); }, 0);
   return section;
 }
 

@@ -110,7 +110,7 @@ run('crosscheck', async review => {
         if(spec.state==='failed') return route.fulfill({status:503,json:{error:'Synthetic simulator check is temporarily unavailable.'}});
         return route.fulfill({status:200,json:response(simulationState,!!url.searchParams.get('opponent'))});
       });
-      await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(HOME)+'&v=target&tab=matchups',spec.theme),
+      await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(HOME)+'&v=target&tab=analysis&part=crosscheck',spec.theme),
         {waitUntil:'domcontentloaded'});
       const section=page.locator('#sec-crosscheck');
       await section.waitFor({state:'visible'});

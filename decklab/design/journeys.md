@@ -2,6 +2,8 @@
 
 Dated 2026-10-13, rechecked against the code and [stories.md](stories.md) on 2026-10-19. Part of the design set: [README](README.md) (method and index), [personas](personas.md), journeys (this file), [user stories](stories.md) and the [gap analysis](gap-analysis.md).
 
+The maps record the earlier workflows. The current deck page puts lists, notes and packing on **Cards**, and rules, opening hands, mana and simulations on **Analysis**. [Current deck guide](../README.md#a-decks-page)
+
 ## How to read these
 
 There's one journey map for each epic, E1 to E11. Each map follows one or more [personas](personas.md) through one realistic scenario, from what sets it off to the point where they're done.

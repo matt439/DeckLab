@@ -516,8 +516,11 @@ button.edit-card:hover { background: var(--hover); }
 .bar-none { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .bar-warn { padding: var(--s-1) var(--s-2); }
 .bar-checking { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
-.bar-changes { display: grid; flex: 1 1 10em; min-width: 0; gap: var(--s-1); line-height: var(--lh-tight); }
+.bar-changes { position: relative; display: grid; flex: 1 1 10em; min-width: 0; gap: var(--s-1); line-height: var(--lh-tight); }
 .bar-change-count { color: var(--ink-2); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.bar-compare { justify-self: start; border: 0; background: transparent; color: var(--link); padding: 0; font: inherit; font-size: var(--fs-sm); text-align: start; text-decoration: underline; }
+.bar-compare::after { content: ""; position: absolute; inset: 0; }
+.proposal-differences thead th { position: static; }
 .bar-change-copies { font-family: var(--font-mono); font-size: var(--fs-sm); }
 .bar-change-added { color: var(--strong-ink); }
 .bar-change-removed { color: var(--weak-ink); }

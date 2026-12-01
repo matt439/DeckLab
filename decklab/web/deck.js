@@ -1,37 +1,5 @@
-/* Deck Lab's page: the deck view (#/deck?id=<deck id>&v=target|owned[&tab=<tab>][&filter=<filter>]), rebuilt
-in WP7 of decklab/UI-REVIEW.md.
-
-The page answers "what is this deck, and can I build it?" first: a head (the title with its colour pips, a
-status pill, one line of facts, Edit, Build deck and a More menu), then the availability banner (Ready to build, on the
-way, or what's missing and roughly what it costs, with Show missing; the Planned list / Play-now list picker
-folds into it), then five tabs: Overview, Cards, Stats, Practice and Matchups. The tab is in the address
-(?tab=), changed in place without a new history entry, and each tab's parts are drawn the first time it
-opens: the practice games start when Practice opens, and the matchup details (asked for with
-omit=matchups until then) when Matchups does. Overview's field and latest-swap panels make separate,
-read-only requests; they start no simulations.
-
-Overview: Commander readiness, the building action and Forge field/curve/latest-swap panels
-(deck-overview.js), the stats' verdict strip, key-card pictures, token and kit information, intact-product
-storage, stand-ins and swaps, usual opponents, and the play guide. Cards: the decklist as a list or as
-pictures at every width (remembered), filtered to All, Missing, On the way or In other decks, each card
-marked from /api/deck's owned rows, with shortage counts and substitute choices beside missing cards, then
-the Play-now list's swaps (deck-swaps.js), the Tokens part and the price table
-(folded; one line when everything is here). Stats: stats.js. Practice: hands.js's "Deal a hand" and
-practice.js's practice games. Matchups: deck-tools.js deckMatchupsPart, field.js and variant.js.
-
-A visitor who may not see the deck's space's collection gets no owned, tokens or table from /api/deck, so
-the page has no banner, no card marks, no Tokens part and no price table for them.
-
-Loaded after core.js, library.js and deck-availability.js (the banner and incoming-source labels). It uses
-core.js's helpers, cards-ui.js's cardRow and cardTile, and once the page runs stats.js's statsSection,
-statsVerdict, tile and drawCharts, guide.js, practice.js, hands.js,
-deck-tools.js's deckTools pieces and deckMatchupsPart, accessories.js's accessoryThumb, kitChip and kitPicker,
-deck-tokens.js's tokensSection, editor-deckpage.js's deckActions, savedBox and staleTableBox, and app.js's
-jumpTo. app.js's route() calls showDeck(), and start() calls setUpPeek(). Its card helpers
-(typeGroup, manaCost, cardLink, cardNames, cardThumb, peekLayout, peekable, ...) and pairingLinks() are used
-by stats.js, practice.js, the editor's scripts and the matchup scripts. Nothing here runs at load but its
-tables and the peek's empty state.
-*/
+/* Cards holds the list, notes and physical box. Analysis evaluates the selected list and opens
+   its simulations on demand. The card, pairing and peek helpers also serve the library and editor. */
 "use strict";
 
 // Decklist groups, in the order they're shown; a card goes in the first of
@@ -43,12 +11,12 @@ const TYPE_PRIORITY = [["Creature", "Creatures"], ["Land", "Lands"], ["Planeswal
   ["Battle", "Battles"], ["Instant", "Instants"], ["Sorcery", "Sorceries"],
   ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"]];
 // The deck page's tabs: [name in the address, words].
-const DECK_TABS = [["overview", "Overview"], ["cards", "Cards"], ["stats", "Check deck"], ["practice", "Practice"],
-  ["matchups", "Simulate"]];  // ?tab=matchups and the older tab=testing link both work
+const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
+const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups", "field", "group"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
   ["held", "Held elsewhere"], ["lent", "Lent out"]];
-const KEY_CARDS = 6;                    // the Overview's big pictures
+const KEY_CARDS = 6;                    // the deck's key-card pictures
 const CARDS_VIEW_KEY = "deck.cardsView"; // localStorage: "list" or "pictures", the Cards tab's last choice
 
 // The deck on screen: {data, view: {tab, filter, mode}, built: Set of tabs drawn, strip, panels}. null elsewhere.
@@ -61,29 +29,28 @@ function showDeck(params, token) {
   const id = addressDeckId(params.get("id"));
   const version = params.get("v") === "owned" ? "owned" : "target";
   const view = deckViewOf(params);
-  // The matchups are the answer's slowest part: asked for when their tab opens (deck-tools.js).
-  const omit = view.tab === "matchups" ? "" : "&omit=matchups";
+  const omit = DECK_TEST_PARTS.includes(view.part) ? "" : "&omit=matchups";
   load(`/api/deck?id=${encodeURIComponent(id)}&version=${version}${omit}`, token, (data) => {
     canonicalDeckAddress(data.summary.id);
     drawDeck(data, view);
   });
 }
 
-/** The tab and filter an address asks for: ?part=guide opens Overview at its guide; field/group/gauntlet
- * open Testing, where those parts are. Other addresses use ?tab= and ?filter=. */
+/** Map old tab bookmarks onto the tab and section they originally opened. */
 function deckViewOf(params) {
-  const guide = params.get("part") === "guide";
-  let tab = guide ? "overview" : params.get("tab");
-  if (tab === "testing") tab = "matchups";
-  if (!DECK_TABS.some(([name]) => name === tab)) {
-    tab = ["field", "group", "gauntlet"].includes(params.get("part")) ? "matchups" : "overview";
-  }
+  const requested = params.get("tab"), section = params.get("part");
+  let tab = "cards", part;
+  if (section === "guide") part = section;
+  else if (DECK_TEST_PARTS.includes(section) || section === "opening") { tab = "analysis"; part = section; }
+  else if (requested === "practice") { tab = "analysis"; part = "opening"; }
+  else if (requested === "matchups" || requested === "testing") { tab = "analysis"; part = "matchups"; }
+  else if (requested === "stats" || requested === "analysis") tab = "analysis";
   const filter = params.get("filter");
-  return { tab, filter: CARD_FILTERS.some(([name]) => name === filter) ? filter : "all",
-    ...(guide ? { part: "guide" } : {}) };
+  return { tab, filter: tab === "cards" && CARD_FILTERS.some(([name]) => name === filter) ? filter : "all",
+    ...(part ? { part } : {}) };
 }
 
-function drawDeck(data, view = { tab: "overview", filter: "all" }) {
+function drawDeck(data, view = { tab: "cards", filter: "all" }) {
   const s = data.summary;
   setTitle(s.title);
   state.cards = new Map();
@@ -101,14 +68,14 @@ function drawDeck(data, view = { tab: "overview", filter: "all" }) {
     savedBox(s.id),                 // editor-deckpage.js: what the save just made did (null otherwise)
     el("div", { class: "deck-top" },
       deckHeader(data),
-      availabilityBanner(data, screen),
+      data.versions.length > 1 ? versionPicker(data, screen) : null,
       warningsBox(deckWarnings(data), "Warnings")),
     tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
-  if (screen.view.part === "guide") reachDeckSection(screen, "sec-guide");
-  if (!state.scroll.has(location.hash)) {
-    if (screen.view.tab === "practice") reachDeckSection(screen, "sec-hands");
-    if (screen.view.tab === "cards" && screen.view.filter !== "all") reachDeckSection(screen, "sec-cards");
+  if (screen.view.part === "guide" || !state.scroll.has(location.hash)) {
+    const section = screen.view.part ? deckPartId(screen.view.part)
+      : screen.view.tab === "cards" && screen.view.filter !== "all" ? "sec-cards" : null;
+    if (section) reachDeckSection(screen, section);
   }
 }
 
@@ -157,7 +124,7 @@ function deckTabStrip(screen) {
 const STACK_ROW = 8;            // px: a stacked .panels grid's row (deck.css), which each panel spans enough of
 const STACK_GAP = 24;           // px under each stacked panel (--s-5)
 
-/** From 1,000 px (iPad landscape, MacBook, QHD) the Stats and Practice tabs' panels sit in columns of very
+/** From 1,000 px (iPad landscape, MacBook, QHD) the Analysis panels sit in columns of very
  * different heights (Land count beside Colour sources): each panel spans as many of the grid's small rows as it's
  * tall (it changes as its details open), and dense flow fills each gap with the next panel that fits, so no
  * column leaves a hole the height of its neighbour. Narrower (one column), the grid is as components.css has it. */
@@ -192,7 +159,11 @@ function stackPanels(root) {
 function selectDeckTab(name, opts = {}) {
   const screen = deckScreen;
   if (!screen || !screen.panels.has(name)) return;
-  if (!opts.initial) delete screen.view.part;
+  const previousTab = screen.view.tab;
+  if (!opts.initial) {
+    const part = DECK_TEST_PARTS.find(part => deckPartId(part) === opts.to);
+    if (part) screen.view.part = part; else delete screen.view.part;
+  }
   if (opts.filter) screen.view.filter = opts.filter;
   screen.view.tab = name;
   for (const button of screen.strip.querySelectorAll("[role=tab]")) {
@@ -203,7 +174,6 @@ function selectDeckTab(name, opts = {}) {
     if (on) revealTab(screen.strip, button);
   }
   for (const [tab, panel] of screen.panels) panel.hidden = tab !== name;
-  for (const banner of document.querySelectorAll(".deck-avail")) banner.classList.toggle("is-on-cards", name === "cards");
   const panel = screen.panels.get(name);
   if (!screen.built.has(name)) {
     screen.built.add(name);
@@ -211,8 +181,17 @@ function selectDeckTab(name, opts = {}) {
   } else if (name === "cards" && opts.filter) {
     redrawCards(screen);
   }
-  drawCharts();
   deckAddress(screen);
+  if (DECK_TEST_PARTS.includes(screen.view.part)) {
+    screen.tests.open = true;
+    screen.loadTests();
+  }
+  if (screen.view.part === "opening") {
+    const opening = panel.querySelector("#sec-practice");
+    if (opening) opening.open = true;
+  }
+  if (name === "analysis" && previousTab !== name) screen.resumeCrosscheck?.();
+  drawCharts();
   if (opts.initial) return;
   if (opts.to) {
     const target = document.getElementById(opts.to);
@@ -238,25 +217,49 @@ function revealTab(strip, button) {
 
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
-  if (name === "overview") return overviewParts(data);
   if (name === "cards") return cardsParts(data, screen);
-  if (name === "stats") return [statsSection(data)];
-  if (name === "practice") return [manualHandsSection(data), practiceSection(data)];
-  return [gauntletSection(data), deckMatchupsPart(data), fieldSection(data), groupSection(data), variantTestsSection(data), crosscheckSection(data)];
+  const checks = statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)]);
+  return [checks, commanderReadiness(data), deckOpponentsSection(data)];
 }
 
-/** Write the tab (and the Cards filter) into the address in place: Back still leaves the deck in one step. */
+function deckPartId(part) {
+  return part === "opening" ? "sec-practice" : `sec-${part}`;
+}
+
+/** Reading saved results and engine capabilities can wait until the collector opens Deck tests. */
+function deckTestsDisclosure(data, screen) {
+  const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
+  let loaded = false;
+  screen.loadTests = () => {
+    if (loaded || !details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
+    loaded = true;
+    add(details, [gauntletSection(data), variantTestsSection(data), deckPodLink(data), crosscheckSection(data),
+      deckMatchupsPart(data), fieldSection(data), groupSection(data)]);
+  };
+  screen.tests = details;
+  details.addEventListener("toggle", () => {
+    if (details.open) {
+      if (loaded) screen.resumeCrosscheck?.();
+      else screen.loadTests();
+    }
+    else if (deckScreen === screen && DECK_TEST_PARTS.includes(screen.view.part)) {
+      delete screen.view.part;
+      deckAddress(screen);
+    }
+  });
+  return details;
+}
+
+/** Keep Back one step from the deck while maintaining links to the selected list and location. */
 function deckAddress(screen) {
   const { path, params } = parseHash();
   if (path !== "deck") return;
-  const { tab, filter } = screen.view;
-  if (tab === "overview") params.delete("tab"); else params.set("tab", tab);
+  const { tab, filter, part } = screen.view;
+  if (tab === "analysis" || filter !== "all") params.set("tab", tab); else params.delete("tab");
   if (tab === "cards" && filter !== "all") params.set("filter", filter); else params.delete("filter");
-  if (tab === "overview" && screen.view.part === "guide") params.set("part", "guide");
-  else params.delete("part");
+  if (part) params.set("part", part); else params.delete("part");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
-  // Refresh both list links after changing the tab or filter, including links opened in another tab.
   for (const [v, link] of screen.versionLinks || []) {
     link.setAttribute("href", versionHref(screen.data, v, screen.view));
   }
@@ -266,11 +269,12 @@ function deckAddress(screen) {
 /** Switch lists at the same destination. Cards drops a filter if the new list has no matches. */
 function versionHref(data, version, {tab, filter, part}) {
   const href = deckHref(data.summary.id, version);
-  if (tab === "overview") return href + (part === "guide" ? "&part=guide" : "");
-  return href + `&tab=${tab}` + (tab === "cards" && filter && filter !== "all" ? `&filter=${filter}` : "");
+  const filtered = tab === "cards" && filter && filter !== "all";
+  return href + (tab === "analysis" || filtered ? `&tab=${tab}` : "")
+    + (filtered ? `&filter=${filter}` : "") + (part ? `&part=${part}` : "");
 }
 
-/** Open a tab of the deck on screen (the banner's Show missing, the Overview's links). */
+/** Open a tab of the deck on screen (the banner's Show missing and other section links). */
 function openDeckTab(name, opts = {}) { selectDeckTab(name, { focus: false, ...opts }); }
 
 
@@ -432,30 +436,6 @@ function deckWarnings(data) {
 }
 
 
-// ----------------------------------------------------------------- overview
-
-/** The Overview tab's readiness, build and evidence panels, stats, key cards, tokens, kit, storage,
- * stand-ins/swaps, usual opponents, and play guide; each part applies its own visibility. */
-function overviewParts(data) {
-  const verdict = data.stats ? statsVerdict(data.stats, data.summary) : null;
-  const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, l]) => l));
-  return [
-    deckNeedsMainCards(data) ? emptyBox("This list has no main-deck cards yet.") : null,
-    verdict ? el("section", { class: "deck-section deck-overview-stats", "aria-label": "At a glance" }, verdict,
-      el("button", { type: "button", class: "btn btn-quiet deck-more-link", text: "Check deck",
-        onclick: () => openDeckTab("stats", { to: "deck-panel-stats" }) })) : null,
-    keyCardsPart(data, total),
-    deckAssemblySection(data),
-    commanderReadiness(data),
-    data.summary.trial ? ptrDeckNotice(data) : null,
-    el("div", { class: "deck-overview-panels" }, deckOverviewStrength(data), deckOverviewCurve(data), deckOverviewSwap(data)),
-    deckTokensChip(data),
-    deckKit(data),
-    productStorageSection(data),
-    deckOpponentsSection(data),
-    guideSection(data)];
-}
-
 /** The deck's key cards as big pictures: its commanders, then its spells. In a 60-card deck that's the
  * most-copied spells (dearest first). In a Commander deck, where every card is a single copy, it's the cards
  * its play guide names most (first named first), then the dearest. A swipe goes from one to the next (the
@@ -467,7 +447,7 @@ function keyCardsPart(data, total) {
     el("div", { class: "deck-section-head" },
       el("h2", { id: "h-key", text: commanders.length ? "Commander and key cards" : "Key cards" }),
       el("button", { type: "button", class: "btn btn-quiet deck-more-link", text: `All ${plural(total, "card")}`,
-        onclick: () => openDeckTab("cards", { to: "deck-panel-cards" }) })),
+        onclick: () => openDeckTab("cards", { filter: "all", to: "sec-cards" }) })),
     el("div", { class: "deck-key-cards" }, lines.map((line) => bigTile(line.card, {
       qty: line.qty, name: line.name, viewerGroup: "key",
       caption: commanders.includes(line) ? "Commander" : `${plural(line.qty, "copy", "copies")} in the deck` }))));
@@ -707,7 +687,11 @@ function cardsParts(data, screen) {
   const improvements = [deckConsideringSection(data), deckEdhrecSection(data), deckSwapsSection(data)].filter(Boolean);
   const improve = improvements.length ? el("section", { class: "deck-section", "aria-labelledby": "h-improve" },
     el("h2", { id: "h-improve", text: "Improve deck" }), improvements) : null;
-  return [heading, screen.cardsBar, list, improve, tokensSection(data), ownedSection(data)];
+  const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, lines]) => lines));
+  return [availabilityBanner(data, screen), heading, screen.cardsBar, list, guideSection(data),
+    keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, deckAssemblySection(data),
+    deckTokensChip(data), deckKit(data), productStorageSection(data),
+    improve, tokensSection(data), ownedSection(data)];
 }
 
 /** The remembered List or Pictures choice; the first time, pictures where the screen is wide. */
@@ -729,7 +713,12 @@ function redrawCards(screen) {
   // A filter with nothing in it isn't offered; one asked for that has nothing shows all.
   if (view.filter !== "all" && !counts.get(view.filter)) view.filter = "all";
   const filters = CARD_FILTERS.filter(([name]) => name === "all" || counts.get(name) > 0);
-  const choose = (patch) => { Object.assign(view, patch); redrawCards(screen); deckAddress(screen); };
+  const choose = (patch) => {
+    delete view.part;
+    Object.assign(view, patch);
+    redrawCards(screen);
+    deckAddress(screen);
+  };
   // A list with no cards (a new idea with an empty decklist): no toolbar, one line and the editor to fill it.
   if (!all.length) {
     clear(screen.cardsBar);
@@ -1120,7 +1109,7 @@ function pairingLinks(halfId, label = "Shuffle it with another half:", marks = n
 
 // ------------------------------------------------------------------ tokens
 
-/** A line on the Overview when the deck's tokens need a look, in the library chip's words ("No Raccoon token ·
+/** A jump to the token details when the deck's tokens need a look, in the library chip's words ("No Raccoon token ·
  * Insect token differs"), a button to the Tokens part on the Cards tab. null when every token is covered (or on
  * the way), or when the deck makes no tokens Scryfall links. A token only for the opponent (E7-S23) isn't one. */
 function deckTokensChip(data) {

@@ -52,6 +52,7 @@ def project(deck, stored, checklist, profile=False):
     reason = (checklist.get("reason") if checklist else None) if not available else None
     recipe = recipe_sha256(checklist["version"], checklist["sections"]) if available else None
     return {"expect": stored.sha256, "checked_on": boxcheck.checked_on(deck), "editable": bool(editable),
+            **({"provisional": True} if available and assembled.provisional(deck) else {}),
             "why_not": reason or (None if editable else "You cannot record a box check for this deck."),
             "recipe_sha256": recipe, "resume_key": resume_key(deck, stored, recipe) if available else None}
 
@@ -139,9 +140,9 @@ def save_box_check(body):
 
     rows enumerate every server-derived physical section row exactly once, with the
     observed quantity. extras name additional cards explicitly. Both original text and
-    canonical recipe receipts must match before row indices are interpreted. One normal
-    deck.save writes only Box checked (and, when printings is given, those cards' parts of the
-    Printings in box line: box_check_printings.py); quantities never enter text or the audit message.
+    canonical recipe receipts must match before row indices are interpreted. A save
+    records Box checked and the printings chosen. A matching count for a provisional
+    box confirms its existing physical recipe. Discrepancies are returned for review.
     """
     data = _parse_body(body)
     profile = _writer(data)
@@ -152,6 +153,7 @@ def save_box_check(body):
     try:
         checked_on = _box_check_today()
         boxcheck.record_date(deck, checked_on)
+        confirmed = assembled.provisional(deck) and not result["missing"] and not result["extra"]
         owned = printings.capacity(inventory.current().collection(stored.space).rows) if picks else {}
         printings_changed = box_check_printings.apply(deck, picks, owned)
         text = decks.render_deck_file(deck)
@@ -160,10 +162,15 @@ def save_box_check(body):
     # A same-day check still verifies its original SHA under the normal write lock.
     # An unchanged deck.save creates neither a row change nor another audit/revision.
     # Printing choices go in the same save, checked as any Printings in box save is.
-    op = inventory.Op("deck.save", {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256})
-    what = (f"Record a box check and printings in box for {deck.title}" if printings_changed
+    params = {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256}
+    if confirmed:
+        params["confirm_box"] = True
+    op = inventory.Op("deck.save", params)
+    what = (f"Confirm the physical box for {deck.title}" if confirmed else
+            f"Record a box check and printings in box for {deck.title}" if printings_changed
             else f"Record a box check for {deck.title}")
     after, summary = apply_op(op, profile, what, _deck_refused(stored.id, deck.title, profile))
     held = after.deck(stored.id)
     return {"saved": bool(summary.changed), "id": stored.id, "revision": held.revision, "sha256": held.sha256,
+            **({"box_confirmed": True} if confirmed else {}),
             "checked_on": checked_on, "recipe_sha256": recipe, "printings_changed": printings_changed, **result}

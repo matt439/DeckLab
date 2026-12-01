@@ -111,9 +111,10 @@ def _choices(seen):
                 or decks.engine_kind(summary) != "commander"):
             continue
         space = permissions._deck_space(summary["id"]) or permissions.HOME
-        out.append({"id": summary["id"], "version": "target", "title": summary["title"],
-                    "target_bracket": summary.get("target_bracket"),
-                    "public": seen.space is not None and space != seen.space})
+        for version in summary["versions"]:
+            out.append({"id": summary["id"], "version": version, "title": summary["title"],
+                        "target_bracket": summary.get("target_bracket"),
+                        "public": seen.space is not None and space != seen.space})
     return sorted(out, key=lambda choice: (choice["title"].casefold(), choice["id"]))
 
 

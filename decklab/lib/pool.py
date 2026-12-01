@@ -108,6 +108,7 @@ class InUse:
     # the rest are ignored (the deck page's "Printings in box out of date")
     recorded: Counter = field(default_factory=Counter)
     recorded_stale: list = field(default_factory=list)
+    provisional: bool = False  # a home box inferred from its older Alternative list
 
 
 @dataclass
@@ -495,7 +496,8 @@ def _built_in_use(space, intact, found, unresolved, warnings, decks_of=None):
                     records[deck_id] = lines
             in_use.append(InUse(deck_id, summary["title"], why, held, standin_warnings,
                                 _count_printings(sections, source, unresolved), standin_names,
-                                printing_version=version, planned_colors=_planned_colors(parsed, sections, why)))
+                                printing_version=version, planned_colors=_planned_colors(parsed, sections, why),
+                                provisional=parsed is not None and assembled.provisional(parsed)))
         finally:
             if decks_of is not None:      # which deck each warning is about (Pool.warning_decks)
                 decks_of.update((text, summary["id"]) for text in warnings[before:])
@@ -724,6 +726,8 @@ def compare(sections, pool, exclude=(), prices=True, listed=False):
         listed_prices.annotate(rows, totals, sections, lambda n: _canonical(n, "decklist", {}),
                                (result["rate"], result["rate_date"]), code)
     own = [d for d in pool.in_use if d.id in exclude]
+    if any(d.provisional and (d.id in exclude or not need.keys().isdisjoint(d.cards)) for d in pool.in_use):
+        result["provisional_box"] = True
     # Which printing the space has of each named one (E2-S30). None at all while the deck's own
     # Printings in box record is out of date: the names its ignored parts cover aren't kept.
     if listed and rows and not any(d.recorded_stale for d in own):

@@ -258,14 +258,14 @@ def _texts(plan, profile, kit=None, chosen=None):
         guard.require(profile, "deck.edit", parsed)
         fields = {"status": "built"}
         fields.update(kit.get(item["id"], {}))
-        if parsed.owned:
-            fields["built_version"] = item["version"]
-        elif parsed.built_version is not None:
-            fields["built_version"] = None
         draft = drafts._read_draft({"fields": fields}, stored.kind, parsed)
         if draft.blocks:
             raise drafts._blocks_error(draft.blocks)
         decks.apply_edit(parsed, None, None, draft.fields, saving._today(), drafts._bracket_names())
+        # The fingerprint and confirmation cover this physical list selection.
+        built_version = item["version"] if parsed.owned else None
+        if parsed.built_version != built_version:
+            decks.set_built_version(parsed, built_version)
         participant = participants[item["id"]]
         try:
             assembled.install(parsed, item["version"], assembly_sections.selected_sections(plan, item["id"]),

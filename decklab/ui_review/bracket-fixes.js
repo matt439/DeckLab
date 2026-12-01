@@ -22,7 +22,7 @@ function projected(base,mode,receipt){
 
 run('bracket-fixes',async review=>{
   review.report.results=[];
-  review.report.scope='Synthetic counted-floor plans and safe/unsafe/unknown replacement adapters; actual Overview/Stats choices and ordinary editor Test-this-change entry. Backend math/privacy has separate fixtures. No save or simulation start.';
+  review.report.scope='Synthetic counted-floor plans and safe/unsafe/unknown replacement adapters in Analysis, with the ordinary editor Test-this-change entry. Backend math/privacy has separate fixtures. No save or simulation start.';
   for(const mode of ['choices','overlap','unknown','outsider','test'])for(const theme of ['light','dark'])
     for(const width of (review.options.smoke?[393]:[393,820,1440])){
       const spec={mode,theme,width,height:900,coarse:width<1000};
@@ -45,9 +45,8 @@ run('bracket-fixes',async review=>{
               {name:'Synthetic unchecked replacement',card:null,free:1,here:1,max_qty:1,fit:'unknown',after_minimum:null,one_swap_legal:false,fit_note:'The counted minimum is unknown.'}]}});
         });
         await page.route('**/api/variant/estimate?*',route=>route.fulfill({status:200,json:{available:false,opponents:0,reason:'Synthetic read-only review'}}));
-        const tab=['choices','unknown'].includes(mode)?'stats':'overview';
-        await page.goto(review.pageUrl(`/#/deck?id=${ID}&tab=${tab}`,theme),{waitUntil:'domcontentloaded'});
-        const root=page.locator(tab==='stats'?'#sec-stats .bracket-fixes':'.commander-readiness .bracket-fixes');await root.waitFor({state:'visible'});
+        await page.goto(review.pageUrl(`/#/deck?id=${ID}&tab=analysis`,theme),{waitUntil:'domcontentloaded'});
+        const root=page.locator(['choices','unknown'].includes(mode)?'#sec-stats .bracket-fixes':'.commander-readiness .bracket-fixes');await root.waitFor({state:'visible'});
         if(mode==='unknown'){
           assert((await root.innerText()).includes('cannot be checked'));assert.equal(await root.getByRole('button',{name:'Free replacements',exact:true}).count(),0);
         }else{

@@ -96,10 +96,10 @@ class QuickEditorUiTests(unittest.TestCase):
           assert.equal(details.getAttribute('open'), null);
           input('f-archetype', 'Elves and ramp');
           assert.equal(document.getElementById('f-player'),null);
-          button(document.getElementById('f-built_version').parentNode, 'Alternative list').click();
+          assert.equal(document.getElementById('f-built_version'), null, 'Only Pack decks changes a built box to another list');
           main.querySelector('[data-focus="field:sleeves:green"]').click();
           main.querySelector('[data-focus="field:deck_box:box"]').click();
-          same(draftBody().fields, {archetype:'Elves and ramp',built_version:'owned',sleeves:'green',deck_box:'box'});
+          same(draftBody().fields, {archetype:'Elves and ramp',sleeves:'green',deck_box:'box'});
           assert.equal(draftBody().lists, undefined);
         """)
 
@@ -219,7 +219,7 @@ class QuickEditorUiTests(unittest.TestCase):
           begin({id:'other/casual/sample',space:'other',
             fields:{status:'built',archetype:'Elves',built_version:'target'}});
           assert(document.getElementById('f-archetype'));
-          assert(document.getElementById('f-built_version'));
+          assert.equal(document.getElementById('f-built_version'), null);
           assert.equal(document.getElementById('f-player'), null);
           assert.equal(main.querySelector('[data-kit="sleeves"]'), null);
           assert.equal(main.querySelector('[data-kit="deck_box"]'), null);

@@ -302,6 +302,27 @@ class TestCache(unittest.TestCase):
         self.assertTrue(self.run_cached(other)["cached"])
         self.assertEqual(self.run_cached(other)["cache_key"], first["cache_key"])
 
+    def test_v6_annotated_baseline_survives_drill_retirement(self):
+        # Captured v6 cache address for this fixture before the category drill was retired.
+        key = "eb8c694cdb84a9c5144be2500090abb9ef78ab3d"
+        source = "Deck\n10 Forest\n4 Llanowar Elves #Ramp\n"
+        original = {"cache_key": key, "version": 6, "land_trials": {"cuts": ["Llanowar Elves"]},
+                    "definitions": {"castability": "Colour waits", "category_casts": "Category timing"},
+                    "results": {"play": {"mulligans": {"rate": .2}, "categories": [{"name": "Ramp"}]}}}
+        path = self.dir / f"{key}.json"
+        path.write_text(json.dumps(original), encoding="utf-8")
+        with mock.patch.object(goldfish.runs, "simulate", side_effect=AssertionError("cache miss")):
+            saved = self.run_cached(source, games=10, turns=2)
+        self.assertTrue(saved["cached"])
+        self.assertEqual(saved["results"]["play"], {"mulligans": {"rate": .2}})
+        self.assertEqual(saved["definitions"], {"castability": "Colour waits"})
+        self.assertNotIn("land_trials", saved)
+        self.assertEqual(json.loads(path.read_text(encoding="utf-8")), original)
+        for invalid in ({"definitions": []}, {"results": None}, {"results": {"play": 1}}):
+            with self.subTest(invalid=invalid):
+                path.write_text(json.dumps({**original, **invalid}), encoding="utf-8")
+                self.assertIsNone(goldfish.saved_result(key, self.dir))
+
     def test_damaged_file_is_recomputed_and_refresh(self):
         first = self.run_cached()
         path = self.dir / f"{first['cache_key']}.json"

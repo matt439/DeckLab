@@ -7,6 +7,15 @@ const FP_KEY = /^[0-9a-f]{64}$/;
 
 function fpHref(key = null) { return "#/forge-pods" + (key ? `?key=${encodeURIComponent(key)}` : ""); }
 
+function deckPodLink(data) {
+  if (data.summary.kind !== "commander") return null;
+  const query = new URLSearchParams({ deck: data.summary.id, v: data.version });
+  return el("section", { class: "deck-section", id: "sec-pod", "aria-labelledby": "h-pod" },
+    el("h2", { id: "h-pod", text: "Four-player Commander pod" }),
+    el("p", { class: "sub", text: "Test this list against three other decks with Forge. Seats rotate between games." }),
+    el("a", { class: "btn", href: `${fpHref()}?${query}`, text: "Choose a pod" }));
+}
+
 function fpHere(ctx) {
   return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.root.isConnected &&
     ctx.address === location.hash;
@@ -132,11 +141,15 @@ function fpUrl(ctx) {
 async function showForgePods(params, token) {
   const root = el("div", { class: "fp-page" });
   clear($("#main")).append(root);
+  const key = params.get("key") || null;
+  const origin = !key && params.get("deck") ? { id: params.get("deck"), version: params.get("v") || "target" } : null;
   const ctx = { root, token, profile: state.profile?.id, address: location.hash,
-    key: params.get("key") || null, answer: null, selected: ["", "", "", ""], games: FP_GAMES[0],
+    key, answer: null, selected: [origin ? fpChoiceKey(origin) : "", "", "", ""], games: FP_GAMES[0],
     selectedControls: [], lineup: "", plan: null, busy: false, uncertain: false, initialized: false, watcher: null,
     choicesSignature: null, lineupsSignature: null };
-  add(root, [crumb("#/matchups", routeFor("matchups").label), pageHead({ title: "Simulate a four-player pod",
+  const back = origin ? crumb(`${deckHref(origin.id, origin.version)}&tab=analysis&part=pod`, "Deck analysis")
+    : crumb("#/matchups", routeFor("matchups").label);
+  add(root, [back, pageHead({ title: "Simulate a four-player pod",
     description: "Test four Commander decks together with Forge's AI." })]);
   if (ctx.key && !FP_KEY.test(ctx.key)) {
     root.append(errorBox("This pod couldn't be opened", new ApiError(404, "That link is not a pod run's address."), null,

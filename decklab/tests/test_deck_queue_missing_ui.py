@@ -22,6 +22,7 @@ SETUP = PAGE + """
   api = async (path, options = {}) => {
     if (path === '/api/decks') return {decks: []};
     if (path.startsWith('/api/deck/swaps')) return {cards: []};
+    if (path === '/api/product?stem=fdn-beginner-box') return {status: 'owned', intact: 'yes', can_change: false};
     const body = options.body ? JSON.parse(options.body) : null;
     calls.push([path, body]);
     if (path === '/api/shopping/queue/missing') return JSON.parse(JSON.stringify(review));
@@ -151,6 +152,20 @@ class DeckQueueMissingUiTests(unittest.TestCase):
           assert(!buttonText(sheet(), 'Copy missing for this list'));
           assert(buttonText(sheet(), 'Check copies at home'));
           same(calls, []);
+        """)
+
+    def test_provisional_box_qualifies_the_quantity_through_queue_review(self):
+        self.run_js("""
+          state.may = admin; state.profile.role = 'admin';
+          const page = makePage(); page.owned.provisional_box = true;
+          showMissing(page); openRecorded();
+          assert(sheet().textContent.includes('Check the physical box'));
+          assert(!buttonText(sheet(), 'Refresh availability'));
+          assert(!buttonText(sheet(), 'Copy missing for this list'));
+          review.warnings = ['Check those copies before buying.'];
+          queueButton().click(); await settle();
+          assert(sheet().textContent.includes(review.warnings[0]));
+          assert(buttonText(sheet(), 'Queue 2 copies (Ready to buy)'));
         """)
 
     def test_old_sheet_cannot_submit_as_another_profile_or_after_its_deck_redraws(self):

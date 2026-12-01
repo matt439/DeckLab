@@ -1,4 +1,4 @@
-"""Commander/copy-category/colour-wait metrics preserve physical play choices and integer merging."""
+"""Commander and colour-wait metrics for the retained mana and opening-hand simulation."""
 import json
 import unittest
 
@@ -49,20 +49,6 @@ class CastMetricTests(unittest.TestCase):
         for setup in a["results"]:
             for key in ("mulligans", "land_drops", "stuck", "flood", "colours", "mana_used", "first_big", "castability"):
                 self.assertEqual(a["results"][setup][key], b["results"][setup][key], (setup, key))
-        categories = {row["name"]: row for row in b["results"]["play"]["categories"]}
-        self.assertEqual((categories["Ramp"]["cards"], categories["Plan"]["cards"]), (2, 14))
-        self.assertTrue(all(chance == 0 for turn in categories["Mana"]["by_turn"] for chance in turn["at_least"]))
+        self.assertNotIn("categories", b["results"]["play"])
+        self.assertNotIn("land_trials", b)
         json.dumps(b, allow_nan=False)
-
-    def test_unresolved_category_is_unknown_and_nested_integer_counts_merge(self):
-        sections = base.parse("Deck\n10 Forest\n1 Llanowar Elves #Plan\n1 Unknown fixture spell #Plan\n")
-        model, _ = goldfish.compile_deck(sections, "constructed")
-        engine = goldfish._Engine(model)
-        first = goldfish._play_games(engine, "play", 2, 1, base.NoShuffle(), False)
-        second = goldfish._play_games(engine, "play", 2, 1, base.NoShuffle(), False)
-        goldfish.engine._add_counts(first, second)
-        category = cast_metrics.summary(first["casts"], model, 2, 2, _share)["categories"][0]
-        self.assertFalse(category["checked"])
-        self.assertIsNone(category["by_turn"])
-        for turn in (1, 2):
-            self.assertEqual(sum(row[turn] for row in first["casts"]["category_casts"][0]), 2)

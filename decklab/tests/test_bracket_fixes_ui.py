@@ -74,9 +74,9 @@ class BracketFixUiTests(unittest.TestCase):
 
     def test_canonical_address_and_same_deck_tab_switch_keep_current_controls_usable(self):
         self.run_js(r'''
-          const root=show();location.hash='#/deck?id=commander%2Ftest&tab=stats';choose(root,0);assert(!free(root).disabled);
+          const root=show();location.hash='#/deck?id=commander%2Ftest&tab=analysis';choose(root,0);assert(!free(root).disabled);
           free(root).click();await flush();assert.equal(requests.length,1);
-          location.hash='#/deck?id=commander%2Fother&tab=stats';choose(root,1);assert(!root.querySelectorAll('input')[1].checked);
+          location.hash='#/deck?id=commander%2Fother&tab=analysis';choose(root,1);assert(!root.querySelectorAll('input')[1].checked);
         ''')
 
     def test_checked_identity_swap_changes_only_the_selected_section(self):

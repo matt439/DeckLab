@@ -355,8 +355,9 @@ def create_deck(body):
     """POST /api/decks {"profile", "title", "kind" | "from", "space"?, "fields"?, "lists"?}: a new deck.
 
     From scratch ("kind": casual or commander) or "Save as a new deck" from
-    any library deck ("from": a product deck, Beginner Box half or pairing;
-    the kind follows it). lists holds only "target" (default: the source's
+    any visible library deck ("from"; the kind follows it). A proposed edit supplies
+    its source list in from_version (target or owned) so existing printings are preserved.
+    Its new idea gets its own notes. lists holds only "target" (default: the source's
     list, or empty). fields: archetype, status (default idea), sleeves and deck_box (a building or
     built deck's: an accessory id, or free text) and, for Commander, target_bracket
     (default 2). space (lib/spaces.py) is whose deck it is: "home" or a
@@ -373,8 +374,9 @@ def create_deck(body):
     warning_cards (as check_draft's), stale_tables and deck (edit_view)."""
     data = _parse_body(body)
     profile = _writer(data)
-    _keys(data, ("profile", "title"), ("kind", "from", "space", "fields", "lists"))
-    return write_new_deck(plan_new_deck(data, profile))
+    _keys(data, ("profile", "title"), ("kind", "from", "from_version", "space", "fields", "lists"))
+    # A copied proposal can later be made public separately from the deck it was tried on.
+    return write_new_deck(plan_new_deck(data, profile, notes="" if "from_version" in data else None))
 
 
 def plan_new_deck(data, profile, notes=None):

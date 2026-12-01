@@ -53,8 +53,8 @@ function editorImportCounts(sections) {
   return counts;
 }
 
-function editorImportChoices(ed, sections, answer = {}, linked = false) {
-  const fromSource = linked && ed.mode === "new" && Object.values(ed.lists).every(lines => !lines.length);
+function editorImportChoices(ed, sections, answer = {}) {
+  const fromSource = ed.mode === "new" && Object.values(ed.lists).every(lines => !lines.length);
   const identity = editorImportIdentity(ed, fromSource ? (sections.Commander || []) : undefined);
   const base = editorImportCounts(ed.lists), anticipated = new Map(base);
   const rows = [];

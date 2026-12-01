@@ -360,6 +360,8 @@ Casual: tiles in groups, a filter segmented control and a filter icon button; on
 
 ### Deck page (drawn in the earlier round, and on the iPad)
 
+The current deck page uses **Cards** for the list, guide and box, and **Analysis** for the checks and tests. The drawing below records the earlier layout. [Current deck page](../README.md#a-decks-page)
+
 Lab: the detail pane promoted to full width, optionally with a 280 px deck rail from 1280 px. Toolbar (previous/next, deck id, Full page, Packing plan, Edit deck), 5 px stripe, 184 px art hero with the white title, the tint band with chips (format, pips, status, Played by, "Last changed"), tabs (Overview, Cards, Matchups, Notes; current tab a 3 px accent underline). Overview: Forge field, Availability, Mana curve (bars in the deck's stripe colours as a top-to-bottom gradient), Latest swap test, Key cards. Casual: today's deck page with P1 tokens, plus a Forge card between Availability and Mana curve.
 
 iPad landscape: about 380 px of chrome on an 820 px screen is too much. Drop the toolbar row: previous/next become 44 px white circles over the art's top-left with "1 of 13", the actions sit over the art's bottom-right (Edit deck with a 2 px white ring so it reads on art), the hero is 148 px, the deck id moves into the tint band. Play matchups moves into the Forge panel's header as a 44 px secondary. Keep the Latest swap test panel (the iPad drawing left it out). On the first deck, "previous" is either disabled or names the deck it goes to.

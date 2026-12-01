@@ -962,7 +962,7 @@ function libDetailForge(d) {
       freshnessBadge(n.tested, { size: "panel" })),
     rangeBar(n.rate, { axis: true, decorative: true }),
     n.partial && n.of ? el("p", { class: "lib-detail-forge-note", text: `Against ${num(n.counted)} of the ${plural(n.of, "deck")} in the field so far.` }) : null,
-    el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id, n.version)}&part=field`, text: "Field view" }));
+    el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id, n.version)}&tab=analysis&part=field`, text: "Field view" }));
 }
 
 /** The order the lab's rows show in (home first, then each person's; Commander then 60-card; Built, Building,

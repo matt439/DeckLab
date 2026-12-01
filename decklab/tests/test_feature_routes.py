@@ -168,6 +168,9 @@ class FeatureRouteTests(ServerTestCase):
                 self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}',
                                  headers=dict(WRITE, Origin=f"http://127.0.0.1:{self.port}"))
 
+    def test_one_basic_trial_route_is_retired(self):
+        self.assertError("/api/goldfish/what-if", 404, method="POST", body=b'{"profile":"matt"}')
+
     def test_at_the_table_routes_are_retired(self):
         for path in ("play", "play/pairs", "commander-night/lineup", "play/sideboard-preview", "play/sideboard-tests"):
             with self.subTest(path=path):

@@ -74,8 +74,8 @@ class OwnPrintingUiTests(unittest.TestCase):
           const elfBody = section.querySelectorAll('tbody').find((b) => b.textContent.includes('Elf'));
           assert(!elfBody.textContent.includes('printing ('), elfBody.textContent);
           // The banner and the totals don't change with the note.
-          const plain = availabilityBanner(makePage(), {view: {tab: 'overview'}}).textContent;
-          assert.equal(availabilityBanner(page, {view: {tab: 'overview'}}).textContent, plain);
+          const plain = availabilityBanner(makePage(), {view: {tab: 'cards'}}).textContent;
+          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}).textContent, plain);
         """)
 
     def test_a_viewer_who_may_not_see_the_collection_gets_no_note(self):

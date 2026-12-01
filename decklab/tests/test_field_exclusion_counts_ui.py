@@ -148,8 +148,8 @@ class FieldExclusionCountsUiTests(unittest.TestCase):
 
     def test_existing_field_fetch_supplies_the_note_without_loading_membership(self):
         self.run_js("""
-          const data=makePage();location.hash=deckHref(data.summary.id)+'&tab=matchups';
-          deckScreen={data,view:{tab:'matchups'}};
+          const data=makePage();location.hash=deckHref(data.summary.id)+'&tab=analysis&part=field';
+          deckScreen={data,view:{tab:'analysis',part:'field'}};
           api=async path=>{calls.push(path);return fieldAnswer({rating:rated({manual_excluded:1}),
             opponents:[{id:'casual/other',title:'Other',games:200,rate:{value:.6,low:.4,high:.8}}],
             forge:{ready:false}});};

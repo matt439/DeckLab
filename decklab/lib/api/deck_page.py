@@ -25,7 +25,6 @@ from .deck_aliases import metadata
 from .common import _jsonable, _public, _scrub, _unique
 from .forge_runs import _deck_matchups
 from .guide import departed_cards, playing_guide
-from .keep_rule import view as keep_rule_view
 from .library import (_deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
                       viewer_decks_revision)
 from .practice import _deck_practice
@@ -150,7 +149,8 @@ def _index_counts(summary, p, warnings):
             warnings.append(f"{inventory_paths.place(summary['source'])}: {_public(e)}")
             result = None
         missing[version] = result["totals"]["missing"] if result else None
-        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"])
+        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"]
+                                  and not result.get("provisional_box"))
         waiting[version] = (sum(qty for r in result["rows"] for _, qty in pool.row_labels(r)["on_the_way"])
                             if result else None)
         if version == "target":
@@ -554,17 +554,11 @@ def deck_view(deck_id, version="target", omit=()):
     paired with its Substitutes line; None for a deck with no Play-now list, a product or a
     pairing. It comes from the lists and the prose alone, so every viewer of the deck gets it.
 
-    keep_rule is Deal a hand's keep rule (keep_rule.view: the practice games' land ranges by hand
-    size, the free multiplayer seven's, and their sources), read-only and the same for every
-    viewer; None when it can't be loaded. Each Deck line also has "keep_land" (the rule counts it
-    as a land: a land, or a spell // land card), absent for a name that isn't a Scryfall card.
-
     practice is what goldfish() would answer when that needs no run: a saved
-    result ({"status": "done", "result"}) or a deck too small to deal from
-    ({"status": "error", "error"}), so the page shows the practice-hand part
-    whole in the same pass and nothing below it moves later. It's None when
-    the games haven't been played yet (the page asks goldfish(), which starts
-    them) and for a Beginner Box half, which is only played in a pairing.
+    result ({"status": "done", "result"}) or a deck too small to model
+    ({"status": "error", "error"}). Analysis uses this for opening-hand and
+    mana estimates. It is None when the sample hasn't been run and for
+    a Beginner Box half, which is only played in a pairing.
 
     The kit's warnings (too few sleeves, a deck box used too often; sleeves
     other decks also use are fine) are added to warnings; info holds what
@@ -652,8 +646,7 @@ def deck_view(deck_id, version="target", omit=()):
             if line.set:
                 sets[line.set] += line.quantity
     deck_sets = [s for s, _ in sets.most_common()]
-    # The main deck's lines say whether the practice-hand keep rule counts them as lands (E4-S09).
-    lines = {name: [_line_json(line, name, warnings, deck_sets, keep_land=name == "Deck") for line in section]
+    lines = {name: [_line_json(line, name, warnings, deck_sets) for line in section]
              for name, section in sections.items()}
     stats = _deck_stats(sections, decks.engine_kind(summary), warnings)
     from . import bracket_fixes
@@ -669,7 +662,7 @@ def deck_view(deck_id, version="target", omit=()):
         else:
             try:
                 result = pool.owned_vs_needed(deck_id, version, pool=p)
-                confirmed = not result["unresolved"] and not result["warnings"]
+                confirmed = not result["unresolved"] and not result["warnings"] and not result.get("provisional_box")
                 owned = _owned_json(result, p)
                 owned["availability_confirmed"] = confirmed
                 from .reprints import enrich
@@ -694,8 +687,6 @@ def deck_view(deck_id, version="target", omit=()):
     answer = {
         "summary": _named_by_id(summary), "version": version, "versions": list(summary["versions"]),
         "sections": lines, "stats": stats, "practice": _deck_practice(summary, sections),
-        # Deal a hand's keep rule (E4-S09): the practice games' land ranges and their source.
-        "keep_rule": keep_rule_view(),
         "guide": playing_guide(deck_file),
         "usual_opponents": usual_opponents(deck_id),
         "swaps": view_swaps(deck_file),

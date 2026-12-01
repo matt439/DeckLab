@@ -32,7 +32,7 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           assert.equal(part.querySelectorAll('a').length,1);assert(part.textContent.includes('2 x Alpha held in this product'));
           assert(part.textContent.includes('4 x Beta held in this product'));assert(!part.textContent.includes('Ready'));
           assert(!part.textContent.includes('Unverified'));assert(part.textContent.includes("browser's Back"));
-          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id));
           for(const intact_product of [null,[],{}, {...product,title:''},{...product,deck_id:'casual/guess'},
             {...product,deck_id:'product/a?extra=1'},{...product,id:12},{...product,title:'Bad\nname'}]) {
             assert.equal(packIntactProduct(holder({intact_product})),null);
@@ -41,12 +41,12 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           assert.equal(view.results.querySelectorAll('.pack-intact-products').length,1);
         ''')
 
-    def test_primary_review_arms_only_a_deep_copied_recipe_and_navigates_to_supplied_overview(self):
+    def test_primary_review_arms_only_a_deep_copied_recipe_and_navigates_to_product_cards(self):
         self.run_js(r'''
           location.hash='#/assembly?deck=casual%2Fa&version=owned';const origin=location.hash;
           const data=chosenPlan(),view=await openProductPlan(data),expected=recipe(),before=JSON.stringify(data);
           const event=primary(reviewLink(view));assert(event.defaultPrevented);
-          assert.equal(location.hash,deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(location.hash,deckHref(product.deck_id));
           same(packProductReviewReturn,{profile:'matt',hash:origin,recipe:expected});
           assert.notEqual(packProductReviewReturn.recipe,view.selected);assert.notEqual(packProductReviewReturn.recipe[0].sideboard,view.selected[0].sideboard);
           view.selected[0].sideboard.Beta=3;assert.equal(packProductReviewReturn.recipe[0].sideboard.Beta,1);
@@ -59,7 +59,7 @@ class AssemblyProductReviewUiTests(unittest.TestCase):
           const view=await openProductPlan(productPlan({rows:[row({held_elsewhere:[holder(),holder({intact_product:other})]})]}));
           const part=view.results.querySelector('.pack-intact-products');assert.equal(part.querySelectorAll('a').length,1);
           assert(part.textContent.includes('4 x Alpha held in this product'));
-          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id)+'&tab=overview');
+          assert.equal(reviewLink(view).getAttribute('href'),deckHref(product.deck_id));
         ''')
 
     def test_back_fetches_fresh_choices_then_preview_once_without_showing_get_default_allocations(self):

@@ -21,8 +21,8 @@ SETUP = PAGE + """
     counts:{included:3,opponents:2,manual_excluded:1},complete:true,error:null,...extra});
   api=async path=>{calls.push(path);return answer();};
   const mount=(data=makePage())=>{
-    clear(main);location.hash=deckHref(data.summary.id,data.version)+'&tab=matchups';
-    deckScreen={data,view:{tab:'matchups'}};
+    clear(main);location.hash=deckHref(data.summary.id,data.version)+'&tab=analysis&part=field';
+    deckScreen={data,view:{tab:'analysis',part:'field'}};
     const details=fieldMembership(data);main.append(details);return details;
   };
   const expand=details=>{details.open=true;details.fire('toggle');};
@@ -96,8 +96,8 @@ class FieldMembershipUiTests(unittest.TestCase):
           let ctx;const original=fvDraw;fvDraw=(owner,a)=>{ctx=owner;original(owner,a);};
           api=async path=>{calls.push(path);return path.startsWith('/api/field/membership')?answer():
             {format:'Constructed',opponents:[]};};
-          const data=makePage();location.hash=deckHref(data.summary.id)+'&tab=matchups';
-          deckScreen={data,view:{tab:'matchups'}};
+          const data=makePage();location.hash=deckHref(data.summary.id)+'&tab=analysis&part=field';
+          deckScreen={data,view:{tab:'analysis',part:'field'}};
           const section=fieldSection(data);main.append(section);await settle();
           const details=section.querySelector('.fv-membership');assert(details);
           assert(section.textContent.includes("There's no other Constructed deck"));

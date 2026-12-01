@@ -34,8 +34,11 @@ def _read(value):
         raw = json.loads(value, object_pairs_hook=_object)
     except (ValueError, TypeError, RecursionError) as error:
         raise AssembledError(f"The Assembled header is not valid JSON: {error}") from None
-    if not isinstance(raw, dict) or set(raw) != {"version", "sections"} or raw["version"] not in VERSIONS:
+    if (not isinstance(raw, dict) or set(raw) - {"version", "sections", "provisional"}
+            or raw.get("version") not in VERSIONS or "sections" not in raw):
         raise AssembledError("Assembled needs a list version and section snapshots")
+    if "provisional" in raw and (raw["provisional"] is not True or raw["version"] != "owned"):
+        raise AssembledError("Only a box inferred from the Alternative list can be provisional")
     sections = raw["sections"]
     if not isinstance(sections, dict) or not sections or set(sections) - set(SECTIONS):
         raise AssembledError("Assembled has invalid deck sections")
@@ -60,7 +63,7 @@ def _read(value):
             result[section] = parsed
     if count > 2000 or copies > 20000 or not result.get("Deck"):
         raise AssembledError("Assembled needs a main deck within the supported card limits")
-    return {"version": raw["version"], "sections": clean_sections(result)}
+    return {**raw, "sections": clean_sections(result)}
 
 
 def get(deck):
@@ -73,11 +76,13 @@ def get(deck):
     return result
 
 
-def _value(version, sections):
-    return json.dumps({"version": version, "sections": {
+def _value(version, sections, *, provisional=False):
+    record = {"version": version, "sections": {
         key: [format_line(line, category=False) for line in lines]
-        for key, lines in clean_sections(sections).items()}},
-        ensure_ascii=False, separators=(",", ":"))
+        for key, lines in clean_sections(sections).items()}}
+    if provisional:
+        record["provisional"] = True
+    return json.dumps(record, ensure_ascii=False, separators=(",", ":"))
 
 
 def generation(deck):
@@ -96,8 +101,8 @@ def _set_header(deck, field, value):
         deck.header.append(HeaderField(field, value))
 
 
-def install(deck, version, sections, *, force=False):
-    value = _value(version, sections)
+def install(deck, version, sections, *, force=False, provisional=False):
+    value = _value(version, sections, provisional=provisional)
     parsed = _read(value)
     if deck.kind != "commander" and parsed["sections"].get("Commander"):
         raise AssembledError("A casual deck cannot assemble a Commander section")
@@ -129,6 +134,14 @@ def version(deck):
     return snapshot["version"] if snapshot else "owned" if deck.owned and deck.built_version != "target" else "target"
 
 
+def provisional(deck):
+    """Home boxes whose only physical record is an older Alternative list await a box check."""
+    if deck.space != "home" or deck.status != "built":
+        return False
+    snapshot = get(deck)
+    return snapshot.get("provisional", False) if snapshot else bool(deck.owned and deck.built_version != "target")
+
+
 def sections(deck):
     if deck.status != "built":
         return {}
@@ -149,5 +162,6 @@ def key(deck):
     serial = generation(deck)
     if not snapshot and not serial:
         return None
-    value = _value(snapshot["version"], snapshot["sections"]) if snapshot else None
+    value = (_value(snapshot["version"], snapshot["sections"], provisional=snapshot.get("provisional", False))
+             if snapshot else None)
     return hashlib.sha256(json.dumps([serial, value], separators=(",", ":")).encode()).hexdigest()

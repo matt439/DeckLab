@@ -42,8 +42,8 @@ guards preserve Show, Close and Back without a new list read or stale takeover.
 cover these contracts alongside the retained native title-search tests.
 
 `commander-readiness.js` follows `stats.js`. `commanderReadiness(data)` is the
-first Commander Overview section, and `commanderDataNote(bracket)` renders the
-same actual source dates and freshness note there and in the Stats panel. Both
+Commander readiness summary in Analysis, and `commanderDataNote(bracket)` renders the
+same source dates and freshness note in the readiness summary and detailed Commander checks. Both
 read the displayed list's stats, never inventory; card names use the existing
 viewer helpers. Their wording distinguishes the declared aim from a detected
 minimum and incomplete checks.
@@ -190,7 +190,7 @@ and kept unless changed; its own box isn't counted against it), and its stand-in
 physical markers. Sheets close on plan, route, person and away-lock changes;
 late work checks the original viewer, route and plan. Anonymous spare markers
 have required card-task ticks; optional kit and token ticks stay optional.
-`deck-standins.js` supplies the inventory-visible mappings. Overview links to
+`deck-standins.js` supplies the inventory-visible mappings. Cards links to
 the represented card's rules; the printed play sheet records the text mapping.
 
 A built ordinary participant may expose `take_apart` from its saved physical
@@ -337,11 +337,11 @@ say where the stand-in goes ("Stand-in", "Play now", "Owned"), else as a
 bullet. The deck page's Missing filter puts the substitute count beside each
 eligible card. Its candidate sheet links into the editor (`&swap=<name>`) only
 when the Alternative list is short of the card too; the Alternative list's
-Overview and Cards tab show "Swaps from the Planned list" to every viewer of
+Cards tab shows "Swaps from the Planned list" to every viewer of
 the deck, with "Edit notes" (`&tab=notes`) for whoever may change it. Late
 answers check the editor, route and person.
 
-`product-storage.js` supplies the product Overview's inventory-visible storage
+`product-storage.js` supplies the product deck's inventory-visible storage
 state and preview/confirm sheet. Its opaque review token binds both revisions;
 successful saves keep warnings visible until Done refreshes the deck page.
 `accessory-pictures.js` follows `accessories.js`: local photo selection, preview,
@@ -672,7 +672,7 @@ Groups wired so far:
 
 | Page | Groups |
 |---|---|
-| Deck page | the decklist (`deck`), the stand-ins sheet and the Alternative list's swaps (`deck-swaps`), the Overview's key cards (`key`), the test hand (`hand`), the play guide's names (`guide`, opened with each card once), other card names drawn with `cardLink` (`names`; `owned-table` for the price table) |
+| Deck page | the decklist (`deck`), the stand-ins sheet and the Alternative list's swaps (`deck-swaps`), the key cards (`key`), the play guide's names (`guide`, opened with each card once), other card names drawn with `cardLink` (`names`; `owned-table` for the price table) |
 | Matchups | the pair page's per-card tables (`matchup-cards-0`/`-1`), its casts tables (`matchup-casts-0`/`-1`) and its AI-limits names |
 | Compare decks | each side's mana-curve bar cards (`compare-0`/`-1`) |
 | Library | the picture picker's cards (`cover`; its Automatic tile opens the viewer at its card's own tile) |
@@ -708,7 +708,7 @@ resulting rows, additional-copy state and affected deck tables.
 
 ## The deck page's address
 
-`#/deck?id=<deck id>&v=target|owned[&tab=overview|cards|stats|practice|matchups][&filter=all|missing|coming|held]` (deck.js `deckViewOf`, `deckAddress`). The tab and the Cards tab's filter change in place (`history.replaceState`), so Back leaves the deck rather than stepping through its tabs; an old `?part=field` (or `?part=gauntlet`) opens Simulate, the tab whose key is still `matchups` (`?tab=testing` opens it too; E3-S35, 2026-11-03). Link to a part with `openDeckTab(name, {filter, to})` on the page, or with the address from elsewhere. `GET /api/deck` takes `omit=matchups` (the answer's slowest part, its `matchups` left out): the page asks with it unless it opens on Simulate, and the Simulate tab fetches them when it first opens. `GET /api/deck/cards` is the light read of a deck's cards (the picture picker's), `GET /api/deck/find` the editor's finder.
+`#/deck?id=<deck id>&v=target|owned[&tab=cards|analysis][&filter=all|missing|coming|held|lent]` opens the selected list. Cards is the default. Preserve its filters and the selected list when following a link to a deck section. Tab selection updates the address in place so Back returns to the previous page. Earlier Overview and guide links open Cards. Older Stats, Practice and testing links open Analysis at the relevant checks, opening model or deck tests. Keep the two buttons in a single keyboard-operable tablist with labelled panels. [Deck routing and tab controls](web/deck.js)
 
 The head uses a compact library-picture/title row on neutral ground (`deckHeadCover`, `deckColourPieces`), with semibold reading type, pips and a small identity stripe. The picture is hidden below 600px and 88px wide in the lab. From 1000 to 1280px the title keeps its full row and actions wrap beneath it; larger widths place actions beside it. Neither title nor controls overlay art. Image failure removes only the picture. More's "Change library picture." opens `openCoverPicker` for a deck text the viewer may change; a save draws the page again. Availability uses a neutral bordered surface with explicit state words, the warning icon and `--warn-text` for its warning lead; every source, unknown, printing-cost, assembly and recorded box-check qualification remains visible.
 
@@ -716,7 +716,7 @@ The head uses a compact library-picture/title row on neutral ground (`deckHeadCo
 
 The header metadata's `<time>` reads `summary.edited` from `/api/deck`: the actual last recorded deck edit, ISO UTC seconds at the API, a local-device date on the page and a full date/time in its title. Null/invalid dates add no label, and metadata read failure does not block the deck. The timestamp is looked up only after the deck's visibility check, and matches the library's edit metadata.
 
-`deck-overview.js` follows `deck-header.js`; `deck-overview.css` follows `deck.css`. Overview reads `/api/field` and `/api/variants` once for the displayed list, drawing the existing Forge figure, freshness, range, flags and newest swap result, plus a mana curve with the deck's identity gradient. From 1000 px these panels sit in two columns. Field view and All tests open the existing Matchups controls; reading Overview never starts a run. Loading, empty and unavailable states are explicit. Late answers require the original route, profile, screen and attached panel. The panels do not read inventory, so public-deck viewers get no collection counts from them. The five existing tabs and their lazy loading are retained.
+Analysis presents the selected list’s checks before optional work. Expanding **Opening hands and land drops** loads the model for that list. **Deck tests** opens the simulation tools. Keep ownership-dependent details with their inventory permission and show the list-quality findings to every viewer of the deck, including a collector who owns none of its cards.
 
 Library tiles and the selected detail use neutral reading surfaces, semibold names and quieter status tags; art, pips and stripes carry deck colour. Detail Edit/Open actions sit immediately after identity. From 1000 to 1280px library row names use the full remaining first line and availability/results sit below; wider rows retain their aligned columns. The detail art is capped at `min(180px, 24dvh)`.
 
@@ -884,7 +884,7 @@ history, focus ownership and normal check/Save behavior.
 - `deckListbox({id, label, decks, names, library, selected, onChoose, cls})` (deck-picker.js, E3-S27) is a deck picker that shows pictures: a field-sized button and a popover `role=listbox` (`.deck-pick-*` classes in `matchups.css`) whose options draw each deck's small picture, short name and colour pips and are named by its full title. It keeps a select's keyboard (arrows, Home/End, PageUp/PageDown, type-ahead, Enter/Space, Escape and Tab), uses `aria-activedescendant`, guards held keys with core.js `keyboardMenuButton`, and closes with the other popovers. `onChoose(id)` runs only for another deck. Matchups' "Show matchups for" uses it.
 - `deckArtThumb(d, colours, cls)` (library.js) is a deck's small art thumbnail, shared by the lab's deck rows and `deckListbox`: the cover art on the deck's art colour while it loads, or, with no art or a failed one, the deck's tint, with a thin colour stripe under it.
 
-The Overview's `deck-opponents.js` section uses ordinary links and a checkbox
+The Analysis tab’s `deck-opponents.js` section uses ordinary links and a checkbox
 sheet for usual opponents. The API resolves reciprocal links and filters both
 ends for visibility. Saves use the reviewed text hash; a conflict requires
 Reload choices. `closeDeckOpponentSheets` closes these sheets on navigation,
@@ -942,10 +942,10 @@ Emulate them in Chrome over CDP (`Emulation.setDeviceMetricsOverride` with the w
 
 Rules added for these devices (the device pass of 2026-10-13), besides those above under the viewer, the editor and the offsets:
 
-- **iPad landscape and wider (1000px+):** a deck's Stats and Practice panels stack (deck.js `stackPanels`: each spans small 8px rows to its own height, with dense flow), so a short panel doesn't leave a hole beside a tall one. The editor's side panel raises itself and scrolls its search box to its top while searching on a touch or short screen, takes its height from `--vvh` (the visual viewport, which shrinks for the iPad's keyboard where `100dvh` doesn't), hides its tip and filters while the keyboard is up, and wraps result names to two lines. Sleeves & boxes' edit sheet focuses its heading, not Name, on a coarse pointer, so the keyboard doesn't cover the picture.
+- **iPad landscape and wider (1000px+):** a deck’s Analysis panels stack (deck.js `stackPanels`: each spans small 8px rows to its own height, with dense flow), so a short panel doesn't leave a hole beside a tall one. The editor's side panel raises itself and scrolls its search box to its top while searching on a touch or short screen, takes its height from `--vvh` (the visual viewport, which shrinks for the iPad's keyboard where `100dvh` doesn't), hides its tip and filters while the keyboard is up, and wraps result names to two lines. Sleeves & boxes' edit sheet focuses its heading, not Name, on a coarse pointer, so the keyboard doesn't cover the picture.
 - **MacBook (1400-1599):** the card peek is on from 1400px with a fine pointer (`--peek-w` 280px there, 240px in the editor), and Matchups has its side list (a 300-360px column) and pick buttons; the matrix's frame is capped at the screen's height with its column names sticky. The mana curve is capped at 900px from 1000px.
 - **1600px+:** search boxes and form controls keep a reading width (Tokens' search 720px, Collection's 760px, the Wishlist search 760px), and a button stays next to what it acts on.
-- **QHD (2200px+):** the deck Overview is two columns (key cards and the rest on the left, How to play on the right at its reading width, the verdict strip across both); the verdict strip's tiles are at most 280px each at any width from 600px; Build decks fits four decks across with smaller tiles; the Collection list is capped at 1400px.
+- **QHD (2200px+):** the Analysis verdict strip’s tiles are at most 280px each at any width from 600px; Build decks fits four decks across with smaller tiles; the Collection list is capped at 1400px.
 - **Every width:** History's card strips are one row (as many pictures as fit, then the +N tile). A grid whose column holds a picture strip (Shopping's deliveries) needs `minmax(0, 1fr)` columns and `min-width: 0`, or the strip's min-content widens the card.
 
 Receive delivery inspection panels (`rcptSheetPicture`) are separate from the shared full-screen viewer: on a phone the picture is up to 320px wide, inside a full-width swipe surface. Previous/Next, a count and a swipe/enlarge hint accompany multi-card lists. Vertical gestures scroll; form controls keep their own input behaviour. Tapping the image opens the shared viewer.

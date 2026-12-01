@@ -241,11 +241,11 @@ function editorPopularReviewLine(ed) {
   return `Then tests the saved list against the same ${plural(size, "popular deck")} (about ${thousands(size * 100)} games).`;
 }
 
-function editorPopularHref(id) { return `${deckHref(id, "target")}&tab=matchups&part=gauntlet`; }
+function editorPopularHref(id) { return `${deckHref(id, "target")}&tab=analysis&part=gauntlet`; }
 
 function editorPopularUnconfirmed(id) {
   return { kind: "warn", link: editorPopularHref(id),
-    text: "The deck was saved; its popular-decks test couldn't be confirmed. Check its Testing tab before starting another run." };
+    text: "The deck was saved. Its popular-decks test couldn't be confirmed. Check Analysis before starting another run." };
 }
 
 /** One standard-sample run (the board's Play: no budget or sample, so fixed:100) after a confirmed save.
@@ -261,12 +261,12 @@ async function queueEditorPopularTest(intent, answer) {
   if (!gate.may) return refused(`The deck was saved; its popular-decks test wasn't started. ${gate.why}`);
   const expected = answer.deck?.forge_lists?.target;
   if (typeof expected !== "string" || !/^[a-f0-9]{64}$/.test(expected))
-    return refused("The deck was saved, but its list couldn't be confirmed for testing. Start it from its Testing tab.");
+    return refused("The deck was saved, but its list couldn't be confirmed for testing. Start the test from Analysis.");
   try {
     await apiWrite("/api/gauntlet/run", { profile: intent.profile, id: answer.id, version: "target",
       expected_card_sha: expected });
     return { kind: "info", link, text: `Popular-decks test requested for the saved list (${
-      plural(intent.size, "opponent")}). Its Testing tab shows progress.` };
+      plural(intent.size, "opponent")}). Analysis shows progress.` };
   } catch (error) {
     // A lost response may follow a queued run: say so rather than retry into a second run.
     if (!(error instanceof ApiError) || !error.status) return editorPopularUnconfirmed(answer.id);
@@ -274,7 +274,7 @@ async function queueEditorPopularTest(intent, answer) {
   }
 }
 
-/** A notice line with its Testing tab link. */
+/** A notice line linking to the deck's outside opponents under Analysis. */
 function editorPopularLine(notice) {
   const text = el("span", { text: notice.text });
   const link = el("a", { href: notice.link || "#", text: "Popular decks view", hidden: !notice.link });

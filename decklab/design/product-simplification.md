@@ -65,6 +65,14 @@ Keep **Test this deck** and **Test this change** in Analysis. Use Forge’s stan
 
 Retire the standalone Simulate destination, household field rankings and exclusions, custom opponent groups, and the practice drills for mulligans, category timing and one-basic-land experiments. Fold the useful mana and opening-hand results into Analysis. Retain the run permissions, worker limits, progress, stop and recovery controls needed by the supported tests.
 
+**Deck page and proposed edits (1 December).** **Cards** opens the list, availability, written notes and physical build. **Analysis** brings together the format and card-role checks, curve, colour sources, opening consistency, land drops and simulation tests. The manual mulligan, category-timing and one-basic-land drills are retired. Earlier deck links open the corresponding tab or section.
+
+After changing cards in the editor, choose **Compare lists** to compare the proposed cards with the latest saved revision. The same draft can be resumed, saved to the source deck, or kept as a separately named idea. A list edit preserves the source box’s reservations, including when an edit adds or removes the Alternative list used by an older built deck. A home box inferred from that list qualifies availability for the deck and for lists competing for its cards. A matching physical count, a confirmed correction or a repack confirms the box.
+
+The [Chromium walkthrough](../ui_review/deck-evaluation.js) pastes a 100-card Commander list into an empty personal collection and compares the findings with the same list in a stocked home collection. It then recovers a proposed swap in a fresh browser session, keeps a separate idea, saves the edited source and checks the exact printings still reserved in the box. [Box reservation fixtures](../tests/test_provisional_box.py)
+
+**Next in this section.** Make old Alternative lists and substitution notes recoverable as the editable second list is retired. Remove the manual availability-table refresh while retaining handwritten notes and dated price snapshots. Retire the standalone Simulate destination and household field and custom-opponent controls after preserving access to the supported tests, historical evidence and run controls.
+
 **Completion check.** Paste a Commander list into an empty collection and inspect the same deck-quality findings an owner would get. On a deck with recorded box contents, try a swap and compare the lists. The cards in the box stay reserved until someone confirms the physical change. A reader can tell a Forge duel, a four-player result and an XMage cross-check apart.
 
 ### 4. Shorten the buying and ordering workflow

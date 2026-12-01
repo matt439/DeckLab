@@ -963,6 +963,7 @@ function editorBarActionCurrent(ed, parts, key, confirming = false) {
 function updateEditorBarChanges(ed, p) {
   const summary = editorBarChangeSummary(ed), dirty = !!ed.dirty;
   p.changes.hidden = !dirty;
+  p.compare.hidden = !(dirty && ed.mode === "edit" && listChanged());
   p.changeCount.textContent = ed.readOnly ? "Trial changes" : ed.mode === "new" ? "Unsaved deck"
     : summary ? plural(summary.count || 1, "unsaved change")
       : editorPromotionChanged(ed) ? "Unsaved Planned changes" : ed.starting ? `Unsaved ${listName(ed.version, true)}` : "Unsaved changes";
@@ -1004,7 +1005,9 @@ function drawBar() {
     p.changeCopies = el("span", { class: "bar-change-copies", "aria-hidden": "true" },
       p.added, p.copySeparator, p.removed, " copies");
     p.changeSpoken = el("span", { class: "sr-only" });
-    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken);
+    p.compare = el("button", { type: "button", class: "bar-compare", text: "Compare lists", hidden: true,
+      onclick: () => { if (editorBarActionCurrent(ed, p, "compare")) compareEditorLists(ed); } });
+    p.changes = el("div", { class: "bar-changes", hidden: true }, p.changeCount, p.changeCopies, p.changeSpoken, p.compare);
     p.undo = el("button", { type: "button", class: "btn btn-quiet bar-undo", "data-focus": "bar:undo",
       "aria-label": "Undo last change", text: "Undo", onclick: () => {
         if (editorBarActionCurrent(ed, p, "undo")) undoLast();

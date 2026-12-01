@@ -37,12 +37,13 @@ function showTerminology() {
     ["Check physical cards", ["For loose cards, open the ", el("a", { href: "#/collection?view=map", text: "Collection storage map" }),
       " and choose a section to count. The ", el("a", { href: "#/collection?view=rows", text: "Card list" }),
       " shows current storage use and flags containers over capacity. To check or label a deck box, choose one of your ",
-      el("a", { href: "#/library?status=built", text: "built decks" }), " and open Packed in this box on its Overview."]],
+      el("a", { href: "#/library?status=built", text: "built decks" }), " and open Packed in this box on the Cards tab."]],
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
     ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
     ["Availability needs updating", ["A saved count is out of date. Open ", el("a", { href: "#/library?tables=1", text: "Availability needs updating in Decks" }),
       " to recalculate it from the recorded collection."]],
-    ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or test a change in optional computer games."]]
+    ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list, see how often it draws enough lands and test it against simulated opponents. You can analyse a deck before you own its cards."]],
+    ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or follow games in progress."]]
   ];
   const main = clear($("#main"));
   add(main, [pageHead({ title: routeH1("help") }),

@@ -35,10 +35,10 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 
 | Epic | Stories | Built | Partial | Missing | Not wanted |
 |---|---:|---:|---:|---:|---:|
-| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 19 | 0 | 0 | 2 |
+| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 18 | 0 | 0 | 3 |
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 26 | 2 | 0 | 1 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 42 | 4 | 0 | 0 |
-| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 15 | 0 | 0 | 16 |
+| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 37 | 1 | 0 | 0 |
@@ -46,7 +46,7 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 70 | 10 | 4 | 4 |
-| **Total** | **418** | **353** | **21** | **6** | **38** |
+| **Total** | **418** | **350** | **21** | **6** | **41** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -146,37 +146,25 @@ Evidence:
 
 As a beginner, I want a short overview of what my deck is trying to do and how to play and mulligan it, so that I can play it well without reading the whole list.
 
-- Given the Overview tab, when it opens, then it shows the verdict strip (average mana value, lands, colour sources, and for Commander the rules and bracket), the commander and key cards as large pictures, and How to play.
+- Given a saved deck, when I open it, then Cards shows the decklist, key cards and How to play. Analysis shows the mana, land and colour findings and any Commander rules or bracket checks.
 - Given Notes with a game plan, mulligan or sideboard guide, when How to play draws, then each is a folding topic whose card names open the card viewer.
 - Given a list changed after the notes were written, when How to play draws, then a warning says the guide may be out of date.
-- Given a deck without Notes, when the Overview opens, then it says 'No play guide yet' and how to add one.
+- Given a deck without Notes, when I open How to play on Cards, then it says 'No play guide yet' and how to add one.
 
 Decided (Matt, 2026-10-13): Deck Lab shows the hand-written Notes; it doesn't write strategy or teach the general rules (E4-S07, not wanted).
 
 Evidence:
-- `decklab/web/deck.js`: overviewParts, keyCardsPart
+- `decklab/web/deck.js`: cardsParts, keyCardsPart
 - `decklab/web/stats.js`: statsVerdict
 - `decklab/web/guide.js`: guideSection; `decklab/web/deck-tools.js`: guideCardText
 - `decklab/lib/api/guide.py`: playing_guide
 - `decklab/tests/test_guide.py`: test_stale_warning_and_product_empty_state
 
-**E1-S12** · Matt · could · S · built
+**E1-S12** · Matt · wont · S · not_wanted
 
-As a deck builder, I want a short summary of how strong a deck is against our other decks, where I first look at the deck, so that I can choose a deck for a tougher opponent without opening the Matchups tab.
+As a deck builder, I want a field-rank summary on first opening a deck, so I can choose a deck for a tougher opponent.
 
-- Given a deck with field results, when its Overview opens, then one line gives its field rank ('3rd of 10, likely 2nd-5th') with games played and a link to Against the field.
-- Given a deck Forge is known to pilot poorly, when that line shows, then the caveat shows beside it.
-- Given no field results, when the Overview opens, then it says none have been played, without starting a run.
-
-Evidence:
-- `decklab/web/deck-overview.js`: deckOverviewForge (field headline, games, link and no-results state, asking GET /api/field with `pilot=1`), deckOverviewPilot (the caveat)
-- `decklab/lib/api/field_page.py`: field_view (`pilot`), _list_pilot (`forge.list_ai` with the entry's own pilot, counting only saved results the viewer may see)
-- `decklab/web/field.js`: fvHeadline; `decklab/web/matchups-results.js`: pilotReason (the wording Matchups uses)
-- `decklab/tests/test_deck_overview_ui.py`; `decklab/tests/test_field_api.py` FieldPilotTests; `decklab/tests/test_deck_privacy_readers.py` test_the_overview_s_pilot_counts_only_results_the_viewer_sees
-
-Now (built 2026-10-29): the Overview's single field read carries the displayed list's pilot judgement, so when Forge pilots it poorly "Forge pilots this deck poorly" and Matchups' reason show beside the field line. A normal pilot shows nothing extra, and missing or failed AI data claims nothing. It follows the Planned/Play-now switch, a late answer for a list no longer on screen draws nothing, and no Forge games start.
-
-Known low issue: the Overview judges with the list's own AI pilot (`pilots.pilot_for`), while the Matchups tab (`forge_runs._deck_matchups`) still uses the default pilot, so for a list with its own pilot in `simulation.json` the two can disagree. Aligning Matchups needs the test Sandbox's fake Forge to gain `pilots`.
+**Retired (2026-12-01).** The Cards tab opens on the list. The field result and its uncertainty are available with the other deck tests on Analysis (E3-S09). Removing the duplicate Overview panel also removes its separate pilot lookup.
 
 **E1-S13** · Matt · could · L · built
 
@@ -380,9 +368,9 @@ Built (2026-11-11): the existing card viewer offers server-built shown-printing 
 
 **E2-S01** · Matt · must · L · built
 
-As a deck builder, I want to start a new deck from a list I already have (a paste, a precon, another deck, a product or an old revision), so that I don't type a whole list by hand, and I start from cards we own.
+As a collector, I want to start a deck from a pasted list, a precon, another deck, a product or an old revision, so I can evaluate it before recording or buying its cards.
 
-- Given I may make a deck in my space, when I open #/new, then I can give a title and format (and, at home, who plays it: a member only herself) and choose Start from: a pasted list, a precon (only when I may see the space's inventory) or another deck.
+- Given I may make a deck in my space, when I open #/new, then I can give a title and format and start from a pasted list, a precon or another visible deck.
 - Given a product, Beginner Box pairing or History revision, when I choose Save as a new deck or Open as a draft, then the editor opens with that list and the original stays as it is.
 - Given a new deck, when it is made, then it starts as idea, and a Commander deck with Target bracket 2.
 - Given Claude at the PC, when it runs `deck new KIND SLUG --from FILE -m` and then `deck tables ID --reprice --apply`, then the deck exists with a filled, priced owned-vs-needed table.
@@ -390,7 +378,7 @@ As a deck builder, I want to start a new deck from a list I already have (a past
 Evidence:
 - `decklab/web/editor-import.js`: startFromPart, openPreconStart, openDeckStart
 - `decklab/web/editor-deckpage.js`: deckActions (Save as a new deck)
-- `decklab/web/editor.js`: newDeckSpace, newDeckPlayer, allowedPlayers
+- `decklab/web/editor.js`: showNewDeck, newDeckFields
 - `decklab/lib/api/drafts.py`: _new_fields; `decklab/db/inv_decks.py`: _new, _tables
 - `decklab/tests/test_deck_saving_db.py`: test_a_new_deck_and_a_taken_name
 
@@ -447,7 +435,7 @@ As a deck builder, I want to keep the deck I'm aiming for apart from the deck I 
 
 - Given a deck page, when I use the Planned / Play-now switch (with its 'i' explanation), then the list, marks and banner follow that list (&v=target|owned).
 - Given a deck with no Play-now list, when I edit with v=owned, then Start it begins one as a copy of the Planned list, and saving it adds the '### Substitute version (owned and incoming cards)' list.
-- Given a built deck with both lists, when I set Built version, then the pool counts that list as the one in use.
+- Given a built deck, when I edit or save the intended list, then its recorded box still holds the same physical copies. Where only an older Alternative list identifies a household box, the inferred holdings are provisional until a box check.
 - Given Copy decklist or Print play sheet, when I use it, then it uses the list shown.
 
 Evidence:
@@ -514,7 +502,7 @@ Evidence:
 
 As a beginner who learns a deck from its notes, I want the deck's write-up and How to play guide to match the current list, so that I don't follow a plan for cards that aren't in the deck any more.
 
-- Given a save that changed a list, when it is saved, then the text gets 'Decklist changed in Deck Lab on <date>' and the Overview's How to play warns the guide may be out of date.
+- Given a save that changed a list, when it is saved, then the text gets 'Decklist changed in Deck Lab on <date>' and How to play on Cards warns the guide may be out of date.
 - Given the Notes tab, when I update the notes and press Mark write-up as current, then the line is removed on Save.
 - Given Claude, when `deck list` shows a Decklist changed date, then it can pull the deck, update the prose, remove the line and push with `--expect`.
 - Given hand-written prose, when Deck Lab saves the deck, then that prose is kept byte for byte.
@@ -543,16 +531,18 @@ Evidence:
 
 **E2-S15** · User1 · must · M · built
 
-As one of two people (plus Claude) editing the household's decks, I want my unsaved changes kept and never overwritten by someone else's save, so that no work is lost when two of us edit the same deck.
+As a collector editing a deck, I want to recover and compare a proposed edit with the current saved list, so I can decide which changes to keep.
 
 - Given unsaved changes, when I leave and come back on the same device, then the draft is kept per person, deck and list.
+- Given an edited list, when I compare it with the saved list, then I can see the affected sections, card quantities, printings and categories. A warning appears if the saved deck changed after I started the draft.
+- Given a collector keeps the proposed list as a separate idea, then the new idea belongs to their collection. The source list, its box reservations and the open draft stay available.
 - Given storage is blocked, when I try to leave, then the editor warns and asks me to save or discard.
 - Given someone saved the deck after I opened it, when I save, then it is refused (409) naming who and when, with 'Load the latest and re-apply my changes'.
 - Given Claude, when `deck push --expect N` names an old revision, then nothing is written.
 
 Evidence:
 - `decklab/web/editor-drafts.js`: draftKey, saveDraft; `decklab/web/editor.js`: confirmLeave
-- `decklab/web/editor-save.js`: showConflict, reapplyLatest
+- `decklab/web/editor-save.js`: compareEditorLists, showConflict, reapplyLatest
 - `decklab/lib/api/commits.py`: _conflict
 - `decklab/db/inv_decks.py`: expected
 - `decklab/tests/test_deck_saving_db.py`: test_the_409_names_who_saved_it_from_the_revisions
@@ -636,7 +626,7 @@ As a themed-deck player who uses Deck Lab mostly on a phone (and Matt on a table
 - Given a deck open in the Quick edit on a real iPhone, when a card count is changed and saved with the on-screen keyboard open, then the save button stays reachable, the save succeeds, and the change shows in the deck's History.
 - Given the Quick edit on a real iPhone, when I open Add cards with the keyboard up, then its search sheet stays above the keyboard; and when I use a line's ⋯ menu, then I can change the printing, move it to another section or remove it.
 - Given the card viewer or Receive delivery on a real phone or the M2 11-inch iPad, when the user swipes left and right, then it moves one card at a time without scrolling the page behind it or going back in the browser.
-- Given a Commander deck's Overview on a real iPhone, when it opens, then the bracket sentence (E9-S05) shows without scrolling.
+- Given a Commander deck on a real iPhone, when I open its bracket checks in Analysis, then the bracket aim, detected minimum and any rule problem are readable together (E9-S05).
 - Given the device pass is done, when its results are recorded, then each failed check is fixed or entered as a known issue.
 
 Decided (Matt, 2026-10-13): User1 uses Deck Lab on her phone, which makes this check matter more.
@@ -875,15 +865,16 @@ As a player sent a deck link by a friend, I want to open it in Deck Lab's import
 
 ## E3: Test a deck
 
-How a player finds out whether a deck works before playing or buying cards: instant stats on the deck page's Stats tab, practice games on the Practice tab, the Testing page (#/matchups, next to Decks since E3-S35) with its Popular decks board, Forge matchups and Rankings (#/matchup for a pair), the field rank and the gauntlet against popular outside decks on the deck page's Testing tab, paired tests of a change from the editor (#/variant), trials of precons the space doesn't own (E3-S39), and the simulations setting on #/settings. Matchups, fields, rankings and tests follow deck privacy: each viewer sees only results whose every side they may see, a member's field is their own space plus Public spaces, and a run may be stopped by whoever started it, anyone whose space's deck it uses, or an admin. Not yet covered: 4-player Commander pods, sideboard testing, comparing real games with Forge's predictions, and members asking for a run while only admins may start one. Forge results are files outside the database's backups by decision, since they can be replayed.
+A player opens **Analysis** on a saved list to check its rules, mana, roles and opening consistency, even with an empty collection. They can test the deck or an eligible edit against outside opponents, inspect Forge duel evidence, and open four-player Forge or an independent XMage duel where available. A simulation uses the run permissions in Settings. **More → Simulate** still holds the wider simulation views. Results respect deck visibility. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
 Open: E3-S13, E3-S23.
 
 **E3-S01** · Matt · must · M · built
 
-As a newer player building from the shared pool, I want to know whether a deck's land count, colour sources and curve are sound without doing the maths, so that I fix mana problems before playing or buying.
+As a player evaluating a deck, I want to know whether a deck's land count, colour sources and curve are sound without doing the maths, so that I fix mana problems before playing or buying.
 
-- Given a deck, when I open its Stats tab, then a verdict strip says in plain words whether the land count is low, slightly low, ok or high against Karsten's formula.
+- Given a deck, when I open Analysis, then a verdict strip says in plain words whether the land count is low, slightly low, ok or high against Karsten's formula.
+- Given the same list in two collections, when one has none of the cards, then both decks show the same list-quality findings. A viewer's access to the collection controls availability and replacement suggestions.
 - Given a two-colour deck, when I read the colour sources, then colours stay in WUBRG order and each colour's hardest requirement is shown first with its verdict.
 - Given the land-count formula, land-count rule of thumb, colour-source requirements or Commander bracket panel, when I open its source disclosure, then each cited source names its title and recorded date; an unknown date is labelled as unknown, never invented.
 - Given the command line, when Claude runs `python -m decklab.lib.stats <deck-id> --json`, then it gets the same numbers.
@@ -900,9 +891,9 @@ Evidence:
 
 As a deck builder, I want to know how often a deck mulligans, misses land drops or lacks a colour over many games, so that I can compare mana bases without playing hundreds of hands myself.
 
-- Given a deck, when the Practice tab opens, then practice games report mulligan rate, land drops on time, screw and flood, colours by turn and first 4-drop, on the play and on the draw.
+- Given a deck, when I open its opening and mana estimates in Analysis, then the model reports mulligan rate, land drops on time, screw and flood, colours by turn and first 4-drop, on the play and on the draw.
 - Given a Commander deck, when the results show, then a multiplayer setup is included.
-- Given the simulations setting is Paused, when I open the Practice tab, then practice games still run.
+- Given the Forge simulations setting is Paused, when I request opening and mana estimates in Analysis, then the model can still run.
 - Given a rule the simulated player follows, when I open its disclosure, then its source is named.
 
 Evidence:
@@ -970,7 +961,7 @@ Evidence:
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-- Given a deck, when I open Against the field on its Matchups tab, then it shows the win rate against an average deck of its field and a rank with its likely range.
+- Given a deck, when I open Against the field in its deck tests on Analysis, then it shows the win rate against an average deck of its field and a rank with its likely range.
 - Given matchups that differ from what the rating predicts, when shown, then they are listed as strong or weak.
 - Given I press Play the field with a budget, when it runs, then it adds games where they narrow the answer most and the budget is saved per profile.
 - Given a deck of a person's space, when measured on the page, then its field is that space's decks plus Public spaces' decks, and it never joins home's field; the command line's `forge field` keeps home's field.
@@ -1055,7 +1046,7 @@ Evidence:
 
 As a player who wants to improve between games, I want to know which cards underperform or never get cast, so that I know what to cut or replace.
 
-- Given saved matchups of a list, when I open the deck's Matchups tab, then 'How its cards played' leads with spells stuck in hand and cards never cast.
+- Given saved matchups of a list, when I open its deck tests on Analysis, then 'How its cards played' leads with spells stuck in hand and cards never cast.
 - Given fewer than 800 card-log games, when shown, then the numbers are marked early.
 - Given a card without 30 games each way, when shown, then it gets no verdict; lands never do.
 - Given the card log is off, when shown, then the page says 'Per-card stats are off'.
@@ -1159,7 +1150,7 @@ Evidence:
 
 As a deck builder improving a deck with cards we already own, I want each card Forge marks as stuck or never cast to offer free pool cards that could fill its slot, and to test that swap, so that I fix weak slots for free before buying anything.
 
-- Given a card marked 'Drawn, never cast' on the Matchups tab, when the viewer may see the deck's space's inventory, then up to 5 free, castable pool cards of a similar role are offered with a note.
+- Given a card marked 'Drawn, never cast' in its deck tests on Analysis, when the viewer may see the deck's space's inventory, then up to 5 free, castable pool cards of a similar role are offered with a note.
 - Given a copy held by a built deck or intact product, then it isn't offered.
 - Given a viewer without inventory rights, then no replacements are shown.
 - Given 'Test this swap', then the variant sheet opens prefilled with the swap.
@@ -1206,9 +1197,9 @@ First slice (TODO audit, 2026-10-29): Read job.fallback in web/matchups-detail.j
 
 **E3-S27** · Matt · should · S · built
 
-As a deck builder reading the Matchups tab, I want the "Show matchups for" picker to show each deck's colours and a small picture, so that I can pick the deck I mean by eye instead of by a shortened name.
+As a deck builder using Simulate, I want the "Show matchups for" picker to show each deck's colours and a small picture, so that I can pick the deck I mean by eye instead of by a shortened name.
 
-- Given the Matchups tab's home view, when I open "Show matchups for", then each deck shows its colour pips and a small crop of its library picture (cover card or automatic) beside its name, and the chosen deck shows the same in the closed control.
+- Given Simulate’s Deck vs deck view, when I open "Show matchups for", then each deck shows its colour pips and a small crop of its library picture (cover card or automatic) beside its name, and the chosen deck shows the same in the closed control.
 - Given a deck whose picture can't load, then its name and pips still show, as a library tile falls back.
 - Given a keyboard or screen reader, then the picker keeps the select's behaviour: arrow keys, type-ahead, its label and the deck's full title.
 - Given only decks the viewer may see, then the picker lists nothing else (unchanged).
@@ -1238,9 +1229,9 @@ Evidence:
 
 **E3-S29** · Matt · should · M · built
 
-As a deck builder on the deck page, I want an "Against popular decks" part on the Matchups tab, so that I can start a gauntlet run and read its groups without the command line.
+As a deck builder on the deck page, I want a "Test this deck" section for outside opponents in Analysis, so that I can start a gauntlet run and read its groups without the command line.
 
-- Given a deck page's Matchups tab, when the format's catalogue exists, then "Against popular decks" offers a sample's size, colour, style and tier choices (in a closed disclosure that says them) and a budget (Quick look, Settle it or Precise: 50, 100 or 200 games an opponent, each with its time estimate), then **Play**; before a catalogue exists it shows the command that builds one.
+- Given the tests on Analysis, when the format's catalogue exists, then "Test this deck" offers a sample's size, colour, style and tier choices (in a closed disclosure that says them) and a budget (Quick look, Settle it or Precise: 50, 100 or 200 games an opponent, each with its time estimate), then **Play**; before a catalogue exists it shows the command that builds one.
 - Given the simulations setting, when a viewer can't start runs, then Play is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.
@@ -1280,21 +1271,21 @@ Built (2026-11-05): `lib/forge/group.py` checks, plans, runs and views a group o
 
 **E3-S32** · Matt · could · S · built
 
-As a deck builder reading the Matchups tab, I want the "Against popular decks" part to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
+As a deck builder reading the deck tests in Analysis, I want the "Test this deck" section to sit at a sensible width, so that it reads like the tab's other parts instead of stretching across the page.
 
-- Given a deck page's Matchups tab on a wide screen, when "Against popular decks" is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
+- Given the deck tests on a wide screen, when "Test this deck" is shown (its play box, groups and opponents), then it is no wider than the tab's other parts, its lines stay at a readable length, and the page never scrolls sideways because of it (today it does).
 - Given a phone or a narrow window, then the part still fills the column as it does now.
 
 Built (2026-11-03): `.gt-content`'s children kept a grid item's automatic minimum width, so the empty state's build command could push the page sideways, and on desktop the play box, text and group bars stretched across the whole wrap. In `web/gauntlet.css` the part is now one `minmax(0, 1fr)` column whose children may shrink, the build command and long names wrap, the part stops at 1,400 px (as `.mu-pair-body`), text at 72ch, the one-column play box at 40rem and the group list at 46rem; only widths and wrapping changed, so both themes and densities are as before. A headless check of a fixture page found no overflow at 500 to 2,560 px; the sideways scroll on Matt's desktop wasn't reproduced with synthetic data, so look at the live page once deployed. Tests: `decklab/tests/test_gauntlet_width_ui.py`. See [HISTORY.md](../HISTORY.md#against-popular-decks-at-the-matchups-tabs-width-2026-11-03-e3-s32).
 
 **E3-S33** · Matt · should · M · built
 
-As a deck builder, I want every Commander deck scored against the same standard sample of popular decks, with one headline figure first on its Overview and Matchups tab, so that I can compare decks, and a deck before and after a change, without reading every group.
+As a deck builder, I want every Commander deck tested against the same standard sample of outside decks so I can compare lists before and after a change.
 
 - Given a format's catalogue, when the standard sample is drawn (seed `''`; Commander 20 opponents from `core` and `upgraded`, 60-card 24 `medium` and `hard` duels), then every deck of that format gets the same opponents, the page's default choice is the standard sample, and `gauntlet play --standard` fills exactly that sample from the command line.
 - Given saved results, when the view or `GET /api/gauntlet/summary` answers, then it gives the equal-weight average over all the sample's opponents with its range, how many opponents have games out of how many, a tally of ahead, even, behind and not settled, the newest result's date, each opponent's verdict and date, and up to three hardest opponents; the summary reads saved games of the standard sample only, and never plans, estimates, saves a sample or plays.
-- Given a deck's Overview, when it's a Commander deck, then "Against popular decks" is its first strength panel (after Forge field for a 60-card deck), in the states no catalogue, not tested, partly tested, done and playing, and its button opens the Matchups part without starting anything.
-- Given a Commander deck's Matchups tab, then Against popular decks comes first, its headline above the groups, the results before the play box once there are games, and a sample other than the standard one is kept in the address (`&gsample=`) with **Back to the standard sample**.
+- Given a Commander deck, when I open the deck’s outside-opponent tests in Analysis, then I can distinguish a missing catalogue, an untested list, a partial sample, a completed sample and a running test.
+- Given the deck’s outside-opponent test, then it shows its headline above the groups, the results before the play box once there are games, and a sample other than the standard one is kept in the address (`&gsample=`) with **Back to the standard sample**.
 - Given a deck the viewer may not see, then the summary answers as the missing deck's 404 before anything else; it never names a house deck, a file path or who started a run, and only an admin gets the build command.
 
 Decided (Matt, 2026-11-03): Against popular decks is Deck Lab's lead feature. The Commander standard sample is 20 opponents from `core` and `upgraded` (seed `''`), not the page's old 12 `core`; results of other samples stay visible when chosen, but the headline and summary use only the standard sample.
@@ -1304,14 +1295,14 @@ Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#against-popular-decks-first-a-
 Evidence:
 - `decklab/lib/gauntlet/sample.py`: STANDARD, standard_sample; `decklab/lib/forge/gauntlet.py`: standard, view (`overall`, `played`, `of`, `tally`, `updated`, each opponent's `verdict`)
 - `decklab/lib/api/gauntlet_page.py`: gauntlet_summary (`GET /api/gauntlet/summary`, a lazy route in `decklab/lib/feature_routes.py`), the answer's `standard` and `is_standard`; `decklab/lib/forge/cli_gauntlet.py`: `--standard`
-- `decklab/web/deck-overview.js`: deckOverviewStrength, deckOverviewGauntlet; `decklab/web/gauntlet.js`: gtHeadline, gtStandardLine, gtAddress; `decklab/web/deck.js` (Commander's Matchups order)
+- `decklab/web/gauntlet.js`: gauntletSection, gtHeadline, gtStandardLine, gtAddress
 - `decklab/tests/test_gauntlet_sample.py`: test_standard_is_twenty_core_and_upgraded_commander_decks; `test_gauntlet_summary.py`, `test_gauntlet_api.py`, `test_gauntlet_run.py`, `test_gauntlet_ui.py`, `test_deck_overview_ui.py`, `test_web_matchup_files.py`
 
 **E3-S34** · Matt · should · M · built
 
 As a deck builder who has just changed a list, I want its old popular-decks figure kept and marked out of date, and after a re-test the before and after side by side on the same opponents, so that an edit or a Forge upgrade never silently empties the result.
 
-- Given a list changed since its last standard-sample test, when the summary, the Overview panel or the Matchups part shows, then the previous list's figure stays, muted, with "The list changed since its last test (<date>). Before: <rate> (<range>)."
+- Given a list changed since its last standard-sample test, when the summary or the test on Analysis shows, then the previous list's figure stays, muted, with "The list changed since its last test (<date>). Before: <rate> (<range>)."
 - Given results from an older Forge or an older catalogue, then they're marked as such ("Results from an older Forge aren't shown.") instead of disappearing without a word.
 - Given a re-test of the changed list, then the answer shows "Before this change <rate> (<range>) · Now <rate> (<range>), same <N> opponents", and an opponent row is marked moved only when its two ranges don't overlap; no significance is claimed.
 
@@ -1320,20 +1311,20 @@ Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#against-popular-decks-kept-thr
 Evidence:
 - `decklab/lib/api/gauntlet_before.py`: fields, previous (MAX_REVISIONS, MAX_VIEWS); `decklab/lib/api/gauntlet_page.py`: _keep, the `stale_list` and `stale_older` states
 - `decklab/lib/forge/gauntlet.py`: compare, has_notes, notes_keys, older, play's note `extra`; `decklab/lib/forge/field.py`: _row, run_field's `note_extra`
-- `decklab/web/gauntlet.js`: gtBeforeLine, gtOlderLine, the Moved chip and a row's Before; `decklab/web/deck-overview.js`: the stale states ("Test the new list", "Test it again"); `decklab/web/gauntlet.css`
+- `decklab/web/gauntlet.js`: gtBeforeLine, gtOlderLine, the Moved chip and a row's Before; `decklab/web/gauntlet.css`
 - `decklab/tests/test_gauntlet_before.py`, `test_gauntlet_summary.py`, `test_gauntlet_ui.py`, `test_deck_overview_ui.py`
 
 **E3-S35** · Matt · should · M · built
 
-As a deck builder, I want Matchups renamed Testing and moved next to Decks, with a Popular decks board beside Matchups and Rankings, so that the lead feature is one click away and every deck's standing reads on one page.
+As a deck builder, I want the Popular decks board in Simulate so I can compare the saved evidence across visible decks.
 
-- Given the top bar and the phone's tab bar, then the pages read Decks, Testing, Collection, Shopping, then More; the route stays `#/matchups`, so old links still work, and nothing new drops into More.
-- Given the Testing page, when Popular decks is chosen (kept in `?view=`, Commander first), then each deck the viewer may see has a row: its standard-sample figure and range, "N of M" opponents, games, how old it is, its hardest opponent and a Details link to its Matchups part; hidden decks are left out entirely, and the board is labelled as not a rating, apart from Rankings.
+- Given the main navigation, when I open More → Simulate, then I can reach the Popular decks board. Its address remains `#/matchups`.
+- Given Simulate, when Popular decks is chosen (kept in `?view=`, Commander first), then each deck the viewer may see has a row: its standard-sample figure and range, "N of M" opponents, games, how old it is, its hardest opponent and a Details link to the deck’s tests in Analysis; hidden decks are left out entirely, and the board is labelled as not a rating, apart from Rankings.
 - Given a row, then its own Play runs the standard sample through the usual simulations check; there's no Play all.
 
 Decided (Matt, 2026-11-03): yes, rename Matchups to Testing and move it next to Decks, with the Popular decks board.
 
-Current entry (2026-12-01): **Simulate** is in More. The deck and its proposed changes link to simulations in context, with **Against popular decks** as the leading choice. The board and its existing links still use `#/matchups`. [Feature focus review](feature-focus-review-2026-11-22.md)
+**Current entry (2026-12-01).** Open a deck’s **Analysis** tab for its tests or **More → Simulate** for the board. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
 Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#testing-next-to-decks-with-the-popular-decks-board-2026-11-03-e3-s35)). The nav reads Decks, Testing, Collection, Shopping, More (a member's leaves out Shopping; `TAB_COUNT` stays 4), in the top bar and the tab bar alike; Testing is still `#/matchups`, and `#/testing` opens it with the address rewritten. Its heading, crumbs and tab title say Testing, and the deck page's Matchups tab is called Testing too (its key stays `matchups`, so `?tab=matchups`, `?tab=testing` and `?part=field|gauntlet` open it); "matchup" stays the word for one pairing. Popular decks is the page's first and default view (Popular decks, Matchups, Rankings, kept in `?view=`, else `testing.view`), Commander first (`testing.popularFormat`). `GET /api/gauntlet/board?format=commander|constructed` lists only the decks `guard.visible_decks` lets the viewer see (hidden ones never read, counted or named; Beginner Box halves and pairings left out), each its Planned list's standard-sample standing from the summary's own logic (`_summary_of`): overall and range, played of the sample, games, updated, hardest opponent, `before` and `older`, and the states `untested`, `partial`, `done`, `stale_list`, `stale_older` and `unreadable`, sorted by figure, then the out-of-date states, untested and unreadable. Rows are cached on their own result-file and run-note stamps (`forge/gauntlet.stamps`, `noted`), answers per format, viewer space and public spaces for up to 10 minutes; the history walk for an untested list runs at most 8 times a request, the rest said as "still being looked at". It never plans, estimates or plays, and carries no inventory fields, revisions or Rankings numbers. Each row has Details (the deck's Testing tab at the popular-decks part) and its own Play (`POST /api/gauntlet/run` with `expected_card_sha`, the standard sample at `fixed:100`, after a question), shown only when the simulations setting allows and nothing of that list waits or plays; there's no Play all. The intro says a figure isn't a rating and Rankings are separate. Known limits: no device check; partly tested rows rank by their figure among complete ones.
 
@@ -1346,7 +1337,7 @@ Evidence:
 
 As a deck builder browsing the library, I want a Commander deck's popular-decks figure in its empty Forge slots and a sort by it, so that I can see which decks are strongest without opening each one.
 
-- Given a Commander deck with standard-sample results, when the library shows it (tile line, lab row, detail pane), then the figure is shown labelled "vs popular", linking to its Testing tab's popular-decks part; a 60-card deck gets it as a second line in the detail pane.
+- Given a Commander deck with standard-sample results, when the library shows it (tile line, lab row, detail pane), then the figure is shown labelled "vs popular", linking to its outside-opponent tests in Analysis; a 60-card deck gets it as a second line in the detail pane.
 - Given the library's sorts, then "Strongest vs popular decks" orders decks by that figure, untested decks last.
 
 Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#popular-decks-standing-in-the-library-2026-11-03-e3-s36)). `GET /api/library/gauntlet` gives each deck the viewer may see (the board's `guard.visible_decks`, no Beginner Box half) its Planned list's standard-sample standing, from the board's own rows and caches (`gauntlet_board.standing`: a library load and a board load of one viewer build once): format, state, figure and range, played of the sample, games, updated, `before` and `older`, with each format's catalogue state and sample size; no hardest opponent, playing state, title, inventory fields or revisions. A format that can't be worked out is said as an error and its decks are left out, never shown as untested. The library reads it once a draw (`web/library-gauntlet.js`): a Commander tile's Forge line and lab row's Forge cell show the figure ("vs popular decks"; the cell `—` when untested, blank while loading), a figure from before the list's last change muted with "before the last change"; the detail pane has it as a Commander deck's hero figure and a 60-card deck's second block, with **Popular decks view** (the Testing tab's popular-decks part), the board's out-of-date words, or "Not tested against popular decks yet."; the sort **Strongest vs popular decks** ranks current figures by rate, then out of date, untested and unreadable. visual-design.md 4.1 and 4.2 changed with it (the Commander cell is no longer blank). Known limits: tiles and rows have no inner link (they're links already); the order settles once the numbers arrive; no device check.
@@ -1395,12 +1386,12 @@ Evidence:
 
 As a deck builder thinking of buying a precon, I want to test a published precon my space doesn't own in Forge against our own decks and popular decks, so that I know whether it's worth buying before I buy it.
 
-- Given someone who may add decks in a space (home's Matt and User1; a member in their own space), when they choose a precon in Testing's **Try a precon…** (or **Try it in Forge** in Precons we could build), then it's saved as an ordinary `idea` deck of that space with a `- **Trial:** precon <FILE>` line and opens at its Testing tab; nothing goes into the collection, and a second trial of the same precon in that space opens the first.
+- Given a collector chooses a precon from **Try a precon** in Simulate or **Try it in Forge** in Precons we could build, then the trial opens at its tests in Analysis. It is an `idea` in that collection with a `- **Trial:** precon <FILE>` line. Starting the same trial again opens the existing deck.
 - Given a trial deck, then it's a normal private deck of its space: every deck and Forge-results privacy rule applies unchanged (a viewer outside the space gets the missing deck's 404, a space they can't see the hidden collection's 403), and starting a run follows the simulations setting, whose reason the sheet shows, naming nobody, when this viewer can't start one.
 - Given a precon whose list is too small for the 60-card field and gauntlet (not Commander, under 60 cards), then it can't be tried and the reason is shown.
 - Given a trial deck, then its own field and gauntlet runs play as any deck's, but it's never another deck's field opponent, a Rankings node, a missing card on Shopping or in the shop snapshot, an arrival notice, a Tables out of date row, or a choice in the Build decks or usual-opponents pickers; it stays in the library (a **Trying out** group), the Popular decks board ("Not owned"), Play a matchup's picker and search.
 - Given a trial deck's gauntlet, then its own precon's catalogue copy is left out of its sample, and no house list ever plays or counts games against an identical list.
-- Given a trial deck's Overview, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
+- Given a trial deck's Cards tab, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
 
 Decided (Matt, 2026-11-03): a trial is a deck, not a virtual id: an ordinary `idea` deck of its space marked by its Trial line, so no new privacy exemption is needed. Runs follow the simulations setting, with no new run permission; making a trial needs only `deck.create`. After buying, Add a precon offers to retire the trial, and the bought deck keeps its games because results follow the list.
 
@@ -1411,7 +1402,7 @@ Evidence:
 - `decklab/lib/api/precon_trial.py`: trial_view, start_trial, keep_trial, trials; `decklab/lib/api/precon_coverage.py`: built_list, create_idea, kind_and_cards, why_not_testable; `decklab/lib/api/precons.py`: add_precon's and plan_add's `trials`, _free_title; `decklab/db/inv_collection.py`: the add-precon line; `decklab/lib/feature_routes.py`: the `("precons","trial")` routes
 - `decklab/lib/forge/field.py`: _field, _opponents; `decklab/lib/forge/rankings.py`: _catalog, _without_trials; `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`: _keep, job_key, _answer, run_gauntlet; `decklab/lib/api/gauntlet_board.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
 - `decklab/lib/pool.py`: stale_tables; `decklab/lib/inventory/refresh.py`: table_blockers, plan_texts; `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
-- `decklab/web/precon-trial.js` (openTrialSearch, openTrialPrecon, ptrTestingButton, ptrCoverageAction, ptrDeckNotice, ptrKeep, ptrTrialsPart, ptrRetireTrial); `library.js` (the Trying out group), `gauntlet-board.js`, `matchups-overview.js`, `precon-coverage.js`, `deck-overview.js`, `deck-retirement.js` (onRetired), `editor-deckpage.js`, `collection.js`
+- `decklab/web/precon-trial.js` (openTrialSearch, openTrialPrecon, ptrTestingButton, ptrCoverageAction, ptrDeckNotice, ptrKeep, ptrTrialsPart, ptrRetireTrial); `library.js` (the Trying out group), `gauntlet-board.js`, `matchups-overview.js`, `precon-coverage.js`, `deck.js`, `deck-retirement.js` (onRetired), `editor-deckpage.js`, `collection.js`
 - `decklab/tests/test_precon_trial.py`, `test_precon_trial_exclusions.py`, `test_precon_trial_gauntlet.py`, `test_precon_trial_ui.py`
 
 **E3-S40** · Matt · should · L · built
@@ -1449,14 +1440,12 @@ bounded live qualification, preserving explicit unsupported-card limits.
 
 **E3-S41** · Matt · could · M · built
 
-As a deck builder tuning a mana base, I want the practice games to name the spells my mana fails and to try one-land swaps, so that I know which plain-basic change helps most.
+As a deck builder tuning a mana base, I want to see which spells wait for a colour, so I can choose a change to investigate.
 
-- Given a deck's Practice tab, when the practice games have run, then the colour panel lists the worst few spells by the share of turns each sat in hand with enough mana but unpayable colours, with the average turns waited, labelled a simulation estimate.
+- Given a deck's opening and mana results in Analysis, when the model has run, then the colour panel lists the worst few spells by the share of turns each sat in hand with enough mana but unpayable colours, with the average turns waited, labelled a simulation estimate.
 - Given the same list and seed, then the per-spell figures are identical for one worker and for many.
-- Given the Practice tab, when I ask for a what-if, then the list is replayed on the same seed with one basic of each of the deck's colours replacing a named cut, and with one always-tapped land replaced by a basic; the changes in stuck, colour screw, flood and mana used are shown.
-- Given no change beats a stated threshold, then no best change is named.
 
-Gap: the practice games report colour screw and stuck only as deck totals, and have no what-if runs. E3-S04 covers the deck-level figures, E3-S01 the land verdict and colour-source check, and E3-S25 free dual lands. From the product review of 2026-11-10, compared with Salubrious Snail's Color Analyzer and Tap Analyzer.
+The deck page retired the one-basic-land experiment on 1 December. The per-spell colour waits remain available.
 
 First slice: per-spell castability only: per-card counters in `decklab/lib/goldfish/engine.py`, a `cards.castability` list in `results.py`, a `GOLDFISH_VERSION` bump in `runs.py` and a "Spells the mana fails most" disclosure in `decklab/web/practice.js`.
 
@@ -1466,8 +1455,8 @@ Built (2026-11-11): the colour panel names up to five spells by simulated unpaya
 
 As a deck builder balancing a deck's roles, I want free owned cards by role for 60-card decks and, for Commander, the range comparable decks run beside each target, so that I fill a thin role from what we own.
 
-- Given a casual 60-card deck whose space's inventory I may see, when I open a role on its Stats tab, then free pool cards are listed, in the colours of the list's non-land cards, with no Commander-legality filter and no target claimed; anyone else gets a Commander deck's 403 or 404.
-- Given a Commander deck and a gauntlet catalogue, when I open its Stats tab, then each role shows a low, typical and high count from same-tier catalogue decks, with the catalogue's build date, deck count and "a range, not a recipe"; the cited target stays first.
+- Given a casual 60-card deck whose space's inventory I may see, when I open a role on its Analysis tab, then free pool cards are listed, in the colours of the list's non-land cards, with no Commander-legality filter and no target claimed; anyone else gets a Commander deck's 403 or 404.
+- Given a Commander deck and a gauntlet catalogue, when I open its Analysis tab, then each role shows a low, typical and high count from same-tier catalogue decks, with the catalogue's build date, deck count and "a range, not a recipe"; the cited target stays first.
 - Given no catalogue or too few comparable decks, then the page says so and shows no band.
 
 Gap: free cards by role and the role targets are Commander only (E9-S26); 60-card decks already show the role bars, and E2-S21 rules out legality checks there. From the product review of 2026-11-10, compared with Playgroup.gg's Deck Template checker. Needs Matt's decision: E9-S26's decision allows the commander's own EDHREC average beside the targets; whether a range from the gauntlet's same-tier decks, sparring partners and not advice, may sit there too.
@@ -1480,7 +1469,7 @@ Built (2026-11-11): Free cards by role supports ordinary casual lists using the 
 
 As the person who runs the gauntlet, I want to see when the popular decks list was built and what a rebuild would change, so that a rebuild never orphans results by surprise.
 
-- Given a built catalogue, when I open Testing's Popular decks board or a deck's Against popular decks, then one muted line reads "Popular decks list built <date>", with its short sha.
+- Given a built catalogue, when I open Testing's Popular decks board or the deck’s Test this deck section, then one muted line reads "Popular decks list built <date>", with its short sha.
 - Given a catalogue older than a stated age, then the line adds a plain note of its age; it never asks for a rebuild.
 - Given a saved catalogue, when I run `python -m decklab.lib.forge gauntlet build`, then before saving it prints how many opponents' lists changed and whether the standard sample would change.
 - Given `gauntlet export FILE` on one PC and `gauntlet import FILE` on another, then the catalogues and saved samples arrive with a verified sha, playable decks are screened again, and no house deck's results are included.
@@ -1514,7 +1503,7 @@ Built (2026-11-11): forge game A B --game N (the saved zero-based number) or --p
 
 As a deck builder reading Forge results, I want to see how a deck develops round by round in its simulated games, and a command-line check that two identical lists test as equal, so that I can tell why a deck loses and trust a tested swap's range.
 
-- Given games played after this is built, when I open a deck's Testing tab, then it shows the median and spread of lands in play and cards drawn for rounds 1 to 10, labelled as simulated Forge games; a matchup with a side I may not see is left out, as for token peaks.
+- Given games played after this is built, when I open its saved Forge results in Analysis, then it shows the median and spread of lands in play and cards drawn for rounds 1 to 10, labelled as simulated Forge games; a matchup with a side I may not see is left out, as for token peaks.
 - Given a list whose saved matchups carry no tally, when the part is shown, then it says there are no tallied games yet.
 - Given `forge variant` with a placebo option, when the unchanged list plays through the paired pipeline, then the result goes only to the experiments area, and a same-seed run is reported against the pair's engine-check noise floor, not as an exact zero.
 
@@ -1573,7 +1562,7 @@ Built (2026-11-11; Matt approved OPEN feature defaults): explicit CLI `--size-ch
 
 As a Commander deck builder, I want to test my deck head to head against the popular builds of its own commander (EDHREC's core and upgraded average decks, and a published precon with the same commander, when the catalogue has them), so that I know whether my take plays better than the common one, without treating those lists as advice.
 
-- Given a Commander deck, when I pick "Same commander" on its Testing tab, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
+- Given a Commander deck, when I pick "Same commander" among the deck tests in Analysis, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
 - Given a 60-card deck, then the choice isn't offered and the API refuses it.
 - Given a trial deck (E3-S39), then its own precon is never one of its opponents.
 - Given the catalogue holds no deck with that commander, then the choice says so instead of starting an empty run.
@@ -1596,7 +1585,7 @@ Awaiting: tested list history
 
 As a deck builder tuning a deck over many edits, I want a short timeline of the deck's popular-decks figure for each earlier list that has standard-sample games, with what changed between them, so that I can see which edits actually helped.
 
-- Given a deck with several tested earlier lists, then its Testing tab lists up to eight of them, newest first, each with its date, figure, range and opponents counted.
+- Given a deck with several tested earlier lists, then its test history in Analysis lists up to eight of them, newest first, each with its date, figure, range and opponents counted.
 - Given two neighbouring lists, then their step compares only the opponents both were tested against, with the cards added and taken out between them; a pair with no shared opponents is left uncompared.
 - Given a list tested only under an older Forge, catalogue or pilot, then it's listed muted, without a figure.
 - Given the search stops at a bound, then the timeline says it isn't every list.
@@ -1732,7 +1721,7 @@ Evidence:
 
 As a beginner about to play a deck, I want to read how my deck is meant to win, what to look for in an opening hand and what to watch out for, in plain words with the cards' pictures a tap away, so that I can play it sensibly without asking Matt every turn.
 
-- Given a deck whose Notes have game plan, mulligan, sideboard or watch-out topics, when I open the Overview tab, then How to play shows each as a folding topic, with card names that open the card viewer.
+- Given a deck whose Notes have game plan, mulligan, sideboard or watch-out topics, when I open Cards, then How to play shows each as a folding topic, with card names that open the card viewer.
 - Given the decklist changed after the notes were written, then a warning says the guide may be out of date.
 - Given a deck with no such notes, then the page says 'No play guide yet' and what would fill it.
 - Given purchase or simulation prose in the Notes, then it isn't shown in the guide.
@@ -1758,36 +1747,17 @@ Evidence:
 - `decklab/lib/api/guide.py`: playing_guide (picks up a hand-written jargon topic)
 - `decklab/web/card-viewer.js`: no keyword or glossary handling
 
-**E4-S08** · User1 · must · S · built
+**E4-S08** · User1 · wont · S · not_wanted
 
 As a beginner learning when to mulligan, I want to deal practice opening hands from my deck and take London mulligans, so that I get a feel for what this deck's hands look like before a real game.
 
-- Given a deck page's Practice tab, when I deal a hand, then seven cards from the list shown are dealt as pictures with land and spell counts, and 'Keep or mulligan?'.
-- Given I mulligan, then a new seven is dealt and I'm asked to choose cards for the bottom before keeping.
-- Given a Commander deck, then I can choose to make the first mulligan free (off by default).
-- Given I keep, then I can draw further cards, and nothing in the deck or inventory changes.
+**Retired (2026-12-01).** The manual opening-hand and London mulligan drill left the deck page. Analysis reports the modelled opening hands and land drops for the displayed list (E3-S04).
 
-Evidence:
-- `decklab/web/hands.js`: OpeningHand, manualHandsSection, handStatus, handCounts
-- `decklab/tests/test_play_ui.py`: test_london_mulligan_draws_seven_and_bottoms_exactly_once, test_free_multiplayer_mulligan_reset_and_empty_library
-
-**E4-S09** · User1 · could · M · built
+**E4-S09** · User1 · wont · M · not_wanted
 
 As a beginner practising opening hands, I want to be told after I decide whether the hand I dealt is a keep for this deck, and why, in plain words, so that I learn this deck's mulligan decisions rather than guessing.
 
-- Given a dealt opening hand, when I choose Keep or Mulligan, then the page says what the deck's keep rule would do (for example 'Keep: 3 lands and a 2-drop'), with its source.
-- Given the deck's Notes have a mulligan topic, then that advice is shown next to the hand.
-- Given a hand the rule calls borderline, then it says so instead of giving a firm answer.
-
-Decided (Matt, 2026-10-13): teaching in Deck Lab stays minimal, so this is a could.
-
-Evidence:
-- `decklab/lib/api/keep_rule.py`: view (the goldfish's Karsten keep rule and its sources, read-only), keep_land (lands and spell // land cards, as the simulation counts)
-- `decklab/lib/api/deck_page.py`: the practice payload's `keep_rule` and each main-deck line's `keep_land`
-- `decklab/web/hands.js`: keepVerdict, keepAgreement, handAdvice/keepVerdictBox (shown after Keep or Mulligan, linked to its source), mulliganNotes, handCounts (counted as the rule counts)
-- `decklab/tests/test_keep_rule.py`
-
-Built (2026-11-12): after **Keep hand** or **Mulligan**, Deal a hand on the Practice tab says whether the deck's keep rule agrees, and why, in plain words about lands. The rule is the practice games' goldfish rule (Karsten's): keep 7 cards with 2 to 5 lands, 6 or 5 after bottoming with 2 to 4, always keep 4 or fewer; a free multiplayer seven is kept with 3 to 5 lands, and spell // land cards count as lands. `GET /api/deck` sends it read-only as `keep_rule` with each main-deck line's `keep_land`, and the verdict links to its source. A land count at either end of the range is borderline, and the page says either choice is fair. A hand judged at Mulligan is bottomed first, as the rule does, and the hand's counts line counts lands the same way. The Notes' Mulligans or Opening hand topic shows beside any dealt hand, with the stale-guide warning. Nothing is saved. Limits, by design: the verdict judges lands only, not curve or colours, and "borderline" is Deck Lab's reading of the range's ends, not the rule's own label.
+**Retired (2026-12-01).** The deck page retired keep-or-mulligan feedback for individual hands. Written mulligan advice remains in the deck’s play guide on Cards (E4-S06).
 
 **E4-S11** · User1 · wont · M · not_wanted
 
@@ -1854,7 +1824,7 @@ As a space member playing my own deck against Matt or User1, I want the game rec
 As a player whose deck is still being built, I want to know, before tonight's game, which cards in the deck are stand-ins and what each one stands for, so that we both know what the stand-ins mean at the table.
 
 - Given a deck with cards neither owned nor free, when the packing plan is made for it, then each such card gets a suggested stand-in (a free owned card), or 'Any spare card' if none fits.
-- Given the chosen stand-ins, when Overview or Build decks is opened, then it lists 'X stands for Y' with Y's picture and rules text one tap away.
+- Given the chosen stand-ins, when Cards or the packing plan is opened, then it lists 'X stands for Y' with Y's picture and rules text one tap away.
 - Given the play sheet is printed, then it records the stand-in mappings alongside the unchanged logical decklist.
 - Given a stand-in is chosen and saved for the deck, then it is kept for the next game until the real card arrives.
 - Given the real card is received, when the deck is next packed, then the plan says which stand-in to retire, and finishing that plan records the repack.
@@ -1872,7 +1842,7 @@ Evidence:
 
 As a player who plays the same opponent at home, I want each deck to say which decks it's usually played against, so that we pick a fair pair for tonight without having to remember which deck goes with which.
 
-- Given a deck with its usual opponents recorded (one or more deck ids, in the same space), when its deck page opens, then the Overview names each one with a link to its page, and the opponent's page names this deck in return.
+- Given a deck with its usual opponents recorded (one or more deck ids, in the same space), when I read its usual opponents on Analysis, then it names each one with a link to its page, and the opponent's page names this deck in return.
 - Given a viewer who may not see one of the two decks, then that link isn't shown to them.
 - Given Build decks or a new Forge matchup, when one deck is picked, then its usual opponents are offered first.
 - Given an opponent deck is deleted, then the link is dropped and no page shows a broken one.
@@ -2027,7 +1997,7 @@ As Matt, learning a new deck before taking it to the table, I want to play a kep
 - Given a Commander deck, then its commander sits in a command zone with a count of times cast.
 - Given the board is closed, then nothing was saved: no deck, inventory, game record or note changes.
 
-Gap: Deal a hand (E4-S08) stops after the draw: `web/hands.js` has only hand and library. E4-S09 (keep-or-mulligan feedback) and the automated goldfish are separate. Token tiles and counters are a later slice; a saved note and a life counter are left out. From the product review of 2026-11-10, compared with Moxfield's and Archidekt's playtesters and ManaStack. Needs Matt's decision: whether a solo board with no rules engine is practice for the physical deck, or the digital play Deck Lab doesn't do.
+**Current (2026-12-01).** The manual opening-hand drills (E4-S08 and E4-S09) have been retired. Analysis shows opening-hand estimates and land drops. The decision against a manual play board stands.
 
 Decided (Matt, 2026-11-13): not wanted. Magic here is played with physical cards; Deal a hand and keep-or-mulligan cover the opening and Forge covers how a deck plays, so a manual board with no rules engine would be digital play for little gain (free playtesters such as Moxfield's already exist).
 
@@ -2402,7 +2372,7 @@ Evidence:
 
 As a deck builder, I want intended missing cards, including an unfinished sideboard, to remain associated with their deck, so that building what I can play now does not lose what I still want for that deck.
 
-- Given a main deck built while sideboard cards remain missing or left out, when I open the built deck's Overview or the packing preview, then "Still intended for this deck" lists each unassembled card with its section and intended quantity, with missing and on-the-way copies shown separately.
+- Given a main deck built while sideboard cards remain missing or left out, when I open the built deck's Cards tab or the packing preview, then "Still intended for this deck" lists each unassembled card with its section and intended quantity, with missing and on-the-way copies shown separately.
 - Given the deck is taken apart, rebuilt or its build scope changes, then its saved Planned and Play-now lists keep the intended cards, the packing preview for the next build lists them again under "Still intended for this deck", and no intended copy is counted twice.
 - Given intentions are shown, then they follow the deck's existing deck and inventory permissions, and no wishlist or queue row is created or changed.
 
@@ -3873,8 +3843,8 @@ As a home player, I used to record accessories as mine or shared.
 
 As User1, who has finished putting one of her decks together, I want to choose its sleeves and deck box from my phone, so that the deck records the kit it's actually in, without needing the iPad or the PC.
 
-- Given a building or built deck I may change, when I tap Choose… under Sleeves on its Overview, then a picker shows my and shared designs with '75 needed · 100 owned · 25 spare' or 'N short'.
-- Given a deck idea, when I open its Overview, then it says an idea has no sleeves or deck box and they're chosen once I start building it or when it's marked built.
+- Given a building or built deck I may change, when I tap Choose… under Sleeves on its Cards tab, then a picker shows my and shared designs with '75 needed · 100 owned · 25 spare' or 'N short'.
+- Given a deck idea, when I open its Cards tab, then it says an idea has no sleeves or deck box and they're chosen once I start building it or when it's marked built.
 - Given I pick a deck box, when its capacity is smaller than the deck, then the tile says 'Too small: holds 80' as a warning, not a refusal.
 - Given I save, then the deck text's Sleeves and Deck box lines hold accessory ids and the change is one revision.
 - Given a built deck, when I set its status back to building or idea and save it on the page, then its Built version, Sleeves and Deck box lines are removed and its kit is free again; a building deck made an idea loses its Sleeves and Deck box lines the same way.
@@ -4123,7 +4093,7 @@ Evidence:
 
 As Matt, sleeving a deck while I'm still putting it together, I want to choose its sleeves and deck box while its status is building, so that the kit it's going into is recorded and kept for it before the deck is finished.
 
-- Given a home deck whose status is building, when I open its Overview, the editor's Deck details, the Quick edit or the Packing plan, then I can choose its sleeves and deck box as for a built deck, with the same owner and visibility rules; a deck idea is still refused ('Only a deck being built or built, or a product kept intact, has sleeves or a deck box').
+- Given a home deck whose status is building, when I open its Cards tab, the editor's Deck details, the Quick edit or the Packing plan, then I can choose its sleeves and deck box as for a built deck, with the same owner and visibility rules; a deck idea is still refused ('Only a deck being built or built, or a product kept intact, has sleeves or a deck box').
 - Given a building deck holding kit, then its sleeve need and deck box capacity are counted from its Planned list (every section) whichever list is shown, its deck box counts toward the box's quantity, sharing warnings name it, a row it uses can't be removed, re-kinded or given to an owner it can't use, and `accessories check` doesn't call its lines strays (an idea's lines still are).
 - Given a building deck without kit, then it raises no new warning or problem and still reserves no cards; the "no sleeves" reminder and the Sleeves & boxes page's **Decks needing sleeves** list stay built-only, though its pickers offer the building deck.
 - Given a building deck holding kit, when I mark it built (Finish building, the editor or `deck push`), then its kit is prefilled and kept unless I change it, and its own deck box isn't counted against it.
@@ -4177,7 +4147,7 @@ Built (2026-11-21): Each collection’s Card list offers its saved storage order
 As User5, a member with my own space, I want to record my own sleeves, deck boxes and playmats and choose them for my own decks, so that Deck Lab checks my decks' kit as it does the household's.
 
 - Given User5 opens #/accessories, then he sees only his own rows (and any owner's kit made public, read-only), adds, edits and removes his own with their pictures, and Whose offers only him; home's rows, pictures, holders and products stay hidden from him.
-- Given his own deck being built or built, when he chooses its sleeves or deck box (its Overview, the editor's Deck details, the Quick edit, or `deck push` on the PC), then only his own rows are offered and accepted: never home's, the shared ones included, and never another member's.
+- Given his own deck being built or built, when he chooses its sleeves or deck box (its Cards tab, the editor's Deck details, the Quick edit, or `deck push` on the PC), then only his own rows are offered and accepted: never home's, the shared ones included, and never another member's.
 - Given his decks hold his kit, then the enough-sleeves, deck box quantity and capacity warnings, `accessories check`, the library and deck page's kit tiles, and the taken-apart and idea rules all apply to them as to home's.
 - Given Matt or User1, then nothing of User5's kit is shown to them unless User5 makes his kit public (Settings' switch, E10-S28), and a choice for another space's deck is an ordinary refusal naming nobody.
 - Given his kit's Activity rows and its Public/Private flips, then they're his only.
@@ -4218,7 +4188,7 @@ Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section).
 
 ## E9: Commander nights
 
-Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; a Commander deck's Overview opens with a plain bracket sentence, what opponents will face and the dates of the card data behind them, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge offers 1v1 testing and simulated four-player pods. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29).
+Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; Analysis shows the declared aim, the detected minimum, what opponents will face and the dates of the card data behind the checks, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge offers 1v1 testing and simulated four-player pods. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29).
 
 Open: E9-S11, E9-S21, E9-S22.
 
@@ -4243,7 +4213,7 @@ Evidence:
 
 As a player aiming at a social bracket, I want to see the lowest bracket my list fits and what pushes it up, compared with the bracket I'm aiming at, so that I bring a deck that matches the pod's power.
 
-- Given a Commander deck, when I open its Stats tab, then I see 'Minimum bracket' with the Game Changers, mass land denial and extra-turn cards behind it.
+- Given a Commander deck, when I open its Analysis tab, then I see 'Minimum bracket' with the Game Changers, mass land denial and extra-turn cards behind it.
 - Given the list's minimum bracket is above the Target bracket, when I edit it, then the Checks panel warns and names the cards involved.
 - Given Scryfall's oracle tags can't be read, when the check runs, then it says mass land denial and extra turns weren't counted.
 - Given the deck page head, when the deck has a target bracket, then the facts line shows 'Bracket N'.
@@ -4261,7 +4231,7 @@ Evidence:
 
 As the operator recommending Commander cards, I want Deck Lab's Game Changers and ban-list checks to show the date of the card data they used and to warn when it's old, so that I know when to check the live lists before trusting them.
 
-- Given the local card or tag data is more than 7 days old, or its date is unknown or in the future, when a Commander deck is checked, then the Overview and the Stats tab's Commander rules say the checks may be out of date and give the dates.
+- Given the local card or tag data is more than 7 days old, or its date is unknown or in the future, when a Commander deck is checked, then the Commander rules in Analysis say the checks may be out of date and give the dates.
 - Given the bracket panel, when it lists Game Changers, then it shows the date of the Scryfall card data used (which covers Game Changers and the ban list) and the date of the community effect tags.
 - Given a check runs, then it uses the loaded data only, without fetching or rebuilding anything.
 
@@ -4280,12 +4250,12 @@ Evidence:
 
 As a beginner bringing a Commander deck to a social night, I want my deck's bracket in one plain sentence I can say at the table, so that I can answer 'what bracket is your deck?' honestly without knowing the rules in detail.
 
-- Given a Commander deck, when I open it, then the Overview's first section shows a sentence such as 'Aims for Bracket 2: no Game Changers, extra turns or mass land denial found.'
+- Given a Commander deck, when I inspect its bracket checks, then I can read its declared aim, detected minimum and any rule failures on Analysis.
 - Given the deck has cards that raise its bracket, when I read the sentence, then it names them and says the lowest bracket they need when that's above the aim.
 - Given the card checks are incomplete (no tag data, cards without data), when I read the sentence, then it never gives an all-clear.
 - Given things Deck Lab can't judge (combos, speed, intent), when I read the section, then a short note says they aren't checked and that the card checks alone don't establish a bracket.
 
-The printable play sheet keeps the one-line sentence. On the Overview, rule problems lead,
+The printable play sheet keeps the one-line sentence. In the deck’s bracket checks, rule problems lead,
 followed by the labelled bracket aim and detected minimum. E9-S06's **What opponents will face**
 holds the card-level evidence, including the tutors from E9-S29. [November 30 review](information-hierarchy-2026-11-30.md)
 
@@ -4355,14 +4325,13 @@ Evidence:
 
 **E9-S09** · Matt · should · S · built
 
-As a player new to multiplayer, I want to practise Commander opening hands with the free first mulligan and see how the mana holds up, so that I know when to keep a hand at the table.
+As a player new to multiplayer, I want to see how the opening-hand and mana model handles a Commander deck, so I can assess land drops under the multiplayer mulligan rule.
 
-- Given a Commander deck's Practice tab, when I deal a hand, then the commander stays out of the library and the first mulligan is free.
+- Given the multiplayer Commander setup, when opening hands are modelled, then commanders stay out of the library and the first mulligan is free.
 - Given practice games, when they finish, then a Multiplayer setup shows the mulligan rate, land drops and colour sources.
-- Given the Stats tab, when it counts colour sources, then it uses the 99-card tables with multiplayer rules.
+- Given Analysis, when it counts colour sources, then it uses the 99-card tables with multiplayer rules.
 
 Evidence:
-- `decklab/web/hands.js`: manualHandsSection
 - `decklab/lib/goldfish/common.py`: SETUPS, SETUPS_BY_KIND
 - `decklab/web/practice.js`: mulliganPanel, landDropPanel, practiceColourPanel
 - `decklab/lib/stats/colourcheck.py`: _colour_check
@@ -4440,7 +4409,7 @@ As a player back from a Commander night, I want to note how my deck did in each 
 
 As an experienced space member with my own Commander deck, I want to see my deck's Commander checks and bracket, and the household's Commander decks when they're shared, so that games against home's decks and shop nights use decks of similar power.
 
-- Given my deck in my space, when I open its Stats tab, then I see the Commander rules and the minimum bracket.
+- Given my deck in my space, when I open its Analysis tab, then I see the Commander rules and the minimum bracket.
 - Given home has made its decks public, when I open a home Commander deck, then I see its list, stats and bracket but not home's owned or missing counts while home's collection is private.
 - Given home's decks are private (the default), when I open a home deck, then it answers as a missing deck.
 - Given my deck, when a Commander matchup or field run has been played, then I can read the result; my field is my own space's decks plus public spaces' decks.
@@ -4464,8 +4433,8 @@ Decided (Matt, 2026-10-19): not wanted: 'fun' has no testable measure, and the b
 
 As a player heading to a Commander night, I want to note the bracket we're aiming for at the night and any shop house rules, and see them on our Commander deck pages, so that I can compare our plans with what that table expects.
 
-- Given a home admin, when they record the usual Commander night from Check deck or Administration (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
-- Given a home viewer on a home Commander deck page, when they open Check deck for a recorded night, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
+- Given a home admin, when they record the usual Commander night from Analysis or Administration (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
+- Given a home viewer on a home Commander deck page, when they open Analysis for a recorded night, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
 - Given house-rule notes, when they show, then they're shown as written with the date checked (or 'unknown'), as notes for before the game, not as enforced rules or a claim that the deck fits.
 - Given no night is recorded, then nothing extra appears; given the notes can't be read, then the page says so rather than claiming none were saved; and a recorded night's note still shows when the card checks or the deck's inventory figures are unavailable.
 - Given someone else changed or cleared the notes since I opened them, when I save, then my older copy can't overwrite theirs; clearing needs a reason and a confirmation.
@@ -4565,7 +4534,7 @@ Gap: Only two-card combos (Spellbook's three-card combos two pieces away aren't 
 
 **E9-S26** · Matt · could · M · built
 
-As a deck builder filling a Commander 99 from the shared pool, I want each role on the Stats tab (ramp, draw, removal, sweepers) to list the free pool cards in the commander's colours that fill it, so that I can top up a thin role with cards we already own.
+As a deck builder filling a Commander 99 from the shared pool, I want each role on Analysis (ramp, draw, removal, sweepers) to list the free pool cards in the commander's colours that fill it, so that I can top up a thin role with cards we already own.
 
 - Given a Commander deck's Stats roles, when the viewer may see its space's inventory and opens a role, then free owned cards with that role tag inside the commander's colour identity are listed, not already in the deck.
 - Given copies held by built decks or intact products, then they are excluded.
@@ -4622,7 +4591,7 @@ Built (2026-11-05): the third slice. Pairs of free cards that may be two command
 
 As a player bringing a deck to a social bracket, I want the bracket check to count the deck's tutors, so that the one part of the official bracket text the page says it doesn't check is checked.
 
-- Given a Commander deck, when its Stats tab shows Minimum bracket and the Overview its bracket sentence and What opponents will face, then they list the tutors found (cards whose oracle tag is a tutor, with the date of the tag data) and say what the current official bracket text says about tutors at the target bracket, read from the official list source E9-S24 keeps, never from a remembered rule.
+- Given a Commander deck, when I read the bracket checks and What opponents will face, then they list the tutors found (cards whose oracle tag is a tutor, with the date of the tag data) and say what the current official bracket text says about tutors at the target bracket, read from the official list source E9-S24 keeps, never from a remembered rule.
 - Given the tag data or the official text can't be read, then the check says tutors weren't counted, as it does for mass land denial and extra turns.
 - Given a tutor count, then nothing is blocked: it informs the sentence, and the Checks panel warns only where the official text sets a number.
 - Given a casual deck, then nothing changes.
@@ -4651,7 +4620,7 @@ First slice: add game_changer to `_card_json` in `decklab/lib/api/card_lookup.py
 
 As Matt, taking a deck to a social Commander night, I want the page to say which cuts would bring the counted minimum bracket down to the deck's Target bracket, so that fixing a deck that reads too high is a quick swap I can test.
 
-- Given a Commander deck whose minimum bracket is above its Target bracket, when I open its Stats tab or Overview, then a To fit Bracket N list gives the fewest cuts from the counts the minimum uses, such as any 1 of these 4 Game Changers, and says the counted minimum would then be N, never that the deck is Bracket N.
+- Given a Commander deck whose minimum bracket is above its Target bracket, when I open Analysis, then a To fit Bracket N list gives the fewest cuts from the counts the minimum uses, such as any 1 of these 4 Game Changers, and says the counted minimum would then be N, never that the deck is Bracket N.
 - Given the tag or combo data can't be read, then it says it can't work this out, never an all-clear.
 - Given a viewer who sees the space's inventory and may edit the deck, then each card to cut offers E3-S25's free replacements and Test this swap, leaving out or marking any that would raise the minimum again.
 
@@ -4667,7 +4636,8 @@ As Matt, practising a Commander deck, I want the goldfish to report when the com
 
 - Given a Commander deck's practice result, then each setup shows commander cast by turn N (by turn, the average turn, and never), per commander for a pair, worded as the earliest affordable turn, not advice.
 - Given one-shot sacrifice mana, charge-counter rocks, abilities that tap another creature, or rocks that don't untap, when a class is modelled, then its cards move from What isn't counted to the cards read in a special way, each class behind its own fixture.
-- Given a deck with E2-S24 categories, when I pick a category, a count and a turn, then the result gives the rate of games with at least that many of its cards cast by that turn.
+
+The deck page retired the category cast-timing drill on 1 December. Chance to draw can still use a category from the saved list (E3-S24).
 
 Gap: the engine already casts the commander and the page names the cards it doesn't model (E3-S04), but the cast turn shows only through the first big spell, the named source classes aren't counted, and the goldfish doesn't read categories (E3-S24 gives a draw chance only). From the product review of 2026-11-10, compared with Salubrious Snail and Playgroup.gg.
 
@@ -4679,7 +4649,7 @@ Built (2026-11-11): Practice cachev6 records each commander's independent first 
 
 As Matt, bringing a deck to the shop's Commander pods, I want the three-card combos my deck fully holds listed beside its two-card ones, so that I know about them before an opponent points one out.
 
-- Given a Commander deck holding all three named cards of a Commander Spellbook combo with no unnamed pieces, when I open What opponents will face, the Stats tab or the printed play sheet, then it is listed under a Three-card combos heading, capped with a total, and a commander plus two cards counts as a commander plus one does now.
+- Given a Commander deck holding all three named cards of a Commander Spellbook combo with no unnamed pieces, when I open What opponents will face, Analysis or the printed play sheet, then it is listed under a Three-card combos heading, capped with a total, and a commander plus two cards counts as a commander plus one does now.
 - Given a three-card combo, then it never raises the minimum bracket, and the page says so; the note on what isn't checked now says four or more cards.
 - Given a three-card match that is a two-card combo plus a spare piece, then it isn't listed twice.
 - Given the combo data can't be read, then it says three-card combos weren't checked.
@@ -4694,11 +4664,11 @@ Built (2026-11-11): explicit card-data update reduces the cached public export i
 
 As Matt, heading to the shop's Commander night, I want one list of home's Commander decks showing each deck's counted minimum bracket against the night's recorded aim and range, whether it's built, its stand-ins, when its box was last checked and when it was last played, so that I pick a deck that fits the pod without opening every deck page.
 
-**Retired (2026-12-01).** Retired venue line-ups. Each home Commander deck still shows the household’s saved venue, bracket and house-rule notes in Check deck (E9-S20).
+**Retired (2026-12-01).** Retired venue line-ups. Each home Commander deck still shows the household’s saved venue, bracket and house-rule notes in Analysis (E9-S20).
 
 **E9-S35** · Matt · should · M · built
 
-As Matt, taking a Commander deck to pods of strangers' decks, I want the Stats tab to count what my interaction can hit (creatures, artifacts, enchantments, planeswalkers, any nonland permanent, graveyards, spells on the stack), targeted or mass, and how much is instant speed, so that I notice before the night that the deck has no answer to an artifact or graveyard deck, and can fill the gap from the pool.
+As Matt, taking a Commander deck to pods of strangers' decks, I want Analysis to count what my interaction can hit (creatures, artifacts, enchantments, planeswalkers, any nonland permanent, graveyards, spells on the stack), targeted or mass, and how much is instant speed, so that I notice before the night that the deck has no answer to an artifact or graveyard deck, and can fill the gap from the pool.
 
 - Given a Commander deck, then Stats lists each kind with its card names, split into targeted and mass and into instant and sorcery speed.
 - Given a kind whose tag the card data lacks, then it says "not checked", never zero; with no tag file at all, the panel says why.
@@ -5890,7 +5860,7 @@ As Matt, I want Deck Lab to look like one app with two densities, casual on the 
 - Given the phone or the iPad in portrait, when any page opens, then it uses the casual density of [visual-design.md](visual-design.md): mana-tinted deck tiles, words for counts and 44 px targets.
 - Given a window 1000 px or wider (the desktop or the iPad in landscape), when the library, a deck page, Matchups, Collection or Shopping opens, then it uses the lab density: a list beside the selected item's detail, mono numerals, and keyboard hints only with a fine pointer; on a touch screen every target stays 44 px.
 - Given either density, then shared accent tokens define action and selection emphasis, deck identity colours remain distinct from actions, and both themes (light and dark) pass 4.5:1 text contrast.
-- Given a tested casual deck, when the library or its Overview shows, then its field win rate and how long ago it was tested show without opening Matchups (E1-S12 separately retains the poor-AI caveat).
+- Given a tested casual deck, when I read its saved field results on Analysis, then the field win rate, number of games and last-run date appear with the result.
 - Given the fonts, then Figtree and JetBrains Mono are self-hosted; the page still loads nothing from the internet.
 - Given each rollout slice in visual-design.md section 7, when it ships, then it ships alone on the existing UI kit with its tests, a device check in both themes and UI-KIT.md updated in the same commit.
 

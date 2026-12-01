@@ -19,7 +19,7 @@ everything out (GET /api/variant, /api/variants, /api/variant/estimate); the pag
   deck or its commander differs from the saved list and the size is the same; disabled, with the reason,
   for a size change or a sideboard-only change. Below 700 px it's a second row of the bottom bar, full
   width; from 700 px it sits before Save. It opens a sheet: the change as chips, what to test against
-  (the field by default; Popular decks once the PC has a gauntlet catalogue), how long (Until it's clear, or a quick look; Quick first for a Commander deck
+  (the standard outside opponents by default), how long (Until it's clear, or a quick look; Quick first for a Commander deck
   or when the worst case passes 30 minutes), each with its time, and Start. #/edit?…&test=change (the deck
   page's Test this swap, E3-S25) opens the sheet as the editor opens (vtOpenTestFromRoute).
 - The deck page (deck.js calls variantTestsSection): the tests of the list, newest first; running ones
@@ -174,7 +174,7 @@ function vtDraw(page, data, focusPage = true) {
   const opponentList = typeof t.against === "object" && t.against?.version ? listName(t.against.version, true) : null;
   clear(page.host);
   add(page.host, [
-    crumb(deckHref(base.id, base.version), base.title || "The deck"),
+    crumb(`${deckHref(base.id, base.version)}&tab=analysis&part=tests`, base.title || "Deck analysis"),
     el("h1", { class: "vt-title", text: `Your change to ${base.title || "the deck"} (${vtListWords(base.version)})` }),
     vtChips((t.variant || {}).changes),
     el("p", { class: "sub vt-by", text: ["Forge simulation · 1v1", `Against ${vtAgainst(t)}${opponentList ? ` (${opponentList})` : ""}`,
@@ -703,6 +703,7 @@ function vtApplyChange(sections, changes, recipe = null) {
   const front = (n) => n.split(" // ")[0].trim();
   const commander = Array.isArray(recipe?.Commander) ? recipe.Commander : null;
   const commanderCount = (out.Commander || []).reduce((sum, line) => sum + line.qty, 0);
+  const removedRows = new Map();
   let removedCommander = false;
   for (const [qty, name] of changes.remove || []) {
     let left = qty;
@@ -711,6 +712,8 @@ function vtApplyChange(sections, changes, recipe = null) {
         if (left && front(line.name) === name) {
           const take = Math.min(left, line.qty);
           if (section === "Commander" && take) removedCommander = true;
+          if (!removedRows.has(name)) removedRows.set(name, []);
+          removedRows.get(name).push({ ...line, qty: take });
           line.qty -= take;
           left -= take;
         }
@@ -722,7 +725,16 @@ function vtApplyChange(sections, changes, recipe = null) {
   if (removedCommander && !commander) throw new Error("This test has no saved Commander section. Open the editor to review this change.");
   const put = (section, qty, name) => {
     if (!qty) return;
-    const lines = out[section] || (out[section] = []), line = lines.find(l => front(l.name) === name);
+    const lines = out[section] || (out[section] = []);
+    // When a card trades sections, move its original printing and double-faced name with it.
+    for (const removed of removedRows.get(name) || []) {
+      const take = Math.min(qty, removed.qty);
+      if (take) lines.push({ ...removed, qty: take });
+      removed.qty -= take;
+      qty -= take;
+    }
+    if (!qty) return;
+    const line = lines.find(l => front(l.name) === name);
     if (line) line.qty += qty;
     else lines.push({ qty, name });
   };
@@ -742,28 +754,23 @@ function vtApplyChange(sections, changes, recipe = null) {
 
 // ------------------------------------------------------------------ the deck page's list
 
-/** The deck page's "Tests of changes" list (under "Against the field"), or null for a deck that can't
- * be edited here (a product deck or pairing). It fills itself in from /api/variants. */
+/** Saved change tests and the editor entry for a deck the collector can change. */
 function variantTestsSection(data) {
   const s = data && data.summary;
   if (!s || s.read_only || !/^(?:[^/]+\/)?(?:casual|commander)\//.test(s.id)) return null;
   const version = data.version === "owned" ? "owned" : "target";
   const body = el("div", { class: "vt-tests-body" }, loadingBox("Loading tests of changes…", { small: true }));
   const section = el("section", { id: "sec-tests", class: "vt-tests", "aria-labelledby": "h-tests" },
-    el("h2", { id: "h-tests", text: "Tests of changes" }), body);
+    el("h2", { id: "h-tests", text: "Test this change" }),
+    el("p", { class: "sub", text: "Forge plays the saved list and your edit in paired 1v1 games against the same opponents. Keep the same main deck size and number of commanders." }),
+    canEditDeck(s) && state.profile ? el("a", { class: "btn", href: editHref(s.id, version),
+      text: "Open proposed edit" }) : null, body);
   const token = routeToken, viewer = state.profile?.id;
-  if (new URLSearchParams(location.hash.split("?")[1] || "").get("part") === "tests") {
-    setTimeout(() => {
-      if (token === routeToken && viewer === state.profile?.id && section.isConnected) jumpTo("sec-tests");
-    }, 0);
-  }
   const read = () => api(`/api/variants?id=${encodeURIComponent(s.id)}&version=${version}`).then((answer) => {
     clear(body);
     const tests = answer.tests || [];
     if (!tests.length) {
-      // The editor's "Test this change" starts one.
-      body.append(emptyBox("No tests of changes yet.", canEditDeck(s)
-        ? el("a", { class: "btn", href: editHref(s.id, version), text: "Try a change" }) : null));
+      body.append(emptyBox("No tests of changes yet."));
       return;
     }
     body.append(el("ul", { class: "vt-test-list" }, tests.map(test => vtTestItem(test, version))));
@@ -804,12 +811,10 @@ function vtTestItem(t, version) {
 
 // ------------------------------------------------------------------ the editor's Test row and sheet
 
-/** {name: copies} over the sections that play (the deck and the commander), or the sideboard. */
-function vtTally(sections, names) {
+/** Forge compares card names and quantities within each playable section. */
+function vtTally(sections, section) {
   const out = new Map();
-  for (const name of names) {
-    for (const line of (sections && sections[name]) || []) out.set(line.name, (out.get(line.name) || 0) + line.qty);
-  }
+  for (const line of sections?.[section] || []) out.set(line.name, (out.get(line.name) || 0) + line.qty);
   return out;
 }
 
@@ -822,12 +827,15 @@ function vtSameTally(a, b) {
 /** Whether "Test this change" applies to the editor now: {show, ok, why}. */
 function vtTestState(ed) {
   if (!ed || ed.mode !== "edit" || !ed.hasFileList) return { show: false };
-  const plays = ["Commander", "Deck"];
-  const mainChanged = !vtSameTally(vtTally(ed.lists, plays), vtTally(ed.base.lists, plays));
-  const sideChanged = !vtSameTally(vtTally(ed.lists, ["Sideboard"]), vtTally(ed.base.lists, ["Sideboard"]));
+  const changed = section => !vtSameTally(vtTally(ed.lists, section), vtTally(ed.base.lists, section));
+  const mainChanged = changed("Commander") || changed("Deck");
+  const sideChanged = changed("Sideboard");
   if (!mainChanged) return sideChanged ? { show: true, ok: false, why: VT_SIDEBOARD } : { show: false };
   const kind = currentKind();
   if (mainCount(ed.lists, kind) !== mainCount(ed.base.lists, kind)) return { show: true, ok: false, why: VT_SIZE };
+  if (sectionCount(ed.lists, ["Commander"]) !== sectionCount(ed.base.lists, ["Commander"])) {
+    return { show: true, ok: false, why: "Keep the same number of commanders to test a change" };
+  }
   return { show: true, ok: true, why: null };
 }
 
@@ -852,14 +860,21 @@ function vtSyncTestRow(row) {
 }
 
 /** What the editor's draft changes, by name: {remove: [[qty, name]], add: [...]}. */
-function vtDraftChanges(ed) {
-  const plays = ["Commander", "Deck"];
-  const before = vtTally(ed.base.lists, plays);
-  const after = vtTally(ed.lists, plays);
+function vtDraftChanges(ed, section) {
+  const before = vtTally(ed.base.lists, section);
+  const after = vtTally(ed.lists, section);
   const remove = [], added = [];
   for (const [name, n] of before) if (n > (after.get(name) || 0)) remove.push([n - (after.get(name) || 0), name]);
   for (const [name, n] of after) if (n > (before.get(name) || 0)) added.push([n - (before.get(name) || 0), name]);
   return { remove, add: added };
+}
+
+/** Two cards trading sections within the same list change who starts in the command zone. */
+function vtDraftChips(ed) {
+  const commander = vtDraftChanges(ed, "Commander"), main = vtDraftChanges(ed, "Deck");
+  if (!commander.remove.length && !commander.add.length) return vtChips(main);
+  return el("div", {}, el("h3", { text: "Commander change" }), vtChips(commander),
+    main.remove.length || main.add.length ? [el("h3", { text: "Main deck change" }), vtChips(main)] : null);
 }
 
 /** #/edit?…&test=change: what the deck page's "Test this swap" opens (deck-swaps.js testReplacementSwap),
@@ -900,13 +915,11 @@ async function vtOpenTestSheet() {
     state.profile?.id === ed.profile;
   const kind = currentKind();
   const savedSample = vtSavedSampleChoice(ed);
-  const sampleCaption = el("span", { text: "Saved popular-deck sample" });
-  const pick = { against: savedSample || "field", mode: null, estimate: null };
-  let preferredChecked = Boolean(savedSample), explicitOpponent = false;
+  const pick = { against: savedSample || VT_POPULAR, mode: null, estimate: null };
   const againstHost = el("div", { class: "vt-sheet-part" });
   const howHost = el("div", { class: "vt-sheet-part" });
   const problem = el("p", { class: "vt-error", role: "status", hidden: true });
-  add(sheet.body, [vtChips(vtDraftChanges(ed)),
+  add(sheet.body, [vtDraftChips(ed),
     el("h3", { text: "Test against" }), againstHost,
     howHost, problem, runsAllowed() ? null : el("p", { class: "run-blocked", text: runGate().why })]);
   let library = state.library;
@@ -931,29 +944,27 @@ async function vtOpenTestSheet() {
   others.map((d) => el("option", { value: d.id, text: d.title })));
   const radio = (name, value, text, checked, choose) => el("label", { class: "vt-choice" },
     el("input", { type: "radio", name, value, checked: checked || null, onclick: choose, onchange: choose }), el("span", {}, text));
-  // The standard sample is offered when its estimate says it's available. The handed-off sample stays
-  // visible when unavailable so its estimate can explain the problem.
-  let field = { opponents: 0, available: true }, popular = null;
-  function size(estimate) {
+  const estimates = new Map();
+  function caption(value, title) {
+    const estimate = estimates.get(value);
+    if (!estimate) return title;
+    if (!estimate.available || !estimate.opponents) return `${title} (unavailable)`;
     const decks = plural(estimate.opponents, "deck");
-    return estimate.distinct_matchups != null && estimate.distinct_matchups < estimate.opponents
+    const size = estimate.distinct_matchups != null && estimate.distinct_matchups < estimate.opponents
       ? `${decks}, ${plural(estimate.distinct_matchups, "distinct matchup")}` : decks;
+    return `${title} (${size})`;
   }
   const named = (value) => value !== "field" && value !== VT_POPULAR && value !== savedSample;
-  let asked = 0, fieldAsked = 0, starting = false;
-  const sampleReady = () => pick.estimate?.available && pick.estimate.against === savedSample && pick.estimate.opponents > 0;
-  const canStart = () => runsAllowed() && !starting && (preferredChecked || explicitOpponent)
-    && (pick.against !== "field" || field.available)
-    && (pick.against !== savedSample || sampleReady());
+  let asked = 0, starting = false;
+  const canStart = () => runsAllowed() && !starting && pick.estimate?.available
+    && pick.estimate.against === pick.against && pick.estimate.opponents > 0;
   sheetActions(sheet, [{ text: "Start", kind: "primary", value: "start", onclick: start, disabled: !canStart() },
     { text: "Cancel", onclick: () => sheet.close() }]);
   const startButton = sheet.foot.querySelector('[data-action="start"]');
   const syncStart = () => { startButton.disabled = !canStart(); };
 
   function selectAgainst(value) {
-    // Activating the already-selected radio is a choice too. A changed radio can fire both events.
-    if (explicitOpponent && pick.against === value) return;
-    explicitOpponent = true;
+    if (pick.against === value) return;
     pick.against = value;
     select.disabled = !named(value);
     refresh();
@@ -962,53 +973,25 @@ async function vtOpenTestSheet() {
   function drawAgainst() {
     const choose = (value) => () => selectAgainst(value);
     add(clear(againstHost), [
-      popular ? radio("vt-against", VT_POPULAR, `Against popular decks (${size(popular)})`,
-        pick.against === VT_POPULAR, choose(VT_POPULAR)) : null,
-      savedSample ? radio("vt-against", savedSample, sampleCaption, pick.against === savedSample, choose(savedSample)) : null,
-      radio("vt-against", "field", field.available ? `Household field (${size(field)})` : "Household field (unavailable)",
-        pick.against === "field", choose("field")),
+      radio("vt-against", VT_POPULAR, caption(VT_POPULAR, "Standard outside opponents"),
+        pick.against === VT_POPULAR, choose(VT_POPULAR)),
+      savedSample ? radio("vt-against", savedSample, caption(savedSample, "Saved popular-deck sample"),
+        pick.against === savedSample, choose(savedSample)) : null,
+      radio("vt-against", "field", caption("field", "Household field"), pick.against === "field", choose("field")),
       others.length ? radio("vt-against", "deck", "One deck:", named(pick.against),
         () => selectAgainst(select.value)) : null,
       others.length ? select : null]);
     select.disabled = !named(pick.against);
-    const fieldInput = againstHost.querySelector('input[value="field"]');
-    if (fieldInput && !field.available) fieldInput.disabled = true;
-  }
-  async function estimateFor(against) {
-    const fieldRequest = against === "field" ? ++fieldAsked : 0;
-    const est = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}` +
-      `&against=${encodeURIComponent(against)}`);
-    if (fieldRequest && fieldRequest === fieldAsked && current()) {
-      field = est;
-      drawAgainst();
-    }
-    return est;
   }
   const showProblem = (text, waiting = false) => {
     problem.textContent = text || "";
     problem.hidden = !text;
     problem.classList.toggle("vt-error", !waiting);
   };
-  // With a saved sample selected first, still fill in the field's own choice.
-  if (savedSample) estimateFor("field").catch(() => {});
-  // Asked once as the sheet opens: whether popular decks can be offered at all (a catalogue built on the PC).
-  estimateFor(VT_POPULAR).then((est) => {
-    if (!current() || !est?.available || !est.opponents) return;
-    popular = est;
-    if (!savedSample && !explicitOpponent) {
-      pick.against = VT_POPULAR;
-      drawAgainst();
-      refresh();
-      return;
-    }
-    drawAgainst();
-  }).catch(() => {}).finally(() => {
-    if (current()) { preferredChecked = true; syncStart(); }
-  });
   function drawHow(est) {
     const times = est || {};
     const maxAhead = (times.max && times.max.ahead) || 1600;
-    if (!pick.mode) pick.mode = times.default || (kind === "commander" ? "quick" : "ahead");
+    const mode = pick.mode || times.default || (kind === "commander" ? "quick" : "ahead");
     // The run vocabulary (MU-05): Quick look or Settle it, each with its one time estimate.
     const options = [
       { id: "quick", title: "Quick look", sub: `${thousands((times.max && times.max.quick) || 200)} games a deck: a first idea.`,
@@ -1016,36 +999,30 @@ async function vtOpenTestSheet() {
       { id: "ahead", title: "Settle it", sub: `Plays until it's clear whether the change helps (up to ` +
         `${thousands(maxAhead)} games a deck).`, time: vtMinutes(times.ahead, true) },
     ];
-    clear(howHost).append(runChoiceControl(options, pick.mode, (mode) => { pick.mode = mode; }, { label: "How long to play" }).node);
+    clear(howHost).append(runChoiceControl(options, mode, (value) => { pick.mode = value; }, { label: "How long to play" }).node);
   }
   async function refresh() {
     const against = pick.against, request = ++asked;
     const selected = () => current() && request === asked;
     pick.estimate = null;
-    showProblem(against === savedSample ? "Checking the saved sample…" : null, true);
+    showProblem("Checking opponents…", true);
     syncStart();
     try {
-      const est = await estimateFor(against);
+      const est = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}` +
+        `&against=${encodeURIComponent(against)}`);
       if (!selected()) return;
+      if (est?.against !== against) throw new Error("The PC did not confirm these opponents.");
+      estimates.set(against, est);
       pick.estimate = est;
-      showProblem(null);
-      if (against === "field" && !est.available) {
-        if (!explicitOpponent) {
-          const fallback = popular ? VT_POPULAR : others[0]?.id;
-          if (fallback) { pick.against = fallback; drawAgainst(); refresh(); return; }
-        }
-        showProblem(est.problem || "The household field is unavailable.");
-      } else if (against === savedSample) {
-        sampleCaption.textContent = sampleReady() ? `Saved popular-deck sample (${size(est)})`
-          : "Saved popular-deck sample";
-        if (!sampleReady()) showProblem(est.problem || "This saved sample is unavailable.");
-      } else if (against === VT_POPULAR && !est.available) {
-        showProblem(est.problem || "There are no popular decks to test against.");
-      }
+      showProblem(est.available && est.opponents > 0 ? null : est.problem ||
+        (against === "field" ? "The household field is unavailable." : "No opponents are available for this test."));
+      drawAgainst();
       drawHow(est);
     } catch (e) {
       if (!selected()) return;
-      if (against === savedSample) showProblem(e.message || "Couldn't check the saved sample.");
+      showProblem(e.message || "Couldn't check these opponents.");
+      problem.append(" ", el("button", { type: "button", class: "btn btn-quiet btn-inline", text: "Try again",
+        onclick: () => { if (selected()) refresh(); } }));
       drawHow(null);
     } finally {
       if (selected()) syncStart();
@@ -1062,12 +1039,12 @@ async function vtOpenTestSheet() {
     showProblem(null);
     try {
       const answer = await apiWrite("/api/variant/run", { id: ed.id, version: ed.version, list: sendList(ed.lists),
-        against, mode: pick.mode || "ahead" });
+        against, mode: pick.mode || pick.estimate.default || (kind === "commander" ? "quick" : "ahead") });
       const id = answer.test && answer.test.test;
       if (typeof syncRunsPill === "function") syncRunsPill(true);     // runs-pill.js: the top bar's run activity
       if (!current()) return;
       clear(sheet.body).append(el("p", { text: "The test has started. It goes on while you keep editing, and its page shows how it's going." }),
-        vtChips(vtDraftChanges(ed)));
+        vtDraftChips(ed));
       sheetActions(sheet, [{ text: "Keep editing", kind: "primary", onclick: () => sheet.close() },
         id ? { text: "See the test", onclick: () => {
           if (current()) { sheet.close(); location.hash = `#/variant?test=${id}`; }

@@ -58,7 +58,7 @@ class _FieldJob:
         version = entry["version"]
         # The deck page's address (app.js: #/deck?id=&v=), with part=field: field.js scrolls to its part.
         self.via = {"kind": "field", "title": f"Field run of {entry['title']}",
-                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={version}&part=field"}
+                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={version}&tab=analysis&part=field"}
 
     def __call__(self, progress):
         return self.forge.field.run_field(self.entry, self.budget, by=self.by, progress=progress, **self.options)
@@ -209,7 +209,7 @@ def _answer(forge, summary, entry, profile=None, seen=None):
 
 
 def _list_pilot(forge, summary, sections, entry, seen):
-    """How well Forge pilots the list (forge.list_ai's "pilot", in the Matchups tab's words, from
+    """How well Forge pilots the list (forge.list_ai's "pilot", in the deck's analysis, from
     the saved results seen may see), or None when that can't be worked out (logged): the
     Overview then claims nothing. It's judged with the entry's own AI pilot (pilots.pilot_for's,
     the one its field games are played with), so its side ids count and a team-pump fix shows."""

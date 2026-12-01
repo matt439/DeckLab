@@ -1,4 +1,4 @@
-/* A deliberate second-engine check of saved lists. Opening Testing reads nothing here until the
+/* A deliberate second-engine check of saved lists. Opening Analysis reads nothing here until the
    player opens this part; reads never start games. Every response belongs to its original deck,
    page, profile, request and connected controls. Independent scores are never averaged. */
 "use strict";
@@ -10,8 +10,8 @@ function crosscheckSection(data) {
   if (s.id.startsWith(BOX_PREFIX)) return null;
   const content = el("div", { class: "cc-content", hidden: true });
   const section = el("section", { class: "deck-section", id: "sec-crosscheck", "aria-labelledby": "h-crosscheck" },
-    el("h2", { id: "h-crosscheck", text: "Check with another simulator" }),
-    el("p", { class: "sub", text: "Play the same saved lists in Forge and XMage. Each simulator keeps its own score." }));
+    el("h2", { id: "h-crosscheck", text: "XMage cross-check (1v1)" }),
+    el("p", { class: "sub", text: "Choose another saved deck of this format. Forge and XMage each play the same frozen lists and report separate scores." }));
   const ctx = { section, content, id: s.id, version: data.version, token: routeToken,
     profile: state.profile?.id, screen: deckScreen, asked: 0, timer: 0, busy: false, answer: null,
     opponent: null, opponentVersion: "target", games: 10, test: null, uncertain: false, reading: false };
@@ -19,6 +19,10 @@ function crosscheckSection(data) {
     if (!ccHere(ctx) || !open.isConnected || !ctx.section.contains(open)) return;
     open.hidden = true;
     content.hidden = false;
+    if (ctx.screen) ctx.screen.resumeCrosscheck = () => {
+      if (ctx.busy) ctx.refreshAfterWrite = true;
+      else ccRefresh(ctx);
+    };
     ccRefresh(ctx);
   } });
   section.append(open, content);
@@ -27,7 +31,7 @@ function crosscheckSection(data) {
 
 function ccHere(ctx) {
   return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.section.isConnected
-    && ctx.screen === deckScreen && (!ctx.screen || ctx.screen.view.tab === "matchups");
+    && ctx.screen === deckScreen && (!ctx.screen || (ctx.screen.view.tab === "analysis" && ctx.screen.tests?.open !== false));
 }
 
 function ccCurrent(ctx, hash, asked) {
@@ -167,6 +171,13 @@ function ccResult(result) {
   });
   const opponent = result.decks?.opponent?.title || "the chosen opponent";
   return el("div", { class: "box cc-result" }, el("h3", { text: `Saved check against ${opponent}` }),
+    el("details", { class: "more" }, el("summary", { text: "Lists tested" }),
+      el("ul", {}, Object.entries(result.decks || {}).map(([role, deck]) => {
+        const title = deck.title || deck.id;
+        const version = role === "variant" ? "Proposed edit" : deck.version ? listName(deck.version) : "Saved list";
+        const reference = deck.card_sha ? ` · List ID ${deck.card_sha.slice(0, 8)}` : "";
+        return el("li", { text: `${title} · ${version}${reference}` });
+      }))),
     result.current === false ? el("p", { class: "box box-warn", text: "A saved list has changed since this check. These results describe the earlier lists." }) : null,
     el("div", { class: "table-wrap cc-table", tabindex: "0", role: "region",
       "aria-label": "Simulator results, scroll horizontally for all columns" }, el("table", { class: "data" },
@@ -210,6 +221,11 @@ async function ccWrite(ctx, path, body) {
     ctx.content.insertBefore(el("p", { class: "box box-warn", role: "status",
       text: `${error.message || "The server did not answer."} Refresh this check before trying again.` }),
     ctx.content.children[0] || null);
+  } finally {
+    if (ctx.refreshAfterWrite) {
+      ctx.refreshAfterWrite = false;
+      ccRefresh(ctx);
+    }
   }
 }
 

@@ -57,8 +57,8 @@ def _file_edit_json(deck, p, warnings):
     elif not deck.has_decklist:
         why_not = f"The deck has {decks.NO_DECKLIST}."
     editable_fields = ["status", "archetype"]
-    # A Built version left on a deck that isn't built (any more) is offered too, so it can be removed.
-    if (deck.status == "built" and deck.owned) or deck.built_version is not None:
+    # A stray field can be removed. Pack decks chooses the list for an existing box.
+    if deck.status != "built" and deck.built_version is not None:
         editable_fields.append("built_version")
     if deck.kind == "commander":
         editable_fields.append("target_bracket")
@@ -90,7 +90,7 @@ def _file_edit_json(deck, p, warnings):
     if guard.sees_inventory(deck.space):        # the table note shows the space's inventory (R6d)
         answer["table"] = _table_json(deck, p)
         from decklab.lib.decks import assembled
-        if deck.status == "built" and assembled.get(deck) is not None and guard.sees_kit(deck):
+        if deck.status == "built" and guard.sees_kit(deck):
             answer["assembled_need"] = accessories.sleeve_need(assembled.sections(deck))
     return answer
 
@@ -135,8 +135,7 @@ def edit_view(deck_id):
     guard.sees_inventory: the phase 4 design's R6d, and then the pool isn't
     read), new_deck None, brackets ([{"number",
     "name"}] of the Commander Brackets, for the bracket picker) and warnings.
-    editable_fields has built_version for a built deck with both lists, and
-    for any deck whose file has a Built version (so a stray one can be removed);
+    editable_fields has built_version for a stray field on an unbuilt deck;
     sleeves and deck_box likewise for a building or built deck (a member's too, E8-S25) or a file with that line
     (fields.sleeves and fields.deck_box are an accessory id, or older free
     text). other_sleeves lists the sleeves other holders use ([{"id",
@@ -415,6 +414,9 @@ def _new_source(data):
     from data["from"] (a library id; a Commander precon gives a commander
     deck, anything else casual) or data["kind"]."""
     from_id = data.get("from")
+    version = data.get("from_version", "target")
+    if "from_version" in data and (from_id is None or version not in ("target", "owned")):
+        raise ApiError(400, "from_version needs a source deck and must be target or owned")
     if from_id is None:
         if data.get("kind") not in decks.KINDS:
             raise ApiError(400, "kind must be casual or commander")
@@ -424,7 +426,7 @@ def _new_source(data):
     if summary.get("error"):
         raise ApiError(500, f"{inventory_paths.place(summary['source'])} can't be read: {summary['error']}")
     try:
-        sections = decks.load_deck(summary["id"])
+        sections = decks.load_deck(summary["id"], version)
     except decks.DeckNotFound as e:
         raise ApiError(404, _public(e)) from None
     except (decks.DeckFileError, OSError) as e:
@@ -466,7 +468,7 @@ def check_draft(body):
     create_deck would give it (_new_fields: Target bracket 2 by default)."""
     data = _parse_body(body)
     profile = _writer(data)
-    _keys(data, ("profile",), ("lists", "fields", "id", "sha256", "kind", "from", "space", "confirm_empty",
+    _keys(data, ("profile",), ("lists", "fields", "id", "sha256", "kind", "from", "from_version", "space", "confirm_empty",
                                "prose", "mark_current", "kit_rows"))
     _flag(data, "confirm_empty")
     _flag(data, "mark_current")
@@ -474,7 +476,7 @@ def check_draft(body):
     prose = drafts._read_prose(data, prose_problems)
     deck = source = deck_id = file_changed = None
     if data.get("id") is not None:
-        if data.get("kind") is not None or data.get("from") is not None or data.get("space") is not None:
+        if "from_version" in data or any(data.get(key) is not None for key in ("kind", "from", "space")):
             raise ApiError(400, "Send id for a saved deck, or kind or from (and space) for a new deck, not both")
         kind, slug, path = _deck_file(data["id"])
         sha = _sha(data["sha256"]) if data.get("sha256") is not None else None

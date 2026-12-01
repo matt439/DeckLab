@@ -166,7 +166,7 @@ class _GroupJob(field_page._FieldJob):
         super().__init__(forge, entry, budget, by, options, by_id=by_id)
         self.g, self.chosen = g, chosen
         self.via = {"kind": "field", "title": f"Group run of {entry['title']}",
-                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&part=group"}
+                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&tab=analysis&part=group"}
 
     def __call__(self, progress):
         return self.g.run(self.entry, self.chosen, self.budget, by=self.by, progress=progress, **self.options)

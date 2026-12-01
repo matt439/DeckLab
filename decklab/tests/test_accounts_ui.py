@@ -232,10 +232,10 @@ class AccountsUiTests(unittest.TestCase):
           // A product deck is saved as a new deck only by someone who may add decks, into their own space.
           const product = deckActions({ summary: { id: "product/x/a", read_only: true }, versions: ["target"], version: "target" });
           assert.equal(product.querySelector("a").getAttribute("href"), "#/new?from=product%2Fx%2Fa&space=user2");
-          // On a phone: Edit (the Quick edit) and Save as a new deck stay; Try a change needs a tablet or bigger.
+          // Quick edit lets a personal collector compare a proposed edit to a visible home deck.
           window.matchMedia("(min-width: 600px)").matches = false;
           assert(words(deckActions(page({ id: "user2/casual/elves", space: "user2", player: null }))).includes("Edit"));
-          assert.equal(deckActions(page({ id: "casual/hers", space: "home", player: "wife" })), null);
+          assert(words(deckActions(page({ id: "casual/hers", space: "home", player: "wife" }))).includes("Try a change"));
           assert(words(deckActions({ summary: { id: "product/x/a", read_only: true }, versions: ["target"], version: "target" }))
             .includes("Save as a new deck"));
           window.matchMedia("(min-width: 600px)").matches = true;

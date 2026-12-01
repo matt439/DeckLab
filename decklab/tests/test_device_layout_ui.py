@@ -81,10 +81,9 @@ class DeviceLayoutFileTests(unittest.TestCase):
         self.assertIn(".edit-page.has-editor-panes .peek-layout { display: block; }", _text("editor.css"))
         self.assertIn(".edit-page.has-editor-panes .card-peek { display: none; }", _text("editor.css"))
 
-    def test_qhd_overview_in_two_columns(self):
+    def test_qhd_cards_scale_the_pictures_and_limit_the_width_of_empty_notes(self):
         qhd = _block(_text("deck.css"), "(min-width: 2200px)")
-        self.assertIn("#deck-panel-overview:not([hidden])", qhd)
-        self.assertIn("#deck-panel-overview > .deck-guide { grid-column: 2; grid-row: 2 / -1; }", qhd)
+        self.assertIn(".deck-tiles { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); }", qhd)
         self.assertIn(".deck-guide > .empty { max-width: 72ch; }", _text("deck.css"))
 
     def test_verdict_tiles_share_the_row(self):

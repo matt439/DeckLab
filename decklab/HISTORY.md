@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Evaluate a deck and compare a proposed edit (2026-12-01)
+
+Open **Cards** for the saved list, notes, availability and **Build deck / Review box**. Open **Analysis** to check the list’s rules, mana, draw and interaction, or to test it against opponents. An empty collection can run the same deck-quality checks as a stocked one. Analysis keeps the opening-hand and land-drop estimates. The manual mulligan, category-timing and one-basic-land drills have been retired.
+
+In the editor, **Compare lists** shows how the proposed edit differs from the latest saved list, including quantities, sections and printings. Continue editing, save the draft for later or keep the proposed cards as a separate idea. Editing the list preserves the cards reserved in a built deck’s box. When an older home deck’s Alternative list is the only record of its box, availability for that deck and lists competing for those copies is provisional until the collector checks or repacks the box. [Deck evaluation and remaining work](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 ## One collector per physical collection (2026-12-01)
 
 The household collector can manage every home deck, sleeve design, deck box and playmat from one account. Migration `0033_home_collection` keeps the card pool together, transfers kit in place and preserves quantities, pictures, and assignments to decks and intact products. A deck’s earlier revisions still show its original text. The consolidated kit starts private.

@@ -43,7 +43,8 @@ function gauntletSection(data) {
   if (s.id.startsWith(BOX_PREFIX)) return null;
   const content = el("div", { class: "gt-content" }, loadingBox("Loading how this list does against popular decks…"));
   const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
-    el("h2", { id: "h-gauntlet", text: "Against popular decks" }), content);
+    el("h2", { id: "h-gauntlet", text: "Test this deck" }),
+    el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), content);
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const named = params.get("gsample");
   // sample: a saved sample the address names (&gsample=), asked for by its id until a choice changes.
@@ -52,8 +53,6 @@ function gauntletSection(data) {
     sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false, budget: null, by: "colour", open: false,
     timer: 0, busy: false, asked: 0 };
   gtRefresh(ctx);
-  const part = params.get("part");
-  if (part === "gauntlet") setTimeout(() => { if (ctx.token === routeToken) jumpTo("sec-gauntlet"); }, 0);
   return section;
 }
 
@@ -155,8 +154,8 @@ function gtDraw(ctx, a) {
   const played = (a.games || 0) > 0;
   const stale = !played && (a.before || a.older);
   add(ctx.content, [
-    el("p", { class: "sub", text: `${listName(ctx.version)} · Forge simulation · 1v1, best of one. ` +
-      "The result covers the sampled opponents and depends on Forge's AI." }),
+    el("p", { class: "sub", text: "The result covers best-of-one games against these opponents using Forge's AI."
+      + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
     gtStandardLine(ctx, a),
     gtTrySampleChange(ctx, a),
     // Results first at every width (E3-S33); from 1,600 px the play box sits to their right.

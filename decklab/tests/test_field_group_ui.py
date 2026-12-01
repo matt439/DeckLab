@@ -70,8 +70,8 @@ class GroupUiTests(unittest.TestCase):
           answers=[base()];const jumps=[];jumpTo=(id)=>jumps.push(id);
           open('#/deck?id=casual%2Ftest&v=target&part=group');await settle();
           flushTimers();
-          assert.equal(panel('matchups').hidden,false);
-          assert(panel('matchups').querySelector('#sec-group'));
+          assert.equal(panel('analysis').hidden,false);
+          assert(panel('analysis').querySelector('#sec-group'));
           assert(jumps.includes('sec-group'),String(jumps));
         """)
 

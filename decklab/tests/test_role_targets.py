@@ -9,8 +9,10 @@ Nothing here writes to a database or needs the PC's card data.
 """
 import json
 import unittest
+from unittest import mock
 
 from decklab.lib import api, cards
+from decklab.lib.api import guard
 from decklab.lib import stats as real_stats
 from decklab.lib.stats import role_targets
 from decklab.lib.stats.cardtext import Entry
@@ -104,6 +106,27 @@ class RoleTargetsApiTests(base.SwapsTestCase):
 
     def test_a_casual_deck_has_none(self):
         self.assertIsNone(api.deck_view(base.SWAP_ID)["stats"]["role_targets"])
+
+    def test_list_findings_match_for_owned_empty_and_private_inventories(self):
+        _write(self.box.root / "config.json", json.dumps(ROLES))
+        personal = self.box.magic / "people" / "user2"
+        _write(personal / "decks/commander/targets.md", commander_text(TARGETS_DECK, "Targets"))
+        _write(personal / "collection.csv", "name,set,collector_number,finish,quantity,condition,language,notes\n")
+        with _as("matt"):
+            owner = api.deck_view("commander/targets", omit=("matchups",))
+        with _as("user2"), mock.patch.object(guard, "public_deck_spaces", return_value={"home"}):
+            empty = api.deck_view("user2/commander/targets", omit=("matchups",))
+            public = api.deck_view("commander/targets", omit=("matchups",))
+        self.assertNotIn("owned", public)
+        self.assertGreater(empty["owned"]["totals"]["missing"], owner["owned"]["totals"]["missing"])
+        for other in (empty, public):
+            for key in ("counts", "curve", "lands", "colours", "roles", "role_targets", "answers"):
+                self.assertEqual(other["stats"][key], owner["stats"][key], key)
+            expected, result = owner["stats"]["commander"], other["stats"]["commander"]
+            for key in ("ok", "problems", "identity", "legality"):
+                self.assertEqual(result[key], expected[key], key)
+            for key in ("minimum", "game_changers", "combos"):
+                self.assertEqual(result["bracket"][key], expected["bracket"][key], key)
 
     def test_the_play_now_list_is_counted_on_its_own(self):
         owned = "Commander\n1 Ghalta, Primal Hunger (RIX) 130\n\nDeck\n1 Llanowar Elves (FDN) 227\n98 Forest"

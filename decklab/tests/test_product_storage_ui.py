@@ -97,6 +97,9 @@ class ProductStorageUiTests(unittest.TestCase):
           state.may.see_inventory=[];let reads=0;api=async()=>{reads++;return info();};
           assert.equal(productStorageSection(page()),null);assert.equal(reads,0);
           state.may.see_inventory=['home'];state.may.products=false;
+          state.may.see_home_records=false;
+          assert.equal(productStorageSection(page()),null);assert.equal(reads,0);
+          state.may.see_home_records=true;
           api=async()=>({...info(),can_change:false,why_not:'Only an admin can change products.'});
           let part=await mount();assert.equal(part.querySelectorAll('button').length,0);
           assert(part.textContent.includes('Only an admin'));clear(main);
@@ -176,8 +179,8 @@ class ProductStorageUiTests(unittest.TestCase):
     def test_product_overview_contains_the_storage_panel(self):
         self.run_js("""
           api=async path=>path.startsWith('/api/product?')?info():{lists:[],sideboards:[],games:[],warnings:[],decks:{}};
-          drawDeck(page());await settle();assert(panel('overview').querySelector('.product-storage'));
-          assert(panel('overview').textContent.includes('Kept intact'));
+          drawDeck(page());await settle();assert(panel('cards').querySelector('.product-storage'));
+          assert(panel('cards').textContent.includes('Kept intact'));
         """)
 
 

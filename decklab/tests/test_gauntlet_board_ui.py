@@ -133,7 +133,7 @@ class GauntletBoardUiTests(unittest.TestCase):
           assert.equal(first.querySelector('.gb-range').textContent,'Estimated range 53–69%');
           assert(!first.textContent.includes('Hardest:'));
           const details=first.querySelectorAll('a').find(a=>a.textContent==='Details');
-          assert.equal(details.getAttribute('href'),'#/deck?id=commander%2Fc&v=target&tab=matchups&part=gauntlet');
+          assert.equal(details.getAttribute('href'),'#/deck?id=commander%2Fc&v=target&tab=analysis&part=gauntlet');
           assert(button(first,'Review run estimate'));
           assert(items[1].textContent.includes('Partly tested'));assert(items[1].textContent.includes('3 of 20 opponents'));
           assert(items[2].textContent.includes('Earlier list'));

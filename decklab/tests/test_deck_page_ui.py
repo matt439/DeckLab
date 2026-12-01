@@ -54,7 +54,7 @@ class DeckPageUiTests(unittest.TestCase):
           globalThis.startCardAudit = options => launched.push(options);
           location.hash = '#/deck?id=casual%2Ftest&v=owned';
           drawDeck(data);
-          const item = buttonText(panel('overview'), 'Scan for differences');
+          const item = buttonText(panel('cards'), 'Scan for differences');
           assert(item.closest('.deck-assembly').textContent.includes('temporary comparison'));
           item.click();
           assert.equal(launched.length, 1);
@@ -139,33 +139,33 @@ class DeckPageUiTests(unittest.TestCase):
     def test_tabs_are_lazy_and_in_the_address(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
-          same(main.querySelectorAll('[role=tab]').map((b) => b.textContent), ['Overview', 'Cards', 'Check deck', 'Practice', 'Simulate']);
-          assert.equal(tab('overview').getAttribute('aria-selected'), 'true');
-          assert.equal(panel('overview').hidden, false);
-          assert.equal(panel('cards').hidden, true);
-          // Only the tab shown is drawn: Cards, Stats, Practice (the practice run) and Matchups wait.
-          for (const name of ['cards', 'stats', 'practice', 'matchups']) assert.equal(panel(name).children.length, 0, name);
-          assert.equal(hashes.length, 0);       // the Overview is the address without a tab
-          tab('stats').click();
-          assert.equal(panel('stats').hidden, false); assert.equal(panel('overview').hidden, true);
-          assert(panel('stats').children.length > 0);
-          assert(location.hash.endsWith('&tab=stats'));
-          // The arrow keys move between the tabs.
-          tab('stats').focus();
-          main.querySelector('[role=tablist]').fire('keydown', {key: 'ArrowRight', target: tab('stats')});
-          assert.equal(tab('practice').getAttribute('aria-selected'), 'true');
-          assert(location.hash.endsWith('&tab=practice'));
-          // An old ?part=field link opens Matchups; an unknown tab the Overview.
-          same(deckViewOf(new URLSearchParams('id=a&part=field')), {tab: 'matchups', filter: 'all'});
-          // The Running list's "Gauntlet run of ..." link (part=gauntlet) opens Testing, where its part is.
-          same(deckViewOf(new URLSearchParams('id=a&v=target&part=gauntlet')), {tab: 'matchups', filter: 'all'});
-          same(deckViewOf(new URLSearchParams('id=a&tab=nope&filter=nope')), {tab: 'overview', filter: 'all'});
-          // E3-S35: the tab is called Testing; ?tab=testing opens it too, and the board's Details link lands on it.
-          same(deckViewOf(new URLSearchParams('id=a&tab=testing')), {tab: 'matchups', filter: 'all'});
-          same(deckViewOf(new URLSearchParams('id=a&v=target&tab=matchups&part=gauntlet')), {tab: 'matchups', filter: 'all'});
+          same(main.querySelectorAll('[role=tab]').map((b) => b.textContent), ['Cards', 'Analysis']);
+          assert.equal(tab('cards').getAttribute('aria-selected'), 'true');
+          assert.equal(panel('cards').hidden, false);
+          assert.equal(panel('analysis').children.length, 0);
+          assert.equal(hashes.length, 0);
+          tab('analysis').click();
+          assert.equal(panel('analysis').hidden, false); assert.equal(panel('cards').hidden, true);
+          assert(panel('analysis').querySelector('#sec-stats'));
+          assert(!panel('analysis').querySelector('.deck-avail'));
+          assert(!panel('analysis').querySelector('#sec-matchups'));
+          assert(location.hash.endsWith('&tab=analysis'));
+          tab('analysis').focus();
+          main.querySelector('[role=tablist]').fire('keydown', {key: 'ArrowRight', target: tab('analysis')});
+          assert.equal(tab('cards').getAttribute('aria-selected'), 'true');
+          assert.equal(location.hash, '#/deck?id=casual%2Ftest&v=target');
+          for (const part of ['field', 'group', 'gauntlet', 'tests', 'crosscheck', 'pod']) {
+            same(deckViewOf(new URLSearchParams('id=a&part=' + part)), {tab: 'analysis', filter: 'all', part});
+          }
+          for (const tab of ['matchups', 'testing']) {
+            same(deckViewOf(new URLSearchParams('id=a&tab=' + tab)), {tab: 'analysis', filter: 'all', part: 'matchups'});
+          }
+          same(deckViewOf(new URLSearchParams('id=a&tab=nope&filter=nope')), {tab: 'cards', filter: 'all'});
+          same(deckViewOf(new URLSearchParams('id=a&tab=overview')), {tab: 'cards', filter: 'all'});
+          same(deckViewOf(new URLSearchParams('id=a&tab=stats')), {tab: 'analysis', filter: 'all'});
         """)
 
-    def test_guide_destination_opens_overview_and_focuses_after_reading_restore(self):
+    def test_guide_destination_opens_cards_and_focuses_after_reading_restore(self):
         self.run_js("""
           for (const kind of ['casual', 'commander']) {
             const page = makePage(); page.summary.kind = kind; page.summary.id = kind + '/test';
@@ -175,7 +175,7 @@ class DeckPageUiTests(unittest.TestCase):
             drawDeck(page, deckViewOf(parseHash().params));
             const guide = main.querySelector('#sec-guide');
             assert.equal(guide.scrolled, undefined, 'load must restore reading position before the destination');
-            assert.equal(panel('overview').hidden, false);
+            assert.equal(panel('cards').hidden, false);
             assert(guide.querySelector('.guide-stale'));
             assert(guide.textContent.includes('Use Elf.'));
             assert.equal(location.hash, hash, 'Back/Forward retains the supported destination');
@@ -187,14 +187,14 @@ class DeckPageUiTests(unittest.TestCase):
               a.getAttribute('href').endsWith('&part=guide')));
             tab('cards').click();
             assert(!location.hash.includes('part='));
-            assert(location.hash.includes('tab=cards'));
+            assert(!location.hash.includes('tab='));
           }
           // A direct or formerly valid link still reaches an honest empty-guide state.
-          open('#/deck?id=casual%2Ftest&v=target&tab=stats&part=guide');
+          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=guide');
           const empty = main.querySelector('#sec-guide'); flushTimers();
           assert(empty.textContent.includes('No play guide yet.'));
           assert.equal(empty.scrolled, 1);
-          assert.equal(panel('overview').hidden, false);
+          assert.equal(panel('cards').hidden, false);
         """)
 
     def test_pending_guide_jump_cannot_move_a_replacement_route_person_draw_or_tab(self):
@@ -205,7 +205,7 @@ class DeckPageUiTests(unittest.TestCase):
             () => { state.profile = {...state.profile, id: 'user2'}; },
             () => { location.hash = '#/library'; },
             () => { clear(main); drawDeck(makePage()); },
-            () => { tab('stats').click(); },
+            () => { tab('analysis').click(); },
             () => { clear(main); }
           ]) {
             state.profile = {id: 'matt', name: 'Matt', plays_as: 'user'};
@@ -220,19 +220,20 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(returned.scrolled, 1);
         """)
 
-    def test_a_direct_practice_link_reaches_the_hand_and_preserves_a_return_position(self):
+    def test_a_direct_practice_link_reaches_the_opening_hand_model_and_preserves_a_return_position(self):
         self.run_js("""
           const hash = '#/deck?id=casual%2Ftest&v=target&tab=practice';
           open(hash);
-          const hand = main.querySelector('#sec-hands');
+          const hand = main.querySelector('#sec-practice');
           flushTimers();
           assert.equal(hand.scrolled, 1);
           assert.equal(document.activeElement, hand);
-          assert(buttonText(hand, 'Deal seven'));
+          assert.equal(hand.open, true);
+          assert(location.hash.endsWith('&tab=analysis&part=opening'));
           state.scroll.set(location.hash, {y: 800});
           open(hash);
           flushTimers();
-          assert.equal(main.querySelector('#sec-hands').scrolled, undefined);
+          assert.equal(main.querySelector('#sec-practice').scrolled, undefined);
         """)
 
     def test_filtered_card_links_reach_the_results_and_keep_the_filter_between_lists(self):
@@ -246,8 +247,8 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(other.getAttribute('href'), deckHref('casual/test', 'owned') + '&tab=cards&filter=missing');
           buttonText(panel('cards').querySelector('.deck-filter'), 'On the way2').click();
           assert(other.getAttribute('href').endsWith('&tab=cards&filter=coming'));
-          tab('stats').click();
-          assert(other.getAttribute('href').endsWith('&tab=stats'));
+          tab('analysis').click();
+          assert(other.getAttribute('href').endsWith('&tab=analysis'));
 
           state.scroll.set(address, {y: 900}); open(address); flushTimers();
           assert.equal(main.querySelector('#sec-cards').scrolled, undefined);
@@ -265,7 +266,7 @@ class DeckPageUiTests(unittest.TestCase):
           const banner = main.querySelector('.deck-avail');
           assert(banner.textContent.includes('Planned list · 3 missing from recorded copies'), banner.textContent);
           assert(banner.textContent.includes('Free now 4 · On the way 2 · Held in another deck or product 1'));
-          same(banner.querySelector('.segmented').querySelectorAll('a').map(a => a.textContent), ['Planned list', 'Alternative list']);
+          same(main.querySelector('.deck-lists').querySelectorAll('a').map(a => a.textContent), ['Planned list', 'Alternative list']);
           assert(banner.textContent.includes('The Alternative list can use incoming cards'));
           // Show missing opens the Cards tab on its Missing filter.
           buttonText(banner, 'Show missing').click();
@@ -276,14 +277,14 @@ class DeckPageUiTests(unittest.TestCase):
           // Every card owned: "Ready to build"; on the way only: ready once they arrive.
           const page = makePage();
           page.owned.rows = [row('Elf', 6, 0)]; page.owned.totals = {...page.owned.totals, missing: 0};
-          assert(availabilityBanner(page, {view: {tab: 'overview'}}).textContent.includes('Ready to build'));
+          assert(availabilityBanner(page, {view: {tab: 'cards'}}).textContent.includes('Ready to build'));
           page.owned.rows = [row('Elf', 6, 0, [['order x', 2]])];
-          assert(availabilityBanner(page, {view: {tab: 'overview'}}).textContent.includes('Ready once 2 cards arrive'));
+          assert(availabilityBanner(page, {view: {tab: 'cards'}}).textContent.includes('Ready once 2 cards arrive'));
         """)
 
     def test_banner_distinguishes_the_selected_list_from_the_packed_box_and_unknown_counts(self):
         self.run_js("""
-          const data = makePage(), view = {tab: 'overview'};
+          const data = makePage(), view = {tab: 'cards'};
           data.summary.status = 'built'; data.version = 'owned';
           data.assembled = {version: 'target', main_count: 29, sideboard_count: 0, changed: true, remaining_count: 1};
           data.owned.rows[1].labels.lent_out = 2;
@@ -306,7 +307,7 @@ class DeckPageUiTests(unittest.TestCase):
           page.sections = {Commander: [{name: 'Commander', qty: 1}]};
           page.owned.rows = [row('Commander', 1, 0, [['order x', 1]])];
           page.owned.totals.missing = 0;
-          const banner = availabilityBanner(page, {view: {tab: 'overview'}});
+          const banner = availabilityBanner(page, {view: {tab: 'cards'}});
           assert(banner.textContent.includes('Planned list · No main-deck cards yet'), banner.textContent);
           assert(banner.textContent.includes('On the way 1'));
           assert(buttonText(banner, 'Show on the way'));
@@ -330,8 +331,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(actions[0].getAttribute('href'), editHref(page.summary.id, 'owned'));
           assert.equal(head.querySelector('.deck-build'), null);
           assert(!main.textContent.includes('Ready to build'));
-          assert(panel('overview').textContent.includes('no main-deck cards yet'));
-          tab('cards').click();
+          assert(panel('cards').textContent.includes('No main-deck cards yet'));
           assert(panel('cards').textContent.includes('This list has no cards yet.'));
           assert.equal(main.querySelector('#sec-owned'), null);
         """)
@@ -447,7 +447,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!prices.querySelector('table').textContent.includes('Forest'));
         """)
 
-    def test_head_and_overview(self):
+    def test_head_and_key_cards(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
           const head = main.querySelector('.deck-page-head');
@@ -472,7 +472,7 @@ class DeckPageUiTests(unittest.TestCase):
           product.summary = { ...product.summary, id: 'product/box', read_only: true };
           assert(!deckMoreItems(product).some((i) => i && i.label === 'Change library picture…'));
           // Key cards: the most-copied spells, big, in their own viewer group.
-          const key = panel('overview').querySelector('.deck-key-cards');
+          const key = panel('cards').querySelector('.deck-key-cards');
           same(key.querySelectorAll('.card-tile-name').map((n) => n.textContent), ['Elf', 'Bolt']);
           assert.equal(key.querySelectorAll('.card-tile-open')[0].getAttribute('data-viewer'), 'key');
         """)
@@ -662,6 +662,9 @@ class DeckPageUiTests(unittest.TestCase):
           // Advice for tuning, never a blocker: amber, not red.
           assert.equal(strip.querySelectorAll('.status-crit').length, 0);
           assert.equal(strip.querySelectorAll('.status-warn').length, 2);
+          assert(text.includes('Partly checked') && text.includes('Some checks unavailable'));
+          st.commander.bracket.minimum = 3;
+          assert(statsVerdict(st, {}).textContent.includes('At least 3'));
           const fine = statsVerdict({curve: {average_mv: 3}, lands: {effective: 24, recommended: 24, verdict: 'ok'},
             colours: {colours: [{name: 'green', ok: true}]}}, {});
           assert.equal(fine.querySelectorAll('.status').length, 0);
@@ -821,7 +824,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
           same(headRow.children.map((n) => classes(n)[0]), ['deck-actions', 'btn', 'menu-wrap']);
           // The head stays over every tab.
-          tab('stats').click();
+          tab('analysis').click();
           assert.equal(main.querySelector('.deck-build'), link);
           // It's left More, which keeps the rest.
           let page = makePage();
@@ -885,13 +888,13 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(head.querySelector('.deck-head-note').textContent, 'Product decks stay as they came.');
           assert.equal(actions.querySelector('.menu-button').getAttribute('aria-label'), 'More for this deck');
           // The first draw never scrolls the window to the tab strip.
-          assert.equal(tab('overview').scrolled, undefined);
+          assert.equal(tab('cards').scrolled, undefined);
           // The two lists' links carry the tab shown in their address (a new tab or a copied link keeps it).
           const links = main.querySelector('.deck-lists').querySelectorAll('a');
           same(links.map((a) => a.getAttribute('href')), ['#/deck?id=casual%2Ftest&v=target', '#/deck?id=casual%2Ftest&v=owned']);
-          tab('stats').click();
-          same(links.map((a) => a.getAttribute('href')), ['#/deck?id=casual%2Ftest&v=target&tab=stats',
-            '#/deck?id=casual%2Ftest&v=owned&tab=stats']);
+          tab('analysis').click();
+          same(links.map((a) => a.getAttribute('href')), ['#/deck?id=casual%2Ftest&v=target&tab=analysis',
+            '#/deck?id=casual%2Ftest&v=owned&tab=analysis']);
           // "Nothing to buy" is words, not a chip.
           const fine = makePage(); fine.owned.rows = [row('Elf', 6, 0)]; fine.owned.totals = {...fine.owned.totals, missing: 0};
           const prices = ownedSection(fine);

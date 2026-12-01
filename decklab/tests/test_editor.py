@@ -579,6 +579,29 @@ class CreateTests(EditorTestCase):
     def create(self, profile="matt", **data):
         return api.create_deck(self.body(profile, **data))
 
+    def test_create_idea_keeps_the_alternative_proposals_printings(self):
+        source = "casual/gruul-test"
+        source_text = self.text(source).replace("### Owned-only version\n\n```\nDeck\n4 Llanowar Elves (FDN) 227",
+                                                "### Owned-only version\n\n```\nDeck\n4 Llanowar Elves")
+        _write(self.path(source), source_text)
+        before = self.path(source).read_bytes()
+        proposal = {"Deck": [{"qty": 3, "name": "Llanowar Elves"},
+                             {"qty": 1, "name": "Elvish Mystic", "set": "cmm", "number": "648"}]}
+        request = {"from": source, "space": "home", "title": "Another Elf Idea",
+                   "fields": {"status": "idea"}, "lists": {"target": proposal}}
+        for invalid in ("assembled", 1):
+            with self.subTest(from_version=invalid):
+                self.assertApiError(400, api.create_deck, self.body(**request, from_version=invalid))
+                self.assertFalse(self.path("casual/another-elf-idea").exists())
+        answer = self.create(**request, from_version="owned")
+        deck = answer["deck"]
+        self.assertEqual((deck["id"], deck["space"], deck["fields"]["status"]), ("casual/another-elf-idea", "home", "idea"))
+        self.assertEqual(lines(deck["lists"]["target"]), [(3, "Llanowar Elves", None, None, "nonfoil"),
+                                                       (1, "Elvish Mystic", "cmm", "648", "nonfoil")])
+        self.assertIsNone(deck["lists"]["owned"])
+        self.assertEqual(deck["prose"]["notes"], "")
+        self.assertEqual(self.path(source).read_bytes(), before)
+
     def test_from_scratch(self):
         answer = self.create("matt", title="  Lórien   Elves ", kind="casual",
                              fields={"archetype": "Elf ramp"},
@@ -766,6 +789,15 @@ class PersonSpaceTests(EditorTestCase):
         return api.create_deck(self.body("user2", title="User2 Elves", kind="casual", space="user2",
                                          lists={"target": {"Deck": [{"qty": 4, "name": "Llanowar Elves"}]}},
                                          **data))
+
+    def test_idea_copy_checks_the_source_decks_visibility_again(self):
+        source = "casual/gruul-test"
+        request = {"from": source, "from_version": "owned", "space": "user2", "title": "New proposal",
+                   "lists": {"target": {"Deck": [{"qty": 1, "name": "Llanowar Elves"}]}}}
+        with access.using({"profile": "user2", "remote": True, "email": ""}):
+            error = self.assertApiError(404, api.create_deck, self.body("user2", **request))
+        self.assertEqual((error.message, error.extra), (f"No deck '{source}'", {}))
+        self.assertFalse((self.people / "decks" / "casual" / "new-proposal.md").exists())
 
     def test_profiles_carry_role_and_space_but_never_emails(self):
         listed = api.profiles()["profiles"]

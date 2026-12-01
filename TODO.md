@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Next, bring [deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck) onto the deck’s **Cards** and **Analysis** tabs. A collector should be able to assess a proposed list with an empty collection and compare an edit while the recorded box keeps its physical reservations.
+**Current direction (2026-12-01).** Continue [deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck). **Cards** and **Analysis** now support checking a list with an empty collection and comparing a proposed edit while the physical box keeps its cards. Next, retire the editable Alternative list and manual availability-table refresh. Preserve old lists, substitution notes, handwritten table notes, dated price snapshots and the cards reserved by each box. Then finish retiring the standalone Simulate destination, household field rankings and custom opponent groups.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 

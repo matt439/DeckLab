@@ -109,14 +109,13 @@ async function commanderCase(review,page,result) {
     combos:{checked:true,matches:[],list_date:'2000-01-01'}});
   await page.route('**/api/deck?*',route => route.fulfill({json:deck}));
   await page.goto(review.pageUrl(review.config.ready.routes.commander,result.theme));
+  await page.getByRole('tab',{name:'Analysis',exact:true}).click();
   const section = page.locator('.commander-readiness');
-  await capture(review,section,result,'overview');
-  const link = section.getByRole('link',{name:'Check deck',exact:true});
-  if (await link.count()) {
-    await link.press('Enter');
-    await page.locator('#sec-stats').waitFor({state:'visible'});
-    result.checkedList = page.url().includes('tab=stats');
-  }
+  await capture(review,section,result,'readiness');
+  const link = section.getByRole('link',{name:'Review rules',exact:true});
+  await link.press('Enter');
+  await page.locator('#sec-stats').waitFor({state:'visible'});
+  result.checkedList = await page.locator('#h-commander').evaluate(n => document.activeElement === n);
 }
 
 async function collectionCase(review,page,result) {
@@ -195,8 +194,8 @@ function verify(result) {
     assert(instruction>=0 && instruction<s.blocked.text.indexOf('0 of 12'));
     assert.match(s.ready.text,/2\s*(\/|of)\s*12/i);
   } else if (result.task==='commander') {
-    assert.match(s.overview.text,/deck rules need attention/i);
-    assert(s.overview.text.indexOf('Check deck')<s.overview.text.indexOf('What opponents will face'));
+    const blocker = s.readiness.text.search(/deck rules need attention/i);
+    assert(blocker >= 0 && blocker < s.readiness.text.indexOf('What opponents will face'));
     assert(result.checkedList);
   } else {
     assert.equal(s.free.lead,'1 free now');

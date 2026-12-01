@@ -12,10 +12,8 @@ out-of-date owned-vs-needed tables (staleTablesPart, staleTableBox).
 
 // --------------------------------------------------------- on the deck page
 
-/** The deck page's Edit button, "Try a change" for someone else's deck, or "Save as a new deck" for a
- * read-only deck. Edit and Save as a new deck work at every width (a phone gets the Quick edit, a new deck's
- * title and format then its cards); Try a change only from a tablet up, since its point is testing the change
- * against other decks, which the Quick edit doesn't offer. */
+/** Edit this collection's deck, try a proposal against a visible saved deck, or copy a product deck.
+ * Quick edit uses the same saved-versus-proposed comparison and change test as the full editor. */
 function deckActions(data) {
   const s = data.summary;
   if (!s.read_only && canEditDeck(s)) {
@@ -29,11 +27,10 @@ function deckActions(data) {
         text: "Edit cards" }));
   }
   if (!s.read_only) {
-    if (!canBuildDecks()) return null;
-    // Someone else's deck: changes can be tried and tested against other decks, but not saved.
-    return el("div", { class: "deck-actions deck-actions-wide" },
+    if (!state.profile) return null;
+    return el("div", { class: "deck-actions" },
       el("a", { class: "btn", href: editHref(s.id, data.version), text: "Try a change",
-        title: "Only its owner can save it; you can try a change and test it." }));
+        title: "Try cards in a draft and compare them with the saved list." }));
   }
   if (!createTargets().length) return null;
   return el("div", { class: "deck-actions deck-actions-wide" },
@@ -60,13 +57,13 @@ function savedBox(id) {
       dismiss),
     created ? el("p", { text: `Saved in Deck Lab as ${a.id}. Change it any time with Edit.` })
       : a.changed === false ? el("p", { text: "The deck already had these lists and details, so nothing was saved." })
-        : el("p", { text: a.marked ? "Saved in Deck Lab: the deck has your changes, and the stats, practice hands and owned vs needed below follow the new list."
+        : el("p", { text: a.marked ? "The deck has your changes. Cards and Analysis use the saved list."
           : "Saved in Deck Lab: the deck has your changes to its details." }),
     a.after_save_test ? saved.testNotice = el("p", { class: "sub", role: "status", text: a.after_save_test.text }) : null,
     // E3-S37: the popular-decks run after the save, with the deck's Testing tab (its popular-decks part).
     a.after_save_popular ? el("p", { class: "sub", role: "status" },
       saved.popularNotice = el("span", { text: a.after_save_popular.text }), " ",
-      el("a", { href: `${deckHref(id, "target")}&tab=matchups&part=gauntlet`, text: "Popular decks view" })) : null,
+      el("a", { href: `${deckHref(id, "target")}&tab=analysis&part=gauntlet`, text: "Popular decks view" })) : null,
     // Added from a precon (precon-add.js, addPrecon): its cards went into the collection in the same save.
     a.precon ? el("p", { text: a.precon.cards
       ? `With it, ${plural(a.precon.cards, "card")} from the ${a.precon.name} precon went into ${a.precon.whose}.`

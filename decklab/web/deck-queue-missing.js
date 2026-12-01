@@ -67,7 +67,7 @@ async function loadQueueMissing(ctx) {
     // Keep an earlier choice on Review again. Newly missing cards need an explicit check.
     const offered = (answer.rows || []).filter((r) => r.copies > 0).map((r) => r.name);
     ctx.selected = new Set(ctx.selected ? offered.filter((name) => ctx.selected.has(name)) : offered);
-    clear(ctx.message);
+    add(clear(ctx.message), [warningsBox(answer.warnings, "Check these quantities before buying")]);
     drawQueueMissing(ctx);
   } catch (error) {
     if (!(error instanceof ApiError)) throw error;

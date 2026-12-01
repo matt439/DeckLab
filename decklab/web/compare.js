@@ -12,7 +12,7 @@
  */
 "use strict";
 
-// The card types in the order the Stats tab lists them (lib/stats _types).
+// The card types in the order the Analysis tab lists them (lib/stats _types).
 const COMPARE_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 
 /** The compare page's address: deck a's list av against deck b's list bv. */
@@ -148,13 +148,13 @@ function comparePart(id, title, ...parts) {
     el("h2", { id, text: title }), parts);
 }
 
-/** In brief: the figures the Stats tab's verdict strip leads with, side by side. */
+/** In brief: the figures the Analysis tab's verdict strip leads with, side by side. */
 function compareBrief(sides, labels) {
   const of = (fn) => sides.map((d) => (d.stats ? fn(d.stats, d) : d.stats_unknown ? "Unknown" : null));
   const lands = (st) => {
     const l = st.lands;
     if (!l) return null;
-    // Off the formula: the Stats tab's verdict (Low, Slightly high…) beside the count.
+    // Off the formula: the Analysis tab's verdict (Low, Slightly high…) beside the count.
     const off = l.verdict && l.verdict !== "ok";
     return el("span", {}, num(l.effective), l.recommended != null
       ? el("small", { class: "compare-hint", text: ` formula ${num(l.recommended, 1)}` }) : null,
@@ -252,11 +252,11 @@ function compareColours(sides, labels) {
     ["Colour identity", ...sides.map(identity)],
     ...keys.map((key) => [`${capitalise(key.name)} sources`, ...sides.map((d) => sourceCell(d, key))])]),
   keys.length ? el("p", { class: "sub", text: "Sources against the number the hardest card of that colour needs to be " +
-    "cast on time (Frank Karsten's tables; the Stats tab explains them)." }) : null);
+    "cast on time (Frank Karsten's tables; the Analysis tab explains them)." }) : null);
 }
 
 /** Copies of each card type (a card can have two), with a bar on one scale for both sides, then copies with each
- * role (the Stats tab's, from Scryfall's tags) either side has. */
+ * role (the Analysis tab's, from Scryfall's tags) either side has. */
 function compareTypes(sides, labels) {
   const counts = sides.map((d) => new Map((d.stats?.types || []).map((t) => [t.type, t.count])));
   const types = COMPARE_TYPES.filter((t) => counts.some((m) => m.get(t)));
@@ -270,7 +270,7 @@ function compareTypes(sides, labels) {
     return el("span", { class: "compare-count" }, el("span", { class: "compare-track" }, bar), num(n));
   };
   const roleCounts = sides.map((d) => new Map((d.stats?.roles || []).map((r) => [r.role, r.count])));
-  // In the Stats tab's order (ROLE_WORDS), a role it doesn't name last.
+  // In the Analysis tab's order (ROLE_WORDS), a role it doesn't name last.
   const known = Object.keys(ROLE_WORDS), at = (r) => (known.includes(r) ? known.indexOf(r) : known.length);
   const roles = [...new Set(roleCounts.flatMap((m) => [...m].filter(([, n]) => n > 0).map(([role]) => role)))]
     .sort((x, y) => at(x) - at(y));

@@ -366,7 +366,7 @@ class GauntletRunTests(GauntletApiTestCase):
         key = f"gauntlet:home:{entry['card_sha']}:{SAMPLE}"
         self.assertIsNotNone(api.forge_runs.COORD_JOBS.get(key))
         self.assertEqual(api.forge_runs.COORD_JOBS.get(key).fn.via["link"],
-                         "#/deck?id=casual%2Fgruul-test&v=target&part=gauntlet")
+                         "#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=gauntlet")
         self.run_as("user1", GRUUL)                             # joins the run playing
         self.finish()
         self.assertEqual(self.g.runs, [(GRUUL, SAMPLE, "fixed:100", "Matt", "home")])
@@ -443,7 +443,7 @@ class GauntletRunTests(GauntletApiTestCase):
         with self.as_("user1"):
             items = api.forge_runs._running_items()
         self.assertEqual([(i["kind"], i["title"], i["link"], i.get("hidden")) for i in items],
-                         [("gauntlet", "Gauntlet run of Gruul Test", "#/deck?id=casual%2Fgruul-test&v=target&part=gauntlet",
+                         [("gauntlet", "Gauntlet run of Gruul Test", "#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=gauntlet",
                            None)])
         self.assertTrue(items[0]["may_stop"])
         with self.as_("user2"):

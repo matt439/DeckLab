@@ -159,6 +159,17 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(JSON.stringify(view.selected),before);assert.equal(view.buildKit,kit);old.fire('click');assert.equal(calls.length,1);
         ''')
 
+    def test_matching_provisional_count_confirms_the_box_even_after_a_discrepant_check_today(self):
+        self.run_js(r'''
+          const {sheet}=await openBox(contents(),boxMeta({provisional:true,checked_on:'2026-10-27'}));
+          reviewed(sheet);
+          apiWrite=async()=>boxAnswer({box_confirmed:true});
+          button(sheet.dialog,'Confirm box contents').click();
+          await settle();
+          assert(sheet.body.textContent.includes('Box contents confirmed on 2026-10-27'));
+          assert(button(sheet.dialog,'Done'));
+        ''')
+
     def test_confirmed_difference_receipt_matches_exact_named_and_anonymous_observations(self):
         self.run_js(r'''
           const {sheet}=await openBox();allFound(sheet);found(sheet,0,'0');found(sheet,2,'1');found(sheet,3,'21');found(sheet,5,'0');extraCard(sheet);

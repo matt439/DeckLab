@@ -79,7 +79,7 @@ class PreconTrialUiTests(unittest.TestCase):
           action(ctx.sheet, 'try').click(); await flush();
           same(calls, [['/api/precons/trial', {file: 'Dinos_TST', space: 'home', title: 'Dinos (trial)'}]]);
           assert(ctx.sheet.closed);
-          assert.equal(location.hash, '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet');
+          assert.equal(location.hash, '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           // Back to the list from a pick.
           location.hash = '#/matchups';
           const again = openTrialSearch('home'); await flush();
@@ -99,7 +99,7 @@ class PreconTrialUiTests(unittest.TestCase):
           assert.equal(action(ctx.sheet, 'try'), null);
           action(ctx.sheet, 'open').click();
           assert(ctx.sheet.closed);
-          assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet');
+          assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           // Not testable: the reason and no button.
           location.hash = '#/matchups';
           stub({...VIEW, testable: false, why_not_testable: 'Its 20-card list is too small to test against 60-card decks.'});
@@ -125,7 +125,7 @@ class PreconTrialUiTests(unittest.TestCase):
           apiWrite = async () => { throw new ApiError(409, 'Already trying it.', {existing: 'user2/commander/ghalta-test-dinos'}); };
           action(ctx.sheet, 'try').click(); await flush();
           assert(ctx.sheet.closed);
-          assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet');
+          assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           location.hash = '#/matchups';
           ctx = await openTrialPrecon('Dinos_TST', 'user2');
           apiWrite = async () => { throw new ApiError(400, "Scryfall has no card named 'Nope'.", {problems: [{message: 'Nope'}]}); };
@@ -194,7 +194,7 @@ class PreconTrialUiTests(unittest.TestCase):
           action(ctx.sheet, 'trial').click(); await flush();
           same(calls, [['/api/precons/trial', {file: 'Dinos_TST', space: 'home', title: 'My Dinos Trial'}]]);
           assert(ctx.sheet.closed);
-          assert.equal(location.hash, '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet');
+          assert.equal(location.hash, '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           assert.equal(ptrCoverageAction(ctx, {...DETAIL, may_start: false}), null);
           // A precon Forge can't test: no button, the reason; runs refused: the simulations reason.
           const small = {...DETAIL, testable: false, why_not_testable: 'Its 20-card list is too small to test against 60-card decks.'};
@@ -208,13 +208,13 @@ class PreconTrialUiTests(unittest.TestCase):
 
     def test_a_trial_decks_overview_notice(self):
         self.run_js("""
-          as('matt', MAY.admin); location.hash = '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet';
+          as('matt', MAY.admin); location.hash = '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet';
           const data = {summary: TRIAL, version: 'target', considering: {lines: [], sha256: 'a'.repeat(64)}};
           const notice = ptrDeckNotice(data);
           main.append(notice);
           const words = notice.textContent;
           assert(words.includes('This published list is saved as a trial.') && !words.includes('1v1 games'), words);
-          assert.equal(notice.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet');
+          assert.equal(notice.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           const bought = notice.querySelectorAll('a').find((a) => a.textContent === 'I own this precon');
           assert.equal(bought.getAttribute('href'), '#/collection?open=precon&precon=Dinos_TST');
           // Remove trial: the existing retirement sheet.

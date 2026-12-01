@@ -66,6 +66,16 @@ class BuyingNeedsTests(unittest.TestCase):
         self.load.assert_called_once_with()
         self.compare.assert_called_once_with("casual/alpha", "target", pool=self.supply, prices=False)
 
+    def test_provisional_holdings_qualify_both_zero_and_positive_purchase_counts(self):
+        for missing in (0, 2):
+            with self.subTest(missing=missing):
+                self.compare.return_value = {**result(counted_row("Elf", missing)), "provisional_box": True}
+                out = self.count([summary()])
+                self.assertEqual(sum(row["missing"] for row in out.rows), missing)
+                self.assertEqual(out.errors, [])
+                self.assertEqual(len(out.warnings), 1)
+                self.assertIn("physical count", out.warnings[0])
+
     def test_every_deck_uses_one_shared_pool_and_target_without_prices(self):
         self.count([summary(), summary("commander/beta", "Beta")])
         self.load.assert_called_once_with()

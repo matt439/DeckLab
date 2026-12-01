@@ -201,18 +201,33 @@ class AssemblySectionsUiTests(unittest.TestCase):
           const data={summary:{status:'built'},versions:['target'],version:'target',
             owned:{rows:[],totals:{missing:2,aud_missing:1,unpriced:[]}},
             assembled:{main_count:60,sideboard_count:0,sideboard_intended:3,remaining_count:3,changed:true,intended_version:'target'}};
-          const node=availabilityBanner(data,{view:{tab:'overview'}});
+          const node=availabilityBanner(data,{view:{tab:'cards'}});
           assert(node.querySelector('.deck-avail-head').textContent.includes('Planned list'));
           assert(node.textContent.includes('2 missing from recorded copies'));
           assert.equal(node.querySelector('.deck-box-mismatch').textContent, 'Recorded box differs from the planned list.');
           assert(node.querySelector('.deck-avail-assembled').textContent.includes('Packed in this box: 60 main-deck cards + 0 of 3 sideboard'));
           data.version = 'owned';
           data.assembled.alternative_changed = false;
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch'), null);
+          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).querySelector('.deck-box-mismatch'), null);
           data.assembled.alternative_changed = true;
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch').textContent,
+          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).querySelector('.deck-box-mismatch').textContent,
                        'Recorded box differs from the alternative list.');
           data.version = 'target';
           delete data.owned;
-          assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).textContent,'Planned list');
+          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).textContent,'Planned list');
+        """)
+
+    def test_provisional_box_qualifies_readiness_only_when_the_inventory_is_visible(self):
+        self.run_js("""
+          const data={summary:{status:'built'},versions:['target'],version:'target',
+            owned:{provisional_box:true,availability_confirmed:false,rows:[],totals:{missing:0}},
+            assembled:{version:'owned',main_count:60,sideboard_count:0,provisional:true}};
+          const words=()=>availabilityBanner(data,{view:{tab:'cards'}}).textContent;
+          assert(words().includes('Provisional availability'));
+          assert(words().includes('only record of this box'));
+          assert(!words().includes('All counted copies are here'));
+          delete data.assembled;
+          assert(words().includes('Some copies are counted in a box'));
+          delete data.owned;
+          assert(!words().includes('box'));
         """)

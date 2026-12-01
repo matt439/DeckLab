@@ -262,7 +262,7 @@ def check_printings(before, after, deck_ids):
                                   f"in their boxes, but the collection has {have[1]}.", 409, "printings", ids)
 
 
-def _physical_save(deck_id, before, after, allow_assembled=False):
+def _physical_save(deck_id, before, after, allow_assembled=False, confirm_box=False):
     """Old clients cannot overwrite physical reservations through a text save."""
     from decklab.lib import decks
     from decklab.lib.decks import assembled, standins
@@ -285,10 +285,26 @@ def _physical_save(deck_id, before, after, allow_assembled=False):
     elif not allow_assembled and proposed:
         raise DeckRefused(f"{deck_id}: physical assembly is recorded in Build decks.", 409, "assembled", [deck_id])
     elif not allow_assembled and before is not None and before.status == "built":
-        # Freeze the old physical recipe before an intended-list edit can move cards.
-        if (assembled.version(before) == assembled.version(after)
-                and decks.clean_sections(assembled.sections(before)) != decks.clean_sections(assembled.sections(after))):
-            assembled.install(after, assembled.version(before), assembled.sections(before))
+        if standins.installed_for(before) != standins.installed_for(after):
+            raise DeckRefused(f"{deck_id}: change the box's installed stand-ins in Pack decks.",
+                              409, "assembled", [deck_id])
+        # Adding or removing an Alternative can switch the legacy fallback even
+        # when nobody touched the Built version field. Preserve the original box.
+        version = assembled.version(before)
+        if (assembled.version(after) != version or
+                decks.clean_sections(assembled.sections(before)) != decks.clean_sections(assembled.sections(after))):
+            if (before.built_version != after.built_version
+                    and (before.owned == after.owned or after.built_version not in (None, version))):
+                raise DeckRefused(f"{deck_id}: confirm the changed box in Pack decks.", 409, "assembled", [deck_id])
+            if after.built_version not in (None, version):
+                # An older file may still name its missing Alternative as built.
+                # Its reserved fallback was Planned, including before this edit.
+                decks.set_built_version(after, version)
+            assembled.install(after, version, assembled.sections(before), provisional=assembled.provisional(before))
+    if confirm_box and assembled.provisional(before):
+        # A full matching count confirms the existing recipe. Keep the printing
+        # record exactly as reviewed, including any newly chosen printings.
+        assembled.install(after, assembled.version(before), assembled.sections(before))
     if allow_assembled:
         from decklab.lib.decks import printings
         try:
@@ -301,12 +317,12 @@ def _physical_save(deck_id, before, after, allow_assembled=False):
 
 
 @register("deck.save")
-def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printings=False):
+def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printings=False, confirm_box=False):
     """The deck's text replaced by text (see the module docstring)."""
     deck = _current(inv, deck_id, base_sha256)
     before = parsed_deck(deck)
     parsed = _parse(deck_id, text, deck.space, deck.kind, deck.slug, before)
-    text = _physical_save(deck_id, before, parsed, allow_assembled)
+    text = _physical_save(deck_id, before, parsed, allow_assembled, confirm_box)
     if text == deck.text:
         return inv, Summary("Nothing to change")
     same_kit(deck_id, before, parsed)

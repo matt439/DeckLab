@@ -178,8 +178,8 @@ class EditorRetestTests(unittest.TestCase):
           popResolve({status:'queued'});await drain();
           assert(editor===current);assert.equal(JSON.stringify(draftBody()),later);
           const notice=current.dom.afterSavePopularNotice;
-          assert(notice.text.textContent.includes('Popular-decks test requested for the saved list (20 opponents). Its Testing tab shows progress.'));
-          assert(!notice.link.hidden);assert(notice.link.getAttribute('href').endsWith('&tab=matchups&part=gauntlet'));
+          assert(notice.text.textContent.includes('Popular-decks test requested for the saved list (20 opponents). Analysis shows progress.'));
+          assert(!notice.link.hidden);assert(notice.link.getAttribute('href').endsWith('&tab=analysis&part=gauntlet'));
           assert.equal(writes.length,2);
           // Remembered for this profile on this device: the saved deck's editor offers it ticked again.
           assert.equal(store.get(STORE+`editor.testPopular.${profile}`),'1');
@@ -204,7 +204,7 @@ class EditorRetestTests(unittest.TestCase):
             popReject(new ApiError(status,'Fixture popular refusal.'));await drain();
             assert(editor===current);assert.equal(current.sha256,newSha);assert.equal(JSON.stringify(draftBody()),later);
             const text=current.dom.banners.textContent;assert(text.includes('The deck was saved'));
-            if(status===0)assert(text.includes("couldn't be confirmed. Check its Testing tab before starting another run."));
+            if(status===0)assert(text.includes("couldn't be confirmed. Check Analysis before starting another run."));
             else assert(text.includes("its popular-decks test wasn't started. Fixture popular refusal."));
             assert(current.dom.afterSavePopularNotice.link.getAttribute('href').endsWith('&part=gauntlet'));
             assert(current.dom.afterSavePopularNotice.root.classList.contains('box-warn'));assert.equal(writes.length,count);
@@ -224,7 +224,7 @@ class EditorRetestTests(unittest.TestCase):
           const context=again.dom.forgeSummary;assert(context.popular.input.disabled&&!context.reason.hidden);
           renderSimulations({may_start:true});delete saveAnswer.deck.forge_lists;
           await doSave(null,again.dom.barParts.save);await drain();
-          assert(editor.dom.banners.textContent.includes("its list couldn't be confirmed for testing. Start it from its Testing tab."));
+          assert(editor.dom.banners.textContent.includes("its list couldn't be confirmed for testing. Start the test from Analysis."));
         ''')
 
     def test_a_remembered_tick_asks_for_nothing_while_runs_are_refused_and_comes_back_after(self):
@@ -295,7 +295,7 @@ class EditorRetestTests(unittest.TestCase):
           const ed=await readyPopular();await doSave(null,ed.dom.barParts.save,{viewAfter:true});
           location.hash=state.saved.hash;const box=savedBox(ed.id);main.append(box);
           assert(box.textContent.includes('Starting its popular-decks test'));
-          assert([...box.querySelectorAll('a')].some(a=>a.getAttribute('href').endsWith('&tab=matchups&part=gauntlet')));
+          assert([...box.querySelectorAll('a')].some(a=>a.getAttribute('href').endsWith('&tab=analysis&part=gauntlet')));
           popResolve({status:'queued'});await drain();assert(box.textContent.includes('Popular-decks test requested'));
           state.profile=state.profiles[0];assert.equal(savedBox(ed.id),null);
         ''')

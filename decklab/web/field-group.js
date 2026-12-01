@@ -25,8 +25,6 @@ function groupSection(data) {
   const ctx = { section, content, token: routeToken, id: s.id, version: data.version, answer: null, chosen: [],
     budget: null, timer: 0, busy: false, asked: 0 };
   grRefresh(ctx);
-  const part = new URLSearchParams(location.hash.split("?")[1] || "").get("part");
-  if (part === "group") setTimeout(() => { if (ctx.token === routeToken) jumpTo("sec-group"); }, 0);
   return section;
 }
 

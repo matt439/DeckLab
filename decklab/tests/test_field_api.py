@@ -296,7 +296,7 @@ class MatchupWhileFieldPlaysTests(FieldApiTestCase):
         self.assertGreater(job["range"]["high"], 0.6)
         self.assertEqual(job["via"], {"kind": "field", "job": f"field:home:{self.field._entry(ELVES)['card_sha']}:Commander",
                                       "title": "Field run of Elf Commander",
-                                      "link": "#/deck?id=commander%2Felf-commander&v=target&part=field", "by": "Matt"})
+                                      "link": "#/deck?id=commander%2Felf-commander&v=target&tab=analysis&part=field", "by": "Matt"})
         # From the opponent's side, the wins turn round.
         other = api.matchup(PRECON, "target", ELVES, "target")
         self.assertEqual((other["status"], other["job"]["wins"]), ("running", [18, 30]))

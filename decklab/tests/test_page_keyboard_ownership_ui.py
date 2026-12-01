@@ -184,10 +184,10 @@ DECK_KEYS = r"""
       deckScreen.built.add(name);
       if (!host.children.length) host.append(el('p', {text: 'Fixture panel ' + name}));
     }
-    tab('stats').click(); tab('stats').focus();
+    tab('analysis').click(); tab('analysis').focus();
     return main.querySelector('[role=tablist]');
   }
-  function blockedDeck(strip, props = {}, target = tab('stats'), label = 'owned key') {
+  function blockedDeck(strip, props = {}, target = tab('analysis'), label = 'owned key') {
     const before = {tab: deckScreen.view.tab, hash: location.hash, focus: document.activeElement,
       addresses: hashes.length, writes, selected: [...main.querySelectorAll('[role=tab]').map(node => node.getAttribute('aria-selected'))]};
     let prevented = 0;
@@ -213,7 +213,7 @@ class DeckTabKeyboardOwnershipTests(unittest.TestCase):
           for (const key of ['ArrowLeft', 'ArrowRight', 'Home', 'End']) {
             for (const props of [{altKey: true}, {ctrlKey: true}, {metaKey: true}, {shiftKey: true},
               {isComposing: true}, {keyCode: 229}, {defaultPrevented: true}])
-              blockedDeck(strip, {key, ...props}, tab('stats'), key + ' ' + JSON.stringify(props));
+              blockedDeck(strip, {key, ...props}, tab('analysis'), key + ' ' + JSON.stringify(props));
           }
           assert.equal(writes, 0);
         """)
@@ -221,8 +221,8 @@ class DeckTabKeyboardOwnershipTests(unittest.TestCase):
     def test_focused_native_arrows_repeat_home_and_end_keep_selection_focus_and_address_together(self):
         self.run_js(r"""
           const strip = mountDeck();
-          for (const [key, name, repeat] of [['ArrowRight', 'practice', false], ['ArrowRight', 'matchups', true],
-            ['ArrowRight', 'overview', true], ['ArrowLeft', 'matchups', true], ['Home', 'overview', false], ['End', 'matchups', false]]) {
+          for (const [key, name, repeat] of [['ArrowRight', 'cards', false], ['ArrowRight', 'analysis', true],
+            ['ArrowRight', 'cards', true], ['ArrowLeft', 'analysis', true], ['Home', 'cards', false], ['End', 'analysis', false]]) {
             const target = document.activeElement;
             assert.equal(target.getAttribute('role'), 'tab');
             const event = strip.fire('keydown', {key, target, repeat});
@@ -230,14 +230,14 @@ class DeckTabKeyboardOwnershipTests(unittest.TestCase):
             assert.equal(document.activeElement, tab(name));
             assert.equal(tab(name).getAttribute('aria-selected'), 'true');
             assert.equal(panel(name).hidden, false);
-            assert.equal(parseHash().params.get('tab'), name === 'overview' ? null : name);
+            assert.equal(parseHash().params.get('tab'), name === 'cards' ? null : name);
           }
           assert.equal(writes, 0);
         """)
 
     def test_only_the_focused_current_native_tab_can_activate_and_detached_strip_is_inert(self):
         self.run_js(r"""
-          const strip = mountDeck(), stats = tab('stats');
+          const strip = mountDeck(), stats = tab('analysis');
           strip.focus(); blockedDeck(strip, {}, strip, 'tablist itself');
           const outside = el('button', {text: 'Outside tablist'}); main.append(outside); outside.focus();
           blockedDeck(strip, {}, stats, 'tab target without actual tab focus');
@@ -254,15 +254,15 @@ class DeckTabKeyboardOwnershipTests(unittest.TestCase):
           const strip = mountDeck();
           const more = main.querySelector('.deck-page-head').querySelector('.menu-button'); more.click();
           const menu = document.getElementById(more.getAttribute('aria-controls'));
-          assert(!menu.hidden); tab('stats').focus();
-          blockedDeck(strip, {}, tab('stats'), 'open deck More');
-          closeMenus(); tab('stats').focus();
+          assert(!menu.hidden); tab('analysis').focus();
+          blockedDeck(strip, {}, tab('analysis'), 'open deck More');
+          closeMenus(); tab('analysis').focus();
           const dialog = el('dialog', {open: true}); dialog.open = true;
           const control = el('button', {text: 'Modal action'}); dialog.append(control); document.body.append(dialog); control.focus();
-          tab('stats').focus(); // Exercise the modal boundary independently of the focus guard.
-          blockedDeck(strip, {}, tab('stats'), 'newer modal');
-          dialog.open = false; dialog.removeAttribute('open'); dialog.remove(); tab('stats').focus();
-          const event = strip.fire('keydown', {key: 'ArrowLeft', target: tab('stats')});
+          tab('analysis').focus(); // Exercise the modal boundary independently of the focus guard.
+          blockedDeck(strip, {}, tab('analysis'), 'newer modal');
+          dialog.open = false; dialog.removeAttribute('open'); dialog.remove(); tab('analysis').focus();
+          const event = strip.fire('keydown', {key: 'ArrowLeft', target: tab('analysis')});
           assert(event.defaultPrevented); assert.equal(deckScreen.view.tab, 'cards'); assert.equal(writes, 0);
         """)
 

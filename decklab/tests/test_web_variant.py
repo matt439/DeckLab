@@ -112,6 +112,20 @@ class VariantScriptTests(unittest.TestCase):
         self.assertEqual(found[3], {"show": True, "ok": False, "why": "Keep the same number of cards to test a change"})
         self.assertEqual(found[4], {"show": False})
 
+    def test_switching_commanders_within_the_list_is_a_playable_change(self):
+        old = {"qty": 1, "name": "Old leader"}
+        new = {"qty": 1, "name": "New leader"}
+        saved = {"Commander": [old], "Deck": [new]}
+        moved = {"Commander": [new], "Deck": [old]}
+        both = {"Commander": [new, old], "Deck": []}
+        ok, chips, resized = _run_page([self.state(saved, moved, "commander"),
+                                       "vtDraftChips(editor)", self.state(saved, both, "commander")], self.NAMES)
+        self.assertEqual(json.loads(ok), {"show": True, "ok": True, "why": None})
+        self.assertIn("Commander change−1 Old leader+1 New leader", chips)
+        self.assertIn("Main deck change−1 New leader+1 Old leader", chips)
+        self.assertEqual(json.loads(resized), {"show": True, "ok": False,
+                                              "why": "Keep the same number of commanders to test a change"})
+
     def test_words_and_the_change(self):
         calls = ["vtChangeWords({remove: [[1, 'Fiery Annihilation']], add: [[1, 'Rabid Gnaw']]}).join(', ')",
                  "vtPoints(0.024) + ' ' + vtPoints(-0.006) + ' ' + vtPoints(0)",
@@ -253,19 +267,6 @@ class VariantScriptTests(unittest.TestCase):
         self.assertIn("saved about 50%", how)
         self.assertIn("Simulate more games", verdict)
 
-    def test_the_sheet_offers_popular_decks(self):
-        sheet = _function(SCRIPT, "vtOpenTestSheet")
-        # Asked once as it opens; offered only when the server says the sample is available, with its size.
-        self.assertIn("estimateFor(VT_POPULAR).then(", sheet)
-        self.assertIn("if (!current() || !est?.available || !est.opponents) return;", sheet)
-        self.assertIn('popular ? radio("vt-against", VT_POPULAR, `Against popular decks (${size(popular)})`',
-                      sheet)
-        # Start sends "gauntlet" itself (the server resolves the standard sample); a deck stays {id, version}.
-        self.assertIn('const against = named(pick.against) ? { id: pick.against, version: "target" } : pick.against;', sheet)
-        # A late estimate answer for an earlier choice never redraws the sheet.
-        self.assertIn("const selected = () => current() && request === asked;", sheet)
-        self.assertIn('const VT_POPULAR = "gauntlet";', SCRIPT)
-
     def test_one_scale_coloured_by_verdict(self):
         # Every difference bar on the page shares one span (the widest end, rounded up to 5 points) and its axis;
         # a bar's colour is its verdict: its whole range above 0 helps, below 0 hurts, across 0 is even.
@@ -335,11 +336,24 @@ class VariantSavedSampleSheetTests(unittest.TestCase):
           standardEstimate=()=>new Promise(resolve=>{release=resolve;});
           ({dialog,start}=openTest(false));await drain();
           const field=dialog.querySelector('input[value="field"]');
-          assert(field.getAttribute('checked')!==null);
+          assert.equal(field.getAttribute('checked'),null);
           field.click();await drain();
           release(estimate('gauntlet',2));await drain();
           assert(dialog.querySelector('input[value="field"]').getAttribute('checked')!==null);
           start.click();await drain();assert.equal(writes[1].body.against,'field');
+        ''')
+
+    def test_missing_outside_catalogue_never_substitutes_a_different_opponent(self):
+        self.run_js(r'''
+          standardEstimate=async()=>estimate('gauntlet',0,{problem:"Build the outside catalogue first."});
+          const {dialog,start}=openTest(false);await drain();
+          assert(dialog.textContent.includes("Build the outside catalogue first."));
+          assert(dialog.querySelector('input[value="gauntlet"]').getAttribute('checked')!==null);
+          assert(start.disabled);start.fire('click');await drain();
+          same(requests.map(r=>r[2]),['gauntlet']);same(writes,[]);
+          dialog.querySelector('input[value="field"]').click();await drain();
+          assert(!start.disabled);start.click();await drain();
+          assert.equal(writes[0].body.against,'field');
         ''')
 
     def test_unavailable_explicit_field_requires_a_new_choice(self):
@@ -365,8 +379,7 @@ class VariantSavedSampleSheetTests(unittest.TestCase):
           const {ed,draft,dialog,start}=openTest();
           assert(start.disabled);assert.equal(writes.length,0);await drain();
           assert.equal(ed.version,'owned');
-          same(requests.map(r=>r.slice(0,2)),[['casual/sample','owned'],['casual/sample','owned'],['casual/sample','owned']]);
-          same(requests.map(r=>r[2]),['field','gauntlet',custom]);
+          same(requests,[['casual/sample','owned',custom]]);
           assert(dialog.querySelector('input[value="'+custom+'"]').getAttribute('checked')!==null);
           assert(dialog.textContent.includes('Saved popular-deck sample (1 deck)'));
           assert(!start.disabled);assert.equal(writes.length,0);

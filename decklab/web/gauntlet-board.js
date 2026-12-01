@@ -1,6 +1,6 @@
 /* The Testing page's "Popular decks" view (E3-S35): every deck the viewer may see, each its standing against its
 format's standard sample of popular decks (GET /api/gauntlet/board: E3-S33's headline and E3-S34's out-of-date
-states, worked out from saved games only), best first, each with Details (its deck page's Testing tab, at the
+states, worked out from saved games only), best first, each with Details (its deck page's Analysis tab, at the
 popular-decks part) and its own Play of the standard sample. Not a rating, and kept apart from Rankings.
 
 The Testing page's views (matchups-overview.js drawMatchups and drawHome): Popular decks (the default), Matchups and
@@ -276,7 +276,7 @@ function gbRow(view, row) {
   const play = gbPlayButton(view, row);
   const testFirst = row.state === "untested" && play;
   const details = el("a", { class: testFirst ? "btn btn-quiet" : "btn",
-    href: `${deckHref(d.id, "target")}&tab=matchups&part=gauntlet`, text: "Details",
+    href: `${deckHref(d.id, "target")}&tab=analysis&part=gauntlet`, text: "Details",
     "aria-label": `Details: ${d.title}`, "data-focus": `details:${d.id}` });
   const controls = el("div", { class: "gb-controls" },
     el("div", { class: "gb-actions actions" }, gbPlaying(row), testFirst ? [play, details] : [details, play]));
@@ -340,7 +340,7 @@ function gbPlay(view, row) {
       const plan = answer.budgets?.[answer.default_budget];
       if (!answer.is_standard || !Number.isSafeInteger(plan?.new_games) || plan.new_games < 0) {
         sheet.body.append(el("p", { text: "An estimate for the standard sample is unavailable." }),
-          el("a", { href: `${deckHref(deck.id, "target")}&tab=matchups&part=gauntlet`, text: "View deck testing details" }));
+          el("a", { href: `${deckHref(deck.id, "target")}&tab=analysis&part=gauntlet`, text: "View deck testing details" }));
         return;
       }
       add(sheet.body, gtRunTime(answer, answer.default_budget));

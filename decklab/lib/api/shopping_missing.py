@@ -82,5 +82,5 @@ def gather(summaries, queue, card_for, *, errors=(), players=None):
         row["decks"].sort(key=lambda deck: (deck["title"].casefold(), deck["id"]))
         row["card"] = card_for(row["name"])
     legacy.sort(key=lambda deck: (deck["status"] == "idea", deck["missing"], deck["title"].casefold()))
-    return {"ready": not errors, "rows": rows, "warnings": [], "errors": errors,
+    return {"ready": not errors, "rows": rows, "warnings": counted.warnings, "errors": errors,
             "totals": {"cards": len(rows), "copies": sum(row["missing"] for row in rows)}}, legacy

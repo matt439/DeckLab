@@ -261,7 +261,7 @@ function openCandidate(ctx, c) {
       el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Template category" }), el("th", { scope: "col", class: "num", text: "Target" }),
         el("th", { scope: "col", class: "num", text: "Covered" }), el("th", { scope: "col", text: "" }))),
       el("tbody", {}, rows)),
-    el("p", { class: "result-count", text: "Free cards count as the Stats tab counts the roles (Scryfall's oracle tags): card advantage is the draw role only, targeted disruption is removal or counterspells that aren't board wipes." }),
+    el("p", { class: "result-count", text: "Analysis counts roles using Scryfall’s oracle tags. Card advantage counts draw. Targeted disruption counts removal and counterspells, excluding board wipes." }),
     ctx.cards = el("div", { class: "ccand-cards" }),
     candidateSource(ctx.ranking && ctx.ranking.source)]);
   sheetActions(ctx.sheet, [ctx.back]);

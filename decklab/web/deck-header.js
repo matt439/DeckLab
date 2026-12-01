@@ -68,10 +68,7 @@ function deckNeighbours(data) {
 /** Each neighbour keeps the current tab/filter and uses Play-now only when that deck has that list. */
 function deckNeighbourHref(deck, screen) {
   const version = screen.data.version === "owned" && deck.versions?.includes("owned") ? "owned" : "target";
-  let href = deckHref(deck.id, version);
-  if (screen.view.tab !== "overview") href += `&tab=${screen.view.tab}`;
-  if (screen.view.tab === "cards" && screen.view.filter !== "all") href += `&filter=${screen.view.filter}`;
-  return href;
+  return versionHref({summary: deck}, version, screen.view);
 }
 
 function syncDeckNeighbours(screen) {

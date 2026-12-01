@@ -98,11 +98,14 @@ class ReviewFixTests(EditorTestCase):
         self.assertEqual((answer["ok"], answer["blocks"]), (True, []))
         self.assertEqual(list(answer["lists"]["target"]), ["Deck"])
 
-    def test_the_warnings_are_the_pools_after_the_save(self):           # finding 29
+    def test_a_built_box_can_only_switch_its_list_during_packing(self):
         self.save("casual/gruul-test", fields={"status": "built"})
-        answer = self.save("casual/gruul-test", fields={"built_version": "target"})
-        self.assertIn("- **Built version:** target\n", self.text("casual/gruul-test"))
-        self.assertFalse([w for w in answer["warnings"] if "has no 'Built version'" in w], answer["warnings"])
+        view = api.edit_view("casual/gruul-test")
+        self.assertNotIn("built_version", view["editable_fields"])
+        body = self.body(id=view["id"], sha256=view["sha256"], fields={"built_version": "target"})
+        self.assertFalse(api.check_draft(body)["ok"])
+        self.assertApiError(400, api.save_deck, body, contains="Confirm a change to the box in Pack decks")
+        self.assertEqual(self.sha(view["id"]), view["sha256"])
 
     def test_the_default_printing_is_non_foil_even_without_a_price(self):    # finding 30
         real_card, real_printing = cards.card, cards.printing
@@ -259,8 +262,8 @@ class ContractAdditionTests(EditorTestCase):
     def test_a_built_deck_without_a_built_version_is_warned_about_once(self):
         answer = self.save("casual/gruul-test", fields={"status": "built"})
         about = [w for w in answer["warnings"] if "Built version" in w]
-        self.assertEqual(about, ["This deck is built and has both lists: set Built version to say which one is put "
-                                 "together (until then its play-now list counts as in use)"])
+        self.assertEqual(about, ["This deck has no Built version. Its Alternative list counts as in use. "
+                                 "Confirm the box in Pack decks."])
         check = api.check_draft(self.body(id="casual/gruul-test"))
         self.assertEqual([w for w in check["warnings"] if "Built version" in w], about)
         # Setting it: the pool's warning about the file as it is now isn't repeated either.

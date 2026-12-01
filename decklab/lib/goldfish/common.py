@@ -164,8 +164,6 @@ DEFINITIONS = {
     "castability": "Per spell name: turns held with enough total mana but unpayable colours, divided by "
                    "turns held with enough mana. Average blocked turns among games with at least one such wait. "
                    "Multiple copies count once per turn; commanders in the command zone aren't hand spells.",
-    "category_casts": "Games with at least N physical cards in the chosen category cast by turn T. Only "
-                      "Commander and Deck cards count; lands played aren't spells cast.",
 }
 
 

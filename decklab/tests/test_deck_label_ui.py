@@ -15,7 +15,7 @@ SETUP = PAGE + """
     clear(main);
     location.hash = '#/deck?id=' + encodeURIComponent(page.summary.id);
     drawDeck(page);
-    return buttonText(panel('overview'), 'Print box label');
+    return buttonText(panel('cards'), 'Print box label');
   };
 """
 

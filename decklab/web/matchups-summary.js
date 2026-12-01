@@ -52,7 +52,7 @@ function muSelectedSummary(view, library, data, deck) {
       view.selectedCache.delete(oldest);
     }
   }
-  const link = (part) => `${deckHref(c.id, c.version)}&tab=matchups&part=${part}`;
+  const link = (part) => `${deckHref(c.id, c.version)}&tab=analysis&part=${part}`;
   const section = (title, part, label) => {
     const body = el("div", { class: "mu-selected-content" });
     const node = el("section", { class: "mu-selected-panel", "aria-label": `${title}: ${c.title}, ${listName(c.version)}` },

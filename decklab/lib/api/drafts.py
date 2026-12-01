@@ -371,6 +371,8 @@ def _read_draft(data, kind, deck=None, source=None, space=None):
                 and not (status == "built" and owned):
             draft.block("Built version says which list is put together, so it's only for a built deck with both a "
                         "planned list and a play-now list", field="built_version")
+        elif deck.status == "built" and status == "built" and "built_version" in draft.fields and value != deck.built_version:
+            draft.block("Confirm a change to the box in Pack decks.", field="built_version")
         elif status != "built" and deck.built_version is not None and deck.status == "built" \
                 and draft.fields.get("built_version", deck.built_version) == deck.built_version:
             # A deck taken apart (built -> building or idea) has no built list:
@@ -457,11 +459,9 @@ def _built_sections(draft, deck):
     status = draft.fields.get("status") or (deck.status if deck is not None else None)
     if status != "built":
         return _final(draft, deck)[0]
-    if deck is not None and deck.status == "built" and draft.fields.get("status", "built") == "built":
+    if deck is not None and deck.status == "built":
         from decklab.lib.decks import assembled
-        if (assembled.get(deck) is not None
-                or draft.fields.get("built_version", deck.built_version) == deck.built_version):
-            return assembled.sections(deck)
+        return assembled.sections(deck)
     target, owned = _final(draft, deck)
     version = draft.fields["built_version"] if "built_version" in draft.fields else (
         deck.built_version if deck is not None else None)
@@ -511,8 +511,8 @@ def _rule_warnings(draft, deck):
     from decklab.lib.decks import assembled
     if (status == "built" and target and owned and built is None
             and (deck is None or assembled.get(deck) is None)):
-        draft.warnings.append("This deck is built and has both lists: set Built version to say which one is put "
-                              "together (until then its play-now list counts as in use)")
+        draft.warnings.append("This deck has no Built version. Its Alternative list counts as in use. "
+                              "Confirm the box in Pack decks.")
     if status in decks.HOLDER_STATUSES and guard.sees_kit({"space": draft.space}):
         _sleeve_warnings(draft, deck)
     bracket = None

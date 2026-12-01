@@ -25,8 +25,7 @@ SHOP = r"""
   const noEffects=()=>{same(reads,[]);same(writes,[]);};
   const actualPage=owned=>{const page=makePage();page.owned=owned;
     deckSwapFinder=()=>{}; // unrelated Missing-filter suggestions have their own API fixtures
-    deckOverviewSwap=()=>null; // the Overview's independent swap request is outside cached Prices
-    deckNeighbours=()=>null;deckOverviewForge=()=>null;deckOverviewGauntlet=()=>null;
+    deckNeighbours=()=>null; // Deck navigation reads the library separately from prices.
     page.sections={Deck:owned.rows.map(row=>({name:row.name,qty:row.need,set:null,number:null,finish:'nonfoil',
       card:card(row.name,'Creature',1)}))};clear(main);location.hash='#/deck?id=casual%2Ftest&tab=cards';
     drawDeck(page,deckViewOf(parseHash().params));return{page,table:main.querySelector('.owned-table')};};
@@ -148,7 +147,7 @@ class DeckShopPricesUiTests(unittest.TestCase):
         self.run_js(r"""
           const {table}=actualPage(withShop()),line=facts(table);sortButton(table,'cost').click();
           main.querySelector('.deck-filter').querySelectorAll('button').find(button=>button.textContent.startsWith('Missing')).click();
-          buttonText(main.querySelector('.deck-cards-bar'),'Pictures').click();tab('overview').click();tab('cards').click();
+          buttonText(main.querySelector('.deck-cards-bar'),'Pictures').click();tab('analysis').click();tab('cards').click();
           assert.equal(main.querySelector('.owned-table'),table);assert.equal(facts(table),line);
           sortButton(table,'name').click();assert.equal(sortButton(table,'name').parentNode.getAttribute('aria-sort'),'ascending');noEffects();
         """)
@@ -179,7 +178,7 @@ class DeckShopPricesUiTests(unittest.TestCase):
         self.run_js(r"""
           for(const mutate of [()=>deckScreen={...deckScreen},()=>deckScreen.data={...deckScreen.data},
               ()=>deckScreen.data.owned={...deckScreen.data.owned},
-              ()=>location.hash='#/deck?id=casual%2Ftest&v=owned&tab=cards',()=>tab('overview').click()]){
+              ()=>location.hash='#/deck?id=casual%2Ftest&v=owned&tab=cards',()=>tab('analysis').click()]){
             const {table}=actualPage(withShop()),before=names(table);mutate();sortButton(table,'cost').click();
             assert.equal(JSON.stringify(names(table)),JSON.stringify(before));assert.equal(sortedHeading(table).length,0);}
           noEffects();

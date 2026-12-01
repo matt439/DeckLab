@@ -1,4 +1,4 @@
-/* Local counts over the saved physical assembly; only a historical date is persisted. */
+/* Count the physical box, confirm an older Alternative record or review discrepancies. */
 "use strict";
 
 const BOX_CHECK_SECTIONS = ["Commander", "Companion", "Deck", "Sideboard"];
@@ -119,13 +119,15 @@ function packBoxReceipt(answer, deck, evidence, review) {
     if (!Array.isArray(rows) || rows.some(row => !row || Object.keys(row).sort().join(",") !== "for,kind,name,quantity,section")) return null;
     return rows.map(row => JSON.stringify([row.section, row.kind, row.name, row.for, row.quantity])).sort().join("\n");
   };
+  const confirmsBox = evidence.meta.provisional === true && !review.missing.length && !review.extra.length;
   return answer && typeof answer.saved === "boolean" && answer.id === deck.id && Number.isSafeInteger(answer.revision)
     && answer.revision >= 0 && typeof answer.sha256 === "string" && /^[a-f0-9]{64}$/.test(answer.sha256)
     && (answer.saved ? answer.sha256 !== evidence.meta.expect : answer.sha256 === evidence.meta.expect)
-    // Printing choices may make a same-day check a real save; without any, the old date rule stands.
+    // Chosen printings or the first confirmation can make a same-day count a real save.
     && (answer.printings_changed === undefined ? !review.printings : typeof answer.printings_changed === "boolean"
       && (!answer.printings_changed || Boolean(review.printings) && answer.saved))
-    && (answer.saved ? answer.checked_on !== evidence.meta.checked_on || answer.printings_changed === true
+    && (answer.box_confirmed === true) === confirmsBox && (!confirmsBox || answer.saved)
+    && (answer.saved ? answer.checked_on !== evidence.meta.checked_on || answer.printings_changed === true || confirmsBox
       : answer.checked_on === evidence.meta.checked_on)
     && answer.recipe_sha256 === evidence.meta.recipe_sha256 && boxCheckDate(answer.checked_on) !== null
     && answer.expected_cards === review.expected_cards && answer.found_cards === review.found_cards
@@ -164,6 +166,7 @@ function packReviewBoxCheck(view, deck) {
   const editing = el("div"), reviewing = el("div", { hidden: true }), editorChoices = el("div", { class: "box-editor-choices" });
   ctx.sheet.body.append(el("p", { text: "Count the cards and physical placeholders in the box, then review any differences against the packed record." }),
     el("p", { class: "sub", text: "Card art represents names only. Save check date records the date and any printings you choose. Counts and differences stay in this review, with an option to resume them in this tab." }),
+    ...(evidence?.meta.provisional ? [el("p", { text: "This box was inferred from the older Alternative list. A matching count confirms its contents." })] : []),
     el("p", { class: "sub", hidden: !Object.keys(printingOffers).length, text: "Where you own multiple printings, choose which you found in the box to record them with the date." }),
     el("p", { class: "sub", text: "Every count starts unreviewed. Tick a tile to fill its full recorded quantity, or enter a whole count. Use 0 when none were found." }), editing, reviewing, error);
   function local(input, valid = () => true) {
@@ -228,7 +231,9 @@ function packReviewBoxCheck(view, deck) {
     const canCorrect = evidence.meta.editable && (review.missing.length || review.extra.length);
     add(clear(reviewing), [el("h3", { text: "Review differences", tabindex: "-1" }),
       el("p", { text: plural(review.expected_cards, "recorded physical card") + "; " + plural(review.found_cards, "card") + " found, including extras." }),
-      el("p", { class: "sub", text: "Save check date records today's check and any printings you chose." }),
+      el("p", { class: "sub", text: evidence.meta.provisional && !canCorrect
+        ? "Confirm box contents saves the matching physical record, today's date and any printings you chose."
+        : "Save check date records today's check and any printings you chose." }),
       canCorrect ? el("p", { class: "sub",
         text: "Correct the recorded box reviews a separate change to the packed contents and their reservations." }) : null]);
     const printingSummary = boxCheckPrintingSummary(review.printings);
@@ -285,7 +290,8 @@ function packReviewBoxCheck(view, deck) {
     sheetActions(ctx.sheet, [saved ? { text: "Done", kind: "primary", onclick: event => { if (here() && event.currentTarget.isConnected) ctx.sheet.close(); } }
       : needsRefresh ? { text: "Reload plan", kind: "primary", onclick: event => {
         if (here() && !pending && event.currentTarget.isConnected) ctx.sheet.close();
-      } } : evidence && stage === "review" ? { text: pending ? "Saving check date." : "Save check date", kind: "primary",
+      } } : evidence && stage === "review" ? { text: pending ? "Saving check date."
+        : evidence.meta.provisional && !review.missing.length && !review.extra.length ? "Confirm box contents" : "Save check date", kind: "primary",
         disabled: pending || editorReading || !evidence.meta.editable, onclick: save }
         : evidence ? { text: "Review differences", kind: "primary", disabled: pending || !snapshot(), onclick: event => {
           if (!actionable(event, ctx.sheet.foot) || stage !== "edit") return;
@@ -398,7 +404,9 @@ function packReviewBoxCheck(view, deck) {
       saved = true; stage = "saved"; view.boxCheckRefresh = { data };
       sourceSha = answer.sha256;
       if (current()) {
-        const confirmation = el("p", { role: "status", tabindex: "-1", text: "Last box check recorded: " + answer.checked_on
+        const confirmation = el("p", { role: "status", tabindex: "-1", text: answer.box_confirmed
+          ? "Box contents confirmed on " + answer.checked_on + (answer.printings_changed ? " with the printings you chose." : ".")
+          : "Last box check recorded: " + answer.checked_on
           + ". Contents may have changed since. " + (answer.printings_changed
             ? "The date and the printings chosen were saved; the counts weren't. "
             : "Only the date was saved; ") + "keep this difference review until you are done." });

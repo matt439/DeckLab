@@ -75,6 +75,7 @@ python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
 python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
+python scripts/ui_review.py --suite deck-evaluation --strict-console
 python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite member-tools --smoke --strict-console
@@ -93,6 +94,12 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
 
+The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
+Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
+the stocked home deck. The collector compares a proposed swap, keeps the draft, resumes it
+in a fresh browser, creates a separate idea and saves the edited list. The fixture checks the
+box's reserved copies and exact printings after each step.
+
 The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
 and the game history download at 393px in light and 320px in dark, including
 200% root-font stress. It checks that a public deck with private inventory shows
@@ -106,7 +113,7 @@ It opens the household venue notes from a Commander deck and checks the same
 public deck as a member of another collection.
 Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
 
-The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Overview and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
@@ -168,13 +175,13 @@ and enlarged-text screenshots require visual inspection.
 board in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
 cases (12 cases total); the editor suite still runs its complete interaction
 sequence. `--suite` selects one suite.
-The opt-in 38-case `composition` suite adds populated Commander/casual Overview,
+The opt-in 38-case `composition` suite adds populated Commander and casual Cards tabs,
 multi-deck library and empty/failed states at short phone, tablet, laptop and QHD
 sizes in both themes. Its `--smoke` subset is 20 matched deck and library captures,
 including library work areas at a consistent 80px top clearance. Top-of-page
 captures retain the synthetic stale-table warning; the scrolled captures expose
 the actual rows/detail instead of inferring composition from hidden content.
-The complete suite also captures QHD Commander Overview in both themes and the written guide
+The complete suite also captures the QHD Commander Cards tab in both themes and the written guide
 after scrolling, tests native library selection, and confirms the saved Commander
 deck response is unchanged. Its fixtures use the ordinary deck and guide
 readers, with invented records and placeholder art. Scores and a realistic mana
@@ -303,7 +310,7 @@ The capture matrix uses both themes and DPR 2:
   390px coarse and 1440px fine, plus unknown-count sheets at 390px. Known-zero
   and positive-count tiles are checked too. Saved Wishlist digests stay unchanged;
   explicit sheet closure reopens saved values. No final Save is clicked.
-- Library How to play at 1440px and copied guide destinations at 390px: Overview,
+- Library How to play at 1440px and copied guide destinations at 390px: Cards,
   guide focus and sticky clearance, plus desktop Back/Forward, in both themes.
 
 Capture and composition measurements include bounded element text, typography,

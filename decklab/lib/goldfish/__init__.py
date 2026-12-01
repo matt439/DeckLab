@@ -284,7 +284,7 @@ import types
 
 # Every module, at import: each binds the real stats module before a test
 # swaps it (test_api.py's Sandbox).
-from . import cli, common, engine, model, results, runs, workers, whatif
+from . import cli, common, engine, model, results, runs, workers
 from .common import (ALWAYS_KEEP, ANY_MANA, BIG_SPELL, BITS, BOTTOM_LANDS_ABOVE, COLOUR_ORDER, COLOUR_TURNS,
                      COMMANDER_1V1_NOTE, DEFINITIONS, FLOOD_FROM_TURN, FLOOD_GAME_TURNS, FREE_KEEP_LANDS, IF_BASICS,
                      IF_EARLY, IF_FEW, IF_MANY, IF_MANY_TYPE, IF_MULTIPLAYER, IF_REVEAL, IF_TYPE, KEEP_LANDS,

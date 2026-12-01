@@ -282,7 +282,7 @@ class LibraryShelfTests(_Shelf):
           assert.equal(summary.querySelector(".wr").getAttribute("class").includes("wr-hero"), true);
           assert.equal(summary.querySelector(".lib-detail-forge-note").textContent,
                        "Against 3 of the 4 decks in the field so far.");
-          assert.equal(summary.querySelector(".btn").getAttribute("href"), deckHref("casual/otters", "target") + "&part=field");
+          assert.equal(summary.querySelector(".btn").getAttribute("href"), deckHref("casual/otters", "target") + "&tab=analysis&part=field");
           // Gruul (untested) has no summary; another profile's numbers are never shown.
           main.querySelectorAll(".deck-row")[0].fire("click", { detail: 1, button: 0 });
           assert.equal(main.querySelector(".lib-detail-forge"), null);
@@ -382,7 +382,7 @@ class LibraryShelfTests(_Shelf):
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".lib-detail-forge-note").textContent, "Against 12 of the 20 popular decks so far.");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("commander/giada", "target") + "&tab=matchups&part=gauntlet");
+                       deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
           assert.equal(part.querySelector(".btn").textContent, "Popular decks view");
           row("commander/xira").fire("click", { detail: 1, button: 0 });
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
@@ -396,7 +396,7 @@ class LibraryShelfTests(_Shelf):
           assert(part.getAttribute("class").includes("lib-gauntlet-second"));
           assert.equal(part.querySelector(".wr-value").textContent, "48%");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
-                       deckHref("casual/otters", "target") + "&tab=matchups&part=gauntlet");
+                       deckHref("casual/otters", "target") + "&tab=analysis&part=gauntlet");
           row("casual/gruul").fire("click", { detail: 1, button: 0 });
           assert(main.querySelector(".lib-detail").querySelector(".lib-gauntlet").textContent
                  .includes("Not tested against popular decks yet."));
@@ -1092,7 +1092,7 @@ class LibraryGlanceTests(_Shelf):
           assert.equal(libGlanceText(""), "");
         """)
 
-    def test_how_to_play_links_to_the_existing_overview_guide(self):
+    def test_how_to_play_links_to_the_guide_on_cards(self):
         self.run_js(r"""
           for (const id of ["casual/otters", "commander/giada"]) {
             const data = {guide: {sections: [{title: "Plan", markdown: "Hold up interaction."}]}};
@@ -1100,7 +1100,7 @@ class LibraryGlanceTests(_Shelf):
             const href = part.querySelector("a").getAttribute("href");
             assert.equal(href, deckHref(id) + "&part=guide");
             same(deckViewOf(new URLSearchParams(href.split("?")[1])),
-              {tab: "overview", filter: "all", part: "guide"});
+              {tab: "cards", filter: "all", part: "guide"});
           }
           assert.equal(libGlancePlan({id: "casual/empty"}, {guide: {sections: []}}), null);
         """)

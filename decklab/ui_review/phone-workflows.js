@@ -247,6 +247,7 @@ async function historyDownload(review, page, result) {
   await capture(review, page, result, 'history-download-' + (member ? 'member' : 'home'), button);
 
   await navigate(review, page, result.spec, '/#/deck?id=' + COMMANDER);
+  await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
   const checks = page.locator('.commander-readiness');
   await checks.waitFor();
   const night = checks.locator('.commander-night');

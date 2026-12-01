@@ -585,7 +585,7 @@ def _play_games(E, setup, turns, games, rng, mulligans, trace=None):
     draw_first = SETUPS[setup]["draw_first"]
     free_mulligan = SETUPS[setup]["free_mulligan"]
     multiplayer = free_mulligan
-    deck = [cast_metrics.Copy(cid, category) for cid, category in zip(E.deck0, E.model.get("copy_categories", [None] * len(E.deck0)))]
+    deck = list(E.deck0)
     K = min(len(deck), 7 + turns)
     IS_LAND, IS_MDFC, SPELL, LMASK, LAMT, LMIN, FETCH, LENTER = (E.IS_LAND, E.IS_MDFC, E.SPELL, E.LMASK, E.LAMT,
                                                                 E.LMIN, E.FETCH, E.LENTER)
@@ -609,7 +609,7 @@ def _play_games(E, setup, turns, games, rng, mulligans, trace=None):
         perms = []              # (mask, amount, first turn it makes mana, mana its ability costs)
         abilities = []          # ramp abilities: [cost, ready turn, lands, to hand, spec, sac, card]
         finite_sources, creatures_bf = [], []
-        waiting = [cast_metrics.Copy(cid, category) for cid, category in zip(E.commanders, E.model.get("commander_categories", [None] * len(E.commanders)))]
+        waiting = list(E.commanders)
         played = missed = flood = 0
         stuck = False
         first_big = 0
@@ -791,8 +791,8 @@ def _play_games(E, setup, turns, games, rng, mulligans, trace=None):
             casts, used, spent, added = plan
             metrics.observe_hand(hand, capacity, affordable, casts)
             for c, opt in casts:
-                metrics.cast(c, t, c in waiting)
                 if c in waiting:
+                    metrics.first.setdefault(c, t)
                     waiting.remove(c)
                 else:
                     hand.remove(c)
@@ -837,7 +837,6 @@ def _play_games(E, setup, turns, games, rng, mulligans, trace=None):
                     "cast": [E.NAMES[c] for c, _ in casts], "abilities": [E.NAMES[a[-1]] for a in used],
                     "lands": sorted(E.NAMES[l] for l, _ in lands_bf), "hand": sorted(E.NAMES[c] for c in hand),
                     "flood": flooded, "screw": screwed, "stuck": stuck_now})
-            metrics.end_turn(t)
         S["missed"] += missed
         S["flood_turns"] += flood
         if flood >= FLOOD_GAME_TURNS:

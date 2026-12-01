@@ -29,12 +29,12 @@ class DeckKitUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_an_idea_overview_explains_when_and_where_kit_is_chosen(self):
+    def test_an_idea_explains_when_and_where_kit_is_chosen(self):
         self.run_js("""
           api = async () => ({lists: [], sideboards: [], games: [], warnings: [], decks: {}});
           const page = withKit(); page.version = 'owned'; page.summary.status = 'idea';
           clear(main); drawDeck(page);
-          const kit = panel('overview').querySelector('.deck-kit');
+          const kit = panel('cards').querySelector('.deck-kit');
           assert(kit.textContent.includes('Choose sleeves and a deck box when you start building'));
           assert(kit.textContent.includes('finish packing this deck in Build deck.'));
           assert.equal(kit.querySelector('a').getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=owned');
@@ -105,7 +105,7 @@ class DeckKitUiTests(unittest.TestCase):
           const page = withKit(); page.summary.holder_sha256 = 'a'.repeat(64);
           assert.equal(page.summary.status, 'building');
           clear(main); drawDeck(page);
-          let kit = panel('overview').querySelector('.deck-kit');
+          let kit = panel('cards').querySelector('.deck-kit');
           assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 2);
           assert.equal(kit.querySelectorAll('.deck-kit-choose').length, 2, 'Choose… for sleeves and the deck box');
           assert(!kit.textContent.includes('An idea has no sleeves'));

@@ -28,7 +28,7 @@ function ptrDefaultSpace() {
 
 /** Where a trial deck opens: its Testing tab, at the popular decks. */
 function ptrTrialHref(id) {
-  return `${deckHref(id, "target")}&tab=matchups&part=gauntlet`;
+  return `${deckHref(id, "target")}&tab=analysis&part=gauntlet`;
 }
 
 /** "your decks" at home, else "<the space's name>'s decks", for the sheet's words. */

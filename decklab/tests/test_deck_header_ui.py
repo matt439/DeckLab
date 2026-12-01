@@ -36,8 +36,8 @@ class DeckHeaderUiTests(unittest.TestCase):
           assert(links()[0].getAttribute('href').includes('v=target&tab=cards&filter=held'));
           assert(links()[1].getAttribute('href').includes('v=owned&tab=cards&filter=held'));
           assert(navigation().textContent.includes('2 of 3'));
-          tab('stats').click();
-          assert(links().every((link) => link.getAttribute('href').endsWith('&tab=stats')));
+          tab('analysis').click();
+          assert(links().every((link) => link.getAttribute('href').endsWith('&tab=analysis')));
           links()[1].click();
           assert(state.libraryHash.includes('deck=casual%2Fz'));
           assert(state.libraryHash.includes('sort=name'));

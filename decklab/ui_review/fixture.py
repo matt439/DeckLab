@@ -184,7 +184,7 @@ def _seed_kept_draft(fixture):
     }
 
 
-def _install_handler(fixture, runtime, run_id, *, packing=False):
+def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -199,12 +199,16 @@ def _install_handler(fixture, runtime, run_id, *, packing=False):
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if evaluation and self.command == "POST" and path in {
+                    "/api/decklist/parse", "/api/decks", "/api/deck/draft", "/api/deck/save",
+                }:
+                    return super()._route()
                 if packing and self.command == "POST" and path in {
                     "/api/assembly/preview", "/api/assembly/checklist", "/api/assembly/built",
                     "/api/accessories/assign", "/api/deck/save",
                 }:
                     return super()._route()
-                if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements", "/api/goldfish/what-if"}:
+                if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements"}:
                     raise ApiError(403, "This synthetic review fixture permits only reads and dry-run deck checks.")
                 return super()._route()
             if path == "/_ui_review/ready":
@@ -269,7 +273,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False):
 
 
 @contextlib.contextmanager
-def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False):
+def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -290,8 +294,16 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                                "emails": ["user2@example.com"]})
     from . import composition_data
     original_rows = fixture_data.card_rows
+    original_seed = fixture_data.seed
+
+    def seed_cards(root):
+        original_seed(root)
+        if evaluation:
+            composition_data.seed_role_tags(root)
+
     with mock.patch.object(fixture_data, "CONFIG", config), \
-            mock.patch.object(fixture_data, "card_rows", lambda: composition_data.card_rows(original_rows)), \
+            mock.patch.object(fixture_data, "seed", seed_cards), \
+            mock.patch.object(fixture_data, "card_rows", lambda: composition_data.card_rows(original_rows, evaluation=evaluation)), \
             mock.patch("tempfile.tempdir", str(runtime)), FixtureServer() as fixture:
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
@@ -345,7 +357,9 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             seed(fixture)
         (runtime / "profile.txt").write_text("matt\n", encoding="utf-8")
         (runtime / "case.txt").write_text("complete\n", encoding="utf-8")
-        _install_handler(fixture, runtime, run_id, packing=packing)
+        if evaluation:
+            composition_data.seed_evaluation(fixture)
+        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -375,6 +389,7 @@ def main(argv=None):
     parser.add_argument("--runtime", type=Path, required=True)
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--packing", action="store_true", help="Seed writable disposable packing checklists")
+    parser.add_argument("--evaluation", action="store_true", help="Seed a full box and an empty personal collection")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -385,7 +400,8 @@ def main(argv=None):
     cleanup = {"fixture_type": FIXTURE_TYPE, "run_id": args.run_id, "stopped": False,
                "temporary_root_removed": False}
     try:
-        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True, packing=args.packing) as fixture:
+        with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
+                            packing=args.packing, evaluation=args.evaluation) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

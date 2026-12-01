@@ -138,7 +138,7 @@ class DualLandsUiTests(unittest.TestCase):
 
     def test_test_this_swap_saves_the_land_for_its_basic(self):
         self.run_js("""
-          location.hash = '#/deck?id=casual%2Ftest&tab=stats';
+          location.hash = '#/deck?id=casual%2Ftest&tab=analysis';
           const part = shortColourLands(shortPage()); main.append(part);
           await openPart(part);
           part.querySelectorAll('button').find((b) => b.textContent === 'Test this swap').click();

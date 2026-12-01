@@ -174,10 +174,15 @@ run('small-swaps', async review => {
           // The explicit test action only opens the normal test review; it cannot press its Start button.
           await page.getByRole('heading',{name:/Simulate this change|Test a change/}).last().waitFor();
           const field = page.locator('.vt-sheet input[value="field"]');
-          await page.locator('.vt-sheet input[value="field"]:checked').waitFor();
+          await page.locator('.vt-sheet input[value="gauntlet"]:checked').waitFor();
+          assert(await page.locator('.vt-sheet [data-action="start"]').isDisabled());
           await field.click();
+          const popularResponse = page.waitForResponse(response => {
+            const url = new URL(response.url());
+            return url.pathname === '/api/variant/estimate' && url.searchParams.get('against') === 'gauntlet';
+          });
           releasePopular();
-          await page.locator('.vt-sheet input[value="gauntlet"]').waitFor();
+          await popularResponse;
           assert(await field.isChecked(), 'Delayed popular-deck estimate replaced the chosen Household field');
           result.keptHouseholdField = true;
         } else await page.locator('.edit-row').first().waitFor();

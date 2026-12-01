@@ -98,16 +98,18 @@ function openFindAndBuy(currentPage, deck, trigger) {
     const availability = deckAvailability(owned);
     const counts = deckBuyingCounts(deck.summary, availability);
     const rows = counts ? owned.rows.filter(row => row.missing > 0) : [];
+    const check = owned?.provisional_box ? "Some copies are reserved from an older box record. Check the physical box before using these quantities."
+      : "Availability needs checking before you use these quantities.";
     add(clear(sheet.body), [
       el("p", { text: `${deck.summary.title} · ${listName(deck.version)}` }),
       el("p", { class: "sub", text: "Calculated from the recorded collection when this deck loaded. Incoming copies reduce the shortage. Ordinary basic lands are excluded." }),
-      counts ? el("p", { text: counts }) : el("p", { class: "box box-warn", text: "Availability needs checking before you use these quantities." }),
+      counts ? el("p", { text: counts }) : el("p", { class: "box box-warn", text: check }),
       counts && availability.missing && availability.aud != null ? el("div", { class: "sub" },
         el("p", { text: `About ${ansMoney(availability.aud, owned)} for ${availability.priced ? "the missing copies" : "the missing copies with prices"}.` }),
         owned.rate != null && owned.rate_date && owned.price_date ? el("details", { class: "more" },
           el("summary", { text: "How this price was estimated" }), el("p", { text: estimateRateWords(owned) })) : null) : null,
       counts && availability.missing ? asListedLine(owned) : null,
-      !counts ? el("button", { type: "button", class: "btn", text: "Refresh availability",
+      !counts && !owned?.provisional_box ? el("button", { type: "button", class: "btn", text: "Refresh availability",
         onclick: () => { if (current()) closeThen(() => route()); } }) : null,
       rows.length ? el("ul", { class: "card-list" }, rows.map(row =>
         el("li", { text: `${row.missing} × ${row.name}` }))) : null,

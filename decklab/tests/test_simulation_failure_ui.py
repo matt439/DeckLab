@@ -34,7 +34,7 @@ SETUP = PAGE + """
       opponents:[{...opponent,problem:'Forge could not play this matchup.'}]};
     api=async path=>{calls.push(path);return structuredClone(calls.length===1?initial:failed);};
     apiWrite=async(path,body)=>{writes.push({path,body});return structuredClone(live);};
-    location.hash=deckHref(deck.id)+'&tab=matchups';
+    location.hash=deckHref(deck.id)+'&tab=analysis&part='+kind;
     const data={summary:{id:deck.id,title:deck.title,kind:'commander',trial:'precon-fixture'},version:'target'};
     const section=kind==='field'?fieldSection(data):gauntletSection(data);
     main.append(section);await settle();

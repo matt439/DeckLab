@@ -1,5 +1,7 @@
 """Invented populated deck/library records for rendered composition comparisons."""
 import copy
+import csv
+import json
 import shutil
 
 COMMANDER = "commander/woodland-council"
@@ -7,7 +9,43 @@ LONG = "casual/river-research"
 EMPTY = "casual/unfinished-idea"
 
 
-def card_rows(original):
+def seed_role_tags(root):
+    groups = {"ramp": ["safari-card-1", "safari-card-2", "review-card-5", "review-card-6", "review-card-11"],
+              "draw": ["review-card-6", "review-card-7", "review-card-9"],
+              "removal": ["review-card-8"]}
+    rows = [{"id": slug, "slug": slug, "taggings": [{"oracle_id": card} for card in cards]}
+            for slug, cards in groups.items()]
+    (root / "decklab/data/scryfall/tags.jsonl").write_text(
+        "".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+
+
+def seed_evaluation(fixture):
+    """Record the home Commander's real fixture printings and empty the personal pool."""
+    from decklab.lib import decks
+    from decklab.lib.decks import assembled, printings
+    from decklab.safari.fixture_data import HEADER
+
+    magic = fixture.root / "magic"
+    path = magic / f"decks/{COMMANDER}.md"
+    deck = decks.parse_deck(path.read_bytes(), "woodland-council", "commander")
+    decks.set_field(deck, "Target bracket", "2")
+    assembled.install(deck, "target", deck.target)
+    recorded = [printings.PrintingLine(row.quantity, row.name, row.set, row.number)
+                for rows in deck.target.values() for row in rows if not decks.is_basic_land(row.name)]
+    printings.set_printings(deck, recorded)
+    body = decks.render_deck_file(deck)
+    path.write_bytes(body.encode("utf-8"))
+    fixture.inventory._remember(COMMANDER, body, "matt", "Record the fixture box", "M")
+    with (magic / "collection.csv").open("w", encoding="utf-8", newline="") as file:
+        writer = csv.writer(file)
+        writer.writerow(HEADER.strip().split(","))
+        for row in recorded:
+            writer.writerow([row.name, row.set, row.number, row.finish, row.quantity, "", "", ""])
+        writer.writerow(["Synthetic spare Elf", "sft", "11", "nonfoil", "1", "", "", ""])
+    (magic / "people/user2/collection.csv").write_text(HEADER, encoding="utf-8")
+
+
+def card_rows(original, *, evaluation=False):
     rows = list(original())
     additions = [
         ("Marwyn, the Nurturer", "{2}{G}", 3, "Legendary Creature — Elf Druid", "Whenever another Elf enters, put a +1/+1 counter on Marwyn. {T}: Add green mana equal to Marwyn's power."),
@@ -24,6 +62,10 @@ def card_rows(original):
                    collector_number=str(number), mana_cost=cost, cmc=cmc, type_line=kind, oracle_text=text,
                    power="1" if "Creature" in kind else None, toughness="1" if "Creature" in kind else None)
         rows.append(row)
+    if evaluation:
+        for row in rows:
+            if "{T}: Add" in row["oracle_text"]:
+                row["produced_mana"] = ["G"]
     return rows
 
 

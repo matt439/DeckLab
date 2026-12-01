@@ -57,15 +57,14 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn('path === "matchup"', route)
         self.assertIn('{ path: "matchups", label: "Simulate"', app)
         self.assertNotIn('href: "#/matchups"', _function(app, "drawLibrary"))     # the shell has it, not the page
-        # The deck page's tabs: Matchups after Practice, drawn when it opens (the matchups part, the field and
-        # popular decks, and the tests of changes). The price table is on the Cards tab, null for a visitor who may not see the
-        # deck's collection.
+        # The full tests open inside Analysis. Inspecting Cards or quality alone skips their requests.
         tabs = re.search(r"const DECK_TABS = \[(.*?)\];", app, re.S).group(1)
-        self.assertLess(tabs.index('"practice"'), tabs.index('["matchups", "Simulate"]'))
+        self.assertEqual(tabs, '["cards", "Cards"], ["analysis", "Analysis"]')
         parts = _function(app, "deckTabParts")
-        # The popular-deck simulation leads for both formats.
-        self.assertIn("return [gauntletSection(data), deckMatchupsPart(data), fieldSection(data), groupSection(data), variantTestsSection(data), crosscheckSection(data)];",
-                      parts)
+        self.assertIn("statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)])", parts)
+        disclosure = _function(app, "deckTestsDisclosure")
+        for name in ["gauntletSection", "variantTestsSection", "deckPodLink", "crosscheckSection", "deckMatchupsPart"]:
+            self.assertIn(f"{name}(data)", disclosure)
         self.assertIn("ownedSection(data)", _function(app, "cardsParts"))
         self.assertIn('if (!("owned" in data)) return null;', _function(app, "ownedSection"))
         self.assertIn('id: "sec-matchups"', _function(_scripts(["deck-tools.js"]), "deckMatchupsPart"))

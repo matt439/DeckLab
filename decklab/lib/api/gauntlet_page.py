@@ -693,7 +693,7 @@ class _GauntletJob:
         self.full = sample if full is None else full        # the sample before a trial's exclusion
         self.space = _space(entry)
         self.via = {"kind": "gauntlet", "title": f"Gauntlet run of {entry['title']}",
-                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&part=gauntlet"}
+                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&tab=analysis&part=gauntlet"}
 
     def __call__(self, progress):
         return self.g.run(self.entry, self.sample, self.budget, progress=progress, by=self.by, space=self.space)

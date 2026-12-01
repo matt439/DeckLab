@@ -324,6 +324,12 @@ def load_golden(name, adapted=False):
     expected = expected_p4(json.loads(golden_path(name, adapted).read_text(encoding="utf-8")))
     golden_packing.collection_ownership(expected)
     for view in [expected, *(expected.get("by_viewer") or {}).values()]:
+        # The old home pools hold intact products and just one ordinary box, Elves,
+        # whose only list is Planned. None relies on an inferred Alternative list.
+        for holder in view.get("pools", {}).get("home", {}).get("in_use", []):
+            if holder["why"] == "intact product" or (SCENARIOS.get(name) is built_decks_and_kits
+                    and holder["id"] == "casual/elves" and holder["why"] == "built"):
+                holder.setdefault("provisional", False)
         for page in (view.get("deck_view") or {}).values():
             if not isinstance(page, dict):
                 continue

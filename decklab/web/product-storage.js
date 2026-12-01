@@ -9,13 +9,13 @@ function closeProductStorageSheets() {
 
 function productStorageHere(ctx) {
   return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.root.isConnected
-    && seesInventory(HOME_SPACE);
+    && seesHomeInventory(state.may) && seesInventory(HOME_SPACE);
 }
 
-/** Product lists stay public; their physical storage state follows inventory visibility. */
+/** A public list can be read on Cards. The product's storage details belong to home's records. */
 function productStorageSection(data) {
   const id = data.summary.id;
-  if (!id.startsWith("product/") || !seesInventory(HOME_SPACE)) return null;
+  if (!id.startsWith("product/") || !seesHomeInventory(state.may) || !seesInventory(HOME_SPACE)) return null;
   const root = el("section", { class: "deck-section product-storage", "aria-labelledby": "h-product-storage" },
     el("h2", { id: "h-product-storage", text: "Product storage" }));
   const content = el("div");

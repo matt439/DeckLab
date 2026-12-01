@@ -10,8 +10,8 @@ from decklab.tests.test_deck_page_ui import PAGE
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = PAGE + """
-  clear(main);deckScreen=null;editor=null;state.profile={id:'matt',name:'Matt'};
-  location.hash='#/deck?id=casual%2Ftest&v=target&tab=matchups';
+  clear(main);deckScreen={view:{tab:"analysis"}};editor=null;state.profile={id:'matt',name:'Matt'};
+  location.hash='#/deck?id=casual%2Ftest&v=target&tab=analysis';
   const calls=[],writes=[];let answers=[],readImpl=null,writeImpl=null;
   const settle=async()=>{for(let i=0;i<16;i++)await Promise.resolve();};
   api=async(path)=>{calls.push(path);if(readImpl)return readImpl(path);
@@ -123,7 +123,7 @@ class CrosscheckUiTests(unittest.TestCase):
         """)
 
     def test_late_reads_do_not_attach_after_page_profile_hash_or_connection_changes(self):
-        for change in ("routeToken++", "state.profile={id:'user1'}", "location.hash='#/library'", "node.remove()"):
+        for change in ("routeToken++", "state.profile={id:'user1'}", "location.hash='#/library'", "deckScreen.view.tab='cards'", "node.remove()"):
             with self.subTest(change=change):
                 self.run_js("""
                   let resolve;readImpl=()=>new Promise(done=>resolve=done);const node=mount();
@@ -140,6 +140,49 @@ class CrosscheckUiTests(unittest.TestCase):
           pending[1](base({opponent:{id:'user2/casual/elves',version:'owned',title:'Elves',card_sha:otherSha}}));await settle();
           pending[0](chosen());await settle();
           assert.equal(node.querySelector('#cc-opponent').value,'user2/casual/elves');same(writes,[]);
+        """)
+
+    def test_reopening_analysis_resumes_an_open_check_with_its_chosen_opponent(self):
+        self.run_js("""
+          const node=mount();assert.equal(deckScreen.resumeCrosscheck,undefined);
+          answers=[base()];buttonText(node,'Choose a deck to test against').click();await settle();
+          await pick(node);let resolve;readImpl=()=>new Promise(done=>resolve=done);
+          buttonText(node,'Refresh check').click();await settle();const before=calls.length;
+          deckScreen.view.tab='cards';resolve(chosen());await settle();readImpl=null;deckScreen.view.tab='analysis';
+          deckScreen.resumeCrosscheck();await settle();
+          assert.equal(calls.length,before+1);assert(calls.at(-1).includes('opponent=casual%2Fblue'));
+          assert.equal(node.querySelector('#cc-opponent').value,'casual/blue');same(writes,[]);
+        """)
+
+    def test_reopening_deck_tests_rechecks_after_pending_read_on_a_deep_link(self):
+        self.run_js("""
+          const page = makePage();
+          location.hash += '&part=crosscheck';
+          deckScreen.data = page;
+          deckScreen.view = {tab:'analysis', part:'crosscheck', filter:'all'};
+          gauntletSection = variantTestsSection = deckPodLink = deckMatchupsPart = fieldSection = groupSection = () => null;
+          const tests = deckTestsDisclosure(page, deckScreen); main.append(tests);
+          tests.open = true; tests.fire('toggle');
+          let resolve; readImpl = () => new Promise(done => resolve = done);
+          buttonText(tests,'Choose a deck to test against').click(); await settle();
+          tests.open = false; tests.fire('toggle');
+          assert(!location.hash.includes('part='));
+          resolve(base()); await settle();
+          readImpl = null; answers = [base()];
+          tests.open = true; tests.fire('toggle'); await settle();
+          assert(tests.querySelector('#cc-opponent'));
+          assert.equal(calls.length,2); same(writes,[]);
+        """)
+
+    def test_reopening_during_a_start_waits_for_it_before_refreshing(self):
+        self.run_js("""
+          const node=await load(chosen());let resolve;
+          writeImpl=()=>new Promise(done=>resolve=done);buttonText(node,'Run both simulators').click();await settle();
+          const before=calls.length;deckScreen.view.tab='cards';deckScreen.view.tab='analysis';
+          deckScreen.resumeCrosscheck();assert.equal(calls.length,before);
+          answers=[running()];resolve(running());await settle();
+          assert.equal(calls.length,before+1);assert.equal(writes.length,1);
+          assert(node.textContent.includes('3 of 20 games processed'));
         """)
 
     def test_a_pending_start_is_not_sent_twice_and_late_success_cannot_redraw(self):

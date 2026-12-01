@@ -83,6 +83,7 @@ def count(summaries, *, canonical, public, log, errors=(), incomplete_for=None, 
         return CountedNeeds("unavailable", errors=errors, warnings=warnings,
                             message="Missing cards cannot be counted until the home card pool is complete.")
     gathered, legacy, players = {}, [], {}
+    provisional = False
     for summary in wanted:
         try:
             result = pool.owned_vs_needed(summary["id"], "target", pool=supply, prices=False)
@@ -90,6 +91,8 @@ def count(summaries, *, canonical, public, log, errors=(), incomplete_for=None, 
             if why:
                 errors.append(describe(summary, "This deck could not be fully counted: " + why))
                 continue
+            if result.get("provisional_box"):
+                provisional = True
             amounts = {}
             for row in result["rows"]:
                 if row.get("need", 0) > 0:
@@ -114,4 +117,6 @@ def count(summaries, *, canonical, public, log, errors=(), incomplete_for=None, 
         except Exception as error:  # noqa: BLE001 - one unreadable deck must leave other proven needs available
             log(f"Shopping missing cards: {summary['id']} could not be counted: {error}")
             errors.append(describe(summary, "This deck could not be counted: " + public(error)))
-    return CountedNeeds("counted", list(gathered.values()), legacy, errors, players=players)
+    if provisional:
+        warnings.append("Some quantities depend on a deck box that still needs a physical count. Check those copies before buying.")
+    return CountedNeeds("counted", list(gathered.values()), legacy, errors, warnings=warnings, players=players)

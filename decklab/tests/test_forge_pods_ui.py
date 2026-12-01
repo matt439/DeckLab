@@ -89,6 +89,26 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes.length,1,'an obsolete plan cannot start new choices');
         """)
 
+    def test_analysis_preselects_only_a_visible_matching_list_in_seat_one(self):
+        self.run_js(r"""
+          const deckSummary={id:choices[2].id,kind:'commander'};
+          const alternative={...choices[2],version:'owned'};
+          const link=deckPodLink({summary:deckSummary,version:'owned'}).querySelector('a');
+          assert.equal(deckPodLink({summary:{...deckSummary,kind:'casual'},version:'target'}),null);
+          location.hash=link.getAttribute('href');
+          const query=new URLSearchParams(location.hash.split('?')[1]);
+          assert.equal(query.get('deck'),deckSummary.id);assert.equal(query.get('v'),'owned');
+          readAnswer=packet({choices:[...choices,alternative]});
+          await showForgePods(query,routeToken);await settle();
+          const back=main.querySelector('.crumbs').querySelector('a');
+          assert.equal(back.getAttribute('href'),deckHref(deckSummary.id,'owned')+'&tab=analysis&part=pod');
+          same(main.querySelectorAll('.fp-deck').map(select=>select.value),[fpChoiceKey(alternative),'','','']);
+          assert(blocked(button('Start')));
+          readAnswer=packet();await showForgePods(query,routeToken);await settle();
+          same(main.querySelectorAll('.fp-deck').map(select=>select.value),['','','','']);
+          assert(blocked(button('Start')));same(writes,[]);
+        """)
+
     def test_one_saved_deck_can_review_and_start_against_published_precons(self):
         self.run_js(r"""
           await draw(preconPacket());selectLineup();choose(0,0);

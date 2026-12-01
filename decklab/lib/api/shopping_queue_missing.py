@@ -137,6 +137,7 @@ def _proposal(deck_id):
     rows.sort(key=lambda row: (row["copies"] == 0, row["name"].casefold()))
     adding = [row for row in rows if row["copies"]]
     return {"ready": True, "deck": deck, "rows": rows, "revision": inv.revision,
+            **({"warnings": counted.warnings} if counted.warnings else {}),
             "totals": {"cards": len(adding), "copies": sum(row["copies"] for row in adding)}}
 
 

@@ -87,7 +87,8 @@ function boxCheckDateNote(data) {
 
 /** The server checks before redacting private warnings. Older answers have only the visible warnings. */
 function deckAvailabilityConfirmed(owned) {
-  return Boolean(owned && owned.availability_confirmed !== false && !owned.unresolved?.length && !owned.warnings?.length);
+  return Boolean(owned && owned.availability_confirmed !== false && !owned.provisional_box &&
+    !owned.unresolved?.length && !owned.warnings?.length);
 }
 
 /** Copies this list needs from the inventory; basic lands are excluded by the pool. */
@@ -118,10 +119,9 @@ function deckNeedsMainCards(data) {
 /** Keep the selected list, its recorded availability and the actual box together. */
 function availabilityBanner(data, screen) {
   const sees = "owned" in data;
-  const picker = data.versions.length > 1 ? versionPicker(data, screen) : null;
   const current = listName(data.version);
   const buying = screen?.data === data ? deckFindAndBuyButton(screen) : null;
-  if (!sees) return el("div", { class: "deck-avail deck-avail-plain" }, picker || el("p", { class: "sub", text: current }), buying);
+  if (!sees) return el("div", { class: "deck-avail deck-avail-plain" }, el("p", { class: "sub", text: current }), buying);
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
@@ -131,7 +131,16 @@ function availabilityBanner(data, screen) {
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
   let kind, verdict, action = null;
-  if (needsMain && !a?.missing && !a?.coming) {
+  if (assembled?.provisional || data.owned?.provisional_box) {
+    kind = "warn";
+    verdict = "Provisional availability";
+    counts.push(assembled?.provisional
+      ? "The older Alternative list is the only record of this box. Check the box to confirm its contents."
+      : "Some copies are counted in a box that still needs a physical check.");
+    if (a && !data.owned.unresolved?.length && !data.owned.warnings?.length) {
+      counts.push(`Estimated missing copies: ${a.missing}`);
+    }
+  } else if (needsMain && !a?.missing && !a?.coming) {
     kind = "info";
     verdict = "No main-deck cards yet";
   } else if (!a || !a.confirmed) {
@@ -153,19 +162,17 @@ function availabilityBanner(data, screen) {
     if (a.missing || a.coming) {
       const filter = a.missing ? "missing" : "coming";
       action = el("button", { type: "button", class: "btn deck-avail-action", text: a.missing ? "Show missing" : "Show on the way",
-        onclick: () => openDeckTab("cards", { filter, to: "deck-panel-cards" }) });
+        onclick: () => openDeckTab("cards", { filter, to: "sec-cards" }) });
     }
   }
-  // On the Cards tab its filter chips are right there: the banner's button would say the same again.
-  const onCards = screen && screen.view && screen.view.tab === "cards";
-  return el("section", { class: `deck-avail box box-${kind}${onCards ? " is-on-cards" : ""}`, "aria-label": "This list and its availability" },
-    picker,
+  return el("section", { class: `deck-avail box box-${kind}`, "aria-label": "This list and its availability" },
     el("div", { class: "deck-avail-text" },
       el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: `${current} · ${verdict}` })),
       boxMismatch ? el("p", { class: "deck-box-mismatch", text: boxMismatch }) : null,
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null,
       assembled ? el("p", { class: "sub deck-avail-assembled", text: `${assembledStateWords(assembled)} · ${listName(assembled.version)}.` }) : null),
+    data.versions.length > 1 ? el("p", { class: "sub", text: "The Alternative list can use incoming cards. Check availability before packing." }) : null,
     buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null, staleTableBox(data));
 }
 
@@ -175,6 +182,5 @@ function versionPicker(data, screen) {
     "aria-current": v === data.version ? "page" : null }));
   screen.versionLinks = data.versions.map((v, i) => [v, links[i]]);
   return el("div", { class: "deck-lists" },
-    el("nav", { class: "deck-lists-row", "aria-label": "Which list" }, el("div", { class: "segmented" }, links)),
-    el("p", { class: "sub", text: "The Alternative list can use incoming cards. Check availability before packing." }));
+    el("nav", { class: "deck-lists-row", "aria-label": "Which list" }, el("div", { class: "segmented" }, links)));
 }

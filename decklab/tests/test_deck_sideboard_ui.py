@@ -27,12 +27,11 @@ class DeckSideboardUiTests(unittest.TestCase):
             clear(main);
             location.hash = '#/deck?id=' + encodeURIComponent(id);
             drawDeck(page, deckViewOf(parseHash().params));
-            const guide = panel('overview').querySelector('#sec-guide');
+            const guide = panel('cards').querySelector('#sec-guide');
             assert(guide.textContent.includes('Sideboard notes'));
             assert(guide.textContent.includes('Keep Shield ready.'));
             assert(guide.textContent.includes('2026-10-14'));
-            assert(!panel('overview').querySelector('#sec-sideboard'));
-            tab('cards').click();
+            assert(!panel('cards').querySelector('#sec-sideboard'));
             const sideboard = panel('cards').querySelectorAll('.type-group')
               .find(group => group.querySelector('h3').textContent.startsWith('Sideboard'));
             assert(sideboard && sideboard.textContent.includes('Shield'));

@@ -79,7 +79,7 @@ async function measure(page) {
         '.lib-detail h2','.lib-glance-facts','.lib-key-cards','.deck-row-main','.deck-row-title','#sec-guide']
         .map(selector => [selector, box(document.querySelector(selector))])),
       typeSamples: ['#main h1', '.deck-section h2', '.deck-section h3', '.deck-meta', '.deck-avail',
-        '.deck-tabs a', '.lib-detail h2', '.lib-detail h3',
+        '.deck-tabs [role="tab"]', '.lib-detail h2', '.lib-detail h3',
         '.lib-glance-facts', '.lib-key-cards', '.deck-row-title', '.deck-row .deck-availability',
         '.deck-card-title', '.deck-group h2', '.deck-group h3', '.btn-primary', '.btn-quiet',
         '#main input:not([type="checkbox"],[type="radio"],[type="hidden"])', '.nav-item', '.tabbar a',
@@ -165,8 +165,7 @@ run('composition', async review => {
         assert.equal(await action.count(), 1);
         assert.equal(await action.innerText(), 'Add cards');
         assert.equal(await page.getByRole('link', {name:'Build deck', exact:true}).count(), 0);
-        assert(await page.getByText('This list has no main-deck cards yet.', {exact:true}).isVisible());
-        await page.getByRole('tab', {name:'Cards', exact:true}).click();
+        assert.equal(await page.getByRole('tab', {name:'Cards', exact:true}).getAttribute('aria-selected'), 'true');
         assert(await page.getByText('This list has no cards yet.', {exact:true}).isVisible());
         assert.equal(await page.locator('#sec-owned').count(), 0);
         const id = new URLSearchParams(spec.route.split('?')[1]).get('id');
@@ -191,17 +190,18 @@ run('composition', async review => {
         const cover = page.locator('.deck-head-cover');
         const key = page.locator('#h-key');
         assert(await cover.isVisible());
-        result.overviewKeyCardsY = await key.evaluate(node => scrollY + node.getBoundingClientRect().top);
-        assert(result.overviewKeyCardsY < 1400, 'Overview buries the key cards');
-        await page.getByRole('tab', {name:'Check deck', exact:true}).click();
+        const firstCard = page.locator('#sec-cards .card-row').first();
+        result.firstCardY = await firstCard.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.firstCardY < 1400, 'Cards buries the deck list');
+        assert(await key.isVisible(), 'Cards lost the illustrated key cards');
+        await page.getByRole('tab', {name:'Analysis', exact:true}).click();
         const curve = page.locator('#h-curve');
-        result.checkDeckCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
-        assert(result.checkDeckCurveY < 1600, 'Check deck buries the mana curve');
+        result.analysisCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
+        assert(result.analysisCurveY < 1600, 'Analysis buries the mana curve');
         assert(await page.locator('#sec-stats .passed-checks > summary').isVisible());
-        await page.getByRole('tab', {name:'Overview', exact:true}).click();
         await page.setViewportSize({ width: 320, height: spec.height });
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
-        const rules = page.locator('.deck-overview-stats .verdict').filter({ hasText: 'Deck rules' });
+        const rules = page.locator('#sec-stats .verdict').filter({ hasText: 'Deck rules' });
         result.enlargedVerdict = await rules.evaluate(tile => ({
           label: tile.querySelector('.verdict-value').textContent,
           clientWidth: tile.clientWidth, scrollWidth: tile.scrollWidth,
@@ -211,22 +211,22 @@ run('composition', async review => {
         assert.equal(v.label, 'Followed');
         assert(v.scrollWidth <= v.clientWidth && v.pageWidth <= v.viewport,
           'Commander verdict overflows at 320px with doubled text');
-        // Exercise the live hand controls without starting a goldfish simulation.
+        await page.locator('.colour-list details > summary').first().click();
+        assert(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
+          'Expanded colour requirements overflow at 320px with doubled text');
+        // A saved Practice bookmark opens this list's opening-hand model on Analysis.
         await page.route('**/api/goldfish?*', route => route.fulfill({json:{
           status:'error', error:'Simulation unavailable in the hand fixture.'}}));
         await page.goto(review.pageUrl(spec.route + '&tab=practice',spec.theme));
-        await page.waitForFunction(() => document.activeElement?.id === 'sec-hands');
-        const deal = page.getByRole('button', {name:'Deal seven',exact:true});
-        const practice = await deal.evaluate(button => {
-          const rect = button.getBoundingClientRect();
-          const bottom = document.querySelector('.tabbar')?.getBoundingClientRect().top || innerHeight;
-          return {top:rect.top, bottom:rect.bottom, available:bottom, width:document.documentElement.scrollWidth};
-        });
-        result.practiceAt320 = practice;
-        assert(practice.top >= 0 && practice.bottom <= practice.available && practice.width === 320,
-          'A fresh Practice link must put Deal seven within the phone viewport');
-        await deal.click();
-        assert.equal(await page.locator('#sec-hands .hands-cards > li').count(), 7);
+        await page.locator('#sec-practice[open]').waitFor({state:'visible'});
+        assert.equal(await page.getByRole('tab', {name:'Analysis',exact:true}).getAttribute('aria-selected'), 'true');
+        const summary = page.locator('#sec-practice > summary');
+        assert.match(await summary.innerText(), /Opening hands and land drops/i);
+        result.openingAt320 = await summary.evaluate(node => ({
+          width:document.documentElement.scrollWidth, summaryWidth:node.getBoundingClientRect().width,
+          viewport:document.documentElement.clientWidth,
+        }));
+        assert.equal(result.openingAt320.width, result.openingAt320.viewport);
       }
       if (spec.case === 'library-failed' && review.options.strictConsole) {
         const expected = result.http_errors.filter(e => e.url === '/api/decks' && e.status === 503 && e.category === 'expected_failure_state');

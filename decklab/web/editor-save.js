@@ -37,6 +37,104 @@ function editorWriteOwner(ed, sheet = null) {
     && (!sheet || !sheet.closed && (!sheet.dialog || sheet.dialog.isConnected && keyboardDialog() === sheet.dialog)));
 }
 
+/** Compare the proposed list on this device with a fresh read of the saved list. The source
+ * may have changed since this draft started, including on a second device. */
+async function compareEditorLists(ed) {
+  const sheet = openSheet("Saved list and proposed edit", { wide: true });
+  const frame = keyboardEditorFrame(ed), proposed = sendList(ed.lists);
+  const current = () => editorKeyboardCurrent(ed) && !ed.leaving && keyboardEditorFrame(ed) === frame
+    && !sheet.closed && keyboardDialog() === sheet.dialog;
+  const back = { text: "Keep editing", onclick: () => sheet.close() };
+  async function loadSaved() {
+    clear(sheet.body).append(loadingBox("Loading the saved list…"));
+    sheetActions(sheet, [back]);
+    let view;
+    try {
+      view = await api(`/api/deck/edit?id=${encodeURIComponent(ed.id)}`);
+    } catch (e) {
+      if (current()) clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+      return;
+    }
+    if (!current()) return;
+    const saved = view.lists[ed.version] || {};
+    const sourceVersion = view.lists[ed.version] == null ? "target" : ed.version;
+    const cards = listChanges(saved, proposed), categories = categoryChanges(saved, proposed);
+    clear(sheet.body);
+    if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
+      text: "The deck changed since this draft started. The comparison uses the latest saved list." }));
+    if (cards.length) {
+      const cell = (count, printing) => el("td", { class: "num" }, String(count),
+        printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
+      sheet.body.append(el("table", { class: "data proposal-differences" },
+        el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
+        el("thead", {}, el("tr", {}, ["Section", "Card", "Saved list", "Proposed edit"].map(
+          (label, i) => el("th", { scope: "col", class: i >= 2 ? "num" : null, text: label })))),
+        el("tbody", {}, cards.map(c => el("tr", {}, el("td", { text: c.section }), el("th", { scope: "row", text: c.name }),
+          cell(c.before, c.from), cell(c.after, c.to))))));
+    }
+    if (categories.length) sheet.body.append(el("h3", { text: "Changed categories" }),
+      el("ul", {}, categories.map(c => el("li", { text: `${c.section} · ${categoryChangeWords(c)}` }))));
+    if (!cards.length && !categories.length) sheet.body.append(el("p", { text: listSignature(saved) === listSignature(proposed)
+      ? "The two lists match." : "The card quantities, printings and categories match. The lines are arranged differently." }));
+    if (view.fields?.status === "built") sheet.body.append(el("p", { class: "sub",
+      text: "The cards recorded in the box stay reserved until you confirm a physical change." }));
+    const canCreate = () => createTargets().some(t => t.space === ownSpace());
+    const test = view.sha256 === ed.sha256 && vtTestState(ed);
+    if (test?.why) sheet.body.append(el("p", { class: "sub", text: test.why }));
+    sheetActions(sheet, [back, test?.show ? { text: "Test this change", disabled: !test.ok,
+      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } } : null,
+      canCreate() ? { text: "Keep as separate idea",
+      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sourceVersion, sheet, current, canCreate); } } : null]);
+  }
+  await loadSaved();
+}
+
+/** Reuse ordinary deck creation with the proposed cards and their format. A separate idea
+ * carries no physical assignments or private draft metadata from the source. */
+function nameProposedIdea(ed, proposed, sourceVersion, sheet, current, canCreate) {
+  sheet.heading.textContent = "Keep as separate idea";
+  const input = el("input", { type: "text", maxlength: MAX_TITLE, required: true, autocomplete: "off" });
+  const error = el("p", { class: "form-error", role: "alert" });
+  const fields = { status: "idea" };
+  const archetype = norm("archetype", ed.fields.archetype);
+  if (archetype) fields.archetype = archetype;
+  if (ed.kind === "commander" && ed.fields.target_bracket) fields.target_bracket = ed.fields.target_bracket;
+  let saving = false;
+  async function create() {
+    if (!current() || !canCreate() || saving) return;
+    const title = input.value.trim();
+    if (!title) { error.textContent = "Enter a title for the new idea."; input.focus(); return; }
+    saving = true;
+    const submit = sheet.foot.querySelector('[data-action="create"]');
+    busy(submit, "Creating…");
+    input.disabled = true;
+    sheet.beforeDismiss = () => !saving;
+    let answer;
+    try {
+      answer = await apiWrite("/api/decks", { space: ownSpace(), from: ed.id, from_version: sourceVersion,
+        title, fields, lists: { target: proposed } });
+    } catch (e) {
+      saving = false;
+      if (current()) { unbusy(submit); input.disabled = false; error.textContent = e.message; input.focus(); }
+      return;
+    }
+    if (!current()) return;
+    invalidateLibrary();
+    sheet.beforeDismiss = null;
+    sheet.heading.textContent = "Separate idea saved";
+    const link = el("a", { href: deckHref(answer.id, "target"), text: answer.title });
+    clear(sheet.body).append(el("p", {}, link,
+      " is in Decks. Your proposed edit is still open here."));
+    sheetActions(sheet, [{ text: "Keep editing", onclick: () => sheet.close() }]);
+    link.focus();
+  }
+  clear(sheet.body).append(el("p", { text: "Create a new deck idea in your collection with the proposed card list." }),
+    el("form", { onsubmit: e => { e.preventDefault(); create(); } }, el("label", {}, "Deck title", input), error));
+  sheetActions(sheet, [{ text: "Create idea", kind: "primary", value: "create", onclick: create },
+    { text: "Keep editing", onclick: () => { if (!saving) sheet.close(); } }]);
+  input.focus();
+}
+
 
 // Checking ---------------------------------------------------------------------------
 
@@ -213,7 +311,7 @@ function drawCheck() {
   } else {
     const summary = empty ? "Nothing to check yet." : a.warnings.length || availability?.totals.missing
       ? "No blocking list problems." : availability
-        ? "Every card is here or on the way, and the list follows the deck-building rules."
+        && !availability.provisional_box ? "Every card is here or on the way, and the list follows the deck-building rules."
         : "The list follows the deck-building rules.";
     host.append(el("p", { class: "check-summary", text: summary }));
   }
@@ -224,7 +322,7 @@ function drawCheck() {
   } else if (!empty && noOwnedList()) {
     host.append(el("p", { class: "sub", text: `There's no ${listName("owned", true)} to check yet.` }));
   }
-  if (!empty && availability?.totals.missing) host.append(ownedPreview(availability, version));
+  if (!empty && (availability?.provisional_box || availability?.totals.missing)) host.append(ownedPreview(availability, version));
   if (a.bracket) host.append(bracketBox(a.bracket));
   showRowAvailability(availability);
   drawSideTabs();
@@ -244,7 +342,10 @@ function showRowAvailability(availability) {
     const held = supply.in_use_elsewhere.reduce((n, [, qty]) => n + qty, 0);
     const where = supply.in_use_elsewhere.map(([deck, qty]) => `${qty} in use in ${deck}`).join("; ");
     let badge = null;
-    if (supply.missing > 0) {
+    if (supply.missing > 0 && availability.provisional_box) {
+      badge = status("warn", `${supply.missing} possibly missing`);
+      badge.title = "Some copies are counted in a box that still needs a physical check.";
+    } else if (supply.missing > 0) {
       badge = status("warn", held && supply.missing <= held ? `${supply.missing} in other decks` : `${supply.missing} missing`);
       badge.title = [`${supply.missing} missing for this list`, where].filter(Boolean).join("; ");
     } else if (supply.on_the_way > 0 && supply.owned - supply.on_the_way - held < supply.need) {
@@ -393,6 +494,12 @@ function ownedPreview(o, version = "target") {
   const t = o.totals;
   const missing = o.rows.filter((r) => r.missing > 0).sort((a, b) => b.missing - a.missing || a.name.localeCompare(b.name));
   const coming = o.rows.filter((r) => r.labels && r.labels.on_the_way && r.labels.on_the_way.length).length;
+  if (o.provisional_box) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Provisional availability" }),
+    el("p", { text: "Some copies are counted in a box that still needs a physical check." }),
+    missing.length ? el("details", { class: "more" },
+      el("summary", { text: `${plural(t.missing, "copy", "copies")} possibly missing` }),
+      el("ul", { class: "sources-list" }, missing.map(r => el("li", { text: `${r.missing} × ${r.name}` })))) : null);
   if (!o.rows.length) {
     return el("div", { class: "box" }, el("h3", { text: "Owned vs needed" }),
       el("p", { class: "sub", text: "Only basic lands so far: they aren't counted." }));
