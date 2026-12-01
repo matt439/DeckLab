@@ -157,7 +157,7 @@ run('editor', async review => {
     assert.match(report.cases.empty_blocker.removed.bar_count, /0/);
     assert.equal(report.cases.empty_blocker.removed.row_undo.length, 3, 'Each removed fixture row needs local Undo');
     await page.locator('.bar-save').click();
-    const modal = page.getByRole('dialog').filter({ has: page.getByText('The planned list is empty:', { exact: false }) });
+    const modal = page.getByRole('dialog').filter({ has: page.getByRole('button', { name: 'Empty the deck anyway' }) });
     await modal.waitFor({ state: 'visible', timeout: 15000 });
     // The modal belongs to the active pre-save operation; saving becomes false only after Keep editing.
     await page.waitForFunction(() => typeof editor !== 'undefined' && editor && !editor.checking, null, { timeout: 15000 });

@@ -1,62 +1,16 @@
 """Source checks of each page's contract: its route, endpoints, active-page guards and phone-first CSS.
 
-They read field.js, accessories.js, tokens.js, collection.js and core.js's may/can helpers;
+They read accessories.js, tokens.js, collection.js and core.js's may/can helpers;
 no network, no server. The shared helpers stay in test_web.
 """
 import re
 import unittest
 
-from decklab.tests.test_web import STYLES, _function, _scripts, _text
+from decklab.tests.test_web import _function, _scripts, _text
 
 
 class PageSourceTests(unittest.TestCase):
 
-    def test_the_field_part(self):
-        # Wave 3's "Against the field" (forge-trial/sim-wave3-contract.md section 10.6): every class field.js and
-        # field.css add starts with "fv-" (the editor owns .field and its relatives); the rest are the page's
-        # shared ones, defined in the other stylesheets.
-        css = re.sub(r"/\*.*?\*/", "", _text("field.css"), flags=re.S)
-        own = set(re.findall(r"\.([A-Za-z][\w-]*)", re.sub(r":not\([^)]*\)", "", css)))    # what it styles
-        self.assertTrue(own)
-        self.assertEqual({name for name in own if not name.startswith("fv-")}, set())
-        others = "\n".join(_text(name) for name in STYLES if name != "field.css")
-        shared = set(re.findall(r"\.([A-Za-z][\w-]*)", re.sub(r"/\*.*?\*/", "", others, flags=re.S)))
-        script = _scripts(["field.js", "field-membership.js"])
-        used = {name for value in re.findall(r'class: "([^"]+)"', script) for name in value.split()}
-        used |= set(re.findall(r"`(fv-[\w-]+)", script))
-        self.assertEqual({name for name in used if not name.startswith("fv-") and name not in shared}, set())
-        self.assertEqual({name for name in used if name.startswith("fv-") and name not in own}, set())
-        # A Beginner Box half has no part (so no "Field" button); the others get id "sec-field".
-        section = _function(script, "fieldSection")
-        self.assertIn("s.id.startsWith(BOX_PREFIX)) return null;", section)
-        self.assertIn('id: "sec-field"', section)
-        # It asks /api/field with the profile, writes only through apiWrite, asks before Stop, and stops asking
-        # once the page is left.
-        self.assertIn("/api/field?id=", section)
-        self.assertIn('fvWrite(ctx, "/api/field/run"', _function(script, "fvPlay"))
-        self.assertIn('fvWrite(ctx, "/api/field/stop"', _function(script, "fvStop"))
-        self.assertIn("await ask(", _function(script, "fvStop"))           # a sheet, as every Stop asks
-        self.assertIn("apiWrite(path", _function(script, "fvWrite"))
-        self.assertIn("ctx.token === routeToken", _function(script, "fvHere"))
-        self.assertIn("fvHere(ctx)", _function(script, "fvSchedule"))
-        # The headline, the trust note (in "How this is worked out", MU-09) and the budgets in the run vocabulary
-        # (MU-05); one empty state with Play when nothing is played (MU-08).
-        self.assertIn("Against an average house deck:", _function(script, "fvHeadline"))
-        self.assertIn('winRateFigure(average, { size: "hero"', _function(script, "fvHeadline"))
-        self.assertIn("only to about ±8 points of win rate", script)
-        self.assertIn("FV_TRUST", _function(script, "fvHow"))
-        self.assertIn('[["quick", "Quick look"], ["standard", "Settle it"], ["thorough", "Precise"]]', script)
-        self.assertIn("games a deck", _function(script, "fvBudgetWords"))
-        self.assertIn('class: "empty fv-empty"', _function(script, "fvDraw"))
-        self.assertIn('"data-run": true', _function(script, "fvPlayBox"))
-        # Phone first; mini bars from 600 px, two columns of rows from 1,000 px, a table beside the tiles from
-        # 1,600 px (the breakpoint ladder, decklab/UI-REVIEW.md 2.1).
-        for width in ("600px", "1000px", "1600px"):
-            self.assertIn(f"@media (min-width: {width})", css)
-        # Touch targets of at least 44 px.
-        for name in (".fv-row", ".fv-chip"):
-            block = css[css.index(name + " {"):]
-            self.assertIn("min-height: 44px", block[:block.index("}")], name)
 
     def test_the_accessories_page(self):
         # The Accessories page and picture helpers: its route, the globals the deck page, library,

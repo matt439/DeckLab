@@ -41,8 +41,9 @@ function showTerminology() {
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
     ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
     ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
-    ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list, see how often it draws enough lands and test it against simulated opponents. You can analyse a deck before you own its cards."]],
-    ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or follow games in progress."]]
+    ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
+    ["Test this deck", "In Analysis, test the saved list against Forge’s standard outside opponents in 1v1 games. Choose the four-player option for a Commander pod, or cross-check a compatible saved opponent with XMage."],
+    ["Test this change", "Compare an eligible same-size edit with the saved list on the same opponents and games. Review the estimated time before starting. Open Active and unfinished runs in Deck tests to see progress or return to interrupted work."]
   ];
   const main = clear($("#main"));
   add(main, [pageHead({ title: routeH1("help") }),

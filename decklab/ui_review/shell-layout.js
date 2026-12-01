@@ -172,8 +172,8 @@ async function navigationChecks(page, result) {
   await nav.getByRole('button',{name:/^More destinations/}).click();
   const more = page.locator(mobile ? '#more-sheet' : '#nav-more-menu');
   await more.waitFor();
-  for(const target of ['help','matchups']) assert(await more.locator(`a[data-route=${target}]`).isVisible());
-  for(const target of ['assembly','tokens','accessories']) assert.equal(await more.locator(`a[data-route=${target}]`).count(),0);
+  assert(await more.locator('a[data-route=help]').isVisible());
+  for(const target of ['assembly','tokens','accessories','matchups']) assert.equal(await more.locator(`a[data-route=${target}]`).count(),0);
   await more.locator('a[data-route=help]').click();
   await page.getByRole('heading',{name:'Help',level:1,exact:true}).waitFor();
   assert.equal(await more.isVisible(),false);

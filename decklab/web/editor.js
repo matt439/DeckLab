@@ -12,7 +12,6 @@ The editor scripts load in this order, before the matchup and application script
                         Checks), changed() and the bar
     editor-details.js   Deck details: the header fields, the Sleeves and Deck box pickers, setField()
     editor-lines.js     the list (dense rows or picture stacks): steppers, Remove and Undo, moving a line
-    editor-forge.js     saved Forge evidence and editor action-bar choices
     editor-cards.js     the Add panel's search and My collection, Quick edit's search and printing picker
     editor-import.js    Paste/replace previews and a new deck's Start from workflows
     editor-search-quantity.js  preferred-line quantities in search results
@@ -95,6 +94,13 @@ function canBuildDecks() {
  * printings, the status and Save; a new deck also has its title, format and "Start from"). An open editor
  * keeps its layout and draft when the screen turns, until the page is opened again. */
 function quickEditing() { return !canBuildDecks(); }
+
+/** Forge's playable-list identity at the revision from which this proposal was edited. */
+function editorSavedForgeFingerprint(ed) {
+  const sha = ed?.view?.forge_lists?.[ed.version];
+  return ed?.mode === "edit" && ed.hasFileList && ed.view?.lists?.[ed.version] != null
+    && typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? sha : null;
+}
 
 /** app.js routes #/edit and #/new here on a phone: the same pages, in the Quick edit. */
 function showDesktopHandoff(params) {
@@ -660,7 +666,7 @@ function startEditor(opts) {
       sections: view.sections, brackets: view.brackets || [], hasFileList: fileList != null,
       base: { lists: copyList(fileList || {}), fields: pickFields(view.fields), prose: proseOf(view) } });
     ed.space = view.space || deckSpaceOf(view.id);
-    // Someone else's deck: its changes can be tried and tested, not saved (Save is hidden).
+    // Public readers can preview a proposed edit. Save belongs to the collector.
     ed.readOnly = view.may_save === false
       || !canEditDeck({ id: view.id, space: ed.space });
   } else {

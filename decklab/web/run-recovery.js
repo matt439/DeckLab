@@ -3,7 +3,7 @@
 
 const RUN_RECOVERY_POLL_MS = 45000;
 const RUN_RECOVERY_TIMEOUT_MS = 10000;
-const RUN_RECOVERY_KINDS = new Set(["field", "group", "gauntlet", "variant", "variant_more"]);
+const RUN_RECOVERY_KINDS = new Set(["field", "group", "gauntlet", "variant", "variant_more", "pods"]);
 
 function resetRunRecovery(reset = true) {
   if (runsPill.recoveryRequest) runsPill.recoveryRequest.abort();
@@ -22,7 +22,9 @@ function recoveryAnswer(data) {
       && typeof row.title === "string" && row.title.length <= 240 && typeof row.may_resume === "boolean"
       && (row.why_not == null || typeof row.why_not === "string" && row.why_not.length <= 2000)
       && typeof row.created === "string" && Number.isFinite(new Date(row.created).getTime())
-      && (row.link == null || typeof row.link === "string" && /^#\/deck\?id=/.test(row.link)));
+      && (row.link == null || typeof row.link === "string"
+        && (/^#\/deck\?id=/.test(row.link) || /^#\/forge-pods\?key=[0-9a-f]{64}$/.test(row.link)
+          || /^#\/variant\?test=[0-9a-f]{64}$/.test(row.link))));
 }
 
 function pollRunRecovery(force = false) {
@@ -108,7 +110,7 @@ function runRecoveryParts() {
     resume.addEventListener("click", () => runRecoveryAction(offer, "resume", resume));
     dismiss.addEventListener("click", () => runRecoveryAction(offer, "dismiss", dismiss));
     return el("li", {}, el("div", {class: "run-waiting-name"},
-      offer.link ? el("a", {href: offer.link, text: offer.title}) : el("span", {text: offer.title}),
+      offer.link ? el("a", {href: offer.link, text: offer.title, "data-focus": `open-${offer.id}`}) : el("span", {text: offer.title}),
       el("p", {class: "sub", text: new Date(offer.created).toLocaleString(LOCALE)}),
       offer.why_not ? el("p", {class: "sub", text: offer.why_not}) : null), el("div", {class: "actions"}, resume, dismiss));
   })));

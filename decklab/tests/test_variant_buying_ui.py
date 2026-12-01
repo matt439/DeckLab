@@ -128,6 +128,22 @@ class VariantBuyingUiTests(unittest.TestCase):
           assert.equal(document.activeElement, control);
         """)
 
+    def test_archived_list_returns_to_analysis_and_a_revoked_result_is_cleared(self):
+        self.run_js("""
+          for (const code of [403,404]) {
+            const data=answer();data.test.base.version='owned';
+            const page=makePage(data);vtDraw(page,data,false);
+            const link=page.host.querySelector('a').getAttribute('href');
+            assert.equal(link,deckHref('casual/example','target')+'&tab=analysis&part=tests');
+            api=async()=>{throw new ApiError(code,'This test is unavailable.');};
+            await vtRefresh(page,{timer:true});
+            assert(!page.host.textContent.includes('Example'));
+            assert(!page.host.textContent.includes('New Card'));assert(!page.host.querySelector('a'));
+            assert(!document.title.includes('Example'));
+            assert.equal(page.data,null);assert.equal(page.timer,0);
+          }
+        """)
+
     def test_older_failure_cannot_replace_success_or_schedule_an_old_retry(self):
         self.run_js("""
           const page = makePage(), a = deferred(), b = deferred(); let reads = 0;

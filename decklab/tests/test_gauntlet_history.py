@@ -292,6 +292,10 @@ class PrivacyTests(HistoryCase):
         with mock.patch.object(inventory, "deck_revisions_with_text", side_effect=AssertionError("read")):
             self.assertEqual(self.timeline("user2", GRUUL), 404)
             self.assertEqual(self.timeline("matt", R_ELVES), 404)
+            for deck, viewer in ((GRUUL, "user2"), (R_ELVES, "matt")):
+                with self.subTest(deck=deck):
+                    self.assertEqual(self.call(viewer, gauntlet_history.history_view, deck, archive="samples"), 404)
+                    self.assertEqual(self.call(viewer, gauntlet_history.history_view, deck, archive="invalid"), 404)
         self.assertEqual(self.g.views, [])
 
     def test_no_revision_actor_message_or_other_deck_in_the_answer(self):

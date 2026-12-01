@@ -2,8 +2,8 @@
 import json
 from unittest import mock
 
-from decklab.lib import api, inventory, jobs, state
-from decklab.lib.api import forge_runs, guard, variant_page
+from decklab.lib import api, inventory, state
+from decklab.lib.api import guard, variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests import test_forge
@@ -11,11 +11,12 @@ from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import ROLES
 from decklab.tests.test_deck_privacy_readers import R_DECK_ID, _as
 from decklab.tests.test_matchups_api import deck_file
-from decklab.tests.test_variant_api import VariantApiCase, GREEN_ID, RED_ID, SWAPPED, body, editor_list
+from decklab.tests.test_variant_api import GREEN_ID, RED_ID, SWAPPED, body, editor_list
+from decklab.tests.test_variant_gauntlet_api import GauntletApiCase
 from decklab.lib.forge import variants
 
 
-class VariantPrivacyTests(VariantApiCase):
+class VariantPrivacyTests(GauntletApiCase):
     def setUp(self):
         super().setUp()
         _write(self.box.root / "config.json", json.dumps(ROLES))
@@ -27,7 +28,7 @@ class VariantPrivacyTests(VariantApiCase):
     def test_result_editor_capability_is_current_for_owner_and_public_readonly_viewer(self):
         # Generate a disposable result through the ordinary run/view path (the existing fake game runner).
         with _as("matt"):
-            test = self.start()["test"]["test"]
+            test = self.start_popular()["test"]["test"]
             self.assertTrue(self.wait_done(test)["may_edit"])
         with mock.patch.object(guard, "public_deck_spaces", return_value={"home"}), _as("user2"):
             answer = api.variant_view(test)
@@ -50,9 +51,9 @@ class VariantPrivacyTests(VariantApiCase):
         # Seed a real member deck/list and use the normal API visibility and capability path.
         _write(self.box.magic / "people" / "user2" / "decks" / "casual" / "r-elves.md",
                deck_file("Member example", test_forge.GREEN))
-        with mock.patch.object(guard, "public_deck_spaces", return_value={"home"}), _as("user2"):
+        with _as("user2"):
             answer = api.run_variant(body(profile="user2", id=R_DECK_ID, version="target", list=editor_list(SWAPPED),
-                                          against={"id": RED_ID, "version": "target"}))
+                                          against="gauntlet"))
             done = self.wait_done(answer["test"]["test"])
             self.assertEqual(done["test"]["base"]["id"], R_DECK_ID)
             self.assertTrue(done["may_edit"])
@@ -70,26 +71,21 @@ class VariantPrivacyTests(VariantApiCase):
 
     def test_public_draft_test_requires_the_bases_own_space(self):
         data = body(profile="user1", id=R_DECK_ID, version="target", list=editor_list(SWAPPED),
-                    against={"id": RED_ID, "version": "target"})
+                    against="gauntlet")
         with mock.patch.object(guard, "public_deck_spaces", return_value={"user2"}), _as("user1"):
             self.assertApiError(403, api.run_variant, data, contains="own collection")
             self.assertEqual(api.matchup(R_DECK_ID, "target", RED_ID, "target")["status"], "none")
         self.assertEqual(self.calls, [])
 
-    def test_hidden_field_opponent_also_hides_old_job_errors(self):
+    def test_hidden_field_opponent_stays_private_in_the_archived_test(self):
         with mock.patch.object(guard, "public_deck_spaces", return_value={"user2"}), _as("matt"):
-            test = self.start(against={"id": R_DECK_ID, "version": "target"})["test"]["test"]
-            self.wait_done(test)
+            test = self.archived(opponent=R_DECK_ID)
         summary = variants.load_summary(test)
         summary["against"] = "field:home:Constructed"
         variants._write_summary(summary, None)
-        job = forge_runs.COORD_JOBS.get("variant:" + test)
-        snap = {"status": jobs.ERROR, "detail": {"pairs": {}}, "error": "User2 private sentinel failed",
-                "ahead": 0, "progress": {"done": 0, "total": 100}, "seconds": 2}
-        with mock.patch.object(forge_runs.COORD_JOBS, "snapshot", return_value=snap), _as("matt"):
+        with _as("matt"):
             answer = api.variant_view(test)
             listed = api.variant_tests(GREEN_ID)
-        self.assertIsNotNone(job)
         self.assertIsNone(answer["error"])
         self.assertEqual(answer["opponents"], [])
         self.assertIsNone(answer["words"])

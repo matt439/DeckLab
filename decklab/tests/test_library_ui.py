@@ -226,71 +226,6 @@ class LibraryShelfTests(_Shelf):
           assert(main.querySelectorAll(".deck-card").length > 2);
         """)
 
-    def test_tested_decks_have_a_forge_line_tiles_rows_and_detail(self):
-        # E11-S30 slice 8 (4.1, 4.2): the field average from /api/library/forge, drawn in once it comes. A tile
-        # has a Forge line only when tested; a lab row has the column, "—" for an untested casual deck and blank
-        # for a Commander deck while its popular-decks numbers aren't known (this stub refuses
-        # /api/library/gauntlet: E3-S36's test is below); the detail pane has the summary with the way to the
-        # field view.
-        self.run_js("""
-          as("matt", MAY.admin);
-          const asked = [];
-          const tested = new Date(Date.now() - 2 * 864e5).toISOString();
-          api = async (path) => {
-            asked.push(path);
-            if (path !== "/api/library/forge") throw new Error("not in this test");
-            return { error: null, decks: {
-              "casual/otters": { version: "target", rate: { value: 0.61, low: 0.59, high: 0.63 }, partial: true,
-                counted: 3, of: 4, games: 1200, tested },
-              "casual/angels": { version: "target", rate: null, partial: false, counted: 0, of: 4, games: 0, tested: null } } };
-          };
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          assert.equal(main.querySelectorAll(".deck-forge").length, 0);        // nothing until the numbers come
-          await flush();
-          assert.equal(asked.filter((p) => p === "/api/library/forge").length, 1);
-          const lines = main.querySelectorAll(".deck-forge");
-          assert.equal(lines.length, 1);                                        // no "not tested" line
-          const otters = tile("Otters");
-          const figure = otters.querySelector(".wr");
-          assert(figure.getAttribute("class").includes("wr-tile"));
-          assert.equal(otters.querySelector(".wr-value").textContent, "61%");
-          assert.equal(otters.querySelector(".wr-caption").textContent, "Forge field");
-          assert(figure.getAttribute("aria-label").startsWith("Forge field win rate 61 percent, range 59 to 63"));
-          assert(!otters.querySelector(".fresh").getAttribute("class").includes("on-tint"));
-          // The lab: the column on every row, the summary in the detail pane.
-          const wide = window.matchMedia(LIB_LAB_QUERY);
-          wide.matches = true;
-          wide.fire("change");
-          const cell = (id) => main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === id)
-            .querySelector(".deck-row-forge");
-          assert.equal(cell("casual/otters").querySelector(".wr-value").textContent, "61%");
-          assert.equal(cell("casual/otters").querySelector(".wr-range").textContent, "59–63");
-          assert.equal(cell("casual/otters").querySelector(".range-bar").getAttribute("aria-hidden"), "true");
-          assert(cell("casual/otters").querySelector(".fresh").getAttribute("class").includes("fresh-row"));
-          assert.equal(cell("casual/angels").textContent, "—");               // tested but no rate yet
-          assert.equal(cell("casual/gruul").textContent, "—");                // not in the answer
-          assert.equal(cell("commander/giada").textContent, "");              // Commander: blank (no numbers)
-          main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === "casual/otters")
-            .fire("click", { detail: 1, button: 0 });
-          const summary = main.querySelector(".lib-detail-forge");
-          assert.equal(summary.querySelector(".wr").getAttribute("class").includes("wr-hero"), true);
-          assert.equal(summary.querySelector(".lib-detail-forge-note").textContent,
-                       "Against 3 of the 4 decks in the field so far.");
-          assert.equal(summary.querySelector(".btn").getAttribute("href"), deckHref("casual/otters", "target") + "&tab=analysis&part=field");
-          // Gruul (untested) has no summary; another profile's numbers are never shown.
-          main.querySelectorAll(".deck-row")[0].fire("click", { detail: 1, button: 0 });
-          assert.equal(main.querySelector(".lib-detail-forge"), null);
-          as("user1", MAY.user1);
-          state.libraryForge.profile = "matt";
-          assert.equal(libForge(DECKS[1]), undefined);
-          // The numbers can't be worked out: the lines are left out, not shown as untested.
-          state.libraryForge = null;
-          api = async () => ({ error: "The Forge numbers can't be worked out on the PC now.", decks: {} });
-          drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
-          await flush();
-          assert.equal(main.querySelectorAll(".deck-row-untested").length, 0);
-        """)
-
     def test_popular_decks_detail_distinguishes_played_without_a_figure_from_untested(self):
         self.run_js("""
           as("matt", MAY.admin);
@@ -318,7 +253,7 @@ class LibraryShelfTests(_Shelf):
     def test_popular_decks_figures_tiles_rows_detail_and_sort(self):
         # E3-S36: /api/library/gauntlet's standing, once per draw: a Commander tile's Forge line, its lab row's cell
         # ("—" untested), its detail pane's hero with the way to its Testing tab; a muted figure from before the
-        # list's last change; a 60-card deck's second line; another profile's answer never shown.
+        # list's last change; both formats use the outside benchmark; another profile's answer never shown.
         self.run_js("""
           as("matt", MAY.admin);
           const asked = [];
@@ -342,23 +277,23 @@ class LibraryShelfTests(_Shelf):
           api = async (path) => {
             asked.push(path);
             if (path === "/api/library/gauntlet") return GT;
-            if (path === "/api/library/forge") return { error: null, decks: {} };
             throw new Error("not in this test");
           };
           drawLibrary(data, libraryFilters(new URLSearchParams("all=1")));
           assert.equal(main.querySelectorAll(".lib-gauntlet").length, 0);     // nothing until the numbers come
           await flush();
           assert.equal(asked.filter((p) => p === "/api/library/gauntlet").length, 1);
+          assert(!asked.includes("/api/library/forge"));
           const giada = tile("Giada");
           assert.equal(giada.querySelectorAll("a").length, 0);                // still one link
           assert.equal(giada.querySelector(".wr-value").textContent, "55%");
-          assert.equal(giada.querySelector(".wr-caption").textContent, "vs popular decks");
-          assert(giada.querySelector(".wr").getAttribute("aria-label").startsWith("Win rate against popular decks 55 percent"));
+          assert.equal(giada.querySelector(".wr-caption").textContent, "Forge 1v1 vs popular decks");
+          assert(giada.querySelector(".wr").getAttribute("aria-label").startsWith("Forge 1v1 win rate against popular decks 55 percent"));
           const zada = tile("Zada").querySelector(".lib-gauntlet");
           assert(zada.getAttribute("class").includes("is-stale"));
           assert.equal(zada.querySelector(".fresh-words").textContent, "before the last change");
           assert.equal(tile("Xira").querySelector(".lib-gauntlet"), null);    // untested: no line
-          assert.equal(tile("Otters").querySelector(".lib-gauntlet"), null);  // 60-card tiles: the field's line only
+          assert.equal(tile("Otters").querySelector(".wr-value").textContent, "48%");
           // The lab: the Commander cells, then the detail panes.
           const wide = window.matchMedia(LIB_LAB_QUERY);
           wide.matches = true;
@@ -372,12 +307,12 @@ class LibraryShelfTests(_Shelf):
           assert(cell("commander/zada").getAttribute("class").includes("is-stale"));
           row("commander/giada").fire("click", { detail: 1, button: 0 });
           let part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
-          assert.equal(part.querySelector(".lib-detail-label").textContent, "vs popular decks");
+          assert.equal(part.querySelector(".lib-detail-label").textContent, "Forge 1v1 vs popular decks");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".lib-detail-forge-note").textContent, "Against 12 of the 20 popular decks so far.");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
                        deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
-          assert.equal(part.querySelector(".btn").textContent, "Popular decks view");
+          assert.equal(part.querySelector(".btn").textContent, "Open test in Analysis");
           row("commander/xira").fire("click", { detail: 1, button: 0 });
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("Not tested against popular decks yet."));
@@ -387,7 +322,7 @@ class LibraryShelfTests(_Shelf):
           assert(part.textContent.includes("The list changed since its last test"));
           row("casual/otters").fire("click", { detail: 1, button: 0 });
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
-          assert(part.getAttribute("class").includes("lib-gauntlet-second"));
+          assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".wr-value").textContent, "48%");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
                        deckHref("casual/otters", "target") + "&tab=analysis&part=gauntlet");
@@ -449,7 +384,7 @@ class LibraryShelfTests(_Shelf):
         """)
 
     def test_late_numbers_keep_the_focused_tile_or_row(self):
-        # E3-S36 review: the popular-decks answer (and the Forge one) redraws the shelf after it was drawn; the
+        # E3-S36 review: the popular-decks answer redraws the shelf after it was drawn; the
         # tile, row or link that had keyboard focus keeps it rather than dropping to the page.
         self.run_js("""
           as("matt", MAY.admin);

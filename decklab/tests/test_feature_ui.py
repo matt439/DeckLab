@@ -60,7 +60,7 @@ class FeatureUiTests(unittest.TestCase):
           // The nine-button row is gone: the shell's nav (core.js's ROUTES) has every page, under one name each.
           for(const name of ['Accessories','Plan decks','Played games','Activity']) assert(!main.textContent.includes(name), name);
           same([...navRoutes('main'), ...navRoutes('more')].map(r => r.label),
-            ['Decks','Collection','Shopping','Simulate','Wishlist','Changes & undo','Help']);
+            ['Decks','Collection','Shopping','Wishlist','Changes & undo','Help']);
           assert.equal(main.querySelector('#filter-readiness').value,'ready');
           let seen=[];
           showCollection=()=>seen.push('collection'); showAssembly=()=>seen.push('assembly');
@@ -73,11 +73,10 @@ class FeatureUiTests(unittest.TestCase):
             location.hash=hash; route();
           }
           same(seen,['collection','assembly','history','receipt','accessories','tokens','activity']);
-          // #/testing opens Simulate (#/matchups) at the canonical address with its query kept.
-          const replaced=[];history.replaceState=(s,t,url)=>replaced.push(url);
-          let shown=null;showMatchups=(params)=>{shown=params.get('view');};
+          const replaced=[]; history.replaceState=(s,t,url)=>replaced.push(url);
+          showLibrary=(params)=>seen.push(params.get('sort'));
           location.hash='#/testing?view=popular'; route();
-          assert.equal(shown,'popular'); same(replaced,['#/matchups?view=popular']);
+          assert.equal(seen.at(-1),'popular'); same(replaced,['#/library?sort=popular']);
         """)
 
     def test_assembly_verified_single_sided_token_label(self):

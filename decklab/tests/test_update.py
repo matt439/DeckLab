@@ -197,7 +197,7 @@ class StopBeforeBackupTests(unittest.TestCase):
         for options in ({}, {"pending": (), "done": {"pulled"}},
                         {"needs_stop": True, "files": (update.REQUIREMENTS,)}):
             with self.subTest(options=options):
-                steps, done, raised = self.run_update(busy=("1 field run or variant test",), **options)
+                steps, done, raised = self.run_update(busy=("1 Forge deck test",), **options)
                 self.assertEqual(steps, [])
                 self.assertIsInstance(raised, update.Failed)
                 self.assertIn("--force", str(raised))

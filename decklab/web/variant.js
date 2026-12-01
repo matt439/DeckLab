@@ -2,30 +2,9 @@
 section 11.6): the test page (#/variant?test=<id>), the editor's "Test this change" row and sheet,
 and the deck page's "Tests of changes" list. Every class here starts with "vt-".
 
-A test plays a changed version of a list on its saved list's own games (the same shuffles), so only
-games where the change mattered differ, and says whether the change is better, worse or makes little
-difference: against one deck, against the field (every other deck of the format), or against popular
-decks (the standard or a saved gauntlet sample, E3-S30: the page then adds the difference by colour, number
-of colours, style and tier, saying it covers those sampled opponents only). The server works
-everything out (GET /api/variant, /api/variants, /api/variant/estimate); the page shows it.
-
-- The test page: while the test plays, its progress, the next check, a bar per opponent, the time left,
-  the live difference range (dashed: wider while games are still being played) and Stop, but no verdict
-  words; once it's over, the verdict sentence, each opponent's difference bar, "How this test works",
-  and Play more, Back to the editor and Save this change (which asks before replacing another draft).
-  It asks again every POLL_MS while the test waits or plays, and stops asking once its page is left.
-  Finished home tests also show buying facts; home admins can separately review missing additions for Shopping.
-- The editor (editor-screen.js drawBar calls vtTestRow and vtSyncTestRow): "Test this change" while the
-  deck or its commander differs from the saved list and the size is the same; disabled, with the reason,
-  for a size change or a sideboard-only change. Below 700 px it's a second row of the bottom bar, full
-  width; from 700 px it sits before Save. It opens a sheet: the change as chips, what to test against
-  (the standard outside opponents by default), how long (Until it's clear, or a quick look; Quick first for a Commander deck
-  or when the worst case passes 30 minutes), each with its time, and Start. #/edit?…&test=change (the deck
-  page's Test this swap, E3-S25) opens the sheet as the editor opens (vtOpenTestFromRoute).
-- The deck page (deck.js calls variantTestsSection): the tests of the list, newest first; running ones
-  with their progress; finished ones as a swap-test result (sim-ui.js swapResult: the change, the difference,
-  a verdict pill and its range) with how long ago they played; "saved" when the list today is the tested
-  change. */
+New tests compare the saved list with the editor proposal in paired 1v1 games against
+the format's standard outside opponents. Earlier named-opponent, field, and custom-sample
+results retain their tested lists and per-opponent evidence. */
 "use strict";
 
 const VT_KINDS = { better: "good", slightly_better: "good", little_difference: "info", not_settled: "info",
@@ -174,7 +153,7 @@ function vtDraw(page, data, focusPage = true) {
   const opponentList = typeof t.against === "object" && t.against?.version ? listName(t.against.version, true) : null;
   clear(page.host);
   add(page.host, [
-    crumb(`${deckHref(base.id, base.version)}&tab=analysis&part=tests`, base.title || "Deck analysis"),
+    crumb(`${deckHref(base.id, "target")}&tab=analysis&part=tests`, base.title || "Deck analysis"),
     el("h1", { class: "vt-title", text: `Your change to ${base.title || "the deck"} (${vtListWords(base.version)})` }),
     vtChips((t.variant || {}).changes),
     el("p", { class: "sub vt-by", text: ["Forge simulation · 1v1", `Against ${vtAgainst(t)}${opponentList ? ` (${opponentList})` : ""}`,
@@ -209,6 +188,14 @@ async function vtRefresh(page, { timer = false } = {}) {
     vtDraw(page, data, !timer || page.host.contains(document.activeElement));
   } catch (e) {
     if (!current()) return;
+    if (e.status === 403 || e.status === 404) {
+      page.data = null;
+      setTitle("Test of a change");
+      if (page.problem) page.problem.textContent = "";
+      if (page.announcer) page.announcer.textContent = "";
+      clear(page.host).append(loadFailed("This test", e, () => vtRefresh(page)));
+      return;
+    }
     const words = "The PC isn't answering, so this may be out of date. Trying again automatically.";
     if (page.problem && page.problem.textContent !== words) page.problem.textContent = words;
     page.timer = setTimeout(() => vtRefresh(page, { timer: true }), POLL_MS * 3);
@@ -463,7 +450,7 @@ function vtLivePanel(page, data) {
   return el("section", { class: "vt-panel vt-live" },
     el("div", { class: "vt-live-head" }, el("span", { class: "spinner", "aria-hidden": "true" }),
       el("h2", { text: data.status === "queued" ? "Waiting to start" : "Playing" })),
-    data.status === "queued" ? el("p", { text: job.ahead ? `${plural(job.ahead, "test or field run")} ahead of it.`
+    data.status === "queued" ? el("p", { text: job.ahead ? `${plural(job.ahead, "run")} ahead of it.`
       : "It starts in a moment." }) : null,
     aheadWork ? el("p", { class: "sub", text: `${capitalise(aheadWork)}.` }) : null,
     bar.node,
@@ -531,16 +518,15 @@ function vtHowItWorks(data) {
 function vtVerdictPanel(page, data) {
   const t = data.test || {};
   const looks = t.looks || [];
-  const last = looks[looks.length - 1];
   const kind = VT_KINDS[data.verdict] || "info";
   const field = data.field;
   const one = !field && (data.opponents || []).length === 1 ? (data.opponents[0].paired || null) : null;
   const numbers = field || one;
   // Play more: to the next check, from a stopped test too, until the last check a test makes.
   const planned = Math.max(0, ...looks.filter((l) => !l.stopped).map((l) => l.games_per_opponent));
-  const canMore = t.base?.version !== "owned" && t.against?.version !== "owned" && !data.error && t.outcome !== "error"
+  const canMore = data.may_extend === true && !data.error && t.outcome !== "error"
     && (t.needs_recheck || t.outcome === "stopped" || looks.length > 0)
-    && planned < (typeof t.against === "string" ? 1600 : 3200);
+    && planned < 1600;
   return el("section", { class: `vt-panel vt-verdict vt-${kind}` },
     el("h2", { class: "vt-words", text: data.words || (data.status === "none" ? "This test hasn't played yet" : "No verdict yet") }),
     data.error ? el("p", { class: "vt-error", text: data.error }) : null,
@@ -763,7 +749,7 @@ function variantTestsSection(data) {
   const body = el("div", { class: "vt-tests-body" }, loadingBox("Loading tests of changes…", { small: true }));
   const section = el("section", { id: "sec-tests", class: "vt-tests", "aria-labelledby": "h-tests" },
     el("h2", { id: "h-tests", text: "Test this change" }),
-    el("p", { class: "sub", text: "Forge plays the saved list and your edit in paired 1v1 games against the same opponents. Keep the same main deck size and number of commanders." }),
+    el("p", { class: "sub", text: "Forge plays the saved list and your edit in paired 1v1 games against the standard outside opponents. Keep the same main deck size and number of commanders." }),
     canEditDeck(s) && state.profile ? el("a", { class: "btn", href: editHref(s.id, version),
       text: "Open proposed edit" }) : null, body);
   const token = routeToken, viewer = state.profile?.id;
@@ -828,6 +814,7 @@ function vtSameTally(a, b) {
 /** Whether "Test this change" applies to the editor now: {show, ok, why}. */
 function vtTestState(ed) {
   if (!ed || ed.mode !== "edit" || !ed.hasFileList) return { show: false };
+  if (ed.space && (!state.profile || ed.space !== ownSpace())) return { show: false };
   const changed = section => !vtSameTally(vtTally(ed.lists, section), vtTally(ed.base.lists, section));
   const mainChanged = changed("Commander") || changed("Deck");
   const sideChanged = changed("Sideboard");
@@ -892,20 +879,11 @@ function vtOpenTestFromRoute(params, id) {
   else toast(found.why || "This draft makes no change to test.");
 }
 
-/** The Testing page can hand this editor a saved non-standard sample, scoped to this deck and list. */
-function vtSavedSampleChoice(ed) {
-  const { path, params } = parseHash();
-  const sample = params.get("gsample");
-  if (path === "edit" && params.get("id") === ed.id && params.get("v") === ed.version &&
-      GT_SAMPLE_RE.test(sample)) return `${VT_POPULAR}:${sample}`;
-  return null;
-}
-
 function closeVariantTestSheets() {
   for (const sheet of vtTestSheets) sheet.close();
 }
 
-async function vtOpenTestSheet() {
+function vtOpenTestSheet() {
   const ed = editor;
   if (!ed || !vtTestState(ed).ok) return;
   const sheet = openSheet("Simulate this change", { wide: true, onClose: () => vtTestSheets.delete(sheet) });
@@ -915,75 +893,26 @@ async function vtOpenTestSheet() {
   const current = () => !sheet.closed && sheet.dialog.isConnected && editor === ed && routeToken === token && location.hash === hash &&
     state.profile?.id === ed.profile;
   const kind = currentKind();
-  const savedSample = vtSavedSampleChoice(ed);
-  const pick = { against: savedSample || VT_POPULAR, mode: null, estimate: null };
-  const againstHost = el("div", { class: "vt-sheet-part" });
+  const baseline = editorSavedForgeFingerprint(ed);
+  let estimate = null, mode = null, starting = false;
+  const opponents = el("p", { class: "sub" });
   const howHost = el("div", { class: "vt-sheet-part" });
   const problem = el("p", { class: "vt-error", role: "status", hidden: true });
   add(sheet.body, [vtDraftChips(ed),
-    el("h3", { text: "Test against" }), againstHost,
-    howHost, problem, runsAllowed() ? null : el("p", { class: "run-blocked", text: runGate().why })]);
-  let library = state.library;
-  if (!library) {
-    try {
-      library = cacheLibrary(await api("/api/decks"));
-      if (!library || !current()) return;
-    } catch (e) {
-      // Not an empty library: say so, with Try again (the sheet opened afresh), and no Start.
-      if (!current()) return;
-      clear(sheet.body).append(loadFailed("The decks to test against", e, () => {
-        if (current()) { sheet.close(); vtOpenTestSheet(); }
-      }));
-      sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
-      return;
-    }
-  }
-  const others = (library.decks || []).filter((d) => !d.error && d.id !== ed.id && (d.kind === "commander") === (kind === "commander")
-    && !d.id.startsWith(BOX_PREFIX));
-  const select = el("select", { id: "vt-against", "aria-label": "The deck to test against",
-    onchange: () => selectAgainst(select.value) },
-  others.map((d) => el("option", { value: d.id, text: d.title })));
-  const radio = (name, value, text, checked, choose) => el("label", { class: "vt-choice" },
-    el("input", { type: "radio", name, value, checked: checked || null, onclick: choose, onchange: choose }), el("span", {}, text));
-  const estimates = new Map();
-  function caption(value, title) {
-    const estimate = estimates.get(value);
-    if (!estimate) return title;
-    if (!estimate.available || !estimate.opponents) return `${title} (unavailable)`;
-    const decks = plural(estimate.opponents, "deck");
-    const size = estimate.distinct_matchups != null && estimate.distinct_matchups < estimate.opponents
-      ? `${decks}, ${plural(estimate.distinct_matchups, "distinct matchup")}` : decks;
-    return `${title} (${size})`;
-  }
-  const named = (value) => value !== "field" && value !== VT_POPULAR && value !== savedSample;
-  let asked = 0, starting = false;
-  const canStart = () => runsAllowed() && !starting && pick.estimate?.available
-    && pick.estimate.against === pick.against && pick.estimate.opponents > 0;
-  sheetActions(sheet, [{ text: "Start", kind: "primary", value: "start", onclick: start, disabled: !canStart() },
+    el("h3", { text: "Standard outside opponents" }), opponents,
+    howHost, problem]);
+  const ready = () => baseline && !starting && estimate?.available && estimate.opponents > 0;
+  sheetActions(sheet, [{ text: "Start", kind: "primary", value: "start", onclick: start, disabled: true },
     { text: "Cancel", onclick: () => sheet.close() }]);
   const startButton = sheet.foot.querySelector('[data-action="start"]');
-  const syncStart = () => { startButton.disabled = !canStart(); };
+  startButton.setAttribute("data-run", "");
+  const syncStart = () => {
+    if (!startButton.isConnected) return;
+    delete startButton.dataset.runBlocked;
+    startButton.disabled = !ready();
+    syncRunControls(startButton);
+  };
 
-  function selectAgainst(value) {
-    if (pick.against === value) return;
-    pick.against = value;
-    select.disabled = !named(value);
-    refresh();
-  }
-
-  function drawAgainst() {
-    const choose = (value) => () => selectAgainst(value);
-    add(clear(againstHost), [
-      radio("vt-against", VT_POPULAR, caption(VT_POPULAR, "Standard outside opponents"),
-        pick.against === VT_POPULAR, choose(VT_POPULAR)),
-      savedSample ? radio("vt-against", savedSample, caption(savedSample, "Saved popular-deck sample"),
-        pick.against === savedSample, choose(savedSample)) : null,
-      radio("vt-against", "field", caption("field", "Household field"), pick.against === "field", choose("field")),
-      others.length ? radio("vt-against", "deck", "One deck:", named(pick.against),
-        () => selectAgainst(select.value)) : null,
-      others.length ? select : null]);
-    select.disabled = !named(pick.against);
-  }
   const showProblem = (text, waiting = false) => {
     problem.textContent = text || "";
     problem.hidden = !text;
@@ -992,7 +921,7 @@ async function vtOpenTestSheet() {
   function drawHow(est) {
     const times = est || {};
     const maxAhead = (times.max && times.max.ahead) || 1600;
-    const mode = pick.mode || times.default || (kind === "commander" ? "quick" : "ahead");
+    const selected = mode || times.default || (kind === "commander" ? "quick" : "ahead");
     // The run vocabulary (MU-05): Quick look or Settle it, each with its one time estimate.
     const options = [
       { id: "quick", title: "Quick look", sub: `${thousands((times.max && times.max.quick) || 200)} games a deck: a first idea.`,
@@ -1000,47 +929,44 @@ async function vtOpenTestSheet() {
       { id: "ahead", title: "Settle it", sub: `Plays until it's clear whether the change helps (up to ` +
         `${thousands(maxAhead)} games a deck).`, time: vtMinutes(times.ahead, true) },
     ];
-    clear(howHost).append(runChoiceControl(options, mode, (value) => { pick.mode = value; }, { label: "How long to play" }).node);
+    clear(howHost).append(runChoiceControl(options, selected, (value) => { mode = value; }, { label: "How long to play" }).node);
   }
   async function refresh() {
-    const against = pick.against, request = ++asked;
-    const selected = () => current() && request === asked;
-    pick.estimate = null;
+    estimate = null;
+    opponents.textContent = "";
     showProblem("Checking opponents…", true);
     syncStart();
     try {
-      const est = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}` +
-        `&against=${encodeURIComponent(against)}`);
-      if (!selected()) return;
-      if (est?.against !== against) throw new Error("The PC did not confirm these opponents.");
-      estimates.set(against, est);
-      pick.estimate = est;
-      showProblem(est.available && est.opponents > 0 ? null : est.problem ||
-        (against === "field" ? "The household field is unavailable." : "No opponents are available for this test."));
-      drawAgainst();
-      drawHow(est);
+      const answer = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}&against=${VT_POPULAR}`);
+      if (!current()) return;
+      if (answer?.against !== VT_POPULAR) throw new Error("The PC did not confirm the standard outside opponents.");
+      estimate = answer;
+      if (answer.available && answer.opponents > 0) {
+        const distinct = answer.distinct_matchups != null && answer.distinct_matchups < answer.opponents
+          ? ` (${plural(answer.distinct_matchups, "distinct matchup")})` : "";
+        opponents.textContent = `Both lists play the same 1v1 games against ${plural(answer.opponents, "deck")}${distinct}.`;
+        showProblem(baseline ? null : "Reopen the editor to load the saved list for this test.");
+      } else showProblem(answer.problem || "No standard outside opponents are available for this test.");
+      drawHow(answer);
     } catch (e) {
-      if (!selected()) return;
+      if (!current()) return;
       showProblem(e.message || "Couldn't check these opponents.");
       problem.append(" ", el("button", { type: "button", class: "btn btn-quiet btn-inline", text: "Try again",
-        onclick: () => { if (selected()) refresh(); } }));
-      drawHow(null);
+        onclick: () => { if (current()) refresh(); } }));
     } finally {
-      if (selected()) syncStart();
+      if (current()) syncStart();
     }
   }
-  drawAgainst();
   drawHow(null);
   refresh();
   async function start() {
-    if (!current() || !startButton.isConnected || !canStart()) return;
-    const against = named(pick.against) ? { id: pick.against, version: "target" } : pick.against;
+    if (!current() || !startButton.isConnected || !ready() || !runsAllowed()) return;
     starting = true;
     syncStart();
     showProblem(null);
     try {
       const answer = await apiWrite("/api/variant/run", { id: ed.id, version: ed.version, list: sendList(ed.lists),
-        against, mode: pick.mode || pick.estimate.default || (kind === "commander" ? "quick" : "ahead") });
+        against: VT_POPULAR, expected_card_sha: baseline, mode: mode || estimate.default || (kind === "commander" ? "quick" : "ahead") });
       const id = answer.test && answer.test.test;
       if (typeof syncRunsPill === "function") syncRunsPill(true);     // runs-pill.js: the top bar's run activity
       if (!current()) return;

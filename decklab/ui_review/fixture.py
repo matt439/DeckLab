@@ -128,10 +128,6 @@ def variant_payload(member=False, case="complete"):
     return answer
 
 
-def board_payload(fmt):
-    return _template("board-commander" if fmt == "commander" else "board-constructed")
-
-
 def pair_payload(case="complete"):
     answer = _template("pair")
     if case == "stale":
@@ -251,13 +247,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
                            if case == "running" else [])
                 return self._send_json(200, {"running": running, "results": [], "choices": [200, 400, 800, 1600, 3200],
                                              "default_games": 800, "forge": FORGE, "workers": 1, "batch_size": 25})
-            if path == "/api/gauntlet/board":
-                if case == "failed":
-                    return self._send_json(503, {"error": "Synthetic fixture: popular board unavailable."})
-                return self._send_json(200, board_payload(query.get("format", ["commander"])[0]))
-            if path == "/api/library/forge":
-                return self._send_json(200, {"decks": {}, "forge": FORGE})
-            if path in {"/api/field", "/api/variants"}:
+            if path == "/api/variants":
                 return self._send_json(200, {"results": [], "tests": [], "rows": [], "forge": FORGE})
             if path == "/api/gauntlet/summary":
                 return self._send_json(200, {"overall": None, "played": 0, "of": 20, "games": 0})
@@ -313,11 +303,16 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         text = text.replace("## Notes\n", "## Notes\n\n### Game plan\n\n"
                             "Develop mana with the Elves, then use the extra mana for your threats.\n", 1)
         home_path.write_text(text, encoding="utf-8")
-        member_path = fixture.root / "magic/people/user2/decks/casual/member-fixture.md"
-        member_path.parent.mkdir(parents=True, exist_ok=True)
-        member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck")
-        member_path.write_text(member_text, encoding="utf-8")
-        (fixture.root / "magic/people/user2/collection.csv").write_text(fixture_data.COLLECTION, encoding="utf-8")
+        fixture.inventory._remember(HOME, text, "matt", "Create synthetic UI fixture", "A")
+        member_root = fixture.root / "magic/people/user2"
+        member_root.mkdir(parents=True, exist_ok=True)
+        if not evaluation:
+            member_path = member_root / "decks/casual/member-fixture.md"
+            member_path.parent.mkdir(parents=True, exist_ok=True)
+            member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck")
+            member_path.write_text(member_text, encoding="utf-8")
+            fixture.inventory._remember(MEMBER, member_text, "matt", "Create synthetic UI fixture", "A")
+        (member_root / "collection.csv").write_text(fixture_data.COLLECTION, encoding="utf-8")
         from decklab.lib import purchases
         from decklab.lib.state import Actor
 
@@ -334,8 +329,6 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                 "notes": "Synthetic saved note: keep me after Zoom.",
                 "source": "magic/buylists/2000-01-01-synthetic-suggestions.md"},
                 Actor("matt", "Matt"), "Seed disposable review wishlist")
-        for deck_id, body in ((HOME, text), (MEMBER, member_text)):
-            fixture.inventory._remember(deck_id, body, "matt", "Create synthetic UI fixture", "A")
         composition_data.seed(fixture, text)
         # Public reduced EDHREC cache inside this disposable runtime; Cuts never fetches it.
         from decklab.lib import config as app_config, edhrec
@@ -369,7 +362,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                          "stop_file": str(runtime / "stop"),
                          "routes": {"home_variant": f"/#/variant?test={HOME_TEST}",
                                     "member_variant": f"/#/variant?test={MEMBER_TEST}",
-                                    "board": "/#/matchups?view=popular", "pair": f"/#/matchup?key={PAIR_KEY}",
+                                    "pair": f"/#/matchup?key={PAIR_KEY}",
                                     "editor": "/#/edit?id=casual%2Fsafari-fixture&v=target",
                                     "wishlist": "/#/wishlist", "library": f"/#/library?deck={HOME}",
                                     "populated_library": f"/#/library?deck={composition_data.COMMANDER}",

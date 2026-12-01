@@ -105,8 +105,7 @@ inventory writes answer 503 with "reason": "database":
                                          the answer adds "saved" and "changed" (the person's own list only)
     PUT  /api/profiles/<id>/settings     body {"theme": "system"|"light"|"dark",
                                          "matchup_games": "800"|"200"|"400"|"1600"|"3200",
-                                         "matchup_mode": "assess"|"ahead"|"fixed",
-                                         "field_budget": "standard"|"quick"|"thorough"}, any of them
+                                         "matchup_mode": "assess"|"ahead"|"fixed"}, any of them
     GET  /api/decks                      the library, with missing-card counts and each deck's cover card
                                          (only the decks the viewer may see: its own space's, E10-S30)
     GET  /api/shopping                   shared purchases, deliveries and arrival checks (home's:
@@ -174,30 +173,13 @@ inventory writes answer 503 with "reason": "database":
                                          practice hands: a saved result (200), or the run
                                          started or joined (202: ask again in a second)
     GET  /api/matchups                   Forge matchups: saved results, runs waiting or playing
-    GET  /api/rankings?format=Constructed|Commander
-                                         read-only field rankings, uncertainty and excluded lists
-    GET  /api/library/forge              each visible casual list's field average and when it was
-                                         tested (the library's Forge line; cached)
     GET  /api/matchup?a=<deck id>&av=target|owned&b=<deck id>&bv=target|owned[&profile=<id>]
     GET  /api/matchup?key=<64 hex>[&profile=<id>]
                                          one matchup: 202 while its run waits or plays, else 200
-    POST /api/matchup/run                body {"profile", "a", "av", "b", "bv", "games"}: play it
-                                         (or join the run already going); 202 while it waits or plays
     POST /api/matchup/stop               body {"profile", "key"} (+ "a", "av", "b", "bv" for the
                                          answer's point of view): Stop; a no-op when nothing plays
-    GET  /api/field?id=<deck id>&version=target|owned[&profile=<id>]
-                                         the deck against the field (wave 3); 202 while a field run
-                                         of it waits or plays
-    POST /api/field/run, /api/field/stop body {"profile", "id", "version", "budget"}: play the field
-                                         (or join the run going), or Stop it
-    GET  /api/field/membership?id=&version=   who's in the field now, with "can_edit" for a home admin
-    POST /api/field/policy/preview       body {"profile", "id", "version", "mode"}: a home admin's preview of
-                                         one home list's saved field choice (E3-S23); writes nothing
-    POST /api/field/policy               body {"profile", "format", "revision", "proof", "mode", "reason"?}:
-                                         save that preview as one audited change (409 when it changed,
-                                         503 naming the migrate command before migration 0017)
     GET  /api/variant?test=<id>          a test of a change (wave 3); 202 while it waits or plays
-    GET  /api/variant/estimate?id=&version=&against=<deck id>|field|gauntlet[:<sample>][&av=]   its rough time
+    GET  /api/variant/estimate?id=&version=&against=gauntlet   its rough time
     GET  /api/variants?id=&version=      the tests of a deck's list
     POST /api/variant/run, /api/variant/stop, /api/variant/more
                                          body {"profile", ...}: start a test, Stop it, play more

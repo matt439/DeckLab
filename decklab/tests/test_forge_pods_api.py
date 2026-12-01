@@ -182,6 +182,23 @@ class PodApiTests(PermissionTestCase):
         self.assertNotIn("dck", json.dumps(answer))
         json.dumps(answer, allow_nan=False)
 
+    def test_deck_scope_matches_any_seat_for_live_and_saved_runs(self):
+        self.pods.gate.clear()
+        key = self.start()["key"]
+        self.assertTrue(self.pods.started.wait(5))
+        unrelated = "commander/elf-commander"
+        self.assertEqual(self.call("matt", forge_pods.pods_view, None, unrelated)["running"], [])
+        live, = self.call("matt", forge_pods.pods_view, None, IDS[-1])["running"]
+        self.assertEqual(live["key"], "pods:" + key)
+        self.pods.gate.set()
+        self.assertTrue(self.runner.get("pods:" + key).wait(5))
+        saved, = self.call("matt", forge_pods.pods_view, None, IDS[-1])["results"]
+        self.assertEqual(saved["key"], key)
+        self.assertEqual(self.call("matt", forge_pods.pods_view, key, IDS[-1])["result"], saved)
+        self.assertEqual(self.call("matt", forge_pods.pods_view, None, unrelated)["results"], [])
+        self.assertEqual(self.error("matt", forge_pods.pods_view, key, unrelated).status, 404)
+        self.assertEqual(self.error("matt", forge_pods.pods_view, None, OTHER).status, 404)
+
     def test_retired_alternative_is_not_a_choice_for_new_pods(self):
         path = self.box.magic / "decks" / "commander" / "pod-a.md"
         _write(path, path.read_text(encoding="utf-8")
@@ -356,8 +373,11 @@ class PodApiTests(PermissionTestCase):
             self.assertTrue(self.pods.started.wait(5))
         self.assertEqual(self.error("matt", forge_pods.pods_view, reviewed["key"]).status, 404)
         self.assertEqual(self.call("matt", forge_pods.pods_view)["running"], [])
-        stopped = self.call("matt", forge_pods.stop_pods, body("matt", key=reviewed["key"]))
-        self.assertEqual(stopped, {"key": reviewed["key"], "stopped": True, "hidden": True})
+        self.assertEqual(self.error("matt", forge_pods.stop_pods, body("matt", key=reviewed["key"])).status, 404)
+        hidden, = self.call("matt", api.matchups, True)["running"]
+        self.assertNotIn(reviewed["key"], json.dumps(hidden))
+        stopped = self.call("matt", forge_runs.stop_matchup, body("matt", key=hidden["key"]))
+        self.assertEqual(stopped, {"key": hidden["key"], "stopped": True, "hidden": True})
 
     def test_corrupt_saved_addresses_answer_exactly_as_missing_ones(self):
         missing = self.error("matt", forge_pods.pods_view, "a"*64)

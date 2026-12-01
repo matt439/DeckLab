@@ -30,9 +30,8 @@ own results folder, so Rankings and the ratings never see its games).
                         _summary_of is its work, which the board (api/gauntlet_board.py) shares
     catalogue_view(format)
                         a catalogue's public counts and credit, or "built": None
-    run_gauntlet(body)  body {"profile", "id", "version"?, "budget"?, "expected_card_sha"?, "sample"?,
-                        "size"?, "colours"?, "styles"?, "tiers"?, "commander"?}: start (or join) a run; the answer
-                        as gauntlet_view's
+    run_gauntlet(body)  body {"profile", "id", "version"?, "budget"?, "expected_card_sha"?}:
+                        start or join the standard outside benchmark. Recovery supplies the original saved sample.
     stop_gauntlet(body) body {"profile", "id", "version"?, "sample"?}: Stop; the answer as gauntlet_view's
 
 Privacy (section 8): the deck must be visible first (the missing-deck 404 before any 403, 409 or
@@ -51,7 +50,7 @@ from urllib.parse import quote
 
 from decklab.lib import jobs, permissions
 from decklab.lib.gauntlet import is_gauntlet_id, trial_excluded, without
-from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample
+from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample, is_standard_sample
 
 from . import common, field_page, forge_runs, gauntlet_before, guard
 from .common import MAX_BODY, MAX_EDIT_BODY, ApiError, _keys, _parse_body, _public, _SHA_RE
@@ -76,14 +75,13 @@ CREDIT = ("Average decks from EDHREC (edhrec.com), Commander precons from MTGJSO
 SHORT_SHA = 8                   # the characters of the catalogue's sha the pages show (E3-S43)
 OLD_DAYS = 90                   # from this age the "Popular decks list built" line adds how old it is
 SAMPLE_RE = re.compile(r"sample:[0-9a-f]{12}")
-GAUNTLET_BUSY = ("4 field runs, gauntlet runs or tests of changes are already waiting to be played. Try again "
-                 "when one of them has finished.")
+GAUNTLET_BUSY = "4 runs are already waiting to be played. Try again when one has finished."
 ALREADY_PLAYING = "A gauntlet run of this list is already playing (another sample): stop it first."
 _SUBMIT_LOCK = threading.Lock()     # the check for another sample's run and the submit, as one step
 GAUNTLET_FAILED = ("Something went wrong on the PC while Forge was playing the gauntlet. Try again; if it keeps "
                    "happening, the server window says why.")
 NO_VIEW = "The gauntlet's results can't be worked out on the PC now (the server log says why)."
-NO_DECKS = "No popular deck matches those choices: choose fewer filters."
+NO_DECKS = "The standard outside sample has no playable opponents for this deck."
 # E3-S49's "Same commander": the commanders always come from the deck itself, never the request.
 SAME = "same"
 NOT_COMMANDER = "Same commander is only for Commander decks."
@@ -657,7 +655,7 @@ def _summary_of(forge, g, summary, entry, cat, standard, before=True):
     "compare", "older"), inside _held. before says which of E3-S34's fields to look for: True for
     all of them (gauntlet_before.fields: the history walk), "older" for the list's own older
     results only, False for none; or a function of the opponents played that gives one of those
-    (the board's: GET /api/gauntlet/board). ValueError or ForgeError as g.view's."""
+    (used by the library's benchmark figures). ValueError or ForgeError as g.view's."""
     found = g.view(entry, standard, keep=_keep(entry), cat=cat)
     played, of = int(found.get("played") or 0), int(found.get("of") or 0)
     mode = before(played) if callable(before) else before
@@ -692,8 +690,9 @@ class _GauntletJob:
         self.g, self.entry, self.sample, self.budget, self.by, self.by_id = g, entry, sample, budget, by, by_id
         self.full = sample if full is None else full        # the sample before a trial's exclusion
         self.space = _space(entry)
-        self.via = {"kind": "gauntlet", "title": f"Gauntlet run of {entry['title']}",
-                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&tab=analysis&part=gauntlet"}
+        self.via = {"kind": "gauntlet", "title": f"Forge 1v1 benchmark of {entry['title']}",
+                    "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&tab=analysis&part=gauntlet"
+                            f"&gsample={quote(self.full['id'], safe='')}"}
 
     def __call__(self, progress):
         return self.g.run(self.entry, self.sample, self.budget, progress=progress, by=self.by, space=self.space)
@@ -706,30 +705,21 @@ def _visible_first(data, profile):
         guard.require_sees_deck(data["id"], profile)
 
 
-def run_gauntlet(body):
-    """POST /api/gauntlet/run: play the deck's list against the sample (the saved one named, else one
-    drawn and saved now from the filters) with budget (fixed:N, one of BUDGETS). A run of the same
-    list and sample already waiting or playing is joined; one of another sample is a 409. Returns gauntlet_view's answer. ApiError
-    404 for a deck the profile may not see (before anything else), 403 without a profile or while
-    the simulations setting refuses (guard.require_start), 400 for a choice that isn't one or a
-    sample with no decks, 409 when a run of the list against another sample is waiting or playing
-    or when expected_card_sha (64 lowercase hex characters) isn't the saved
-    list's, and 503 when there's no catalogue, Forge isn't ready, COORD_JOBS has 4 waiting or the
-    server is stopping."""
+def run_gauntlet(body, *, resume_saved=False):
+    """Start the current list's standard outside benchmark, or resume its frozen standard sample."""
     data = _parse_body(body, MAX_EDIT_BODY)
     profile = _writer(data)
     _visible_first(data, profile)
     guard.require_start(profile)        # the simulations setting (api/simulations.py)
-    _keys(data, ("profile", "id"), ("version", "budget", "expected_card_sha", "sample", "size", "colours",
-                                    "styles", "tiers", "commander"))
+    required = ("profile", "id", "sample") if resume_saved else ("profile", "id")
+    _keys(data, required, ("version", "budget", "expected_card_sha"))
     budget = data.get("budget") or DEFAULT_BUDGET
     if budget not in BUDGETS:
         raise ApiError(400, f"budget must be one of: {', '.join(BUDGETS)}")
     forge = forge_runs._forge_module()
     summary, sections, entry = field_page._field_list(forge, data["id"], data.get("version"))
     fmt = _format(entry)
-    choices = _with_commanders(_choices(fmt, data.get("sample"), data.get("size"), data.get("colours"),
-                                        data.get("styles"), data.get("tiers"), data.get("commander")), sections)
+    choices = _choices(fmt, sample=data.get("sample"))
     if "expected_card_sha" in data:
         expected = data["expected_card_sha"]
         if not isinstance(expected, str) or not _SHA_RE.fullmatch(expected):
@@ -746,10 +736,12 @@ def run_gauntlet(body):
         raise ApiError(503, state.get("problem") or "Forge isn't ready to play games on the PC.")
     try:
         drawn = _draw(g, fmt, choices, save=True, own=_commanders(sections))
+        if resume_saved and not is_standard_sample(drawn):
+            raise ApiError(409, "This custom opponent run is archived.")
         exclude = trial_excluded(summary)
         chosen = without(drawn, exclude)
         if not chosen.get("decks"):
-            raise ApiError(400, NO_SAME_COMMANDER if choices["commander"] else NO_DECKS)
+            raise ApiError(400, NO_DECKS)
         g.entries(fmt, chosen["decks"])         # every deck still playable in today's catalogue
     except (ValueError, forge.ForgeError) as e:
         raise ApiError(400, _public(e)) from None

@@ -51,7 +51,7 @@ from decklab.lib.state.memory import MemoryStore
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 RATE = (2.0, "2026-09-28")      # 1 USD = 2 AUD
 # Wave 3's profile settings (forge-trial/sim-wave3-contract.md section 17), at their defaults.
-W3_SETTINGS = {"matchup_mode": "assess", "field_budget": "standard"}
+W3_SETTINGS = {"matchup_mode": "assess"}
 BULK_DATES = {"default_cards": "2026-09-28T21:05:39.249+00:00",
               "oracle_tags": "2026-09-28T21:00:42.364+00:00"}
 
@@ -844,12 +844,12 @@ class ProfileTests(ApiTestCase):
         api.put_settings("user1", b'{"theme": "dark"}')                    # already so: no change
         api.put_settings("user1", b"{}")
         with access.viewing("matt"):                                        # the chooser names Matt
-            api.put_settings("user1", b'{"field_budget": "quick"}')
+            api.put_settings("user1", b'{"matchup_mode": "fixed"}')
         with access.using({"profile": "user1", "email": "", "remote": True}):
             api.put_settings("user1", b'{"theme": "light"}')
         got = [(c["actor"], c["via"], c["source"], c["message"]) for c in self.box.state.changes()]
         self.assertEqual(got, [("home", "home", "web", "Change User1's settings: theme, matchup_games"),
-                               ("matt", "home", "web", "Change User1's settings: field_budget"),
+                               ("matt", "home", "web", "Change User1's settings: matchup_mode"),
                                ("user1", "tunnel", "web", "Change User1's settings: theme")])
 
     def test_the_database_down(self):

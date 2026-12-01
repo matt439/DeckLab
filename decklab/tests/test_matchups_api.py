@@ -1,7 +1,6 @@
 """Tests for Deck Lab's Forge matchup answers in decklab.lib.api (Milestone 5):
-matchups(), matchup(), run_matchup() and stop_matchup() (GET /api/matchups,
-GET /api/matchup, POST /api/matchup/run and /stop), and the deck page's
-"matchups".
+matchups(), matchup() and stop_matchup(). The fixtures create pre-existing duel results
+and jobs for the history and progress readers.
 
 They run in test_api's Sandbox, whose FakeForge stands in for
 decklab.lib.forge: the contract's functions over results kept in memory, and
@@ -38,6 +37,25 @@ def body(**data):
     return json.dumps(data).encode("utf-8")
 
 
+def seed_matchup(*, profile, a, b, av=None, bv=None, games=800, mode="fixed"):
+    """Give the result readers an old pair run with the same side identity and progress as Forge."""
+    forge = api.forge_runs._forge_module()
+    owner = api._require_profile(profile)
+    key, entries, sides, lists = api._asked(forge, api._matchup_lists(forge, [(a, av), (b, bv)]))
+
+    def run(progress):
+        if mode != "fixed":
+            return forge.adaptive.run_adaptive(*entries, mode, by=owner["name"], progress=progress)
+        return forge.run(*entries, games, by=owner["name"], progress=progress)
+
+    run.entries, run.sides, run.lists = entries, sides, lists
+    run.by, run.by_id, run.mode = owner["name"], owner["id"], mode
+    run.games = games if mode == "fixed" else None
+    work = {"games": run.games, "approximate": mode != "fixed"}
+    api.forge_runs.FORGE_JOBS.submit(key, run, rerun=True, planned_work=work)
+    return api.matchup(a, av, b, bv, profile=profile)
+
+
 def one_at_a_time():
     """A matchup runner like the server's (api._forge_runner) that plays one matchup at a
     time, for tests that need one waiting behind another (the server's plays 4 at once)."""
@@ -57,10 +75,7 @@ class MatchupTestCase(ApiTestCase):
                deck_file("Elf Test", f"Deck\n{count} Llanowar Elves (FDN) 227\n"))
 
     def play(self, a=GRUUL_ID, av="target", b=ELF_TEST_ID, bv="target", profile="matt", **extra):
-        """POST /api/matchup/run: the Gruul and Elf decks by default, a set
-        number of games unless the test asks for a mode (wave 3: a profile's default mode is "assess")."""
-        extra.setdefault("mode", "fixed")
-        return api.run_matchup(body(profile=profile, a=a, av=av, b=b, bv=bv, **extra))
+        return seed_matchup(profile=profile, a=a, av=av, b=b, bv=bv, **extra)
 
     def stop(self, key, profile="user1", **extra):
         return api.stop_matchup(body(profile=profile, key=key, **extra))
@@ -339,83 +354,6 @@ class RunTests(MatchupTestCase):
         statuses = [api.matchup(key=answer["key"])["status"] for answer in answers]
         self.assertEqual(statuses, ["running"] * 4 + ["queued"])
         self.finish()
-
-    def test_asking_again_joins_the_run(self):
-        self.playing()
-        first = self.play(games=400)
-        self.assertTrue(self.forge.started.wait(WAIT))
-        # User1 asks for the same lists the other way round, with other games: one run.
-        joined = self.play(a=ELF_TEST_ID, av="target", b=GRUUL_ID, bv="target", games=3200, profile="user1")
-        self.assertEqual((joined["key"], joined["status"]), (first["key"], "running"))
-        self.assertEqual((joined["job"]["total"], joined["job"]["by"]), (400, "Matt"))
-        self.finish()
-        self.assertEqual(len(self.forge.runs), 1)
-        # Once it's over, another request plays more games of the same matchup.
-        again = self.play(games=200, profile="user1")
-        self.finish()
-        self.assertEqual(len(self.forge.runs), 2)
-        done = api.matchup(GRUUL_ID, "target", ELF_TEST_ID, "target")
-        self.assertEqual(done["result"]["games"], 600)
-        self.assertEqual([r["by"] for r in done["result"]["runs"]], ["Matt", "User1"])
-        self.assertEqual(again["key"], first["key"])
-
-    def test_games_come_from_the_profile_unless_asked(self):
-        api.put_settings("user1", b'{"matchup_games": "200"}')
-        answer = api.run_matchup(body(profile="user1", a=GRUUL_ID, b=ELF_TEST_ID, bv="target", mode="fixed"))
-        self.assertEqual(answer["default_games"], 200)
-        self.finish()
-        self.assertEqual(self.forge.runs[-1][2:], (200, "User1"))
-        self.play(games="1600")         # digits are fine too
-        self.finish()
-        self.assertEqual(self.forge.runs[-1][2], 1600)
-
-    def test_bad_runs_are_refused_and_nothing_plays(self):
-        for games in (100, 0, 801, -800, "800x", "", True, 800.0, None, [800]):
-            with self.subTest(games=games):
-                self.refused(400, self.play, games=games, contains="games must be one of")
-        self.refused(400, self.play, a="product/fdn-beginner-box/cats", contains="half of a Beginner Box")
-        self.refused(400, self.play, b=ELVES, bv="target", contains="Commander deck")
-        self.refused(400, self.play, av="foil")
-        self.refused(404, self.play, a="casual/nope")
-        self.assertApiError(403, api.run_matchup, body(a=GRUUL_ID, b=GRUUL_ID), contains="Choose who you are")
-        self.refused(403, self.play, profile="nobody", contains="Choose who you are")
-        self.assertApiError(400, api.run_matchup, body(profile="matt", a=GRUUL_ID), contains="needs b")
-        self.assertApiError(400, api.run_matchup, body(profile="matt", a=GRUUL_ID, b=GRUUL_ID, seed=1),
-                            contains="Unknown key 'seed'")
-        self.assertApiError(400, api.run_matchup, b"not json")
-        self.assertApiError(413, api.run_matchup, body(profile="matt", a=GRUUL_ID, b=GRUUL_ID, x="y" * 5000))
-        with self.box.no_index():
-            self.assertApiError(503, self.play)
-        self.assertEqual(self.forge.runs, [])
-
-    def test_forge_not_ready_is_503_with_its_reason(self):
-        self.forge.ready, self.forge.problem = False, "Java wasn't found."
-        self.assertApiError(503, self.play, contains="Java wasn't found.")
-        self.assertEqual(api.matchup(GRUUL_ID, None, ELF_TEST_ID, "target")["forge"]["ready"], False)
-        self.assertEqual(self.forge.runs, [])
-
-    def test_ten_waiting_is_busy(self):
-        runner = api._forge_runner()
-        # 4 at once (wave 2: they share the warm pool's queue), at most 10 waiting.
-        self.assertEqual((runner.max_running, runner.max_queued), (4, 10))
-        self.assertIsNot(runner, api.practice.JOBS)
-        with mock.patch.object(api.forge_runs, "FORGE_JOBS", api.jobs.Runner(max_running=1, max_queued=1)):
-            self.playing()
-            self.play()
-            self.assertTrue(self.forge.started.wait(WAIT))
-            self.play(a=ELF_TEST_ID)                                    # the Elf mirror waits
-            self.refused(503, self.play, b=GRUUL_ID, contains="10 matchups are already waiting")
-            self.play()                                                 # joining still works
-            self.finish()
-            for job in api.forge_runs.FORGE_JOBS._jobs.values():
-                self.assertTrue(job.wait(WAIT))
-
-    def test_while_the_server_stops_no_run_starts_and_it_says_why(self):
-        # Review finding API-4: it said 10 matchups were waiting.
-        api.forge_runs.FORGE_JOBS.stop()
-        error = self.refused(503, self.play)
-        self.assertEqual(error.message, "Deck Lab is stopping on the PC, so no new matchup can start.")
-        self.assertEqual(self.forge.runs, [])
 
     def test_practice_hands_dont_wait_behind_a_matchup(self):
         self.playing()

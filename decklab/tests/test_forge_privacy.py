@@ -5,7 +5,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import api, inventory, permissions, state
-from decklab.lib.api import field_page, forge_runs, guard, variant_page
+from decklab.lib.api import forge_runs, guard, variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests.test_api import GRUUL, _write
@@ -93,9 +93,6 @@ class SavedVisibilityTests(MatchupTestCase):
         with mock.patch.object(guard, "public_deck_spaces", return_value={"home"}), _as("user2"):
             self.assertEqual(api.matchups()["results"], [])
             self.assertApiError(404, lambda: api.matchup(key=key))
-            note = {"opponents": [], "last_run": {"deck": {"id": "casual/gone", "title": "Private retired title"}}}
-            shown, _, _ = field_page._seen_field(note, [], forge_runs._Seen())
-            self.assertIsNone(shown["last_run"])
         with _as("user1"):
             self.assertEqual(api.matchups()["results"][0]["sides"][0]["title"], "Private retired title")
 

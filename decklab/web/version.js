@@ -291,7 +291,6 @@ function renderSimulations(s) {
   state.simulations = s;
   for (const summary of document.querySelectorAll("[data-simulation-policy]")) drawSimulationPolicy(summary);
   syncRunControls();
-  if (typeof syncEditorForgeSummary === "function") syncEditorForgeSummary();
   const loading = $("#sim-loading");
   if (loading) loading.hidden = true;
   const box = $("#sim-settings");

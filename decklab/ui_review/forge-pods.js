@@ -58,6 +58,7 @@ run('forge-pods', async review => {
         assert.equal(url.origin,review.origin,'Only the owned fixture origin may be intercepted');
         if(url.pathname==='/api/forge/pods') {
           assert.equal(request.method(),'GET');
+          if (spec.mode !== 'partial') assert.equal(url.searchParams.get('deck'), SIDES[0].id);
           if(stage==='running' && finish) stage='done';
           return route.fulfill({status:200,json:answer(spec.mode,stage)});
         }
@@ -82,12 +83,8 @@ run('forge-pods', async review => {
           done:4,total:16,ahead:0,sides:null,by:'Matt',may_stop:true,link:'#/forge-pods?key='+KEY,
         }]:[]}});
       });
-      const fromDeck = spec.mode === 'ready' && spec.width === 393 && spec.theme === 'light';
+      const fromDeck = spec.mode !== 'partial';
       if (fromDeck) {
-        await page.route('**/api/field/group?*', route => route.fulfill({json:{
-          status:'none', deck:SIDES[0], format:'Commander', choices:[], chosen:[], opponents:[], budgets:{},
-          max_opponents:12, forge:{ready:true},
-        }}));
         await page.goto(review.pageUrl(review.config.ready.routes.commander,spec.theme), {waitUntil:'domcontentloaded'});
         await page.getByRole('tab',{name:'Analysis',exact:true}).click();
         const tests = page.locator('.deck-tests');
@@ -95,13 +92,16 @@ run('forge-pods', async review => {
         for (const name of ['Test this deck','Test this change','Four-player Commander pod','XMage cross-check (1v1)']) {
           await tests.getByRole('heading',{name,exact:true}).waitFor();
         }
-        await tests.getByRole('link',{name:'Choose a pod',exact:true}).click();
+        await tests.getByRole('button',{name:'Choose a pod',exact:true}).click();
       } else {
         await page.goto(review.pageUrl('/#/forge-pods'+(spec.mode==='partial'?'?key='+KEY:''),spec.theme),
           {waitUntil:'domcontentloaded'});
       }
-      await page.getByRole('heading',{name:'Choose the pod',exact:true}).waitFor();
-      if (fromDeck) assert.equal(await page.locator('#fp-deck-0').inputValue(), SIDES[0].id+'|target');
+      await page.getByRole('heading',{name:fromDeck?'Choose the pod':'Resume this pod',exact:true}).waitFor();
+      if (fromDeck) {
+        assert.equal(await page.locator('#fp-deck-0').inputValue(), SIDES[0].id+'|target');
+        assert(await page.locator('#fp-deck-0').isDisabled());
+      }
       await page.evaluate(() => document.fonts.ready);
       if(spec.mode==='ready') {
         const active=page.locator('[aria-labelledby="fp-running-heading"]');
@@ -128,7 +128,7 @@ run('forge-pods', async review => {
         assert((await page.locator('.fp-results').innerText()).includes('2 clock stops'));
         assert((await page.locator('.fp-results').innerText()).includes('1 failed batch'));
       } else {
-        for(let index=0;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
+        for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
         const start=page.getByRole('button',{name:'Start',exact:true});
         assert(await start.isDisabled());assert.equal(starts,0);
         await page.getByRole('button',{name:'Check this pod',exact:true}).click();

@@ -61,7 +61,7 @@ const libraryAnswerOwners = new WeakMap();
 
 /** All saved-data changes invalidate the same cache group; an old in-flight answer cannot refill it. */
 function invalidateLibrary() {
-  state.library = null; state.libraryForge = null; state.libraryGauntlet = null;
+  state.library = null; state.libraryGauntlet = null;
   state.libraryEpoch = (state.libraryEpoch || 0) + 1;
 }
 
@@ -470,7 +470,6 @@ const ROUTES = [
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: (profile, may) => seesHomeInventory(may) },
-  { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more", task: "Play and prepare" },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
   { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
   { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
@@ -489,9 +488,9 @@ const ROUTES = [
   { path: "compare", label: "Compare decks", h1: "Compare decks", title: "Compare decks", parent: "library" },
   { path: "variant", label: "Test of a change", h1: "Test of a change", title: "Test of a change", parent: "deck" },
   { path: "receipt", label: "Receive delivery", h1: "Receive delivery", title: "Receive delivery", parent: "shopping" },
-  { path: "matchup", label: "Matchup", h1: "Matchup", title: "Matchup", parent: "matchups" },
+  { path: "matchup", label: "Matchup", h1: "Matchup", title: "Matchup", parent: "deck" },
   { path: "forge-pods", label: "Simulate a four-player pod", h1: "Four-player Commander simulations",
-    title: "Four-player Commander simulations", parent: "matchups" },
+    title: "Four-player Commander simulations", parent: "deck" },
 ];
 
 /** The route of a path ("library", "deck", ...); the library's for an unknown one, as route() shows it. */

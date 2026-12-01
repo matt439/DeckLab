@@ -89,30 +89,69 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes.length,1,'an obsolete plan cannot start new choices');
         """)
 
-    def test_analysis_preselects_only_a_visible_matching_list_in_seat_one(self):
+    def test_analysis_opens_the_scoped_chooser_with_its_deck_fixed_in_seat_one(self):
         self.run_js(r"""
           const deckSummary={id:choices[2].id,kind:'commander'};
-          const alternative={...choices[2],version:'owned'};
-          const link=deckPodLink({summary:deckSummary,version:'owned'}).querySelector('a');
           assert.equal(deckPodLink({summary:{...deckSummary,kind:'casual'},version:'target'}),null);
-          location.hash=link.getAttribute('href');
-          const query=new URLSearchParams(location.hash.split('?')[1]);
-          assert.equal(query.get('deck'),deckSummary.id);assert.equal(query.get('v'),'owned');
-          readAnswer=packet({choices:[...choices,alternative]});
-          await showForgePods(query,routeToken);await settle();
-          const back=main.querySelector('.crumbs').querySelector('a');
-          assert.equal(back.getAttribute('href'),deckHref(deckSummary.id,'owned')+'&tab=analysis&part=pod');
-          same(main.querySelectorAll('.fp-deck').map(select=>select.value),[fpChoiceKey(alternative),'','','']);
-          assert(blocked(button('Start')));
-          readAnswer=packet();await showForgePods(query,routeToken);await settle();
+          location.hash=deckHref(deckSummary.id)+'&tab=analysis';
+          deckScreen={view:{tab:'analysis'}};
+          main.append(deckPodLink({summary:deckSummary,version:'target'}));
+          readAnswer=packet({results:[result]});assert.equal(calls.length,0);
+          button('Choose a pod').click();await settle();
+          assert.equal(calls[0].path,'/api/forge/pods?deck=commander%2Fc');
+          same(main.querySelectorAll('.fp-deck').map(select=>select.value),[fpChoiceKey(choices[2]),'','','']);
+          assert(main.querySelector('#fp-deck-0').disabled);assert(blocked(button('Start')));
+          const saved=main.querySelector('.fp-history').querySelector('a');
+          assert.equal(saved.getAttribute('href'),fpHref(key,choices[2].id));
+          readAnswer=packet({choices:choices.filter(deck=>deck.id!==choices[2].id)});
+          await [...embeddedMatchupWatchers][0].refresh();
           same(main.querySelectorAll('.fp-deck').map(select=>select.value),['','','','']);
           assert(blocked(button('Start')));same(writes,[]);
+        """)
+
+    def test_embedded_pod_start_keeps_a_reloadable_deck_address(self):
+        self.run_js(r"""
+          const deck={summary:{id:choices[0].id,kind:'commander'},version:'target'};
+          location.hash=fpDeckHref(deck.summary.id);deckScreen={view:{tab:'analysis',part:'pod'}};
+          readAnswer=packet();main.append(deckPodLink(deck));await settle();
+          for(let seat=1;seat<4;seat++)choose(seat,seat);
+          const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
+          writeAnswers=[planned(),running];button('Check this pod').click();await settle();
+          button('Start').click();await settle();assert.equal(writes.length,2);
+          const query=new URLSearchParams(location.hash.split('?')[1]);
+          assert.equal(query.get('pod'),key);assert.equal(query.get('part'),'pod');
+          assert.equal(query.get('id'),deck.summary.id);
+          stopMatchupRefresh();clear(main);readAnswer=running;
+          main.append(deckPodLink(deck));await settle();
+          assert.equal(calls.at(-1).path,'/api/forge/pods?key='+key+'&deck=commander%2Fa');
+          assert(main.querySelector('.fp-live').textContent.includes('3 of 16'));
+          assert(button('Stop'));assert.equal(writes.length,2);
+        """)
+
+    def test_start_finishing_on_cards_keeps_the_tab_and_follows_the_run_on_return(self):
+        self.run_js(r"""
+          const deck={summary:{id:choices[0].id,kind:'commander'},version:'target'};
+          location.hash=fpDeckHref(deck.summary.id);deckScreen={view:{tab:'analysis',part:'pod'}};
+          readAnswer=packet();main.append(deckPodLink(deck));await settle();
+          for(let seat=1;seat<4;seat++)choose(seat,seat);
+          let reply;writeAnswers=[planned(),()=>new Promise(resolve=>{reply=resolve;})];
+          button('Check this pod').click();await settle();button('Start').click();await settle();
+          deckScreen.view={tab:'cards'};location.hash=deckHref(deck.summary.id);
+          const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
+          reply(running);await settle();assert.equal(location.hash,deckHref(deck.summary.id));
+          deckScreen.view={tab:'analysis'};location.hash+='&tab=analysis';
+          readAnswer=planned({status:'running',job:{done:5,total:16,may_stop:true}});
+          await [...embeddedMatchupWatchers][0].refresh();
+          assert(main.querySelector('.fp-live').textContent.includes('5 of 16'));
+          assert.equal(calls.at(-1).path,'/api/forge/pods?key='+key+'&deck=commander%2Fa');
+          assert(button('Stop'));assert.equal(writes.length,2);
         """)
 
     def test_one_saved_deck_can_review_and_start_against_published_precons(self):
         self.run_js(r"""
           await draw(preconPacket());selectLineup();choose(0,0);
           assert.equal(writes.length,0);
+          assert(main.textContent.includes('awaiting qualification on the installed Forge engine'));
           assert(!main.querySelector('#fp-deck-0').parentNode.hidden);
           assert(main.querySelectorAll('.fp-deck').slice(1).every(node=>node.parentNode.hidden));
           assert(blocked(button('Start')));
@@ -154,8 +193,7 @@ class ForgePodsUiTests(unittest.TestCase):
             result:saved,results:[{...saved,key:otherKey}]}));
           location.hash='#/forge-pods?key='+key;
           await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
-          assert.equal(main.querySelector('#fp-lineup').value,lineup.id);
-          assert.equal(main.querySelector('#fp-deck-0').value,choices[0].id+'|target');
+          assert(!main.querySelector('#fp-lineup'));assert(!main.querySelector('#fp-deck-0'));
           assert(blocked(button('Start')));assert.equal(writes.length,0);
           const loaded=main.querySelector('.fp-results');
           for(const deck of preconSides)assert(loaded.textContent.includes(deck.title));
@@ -338,7 +376,7 @@ class ForgePodsUiTests(unittest.TestCase):
             result:{...result,games:32,planned:32,completed:9,remaining:23}});
           location.hash='#/forge-pods?key='+key;
           await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
-          assert.equal(main.querySelector('.fp-games').value,'32');
+          assert(!main.querySelector('select'));assert(main.textContent.includes('32-game sample'));
           writeAnswers=[planned({plan:{key,games:32,completed:9,remaining:23}}),
             planned({status:'queued',job:{status:'queued',done:9,total:32,may_stop:true}})];
           button('Check this pod').click();await settle();
@@ -349,6 +387,18 @@ class ForgePodsUiTests(unittest.TestCase):
           assert.equal(writes[1].path,'/api/forge/pods/run');
           assert.equal(writes[1].body.games,32);assert.equal(writes[1].body.expected_key,key);
           assert(main.querySelector('.fp-live').textContent.includes('9 of 32'));
+        """)
+
+    def test_saved_run_cannot_resume_a_different_set_of_lists(self):
+        self.run_js(r"""
+          readAnswer=packet({key,sides:result.sides,status:'done',result});
+          location.hash=fpHref(key);
+          await showForgePods(new URLSearchParams('key='+key),routeToken);await settle();
+          assert(!main.querySelector('select'));assert(main.textContent.includes('Resume this pod'));
+          writeAnswers=[planned({key:otherKey})];button('Check this pod').click();await settle();
+          assert(main.textContent.includes('saved lists or Forge engine have changed'));
+          assert(main.querySelector('.fp-results').textContent.includes('40%'));
+          assert(blocked(button('Start')));assert.equal(writes.length,1);
         """)
 
     def test_complete_checked_sample_has_no_start_write(self):

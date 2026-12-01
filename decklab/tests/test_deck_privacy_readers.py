@@ -11,8 +11,7 @@ missing one (404 "No deck <id>"), checked before any 403 or 409.
   without its revisions being read.
 - ForgeFilterTests: GET /api/matchups (and ?running=1) and /api/matchup only with results and runs
   whose every side the viewer sees, names from other spaces as "someone", an admin's anonymous
-  items, only an admin stopping a run, and a field run or test of another space's deck with the
-  same list (its job, last run and budgets, and the via of a matchup it plays) never shown.
+  items, and a gauntlet run on the same cards in another space.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_deck_privacy_readers
 """
@@ -20,8 +19,8 @@ import json
 import types
 from unittest import mock
 
-from decklab.lib import access, api, inventory, jobs, permissions, state
-from decklab.lib.api import commits, cover, field_page, forge_runs, guard, history, opponents, rename, retirement
+from decklab.lib import access, api, inventory, permissions, state
+from decklab.lib.api import commits, cover, gauntlet_page, forge_runs, guard, history, opponents, rename, retirement
 from decklab.lib.api import variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
@@ -36,7 +35,6 @@ USER1 = {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "
 USER2 = {"id": "user2", "name": "User2", "role": "member", "space": "user2"}
 RETIRED = "casual/retired-test"
 MISSING = "casual/never-was"
-HIDDEN = "User2's hidden list"
 R_DECK_ID = "user2/casual/r-elves"
 
 
@@ -122,7 +120,7 @@ class ReaderTests(_Hidden):
         return ((history.deck_history,), (history.deck_revision, "1"), (history.deck_revision, "999"),
                 (history.deck_revision, "1", "owned"), (history.retired_record,), (opponents.opponents_view,),
                 (rename.rename_view,), (retirement.retirement_view,), (api.variant_tests,), (api.goldfish,),
-                (api.field_view,), (cover.cover_cards,))
+                (gauntlet_page.gauntlet_view,), (cover.cover_cards,))
 
     def test_a_home_deck_is_a_missing_one_to_user2(self):
         for call, *rest in self.readers():
@@ -255,17 +253,21 @@ class ForgeFilterTests(MatchupTestCase):
             self.assertEqual(api.matchups()["running"], [])
         with _as("matt"):
             item, = api.matchups(running=True)["running"]
-            self.assertEqual(item, {"key": key, "kind": "matchup", "title": "A run of one of User2's decks", "by": "someone",
+            handle = item["key"]
+            self.assertRegex(handle, r"^stop:[0-9a-f]{32}$")
+            self.assertEqual(item, {"key": handle, "kind": "matchup", "title": "A run of one of User2's decks", "by": "someone",
                                     "done": item["done"], "total": item["total"], "link": None,
                                     "status": item["status"], "ahead": item["ahead"], "sides": None, "hidden": True,
                                     "may_stop": True})
             self.assertNotIn(R_DECK_ID, json.dumps(item))
+            self.assertNotIn(key, json.dumps(item))
         # Its own space may stop it; an admin may stop an anonymous system item too.
         with _as("user2"):
             self.assertTrue(api.matchups(running=True)["running"][0]["may_stop"])
         with _as("matt"):
-            answer = api.stop_matchup(body(profile="matt", key=key))
-        self.assertEqual(answer, {"key": key, "stopped": True, "hidden": True})
+            self.assertApiError(404, api.stop_matchup, body(profile="matt", key=key))
+            answer = api.stop_matchup(body(profile="matt", key=handle))
+        self.assertEqual(answer, {"key": handle, "stopped": True, "hidden": True})
         self.finish()
         with _as("user2"):            # who stopped it is in another space: "someone"
             notice = api.matchup(key=key)["notice"]
@@ -281,142 +283,20 @@ class ForgeFilterTests(MatchupTestCase):
                                              "job": {"cancelled_by": "someone"}, "title": "User2"})
         self.assertEqual(forge_runs._Seen(None).mask(answer), answer)       # a script is told every name
 
-    def test_the_field_shows_only_the_opponents_it_sees(self):
-        found = {"opponents": [{"id": GRUUL_ID, "games": 300}, {"id": R_DECK_ID, "games": 10}],
-                 "average": {"value": 0.5}, "rating": {"value": 1}, "notes": ["Not rated against Elves"],
-                 "coverage": {"with_floor": 1, "of": 2}}
-        fields = [{"id": GRUUL_ID}, {"id": "product/fdc-test-precon"}, {"id": R_DECK_ID}]
-        out, lists, whole = field_page._seen_field(found, fields, forge_runs._Seen(USER1))
-        self.assertEqual([o["id"] for o in out["opponents"]], [GRUUL_ID])
-        self.assertEqual((out["average"], out["rating"], out["notes"], out["coverage"], whole),
-                         (None, None, [], {"with_floor": 1, "of": 1}, False))
-        self.assertEqual([e["id"] for e in lists], [GRUUL_ID, "product/fdc-test-precon"])
-        home = dict(found, opponents=found["opponents"][:1])
-        out, lists, whole = field_page._seen_field(home, fields[:2], forge_runs._Seen(MATT))
-        self.assertIs(out, home)                    # nothing left out: as it was
-        self.assertTrue(whole)
-        out, lists, whole = field_page._seen_field(found, fields, forge_runs._Seen(USER2))
-        self.assertEqual(([o["id"] for o in out["opponents"]], [e["id"] for e in lists]), ([R_DECK_ID], [R_DECK_ID]))
-
-    def test_the_overview_s_pilot_counts_only_results_the_viewer_sees(self):
-        # GET /api/field?pilot=1 (E1-S12) hands forge.list_ai the request viewer's keep: a home
-        # result counts for User1, one with User2's deck on the other side doesn't, and User2
-        # (whose own list is shown) sees neither.
-        from decklab.tests.test_field_api import FakeFieldPart
-        self.forge.field = FakeFieldPart(self.forge)
-        self.forge.estimate = types.SimpleNamespace(minutes=lambda pairs: None)
-        gruul = {"card_sha": "a" * 64, "seen_as": [{"id": GRUUL_ID, "version": "target", "title": "Gruul Test"}]}
-        home = {"sides": [gruul, {"card_sha": "b" * 64,
-                                  "seen_as": [{"id": GRUUL_ID, "version": "owned", "title": "Gruul Test"}]}]}
-        mixed = {"sides": [gruul, {"card_sha": "c" * 64,
-                                   "seen_as": [{"id": R_DECK_ID, "version": "target", "title": HIDDEN}]}]}
-        kept = []
-
-        def list_ai(sections, kind, results_dir=None, pilot=None, *, keep=None):
-            kept.append([keep(home), keep(mixed)])
-            return {"pilot": {"poor": True, "why": "cards", "cards": []}}
-        with mock.patch.object(self.forge, "list_ai", list_ai):
-            with _as("user1"):
-                answer = api.field_view(GRUUL_ID, "target", pilot=True)
-            with _as("user2"):
-                api.field_view(R_DECK_ID, "target", pilot=True)
-        self.assertEqual(answer["pilot"]["poor"], True)
-        self.assertEqual(kept, [[True, False], [False, False]])
-        self.assertNotIn(HIDDEN, json.dumps(answer))
-
-    def test_a_last_run_of_another_space_s_deck_isnt_shown(self):
-        # The last run's note is kept by the list's card_sha: a home deck's, for User2's copy of its list.
-        last = {"deck": {"id": GRUUL_ID, "title": "Gruul Test"}, "per_opponent": {"k": 4}, "dropped": {}}
-        found = {"opponents": [{"id": R_DECK_ID, "games": 4}], "last_run": last, "notes": []}
-        out, _, whole = field_page._seen_field(found, [], forge_runs._Seen(USER2))
-        self.assertEqual((out["last_run"], whole), (None, True))
-        out, _, _ = field_page._seen_field(found, [], forge_runs._Seen(USER1))   # every opponent hidden
-        self.assertIsNone(out["last_run"])
-        mine = dict(found, last_run=dict(last, deck={"id": R_DECK_ID, "title": "User2 Elves"}))
-        out, _, _ = field_page._seen_field(mine, [], forge_runs._Seen(USER2))
-        self.assertEqual(out["last_run"]["deck"]["id"], R_DECK_ID)
-
-    def field_answer(self, who, entry_id, opponents):
-        """field_page._answer as who, for a deck entry_id whose list (card_sha) a home field run of
-        Gruul Test is playing, against a field of opponents."""
-        detail = {"deck": {"id": GRUUL_ID, "title": "Gruul Test"}, "pairs": {"k": {"opponent": {"id": GRUUL_ID}}}}
-        job = types.SimpleNamespace(key="field:" + "a" * 64 + ":Constructed", cancelled_by=None,
-                                    fn=types.SimpleNamespace(entry={"id": GRUUL_ID, "title": "Gruul Test"}, by="Matt"))
-        snap = {"status": jobs.RUNNING, "detail": detail, "ahead": 0, "progress": {"done": 1, "total": 2},
-                "seconds": 3, "error": None}
-        found = {"deck": {"id": entry_id}, "format": "Constructed",
-                 "opponents": [{"id": o, "games": 0} for o in opponents],
-                 "last_run": {"deck": {"id": GRUUL_ID, "title": "Gruul Test"}}, "notes": []}
-        planned = {"pairs": [], "per_opponent": 5, "new_games": 5 * len(opponents)}
-        forge = types.SimpleNamespace(
-            field=types.SimpleNamespace(view=lambda e, **kw: found, field_lists=lambda fmt, **kw: [], BUDGETS=("quick",),
-                                        plan=lambda e, b, **kw: planned),
-            estimate=types.SimpleNamespace(minutes=lambda pairs: (1, 2)), ForgeError=ValueError,
-            fmt_for=lambda kind: "Constructed", page_kind=lambda deck_id: "casual", status=lambda: {"ready": True})
-        entry = {"id": entry_id, "card_sha": "a" * 64, "kind": "casual", "title": "Copy", "version": "target"}
-        with mock.patch.object(forge_runs.COORD_JOBS, "get", return_value=job), \
-                mock.patch.object(forge_runs.COORD_JOBS, "snapshot", return_value=snap), _as(who):
-            return field_page._answer(forge, {"id": entry_id}, entry)
-
-    def test_a_field_run_of_the_same_list_in_another_space_isnt_shown(self):
-        out = self.field_answer("user2", R_DECK_ID, [R_DECK_ID])
-        self.assertEqual((out["status"], out["job"], out["last_run"]), ("none", None, None))
-        self.assertNotIn("Gruul", json.dumps(out))
-        self.assertEqual(out["budgets"]["quick"]["new_games"], 5)          # his own field: its budgets
-        out = self.field_answer("user1", GRUUL_ID, [GRUUL_ID])            # home's own run: as it was
-        self.assertEqual((out["status"], out["job"]["deck"]["id"]), (jobs.RUNNING, GRUUL_ID))
-        self.assertEqual(out["last_run"]["deck"]["id"], GRUUL_ID)
-
-    def test_a_hidden_field_s_budgets_arent_given(self):
-        # Planned over every opponent, the budgets would tell how many decks the hidden field has.
-        out = self.field_answer("user2", R_DECK_ID, [GRUUL_ID, "casual/other"])
-        self.assertEqual((out["opponents"], out["budgets"]), ([], {}))
-
-    def stop_field(self, who, deck_id, job_deck):
-        """(answer or ApiError, cancels) of POST /api/field/stop as who for deck_id, while a field
-        run of job_deck (the same list: one card_sha, so one key) plays."""
-        cancels = []
-        job = types.SimpleNamespace(key="k", cancelled_by=None, wait=lambda seconds: True,
-                                    fn=types.SimpleNamespace(entry={"id": job_deck, "title": "Elves"}, by="Matt"))
-        snap = {"status": jobs.RUNNING, "detail": {"deck": {"id": job_deck}, "pairs": {}}, "ahead": 0,
-                "progress": {"done": 1, "total": 2}, "seconds": 3, "error": None}
-        forge = types.SimpleNamespace(
-            field=types.SimpleNamespace(view=lambda e, **kw: {"opponents": [], "format": "Constructed", "notes": []},
-                                        field_lists=lambda fmt, **kw: [], BUDGETS=("quick",),
-                                        plan=lambda e, b, **kw: {"pairs": [], "per_opponent": 5, "new_games": 0}),
-            estimate=types.SimpleNamespace(minutes=lambda pairs: (1, 2)), ForgeError=ValueError,
-            fmt_for=lambda kind: "Constructed", page_kind=lambda d: "casual", status=lambda: {"ready": True})
-        entry = {"id": deck_id, "card_sha": "a" * 64, "kind": "casual", "title": "Elves", "version": "target"}
-        with mock.patch.object(forge_runs, "_forge_module", return_value=forge),                 mock.patch.object(field_page, "_field_entry", return_value=({"id": deck_id}, entry)),                 mock.patch.object(field_page, "job_key", return_value="k"),                 mock.patch.object(forge_runs.COORD_JOBS, "get", return_value=job if guard._target_deck(deck_id)[1] == guard._target_deck(job_deck)[1] else None),                 mock.patch.object(forge_runs.COORD_JOBS, "snapshot", return_value=snap),                 mock.patch.object(forge_runs.COORD_JOBS, "cancel",
-                                  side_effect=lambda key, by: cancels.append((key, by)) or True), _as(who):
-            try:
-                return field_page.stop_field(body(profile=who, id=deck_id)), cancels
-            except api.ApiError as e:
-                return e, cancels
-
-    def test_an_admin_stops_a_field_run_by_a_deck_he_sees_only(self):
-        answer, cancels = self.stop_field("matt", GRUUL_ID, GRUUL_ID)
-        self.assertNotIsInstance(answer, api.ApiError)
-        self.assertEqual(cancels, [("k", "Matt")])
-        # User2's deck is a missing one to Matt the admin: the same 404, nothing stopped.
-        error, cancels = self.stop_field("matt", R_DECK_ID, R_DECK_ID)
-        missing = guard.no_deck(R_DECK_ID)
-        self.assertEqual((error.status, error.message, error.extra, cancels),
-                         (missing.status, missing.message, missing.extra, []))
-        # His own deck, but the run playing its list is another space's: not stopped from here.
-        answer, cancels = self.stop_field("matt", GRUUL_ID, R_DECK_ID)
-        self.assertNotIsInstance(answer, api.ApiError)
-        self.assertEqual((cancels, answer["job"], answer["status"]), ([], None, "none"))
-        # A member can stop a run of its own space; a hidden deck's 404 still comes first.
-        answer, cancels = self.stop_field("user1", GRUUL_ID, GRUUL_ID)
-        self.assertNotIsInstance(answer, api.ApiError)
-        self.assertEqual(cancels, [("k", "User1")])
-        error, _ = self.stop_field("user1", R_DECK_ID, R_DECK_ID)
-        self.assertEqual(error.status, 404)
+    def test_gauntlet_job_for_identical_cards_in_another_space_is_hidden(self):
+        entry = {"id": GRUUL_ID, "card_sha": "a" * 64}
+        other = {**entry, "id": R_DECK_ID}
+        sample = "sample:0123456789ab"
+        job = types.SimpleNamespace(key=gauntlet_page.job_key(entry, sample),
+                                    fn=types.SimpleNamespace(entry=entry))
+        self.assertNotEqual(job.key, gauntlet_page.job_key(other, sample))
+        with mock.patch.object(forge_runs.COORD_JOBS, "active", return_value=[job]), \
+                mock.patch.object(forge_runs.COORD_JOBS, "get", return_value=None), _as("user2"):
+            self.assertEqual(gauntlet_page._find_job(other, sample, forge_runs._Seen()), (None, None))
 
     def test_a_matchup_played_by_a_hidden_coordinator_doesnt_name_it(self):
-        via = {"kind": "field", "job": "field:" + "a" * 64 + ":Constructed", "title": "Field run of Gruul Test",
-               "link": f"#/deck?id={GRUUL_ID}&v=target&part=field", "by": "Matt"}
+        via = {"kind": "gauntlet", "job": "gauntlet:home:example", "title": "Test of Gruul Test",
+               "link": f"#/deck?id={GRUUL_ID}&tab=analysis&part=gauntlet", "by": "Matt"}
         found = {"pair": {"done": 2, "wins": 1, "other": 0, "total": 4}, "snap": {"seconds": 1}, "deck_sha": None,
                  "via": via}
         shown = forge_runs._coord_progress(found, "b" * 64)

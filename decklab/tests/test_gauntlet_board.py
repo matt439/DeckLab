@@ -1,33 +1,18 @@
-"""Tests for the Testing page's Popular decks board (E3-S35): GET /api/gauntlet/board
-(api/gauntlet_board.board_view), and forge.gauntlet's stamps and noted that its caches go by.
-
-They run in test_gauntlet_api's sandbox (test_api_permissions' roles and spaces: home's casual Gruul Test,
-Commander Elf Commander and products, User2's own R Elves), with a FakeGauntlet whose view gives each
-list and opponent its own games and whose stamps change when a list's games do. The board reads saved
-games only: it never plans, estimates, saves a sample or plays. No Forge game, network, database or real
-catalogue is used.
-
-Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_gauntlet_board
-"""
+"""Cached standard-opponent figures, historical results and deck visibility for the library."""
 import json
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import feature_routes
-from decklab.lib.api import gauntlet_board, gauntlet_page, guard, library_gauntlet
+from decklab.lib.api import forge_runs, gauntlet_board, gauntlet_page, guard, library_gauntlet
 from decklab.lib.forge import gauntlet as real_gauntlet       # before any sandbox stands in for forge
 from decklab.tests.test_api import GRUUL as GRUUL_TEXT, _write
-from decklab.tests.test_gauntlet_api import (ELVES, GRUUL, POPULAR, R_ELVES, SAMPLE, WAIT, FakeGauntlet,
+from decklab.tests.test_gauntlet_api import (ELVES, GRUUL, POPULAR, R_ELVES, SAMPLE, FakeGauntlet,
                                              GauntletApiTestCase)
 
 IDS = [p[0] for p in POPULAR]
 TWO = "casual/gruul-two"
-ROW_KEYS = {"deck", "state", "problem", "overall", "played", "of", "games", "updated", "hardest", "before",
-            "older", "notes", "playing", "trial"}
-
-
 class BoardGauntlet(FakeGauntlet):
     """FakeGauntlet whose view gives each list (card_sha) the games in self.per {card_sha: {opponent id:
     rate}} (100 games each), counting views; stamps follow self.per, has_notes self.notes, noted
@@ -89,7 +74,9 @@ class BoardTestCase(GauntletApiTestCase):
         self.forge.estimate.minutes = never
 
     def board(self, who="matt", fmt="constructed"):
-        return self.call(who, gauntlet_board.board_view, fmt)
+        with self.as_(who):
+            _, rows, notes = gauntlet_board.standing(fmt, self.forge, self.g, forge_runs._Seen())
+        return {"rows": rows, "notes": notes}
 
     def sha(self, deck_id):
         with self.as_("matt"):
@@ -127,22 +114,10 @@ class BoardEvidenceTests(BoardTestCase):
             self.assertEqual((row["state"], row["played"], row["of"], row["games"]), ("done", 20, 20, 2000))
             self.assertEqual(row["overall"], {"rate": None, "low": None, "high": None,
                                               "rate_unavailable": "not_meaningful"})
-        self.assertIsNone(rows[GRUUL]["hardest"])
         self.assertEqual((rows[TWO]["state"], rows[TWO]["games"], rows[TWO]["overall"]), ("untested", 0, None))
 
 
 class BoardPrivacyTests(BoardTestCase):
-
-    def test_the_route_answers_200(self):
-        handler = mock.Mock(command="GET")
-        handler._query.return_value = {"format": "constructed"}
-        with mock.patch.object(gauntlet_board, "board_view", return_value={"rows": []}) as called:
-            self.assertTrue(feature_routes.dispatch(handler, ["gauntlet", "board"], {}))
-        called.assert_called_once_with(format="constructed")
-        handler._send_json.assert_called_once_with(200, {"rows": []})
-
-    def test_another_format_is_refused(self):
-        self.assertEqual(self.board("matt", "modern"), 400)
 
     def test_each_viewer_sees_only_their_own_decks(self):
         home, member = self.board("matt"), self.board("user2")
@@ -173,87 +148,23 @@ class BoardPrivacyTests(BoardTestCase):
         self.assertNotIn(ELVES, found)
         self.assertEqual(self.board("matt", "commander")["rows"], [])     # the fake has no Commander decks
 
-    def test_build_command_is_for_admins_only(self):
-        self.g.built = False
-        admin, member = self.board("matt"), self.board("user1")
-        self.assertEqual((admin["state"], member["state"]), ("no_catalogue", "no_catalogue"))
-        self.assertEqual(admin["build_command"], "python -m decklab.lib.forge gauntlet build --format constructed")
-        self.assertIsNone(member["build_command"])
-        self.assertEqual(member["rows"], [])
-
-    def test_the_board_says_when_the_list_was_built(self):
-        # E3-S43: the catalogue's build time, short sha and age, to every viewer (public data), never cached.
-        self.g.built = False
-        self.assertIsNone(self.board("matt")["catalogue"])
-        self.g.built = True
-        for who in ("matt", "user1", "user2"):
-            found = self.board(who)["catalogue"]
-            self.assertEqual(set(found), {"built", "sha", "age_days", "old"})
-            self.assertEqual((found["built"], found["sha"]), ("2026-11-01T00:00:00", "cccccccc"))
-        stamp = {"built": "2026-01-01T00:00:00+00:00", "sha": "12345678", "age_days": 313, "old": True}
-        with mock.patch.object(gauntlet_page, "catalogue_stamp", return_value=stamp):
-            self.assertEqual(self.board("matt")["catalogue"], stamp)      # the kept rows don't keep it
-
-    def test_no_inventory_fields_and_no_file_path(self):
-        self.g.per = {self.sha(GRUUL): {i: 0.5 for i in IDS}}
-        found = self.board("matt")
-        self.assertEqual(set(found), {"format", "state", "build_command", "catalogue", "sample", "default_budget",
-                                      "note", "notes", "rows"})
-        for row in found["rows"]:
-            self.assertEqual(set(row), ROW_KEYS)
-            self.assertEqual(set(row["deck"]), {"id", "title", "kind", "version", "card_sha"})
-        text = json.dumps(found, allow_nan=False)
-        for word in ("owned", "missing", "status", "versions", "revision", "secret"):
-            self.assertNotIn(f'"{word}"' if word != "secret" else word, text)
-
-    def test_playing_never_names_who_started_it(self):
-        self.set_mode("everyone")
-        self.playing()
-        # Only the explicit start plans its recovery manifest; the read below must not plan.
-        with mock.patch.object(self.g, "plan", wraps=FakeGauntlet.plan.__get__(self.g)) as plan:
-            self.assertIsInstance(self.run_as("matt", GRUUL), dict)
-        plan.assert_called_once()
-        self.assertTrue(self.g.started.wait(WAIT))
-        row = next(r for r in self.board("user1")["rows"] if r["deck"]["id"] == GRUUL)
-        self.assertEqual(row["playing"], {"status": "running", "done": 50, "total": 200, "standard": True})
-        self.assertNotIn("Matt", json.dumps(self.board("user1")))
-        self.finish()
-        row = next(r for r in self.board("user1")["rows"] if r["deck"]["id"] == GRUUL)
-        self.assertIsNone(row["playing"])
-        self.assertEqual(self.g.runs[0][1], SAMPLE)
-
-
 class BoardRowTests(BoardTestCase):
 
-    def test_rows_untested_partial_and_done_and_their_order(self):
+    def test_untested_partial_and_complete_results(self):
         sha = self.sha(GRUUL)
         found = self.board("matt")
         row = next(r for r in found["rows"] if r["deck"]["id"] == GRUUL)
         self.assertEqual((row["state"], row["played"], row["of"], row["overall"]), ("untested", 0, 3, None))
-        self.assertEqual(found["sample"], {"id": SAMPLE, "size": 24, "tiers": ["medium", "hard"]})
-        self.assertEqual(found["default_budget"], "fixed:100")
-        self.assertIn("not a rating", found["note"])
         self.g.per = {sha: {IDS[0]: 0.4}}
         self.saved_game()
         row = next(r for r in self.board("matt")["rows"] if r["deck"]["id"] == GRUUL)
         self.assertEqual((row["state"], row["played"], row["games"]), ("partial", 1, 100))
         self.assertEqual(row["overall"], {"rate": 0.4, "low": 0.3, "high": 0.5})
-        self.assertEqual(row["hardest"]["title"], IDS[0].rsplit("/", 1)[1])
-        self.assertNotIn("file", row["hardest"]["source"])
         self.g.per = {sha: {i: 0.6 for i in IDS}}
         self.saved_game()
         found = self.board("matt")
-        self.assertEqual(found["rows"][0]["deck"]["id"], GRUUL)        # a figure comes first
-        self.assertEqual((found["rows"][0]["state"], found["rows"][0]["deck"]["card_sha"]), ("done", sha))
-
-    def test_the_order_by_rate_then_low_then_title_and_untested_last(self):
-        def row(i, state, rate=None, low=None, title=None):
-            return {"deck": {"id": i, "title": title or i}, "state": state,
-                    "overall": None if rate is None else {"rate": rate, "low": low}}
-        rows = [row("e", "unreadable"), row("d", "untested"), row("c", "stale_list"), row("b", "partial", 0.5, 0.2),
-                row("a", "done", 0.5, 0.4), row("f", "done", 0.7, 0.1), row("g", "stale_older"), row("h", "untested")]
-        self.assertEqual([r["deck"]["id"] for r in sorted(rows, key=gauntlet_board._order)],
-                         ["f", "a", "b", "c", "g", "d", "h", "e"])
+        row = next(row for row in found["rows"] if row["deck"]["id"] == GRUUL)
+        self.assertEqual((row["state"], row["deck"]["card_sha"]), ("done", sha))
 
     def test_an_unreadable_list_says_so(self):
         with mock.patch.object(self.forge, "entry", side_effect=self.forge.ForgeError("no")):
@@ -261,7 +172,6 @@ class BoardRowTests(BoardTestCase):
         row = next(r for r in found["rows"] if r["deck"]["id"] == GRUUL)
         self.assertEqual((row["state"], row["problem"], row["deck"]["card_sha"]),
                          ("unreadable", "Forge can't read this list.", None))
-        self.assertIsNone(row["playing"])
 
     def test_older_results_only_for_a_list_with_notes(self):
         sha = self.sha(GRUUL)

@@ -69,7 +69,7 @@ JSON_TYPE = "application/json; charset=utf-8"
 DRAIN_BYTES = 4 * api.MAX_EDIT_BODY
 DRAIN_SECONDS = 2
 GET = ("GET", "HEAD")
-COORD_WAITING = ("queued", "running")      # a field run's or variant test's statuses answered with 202
+COORD_WAITING = ("queued", "running")      # active deck tests return HTTP 202
 WRITE_HEADER = ("X-Deck-Lab", "1")      # every POST and PUT must carry it (check_write)
 # On every answer (_send), so the off page's Worker (decklab/cloudflare/) tells Deck Lab's own
 # 502s and 503s from Cloudflare's "can't reach the PC" errors and never replaces them.
@@ -778,37 +778,25 @@ class Handler(BaseHTTPRequestHandler):
                 answer = api.matchup(self._pair_id(params.get("a")), params.get("av"), self._pair_id(params.get("b")),
                                      params.get("bv"), params.get("key"), params.get("profile"))
                 return self._send_json(202 if answer["status"] in api.MATCHUP_WAITING else 200, answer)
-            matchup_writes = {("matchup", "run"): api.run_matchup, ("matchup", "stop"): api.stop_matchup}
-            if tuple(route) in matchup_writes:
+            if route == ["matchup", "stop"]:
                 self._allow("POST")
                 self._no_query(query)
-                answer = matchup_writes[tuple(route)](self._write_body(api.MAX_BODY))
+                answer = api.stop_matchup(self._write_body(api.MAX_BODY))
                 return self._send_json(202 if answer["status"] in api.MATCHUP_WAITING else 200, answer)
-            # Wave 3 (forge-trial/sim-wave3-contract.md sections 10.5 and 11.5): the field view and
-            # paired variant tests, coordinator jobs in api.forge_runs.COORD_JOBS.
-            if route == ["field"]:
-                self._allow(*GET)
-                params = self._query(query, ("id", "version", "profile", "pilot"))
-                answer = api.field_view(self._deck_id(params), params.get("version", "target"), params.get("profile"),
-                                        pilot=params.get("pilot") == "1")
-                return self._send_json(202 if answer.get("status") in COORD_WAITING else 200, answer)
             if route == ["variant"]:
                 self._allow(*GET)
                 answer = api.variant_view(self._query(query, ("test",)).get("test", ""))
                 return self._send_json(202 if answer.get("status") in COORD_WAITING else 200, answer)
             if route == ["variant", "estimate"]:
                 self._allow(*GET)
-                params = self._query(query, ("id", "version", "against", "av"))
-                against = params.get("against")
+                params = self._query(query, ("id", "version", "against"))
                 return self._send_json(200, api.variant_estimate(
-                    self._deck_id(params), params.get("version", "target"),
-                    against if against in (None, "field") else self._pair_id(against), params.get("av")))
+                    self._deck_id(params), params.get("version", "target"), params.get("against")))
             if route == ["variants"]:
                 self._allow(*GET)
                 params = self._query(query, ("id", "version"))
                 return self._send_json(200, api.variant_tests(self._deck_id(params), params.get("version", "target")))
-            coord_writes = {("field", "run"): (api.run_field, None), ("field", "stop"): (api.stop_field, api.MAX_BODY),
-                            ("variant", "run"): (api.run_variant, None),
+            coord_writes = {("variant", "run"): (api.run_variant, None),
                             ("variant", "stop"): (api.stop_variant, api.MAX_BODY),
                             ("variant", "more"): (api.more_variant, api.MAX_BODY)}
             if tuple(route) in coord_writes:

@@ -6,7 +6,7 @@ and refusals that name no space or person the viewer can't see.
   until E10-S28's switches: the tests patch the hook), plus the admins' display names; a script
   gets everyone; the home page before a pick gets the home profiles its chooser offers.
 - GET /api/profiles/<id>/settings answers only the viewer's own id (no admin override), a missing
-  profile and someone else's alike; the matchup and field pages never read another's as defaults.
+  profile and someone else's alike; the matchup page never reads another's as defaults.
 - GET /api/simulations gives a member only the mode and a reason naming nobody; who set it, when
   and the PC's workers only to whoever may change it.
 - No refusal names a space or person the viewer can't see: the 403s outside the home, a new deck
@@ -21,7 +21,7 @@ import re
 from unittest import mock
 
 from decklab.lib import access, api, config, permissions, profiles
-from decklab.lib.api import field_page, forge_runs, guard, library, settings, simulations
+from decklab.lib.api import guard, library, settings, simulations
 from decklab.lib.forge import slots
 from decklab.lib.state.memory import MemoryStore
 from decklab.lib import state
@@ -177,9 +177,6 @@ class SettingsTests(RosterTestCase):
             self.assertIsNone(settings.own_settings_id("matt"))
             self.assertIsNone(settings.own_settings_id("nobody"))
         self.assertEqual(settings.own_settings_id("matt"), "matt")          # a script
-        for module in (forge_runs, field_page):
-            text = (config.DECKLAB / "lib" / "api" / f"{module.__name__.rsplit('.', 1)[1]}.py").read_text(encoding="utf-8")
-            self.assertIn("own_settings_id(profile)", text, module.__name__)
 
 
 class SimulationsTests(RosterTestCase):

@@ -511,7 +511,7 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.assertEqual(running["status"], "running")
                 self.assertEqual(running["job"]["status"], "running")
                 case.write_text("failed", encoding="utf-8")
-                self.request(fixture, "/api/gauntlet/board?format=commander", status=503)
+                self.assertEqual(self.request(fixture, f"/api/variant?test={HOME_TEST}")["status"], "error")
                 case.write_text("complete", encoding="utf-8")
                 Path(fixture.ready["profile_control"]).write_text("user2", encoding="utf-8")
                 member = self.request(fixture, f"/api/variant?test={MEMBER_TEST}")

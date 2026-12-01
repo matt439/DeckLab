@@ -62,16 +62,11 @@ Usage (from the repo root):
                                     checkout: the slots in use, who holds each (process id, what,
                                     since, checkout) and the slots' folder
     Since simulation wave 3 (2026-10-03; below, "Wave 3"):
-    python -m decklab.lib.forge field casual/mono-white-angels
-        [--budget quick|standard|thorough|N | --fixed N] [--opponents a,b,...] [--show] [--dry-run]
-        [--inflight N] [--seed-base S] [--local] [--results-dir DIR] [--json] [--by NAME]
-                                    the list against the current decks of its format (field.py): a
-                                    floor of 200 games an opponent, then APT up to the budget (standard:
-                                    about 400 a deck); --show prints the view and plays nothing,
-                                    --dry-run the plan and its time
+    python -m decklab.lib.forge gauntlet plan|play|view casual/mono-white-angels --standard
+                                    estimate, run or read the standard outside-opponent benchmark
     python -m decklab.lib.forge variant casual/gruul-ramp
         (--remove "N Name")... (--add "N Name")... | --list FILE
-        (--against DECK | --field [--opponents a,b,...])
+        (--gauntlet standard | --gauntlet SAMPLE | --against DECK)
         [--until ahead | --games N | --quick] [--more TEST] [--local] [--results-dir DIR] [--json]
                                     a change of the same size, played on the list's own games and
                                     judged by paired differences (variants.py)
@@ -142,8 +137,7 @@ From code:
     forge.pool.status()                # the server's warm pool (in the server; else None)
     # Wave 3 (each module's docstring has the rest):
     forge.adaptive.run_adaptive(a, b, "assess", by="Matt")   # or "ahead": a run in stages, saved
-    forge.field.view(a); forge.field.run_field(a, "standard", by="Matt")    # the field view, a field run
-    forge.variants.run_test(a, cards, "field", by="Matt")    # cards: the changed {"Commander", "Main"}
+    forge.variants.run_test(a, cards, b, by="Matt")    # cards: the changed {"Commander", "Main"}
     forge.experiment.run(forge.experiment.load_spec(path), by="Matt")
     forge.overrides.status(); forge.pilots.pilot_for("casual/gruul-ramp", "target")
     forge.estimate.matchup(a, b, game_dicts)   # the page's rough times (minutes) for a result holding them

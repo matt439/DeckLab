@@ -47,11 +47,6 @@ function savedBox(id) {
       : a.changed === false ? el("p", { text: "The deck already had these lists and details, so nothing was saved." })
         : el("p", { text: a.marked ? "The deck has your changes. Cards and Analysis use the saved list."
           : "Saved in Deck Lab: the deck has your changes to its details." }),
-    a.after_save_test ? saved.testNotice = el("p", { class: "sub", role: "status", text: a.after_save_test.text }) : null,
-    // E3-S37: the popular-decks run after the save, with the deck's Testing tab (its popular-decks part).
-    a.after_save_popular ? el("p", { class: "sub", role: "status" },
-      saved.popularNotice = el("span", { text: a.after_save_popular.text }), " ",
-      el("a", { href: `${deckHref(id, "target")}&tab=analysis&part=gauntlet`, text: "Popular decks view" })) : null,
     // Added from a precon (precon-add.js, addPrecon): its cards went into the collection in the same save.
     a.precon ? el("p", { text: a.precon.cards
       ? `With it, ${plural(a.precon.cards, "card")} from the ${a.precon.name} precon went into ${a.precon.whose}.`

@@ -1,7 +1,6 @@
 """The library's popular-decks line (E3-S36, design/visual-design.md 4.1 and 4.2): GET /api/library/gauntlet,
-each visible deck's Planned list against its format's standard sample of popular decks, as the Testing
-page's board works it out (api/gauntlet_board.standing, sharing its row and answer caches: a library
-load and a board load of the same viewer build once). Saved games only: it never plans, estimates or plays.
+each visible deck's Planned list against its format's standard sample of popular decks, read from cached results.
+A library request never starts a test.
 
     library_gauntlet_view()
                         {"formats": {"commander" | "constructed": {"state": "ok" | "no_catalogue" | "error",
@@ -14,9 +13,7 @@ load and a board load of the same viewer build once). Saved games only: it never
                                              "trial": True for a trial deck (E3-S39: "Not owned")}},
                          "notes": [gauntlet_board.STILL_LOOKING?], "error": None or NO_NUMBERS}
 
-The decks are the board's (guard.visible_decks: the viewer's own space and the public spaces, every deck for a
-script naming nobody; no Beginner Box half). A board row's hardest opponent, playing state, title and notes are
-left out, and there are no inventory facts, revisions or starters. A format whose numbers can't be worked out
+Each viewer sees only decks their space can read. A format whose numbers can't be worked out
 is "error" (and the answer's error NO_NUMBERS): its decks are left out, never shown as untested.
 """
 import traceback

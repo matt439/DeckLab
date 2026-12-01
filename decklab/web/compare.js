@@ -456,9 +456,7 @@ function compareLatestResult(results, b) {
 function compareForgeParts(answer, a, b) {
   if (answer.matchups === null) return el("p", { class: "sub", text: "Forge's results couldn't be worked out for this list." });
   const latest = compareLatestResult((answer.matchups || {}).results, b);
-  const play = !latest && runsAllowed() ? el("a", { class: "btn",
-    href: matchupHref({ id: a.summary.id, version: a.version }, { id: b.summary.id, version: b.version }), text: "Simulate a matchup" }) : null;
-  if (!latest) return emptyBox("Forge hasn't played these two lists against each other yet.", play);
+  if (!latest) return emptyBox("No saved Forge duel between these lists.");
   const basis = latest.sides.map(side => `${side.title} · ${listName(side.version)}${side.current === false ? " (earlier revision)" : ""}`);
   return [el("p", { class: "sub", text: basis.join(" vs ") }),
     el("ul", { class: "mu-list" }, resultRow(latest, { against: true, deckId: a.summary.id }))];

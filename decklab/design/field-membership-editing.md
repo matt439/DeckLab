@@ -1,5 +1,7 @@
 # Audited home-field membership: E3-S23
 
+**Retired 1 December 2026.** Household fields, membership editing and exclusions were removed. The proposed live policy activation and browser walkthrough below are closed. Use a deck’s Analysis to test its list against standard outside opponents. The remainder records the design of the retired feature. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 This extends the existing read-only membership view. Checked identity, pure
 policy, fixture-qualified persistence, selector integration (2026-10-29,
 `forge/field_policy_overlay.py`) and the home-admin preview/save with its

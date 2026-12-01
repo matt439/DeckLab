@@ -75,6 +75,8 @@ class EditorProposalUiTests(unittest.TestCase):
           const writes = [];
           apiWrite = async (...args) => { writes.push(args); };
           const dialog = await compare(ed, latest);
+          assert(!dialog.querySelectorAll('button').some(b => b.textContent === 'Test this change'));
+          assert(dialog.textContent.includes('Reload the editor to reapply your draft before testing it.'));
           const table = dialog.querySelector('table');
           assert(table);
           same(table.querySelector('thead').querySelectorAll('th').map(cell => cell.textContent),
@@ -111,14 +113,18 @@ class EditorProposalUiTests(unittest.TestCase):
 
     def test_quick_edit_offers_an_eligible_change_test_and_respects_creation_access(self):
         scenario = r'''
-          for (const collector of [true, false]) {
-            state.profile = state.profiles[collector ? 1 : 0];
+          for (const person of state.profiles) {
+            const home = person.space === 'home', collector = person.role === 'admin';
+            state.profile = person;
             state.may = {runs:true, deck_spaces:collector ? ['home'] : [], create:collector ? [{space:'home'}] : []};
-            const ed = begin({may_save:collector});
+            const ed = begin({may_save:collector}, {restoreDraft:false});
             setQty(ed.lists.Deck[0].uid, 3);
             addCard(bolt, 'Deck', 1);
             const dialog = await compare(ed, ed.view);
-            assert(!button(dialog, 'Test this change').disabled);
+            const test = dialog.querySelectorAll('button').find(b => b.textContent === 'Test this change');
+            assert.equal(Boolean(test), home);
+            if (home) assert(!test.disabled);
+            else assert(main.textContent.includes('Only its collector can save changes to this deck.'));
             assert.equal(dialog.querySelectorAll('button').some(b => b.textContent === 'Keep as separate idea'), collector);
             clicks(dialog, 'Keep editing');
           }

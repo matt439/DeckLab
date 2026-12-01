@@ -1,5 +1,7 @@
 # Deck Lab gauntlet: design (E3-S28 to E3-S39)
 
+**Player workflow, 1 December 2026.** Open **Decks → a saved deck → Analysis** to test its list or a same-size proposed change against the standard outside sample. Earlier samples can be read with their original opponents. Custom sampling and catalogue management are operator tools. The board, household field and post-save retest controls described in the original implementation below were retired. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 ## 1. What it is
 
 A gauntlet is a fixed, public set of sparring decks from outside Deck Lab:

@@ -16,10 +16,8 @@ def variant_control(args):
     sample = args.gauntlet
     if args.against and args.against.startswith(variants_gauntlet.PREFIX) and not sample:
         sample, args.against = args.against[len(variants_gauntlet.PREFIX):], None
-    if sum(bool(value) for value in (args.field, args.against, sample)) != 1:
-        raise shared._CliError("Choose exactly one of --against DECK, --field or --gauntlet SAMPLE.")
-    if args.opponents and not args.field:
-        raise shared._CliError("--opponents limits --field only.")
+    if bool(args.against) == bool(sample):
+        raise shared._CliError("Choose one opponent (--against) or a gauntlet sample (--gauntlet).")
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
         raise shared._CliError(f"There's no folder called {args.results_dir}.")
     base = shared._cli_entry(args.deck, False)
@@ -31,11 +29,10 @@ def variant_control(args):
     if sample:
         against, field_options = cli_evaluate._gauntlet_against(base, sample, args.deck)
     else:
-        against = "field" if args.field else shared._cli_entry(args.against, False)
-    opponents = [value.strip() for value in args.opponents.split(",") if value.strip()] if args.opponents else None
+        against = shared._cli_entry(args.against, False)
     mode = "quick" if args.quick else args.games
     options = {"by": args.by, "results_dir": args.results_dir, "local": args.local,
-               "opponents": opponents, "field_options": field_options}
+               "field_options": field_options}
     if getattr(args, "logs_dir", None) is not None:
         options.update(log_dir=args.logs_dir, log_every=args.log_every)
     try:

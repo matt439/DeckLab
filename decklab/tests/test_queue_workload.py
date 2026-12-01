@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import api, inventory, jobs, state
-from decklab.lib.api import field_group, field_page, forge_runs, gauntlet_page, run_recovery, variant_page
+from decklab.lib.api import forge_runs, gauntlet_page, run_recovery, variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests.test_api import GRUUL, _write
@@ -179,14 +179,12 @@ class SerializationTests(unittest.TestCase):
         seen = types.SimpleNamespace(can_stop=lambda _: False)
         serializers = [lambda: forge_runs._job_json(job, snap, False),
                        lambda: forge_runs._pair_json(job, snap, "pair"),
-                       lambda: field_page._job_json(job, snap),
-                       lambda: field_group._progress(job, snap, seen),
                        lambda: gauntlet_page._progress(job, snap, seen),
                        lambda: variant_page._job_json(run, snap, None)]
         with mock.patch.object(forge_runs.FORGE_JOBS, "snapshot", return_value=snap), \
                 mock.patch.object(forge_runs.COORD_JOBS, "snapshot", return_value=snap):
             serializers.append(lambda: forge_runs._running_json(job))
-            coord = types.SimpleNamespace(key="field:key", fn=run)
+            coord = types.SimpleNamespace(key="gauntlet:home:key", fn=run)
             serializers.append(lambda: forge_runs._running_json(coord))
             for status in ("queued", "running", "done"):
                 snap["status"] = status

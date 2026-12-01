@@ -8,7 +8,7 @@ The household starts with **Decks**, **Collection** and **Shopping**. Opening a 
 
 ## Find a feature
 
-**292 catalogue entries across eight areas.** Each entry groups related actions. The totals include player features, administration and operator tools. For a shorter read focused on confusion, start with the [five overlapping workflows](#choices-that-can-look-like-the-same-feature) and the [menu map](#where-the-web-features-live).
+**282 catalogue entries across eight areas.** Each entry groups related actions. The totals include player features, administration and operator tools. For a shorter read focused on confusion, start with the [five overlapping workflows](#choices-that-can-look-like-the-same-feature) and the [menu map](#where-the-web-features-live).
 
 | Feature area | Entries | Jump to a task |
 |---|---:|---|
@@ -17,7 +17,7 @@ The household starts with **Decks**, **Collection** and **Shopping**. Opening a 
 | [Buying and deliveries](#buying-wishlists-orders-and-deliveries) | 36 | [Wishlist and shortages](#deciding-what-to-buy) · [Check copies at home](#check-copies-at-home) · [Shop prices and baskets](#shop-research-and-baskets) · [Orders and receipts](#orders-products-and-deliveries) |
 | [Physical storage and packing](#storage-sleeves-and-packing) | 31 | [Sleeves and boxes](#sleeves--boxes) · [Storage setup and audits](#storage-setup-filing-and-counts) · [Pack or check a deck box](#build-decks-and-check-the-physical-box) |
 | [Commander, practice and real games](#commander-practice-and-games-at-the-table) | 40 | [Practice hands and mana](#practice-and-learn-a-deck) · [Counters and game records](#play-and-record-real-games) · [Prepare for Commander night](#build-for-a-commander-night) |
-| [Simulations](#simulations-and-deck-experiments) | 34 | [Opponents and rankings](#outside-opponents-saved-decks-and-rankings) · [Test changes, precons and pods](#changes-precons-and-other-simulators) · [Run controls and commands](#run-controls-and-operator-tools) |
+| [Simulations](#simulations-and-deck-experiments) | 24 | [Outside opponents and saved results](#outside-opponents-and-saved-results) · [Test changes, precons and pods](#changes-precons-and-other-simulators) · [Run controls and commands](#run-controls-and-operator-tools) |
 | [Shared features, accounts and administration](#navigation-card-reference-accounts-and-administration) | 37 | [Profiles and navigation](#getting-around-profiles-and-help) · [Search and card viewer](#find-and-inspect-a-card-from-anywhere) · [Sharing and undo](#sharing-personal-spaces-and-changes) · [Administration](#administration-in-the-browser) |
 | [Self-hosting and operator tools](#self-hosting-and-operator-tools) | 37 | [Run the server](#running-and-maintaining-a-deck-lab-server) · [Backups and maintenance](#database-care-and-account-maintenance) · [Collection commands](#working-with-the-collection-from-the-command-line) · [Restricted and development tools](#restricted-and-development-only-facilities) |
 
@@ -37,15 +37,14 @@ The household starts with **Decks**, **Collection** and **Shopping**. Opening a 
 |---|---|
 | Main navigation | **Decks** `#/library` (default), **Collection** `#/collection`, **Shopping** `#/shopping` (home only). |
 | Collection | **Pack decks** `#/assembly`, **Storage map** `#/collection?view=map`, **Tokens** `#/tokens`, **Sleeves & boxes** `#/accessories`. |
-| More → Play and prepare | **Simulate** `#/matchups`. |
 | More → Manage cards and kit | **Wishlist** `#/wishlist`. |
 | More → Help and settings | **Changes & undo** `#/activity`, **Help** `#/help`. |
 | Account menu, also in More on smaller screens | **Who sees what** `#/visibility` for people with sharing controls, **Administration** `#/settings` for admins. |
-| From Decks or an individual deck | **Deck** `#/deck`, **New deck** `#/new`, **Edit deck** `#/edit`, **History** `#/history`, **Compare decks** `#/compare`, **Test of a change** `#/variant`. |
-| From Shopping or Simulate | **Receive delivery** `#/receipt`, **Matchup** `#/matchup`, **Simulate a four-player pod** `#/forge-pods`. |
-| Direct card links and older bookmarks | `#/card` opens the card viewer directly. `#/testing` redirects to Simulate. Specific decks, cards, receipts and results use query parameters to identify the subject. |
+| From Decks or an individual deck | **Deck** `#/deck`, **New deck** `#/new`, **Edit deck** `#/edit`, **History** `#/history`, **Compare decks** `#/compare`, **Compare lists** in the editor. |
+| From Shopping | **Receive delivery** `#/receipt`. |
+| From a deck’s Analysis | **Matchup** `#/matchup`, **Test of a change** `#/variant` and **Simulate a four-player pod** `#/forge-pods`. Older Simulate bookmarks open the named deck or the library. Saved result links still open the result. |
 
-The route table contains **22 named destinations**. The router handles the card viewer separately. Permissions determine which destinations appear and which details they show. Tabs, menus, sheets, and command-line tools account for much of the feature list below. [Route table](../web/core.js) · [Router](../web/app.js) · [Navigation menus](../web/shell.js)
+The router also handles direct card links. Permissions determine which destinations appear and which details they show. [Route table](../web/core.js) · [Router](../web/app.js) · [Navigation menus](../web/shell.js)
 
 ## Deck library, deck pages and editor
 
@@ -363,57 +362,47 @@ Sources include [commander candidates](../web/commander-candidates.js), [draft s
 
 ## Simulations and deck experiments
 
-**More → Simulate** has three views, **Popular decks**, **Deck vs deck** and **Rankings**. On one deck, expand **Analysis → Deck tests** to review tests of that list or a proposed change. A run requires permission, locally installed software and any opponent data it uses. Saved results follow the visibility rules for the participating decks. [Navigation](../web/core.js) · [Simulation views](../web/matchups-overview.js)
+Open a saved deck and choose **Analysis → Deck tests**. A first deck can play Forge’s standard outside opponents even in an empty collection. A run requires permission, locally installed software and the opponent data it uses. Saved results follow the visibility of every participating deck. [Deck page](../web/deck.js) · [Simulation permissions](../lib/api/simulations.py)
 
-### Outside opponents, saved decks and rankings
+### Outside opponents and saved results
 
 | Feature | What you can do and where |
 |---|---|
-| Popular decks board | Compare visible decks of one format against the same outside opponents. See average win rate, likely range, games and coverage, open detailed results or review the run estimate. Untested, partial, out-of-date and played-without-a-usable-rate each have a distinct explanation. |
-| Standard outside test | From a deck’s **Analysis → Deck tests**, choose **Test this deck** to play the repeatable standard sample of 20 Commander or 24 constructed opponents. Choose Quick look, Settle it or Precise and see opponents, new games, estimated time and overnight status before starting. Commander plays head-to-head here. |
-| Custom outside opponents | Choose sample size, colours, style and tier, up to all eligible Commander entries. Reopen a previously played sample by link, return to the standard sample or test a change against the saved sample. |
-| Same-commander opponents | Test against outside lists led by the same commander or partner pair, where the catalogue has matches. The sample can include average lists and stock precons. A trial deck skips its own precon. |
+| Standard outside test | From a deck’s **Analysis → Deck tests**, choose **Test this deck** to play the repeatable standard sample of 20 Commander or 24 constructed opponents when the catalogue provides them. Choose Quick look, Settle it or Precise and see opponents, new games, estimated time and overnight status before starting. Commander plays head-to-head here. |
 | Read an outside test | Read the overall average, ahead/even/behind/unsettled counts, groups by colour, number of colours, style and tier, and individual opponents hardest first. See sources, catalogue date, median winning/losing turn, excluded outcomes and distinct games when entries share a list. |
-| Track outside tests across edits | See the previous score after a change. Compare both lists on shared opponents, inspect which opponents moved, and open a timeline of up to eight tested earlier lists with additions and cuts. Older engine, pilot and catalogue evidence is labelled. The multi-list walkthrough still needs a deck with enough genuine history. |
-| Spot tested decks in the library | Read a deck’s saved simulation summary from the library and sort by strength against popular decks. The library also shows a field figure where available. |
-| Simulate a 1v1 matchup | Choose two same-format saved lists, including eligible product decks and pairings. Choose a list version, a usual opponent when configured, and Quick look, Settle it, Precise or a fixed game count. The estimate uses prior speed when available. |
-| Browse saved head-to-head results | Under **Deck vs deck**, choose a deck by its picture/colours, then open a sorted opponent row. See unplayed opponents, the selected list’s field summary and latest change test. The opponent list appears on desktop and phone. |
-| Inspect one matchup | Read the verdict, confidence range and age, then open wins/draws, going first versus second, game length, speed, timeouts, stalled games, AI/pilot limitations and run details. Swap sides, follow the decks, revisit earlier lists or engines and add games to an eligible result. |
-| Compare actual play with a prediction | On the matchup, see visible human results, sample size and dates for the same two historical lists, including the actual main deck used after sideboarding. The page keeps human and simulated totals separate. |
+| Track outside tests across edits | See the previous score after a change. Compare both lists on shared opponents, inspect which opponents moved, and open a timeline of up to eight tested earlier lists with additions and cuts. Open **Earlier outside tests** for the original standard or custom sample, tested cards where captured, engine and individual matchup results. The multi-list walkthrough still needs a deck with enough genuine history. |
+| Spot tested decks in the library | For either format, inspect a deck’s benchmark against the standard outside opponents. Earlier-list and partial results are labelled. Open Analysis for the evidence behind it. |
+| Browse saved head-to-head results | In Analysis, open earlier Forge duel results that involve this deck and an opponent visible to you. Each result identifies the tested lists. |
+| Inspect one matchup | Read the verdict, confidence range and age, wins and draws, going first versus second, game length, timeouts, pilot limitations and run details. |
 | Simulated card performance | Read how often a card was drawn, cast, stuck in hand or in hand by turn three, the average casting turn and the win-rate split. Browse one matchup or a deck’s pooled results, see limited evidence and inspect stuck/never-cast cards. On eligible never-cast spells, review free replacements from the visible pool and start a swap test. |
 | Simulated development | On a deck, see observed lands in play and cards drawn through rounds 1–10, with medians, ranges and counts of usable games for each round. |
-| Play the field | Play against the eligible decks of the format. See the average, coverage, likely rank, unexpectedly strong or weak matchups and individual opponents. Existing matchup games count toward the requested budget. |
-| Field membership | Open **Who’s in the field** to see included and excluded visible lists and reasons. A named home admin can preview and save a specific home list, exclude its deck with a reason or restore the normal rules. The real policy-backed browser/run walkthrough remains open. |
-| Play a chosen group | Select up to 12 visible same-format opponents, including other spaces’ Public decks, and see the group average, coverage and individual results. Games contribute to ordinary field rankings when the lists qualify. |
-| Field rankings | Compare current lists by estimated strength, likely rank range and games. Tied list identities share evidence. The view shows unsettled, unrated and excluded entries and ranks disconnected groups separately. |
 
-[Popular decks board](../web/gauntlet-board.js) · [Deck samples and histories](../web/gauntlet.js) · [Matchup results](../web/matchups-results.js) · [Card-level and round-level evidence](../web/matchups-cards.js) · [Field results](../web/field.js) · [Field membership](../web/field-membership.js) · [Chosen groups](../web/field-group.js)
+[Deck samples and histories](../web/gauntlet.js) · [Matchup results](../web/matchups-results.js) · [Card and round evidence](../web/matchups-cards.js)
 
 ### Changes, precons and other simulators
 
 | Feature | What you can do and where |
 |---|---|
-| Test a draft change | From the editor, test a same-size change to the cards that play. Compare the saved list and draft using the same games against one opponent, the field, the standard outside sample or a saved sample. Choose a quick test or play until the difference is settled. The editor lets you review a proposed change before committing to it. |
-| Read and act on a change test | On **Test of a change**, see the exact additions/cuts, difference in win rate and range, unchanged outcomes and differences per opponent or outside group. Open prior tests, play more, or take the tested list into the editor for review and save. |
-| Retest after saving | The full editor of an eligible saved deck offers opt-in retests against the field or the standard popular sample after a qualifying list edit. The save and the run each report their own outcome. |
-| Try a precon before buying | Search published precons, inspect the stock list and Forge eligibility, create a named trial idea and test it against saved decks or outside opponents. Reopen an existing trial, keep it as an idea, remove it or open the separate owned-precon workflow. |
-| Simulate a four-player Commander pod | Open the four-player option on a Commander deck or in Simulate, then select four distinct saved Commander decks, or one saved deck and a supported published three-precon lineup from the catalogue. Check the lists, rotated seats, outstanding games and time estimate, then start a 16-, 32-, 64- or 128-game sample. |
+| Test a draft change | **Test this change** compares a saved list with an eligible same-size proposed edit. Forge plays both on the same games against the standard outside opponents. A player can test the change before saving it. |
+| Read and act on a change test | On **Test of a change**, see additions and cuts, the difference in win rate and its range, unchanged outcomes and differences by opponent. Apply the tested list in the editor for review. Historical tests retain their original opponents. |
+| Try a precon before buying | Find a published precon in Decks, inspect its stock list and Forge eligibility, and create a trial idea. Open Analysis to test the trial. Reopen it, keep it as an idea, remove it or open the separate owned-precon workflow. |
+| Simulate a four-player Commander pod | From a Commander deck, choose four distinct saved lists, or the selected deck and a published three-precon lineup. Check the lists, rotated seats, outstanding games and time estimate, then start a 16-, 32-, 64- or 128-game sample. |
 | Read and resume simulated pods | Open a saved pod to review win shares, ranges against an equal 25% share, draws, excluded clock stops, incomplete games and the exact lists. Published-precon runs add source links and the selected deck’s results by seat. Stop and later check/play the remaining games. Live qualification of the published-precon lineup remains open. |
 | Cross-check with another simulator | From **Analysis → Deck tests** on a deck, choose a visible saved opponent and games per engine. Explicitly run Forge and XMage on the frozen 1v1 lists and see separate ranges, unfinished outcomes, unsupported lists and disagreement. Requires a configured local XMage bridge. The corrected bridge’s installed-server qualification remains open. |
 
-[Change tests](../web/variant.js) · [Post-save retests](../web/editor-forge.js) · [Precon trials](../web/precon-trial.js) · [Forge pods](../web/forge-pods.js) · [Independent simulator](cross-simulator.md) · [Outstanding checks](../../TODO.md)
+[Change tests](../web/variant.js) · [Precon trials](../web/precon-trial.js) · [Forge pods](../web/forge-pods.js) · [Independent simulator](cross-simulator.md) · [Outstanding checks](../../TODO.md)
 
 ### Run controls and operator tools
 
 | Feature | What you can do and where |
 |---|---|
-| Monitor and stop runs | The global activity indicator and Simulate page show visible playing and queued runs, progress, remaining time and worker fallback. Authorized viewers can stop a run and keep completed games. Admins can also stop a hidden run through an anonymous control. Queued work can show the remaining game count when the time is unknown. |
-| Recover interrupted work | The starter can explicitly resume or dismiss an interrupted field, chosen-group, outside-sample or change test when the exact inputs still qualify. Saved matchup checkpoints can also be picked up without counting the same games twice. |
+| Monitor and stop runs | Open **Active and unfinished runs** in Deck tests or the top-bar run activity indicator for progress and waiting work. A viewer with stop permission can stop the run and keep completed games. Admins can also stop hidden work through an anonymous control. |
+| Recover interrupted work | The starter can review an interrupted supported test and resume it when its saved inputs still qualify, or dismiss the offer. Resuming uses existing checkpoints. |
 | Control who can run and how much CPU to use | In Administration, an admin can allow only admins, allow anyone or pause new simulations, and cap workers across web and CLI runs. Disabled run controls explain the policy. Reading results and modelling opening hands remain available. A member request/approval queue is deferred. |
-| Use the Forge CLI | On the PC, inspect readiness, saved results, card figures and AI limitations, play a matchup or group, show/plan/play a field, run or extend a variant and read machine-readable output where offered. Inspect occupied worker slots and the shared warm pool. |
+| Use the Forge CLI | Inspect readiness, saved results, card figures and AI limitations. Play a duel, test a change or run an outside sample. Inspect occupied worker slots and the shared warm pool. |
 | Build the outside opponent catalogue | CLI operators build, refresh or preview screened EDHREC, MTGJSON and bundled Forge opponent lists. Inspect list changes and sample impact, list/show opponents, save deterministic filtered samples, estimate/play one and group the saved results. |
 | Read one simulated game turn by turn | CLI only. Replay a supported saved game by number or select a loss, longest game or timeout. Read land plays, casts, combat, life and available end hands alongside saved/replayed outcomes, in text or JSON. Requires a compatible installed engine. |
-| Test a size change or an unchanged list | CLI only. Compare independently sampled legal lists with different main-deck sizes, or run an unchanged-list paired control against one opponent, the field or a gauntlet sample, optionally checking measured engine noise. These are isolated experiment results. |
+| Test a size change or an unchanged list | CLI operators can compare independently sampled legal lists of different sizes or run a paired control on unchanged cards. These experiments have separate results. |
 | Run an independent simulator from the CLI | Preview frozen inputs, run a matchup or bounded swap in both engines, select one diagnostic engine, and list/read saved receipts. Separate tools build and qualify the optional bridge. |
 | Maintain Forge evidence and AI configuration | Operator tools inspect pilots and decision logs, manage card-script overrides, replay stale matchups under a new engine, stage results, compare seeded builds, check card logging and warm workers, sample fresh/warm replays and qualify an upgrade. |
 | Run controlled and overnight experiments | Operators can plan experiments against a control, select arms and generate reports separately from ordinary results. The Windows trial harness can prepare, budget, preflight, supervise, resume, monitor and report a larger overnight run. |
@@ -431,7 +420,7 @@ Sources include [commander candidates](../web/commander-candidates.js), [draft s
 | Sign in from outside home | Sign in using a configured email through Cloudflare Access. The login selects the profile. People with their own separate space use that sign-in even on the home Wi-Fi. |
 | Navigate on a phone, tablet or desktop | Use the top navigation on wider screens and bottom tabs on smaller ones. **More** groups destinations by task, filtered for the viewer. The avatar holds personal controls. Child pages have a way back, many views have a direct address, and Back restores the reading position or dismisses a sheet. |
 | Home Screen launch | Use the browser's **Add to Home Screen** on a phone or iPad to open Deck Lab like an app. Reading deck and collection data requires the server. |
-| Appearance and saved defaults | Choose **Auto**, **Light** or **Dark** in the avatar menu. The theme and saved matchup/field run choices follow the profile across devices. **Reload Deck Lab** refreshes the current page. |
+| Appearance | Choose **Auto**, **Light** or **Dark** in the avatar menu. The theme follows the profile across devices. **Reload Deck Lab** refreshes the current page. |
 | Keyboard and assistive navigation | **Skip to content**, visible keyboard focus, dialog focus return, arrow-key navigation, screen-reader status messages, reduced-motion support and layouts for enlarged text help people use the same controls. Open **Keyboard shortcuts** or press **?** for the current page. Single-character shortcuts can be turned off per profile on this browser. |
 | Terminology and first use | **More → Help** explains Idea/Building/Built, the saved list, proposed edits, older Alternative lists, the packing record and placeholders, checking physical copies, availability and simulation. Links open the relevant task. An empty library or collection offers routes to add the first deck or cards. |
 | Status while doing other things | The Shopping badge counts deliveries still due. The household collector can open the relevant decks from a **Cards arrived** notice, dismiss it and undo the dismissal. The run indicator opens active simulations. Version, database and card-data warnings appear when relevant, with technical detail and related admin links restricted by role. |
@@ -544,7 +533,7 @@ The `db` commands below run as `python -m decklab.db`. The companion modules liv
 | Card data and photographs | `cards update/show/search` refreshes and searches the Scryfall index or describes a card. Updates also refresh related rulings, combos, official-list checks and exchange-rate information. `scan` reads images or OCR text, ranks printing matches and checks recognition-engine availability. |
 | Deck, pool and kit reports | `stats`, `pool` and `tokens` report deck composition, available/needed copies, and physical tokens to bring. `edhrec`, `combos near` and `precons coverage` give Commander ideas, one-card-away combinations and published lists covered by a space's free cards. `purchases`, `accessories` and `tokens` can independently check their records. |
 | Shop checks | `shops lookup` checks one card at a shop. `snapshot` refreshes saved quotes for queued names, `show` puts the queue beside the saved quotes and `history` reads dated price/stock observations. |
-| Practice, Forge and engine diagnostics | `goldfish` runs practice simulations. `forge` covers matchups, fields, variants, outside opponents, stored results, card-level figures, one-game transcripts, seeded replay and worker capacity. Its operator commands also handle pilots, overrides, experiments, logs, staged results and engine/upgrade/soak checks. `crosscheck` prepares, plans, plays and reads independent simulator results. `decklab.xmage` builds or describes the optional bridge. |
+| Practice, Forge and engine diagnostics | `goldfish` runs practice simulations. `forge` covers matchups, variants, outside opponents, stored results, card-level figures, one-game transcripts, seeded replay and worker capacity. Its operator commands also handle pilots, overrides, experiments, logs, staged results and engine/upgrade/soak checks. `crosscheck` prepares, plans, plays and reads independent simulator results. `decklab.xmage` builds or describes the optional bridge. |
 
 Sources include the [inventory command modules](../db/), [command-line reference](../README.md#command-line-helpers), [shop commands](../lib/shops/__init__.py), [Forge command registry](../lib/forge/cli.py) and [cross-check commands](../lib/crosscheck/__main__.py).
 

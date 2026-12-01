@@ -65,7 +65,6 @@ function drawEditor() {
   drawBanners();
   drawCheck();
   drawBar();
-  if (typeof mountEditorForgeSummary === "function") mountEditorForgeSummary(ed);
   mountEditorSearchDock(ed);
   registerEditorKeyboardHelp(ed);
   if (focus) {
@@ -170,9 +169,8 @@ function editorHead() {
       el("h1", { text: ed.title }),
       ed.readOnly ? status("info", "Trying a change") : null));
     if (ed.readOnly) {
-      head.append(el("p", { class: "sub edit-read-only", text: ed.space === HOME_SPACE
-        ? "Only the people this deck belongs to can save it. Try changes and test them; nothing is saved."
-        : `Only ${spaceName(ed.space)} can save this deck. Try changes and test them; nothing is saved.` }));
+      head.append(el("p", { class: "sub edit-read-only",
+        text: "You can compare a proposed edit with this saved list. Only its collector can save changes to this deck." }));
     }
   } else {
     add(head, [el("h1", { text: ed.from ? "Save as a new deck" : "New deck" }),
@@ -187,7 +185,6 @@ function drawBanners() {
   if (!host) return;
   clear(host);
   if (typeof boxEditorContextBanner === "function") add(host, [boxEditorContextBanner(ed)]);
-  if (typeof editorRetestNotice === "function") add(host, [editorRetestNotice(ed)]);
   if (typeof keptDraftBanner === "function") add(host, [keptDraftBanner(ed)]);
   if (ed.draftRemoveFailed) {
     host.append(el("div", { class: "box box-warn banner", role: "alert" },
@@ -456,7 +453,7 @@ function sidePanel() {
   ed.dom.forge = ed.dom.forgeTest ? el("section", { class: "edit-forge", hidden: true,
     "aria-labelledby": "h-editor-forge" },
     el("h3", { id: "h-editor-forge", text: "Forge" }),
-    el("p", { class: "sub", text: "Compare this draft with the saved list using Forge." }), ed.dom.forgeTest) : null;
+    el("p", { class: "sub", text: "Forge plays the saved list and your proposed edit against the same standard outside opponents in 1v1 games." }), ed.dom.forgeTest) : null;
   const search = el("section", { class: "edit-search-pane edit-side-body", id: "edit-pane-add" },
     el("h2", { class: "edit-pane-heading", id: "h-editor-add", tabindex: "-1", text: "Add cards" }), ed.dom.addPart);
   const stats = el("section", { class: "edit-stats-pane", id: "edit-pane-stats" },
@@ -1050,7 +1047,6 @@ function drawBar() {
     const why = p.test.vt && p.test.vt.why;
     if (why) p.test.vt.button.title = why.textContent || "";
   }
-  if (typeof syncEditorForgeSummary === "function") syncEditorForgeSummary(ed);
   drawSideTabs();
   refreshKeyboardHints();
 }

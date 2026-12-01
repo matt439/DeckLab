@@ -1,7 +1,7 @@
 """HOME's saved field choices (E3-S23) laid over the legacy field selector.
 
 field._field reads simulation.json's directives, then asks prepare() for a plan
-before its add/remove passes, so the membership trace, the exclusion observer and
+before its add/remove passes, so the exclusion observer and
 the notes see only the effective directives; plan.apply() runs after those passes.
 
 - Only HOME's field (space "home") reads the policy. Member fields, and therefore
@@ -16,8 +16,7 @@ the notes see only the effective directives; plan.apply() runs after those passe
 - A failed policy read fails closed: the saved choices may hold an exclusion, so it
   never reads as an empty policy. The plan's refused (REFUSED) stops field runs
   from starting (field.opponents(fail_closed=True), field.run_field), and views
-  keep legacy selection with the UNREADABLE note and an unavailable membership
-  trace and exclusion count. That's any failed read except the proved missing 0017
+  keep legacy selection with the UNREADABLE note and an unavailable exclusion count. That's any failed read except the proved missing 0017
   table, and the missing table too once this store has read the format's policy.
 - A deck whose incarnation can't be proved while rules exist keeps legacy
   selection, with a note naming no deck and the counts unavailable (not refused).
@@ -81,7 +80,7 @@ class Plan:
     def _masked(self, name):
         return deck_identity.canonical(name.partition("@")[0].strip()) in self.rules
 
-    def apply(self, chosen, notes, *, trace=None, exclusions=None, visible=None):
+    def apply(self, chosen, notes, *, exclusions=None, visible=None):
         """chosen ([(summary, version)]) after the legacy passes, with each entry applied."""
         if not self.rules:
             return chosen
@@ -91,16 +90,12 @@ class Plan:
             if rule is None or rule["mode"] == "rules":
                 out.append((summary, selected))
             elif rule["mode"] == "exclude":
-                if trace is not None:
-                    trace.removed(summary, selected)
                 field_exclusions.notify(exclusions, "removed", summary, selected, summary["id"], visible)
             elif rule["version"] not in summary.get("versions", []):
                 notes.append(MISSING_VERSION.format(title=summary.get("title") or summary["id"],
                                                     label=LABELS[rule["version"]]))
                 out.append((summary, selected))
             else:
-                if trace is not None:
-                    trace.candidate(summary, rule["version"], "configured_add")
                 out.append((summary, rule["version"]))
         return out
 
@@ -109,7 +104,7 @@ LEGACY = Plan()
 CLOSED = Plan(refused=REFUSED)  # legacy selection for views; field runs refused
 
 
-def prepare(fmt, space, chosen, notes, *, trace=None, exclusions=None):
+def prepare(fmt, space, chosen, notes, *, exclusions=None):
     """The plan for this selection pass: LEGACY where no saved choice applies, CLOSED when the
     saved choices can't be read."""
     if space != "home" or fmt not in _KINDS:
@@ -117,7 +112,7 @@ def prepare(fmt, space, chosen, notes, *, trace=None, exclusions=None):
     try:
         policy = _policy(fmt)
     except _Unknown:
-        _unknown(UNREADABLE, notes, trace, exclusions)
+        _unknown(UNREADABLE, notes, exclusions)
         return CLOSED
     if policy is None or not policy["rules"]:
         return LEGACY
@@ -133,7 +128,7 @@ def prepare(fmt, space, chosen, notes, *, trace=None, exclusions=None):
         if rule is not None:
             rules[deck_id] = rule
     if len(proved) != len(set(house)):
-        _unknown(UNPROVED, notes, trace, exclusions)
+        _unknown(UNPROVED, notes, exclusions)
     return Plan(rules) if rules else LEGACY
 
 
@@ -141,10 +136,8 @@ def _key(epoch):
     return epoch["kind"], epoch["deck_id"], epoch["revision"]
 
 
-def _unknown(note, notes, trace, exclusions):
+def _unknown(note, notes, exclusions):
     notes.append(note)
-    if trace is not None:
-        trace.unavailable()
     field_exclusions.notify(exclusions, "unavailable")
 
 

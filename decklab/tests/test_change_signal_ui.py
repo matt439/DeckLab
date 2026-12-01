@@ -27,11 +27,11 @@ class ChangeSignalUiTests(unittest.TestCase):
 
     def test_signal_drops_the_cache_group_without_reloading_or_touching_a_draft_and_unknown_is_not_zero(self):
         self.run_js(r'''
-          const draft={card:'KEEP_TYPED_CARD'};editor=draft;state.library={decks:[]};state.libraryForge={old:true};state.libraryGauntlet={old:true};
+          const draft={card:'KEEP_TYPED_CARD'};editor=draft;state.library={decks:[]};state.libraryGauntlet={old:true};
           base();poll(revision());assert.equal(notice(),null);
           poll(revision('d'));assert(notice().textContent.includes('Saved on another device'));
           assert.equal(reloads,0);assert.equal(editor,draft);assert.equal(draft.card,'KEEP_TYPED_CARD');
-          assert.equal(state.library,null);assert.equal(state.libraryForge,null);assert.equal(state.libraryGauntlet,null);
+          assert.equal(state.library,null);assert.equal(state.libraryGauntlet,null);
           const known=changeSignals.latest;poll({ready:false});assert.equal(changeSignals.latest,known);
           assert(notice(),'an existing notice and baseline survive an unknown read');
           poll(revision('d'));assert.equal(changeSignals.latest.inventory,'d'.repeat(64));

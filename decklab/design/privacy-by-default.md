@@ -34,7 +34,7 @@ There is one switch per thing, never a per-person list.
 | Owner | Switch (`thing`) | What it makes public (read-only) | Who may flip it |
 |---|---|---|---|
 | A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, Shopping, home's packing workflow, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | That collection’s account. |
-| A space | `decks` | Every deck in the space, **as its text is written**: list, header, prose (the Substitutes and Notes sections included), stats, history, practice hands, "Try a change" (a dry run), Forge results whose other side is also visible, and a place in other spaces' pickers and fields. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
+| A space | `decks` | Each deck’s list, public write-up, parsed Alternative cards and analysis, including outside-opponent tests. Saved results involving other decks require visibility of every participating deck. Hidden participants are excluded from run and result links. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
 | A space | `games` | Historical game records in the [game history download](../README.md#download-game-history). A hidden deck side stays anonymous. Only a plan’s own space can download its sideboard plan. | As above |
 | A space | `accessories` | That collection’s sleeves, boxes, playmats and pictures. A holder’s title requires access to the deck. | That collection’s account. |
 
@@ -42,11 +42,10 @@ There is one switch per thing, never a per-person list.
 
 - "2 in use in Gruul Ramp" labels
 - Forge results keyed by list
-- the field
 - Packing plan transfers
 - the Collection page's holders
 
-Per space keeps each space all-or-nothing, so the field, the in-use labels and the results stay consistent with no special cases. Each space member has one deck, so for them per space is the same as per deck. Per-deck visibility can be a later `could`: E10-S41, Per-deck public (MT decision A, 2026-10-18).
+Per space keeps each space all-or-nothing, so the in-use labels and the results stay consistent with no special cases. Each space member has one deck, so for them per space is the same as per deck. Per-deck visibility can be a later `could`: E10-S41, Per-deck public (MT decision A, 2026-10-18).
 
 **Collection and tokens are one switch.** The decision named them together, and tokens matter mainly as a deck's token lines.
 
@@ -273,6 +272,8 @@ The rule lives **inside** `_TodaysLists` (`forge_runs.py:243-280`), which then r
 | Matrix and pair picker (`matchups-overview.js:357-384`, `variant.js:486-490`) | Offer V decks only (from `/api/decks`). A cell is drawn only from visible results. |
 
 ### The field
+
+**Historical design.** The December simplification retired household field runs, exclusions and rankings. Existing duel evidence follows participant visibility. New benchmarks use the standard outside opponents for that deck’s format. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
 The field of deck D in format F depends on D's space:
 

@@ -8,6 +8,7 @@ const { run } = require('./common.js');
 const HOME = 'casual/safari-fixture';
 const OTHER = 'casual/synthetic-opponent';
 const SHA = 'b'.repeat(64), TEST = 'c'.repeat(64);
+const EARLIER = 'e'.repeat(64);
 
 function response(state, chosen = false) {
   const reference = (id, title) => ({id, title, version:'target', card_sha:SHA});
@@ -68,20 +69,6 @@ run('crosscheck', async review => {
       });
       const gate=new Promise(resolve=>{release=resolve;});
       let reads=0,simulationState=spec.state;
-      // The adjacent Choose decks panel makes this read on entry. The base fixture
-      // has no group simulator, so give it an empty group for the same synthetic list.
-      await page.route(/\/api\/field\/group\?/, async route=>{
-        const request=route.request(),url=new URL(request.url());
-        assert.equal(url.origin,review.origin);
-        assert.equal(url.pathname,'/api/field/group');
-        assert.equal(request.method(),'GET');
-        assert.equal(url.searchParams.get('id'),HOME);
-        assert.equal(url.searchParams.get('version'),'target');
-        assert(!url.searchParams.has('opponents'));
-        return route.fulfill({status:200,json:{deck:response(spec.state).deck,format:'Constructed',
-          status:'none',job:null,notice:null,error:null,choices:[],chosen:[],opponents:[],budgets:{},
-          default_budget:'standard',max_opponents:12,forge:{ready:true}}});
-      });
       await page.route('**/api/crosscheck**',async route=>{
         const request=route.request(),url=new URL(request.url());
         assert.equal(url.origin,review.origin);
@@ -108,14 +95,28 @@ run('crosscheck', async review => {
         reads++;
         if(spec.state==='loading') await gate;
         if(spec.state==='failed') return route.fulfill({status:503,json:{error:'Synthetic simulator check is temporarily unavailable.'}});
-        return route.fulfill({status:200,json:response(simulationState,!!url.searchParams.get('opponent'))});
+        const answer = response(simulationState,!!url.searchParams.get('opponent'));
+        if (spec.state === 'saved' && answer.result) {
+          const archived = {id:'casual/archived',title:'Archived river deck',version:'target',card_sha:EARLIER};
+          answer.history = [
+            {id:TEST,baseline:answer.deck,opponent:answer.result.decks.opponent,finished:'2000-02-01T00:00:00Z',status:'done'},
+            {id:EARLIER,baseline:answer.deck,opponent:archived,finished:'2000-01-01T00:00:00Z',status:'partial'},
+          ];
+          if (url.searchParams.get('test') === EARLIER) {
+            const earlier = response('partial').result;
+            Object.assign(earlier, {id:EARLIER, current:false});
+            earlier.decks.opponent = archived;
+            answer.result = earlier;
+          }
+        }
+        return route.fulfill({status:200,json:answer});
       });
       await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(HOME)+'&v=target&tab=analysis&part=crosscheck',spec.theme),
         {waitUntil:'domcontentloaded'});
       const section=page.locator('#sec-crosscheck');
       await section.waitFor({state:'visible'});
       assert.equal(reads,0,'Collapsed feature unexpectedly read simulator state');
-      await section.getByRole('button',{name:'Choose a deck to test against',exact:true}).click();
+      await section.getByRole('button',{name:'Open simulator checks',exact:true}).click();
       if(spec.state==='loading') await section.getByText('Loading the simulator check…',{exact:true}).waitFor();
       else if(spec.state==='failed') await section.getByText(/temporarily unavailable/).waitFor();
       else await section.locator('#cc-opponent').waitFor();
@@ -134,6 +135,19 @@ run('crosscheck', async review => {
         assert(await section.getByText('60.0%',{exact:true}).isVisible());
         assert(await section.getByText('35.0%',{exact:true}).isVisible());
         assert(await section.getByText(/no combined win rate/).first().isVisible());
+        if (spec.width === 393 && spec.theme === 'light') {
+          await section.getByText('Other saved checks (1)', {exact:true}).click();
+          await section.getByRole('button', {name:/vs Archived river deck/}).click();
+          await section.getByRole('heading', {name:/Saved check: .* vs Archived river deck/}).waitFor();
+          const cells = await section.getByRole('row').filter({has:page.getByRole('rowheader', {name:'XMage'})})
+            .getByRole('cell').allTextContents();
+          assert.equal(cells[0], '17');
+          assert.equal(cells.at(-1), '3');
+          await section.getByText('Lists tested', {exact:true}).click();
+          assert((await section.locator('.cc-result').innerText()).includes('List ID ' + EARLIER.slice(0, 8)));
+          assert.deepEqual(result.synthetic_writes, []);
+          result.earlier_check = {completed:17, unfinished:3, opponent:'Archived river deck'};
+        }
         await section.locator('#cc-opponent').selectOption(OTHER);
         await page.waitForTimeout(150);
         assert.equal(await section.locator('#cc-opponent').inputValue(),OTHER);

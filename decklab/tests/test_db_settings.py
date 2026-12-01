@@ -83,24 +83,22 @@ class SettingsTests(PgApiTestCase):
         with access.viewing("nobody"):                                      # a name that isn't a profile
             api.put_settings("user1", b'{"theme": "dark"}')
         with access.using(TUNNEL_USER1):
-            api.put_settings("user1", b'{"field_budget": "quick"}')
+            api.put_settings("user1", b'{"matchup_mode": "fixed"}')
         self.assertEqual(self.trail(), [("matt", "home", "web", "Change User1's settings: theme"),
                                         ("home", "home", "web", "Change User1's settings: theme"),
-                                        ("user1", "tunnel", "web", "Change User1's settings: field_budget")])
+                                        ("user1", "tunnel", "web", "Change User1's settings: matchup_mode")])
 
     def test_the_database_down(self):
-        api.put_settings("user1", b'{"matchup_games": "3200", "field_budget": "thorough"}')
+        api.put_settings("user1", b'{"matchup_games": "3200"}')
         self.breaker.trip("a test")
         self.assert503(api.get_settings, "user1")
         self.assert503(api.put_settings, "user1", b'{"theme": "dark"}')
-        # The matchup and field pages' defaults: the values last known, else the defaults; never a 503.
+        # The matchup defaults: the values last known, else the defaults; never a 503.
         self.assertEqual(api.forge_runs._matchup_games("user1"), 3200)
-        self.assertEqual(api.field_page._field_budget("user1"), "thorough")
         self.assertEqual(api.forge_runs._matchup_games("matt"), 800)
         self.assertEqual(api.forge_runs._matchup_mode("matt"), "assess")
         with state.use(self.fresh_store()):                                 # nothing known yet
             self.assertEqual(api.forge_runs._matchup_games("user1"), 800)
-            self.assertEqual(api.field_page._field_budget("user1"), "standard")
         self.breaker.reset()
         self.assertEqual(api.get_settings("user1")["theme"], "system")     # the refused save wrote nothing
 

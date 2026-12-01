@@ -1,23 +1,10 @@
-/* Deck Lab's page: the library's popular-decks line (E3-S36, design/visual-design.md 4.1 and 4.2). Each deck's
-Planned list against its format's standard sample of popular decks (GET /api/library/gauntlet: the Testing page's
-board rows, worked out on the PC from the saved games and cached there; nothing plays), fetched once the shelf
-is drawn and drawn in when it comes.
-
-A Commander deck's tile shows it as its Forge line, its lab row in the empty Forge cell ("—" when untested,
-blank while the numbers load) and its detail pane as the hero figure; a 60-card deck's detail pane has it as a
-second block under its Forge field figure. A figure from before the list's last change is muted and says
-"before the last change". The detail pane links to the deck's Analysis tab at its popular-decks test (tiles and
-rows are links already). The "Strongest vs popular decks" sort ranks by it (libGauntletRank), untested last.
-Until the numbers come, or when they can't be worked out, or the format has no catalogue, nothing is shown
-(never "not tested").
-
-Loaded after library.js (deckRowForge, deckCard, libDetail and sortDecks call these), gauntlet.js
-(gtBeforeLine, gtOlderLine) and sim-ui.js (winRateFigure, rangeBar, freshnessBadge). Nothing here runs at load.
+/* The library shows the saved Forge 1v1 result against its format’s standard outside opponents.
+The figure, range and freshness on tiles, rows and the detail pane refer to the same sample used
+by the strength sort. An earlier list is labelled separately. Unknown or unavailable results stay blank.
 */
 "use strict";
 
-const LIB_GT_CAPTION = "vs popular decks";
-const LIB_GT_WHAT = "Win rate against popular decks";
+const LIB_GT_WHAT = "Forge 1v1 win rate against popular decks";
 const LIB_GT_STALE = "before the last change";
 const LIB_GT_SCOPE = "Forge 1v1 vs popular decks";
 
@@ -123,18 +110,17 @@ function libStrengthResult(d) {
     limited ? el("span", { class: "lib-strength-scope", text: gtRateEvidence({ overall }) }) : null);
 }
 
-/** A Commander tile's Forge line (4.1): the figure, "vs popular decks" and its freshness; nothing without one. */
+/** A tested deck tile's Forge line (4.1): the figure, "vs popular decks" and its freshness; nothing without one. */
 function libGauntletLine(d) {
-  if (d.kind !== "commander") return null;
   const n = libGauntlet(d), f = libGauntletFigure(n);
   if (!f) return null;
   return el("span", { class: "deck-forge lib-gauntlet" + (f.stale ? " is-stale" : "") },
-    winRateFigure(f.rate, { size: "tile", caption: LIB_GT_CAPTION, what: libGauntletWords(f),
+    winRateFigure(f.rate, { size: "tile", caption: LIB_GT_SCOPE, what: libGauntletWords(f),
       games: f.stale ? null : gtRateGames(n) }),
     libGauntletFresh(f, { size: "casual" }));
 }
 
-/** A Commander deck's lab-row Forge cell (4.2): the inline figure, its range and freshness; "—" without one;
+/** A deck's lab-row Forge cell (4.2): the inline figure, its range and freshness; "—" without one;
  * blank while the numbers aren't known. */
 function libGauntletRowCell(d) {
   const n = libGauntlet(d), f = libGauntletFigure(n);
@@ -154,32 +140,27 @@ function libGauntletRowCell(d) {
   return cell;
 }
 
-/** The detail pane's popular-decks part (5, Library): a Commander deck's hero figure, a 60-card deck's second line
- * under its field figure; the out-of-date and untested words otherwise; and the way to its Testing tab. */
+/** A deck’s standard benchmark and a link to the test in Analysis. */
 function libDetailGauntlet(d, leading = false) {
   const n = libGauntlet(d);
   if (n === undefined) return null;
-  const hero = leading || d.kind === "commander", f = libGauntletFigure(n);
-  const link = el("a", { class: "btn btn-quiet btn-inline", text: "Popular decks view",
+  const f = libGauntletFigure(n);
+  const link = el("a", { class: "btn btn-quiet btn-inline", text: "Open test in Analysis",
     href: `${deckHref(d.id, "target")}&tab=analysis&part=gauntlet` });
-  const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : leading ? LIB_GT_SCOPE : LIB_GT_CAPTION;
+  const caption = leading && f ? `Average win rate · ${LIB_GT_SCOPE}` : LIB_GT_SCOPE;
   const parts = [el("p", { class: "lib-detail-label", text: caption })];
   if (leading && n?.state === "partial" && f) parts.push(el("strong", { class: "lib-strength-qualifier", text: "Partly tested" }));
-  if (f && hero && !f.stale) {
+  if (f && !f.stale) {
     parts.push(el("div", { class: "lib-detail-forge-figure" },
       winRateFigure(f.rate, { size: "hero", what: LIB_GT_WHAT, games: gtRateGames(n), barred: true }),
       libGauntletFresh(f, { size: "panel" })),
     rangeBar(f.rate, { axis: true, decorative: true }));
-  } else if (f && hero) {
-    parts.push(gtBeforeLine(n));                                  // the board's words (gauntlet.js)
   } else if (f) {
-    parts.push(el("div", { class: "lib-detail-forge-figure" + (f.stale ? " is-stale" : "") },
-      winRateFigure(f.rate, { what: libGauntletWords(f), games: f.stale ? null : gtRateGames(n) }),
-      libGauntletFresh(f, { size: "panel" })));
+    parts.push(gtBeforeLine(n));
   } else if (n?.state === "stale_list") {
     parts.push(el("p", { class: "lib-detail-forge-note", text: "Earlier list · No usable win rate" }));
   } else if (n && n.state === "stale_older") {
-    parts.push(gtOlderLine(n, { note: !hero }));
+    parts.push(gtOlderLine(n));
   } else if (n?.games) {
     parts.push(el("p", { class: "lib-detail-forge-note", text: gtCoverage(n) }),
       el("p", { class: "lib-detail-forge-note", text: gtRateUnavailable(n) }));
@@ -198,7 +179,7 @@ function libDetailGauntlet(d, leading = false) {
   }
   if (evidence) parts.push(el("p", { class: "lib-detail-forge-note", text: evidence }));
   parts.push(link);
-  return el("div", { class: "lib-detail-forge lib-gauntlet" + (hero ? "" : " lib-gauntlet-second"), role: "group",
+  return el("div", { class: "lib-detail-forge lib-gauntlet", role: "group",
     "aria-label": "Against popular decks" }, parts);
 }
 

@@ -100,16 +100,8 @@ The operator command line handles requested upkeep in another space.
                                                   names no profile: the login, or the header)
     POST /api/arrivals/dismiss                    settings.edit on the writer's own profile (its arrival
                                                   notices are kept with its settings, E6-S19)
-    POST /api/matchup|field|variant/stop          run.stop (an admin, by role, for now: E10-S30)
-    POST /api/matchup/run, /api/field/run, /api/variant/run|more
-                                                  run.start (require_start: the simulations setting,
-                                                  api/simulations.py)
-    POST /api/gauntlet/run                        the deck seen first (its 404), then run.start as
-                                                  /api/field/run (api/gauntlet_page.py)
-    POST /api/gauntlet/stop                       the deck seen first, then run.stop as /api/field/stop
-    POST /api/field/group/run                     the deck and every chosen deck seen first (their 404),
-                                                  then run.start as /api/field/run (api/field_group.py)
-    POST /api/field/group/stop                    the deck seen first, then run.stop as /api/field/stop
+    POST /api/variant/run|more, /api/gauntlet/run  run.start follows the simulations setting
+    POST /api/matchup|variant|gauntlet/stop       run.stop on the selected run
     PUT  /api/simulations                         simulations.edit (an admin, by role)
     PUT  /api/commander-night                     commander_night.edit (a home admin)
     PUT  /api/shop-postage                        postage.edit (a home admin; GET: home's record readers)
@@ -117,8 +109,6 @@ The operator command line handles requested upkeep in another space.
     PUT  /api/storage                             storage.edit on the space (its own people, as
                                                   collection.edit; GET: the space's inventory readers)
     POST /api/storage/preview                     storage.edit as PUT /api/storage (it writes nothing)
-    POST /api/field/policy/preview, /api/field/policy
-                                                  field.edit (a home admin; the preview writes nothing)
     GET /api/assembly, POST /api/assembly/preview  collection.edit in the viewer's own space
     GET, POST /api/assembly/checklist             the collector's own saved packing checklist
 
@@ -252,12 +242,12 @@ that's checked before anything of the deck is read and before any 403 or
   draft check, deck_aliases.reject_alias for the rename,
   retirement, restore and opponents writes;
 - the Forge answers keep to it coarsely (forge_runs._Seen): GET
-  /api/matchups (and ?running=1), /api/matchup, /api/field, /api/variant
+  /api/matchups (and ?running=1), /api/matchup, /api/variant
   and /api/variants carry only the results, runs and tests whose every
   side the viewer sees, names from other spaces as "someone", and an
   admin's running list the other runs as anonymous items; for now only an
   admin stops a run ("run.stop");
-- GET /api/gauntlet/board (api/gauntlet_board.py, E3-S35) lists only those decks
+- GET /api/library/gauntlet summarises the outside benchmark only for visible decks
   (visible_decks), never reading, counting or naming a hidden one.
 Until E10-S28's switches (public_deck_spaces) a deck is public nowhere.
 """

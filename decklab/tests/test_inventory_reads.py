@@ -276,15 +276,15 @@ class CommandLineDbTests(db_support.DbTestCase):
         from decklab.lib.forge import cli
         from decklab.lib.inventory import entry
 
-        def forge_field():
+        def forge_cards():
             with entry.command(), tempfile.TemporaryDirectory() as results:
-                return cli.main(["field", "casual/elves", "--show", "--json", "--results-dir", results])
+                return cli.main(["cards", "casual/elves", "--json", "--results-dir", results])
         return {"pool": lambda: pool.main(["--no-prices"]),
                 "pool deck": lambda: pool.main(["casual/elves", "--no-prices"]),
                 "pool product": lambda: pool.main(["product/fdn-beginner-box/elves", "--no-prices"]),
                 "purchases --check": lambda: purchases.main(["--check"]),
                 "purchases": lambda: purchases.main([]),
-                "forge field --show": forge_field}
+                "forge cards": forge_cards}
 
     @staticmethod
     def run_command(fn):
@@ -328,8 +328,8 @@ class CommandLineDbTests(db_support.DbTestCase):
             if builder is contract.built_decks_and_kits:
                 self.assertEqual(expected["pool deck"][0], 0)
                 self.assertIn("casual/elves (target list)", expected["pool deck"][1])
-                self.assertEqual(expected["forge field --show"][0], 0)
-                self.assertIn('"id": "casual/idea"', expected["forge field --show"][1])
+                self.assertEqual(expected["forge cards"][0], 0)
+                self.assertEqual(expected["forge cards"][1].strip(), "null")
             else:
                 self.assertEqual(expected["purchases --check"][0], 0)
                 self.assertRegex(expected["purchases --check"][1], r"\AShopping records valid: [1-9]\d* orders")

@@ -5,11 +5,10 @@ Use the server's normal query, method and same-origin write guards. Each
 part of the API is imported when first asked for. A POST takes at most
 api.MAX_EDIT_BODY bytes, except routes with their explicit bound, including
 import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
-(collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts kept for later (deck_drafts.MAX_BODY), field choices
-(field_choices.MAX_BODY), a restart (server_restart.MAX_BODY)
-and accessory saves with a local picture (accessories.MAX_SAVE_BODY). The gauntlet's view, run and
-stop (api/gauntlet_page.py) and the group run's (api/field_group.py, E3-S31) answer 202 while their runs
-wait or play, as the field's do.
+(collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts
+kept for later (deck_drafts.MAX_BODY), a restart (server_restart.MAX_BODY)
+and accessory saves with a local picture (accessories.MAX_SAVE_BODY). A queued or running
+simulation answers 202.
 """
 
 # Audit metadata, not a second permission engine. Existing handlers retain all access checks.
@@ -78,11 +77,7 @@ ACCESS = MappingProxyType({
     ('GET', 'deck/wishlist'): 'deck',
     ('GET', 'receipt'): 'home-records',
     ('GET', 'arrivals'): 'profile',
-    ('GET', 'rankings'): 'viewer-filtered',
-    ('GET', 'field/membership'): 'deck',
-    ('GET', 'field/group'): 'deck',
     ('GET', 'crosscheck'): 'deck',
-    ('GET', 'library/forge'): 'viewer-filtered',
     ('GET', 'library/gauntlet'): 'viewer-filtered',
     ('GET', 'product'): 'home-records',
     ('GET', 'accessories'): 'accessories',
@@ -106,7 +101,6 @@ ACCESS = MappingProxyType({
     ('GET', 'gauntlet/summary'): 'deck',
     ('GET', 'gauntlet/history'): 'deck',
     ('GET', 'gauntlet/catalogue'): 'open',
-    ('GET', 'gauntlet/board'): 'viewer-filtered',
     ('GET', 'shopping/compare'): 'home-records',
     ('GET', 'shopping/combined'): 'home-records',
     ('GET', 'shopping/price-history'): 'home-records',
@@ -158,8 +152,6 @@ ACCESS = MappingProxyType({
     ('POST', 'precons/start'): 'inventory-edit',
     ('POST', 'precons/trial'): 'inventory-edit',
     ('POST', 'precons/trial/keep'): 'deck-edit',
-    ('POST', 'field/policy/preview'): 'home-admin',
-    ('POST', 'field/policy'): 'home-admin',
     ('POST', 'deck/cover'): 'deck-edit',
     ('POST', 'deck/token-cards'): 'deck-edit',
     ('POST', 'deck/printings'): 'deck-edit',
@@ -181,8 +173,6 @@ ACCESS = MappingProxyType({
     ('POST', 'server/restart'): 'home-admin',
     ('POST', 'gauntlet/run'): 'deck-run',
     ('POST', 'gauntlet/stop'): 'run-stop',
-    ('POST', 'field/group/run'): 'deck-run',
-    ('POST', 'field/group/stop'): 'run-stop',
     ('POST', 'crosscheck/run'): 'deck-run',
     ('POST', 'crosscheck/stop'): 'run-stop',
     ('POST', 'visit'): 'open',
@@ -228,14 +218,10 @@ LEGACY_ACCESS = MappingProxyType({
     ('GET', '/api/goldfish'): 'deck',
     ('GET', '/api/matchups'): 'viewer-filtered',
     ('GET', '/api/matchup'): 'deck',
-    ('POST', '/api/matchup/run'): 'deck-run',
     ('POST', '/api/matchup/stop'): 'run-stop',
-    ('GET', '/api/field'): 'deck',
     ('GET', '/api/variant'): 'deck',
     ('GET', '/api/variant/estimate'): 'deck',
     ('GET', '/api/variants'): 'deck',
-    ('POST', '/api/field/run'): 'deck-run',
-    ('POST', '/api/field/stop'): 'run-stop',
     ('POST', '/api/variant/run'): 'deck-run',
     ('POST', '/api/variant/stop'): 'run-stop',
     ('POST', '/api/variant/more'): 'deck-run',
@@ -265,23 +251,6 @@ def declared_access(method, route):
 
 
 GAUNTLET_WAITING = ("queued", "running")       # a gauntlet answer's statuses sent with 202
-
-
-def _field_membership_view(**params):
-    """Load Forge's membership adapter only for an allowed field request."""
-    from decklab.lib.api.field_membership import membership_view
-    return membership_view(**params)
-
-
-def _field_choice_preview(body):
-    """Home's saved field choices (api/field_choices.py): a reviewed preview, writing nothing."""
-    from decklab.lib.api.field_choices import preview
-    return preview(body)
-
-
-def _field_choice_save(body):
-    from decklab.lib.api.field_choices import save
-    return save(body)
 
 
 def _price_history(**params):
@@ -350,12 +319,6 @@ def _gauntlet_history(**params):
     return history_view(**params)
 
 
-def _gauntlet_board(**params):
-    """The Testing page's Popular decks board (api/gauntlet_board.py, E3-S35): saved games only."""
-    from decklab.lib.api.gauntlet_board import board_view
-    return board_view(**params)
-
-
 def _library_gauntlet(**params):
     """The library's popular-decks line (api/library_gauntlet.py, E3-S36): the board's cached rows."""
     from decklab.lib.api.library_gauntlet import library_gauntlet_view
@@ -377,22 +340,6 @@ def _gauntlet_stop(body):
     return stop_gauntlet(body)
 
 
-def _group_view(**params):
-    """The deck page's group run of chosen decks (api/field_group.py, E3-S31), loaded only when asked for."""
-    from decklab.lib.api.field_group import group_view
-    return group_view(**params)
-
-
-def _group_run(body):
-    from decklab.lib.api.field_group import run_group
-    return run_group(body)
-
-
-def _group_stop(body):
-    from decklab.lib.api.field_group import stop_group
-    return stop_group(body)
-
-
 def _crosscheck_view(**params):
     from decklab.lib.api.crosscheck_page import check_view
     return check_view(**params)
@@ -410,12 +357,11 @@ def _crosscheck_stop(body):
 
 GAUNTLET_ROUTES = {("gauntlet",), ("gauntlet", "run"), ("gauntlet", "stop"),
                    ("forge", "pods"), ("forge", "pods", "run"), ("forge", "pods", "stop"),
-                   ("field", "group"), ("field", "group", "run"), ("field", "group", "stop"),
                    ("crosscheck",), ("crosscheck", "run"), ("crosscheck", "stop")}
 
 
 def _status(key, answer):
-    """200, or 202 for a gauntlet or group answer whose run waits or plays."""
+    """200, or 202 for a simulation whose run waits or plays."""
     waiting = key in GAUNTLET_ROUTES and isinstance(answer, dict) and answer.get("status") in GAUNTLET_WAITING
     return 202 if waiting else 200
 
@@ -426,7 +372,7 @@ def route_tables():
     from decklab.lib.api import space_download
     from decklab.lib.api import precon_upgrades, small_swaps
     from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_checklist, assembly_completion, assembly_standins, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
-                                 library_forge, maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, rankings, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
+                                 maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
     from decklab.lib.api import changes
     from decklab.lib.api import data_sources
@@ -444,7 +390,7 @@ def route_tables():
     from decklab.lib.api import forge_pods
 
     gets = {
-        ("forge", "pods"): (forge_pods.pods_view, ("key",)),
+        ("forge", "pods"): (forge_pods.pods_view, ("key", "deck")),
         ("activity", "product-kit-undo"): (product_kit_undo.view, ("id",)),
         ("forge", "unfinished"): (run_recovery.view, ()),
         ("deck", "development"): (development.development_view, ("id", "version")),
@@ -497,11 +443,7 @@ def route_tables():
         ("deck", "wishlist"): (wishlist_ideas.wishlist_ideas_view, ("id", "commander", "commander2", "space", "kind")),
         ("receipt",): (receipts.receipt_view, ("order",)),
         ("arrivals",): (arrivals.arrivals_view, ()),
-        ("rankings",): (rankings.rankings_view, ("format",)),
-        ("field", "membership"): (_field_membership_view, ("id", "version")),
-        ("field", "group"): (_group_view, ("id", "version", "opponents", "profile")),
         ("crosscheck",): (_crosscheck_view, ("id", "version", "opponent", "opponent_version", "test")),
-        ("library", "forge"): (library_forge.library_forge_view, ()),
         ("library", "gauntlet"): (_library_gauntlet, ()),
         ("product",): (products.product_state, ("stem",)),
         ("accessories",): (accessories.accessories_view, ()),
@@ -524,9 +466,8 @@ def route_tables():
         ("gauntlet",): (_gauntlet_view, ("id", "version", "sample", "size", "colours", "styles", "tiers", "commander",
                                            "profile")),
         ("gauntlet", "summary"): (_gauntlet_summary, ("id", "version", "profile")),
-        ("gauntlet", "history"): (_gauntlet_history, ("id", "version", "profile")),
+        ("gauntlet", "history"): (_gauntlet_history, ("id", "version", "profile", "archive", "list_sha")),
         ("gauntlet", "catalogue"): (_gauntlet_catalogue, ("format",)),
-        ("gauntlet", "board"): (_gauntlet_board, ("format", "profile")),
         ("shopping", "compare"): (_shopping_compare, ("left", "right")),
         ("shopping", "combined"): (_shopping_combined, ("decks",)),
         ("shopping", "price-history"): (_price_history, ("name", "row")),
@@ -581,8 +522,6 @@ def route_tables():
         ("precons", "start"): precon_coverage.start_deck,
         ("precons", "trial"): _trial_start,       # deck.create, as POST /api/precons/start
         ("precons", "trial", "keep"): _trial_keep,      # deck.edit on the trial deck
-        ("field", "policy", "preview"): (_field_choice_preview, 8192),     # a review: nothing is written
-        ("field", "policy"): (_field_choice_save, 8192),                  # field.edit: a home admin's
         ("deck", "cover"): cover.save_cover,
         ("deck", "token-cards"): token_cards.save_token_cards,
         ("deck", "printings"): deck_printings.save_printings,
@@ -604,8 +543,6 @@ def route_tables():
         ("server", "restart"): (server_restart.restart, server_restart.MAX_BODY),     # a named home admin's
         ("gauntlet", "run"): _gauntlet_run,        # run.start (require_start), after the deck's 404
         ("gauntlet", "stop"): (_gauntlet_stop, MAX_BODY),     # run.stop: its starter, its deck's space or an admin
-        ("field", "group", "run"): _group_run,       # run.start (require_start), after every deck's 404
-        ("field", "group", "stop"): (_group_stop, MAX_BODY),  # run.stop, as the field's
         ("crosscheck", "run"): (_crosscheck_run, MAX_BODY),
         ("crosscheck", "stop"): (_crosscheck_stop, MAX_BODY),
         ("forge", "pods", "plan"): (forge_pods.plan_pods, MAX_BODY),

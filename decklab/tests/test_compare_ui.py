@@ -272,9 +272,8 @@ class CompareUiTests(unittest.TestCase):
             '/api/deck?id=casual%2Fburn&': deckB()};
           await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
           const forge = main.querySelector('.compare-forge');
-          assert(forge.textContent.includes("Forge hasn't played these two lists against each other yet."));
-          const play = forge.querySelector('a');
-          same([play.textContent, play.getAttribute('href')], ['Simulate a matchup', '#/matchup?a=casual%2Ftest&av=target&b=casual%2Fburn&bv=target']);
+          assert(forge.textContent.includes('No saved Forge duel between these lists.'));
+          assert(!forge.querySelector('a'));
           full.matchups = null;
           clear(main); await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
           assert(main.querySelector('.compare-forge').textContent.includes("Forge's results couldn't be worked out"));

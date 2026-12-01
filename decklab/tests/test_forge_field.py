@@ -1,7 +1,7 @@
 """Tests for the field view (simulation wave 3's R13, forge-trial/sim-wave3-contract.md section
 10): decklab.lib.forge.field's membership rules, opponents, budgets and plans, the field run
 (floor, APT order, the BUSY retry, a dropped opponent, a key change, Stop, the progress detail and
-the note) and the view's numbers; and the command line's field --show and --dry-run.
+the note) and the view's numbers.
 
 They run on a small magic/ tree in a temp folder (decks.DECKS_DIR points at it, and its inventory is installed),
 with runner.run, lists.matchup_key and saved.load replaced by a FakeField that keeps results in
@@ -13,7 +13,6 @@ Run from the repo root: python scripts/test_fixtures.py
 """
 import copy
 import hashlib
-import io
 import json
 import math
 import shutil
@@ -26,7 +25,7 @@ from unittest import mock
 
 from decklab.lib import decks, inventory, jobs
 from decklab.lib.inventory.files import FileInventory
-from decklab.lib.forge import cli, common, engine, estimate, field, lists, pilots, runner, saved, seqstats, views
+from decklab.lib.forge import common, engine, field, lists, pilots, runner, saved, seqstats, views
 
 DECK = """# {title}
 - **Format:** Casual 60-card, 1v1
@@ -374,6 +373,16 @@ class BudgetTests(FieldTestCase):
 
 class RunTests(FieldTestCase):
 
+    def test_legacy_group_notes_do_not_replace_the_last_whole_run(self):
+        entry = self.entry("casual/alpha")
+        old_group = {"played": 80, "group": ["casual/beta"]}
+        whole = {"played": 200}
+        path = field._notes_path(entry, self.results, legacy=True)
+        _write(path, json.dumps({"runs": [old_group]}))
+        self.assertIsNone(field.last_note(entry, self.results))
+        _write(path, json.dumps({"runs": [old_group, whole, old_group]}))
+        self.assertEqual(field.last_note(entry, self.results), whole)
+
     def test_the_floor_reuses_saved_games(self):
         a = self.entry("casual/alpha")
         self.fake.add_games(a, self.entry("casual/gamma"), 150)
@@ -672,65 +681,6 @@ class ViewTests(FieldTestCase):
         self.assertEqual(len(unlinked), 1)
         self.assertNotIn("Gamma", unlinked[0])
         self.assertIn("Aggro", unlinked[0].title())
-
-
-class CliTests(FieldTestCase):
-
-    def run_cli(self, *argv):
-        """(exit code, stdout, stderr) of field with argv (main() reconfigures stdout)."""
-        out = io.TextIOWrapper(io.BytesIO(), encoding="utf-8", newline="\n")
-        err = io.StringIO()
-        with mock.patch("sys.stdout", out), mock.patch("sys.stderr", err):
-            code = cli.main(["field", *argv])
-            out.flush()
-        return code, out.buffer.getvalue().decode("utf-8"), err.getvalue()
-
-    def test_dry_run_and_show(self):
-        code, out, err = self.run_cli("casual/alpha", "--dry-run", "--budget", "quick",
-                                      "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertIn("3 opponents, about 600 new games", out)
-        code, out, _ = self.run_cli("casual/alpha", "--dry-run", "--json", "--fixed", "300",
-                                    "--opponents", "product/aggro", "--results-dir", str(self.results))
-        planned = json.loads(out)
-        self.assertEqual((planned["new_games"], [p["id"] for p in planned["pairs"]]), (300, ["product/aggro"]))
-        code, out, _ = self.run_cli("casual/alpha", "--show", "--results-dir", str(self.results))
-        self.assertEqual(code, 0)
-        self.assertIn("Alpha (target) against the Constructed field: 0 of 3 opponents", out)
-        self.assertEqual(self.fake.calls, [])
-
-    def test_the_dry_run_estimates_from_the_results_folder_and_budgets_dont_mix(self):
-        asked = []
-
-        def minutes(pairs_games, results_dir=None):
-            asked.append(results_dir)
-            return (1.0, 2.0)
-        with mock.patch.object(estimate, "minutes", minutes):
-            code, out, err = self.run_cli("casual/alpha", "--dry-run", "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertEqual(asked, [str(self.results)])
-        with self.assertRaises(SystemExit) as caught:
-            self.run_cli("casual/alpha", "--dry-run", "--budget", "quick", "--fixed", "300")
-        self.assertEqual(caught.exception.code, 2)
-        self.assertEqual(self.fake.calls, [])
-
-    def test_a_lead_is_said_from_the_decks_side(self):
-        """The printed verdict says "behind" when the opponent leads (side 1), as the page's
-        fvVerdict does: a bare "ahead" beside a 10% row read as the deck being ahead."""
-        self.assertEqual(cli._field_verdict({"verdict": "ahead", "side": 0}), "ahead")
-        self.assertEqual(cli._field_verdict({"verdict": "ahead", "side": 1}), "behind")
-        self.assertEqual(cli._field_verdict({"verdict": "slightly_ahead", "side": 1}), "slightly behind")
-        self.assertEqual(cli._field_verdict({"verdict": "not_settled", "side": None}), "not settled")
-
-    def test_play_and_bad_names(self):
-        code, out, err = self.run_cli("casual/alpha", "--budget", "50", "--opponents", "casual/beta,casual/gamma",
-                                      "--results-dir", str(self.results))
-        self.assertEqual(code, 0, err)
-        self.assertEqual(sorted((c[0], c[1]) for c in self.fake.calls), [("casual/beta", 50), ("casual/gamma", 50)])
-        self.assertIn("Played 100 games", out)
-        code, _, err = self.run_cli("casual/alpha", "--opponents", "casual/nope", "--results-dir", str(self.results))
-        self.assertEqual(code, 1)
-        self.assertIn("casual/nope", err)
 
 
 class OpponentEntriesTests(FieldTestCase):

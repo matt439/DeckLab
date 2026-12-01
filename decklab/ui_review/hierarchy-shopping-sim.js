@@ -3,7 +3,6 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {run} = require('./common.js');
-const boardTemplate = require('./data/board-commander.json');
 
 const DECKS = [
   {id: 'commander/woodland-council', title: 'Woodland Council', need: 4, missing_alone: 0},
@@ -11,23 +10,6 @@ const DECKS = [
 ];
 const CARD = 'Lantern of Echoes';
 const queue = {queue_row: 1, name: CARD, quantity: 2, state: 'ready', printing: 'any', for: 'Both decks'};
-
-function boardAnswer() {
-  const board = structuredClone(boardTemplate);
-  board.rows.forEach(row => { row.notes = []; });
-  const [first, partial] = board.rows;
-  Object.assign(first.deck, DECKS[0]);
-  Object.assign(partial.deck, DECKS[1]);
-  first.overall = {rate: 0.64, low: 0.61, high: 0.67};
-  partial.overall = {rate: 0.67, low: 0.49, high: 0.82, rated_games: 200, rated_matchups: 2, played_matchups: 3};
-  function variation(id, title, fields) {
-    return {...first, deck: {...first.deck, id: 'commander/' + id, title}, ...fields};
-  }
-  board.rows.push(variation('zero', 'Zero result', {overall: {rate: 0, low: null, high: null}}),
-    variation('excluded', 'One seat only', {overall: {rate: null, rate_unavailable: 'both_seats'}}),
-    variation('untested', 'New list', {state: 'untested', overall: null, games: 0, played: 0, updated: null}));
-  return board;
-}
 
 function shoppingAnswer() {
   const row = {...queue, status: 'in_stock', copies: 2, stock: 2, unpriced_copies: 1, known_aud: '3.25',
@@ -101,32 +83,16 @@ async function textStyle(locator) {
 }
 
 async function simulations(review, page, result) {
-  const board = boardAnswer();
-  await page.route('**/api/gauntlet/board?*', route => route.fulfill({json: board}));
-  await page.route('**/api/gauntlet?*', route => {
-    assert.equal(new URL(route.request().url()).searchParams.get('id'), DECKS[0].id);
-    return route.fulfill({json: {deck: board.rows[0].deck, is_standard: true, sample: {decks: 20},
-      default_budget: 'fixed:100', budgets: {'fixed:100': {new_games: 200, minutes: [3, 5]}}}});
-  });
-  await navigate(review, page, result, '/#/matchups?view=popular');
-  const rows = page.locator('.gb-row'), first = rows.first();
-  await first.waitFor();
-  await capture(review, page, result, 'board', first, rows);
-  result.board.rate = await textStyle(first.locator('.gb-value, .wr-value'));
-  result.board.range = await textStyle(first.locator('.gb-range, .gb-score > .gb-meta'));
-  result.board.partial = await textStyle(rows.nth(1).locator('.status'));
-  result.board.states = await rows.allInnerTexts();
-  result.board.helpClosed = await page.locator('.gb-board').innerText();
-  const help = page.locator('.gb-help > summary');
-  await help.focus(); await page.keyboard.press('Enter');
-  result.board.help = await page.locator('.gb-help').innerText();
-  assert.match(result.board.help, /Forge/i);
-  const details = first.getByRole('link', {name: /Details/i});
-  assert((await details.getAttribute('href')).includes(encodeURIComponent(DECKS[0].id)));
-  await first.getByRole('button', {name: /Review run estimate/i}).click();
-  await page.getByRole('dialog').getByText(/200 new games/).waitFor();
-  await page.getByRole('button', {name: 'Cancel', exact: true}).click();
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await navigate(review, page, result, review.config.ready.routes.home_variant);
+  const verdict = page.locator('.vt-verdict');
+  await verdict.waitFor();
+  await capture(review, page, result, 'paired', verdict, verdict);
+  result.paired.verdict = await textStyle(verdict.locator('h2'));
+  result.paired.how = await textStyle(verdict.locator('summary'));
+  const how = verdict.locator('.vt-how');
+  await how.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  assert.match(await how.innerText(), /200 games a deck/);
 }
 
 async function shopping(review, page, result) {
@@ -164,27 +130,12 @@ async function shopping(review, page, result) {
   result.basket.qualification = await textStyle(basket.locator('.shop-basket-total-note'));
 }
 
-function verifyHierarchy({board, combined, basket}) {
-  for (const part of [board.rate, board.range, board.partial, combined.quantity, basket.subtotal, basket.qualification]) {
+function verifyHierarchy({paired, combined, basket}) {
+  for (const part of [paired.verdict, paired.how, combined.quantity, basket.subtotal, basket.qualification]) {
     assert(part.contrast >= 4.5, 'Contrast below 4.5:1: ' + JSON.stringify(part));
   }
-  assert(board.rate.size > board.range.size);
-  assert.match(board.helpClosed, /Forge[^\n]*Commander[^\n]*1v1/i);
-  assert.doesNotMatch(board.helpClosed, /95%/);
-  assert.match(board.help, /95% confidence interval/i);
-  assert.match(board.text, /64%/);
-  assert.match(board.text, /Estimated range[\s\S]*61[–-]67%/i);
-  for (const fact of ['64%', '61–67%', '20 of 20 opponents', '2,000 games']) {
-    assert.equal(board.snapshot.split(fact).length - 1, 1, 'Expected one accessible occurrence of ' + fact);
-  }
-  assert.match(board.states[1], /Partly tested[\s\S]*3 of 20/i);
-  assert.match(board.states[1], /2 of 3 played matchups/i);
-  assert.match(board.states[2], /Earlier list[\s\S]*48%/i);
-  assert.match(board.states[4], /cannot be read/i);
-  assert.doesNotMatch(board.states[4], /Test deck|Review run estimate/i);
-  assert.match(board.states[5], /\b0%[\s\S]*range\s+unavailable/i);
-  assert.match(board.states[6], /No usable win rate[\s\S]*play and on the draw/i);
-  assert.match(board.states[7], /Untested[\s\S]*Test deck/i);
+  assert.match(paired.text, /against the sampled popular decks/);
+  assert.match(paired.text, /\+3\.0 points of win rate \(\+1\.0 to \+5\.0\)/);
   assert.match(combined.text, /4\s+copies to buy/i);
   assert.match(combined.text, /8 wanted/i);
   assert.match(combined.text, /3 available now/i);

@@ -1,15 +1,15 @@
 /* Try a precon before buying it (E3-S39, lib/api/precon_trial.py): a published precon the space doesn't own,
  * saved as an ordinary idea deck of that space marked `- **Trial:** precon <FILE>`, so Forge can test it against
- * the space's own decks (Against the field, Play a matchup) and popular decks (the gauntlet). The trial is a
+ * the standard outside opponents for its format. The trial is a
  * private deck of its space like any other: every privacy rule follows from that, and runs follow the
  * simulations setting (runGate), which this file only explains, never bypasses.
  *
- * openTrialSearch(space): the "Try a precon" sheet (New deck or #/matchups?open=precon): a search
+ * openTrialSearch(space): the "Try a precon" sheet (New deck or #/library?open=precon): a search
  *   over GET /api/precons, then openTrialPrecon(file, space): GET /api/precons/trial says whether a trial already
  *   exists, whether this viewer may make one and whether the precon can be tested; "Try it in Forge" is
- *   POST /api/precons/trial, then the new deck's Testing tab (a 409 naming an existing trial opens that one).
+ *   POST /api/precons/trial, then the new deck's Analysis tab (a 409 naming an existing trial opens that one).
  * ptrCoverageAction: the same create from "Precons we could build" (precon-coverage.js).
- * ptrDeckNotice: a trial deck's Overview notice (Remove trial: the existing retirement; Keep as a deck idea:
+ * ptrDeckNotice: a trial deck's Cards notice (Remove trial: the existing retirement; Keep as a deck idea:
  *   POST /api/precons/trial/keep; Bought it? Add a precon).
  * ptrTrialsPart: after Add a precon, the trial decks of the same precon still in the library, to retire.
  * Late answers check the sheet, the route and the person who asked; writes go only through apiWrite. */
@@ -26,7 +26,7 @@ function ptrDefaultSpace() {
   return targets.length ? targets[0].space : null;
 }
 
-/** Where a trial deck opens: its Testing tab, at the popular decks. */
+/** Where a trial deck opens: its Analysis tab, at the popular decks. */
 function ptrTrialHref(id) {
   return `${deckHref(id, "target")}&tab=analysis&part=gauntlet`;
 }
@@ -64,8 +64,8 @@ function openTrialSearch(space = ptrDefaultSpace()) {
     ctx.timer = setTimeout(() => ptrSearch(ctx), PTR_SEARCH_MS);
   });
   ctx.searchField = el("div", { class: "ptr-search" },
-    el("p", { class: "sub", text: `Test a published precon you don't own in Forge, against ${ptrWhose(space)} and popular decks, ` +
-      "before buying it. A trial saves a deck idea for simulations. It adds no inventory copies or reservations." }),
+    el("p", { class: "sub", text: "Test a published precon in Forge against standard outside opponents before buying it. " +
+      "A trial saves the list without reserving or adding cards to the collection." }),
     el("label", { class: "field precon-search", for: ctx.input.id }, el("span", { class: "sr-only", text: "Find a precon" }), ctx.input));
   ctx.sheet.body.insertBefore(ctx.searchField, ctx.message);
   ctx.search = true;
@@ -169,7 +169,7 @@ function ptrDrawPrecon(ctx, back) {
     action = el("p", {}, `You're already trying it: `, el("a", { href: ptrTrialHref(a.trial.id), text: a.trial.title }), ".");
     primary = { text: "Open its trial", kind: "primary", value: "open", onclick: () => { ctx.sheet.close(); location.hash = ptrTrialHref(a.trial.id); } };
   } else if (!a.testable) {
-    action = el("p", { class: "box box-info", text: a.why_not_testable || "Forge can't test this precon against your decks." });
+    action = el("p", { class: "box box-info", text: a.why_not_testable || "Forge can't test this precon against standard opponents." });
   } else if (!a.may_create) {
     action = el("p", { class: "box box-info", text: "You can't add decks here, so you can't try it." });
   } else {
@@ -178,7 +178,7 @@ function ptrDrawPrecon(ctx, back) {
     action = el("div", { class: "ptr-make" },
       el("label", { class: "field ptr-title", for: ctx.titleInput.id }, el("span", { text: "Trial deck's title" }), ctx.titleInput),
       ctx.titleNote,
-      el("p", { class: "sub", text: `Try it in Forge saves a trial deck idea in ${ptrWhose(ctx.space)} using MTGJSON's list and opens its simulations. ` +
+      el("p", { class: "sub", text: `Try it in Forge saves a trial deck idea in ${ptrWhose(ctx.space)} using MTGJSON's list and opens Analysis. ` +
         "It adds no inventory copies or reservations. Start a simulation there when ready." }));
     primary = { text: "Try it in Forge", kind: "primary", value: "try", onclick: () => ptrTryTitled(ctx, d.file || ctx.detail.file) };
   }
@@ -196,7 +196,7 @@ function ptrDrawPrecon(ctx, back) {
 
 // ------------------------------------------------------------------ making a trial
 
-/** POST /api/precons/trial, then the trial's Testing tab; a 409 naming a trial already made opens that one.
+/** POST /api/precons/trial, then the trial's Analysis tab; a 409 naming a trial already made opens that one.
  * opts.alive() says whether the page that asked is still the one on screen. */
 async function ptrCreate(body, { alive, failed, done, conflict = null }) {
   const requestHash = location.hash;
@@ -306,12 +306,13 @@ function openLinkedPreconTrial(params, token) {
     if (token !== routeToken || profile !== state.profile?.id) return;
     const query = new URLSearchParams(params);
     query.delete("open");
-    history.replaceState(history.state, "", `#/matchups${query.toString() ? `?${query}` : ""}`);
+    state.libraryHash = `#/library${query.toString() ? `?${query}` : ""}`;
+    history.replaceState(history.state, "", state.libraryHash);
     openTrialSearch(space);
   });
 }
 
-/** A trial deck's Overview notice. */
+/** A trial deck's Cards notice. */
 function ptrDeckNotice(data) {
   const s = data.summary;
   const editable = canEditDeck(s) && !s.read_only;
@@ -321,8 +322,8 @@ function ptrDeckNotice(data) {
     onclick: () => ptrKeep(data, keep, ctx) }) : null;
   return el("section", { class: "deck-section ptr-notice", "aria-labelledby": "h-overview-trial" },
     el("div", { class: "deck-section-head" }, el("h2", { id: "h-overview-trial", text: "A trial" })),
-    el("p", {}, "This published list is saved as a trial. Test it against your decks and popular decks in ",
-      el("a", { href: ptrTrialHref(s.id), text: "Simulate" }), "."),
+    el("p", {}, "This published list is saved as a trial. Test it against standard opponents in ",
+      el("a", { href: ptrTrialHref(s.id), text: "Analysis" }), "."),
     editable ? el("div", { class: "actions ptr-actions" },
       canRetireDeck(data) ? el("button", { type: "button", class: "btn", text: "Remove trial", onclick: () => openRetireDeck(data) }) : null,
       keep,
@@ -351,7 +352,7 @@ async function ptrKeep(data, button, ctx) {
   const sha = data.considering && data.considering.sha256;
   if (!/^[0-9a-f]{64}$/.test(sha || "")) { toast("Reload the deck and try again."); return; }
   const choice = await ask(`Keep ${s.title} as a deck idea?`,
-    ["It stops being a trial: it stays in the library as an idea, joins your decks' Forge field and counts when you shop " +
+    ["The idea stays in Decks and counts when you shop " +
       "for missing cards. Its list and its test results stay as they are."],
     [{ value: "keep", text: "Keep as a deck idea", kind: "primary" }, { value: "cancel", text: "Cancel" }]);
   if (choice !== "keep" || ctx.sending || !ptrKeepHere(ctx)) return;
@@ -411,14 +412,4 @@ async function ptrRetireTrial(trial, button) {
 /** The library's "Trial" pill (library.js deckStatusPill), in place of Idea. */
 function ptrTrialPill() {
   return el("span", { class: "deck-status deck-status-idea ptr-trial", text: "Trial" });
-}
-
-/** A trial's title in Play a matchup's picker (matchups-overview.js deckPicker). */
-function ptrPickerTitle(d) {
-  return `${d.title} (trial, not owned)`;
-}
-
-/** The Popular decks board's "Not owned" chip for a trial deck's row (gauntlet-board.js gbRow). */
-function ptrNotOwnedChip() {
-  return status("info", "Not owned");
 }

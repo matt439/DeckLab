@@ -1,6 +1,6 @@
 """Try a precon before buying it (E3-S39): a published precon the space doesn't own, saved as an
 idea deck marked as a trial (decks/trial.py's "- **Trial:** precon <FILE>" line) so that it can
-be tested in Forge against the space's own decks and popular decks. Imported when first needed,
+be tested in Forge against the standard outside opponents. Imported when first needed,
 by feature_routes.dispatch.
 
     GET  /api/precons/trial?file=<f>&space=<id>   trial_view(): the precon, and whether it can be tried
@@ -11,7 +11,7 @@ A trial deck is an ordinary private deck of its space: every privacy rule of dec
 results applies unchanged, and starting a run follows the simulations setting
 (guard.require_start), as any run does. Making one needs only deck.create on the space, as
 "Start a deck from it" (api/precon_coverage.start_deck), whose path it shares. Trial decks are
-kept out of other decks' field, Rankings, Shopping, the shop snapshot, arrival notices and
+kept out of Shopping, the shop snapshot, arrival notices and
 the physical-play pickers (each reader filters on the summary's "trial");
 removing one is the deck page's ordinary retirement. Add a precon names the trials of the precon
 it adds (trials()), so they can be retired once it's bought; their games follow the list.

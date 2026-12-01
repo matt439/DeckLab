@@ -154,7 +154,10 @@ class DeckPageUiTests(unittest.TestCase):
           main.querySelector('[role=tablist]').fire('keydown', {key: 'ArrowRight', target: tab('analysis')});
           assert.equal(tab('cards').getAttribute('aria-selected'), 'true');
           assert.equal(location.hash, '#/deck?id=casual%2Ftest&v=target');
-          for (const part of ['field', 'group', 'gauntlet', 'tests', 'crosscheck', 'pod']) {
+          for (const part of ['field', 'group']) {
+            same(deckViewOf(new URLSearchParams('id=a&part=' + part)), {tab: 'analysis', filter: 'all', part:'matchups'});
+          }
+          for (const part of ['gauntlet', 'tests', 'crosscheck', 'pod']) {
             same(deckViewOf(new URLSearchParams('id=a&part=' + part)), {tab: 'analysis', filter: 'all', part});
           }
           for (const tab of ['matchups', 'testing']) {
@@ -564,65 +567,6 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(needs[2].querySelector('.tok-thumb-fallback').textContent, '');
         """)
 
-    def test_field_budget_choice_is_saved_for_the_profile_and_survives_a_failed_save(self):
-        self.run_js("""
-          const writes = [], messages = [];
-          apiWrite = async (path, body, method) => { writes.push({path, body, method}); return {}; };
-          toast = (message) => messages.push(message);
-          runsAllowed = () => true;
-          const ctx = {budget: 'standard'};
-          const box = fvPlayBox(ctx, {status: 'none', forge: {ready: true}});
-          buttonText(box, 'Quick look').fire('click');
-          await ctx.budgetSave;
-          assert.equal(ctx.budget, 'quick');
-          same(writes, [{path: '/api/profiles/matt/settings', body: {field_budget: 'quick'}, method: 'PUT'}]);
-          state.profile = {id: 'user1', name: 'User1'};
-          buttonText(box, 'Precise').fire('click');
-          await ctx.budgetSave;
-          assert.equal(writes[1].path, '/api/profiles/user1/settings');
-          same(writes[1].body, {field_budget: 'thorough'});
-          apiWrite = async () => { throw new Error('Database is unavailable.'); };
-          buttonText(box, 'Settle it').fire('click');
-          await ctx.budgetSave;
-          assert.equal(ctx.budget, 'standard');
-          assert.equal(buttonText(box, 'Settle it').getAttribute('aria-pressed'), 'true');
-          assert(messages[0].includes("User1's usual field run couldn't be saved"));
-          assert(messages[0].includes('Database is unavailable.'));
-          state.profile = null;
-          messages.length = 0;
-          await fvSaveBudget(ctx, 'quick');
-          assert.equal(ctx.budget, 'quick');
-          assert.equal(messages.length, 0, 'an unnamed visitor has no settings to save');
-        """)
-
-    def test_field_budget_saves_stay_in_order_and_queued_picks_do_not_cross_profiles(self):
-        self.run_js("""
-          const writes = [], releases = [];
-          apiWrite = (path, body) => { writes.push({path, body}); return new Promise((resolve) => releases.push(resolve)); };
-          const first = {budget: 'standard'}, nextDeck = {budget: 'standard'};
-          const quick = fvSaveBudget(first, 'quick');
-          await Promise.resolve();
-          const precise = fvSaveBudget(nextDeck, 'thorough');
-          await Promise.resolve();
-          assert.equal(writes.length, 1, "the second deck waits for this profile's earlier save");
-          releases.shift()({});
-          await quick;
-          await Promise.resolve();
-          same(writes.map((w) => w.body.field_budget), ['quick', 'thorough']);
-          releases.shift()({});
-          await precise;
-          // Changing person while a choice is queued never sends it with the new viewer's header.
-          const pending = fvSaveBudget(first, 'quick');
-          await Promise.resolve();
-          const queued = fvSaveBudget(first, 'standard');
-          state.profile = {id: 'user1', name: 'User1'};
-          releases.shift()({});
-          await pending;
-          await queued;
-          assert.equal(writes.length, 3);
-          assert.equal(FV_BUDGET_SAVES.size, 0);
-        """)
-
     def test_every_live_matchup_shows_its_range_without_a_finished_verdict(self):
         self.run_js("""
           fitWidth = (host, draw) => draw(300);
@@ -705,15 +649,8 @@ class DeckPageUiTests(unittest.TestCase):
           assert(rows[0].textContent.includes('Otters') && rows[0].textContent.includes('60'), rows[0].textContent);
           assert(rows[1].textContent.includes('Angels') && rows[1].textContent.includes('45'), rows[1].textContent);
           assert(part.querySelector('.mu-earlier-results').textContent.includes('Earlier results (1)'));
-          // The field part leaves an opponent met head to head out of its "Not played yet against".
-          deckScreen = {data: page};
-          assert(headToHead('casual/otters'));
-          assert.equal(headToHead('casual/rabbits'), null);
-          deckScreen = null;
-          const unplayed = part.querySelector('.mu-not-played').textContent;
-          assert.equal(unplayed, 'Not played yet against: Rabbits.');   // same format, a whole deck, not met
-          assert(part.querySelectorAll('a').some((a) => a.textContent === 'Simulate a 1v1 matchup'
-            && a.getAttribute('class').includes('btn-primary')));
+          assert(!part.querySelector('.mu-not-played'));
+          assert(!part.querySelectorAll('a').some(link => link.textContent === 'Simulate a 1v1 matchup'));
           // Asked for only when the tab opens: a page drawn without its matchups fetches them.
           let asked = null; api = async (path) => { asked = path; return {matchups: page.matchups}; };
           const lazy = makePage(); main.append(deckMatchupsPart(lazy));

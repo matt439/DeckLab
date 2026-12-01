@@ -145,7 +145,7 @@ class LibraryMetadataFiltersTests(_Shelf):
     def test_lab_selection_survives_filter_fallback_and_filters_add_no_api_reads(self):
         self.run_js(r'''
           as('matt',MAY.admin);window.matchMedia(LIB_LAB_QUERY).matches=true;const asked=[];
-          api=async path=>{asked.push(path);if(path==='/api/library/forge')return {decks:{}};
+          api=async path=>{asked.push(path);if(path==='/api/library/gauntlet')return {decks:{}, formats:{}};
             if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
           const data={...DATA,decks:[deck('casual/red','Red',{colors:['R'],archetype:'Aggro'}),
             deck('casual/blue','Blue',{colors:['U','B'],archetype:'Control'})]};
@@ -162,7 +162,7 @@ class LibraryMetadataFiltersTests(_Shelf):
           assert.equal(asked.length,before+1);
           change('#filter-color','');change('#filter-archetype','');await flush();
           assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/red');assert.equal(asked.length,before+1);
-          assert.equal(asked.filter(path=>path==='/api/library/forge').length,1);assert.equal(asked.filter(path=>path==='/api/tables/stale').length,0);
+          assert.equal(asked.filter(path=>path==='/api/library/gauntlet').length,1);assert.equal(asked.filter(path=>path==='/api/tables/stale').length,0);
         ''')
 
     def test_retired_route_profile_or_connected_old_controls_cannot_change_filter_intent(self):

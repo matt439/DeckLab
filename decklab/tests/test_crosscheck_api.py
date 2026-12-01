@@ -4,6 +4,7 @@ These are API and job-lifecycle checks. No simulator, private configuration or d
 """
 import contextlib
 from copy import deepcopy
+from dataclasses import replace
 import hashlib
 import json
 import threading
@@ -85,9 +86,9 @@ class FakeCrosscheck:
     def view(self, receipt):
         return deepcopy(receipt["view"])
 
-    def results_for(self, deck_id, limit=20):
+    def results_for(self, deck_id, limit=20, aliases=()):
         return [self.view(row) for row in reversed(list(self.saved.values()))
-                if row["plan"]["decks"]["baseline"]["id"] == deck_id][:limit]
+                if any(side["id"] in {deck_id, *aliases} for side in row["plan"]["decks"].values())][:limit]
 
 
 class CrosscheckApiTests(PermissionTestCase):
@@ -156,6 +157,46 @@ Deck
         self.assertEqual(self.core.runs, [])
         self.assertNotIn("private", json.dumps(answer))
 
+    def test_both_decks_can_reopen_earlier_visible_receipts(self):
+        first, last = self.saved(), self.saved()
+        with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"user2"})):
+            self.saved(opponent=MEMBER)
+        with self.as_():
+            for deck in (BASE, OTHER):
+                answer = page.check_view(deck)
+                self.assertEqual([row["id"] for row in answer["history"]], [last["id"], first["id"]])
+                old = page.check_view(deck, test=first["id"])["result"]
+                self.assertEqual(old["id"], first["id"])
+                self.assertTrue(old["current"])
+                self.assertEqual(old["decks"]["baseline"]["id"], BASE)
+                self.assertNotIn(MEMBER, json.dumps(answer))
+
+    def test_a_finished_jobs_bookmark_finds_its_latest_visible_receipt_after_restart(self):
+        first, latest = self.saved(), self.saved()
+        plan_id = first["view"]["plan_id"]
+        self.assertEqual(plan_id, latest["view"]["plan_id"])
+        with self.as_():
+            self.assertEqual(page.check_view(BASE, test=plan_id)["test"], latest["id"])
+            self.assertEqual(page.check_view(OTHER, test=first["id"])["result"]["id"], first["id"])
+        with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"user2"})):
+            private = self.saved(opponent=MEMBER)
+        self.assertEqual(self.error("matt", page.check_view, BASE, test=private["view"]["plan_id"]).status, 404)
+
+    def test_each_renamed_participant_finds_the_immutable_receipt_under_its_current_id(self):
+        saved = self.saved()
+        prior = {BASE: "casual/old-base", OTHER: "casual/old-opponent"}
+        current = {old: deck for deck, old in prior.items()}
+        for sides in (saved["view"]["decks"], saved["plan"]["decks"]):
+            for side in sides.values():
+                side["id"] = prior[side["id"]]
+        snapshot = replace(page.inventory.current(), deck_aliases=current)
+        with page.inventory.pinned(snapshot), self.as_():
+            for deck in (BASE, OTHER):
+                self.assertEqual(page.check_view(deck)["history"][0]["id"], saved["id"])
+                shown = page.check_view(deck, test=saved["id"])["result"]
+                self.assertTrue(shown["current"])
+                self.assertEqual(shown["decks"]["opponent"]["id"], prior[OTHER])
+
     def test_current_deck_keeps_a_receipt_from_the_retired_list(self):
         saved = self.saved()
         saved["view"]["decks"]["baseline"]["version"] = "owned"
@@ -209,6 +250,31 @@ Deck
         self.assertNotIn("private", json.dumps(answer))
         self.assertEqual(self.error("matt", page.run_check, self.request_body()).status, 503)
         self.assertEqual(self.core.runs, [])
+
+    def test_activity_can_follow_a_crosscheck_from_either_deck_and_never_exposes_a_hidden_pair(self):
+        self.core.gate.clear()
+        with self.as_():
+            started = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            key = started["test"]
+            row, = api.forge_runs._running_items()
+            self.assertEqual((row["kind"], row["key"], row["status"]), ("crosscheck", "crosscheck:" + key, "running"))
+            self.assertEqual(row["link"], f"#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=crosscheck&check={key}")
+            self.assertTrue(row["may_stop"])
+            for side in (BASE, OTHER):
+                self.assertEqual(api.forge_runs._running_items("a" * 64, (side, "target")), [row])
+            self.assertEqual(api.forge_runs._running_items("b" * 64, (MEMBER, "target")), [])
+        with self.as_("user2"):
+            self.assertEqual(api.forge_runs._running_items(), [])
+        with self.as_(), mock.patch.object(page, "_participants", return_value=False):
+            hidden, = api.forge_runs._running_items()
+            self.assertTrue(hidden["hidden"])
+            self.assertTrue(hidden["may_stop"])
+            self.assertIsNone(hidden["link"])
+            self.assertRegex(hidden["key"], r"^stop:[0-9a-f]{32}$")
+            self.assertNotIn(started["test"], json.dumps(hidden))
+            self.assertNotIn("Gruul Test", json.dumps(hidden))
+            self.assertEqual(api.forge_runs._running_items("a" * 64, (BASE, "target")), [])
 
     def test_double_start_joins_one_active_check_and_records_immutable_receipt(self):
         self.core.gate.clear()
@@ -284,6 +350,10 @@ Deck
             started = page.run_check(self.request_body())
         self.assertTrue(self.core.started.wait(WAIT))
         with self.as_("user1"):
+            for deck in (BASE, OTHER):
+                active = page.check_view(deck)
+                self.assertEqual(active["job"]["test"], started["test"])
+                self.assertTrue(active["job"]["may_stop"])
             stopped = page.stop_check(body(profile="user1", test=started["test"]))
             self.assertIn(stopped["status"], ("running", "error"))
         self.assertTrue(self.runner.join(WAIT))
@@ -311,8 +381,11 @@ Deck
         self.runner.submit(planned["id"], run)
         self.assertTrue(self.core.started.wait(WAIT))
         with self.as_():
-            answer = page.stop_check(body(test=planned["id"]))
-        self.assertEqual(answer, {"test": planned["id"], "stopped": True, "hidden": True})
+            hidden, = api.forge_runs._running_items()
+            self.assertRegex(hidden["key"], r"^stop:[0-9a-f]{32}$")
+            self.assertEqual(self.error("matt", page.stop_check, body(test=planned["id"])).status, 404)
+            answer = api.stop_matchup(body(key=hidden["key"]))
+        self.assertEqual(answer, {"key": hidden["key"], "stopped": True, "hidden": True})
         self.assertNotIn(MEMBER, json.dumps(answer))
         self.assertNotIn("User2", json.dumps(answer))
 

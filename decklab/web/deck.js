@@ -12,7 +12,7 @@ const TYPE_PRIORITY = [["Creature", "Creatures"], ["Land", "Lands"], ["Planeswal
   ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"]];
 // The deck page's tabs: [name in the address, words].
 const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
-const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups", "field", "group"];
+const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
   ["held", "Held elsewhere"], ["lent", "Lent out"]];
@@ -42,6 +42,7 @@ function deckViewOf(params) {
   if (params.get("v") === "owned" || section === "legacy") return { tab: "cards", filter: "all", part: "legacy" };
   let tab = "cards", part;
   if (section === "guide") part = section;
+  else if (section === "field" || section === "group") { tab = "analysis"; part = "matchups"; }
   else if (DECK_TEST_PARTS.includes(section) || section === "opening") { tab = "analysis"; part = section; }
   else if (requested === "practice") { tab = "analysis"; part = "opening"; }
   else if (requested === "matchups" || requested === "testing") { tab = "analysis"; part = "matchups"; }
@@ -233,8 +234,8 @@ function deckTestsDisclosure(data, screen) {
   screen.loadTests = () => {
     if (loaded || !details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
     loaded = true;
-    add(details, [gauntletSection(data), variantTestsSection(data), deckPodLink(data), crosscheckSection(data),
-      deckMatchupsPart(data), fieldSection(data), groupSection(data)]);
+    add(details, [simulationPolicySummary(), runActivityButton(), gauntletSection(data), variantTestsSection(data), deckPodLink(data),
+      crosscheckSection(data), deckMatchupsPart(data)]);
   };
   screen.tests = details;
   details.addEventListener("toggle", () => {
@@ -258,6 +259,8 @@ function deckAddress(screen) {
   if (tab === "analysis" || filter !== "all") params.set("tab", tab); else params.delete("tab");
   if (tab === "cards" && filter !== "all") params.set("filter", filter); else params.delete("filter");
   if (part) params.set("part", part); else params.delete("part");
+  if (part !== "pod") params.delete("pod");
+  if (part !== "crosscheck") params.delete("check");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
   syncDeckNeighbours(screen);

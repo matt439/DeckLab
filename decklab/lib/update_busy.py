@@ -10,7 +10,9 @@ MAX_BYTES = 32 * 1024
 UNVERIFIED = "Running work cannot be checked safely. Let runs finish, or use --force if interrupting them is intended."
 PATTERNS = (
     (re.compile(r"([0-9]+) Forge matchups? playing or waiting\Z"), "Forge matchup"),
-    (re.compile(r"([0-9]+) field runs? or variant tests?\Z"), "field run or variant test"),
+    (re.compile(r"([0-9]+) Forge deck tests?\Z"), "Forge deck test"),
+    # The updater may run against a server still on an older release.
+    (re.compile(r"([0-9]+) field runs? or variant tests?\Z"), "Forge deck test"),
     (re.compile(r"([0-9]+) practice-hand runs?\Z"), "practice-hand run"),
     (re.compile(r"([0-9]+) simulator checks? playing or waiting\Z"), "simulator check"),
 )
@@ -49,7 +51,7 @@ def busy_work(*, connection=None):
                 match = pattern.fullmatch(row)
                 if match and 1 <= int(match[1]) <= 1_000_000:
                     count = int(match[1])
-                    words = label if count == 1 else "field runs or variant tests" if label == "field run or variant test" else label + "s"
+                    words = label if count == 1 else label + "s"
                     out.append(f"{count} {words}")
                     break
             else:

@@ -234,6 +234,21 @@ def standard_sample(catalogue, fmt):
             "decks": [d["id"] for d in chosen]}
 
 
+def is_standard_sample(chosen):
+    """Recognize a frozen standard draw, including one from an earlier catalogue."""
+    fmt = chosen.get("format")
+    filters = chosen.get("filters")
+    if not isinstance(fmt, str) or fmt not in STANDARD or not isinstance(filters, dict):
+        return False
+    defaults = STANDARD[fmt]
+    tiers = filters.get("tiers")
+    return (chosen.get("size") == defaults["size"] and chosen.get("seed") == ""
+            and not chosen.get("all") and not chosen.get("commander")
+            and not filters.get("colours") and not filters.get("styles")
+            and isinstance(tiers, list) and len(tiers) == len(defaults["tiers"])
+            and all(tier in tiers for tier in defaults["tiers"]))
+
+
 def sample_id(catalogue_sha, filters, size, seed, every=False, commander=None):
     """"sample:<12 hex>", a sha256 of the catalogue's version, the filters, the size and the seed
     (and, for "All", every: True; for "Same commander", commander: its commander_key; a balanced

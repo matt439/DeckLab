@@ -12,10 +12,8 @@ from .common import MAX_BODY, ApiError, _load_json, _public, state_errors
 
 # Each setting and the values it may take; the first is the default.
 # matchup_games is the number of games a matchup page offers first (forge.GAME_CHOICES).
-# matchup_mode and field_budget are wave 3's (forge-trial/sim-wave3-contract.md section 17): how a
-# new matchup run plays ("assess", "ahead" or "fixed": matchup_games) and a field run's budget.
 SETTINGS = {"theme": ("system", "light", "dark"), "matchup_games": ("800", "200", "400", "1600", "3200"),
-            "matchup_mode": ("assess", "ahead", "fixed"), "field_budget": ("standard", "quick", "thorough")}
+            "matchup_mode": ("assess", "ahead", "fixed")}
 DEFAULT_SETTINGS = {key: values[0] for key, values in SETTINGS.items()}
 
 # The audit trail's actor for a change at home when the page's chooser names nobody known.
@@ -119,7 +117,7 @@ SETTINGS_HIDDEN = "You can only see your own settings."
 
 def own_settings_id(profile_id):
     """profile_id when this request may read that profile's settings: its own (the viewer's
-    id), or any for a script naming nobody; else None. The matchup and field pages' defaults
+    id), or any for a script naming nobody; else None. Saved matchup defaults
     ask it too, so another profile's settings are never read for them."""
     from . import guard
     if guard.script():

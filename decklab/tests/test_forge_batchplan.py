@@ -1,5 +1,4 @@
-"""Tests for how a Forge run is split into batches (forge.plan, lists._batch_count), the
-page's copy of that rule (matchups.js's batchPlan and roughMinutes), and Forge's Java
+"""Tests for how a Forge run is split into batches (forge.plan, lists._batch_count), and Forge's Java
 flags (runner.JVM_FLAGS).
 
 Since 2026-10-03 (forge-trial/sim-investigation.md, R02 and R01a) a run is split into
@@ -9,18 +8,14 @@ forge_batch_games no longer changes anything. Each Forge process is started with
 -XX:ActiveProcessorCount=2. Neither changes the games a seed plays, so saved results
 stay valid.
 
-The page's copy runs under Node.js (test_web's _run_page) when it's installed.
-
 Run from the repo root: python scripts/test_fixtures.py
 """
-import json
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import config, forge
+from decklab.lib import forge
 from decklab.lib.forge import lists, runner
-from decklab.tests.test_web import NODE, _run_page
 
 _build_command = runner.build_command       # test_forge's setUpModule puts a fake in its place while it runs
 
@@ -149,51 +144,6 @@ class BatchNumberingTests(BatchPlanCase):
         for games, batch in ((30, 7), (0, 10), (30, 0)):
             with self.assertRaises(ValueError):
                 forge.plan(games, workers=16, batch=batch)
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class PageCopyTests(unittest.TestCase):
-    """matchups.js's batchPlan and roughMinutes, run: they split a run as forge.plan does."""
-
-    def test_batch_plan_matches_forge_plan(self):
-        cases = [(games, workers) for workers in JS_WORKERS for games in forge.GAME_CHOICES]
-        calls = [f"JSON.stringify(batchPlan({games}, {workers}))" for games, workers in cases]
-        with mock.patch.object(forge.common, "_settings", lambda: {"forge_workers": 16, "forge_batch_games": 200}):
-            for (games, workers), answer in zip(cases, _run_page(calls), strict=True):
-                batches = forge.plan(games, workers=workers)
-                self.assertEqual(json.loads(answer), {"batches": len(batches), "size": batches[0]["games"]},
-                                 (games, workers))
-
-    def test_batch_plan_matches_the_rule_off_the_choices(self):
-        cases = [(games, workers) for workers in (1, 2, 7, 16) for games in (1, 2, 30, 49, 50, 75, 150, 1000, 2400)]
-        calls = [f"JSON.stringify(batchPlan({games}, {workers}))" for games, workers in cases]
-        for (games, workers), answer in zip(cases, _run_page(calls), strict=True):
-            count = lists._batch_count(games, workers)
-            self.assertEqual(json.loads(answer), {"batches": count, "size": games // count}, (games, workers))
-
-    def test_rough_time_follows_the_games_in_one_batch(self):
-        # Every batch goes at once (2 one after the other with 1 worker), so the time is one batch's games.
-        cases = [(games, workers) for workers in (1, 8, 12, 16) for games in forge.GAME_CHOICES]
-        calls = [f"JSON.stringify(roughMinutes({games}, false, {{ workers: {workers} }})"
-                 ".map((m) => m * PROCESS_GAMES_PER_MIN))" for games, workers in cases]
-        for (games, workers), answer in zip(cases, _run_page(calls), strict=True):
-            each = games if workers == 1 else games // lists._batch_count(games, workers)
-            self.assertAlmostEqual(json.loads(answer)[0], each, places=6, msg=(games, workers))
-        # The page's usual 16 workers, and its words: 200 games are 8 x 25, 3,200 16 x 200.
-        default, small, big = _run_page(["JSON.stringify(roughMinutes(800).map((m) => m * PROCESS_GAMES_PER_MIN))",
-                                         "roughTimeWords(200)", "roughTimeWords(3200)"])
-        self.assertAlmostEqual(json.loads(default)[0], 50)
-        # One estimate in words (the UI review's MU-05): the span from all workers free to the PC busy.
-        self.assertEqual(small, "about 1-2 minutes")
-        self.assertEqual(big, "about 4-14 minutes")
-
-    def test_the_servers_worker_count_wins_and_batch_games_is_ignored(self):
-        answers = _run_page(["JSON.stringify(batching({ workers: 12, batch_games: 100 }))",
-                             "JSON.stringify(batching({ batch_games: 400 }))", "JSON.stringify(batching(null))",
-                             "JSON.stringify(batching({ workers: null, batch_games: null }))"])
-        self.assertEqual([json.loads(a) for a in answers],
-                         [{"workers": 12}, {"workers": 16}, {"workers": 16}, {"workers": 16}])
-        self.assertEqual(16, config.FORGE_WORKERS_MAX)        # the page's fallback, when the server sends none
 
 
 class JvmFlagTests(unittest.TestCase):

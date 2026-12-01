@@ -133,11 +133,10 @@ function cardStatsCoverage(stats, deckPage = false, { otherSaid = false } = {}) 
     // One short line, then why (none when nothing was counted at all).
     const why = old
       ? `${whose} ${earlier}${bad ? `, and the card log was kept for ${thousands(bad)} more ` +
-          `game${bad === 1 ? "" : "s"}, but ${badWords}` : ""}. Play more games to get some.` + left
+          `game${bad === 1 ? "" : "s"}, but ${badWords}` : ""}.` + left
       : bad ? `The card log was kept for ${gamesWords(bad)}, but ${badWords}.` + left
         : other ? `This list's ${gamesWords(other)} ${other === 1 ? "was" : "were"} ${otherEngine}, and these ` +
-            "numbers count only today's engine's games. Play more games, or replay those matchups with today's " +
-            "engine, to get some."
+            "numbers count only today's engine's games."
           : "";
     parts.push(emptyBox("No per-card numbers yet."), why ? el("p", { class: "sub", text: why }) : null);
     return parts;
@@ -154,7 +153,7 @@ function cardStatsCoverage(stats, deckPage = false, { otherSaid = false } = {}) 
     ? `From ${thousands(games)} of ${deckPage ? "this list's" : "the"} ${gamesWords(of)}${across}: ${why.join("; ")}.`
     : `From ${deckPage ? "this list's" : "the"} ${gamesWords(games)}${across}, every one with card data.`) +
     (other ? ` ${thousands(other)} more of this list's games ${other === 1 ? "was" : "were"} ${otherEngine}, so ` +
-      `${other === 1 ? "it's" : "they're"} left out: replaying those matchups with today's engine plays them again.`
+      `${other === 1 ? "it's" : "they're"} left out.`
       : "") }));
   if (!stats.enough) {
     const settled = stats.min_games || CARD_STATS_GAMES;

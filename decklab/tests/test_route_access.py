@@ -112,14 +112,7 @@ class RouteAccessTests(PermissionTestCase):
                     opponent={"id": "user3/casual/other", "title": PRIVATE}, **{"out": [], "in": []})
         self.box.state.play_put("sideboards", plan, None, actor, PRIVATE)
         self.box.state.wishlist_add("user3", _entry("Llanowar Elves", notes=PRIVATE), actor, PRIVATE)
-        def ranked(format, *, visible, **options):
-            row = {"id": DECK, "space": "user3", "title": PRIVATE}
-            return {"rows": [row] if visible(row) else []}
-        self.box.forge.rankings = SimpleNamespace(FORMATS=("Constructed", "Commander"), view=ranked)
-        self.box.forge.field_membership = SimpleNamespace(UNAVAILABLE="Membership unavailable",
-            view=mock.Mock(side_effect=AssertionError("Hidden field reached its backend")))
         self.box.forge.lists = SimpleNamespace(one_snapshot=inventory.pinned)
-        self.box.forge.group = SimpleNamespace(MAX_OPPONENTS=12)
         self.box.forge.pods = SimpleNamespace(results=lambda: [], load=lambda key: None)
         from decklab.tests.test_gauntlet_api import FakeGauntlet
         self.box.forge.gauntlet = FakeGauntlet(self.box.forge, self.box.data / "no-gauntlet-results")
@@ -201,8 +194,6 @@ class RouteAccessTests(PermissionTestCase):
             params["id"] = "1"
         if route in (("deck", "edhrec"), ("deck", "wishlist")):
             params.pop("space")
-        if route == ("rankings",):
-            params["format"] = "Constructed"
         if route == ("visibility", "preview"):
             params.update(owner="user3", thing="collection")
         return params

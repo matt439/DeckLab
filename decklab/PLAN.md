@@ -21,7 +21,7 @@ The database move is finished: phase 5b is built, and the week of side-by-side c
    - (Settled in phase 4: deck pages and the library now hide another space's counts, token chips and table from viewers who can't see that space's inventory.)
 2. **AI fixes, round 1** (merged, installed and measured 2026-10-20/21; [forge-trial/ai-round1-results.md](forge-trial/ai-round1-results.md)): `etb-harmless-1` adopted in The Free Peoples' pilot on 2026-10-21, the others not. Replayed and cleaned up the same day; done. The earlier backlog (AI profiles, the team-pump fix and the other override sets) follows as `FG#3`.
 3. **Forge 2.0.16**: `2.0.16-decklab-029c9518f` is released, installed and checked. The live replay completed and was reviewed on 2026-11-18: all current eligible matchups have their required games, and `replay --dry-run` reports none missing. The review covers 32 current home matchups and 12,920 saved games; historical failures and timeouts remain explicit in HISTORY.md. Only the separate side-build speed/winner A/B in the Later list remains under `FG#2`.
-4. ~~**Round-robin rankings** of all decks.~~ **Done 2026-10-15** (E3-S10): Matchups has a Rankings view for each format, with ratings, likely rank ranges, unsettled lists and exclusion reasons. Disconnected groups have separate ranks; current lists outside the field remain visible.
+4. **Deck evaluation.** Open a deck’s Analysis to test its saved list or a same-size change against the standard outside opponents. Historical Forge duels remain readable. Household field rankings, membership and chosen-group runs were retired on 1 December. [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
 5. **4-player Commander pods** on the page (E9-S11, E9-S21, E9-S22): implemented and fixture-tested 2026-11-16. Testing's Four-player pods reviews four visible Commander lists with similar declared target brackets, starts rotated cold batches under the shared worker budget, and shows separate win shares with 95% ranges. After the replay gate, real qualification passed on 2026-11-18: 16 saved winners, all four seat rotations, raw/summary agreement and actual Stop/resume preserving completed games. Left: chooser, progress pill and results on the household phone and iPad (E9-S11).
 6. **Opponent-specific sideboard tests** were retired with At the table on 2026-12-01. Saved plans remain in their owner’s [game history download](README.md#download-game-history). Ordinary deck sideboards and Forge tests of a proposed deck change continue.
 7. **Token packing estimates, opponent tokens, dice and counters** are built (E7-S08, E7-S23, E7-S24). The deck page suggests counts from saved Forge games, shows which tokens go to the opponent and checks counter needs against the space's dice and counters. Rows with no printing show labelled example art.
@@ -66,7 +66,6 @@ Each finished feature in [HISTORY.md](HISTORY.md) also lists its "known low issu
 
 ### Details
 
-- ~~round-robin rankings of all decks~~: done 2026-10-15 (E3-S10). The read-only Rankings view on `#/matchups` uses current saved results and exact current field membership, separates disconnected rating groups and shows unrated or excluded lists with reasons. It starts no Forge games;
 - 4-player Commander pods are implemented on the page (2026-11-16) and real rotated games, statistics and Stop/resume passed on 2026-11-18; actual phone/iPad acceptance remains in E9-S11. The old combined run's M6 is prototype evidence only;
 - E8-S03 owns the remaining accessory picture work. Opening the list on a phone should load small thumbnails, and opening an item should show the full picture. [Accessory stories](design/stories.md#e8-sleeves-boxes-and-storage)
 - ~~card pictures on the Receipts page~~: done 2026-10-13 in the UI redesign (UI-REVIEW.md WP6): each pending part is a grid of its rows' pictures with a tick each (the recorded printing, else the card's default picture in a dashed frame that says so), tokens with their front and back, a product's cards by deck and section, 3 a row on a phone; a tap opens the row's sheet;
@@ -104,7 +103,7 @@ Each finished feature in [HISTORY.md](HISTORY.md) also lists its "known low issu
      concrete idle window and stop limit with Matt. Stop cleanly on the
      limit, memory pressure or failed qualification and retain partial work.
   5. Keep both arms' receipts, raw logs and game outputs isolated from live
-     matchups, field, ratings and gauntlet. Compare completed winner shares
+     matchups and outside benchmark. Compare completed winner shares
      with uncertainty, AI/clock timeouts, errors, memory failures, wall time
      and throughput. Incomplete evidence is not a speed or winner benefit.
      Review the result before any adoption decision; adoption would require
@@ -319,7 +318,7 @@ That becomes the "strengths and weaknesses" view. Milestone 0 found that Forge's
 
 **Since wave 3 (2026-10-03), more ways to ask** (the wave 3 entry has the details):
 - **Adaptive runs (R12):** a matchup can play "until the win rate is known to within ±3 points" (the page's default) or "until one deck is clearly ahead, or they're about even", instead of a set number of games.
-- **The field view (R13):** a deck page's "Against the field" part: the list against every current deck of its format, as an average, a Bradley-Terry rating and rank, and one row per opponent.
+- **The field view (R13)** belonged to the October simulation workflow. The December simplification retired this view and its per-format ratings.
 - **Tests of a change (R15):** the editor's "Test this change" plays a changed list on its base list's own games, so a change of a card or two needs far fewer games to judge (92% fewer for a 1-card change in the combined run).
 - **Pilots and card-script overrides (R10, R16):** a list can have its own AI profile and switches (`decklab/simulation.json`), and Forge's card scripts can carry small AI edits (`lib/forge/overrides/`). Both are adopted by the owner from experiment results; every list plays Forge's Default profile today.
 
@@ -340,12 +339,13 @@ That becomes the "strengths and weaknesses" view. Milestone 0 found that Forge's
   - Saves and matchup runs record who made them, and the save's commit message names them.
   - Settings such as theme and the usual number of games belong to the profile, so they follow the person between phone and iPad. They're kept in `data/profiles/` on the PC, not in git (since phase 2 of the database move, 2026-10-12, in the database's `profile_setting` table).
 
-Screens:
+Screens in the original design. The current deck workflow is documented in [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck).
+
 0. **Who are you?:** pick a profile (see above).
 1. **Library:** every deck, filterable by format, player and status.
 2. **Deck:** decklist with card images, stats, practice-hand results, owned vs needed, and past matchups.
 3. **Editor:** add cards with autocomplete, set quantities, choose the version (target or owned-only), and save.
-4. **Matchups:** choose decks and a number of games, start the run, watch progress, and see results; switch to Rankings for the selected format's current lists, comparable rating groups and exclusion reasons.
+4. **Matchups (retired).** The original standalone screen offered matchups and field rankings. Tests and historical evidence now open on the deck.
 5. **Beginner Box:** choose two halves to analyse or play against another pairing.
 6. **Accessories** (2026-10-08): the sleeves, deck boxes and playmats, with pictures fetched from a shop link, which deck or product uses each, and the sleeves and box of each product kept intact. The deck page, library, editor and packing plan show each deck's kit.
 7. **Tokens** (2026-10-09): the token and reminder cards owned, which decks each one serves, the tokens decks need that nobody owns, and incoming token orders. The deck page has a Tokens part, the library a chip when something is wrong, and the packing plan "Grab" ticks and the cards two decks share.

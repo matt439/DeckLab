@@ -143,7 +143,7 @@ run('zoom',async review => {
   review.report.scope='Actual Chromium page zoom over disposable synthetic records; fine pointer only, no CSS enlargement, final writes or physical device acceptance.';
   const routes=review.config.ready.routes;
   const tasks=[
-    ['editor',routes.editor,'.edit-page'],['receipt',routes.receipt,'.rcpt-grid'],['testing',routes.board,'.gb-row'],
+    ['editor',routes.editor,'.edit-page'],['receipt',routes.receipt,'.rcpt-grid'],['testing',routes.home_variant,'.vt-words'],
     ['editor-blocker','/#/edit?id=commander%2Fwoodland-council&v=target','.edit-page'],
     ['collection','/#/collection','.collection-page'],
     ['collection-rows','/#/collection?view=rows','.collection-page'],

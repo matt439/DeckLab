@@ -1,6 +1,6 @@
 """Try a precon before buying it (E3-S39, precon-trial.js) through the real page scripts, with fixture answers:
 the "Try a precon" sheet and its create flow, the legacy Testing link, Precons we could build's secondary
-action, a trial deck's Overview notice, the library's Trying out group, the board's Not owned chip and the
+action, a trial deck's Overview notice, the library's Trying out group, and the
 offer to retire a trial after Add a precon. No server, database or Forge."""
 import json
 import re
@@ -41,7 +41,7 @@ class PreconTrialUiTests(unittest.TestCase):
 
     def test_search_pick_and_try_it_in_forge(self):
         self.run_js("""
-          as('matt', MAY.admin); location.hash = '#/matchups';
+          as('matt', MAY.admin); location.hash = '#/new';
           const asked = stub();
           const ctx = openTrialSearch('home'); await flush();
           same(asked, ['/api/precons?q=']);
@@ -81,7 +81,7 @@ class PreconTrialUiTests(unittest.TestCase):
           assert(ctx.sheet.closed);
           assert.equal(location.hash, '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           // Back to the list from a pick.
-          location.hash = '#/matchups';
+          location.hash = '#/new';
           const again = openTrialSearch('home'); await flush();
           again.area.querySelector('.precon-pick').click(); await flush();
           action(again.sheet, 'back').click(); await flush();
@@ -91,7 +91,7 @@ class PreconTrialUiTests(unittest.TestCase):
 
     def test_existing_trial_refusals_and_the_simulations_reason(self):
         self.run_js("""
-          as('user2', MAY.user2); location.hash = '#/matchups';
+          as('user2', MAY.user2); location.hash = '#/new';
           // A trial already made: Open its trial, no second create.
           stub({...VIEW, trial: {id: 'user2/commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos'}});
           let ctx = await openTrialPrecon('Dinos_TST', 'user2');
@@ -101,7 +101,7 @@ class PreconTrialUiTests(unittest.TestCase):
           assert(ctx.sheet.closed);
           assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
           // Not testable: the reason and no button.
-          location.hash = '#/matchups';
+          location.hash = '#/new';
           stub({...VIEW, testable: false, why_not_testable: 'Its 20-card list is too small to test against 60-card decks.'});
           ctx = await openTrialPrecon('Dinos_TST', 'user2');
           assert(ctx.area.textContent.includes('Its 20-card list is too small'), ctx.area.textContent);
@@ -126,13 +126,13 @@ class PreconTrialUiTests(unittest.TestCase):
           action(ctx.sheet, 'try').click(); await flush();
           assert(ctx.sheet.closed);
           assert.equal(location.hash, '#/deck?id=user2%2Fcommander%2Fghalta-test-dinos&v=target&tab=analysis&part=gauntlet');
-          location.hash = '#/matchups';
+          location.hash = '#/new';
           ctx = await openTrialPrecon('Dinos_TST', 'user2');
           apiWrite = async () => { throw new ApiError(400, "Scryfall has no card named 'Nope'.", {problems: [{message: 'Nope'}]}); };
           action(ctx.sheet, 'try').click(); await flush();
           assert(!ctx.sheet.closed);
           assert(ctx.message.textContent.includes('Scryfall has no card'), ctx.message.textContent);
-          assert.equal(location.hash, '#/matchups');
+          assert.equal(location.hash, '#/new');
           assert(!action(ctx.sheet, 'try').disabled);
           // A late answer for another person is dropped.
           let release; stub(() => new Promise((r) => { release = r; }));
@@ -147,16 +147,16 @@ class PreconTrialUiTests(unittest.TestCase):
         self.run_js("""
           as('matt', MAY.admin); location.hash = '#/matchups?open=precon';
           stub();
-          add(main, pageHead({title: 'Testing', primary: el('button', {class: 'btn btn-primary', text: 'Play a matchup'})}));
-          openLinkedPreconTrial(new URLSearchParams('open=precon'), routeToken);
-          const buttons = main.querySelector('.page-head-buttons');
-          assert.equal(button(buttons, 'Try a precon…'), null);
-          assert.equal(buttons.querySelectorAll('.btn-primary').length, 1);
+          const read = api; api = async path => path === '/api/decks' ? {decks:[], halves:[], warnings:[]} : read(path);
+          const legacy = parseHash();
+          assert.equal(legacy.path, 'library');
+          showLibrary(legacy.params, routeToken);
+          await flush();
           let replaced = null; history.replaceState = (s, t, url) => { replaced = url; };
           flushTimers(); await flush();
-          assert.equal(replaced, '#/matchups');
+          assert.equal(replaced, '#/library');
           assert.equal(openDialog().querySelector('h2')?.textContent || openDialog().textContent.slice(0, 11), 'Try a precon');
-          // Opening the Simulate page normally leaves precon discovery under New deck.
+          // Opening Decks normally leaves precon discovery under New deck.
           openDialog().querySelector('.sheet-close').click();
           openLinkedPreconTrial(new URLSearchParams(''), routeToken);
           flushTimers();
@@ -248,7 +248,7 @@ class PreconTrialUiTests(unittest.TestCase):
           assert.equal(button(readOnly, 'Remove trial'), null);
         """)
 
-    def test_library_group_picker_and_board_marks(self):
+    def test_library_groups_the_trial_and_marks_its_status(self):
         self.run_js("""
           as('matt', MAY.admin);
           const decks = [{id: 'commander/a', title: 'A Idea', kind: 'commander', status: 'idea', space: 'home', trial: null},
@@ -263,11 +263,6 @@ class PreconTrialUiTests(unittest.TestCase):
           same(libRowOrder(decks, 'title').map((d) => d.id), ['commander/c', 'commander/a', 'commander/b']);
           assert.equal(deckStatusPill(decks[1]).textContent, 'Trial');
           assert.equal(deckStatusPill(decks[0]).textContent, 'Idea');
-          assert.equal(ptrPickerTitle(decks[1]), 'B Trial (trial, not owned)');
-          const row = gbRow({token: routeToken}, {deck: {id: 'commander/b', title: 'B Trial'}, trial: true, state: 'untested'});
-          assert(row.textContent.includes('Not owned'), row.textContent);
-          const plain = gbRow({token: routeToken}, {deck: {id: 'commander/a', title: 'A Idea'}, state: 'untested'});
-          assert(!plain.textContent.includes('Not owned'));
         """)
 
     def test_after_add_a_precon_the_trial_can_be_retired(self):

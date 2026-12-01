@@ -79,7 +79,7 @@ function readReady(options) {
   assert(!fs.existsSync(stopFile), 'Disposable fixture is already stopped');
   assert(!fs.existsSync(cancelFile), 'Review was already cancelled');
   assert(ready.routes && typeof ready.routes === 'object' && !Array.isArray(ready.routes), 'Missing fixture routes');
-  for (const name of ['home_variant', 'member_variant', 'board', 'pair', 'editor', 'receipt']) {
+  for (const name of ['home_variant', 'member_variant', 'pair', 'editor', 'receipt']) {
     assert.equal(typeof ready.routes[name], 'string', 'Fixture route must be a string');
     assert(/^\/?#\//.test(ready.routes[name]), 'Only local hash routes are allowed');
   }
@@ -272,8 +272,7 @@ class Review {
         && url.searchParams.get('id') === 'casual/synthetic-opponent'
         || status === 403 && url.pathname === '/api/gauntlet/catalogue';
       const selectedCase = fs.readFileSync(this.config.caseControl, 'utf8').trim();
-      const expectedState = status === 503 && (url.pathname === '/api/gauntlet/board' && selectedCase === 'failed'
-        || url.pathname === '/api/decks' && selectedCase === 'library-failed');
+      const expectedState = status === 503 && url.pathname === '/api/decks' && selectedCase === 'library-failed';
       httpErrors.push({ url: this.safeUrl(response.url()), status,
         category: knownGap ? 'expected_fixture_gap' : expectedState ? 'expected_failure_state' : 'unexpected_http_error' });
     });

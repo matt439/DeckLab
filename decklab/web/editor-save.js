@@ -57,7 +57,7 @@ async function compareEditorLists(ed) {
     const cards = listChanges(saved, proposed), categories = categoryChanges(saved, proposed);
     clear(sheet.body);
     if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
-      text: "The deck changed since this draft started. The comparison uses the latest saved list." }));
+      text: "The deck changed since this draft started. The comparison uses the latest saved list. Reload the editor to reapply your draft before testing it." }));
     if (cards.length) {
       const cell = (count, printing) => el("td", { class: "num" }, String(count),
         printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
@@ -546,7 +546,7 @@ async function saveNow({ viewAfter = false } = {}) {
  * saveNow already has (else it checks again). */
 async function reviewSave(answer = undefined) {
   const ed = editor;
-  if (ed.readOnly) return;            // someone else's deck: tried and tested, never saved here
+  if (ed.readOnly) return;
   const sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
   const current = editorWriteOwner(ed, sheet);
   sheet.body.append(loadingBox("Checking the deck…"));
@@ -704,9 +704,7 @@ function drawReview(sheet, a) {
         : newId ? `Creates the deck ${newId} in Deck Lab with this list and its details.`
           : "Creates the deck in Deck Lab with this title, list and details." }),
       !isNew && a.changes.decklist && !marker ? el("li", { text: "Adds a line saying the list changed in Deck Lab today, so the write-up (the Notes tab) can be brought up to date later." }) : null,
-      el("li", { text: `The change is kept in the deck's history, under your name (${who}).` }),
-      !isNew && typeof editorPopularReviewLine === "function" && editorPopularReviewLine(ed)
-        ? el("li", { text: editorPopularReviewLine(ed) }) : null)));
+      el("li", { text: `The change is kept in the deck's history, under your name (${who}).` }))));
   sheetActions(sheet, [
     { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0 || promotionAck, value: "save",
       onclick: (e) => doSave(sheet, e.currentTarget, { viewAfter: !!ed.viewAfter }) },
@@ -719,7 +717,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   const ed = editor;
   const current = editorWriteOwner(ed, sheet);
   if (!current() || ed.consideringUnavailable || ed.promotionUnavailable || ed.promoting || editorPromotionReviewNeeded(ed)) return;
-  const retest = typeof editorRetestIntent === "function" ? editorRetestIntent(ed) : null;
   if (button) busy(button, "Saving...");
   let answer;
   try {
@@ -749,20 +746,11 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
     if (blocks) { ed.check = { warnings: [], ...(ed.check || {}), blocks }; drawCheck(); markRows(); drawBar(); }
     return;
   }
-  // A stale save response must not start a run or replace another page/person's editor.
-  if (!current() || (retest && !editorForgeSummaryCurrent(retest.context))) {
+  // A stale save response belongs to the page and profile that requested it.
+  if (!current()) {
     ed.confirmedSave = answer;
     if (button) unbusy(button);
     return;
-  }
-  let retestTask = null, popularTask = null;
-  if (retest?.field) {
-    answer.after_save_test = { kind: "info", text: "The deck was saved. Requesting its field re-test..." };
-    retestTask = queueEditorRetest(retest, answer);
-  }
-  if (retest?.popular) {
-    answer.after_save_popular = { kind: "info", text: "The deck was saved. Starting its popular-decks test..." };
-    popularTask = queueEditorPopularTest(retest, answer);
   }
   if (button) unbusy(button);
   invalidateLibrary();               // the library's counts changed
@@ -778,8 +766,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
     state.scroll.delete(hash);          // open the deck at the top, where the box about the save is
     if (sheet) sheet.close();
     location.hash = hash;
-    if (retestTask) observeEditorRetest(retestTask, answer, { saved: state.saved });
-    if (popularTask) observeEditorRetest(popularTask, answer, { saved: state.saved }, "popular");
     return;
   }
   // Stay in the editor, on the saved deck. When this browser couldn't remove the old draft, continue from
@@ -796,13 +782,8 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   ed.leaving = true;
   startEditor({ mode: "edit", view: answer.deck, version, restoreDraft: false, pendingDraftKey: oldKey,
     keptAfter: published });
-  const now = editor;
-  Object.assign(now, keep);
-  now.afterSaveTest = answer.after_save_test || null;
-  now.afterSavePopular = answer.after_save_popular || null;
+  Object.assign(editor, keep);
   drawEditor();
-  if (retestTask) observeEditorRetest(retestTask, answer, { ed: now });
-  if (popularTask) observeEditorRetest(popularTask, answer, { ed: now }, "popular");
   if (!removed) {
     toast("The deck was saved in Deck Lab. This browser couldn't remove its old draft; the saved version is open below.");
     return;

@@ -3,7 +3,6 @@ catalogue, list and show its decks, draw a sample, and plan, play and view a hou
 it. Building fetches from EDHREC and MTGJSON politely and only from here, never from a page."""
 from collections import Counter
 
-from . import cli_evaluate as evaluate
 from . import cli_output as output
 from . import cli_shared as shared
 
@@ -277,8 +276,8 @@ def _plan(args):
     a = _deck(args)
     chosen = _house_sample(args, a)
     planned = _g().plan(a, chosen, args.budget)
-    minutes = evaluate._field_minutes(estimate, [(a, p["opponent"], p["games"]) for p in planned["pairs"]
-                                                 if p["games"] > 0], str(_g().results_dir()))
+    pairs = [(a, p["opponent"], p["games"]) for p in planned["pairs"] if p["games"] > 0]
+    minutes = estimate.minutes(pairs, results_dir=str(_g().results_dir()))
     if args.json:
         print(shared.json.dumps({"sample": chosen["id"], "budget": planned["budget"],
                                  "new_games": planned["new_games"], "minutes": list(minutes) if minutes else None,

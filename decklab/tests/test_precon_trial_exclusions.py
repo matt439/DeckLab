@@ -1,5 +1,5 @@
 """Tests for E3-S39's exclusions: a trial deck (a precon the space doesn't own, decks/trial.py) is
-kept out of other decks' field, the Rankings, Shopping's missing cards, the nightly shop
+kept out of other decks' field, Shopping's missing cards, the nightly shop
 snapshot's names, arrival notices, Build decks, usual opponents, the card viewer's decks, the wishlist's short decks and
 "Where these go", while an ordinary idea deck made from a precon stays in each as before.
 
@@ -13,7 +13,7 @@ from unittest import mock
 from decklab.lib import arrivals, decks, inventory, pool, shop_needs
 from decklab.lib.api import (assembly, card_decks, collection_filing, opponents, precon_coverage,
                              shopping, wishlist_short)
-from decklab.lib.forge import engine, field, lists, rankings
+from decklab.lib.forge import field, lists
 from decklab.tests.test_precon_trial import TrialApiTestCase
 
 MATT = {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"}
@@ -45,41 +45,6 @@ class ForgeTests(ExclusionTestCase):
         with mock.patch.object(lists, "_source", lambda deck_id, path=None: None):
             entries, _ = field._field("Constructed")
         self.assertOnlyIdea(self.ids(entries))
-
-    def test_no_rankings_node(self):
-        with mock.patch.object(lists, "_source", lambda deck_id, path=None: None),                 mock.patch.object(field, "_side_id", lambda entry, eng: entry["card_sha"]):
-            rows, _ = rankings._catalog("Constructed", eng={"kind": engine.KIND_DECKLAB})
-        self.assertOnlyIdea(self.ids(rows))
-
-    def test_the_rankings_drop_games_of_a_trial_list(self):
-        keep = rankings._without_trials(lambda result: True, {"t" * 64})
-        self.assertFalse(keep({"sides": [{"card_sha": "t" * 64}, {"card_sha": "a" * 64}]}))
-        self.assertTrue(keep({"sides": [{"card_sha": "b" * 64}, {"card_sha": "a" * 64}]}))
-        self.assertIsNone(rankings._without_trials(None, set()))
-
-    def test_a_hidden_trial_never_changes_the_rankings(self):
-        # Another space's trial of a list home once played: home's games of that list stay.
-        trials, trial_ids = set(), set()
-        with mock.patch.object(lists, "_source", lambda deck_id, path=None: None), \
-                mock.patch.object(field, "_side_id", lambda entry, eng: entry["card_sha"]):
-            rankings._catalog("Constructed", lambda deck_id: deck_id != self.trial,
-                              eng={"kind": engine.KIND_DECKLAB}, trials=trials, trial_ids=trial_ids)
-            self.assertEqual((trials, trial_ids), (set(), set()))
-            rankings._catalog("Constructed", eng={"kind": engine.KIND_DECKLAB}, trials=trials,
-                              trial_ids=trial_ids)
-        self.assertEqual(len(trials), 1)
-        self.assertEqual(trial_ids, {self.trial})
-        keep = rankings._without_trials(lambda result: True, set(), set(), set())
-        self.assertTrue(keep({"sides": [{"card_sha": trials.pop()}, {"card_sha": "a" * 64}]}))
-
-    def test_the_rankings_drop_a_trials_earlier_list_but_not_the_bought_deck(self):
-        keep = rankings._without_trials(lambda result: True, set(), {self.trial}, {"b" * 64})
-        other = {"id": "casual/gruul-test", "card_sha": "a" * 64}
-        self.assertFalse(keep({"sides": [{"id": self.trial, "card_sha": "o" * 64}, other]}))
-        self.assertFalse(keep({"sides": [{"card_sha": "o" * 64, "seen_as": [{"id": self.trial}]}, other]}))
-        self.assertTrue(keep({"sides": [{"id": self.trial, "card_sha": "b" * 64}, other]}))     # a ranked list now
-        self.assertTrue(keep({"sides": [{"id": "casual/elves-idea", "card_sha": "o" * 64}, other]}))
-
 
 class InventoryTests(ExclusionTestCase):
 

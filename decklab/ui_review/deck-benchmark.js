@@ -1,0 +1,174 @@
+'use strict';
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const pairTemplate = require('./data/pair.json');
+
+const OPPONENTS = ['River Expedition', 'Lantern Assembly'];
+const OFFER = '1'.repeat(32);
+
+async function earlierDuel(review, page) {
+  await page.unroute('**/api/gauntlet?*');
+  const pair = structuredClone(pairTemplate);
+  const [owner, opponent] = pair.sides;
+  Object.assign(opponent, {id:'casual/river-research',title:'River Research'});
+  const current = {...pair.result, key:'c'.repeat(64), sides:structuredClone(pair.sides), format:pair.format};
+  owner.current = false;
+  owner.version = 'owned';
+  const earlier = {...pair.result, key:pair.key, sides:pair.sides, format:pair.format};
+  await page.route('**/api/deck?*', async route => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get('id') !== owner.id || params.has('omit')) return route.fallback();
+    const response = await route.fetch(), data = await response.json();
+    assert(response.ok());
+    data.matchups = {running:[], results:[current, earlier], forge:pair.forge};
+    return route.fulfill({json:data});
+  });
+  await page.route('**/api/matchup?*', route => {
+    assert.equal(new URL(route.request().url()).searchParams.get('key'), pair.key);
+    return route.fulfill({json:pair});
+  });
+  await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(owner.id) + '&tab=analysis&part=matchups'));
+  const history = page.locator('.mu-earlier-results');
+  await history.locator('summary').click();
+  const row = history.getByRole('link', {name:/River Research/});
+  assert.match(await row.innerText(), /archived Alternative list/);
+  assert.match(await row.innerText(), /800 games/);
+  const href = await row.getAttribute('href');
+  assert.equal(new URLSearchParams(href.split('?')[1]).get('key'), pair.key);
+  await row.click();
+  await page.getByRole('heading', {name:/Synthetic home woodland deck.*vs River Research/}).waitFor();
+  assert.match(await page.locator('.mu-head').innerText(), /1v1/);
+  assert.match(await page.locator('.mu-sides').innerText(), /alternative list/i);
+  return href;
+}
+
+function benchmark(deck, phase) {
+  const completed = phase === 'stopped';
+  const opponents = OPPONENTS.map((title, index) => ({
+    id: 'gauntlet:precon/' + index, title, source: {kind: 'mtgjson'},
+    games: completed ? 12 : 0, rate: completed ? {value: .5, low: .25, high: .75} : null,
+  }));
+  return {
+    deck, format: 'commander', forge: {ready: true}, catalogue: {playable: 2},
+    standard: {id: 'sample:0123456789ab', size: 2, tiers: ['precon']}, is_standard: true,
+    sample: {id: 'sample:0123456789ab', size: 2, decks: 2}, default_budget: 'fixed:100',
+    budgets: {'fixed:100': {games: 100, new_games: completed ? 176 : 200}},
+    opponents, of: 2, played: completed ? 2 : 0, games: completed ? 24 : 0,
+    overall: completed ? {rate: .5, low: .3, high: .7} : null,
+    status: completed ? 'done' : phase, notice: completed ? 'Stopped. Finished games were kept.' : null,
+    job: phase === 'running' ? {done: 24, total: 200, may_stop: true, pairs: {}} : null,
+  };
+}
+
+// The collector's real disposable deck and editor supply the list ID. Only engine activity is intercepted.
+async function deckBenchmark(review, context, id, profile) {
+  const data = await review.readFixture(context, '/api/deck/edit?id=' + encodeURIComponent(id));
+  const deck = {id, version: 'target', card_sha: data.forge_lists.target};
+  assert.match(deck.card_sha, /^[a-f0-9]{64}$/);
+  const link = '#/deck?id=' + encodeURIComponent(id) + '&tab=analysis&part=gauntlet';
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  review.observe(page, review.report.page_errors, review.report.http_errors);
+  const writes = [], retired = [];
+  let phase = 'none', offer = true;
+  try {
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.startsWith('/api/field') || url.pathname === '/api/gauntlet/board') retired.push(url.pathname);
+    });
+    await page.route('**/api/gauntlet?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('id'), id);
+      assert.equal(params.get('version'), 'target');
+      for (const name of ['opponents','size','styles','tiers','commander','sample']) assert(!params.has(name));
+      return route.fulfill({json: benchmark(deck, phase)});
+    });
+    for (const action of ['run', 'stop']) {
+      await page.route('**/api/gauntlet/' + action, route => {
+        assert.equal(route.request().method(), 'POST');
+        const expected = {id, profile, version: 'target'};
+        if (action === 'run') {
+          Object.assign(expected, {expected_card_sha: deck.card_sha, budget: 'fixed:100'});
+          assert.equal(phase, 'none');
+          phase = 'running';
+        } else {
+          assert.equal(phase, 'running');
+          phase = 'stopped';
+        }
+        assert.deepEqual(route.request().postDataJSON(), expected);
+        writes.push(action);
+        return route.fulfill({json: benchmark(deck, phase)});
+      });
+    }
+    await page.route('**/api/matchups?running=1', route => route.fulfill({json: {
+      running: phase === 'running' ? [{key: 'synthetic-standard-run', kind: 'gauntlet', link,
+        title: 'Woodland study against outside opponents', status: 'running', done: 24, total: 200, may_stop: true}] : [],
+    }}));
+    await page.route('**/api/forge/unfinished', route => route.fulfill({json: {available: true, unfinished: offer
+      ? [{id: OFFER, kind: 'gauntlet', title: 'Interrupted outside-opponent test', created: '2000-01-01T00:00:00Z',
+        may_resume: true, why_not: null, link}] : []}}));
+    await page.route('**/api/forge/resume', route => {
+      assert.deepEqual(route.request().postDataJSON(), {id: OFFER, profile});
+      assert(offer);
+      offer = false;
+      writes.push('resume');
+      return route.fulfill({json: {complete: true}});
+    });
+    await page.setViewportSize({width: 820, height: 1000});
+    if (profile === 'matt') {
+      await page.goto(review.pageUrl('#/matchups'));
+      await page.waitForURL(url => url.hash.startsWith('#/library'));
+      await page.goto(review.pageUrl('#/matchups?a=' + encodeURIComponent(id)));
+      await page.waitForURL(url => url.hash.startsWith('#/deck?'));
+      const location = new URLSearchParams(new URL(page.url()).hash.split('?')[1]);
+      assert.equal(location.get('id'), id);
+      assert.equal(location.get('tab'), 'analysis');
+    } else {
+      await page.goto(review.pageUrl(link), {waitUntil: 'domcontentloaded'});
+    }
+    const tests = page.locator('.deck-tests[open]');
+    const duel = tests.locator('#sec-gauntlet');
+    await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
+    assert.equal(await page.getByRole('link', {name: 'Simulate', exact: true}).count(), 0);
+    await duel.getByText(/Opponents awaiting games/).click();
+    for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
+    assert.match(await duel.innerText(), /Forge 1v1/);
+    assert.match(await duel.innerText(), /200 new games/);
+    assert.deepEqual(writes, []);
+    await duel.getByRole('button', {name: 'Play them', exact: true}).click();
+    await duel.getByText(/24 of 200 games/).waitFor();
+    const activity = tests.getByRole('button', {name: 'Active and unfinished runs'});
+    await activity.click();
+    const details = page.locator('#run-details');
+    await details.getByText(/Woodland study against outside opponents/).first().waitFor();
+    const target = await details.getByRole('link', {name: 'Open it'}).getAttribute('href');
+    assert.equal(new URLSearchParams(target.split('?')[1]).get('id'), id);
+    await page.keyboard.press('Escape');
+    await duel.getByRole('button', {name: 'Stop', exact: true}).click();
+    assert.deepEqual(writes, ['run']);
+    await page.getByRole('dialog').getByRole('button', {name: 'Stop it'}).click();
+    const summary = duel.locator('.gt-headline');
+    await summary.waitFor();
+    assert.match(await summary.innerText(), /50%/);
+    assert.match(await summary.innerText(), /30.*70/);
+    assert.match(await summary.innerText(), /24 games/);
+    for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
+    await summary.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(review.out, profile + '-benchmark.png')});
+    await activity.click();
+    await details.getByText('Interrupted outside-opponent test', {exact: true}).waitFor();
+    await Promise.all([
+      page.waitForResponse(response => response.url().endsWith('/api/forge/resume')),
+      details.getByRole('button', {name: 'Play the rest'}).click(),
+    ]);
+    assert.deepEqual(writes, ['run', 'stop', 'resume']);
+    assert.deepEqual(retired, []);
+    const earlier_duel = profile === 'matt' ? await earlierDuel(review, page) : null;
+    return {deck: id, tested_list: deck.card_sha, opponents: OPPONENTS, games_kept: 24, simulated_requests: writes,
+      earlier_duel};
+  } finally {
+    await page.close();
+  }
+}
+
+module.exports = {deckBenchmark};

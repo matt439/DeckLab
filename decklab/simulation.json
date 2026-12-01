@@ -12,15 +12,5 @@
     ]
    }
   }
- },
- "field": {
-  "Constructed": {
-   "add": [],
-   "remove": []
-  },
-  "Commander": {
-   "add": [],
-   "remove": []
-  }
  }
 }

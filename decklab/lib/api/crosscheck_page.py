@@ -8,8 +8,9 @@ processes when the user cancels or the server shuts down.
 import importlib
 import math
 import re
+from urllib.parse import urlencode
 
-from decklab.lib import decks, jobs
+from decklab.lib import decks, inventory, jobs
 from . import common, forge_runs, guard, simulations
 from .common import ApiError, MAX_BODY, _keys, _parse_body, _public, _SHA_RE
 from .library import _deck_sections, is_half
@@ -65,11 +66,12 @@ def _ref(entry):
 def _participants(record, seen):
     sides = record.get("decks") if isinstance(record, dict) else None
     return (isinstance(sides, dict) and set(sides) in ({"baseline", "opponent"}, {"baseline", "variant", "opponent"})
-            and all(isinstance(side, dict) and seen.historical(side.get("id")) for side in sides.values()))
+            and all(isinstance(side, dict) and isinstance(side.get("id"), str) and seen.deck(side["id"])
+                    and seen.historical(inventory.resolve_deck_id(side["id"])) for side in sides.values()))
 
 
 def _same_reference(side, entry):
-    return side.get("id") == entry.get("id") and side.get("version") == entry.get("version")
+    return inventory.same_deck_id(side.get("id"), entry.get("id")) and side.get("version") == entry.get("version")
 
 
 def _choices(base, seen):
@@ -122,7 +124,7 @@ def _result(raw, baseline):
     out = {key: raw.get(key) for key in ("id", "plan_id", "format", "mode", "games_per_arm", "has_variant",
                                         "created", "finished", "status")}
     out["decks"] = {role: _ref(side) for role, side in raw["decks"].items()}
-    out["current"] = all(_current(side, baseline if role == "baseline" else None)
+    out["current"] = all(_current(side, baseline if _same_reference(side, baseline) else None)
                          for role, side in raw["decks"].items() if role != "variant")
     out["engines"] = {}
     for name in ENGINES:
@@ -147,7 +149,7 @@ def _result(raw, baseline):
 
 def _current(side, known=None):
     try:
-        current = known if known is not None else _entry(side["id"], _version(side.get("version")))
+        current = known if known is not None else _entry(inventory.resolve_deck_id(side["id"]), _version(side.get("version")))
         return _same_reference(side, current) and side.get("card_sha") == current.get("card_sha")
     except (ApiError, OSError, ValueError):
         return False
@@ -161,14 +163,20 @@ def _load_view(test):
         raise ApiError(503, "Saved simulator checks cannot be read on the server PC right now.") from None
 
 
+def _in_history(record, baseline, opponent):
+    sides = record["decks"]
+    if opponent is None:
+        return any(inventory.same_deck_id(side["id"], baseline["id"]) for side in sides.values())
+    return (inventory.same_deck_id(sides["baseline"]["id"], baseline["id"])
+            and inventory.same_deck_id(sides["opponent"]["id"], opponent["id"]))
+
+
 def _history(baseline, seen, opponent=None):
     try:
-        rows = _core().results_for(baseline["id"], limit=20)
+        rows = _core().results_for(baseline["id"], limit=None, aliases=inventory.deck_lineage(baseline["id"]))
     except (OSError, ValueError):
         raise ApiError(503, "Saved simulator checks cannot be read on the server PC right now.") from None
-    return [row for row in rows if _participants(row, seen)
-            and row["decks"]["baseline"].get("id") == baseline["id"]
-            and (opponent is None or row["decks"]["opponent"].get("id") == opponent["id"])]
+    return [row for row in rows if _participants(row, seen) and _in_history(row, baseline, opponent)]
 
 
 class _CheckRun:
@@ -186,36 +194,63 @@ class _CheckRun:
         return {"id": receipt["id"]}
 
 
+def running_items(seen, deck=None):
+    """Active cross-checks for the shell or either participating deck, without reading engine state or receipts."""
+    rows = []
+    for job in CROSSCHECK_JOBS.active():
+        base, other = job.fn.base, job.fn.against
+        if deck is not None and not any((side["id"], side["version"]) == deck for side in (base, other)):
+            continue
+        visible = _participants(job.fn.plan, seen)
+        if not visible and (deck is not None or not seen.admin):
+            continue
+        snap = CROSSCHECK_JOBS.snapshot(job)
+        if snap["status"] not in WAITING:
+            continue
+        item = {**jobs.queue_work(snap), "key": "crosscheck:" + job.key, "kind": "crosscheck", "sides": None,
+                "status": snap["status"], "ahead": snap["ahead"], **snap["progress"]}
+        if visible:
+            query = urlencode({"id": base["id"], "v": base["version"], "tab": "analysis", "part": "crosscheck",
+                               "check": job.key})
+            rows.append(seen.mask({**item, "title": f"XMage cross-check of {base['title']} and {other['title']}",
+                                   "link": "#/deck?" + query, "by": job.fn.by, "may_stop": seen.can_stop(job)}))
+        else:
+            rows.append(forge_runs._hidden_run(item, job, seen.hidden_title(job)))
+    return rows
+
+
 def _job_json(job, seen):
     snap = CROSSCHECK_JOBS.snapshot(job)
     return seen.mask({"test": job.key, "status": snap["status"], "by": job.fn.by,
         "done": snap["progress"]["done"], "total": snap["progress"]["total"], "ahead": snap["ahead"],
+        "baseline": _ref(job.fn.base), "opponent": _ref(job.fn.against),
         "may_stop": seen.can_stop(job), "error": snap["error"], "cancelled_by": job.cancelled_by})
 
 
 def _answer(baseline, opponent, seen, test=None, job=None):
+    history = _history(baseline, seen, opponent)
     raw = None
     if test is not None and job is None:
         job = CROSSCHECK_JOBS.get(test)
         if job is None:
             raw = _load_view(test)
-            if raw is None or not _participants(raw, seen):
-                raise ApiError(404, MISSING)
+            if raw is None:
+                # A progress bookmark can outlive the in-memory job. Receipts keep its plan id.
+                raw = next((row for row in history if row.get("plan_id") == test), None)
+                if raw is None:
+                    raise ApiError(404, MISSING)
     if job is not None:
         if not _participants(job.fn.plan, seen):
             raise ApiError(404, MISSING)
-        if not _same_reference(job.fn.base, baseline):
+        if not _in_history(job.fn.plan, baseline, opponent):
             raise ApiError(404, MISSING)
         snap = CROSSCHECK_JOBS.snapshot(job)
         result_id = (snap.get("result") or {}).get("id") or getattr(job.fn, "receipt_id", None)
         if result_id:
             raw = _load_view(result_id)
     if raw is not None:
-        if not _participants(raw, seen) or raw["decks"]["baseline"].get("id") != baseline["id"]:
+        if not _participants(raw, seen) or not _in_history(raw, baseline, opponent):
             raise ApiError(404, MISSING)
-        if opponent is not None and raw["decks"]["opponent"].get("id") != opponent["id"]:
-            raise ApiError(404, MISSING)
-    history = _history(baseline, seen, opponent)
     if raw is None and history:
         raw = next((row for row in history if job is None or row.get("plan_id") == job.key), None)
     engine_state = _engine_state()
@@ -233,6 +268,9 @@ def _answer(baseline, opponent, seen, test=None, job=None):
         "test": job.key if waiting else result.get("id") if result else test,
         "status": job_json["status"] if job_json else result.get("status", "none") if result else "none",
         "job": job_json, "result": result,
+        "history": [{"id": row["id"], "baseline": _ref(row["decks"]["baseline"]),
+                     "opponent": _ref(row["decks"]["opponent"]), "finished": row.get("finished"),
+                     "status": row.get("status")} for row in history],
         "note": "These are 1v1 games, including Commander; they do not predict a multiplayer pod."}
 
 
@@ -246,9 +284,9 @@ def check_view(deck_id, version="target", opponent=None, opponent_version="targe
     other = _entry(opponent, opponent_version) if opponent else None
     if other is not None and (other["kind"] != baseline["kind"] or other["id"] == baseline["id"]):
         raise ApiError(400, "Choose another deck of the same format.")
-    if test is None and other is not None:
+    if test is None:
         job = next((item for item in CROSSCHECK_JOBS.active() if _participants(item.fn.plan, seen)
-                    and _same_reference(item.fn.base, baseline) and _same_reference(item.fn.against, other)), None)
+                    and _in_history(item.fn.plan, baseline, other)), None)
     else:
         job = None
     return _answer(baseline, other, seen, _test(test) if test is not None else None, job)
@@ -299,7 +337,5 @@ def stop_check(body):
         raise ApiError(404, MISSING)
     visible = _participants(job.fn.plan, seen)
     seen.require_stop(job, visible, MISSING)
-    stopped = CROSSCHECK_JOBS.cancel(test, by=profile["name"])
-    if not visible:
-        return {"test": test, "stopped": stopped, "hidden": True}
+    CROSSCHECK_JOBS.cancel(test, by=profile["name"])
     return _answer(job.fn.base, job.fn.against, seen, job=job)

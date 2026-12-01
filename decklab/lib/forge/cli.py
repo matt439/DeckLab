@@ -45,7 +45,6 @@ COMMANDS = {
     "replay": (_results._replay_args, _results._cmd_replay),
     "pool": (_commands._pool_args, _commands._cmd_pool),
     "serve-check": (_checks._serve_check_args, _checks._cmd_serve_check),
-    "field": (_evaluate._field_args, _evaluate._cmd_field),
     "variant": (_evaluate._variant_args, _evaluate._cmd_variant),
     "experiment": (_evaluate._experiment_args, _evaluate._cmd_experiment),
     "gauntlet": (_gauntlet._gauntlet_args, _gauntlet._cmd_gauntlet),
@@ -129,8 +128,7 @@ _OWNERS = {name: part for part, names in (
         '_staged_plan', '_staged_move_file', '_cmd_staged_move',
     )),
     (_evaluate, (
-        'FIELD_REPORT_S', '_field_budget', '_field_args', '_field_rate', '_field_verdict', '_print_field',
-        '_field_minutes', '_cmd_field', '_variant_args', '_variant_cards', '_cmd_variant', '_print_variant',
+        '_variant_args', '_variant_cards', '_cmd_variant', '_print_variant',
         '_experiment_args', '_cmd_experiment', '_print_experiment_plan',
     )),
     (_soak, (

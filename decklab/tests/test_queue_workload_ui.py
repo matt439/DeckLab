@@ -79,9 +79,9 @@ class QueueWorkloadUiTests(unittest.TestCase):
           assert.equal(played.textContent,'2 other runs are ahead of this one; it starts as soon as they\'re done.');
         """)
 
-    def test_overview_rows_and_top_bar_details_show_only_the_aggregate(self):
+    def test_deck_rows_and_top_bar_details_show_only_the_aggregate(self):
         self.run_js(r"""
-          const queued=waiting(),coordinator=waiting({sides:null,title:'My field run',kind:'field'});
+          const queued=waiting(),coordinator=waiting({sides:null,title:'My benchmark',kind:'gauntlet'});
           for(const run of [queued,coordinator]){
             const row=runningRow(run),details=textParts(runDetailsParts([run]));
             assert(row.textContent.includes('2 runs ahead of it'));
@@ -97,31 +97,29 @@ class QueueWorkloadUiTests(unittest.TestCase):
           assert(next.includes('1 run ahead · size of the work ahead is not known yet'));
         """)
 
-    def test_field_group_and_popular_decks_panels_scope_the_work_to_the_queue(self):
+    def test_benchmark_panel_scopes_the_work_to_the_queue(self):
         self.run_js(r"""
-          for(const draw of [fvLive,grLive,gtLive]){
-            const a={status:'queued',job:waiting({ahead_work:work(1800,0,true)})};
-            const words=textParts(draw({},a));
-            assert(words.includes('Waiting: 2 runs ahead of it · up to 1,800 games remaining in this queue'));
-            assert(!words.includes('min'));
-            const playing=textParts(draw({},{...a,status:'running'}));
-            assert(!playing.includes('remaining in this queue'));
-            const old=textParts(draw({},{...a,job:waiting({ahead_work:undefined})}));
-            assert(old.includes('Waiting: 2 runs ahead of it'));
-            assert(!old.includes('remaining in this queue'));
-          }
+          const a={status:'queued',job:waiting({ahead_work:work(1800,0,true)})};
+          const words=textParts(gtLive({},a));
+          assert(words.includes('Waiting: 2 runs ahead of it · up to 1,800 games remaining in this queue'));
+          assert(!words.includes('min'));
+          const playing=textParts(gtLive({},{...a,status:'running'}));
+          assert(!playing.includes('remaining in this queue'));
+          const old=textParts(gtLive({},{...a,job:waiting({ahead_work:undefined})}));
+          assert(old.includes('Waiting: 2 runs ahead of it'));
+          assert(!old.includes('remaining in this queue'));
         """)
 
     def test_variant_panel_keeps_unknown_and_upper_bound_work_explicit(self):
         self.run_js(r"""
           const a={status:'queued',job:waiting({ahead_work:work(3200,1,true)})};
           const words=vtLivePanel({},a).textContent;
-          assert(words.includes('2 test or field runs ahead of it.'));
+          assert(words.includes('2 runs ahead of it.'));
           assert(words.includes('Known work: up to 3,200 games remaining in this queue; some run sizes are unknown.'));
           assert(!words.includes('At least'));
           const playing=vtLivePanel({},{...a,status:'running'}).textContent;
           assert(!playing.includes('remaining in this queue'));
           const old=vtLivePanel({},{...a,job:waiting({ahead_work:undefined})}).textContent;
-          assert(old.includes('2 test or field runs ahead of it.'));
+          assert(old.includes('2 runs ahead of it.'));
           assert(!old.includes('remaining in this queue'));
         """)

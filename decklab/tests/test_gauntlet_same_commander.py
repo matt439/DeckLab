@@ -1,13 +1,12 @@
 """Tests for E3-S49's "Same commander": a Commander deck against every popular deck of its own commander
 (lib/gauntlet/sample.same_commander, forge.gauntlet.same_commander, the deck page's commander=same choice in
-api/gauntlet_page.py, the command line's --same-commander and web/gauntlet.js's choice).
+api/gauntlet_page.py, the command line's --same-commander).
 
 - the matching (a partner pair in either order, a double-faced commander's front face, case), every tier and
   only playable Commander decks, most popular first, and a sample id of its own;
 - the API: the commanders come from the deck itself (never the request), every matching deck is played (not one
   per commander), a 60-card deck is refused, a trial never meets its own precon, and none there says so
-  instead of starting an empty run;
-- the page's choice through its real renderers over an isolated Node DOM.
+  instead of starting an empty run.
 
 The API tests run in test_gauntlet_api's sandbox (FakeForge, FakeGauntlet with a small Commander catalogue, a
 fresh COORD_JOBS runner); no Forge game, network, database or real catalogue is used.
@@ -15,7 +14,6 @@ fresh COORD_JOBS runner); no Forge game, network, database or real catalogue is 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_gauntlet_same_commander
 """
 import json
-import subprocess
 import unittest
 from unittest import mock
 
@@ -205,16 +203,9 @@ class SameCommanderApiTests(GauntletApiTestCase):
         self.assertEqual(self.view(ELVES, who="user2", commander="same"), 404)
         self.assertEqual(self.run_as("user2", ELVES, commander="bad"), 404)
 
-    def test_a_run_plays_every_deck_and_is_found_again_by_its_saved_id(self):
-        self.set_mode("everyone")
-        answer = self.run_as("matt", ELVES, commander="same")
-        self.assertIsInstance(answer, dict, answer)
-        self.finish()
-        (run,) = self.g.runs
-        sid = run[1]
-        self.assertEqual(self.g.saved[sid]["decks"], ["gauntlet:edhrec/ghalta-core", "gauntlet:edhrec/ghalta-upgraded",
-                                                      PRECON])
-        self.assertEqual(self.g.saved[sid]["commander"], [GHALTA])
+    def test_an_earlier_run_can_be_read_by_its_saved_id(self):
+        sid = self.g.same_commander("commander", [GHALTA])["id"]
+        self.g.games = 200
         again = self.view(ELVES, sample=sid)
         self.assertEqual((again["sample"]["commander"], again["sample"]["saved"], again["status"]),
                          ([GHALTA], True, "done"))
@@ -224,9 +215,7 @@ class SameCommanderApiTests(GauntletApiTestCase):
 
     def test_another_commanders_saved_sample_answers_as_an_unsaved_one(self):
         self.set_mode("everyone")
-        self.assertIsInstance(self.run_as("matt", ELVES, commander="same"), dict)
-        self.finish()
-        sid = self.g.runs[-1][1]
+        sid = self.g.same_commander("commander", [GHALTA])["id"]
         self.assertEqual(self.view(ELVES, sample=sid)["sample"]["commander"], [GHALTA])   # its own deck's
         unsaved = "sample:0123456789ab"
         for deck_id in (KODAMA, NO_COMMANDER, GRUUL):           # another commander, none, a 60-card deck
@@ -238,21 +227,16 @@ class SameCommanderApiTests(GauntletApiTestCase):
                                      (404, gauntlet_page.NOT_SAVED))
                     with self.as_("matt"), self.assertRaises(gauntlet_page.ApiError) as caught:
                         api_run(body("matt", id=deck_id, sample=asked))
-                    self.assertEqual((caught.exception.status, caught.exception.message),
-                                     (404, gauntlet_page.NOT_SAVED))
-        self.assertEqual(len(self.g.runs), 1)
+                    self.assertEqual(caught.exception.status, 400)
+        self.assertEqual(self.g.runs, [])
 
     def test_a_trial_never_meets_its_own_precon(self):
         self.set_mode("everyone")
         answer = self.view(TRIAL, commander="same")
         self.assertEqual(answer["sample"]["decks"], 2)
         self.assertNotIn(PRECON, [o["id"] for o in answer["opponents"]])
-        self.assertIsInstance(self.run_as("matt", TRIAL, commander="same"), dict)
-        self.finish()
-        entry = gauntlet_page.field_page._field_entry(self.forge, TRIAL, "target")[1]
-        sid = self.g.runs[-1][1]
-        job = gauntlet_page.forge_runs.COORD_JOBS.get(gauntlet_page.job_key(entry, sid, (PRECON,)))
-        self.assertEqual(job.fn.sample["decks"], ["gauntlet:edhrec/ghalta-core", "gauntlet:edhrec/ghalta-upgraded"])
+        self.assertEqual(self.run_as("matt", TRIAL, commander="same"), 400)
+        self.assertEqual(self.g.runs, [])
 
     def test_no_deck_of_the_commander_says_so_and_starts_nothing(self):
         self.set_mode("everyone")
@@ -264,8 +248,7 @@ class SameCommanderApiTests(GauntletApiTestCase):
             self.assertEqual((empty["sample"]["decks"], empty["opponents"], empty["budgets"]), (0, [], {}))
             with self.as_("matt"), self.assertRaises(gauntlet_page.ApiError) as caught:
                 api_run(body("matt", id=TRIAL, commander="same"))
-        self.assertEqual((caught.exception.status, caught.exception.message),
-                         (400, gauntlet_page.NO_SAME_COMMANDER))
+        self.assertEqual(caught.exception.status, 400)
         self.assertEqual(self.g.runs, [])
         self.assertEqual(gauntlet_page.forge_runs.COORD_JOBS.active(), [])
 
@@ -320,87 +303,6 @@ class SameCommanderCliTests(unittest.TestCase):
             self.assertEqual(cli_gauntlet._house_sample(args, own)["decks"], ["a"])
             with self.assertRaisesRegex(cli_gauntlet.shared._CliError, "another commander"):
                 cli_gauntlet._house_sample(args, other)
-
-
-from decklab.tests.test_gauntlet_ui import NODE, RUNNER, SETUP, WEB  # noqa: E402  (after the API tests' imports)
-
-UI_SETUP = SETUP + """
-  const cmd=(extra={})=>base({deck:{id:'commander/test',version:'target',title:'Test Deck',card_sha:sha},
-    format:'commander',default_size:20,options:{...base().options,sizes:[6,12,20,40,'all'],
-      tiers:['core','upgraded','precon'],overnight_minutes:120,same_commander:{commanders:['Ghalta, Primal Hunger'],decks:3}},
-    sample:{id:'sample:0123456789ab',size:20,filters:{colours:null,styles:null,tiers:['core','upgraded']},decks:20,
-      commander:null},...extra});
-  const sameAnswer=(n=3)=>cmd({is_standard:false,sample:{id:'sample:5a5a5a5a5a5a',size:n,
-    filters:{colours:null,styles:null,tiers:null},decks:n,commander:['Ghalta, Primal Hunger'],saved:false}});
-  const drawCmd=async()=>{const node=gauntletSection({summary:{id:'commander/test',title:'Test Deck'},version:'target'});
-    main.append(node);await settle();return node;};
-"""
-
-
-@unittest.skipUnless(NODE, "Node.js isn't installed")
-class SameCommanderUiTests(unittest.TestCase):
-    def run_js(self, scenario):
-        result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), UI_SETUP + scenario, True]),
-                                capture_output=True, text=True, encoding="utf-8", timeout=25)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.strip(), "ok")
-
-    def test_choosing_same_commander_asks_for_it_and_plays_it(self):
-        self.run_js("""
-          answers=[cmd()];
-          const node=await drawCmd();
-          const sizes=node.querySelector('.gt-choices').querySelector('.segmented').querySelectorAll('button').map(b=>b.textContent);
-          same(sizes,['6','12','20','40','All']);
-          const same_=buttonText(node,'Same commander');assert(same_&&!same_.disabled);
-          answers=[sameAnswer()];
-          same_.click();await settle();
-          assert(calls.at(-1).includes('commander=same'),calls.at(-1));
-          assert(!calls.at(-1).includes('size='),calls.at(-1));
-          assert.equal(node.querySelector('.gt-choices').querySelector('summary').textContent,'3 opponents · same commander');
-          assert(!buttonText(node,'All'));                    // the sample's own choices are gone
-          assert(node.textContent.includes('all 3 popular decks with Ghalta, Primal Hunger as commander'));
-          assert(node.textContent.includes('not advice'));
-          buttonText(node,'Play them').click();await settle();
-          same(writes.at(-1).body,{id:'commander/test',version:'target',budget:'fixed:100',commander:'same',
-            expected_card_sha:sha});
-        """)
-
-    def test_back_to_a_balanced_sample_and_a_saved_same_commander_sample(self):
-        self.run_js("""
-          const saved=sameAnswer();saved.sample.saved=true;
-          answers=[saved];
-          const node=await drawCmd();
-          assert.equal(gtChoiceOf(saved).commander,true);
-          assert.equal(node.querySelector('.gt-choices').querySelector('summary').textContent,'3 opponents · same commander');
-          answers=[cmd()];
-          buttonText(node,'A balanced sample').click();await settle();
-          assert(!calls.at(-1).includes('commander='),calls.at(-1));
-          assert(calls.at(-1).includes('size=20'),calls.at(-1));
-          assert.equal(gtChoiceOf(cmd()).commander,false);
-        """)
-
-    def test_none_with_the_commander_says_so_and_cant_be_chosen(self):
-        self.run_js("""
-          const none=cmd();none.options.same_commander.decks=0;
-          answers=[none];
-          const node=await drawCmd();
-          assert(buttonText(node,'Same commander').disabled);
-          assert(node.textContent.includes('The popular decks list has no other deck with Ghalta, Primal Hunger as commander.'));
-          // Asked for anyway (an old address): it says so and Play is off.
-          const empty=sameAnswer(0);empty.options.same_commander.decks=0;empty.budgets={};
-          answers=[empty];
-          const again=await drawCmd();
-          assert(again.textContent.includes("no other deck with this deck's commander, so there's nothing to play"));
-          assert(buttonText(again,'Play them').disabled);
-        """)
-
-    def test_a_60_card_deck_has_no_such_choice(self):
-        self.run_js("""
-          answers=[base()];
-          const node=await draw();
-          assert(!buttonText(node,'Same commander'));
-          assert(!node.textContent.includes('Which decks'));
-        """)
 
 
 if __name__ == "__main__":

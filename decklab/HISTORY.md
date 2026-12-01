@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Test a deck and follow its results in Analysis (2026-12-01)
+
+Open **Analysis → Deck tests** to benchmark a saved list against standard outside opponents. Even a collector’s first deck has a field to play against. An eligible same-size edit can be tested against its saved list with the same opponents and paired games. Commander duels are labelled 1v1. Four-player Forge pods and the optional independent XMage check have their own results.
+
+The standalone Simulate page, household field rankings, exclusion controls and custom opponent groups have retired. Saved results remain available on the deck, including results from earlier lists. **Active and unfinished runs** provides progress, stop and recovery for supported tests. [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 ## One editable decklist and live availability (2026-12-01)
 
 Edit the saved list or compare a proposed change in the editor. On **Cards**, an older deck’s **Archived Alternative list** preserves the cards and substitution notes for its own collection. Public deck readers can see the archived cards and the substitution notes previously shared in the current write-up. History keeps the archive for each saved revision, with raw comments and earlier notes restricted to the deck’s collection. **Help → Your deck drafts** recovers a profile’s earlier unsaved Alternative changes. An older box inferred from the Alternative list keeps its reserved cards and its provisional status until the collector checks or repacks it.

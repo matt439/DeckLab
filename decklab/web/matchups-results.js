@@ -189,10 +189,10 @@ function caveatLine(r, data, titles, newer) {
 
 /** A finished matchup (MU-04): the verdict first ("Boros Burn is a big favourite: wins about 9 in 10")
  * with the first deck's win rate as a hero figure, how long ago it was played (stale once a list has changed
- * since) and its range bar with the 20 / 50 / 80 axis (sim-ui.js), at most one caveat line and Play more; then "Why we're confident" and "Details",
+ * since) and its range bar with the 20 / 50 / 80 axis (sim-ui.js), at most one caveat line and links to both decks; then "Why we're confident" and "Details",
  * closed; then the per-card numbers and how the games were played, closed too. ctx.newer: a newer result of
  * these lists (its ListItem), when this one is an earlier engine's. */
-function resultPart(data, page, ctx = {}) {
+function resultPart(data, ctx = {}) {
   const r = data.result;
   const [ta, tb] = sideTitles(data.sides);
   const wr = r.winrate || {};
@@ -206,7 +206,7 @@ function resultPart(data, page, ctx = {}) {
     el("div", { class: "mu-figure" }, winRateFigure(wr, { size: "hero", what, games: r.games, barred: true }),
       freshnessBadge(r.updated, { changed: data.sides.some((s) => s.current === false) })),
     rangeBar(wr, { axis: true, muted, decorative: true }),
-    actionsPart(page, data)));
+    actionsPart(data)));
   // The folded reading, in one column (beside the verdict from 1,600 px, from its top: MU-14).
   const reading = el("div", { class: "mu-reading" });
   section.append(reading);
@@ -332,47 +332,14 @@ function castsPart(r, sides) {
     })));
 }
 
-/** Play more (the run vocabulary and one primary button), swap sides, the two decks. */
-function actionsPart(page, data) {
+/** Links from a saved duel to the two decks and the reverse view of a current result. */
+function actionsPart(data) {
   const [a, b] = data.sides;
-  const current = a.current !== false && b.current !== false;
-  const ready = !data.forge || data.forge.ready !== false;
-  // Swap sides opens the two lists by deck, so today's engine's result: not this one when it's an earlier
-  // engine's (or played with an older list), whose page is by its key.
-  const links = el("p", { class: "mu-links" },
-    el("a", { href: data.key && !current ? `#/matchup?key=${encodeURIComponent(data.key)}` : matchupHref(b, a),
-      text: "Swap sides", hidden: !current || earlierEngine(data.result) }),
-    el("a", { href: deckHref(a.id, a.version), text: `Open ${a.title}` }),
-    el("a", { href: deckHref(b.id, b.version), text: `Open ${b.title}` }));
-  const panel = el("div", { class: "mu-more" });
-  if (isLive(data)) {
-    panel.append(el("p", { class: "sub", text: "More games can be asked for once this run is over." }));
-  } else if (!current) {
-    panel.append(el("p", { class: "sub", text: "More games can't be added to a result of an older list. Play " +
-      "today's lists instead:" }),
-    el("div", { class: "actions" }, el("a", { class: "btn btn-primary", href: matchupHref(a, b), text: "Today's lists" })));
-  } else {
-    // A result of an earlier engine isn't added to: more games of its lists start today's engine's result.
-    // The run choice is a new matchup's (runModeChoice); an adaptive run carries on from the games saved (its
-    // first check is the next one past them).
-    const fresh = earlierEngine(data.result);
-    const words = ({ mode, games: n }) => mode === "fixed"
-      ? (fresh ? `Simulate ${thousands(n)} games with today's engine` : `Simulate ${thousands(n)} more games`)
-      : (fresh ? "Simulate with today's engine" : "Simulate more games");
-    const error = el("p", { class: "form-error", role: "alert", "data-play-error": true });
-    const choice = runModeChoice(data, () => { button.textContent = words(choice.value()); });
-    const button = el("button", { type: "button", class: "btn btn-primary", disabled: !ready, "data-run": true,
-      text: words(choice.value()), onclick: () => play(page, choice.value(), button, error) });
-    // A viewer who may not start runs sees the disabled button and why (syncRunControls), not the choice too.
-    choice.node.hidden = !runsAllowed();
-    // An earlier engine's result says so under the button, until the viewer has dismissed the note about the
-    // earlier engine (engineNote): then the button's "with today's engine" is enough.
-    add(panel, [choice.node, el("div", { class: "actions" }, button),
-      fresh && !engineNoteDismissed() ? el("p", { class: "sub", text: `This result was played with an earlier engine. ${NEW_ENGINE_WORDS}` }) : null,
-      error]);
-  }
-  panel.append(links);
-  return panel;
+  const current = a.current !== false && b.current !== false && !earlierEngine(data.result);
+  return el("p", { class: "mu-links" },
+    current ? el("a", { href: matchupHref(b, a), text: "Swap sides" }) : null,
+    ...[a, b].map(side => el("a", { href: deckHref(side.id) + "&tab=analysis&part=matchups",
+      text: `Open ${side.title}` })));
 }
 
 /** "How these games were played"'s line about the card log (runs[].card_log): kept in every run, some or

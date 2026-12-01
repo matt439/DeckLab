@@ -332,7 +332,7 @@ All Forge numbers are mono. None of these is accent except the controls that sta
   - **Decided (Matt, 2026-10-24): no progress shown at all times.** While anything runs, the header (casual) or top bar (lab) shows one **activity icon**: a small animated mark (a slowly turning ring in `--accent`, 24 px casual, 20 px lab) in a 44 px button, its spoken name "Forge is playing: show progress". It doesn't move under `prefers-reduced-motion` (a static ring with a dot instead). Nothing shows when nothing runs.
   - Tapping or clicking it opens the details: a popover under the icon in lab, a bottom sheet on a phone. It holds the pill's contents above (A vs B, the progress ring with `game 37 of 200`, about 6 min left, Stop), any queued runs, and a link to Matchups. The same sheet serves any other long job later.
   - The icon is the same at both densities and in both orientations, so it never stacks with the tab bar or a page's bar. The Testing tab (Matchups until 2026-11-03) may keep an 8 px accent dot while a run is going.
-  - Simulate shows the current policy in plain metadata near the title ("Simulations: Admins only"). The disabled run action carries the specific reason.
+  - Deck Analysis shows the simulations policy’s specific reason beside a disabled run action.
 
 ### 4.10 Other pieces the round needed
 

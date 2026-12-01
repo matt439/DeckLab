@@ -9,8 +9,8 @@ from decklab.lib.api import forge_pods, forge_runs, run_recovery as recovery
 from decklab.lib.forge import run_journal
 from decklab.lib.gauntlet import pod_lineups
 from decklab.tests.test_api import ApiTestCase, _write
-from decklab.tests.test_field_api import ELVES
 from decklab.tests.test_forge_pods_api import DECK, IDS, FakePods, body, seats
+from decklab.tests.test_gauntlet_api import ELVES
 
 
 class PodRecoveryTests(ApiTestCase):

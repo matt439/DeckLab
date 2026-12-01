@@ -43,6 +43,7 @@ from decklab.lib.forge import overrides as forge_overrides
 from decklab.lib.forge import pool as forge_pool
 from decklab.lib.forge import slots as forge_slots
 from decklab.tests.test_api import W3_SETTINGS, Sandbox
+from decklab.tests.test_matchups_api import seed_matchup
 from decklab.tests.test_control import NO_WINDOW, WINDOWS, free_port, now_iso, sleeper, wait_until
 
 if WINDOWS:
@@ -376,24 +377,10 @@ class ApiEndpointTests(ServerTestCase):
     def test_wave_3s_routes_answer_501_until_built(self):
         # forge-trial/sim-wave3-contract.md sections 10.5 and 11.5: the base's stubs (V builds them).
         for path in ("/api/variant?test=" + "0" * 64,
-                     "/api/variant/estimate?id=casual/gruul-ramp&against=field", "/api/variants?id=casual/gruul-ramp"):
+                     "/api/variant/estimate?id=casual/gruul-ramp&against=gauntlet", "/api/variants?id=casual/gruul-ramp"):
             self.assertEqual(self.assertError(path, 501), api.variant_page.NOT_BUILT)
         for path in ("/api/variant/run", "/api/variant/stop", "/api/variant/more"):
             self.assertError(path, 501, "POST", b'{"profile": "user1"}', WRITE)
-
-    def test_the_field_routes(self):
-        # Package F built them (section 10.5): the deck must exist, and a write names its deck.
-        self.assertIn("No deck", self.assertError("/api/field?id=casual/gruul-ramp&version=target", 404))
-        # The Overview's pilot=1 (E1-S12) is a known parameter, passed on only as "1".
-        self.assertIn("No deck", self.assertError("/api/field?id=casual/gruul-ramp&version=target&pilot=1", 404))
-        with mock.patch.object(api, "field_view", return_value={"status": "none"}) as view:
-            self.get_json("/api/field?id=casual/gruul-ramp&version=owned&pilot=1")
-            self.get_json("/api/field?id=casual/gruul-ramp&version=owned")
-        self.assertEqual([c.kwargs for c in view.call_args_list], [{"pilot": True}, {"pilot": False}])
-        self.assertEqual(view.call_args_list[0].args[:2], ("casual/gruul-ramp", "owned"))
-        for path in ("/api/field/run", "/api/field/stop"):
-            self.assertIn("needs id", self.assertError(path, 400, "POST", b'{"profile": "user1"}', WRITE))
-        self.assertError("/api/field/run", 405)
 
     def test_settings_round_trip(self):
         self.assertEqual(self.get_json("/api/profiles/user1/settings"), {"theme": "system", "matchup_games": "800", **W3_SETTINGS})
@@ -614,7 +601,7 @@ class MatchupEndpointTests(ServerTestCase):
         self.assertEqual((data["status"], data["result"]), ("none", None))
         self.fake.gate.clear()
         self.fake.started.clear()
-        data = self.post("/api/matchup/run", dict(self.RUN, games=400), 202)
+        data = seed_matchup(**self.RUN, games=400)
         self.assertIn(data["status"], ("queued", "running"))
         self.assertTrue(self.fake.started.wait(5))
         data = self.get_json("/api/matchup?" + self.A_B, 202)
@@ -630,7 +617,7 @@ class MatchupEndpointTests(ServerTestCase):
     def test_stop(self):
         self.fake.gate.clear()
         self.fake.started.clear()
-        key = self.post("/api/matchup/run", self.RUN, 202)["key"]
+        key = seed_matchup(**self.RUN)["key"]
         self.assertTrue(self.fake.started.wait(5))
         data = self.post("/api/matchup/stop", {"profile": "user1", "key": key}, 200)
         self.assertEqual((data["status"], data["notice"]), ("done", "Stopped by User1 after 200 of 800 games."))
@@ -659,33 +646,29 @@ class MatchupEndpointTests(ServerTestCase):
         self.assertError("/api/matchups?running=yes", 400)
         self.assertEqual(set(self.get_json("/api/matchups?running=1")), {"running", "forge"})   # the top bar's pill
         self.assertError("/api/matchups", 405, "POST", b"{}")
-        self.assertError("/api/matchup/run?x=1", 400, "POST", b"{}")
-        for method, path, allow in (("GET", "/api/matchup/run", "POST"), ("GET", "/api/matchup/stop", "POST"),
+        for method, path, allow in (("GET", "/api/matchup/stop", "POST"),
                                     ("POST", "/api/matchup?" + self.A_B, "GET, HEAD")):
             with self.subTest(method=method, path=path):
                 code, headers, _ = self.request(method, path, b"{}")
                 self.assertEqual((code, headers["Allow"]), (405, allow))
-        self.assertIn("games must be one of", self.post("/api/matchup/run", dict(self.RUN, games=100), 400)["error"])
-        self.assertIn("Choose who you are", self.post("/api/matchup/run", dict(self.RUN, profile="nobody"), 403)["error"])
         self.assertEqual(self.fake.runs, [])
 
     def test_both_posts_need_the_write_header_and_json(self):
-        for path, data in (("/api/matchup/run", self.RUN), ("/api/matchup/stop", {"profile": "matt", "key": "0" * 64})):
-            body = json.dumps(data).encode()
-            for headers, status in (({}, 403), ({"Content-Type": "application/json"}, 403),
-                                    ({"Content-Type": "text/plain", "X-Deck-Lab": "1"}, 415),
-                                    (dict(WRITE, Origin="http://evil.example"), 403)):
-                with self.subTest(path=path, headers=headers):
-                    code, answer_headers, answer = self.request("POST", path, body, headers)
-                    self.assertEqual(code, status, answer[:200])
-                    self.assertEqual(answer_headers["Connection"], "close")
-            self.assertError(path, 413, "POST", b"{" + b" " * 5000 + b"}", WRITE)
+        path, data = "/api/matchup/stop", {"profile": "matt", "key": "0" * 64}
+        body = json.dumps(data).encode()
+        for headers, status in (({}, 403), ({"Content-Type": "application/json"}, 403),
+                                ({"Content-Type": "text/plain", "X-Deck-Lab": "1"}, 415),
+                                (dict(WRITE, Origin="http://evil.example"), 403)):
+            with self.subTest(path=path, headers=headers):
+                code, answer_headers, answer = self.request("POST", path, body, headers)
+                self.assertEqual(code, status, answer[:200])
+                self.assertEqual(answer_headers["Connection"], "close")
+        self.assertError(path, 413, "POST", b"{" + b" " * 5000 + b"}", WRITE)
         self.assertEqual(self.fake.runs, [])
 
     def test_forge_not_ready_and_no_matchup_code(self):
         self.fake.ready = False
         try:
-            self.assertIn("isn't installed", self.post("/api/matchup/run", self.RUN, 503)["error"])
             self.assertEqual(self.get_json("/api/matchups")["forge"]["ready"], False)
         finally:
             self.fake.ready = True

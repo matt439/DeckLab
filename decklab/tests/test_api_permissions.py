@@ -38,7 +38,7 @@ from decklab.lib import tokens as lib_tokens
 from decklab.lib.api import (accessories, assembly, card_lookup, collection, collection_edit, guard, history,
                              precons, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens as api_tokens)
 from decklab.lib.forge import slots
-from decklab.lib.api import field_page, forge_runs, variant_page
+from decklab.lib.api import gauntlet_page, forge_runs, variant_page
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.state.memory import MemoryStore
 from decklab.tests.test_api import ApiTestCase, _write
@@ -369,13 +369,13 @@ class RunRouteTests(PermissionTestCase):
         if kind == "matchup":
             fn.sides = [{"id": deck_id}, {"id": deck_id}]
             runner, route, extra = forge_runs.FORGE_JOBS, api.stop_matchup, {"key": key}
-        elif kind == "field":
-            fn.entry = {"id": deck_id}
-            runner, route, extra = forge_runs.COORD_JOBS, api.stop_field, {"id": deck_id}
+        elif kind == "gauntlet":
+            fn.entry, fn.sample = {"id": deck_id}, {"id": "sample:0123456789ab"}
+            runner, route, extra = forge_runs.COORD_JOBS, gauntlet_page.stop_gauntlet, {"id": deck_id}
         else:
             fn.base, fn.against = {"id": deck_id}, "field"
             runner, route, extra = forge_runs.COORD_JOBS, api.stop_variant, {"test": key}
-        job = types.SimpleNamespace(fn=fn, wait=mock.Mock())
+        job = types.SimpleNamespace(key=key, fn=fn, wait=mock.Mock())
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(guard, "public_deck_spaces", return_value=frozenset(public)))
             stack.enter_context(mock.patch.object(runner, "get", return_value=job))
@@ -384,7 +384,9 @@ class RunRouteTests(PermissionTestCase):
             cancel = stack.enter_context(mock.patch.object(runner, "cancel", return_value=True))
             # The response renderers are separate reader tests; authorization and cancellation stay real.
             stack.enter_context(mock.patch.object(forge_runs, "_matchup_by_key", return_value={}))
-            stack.enter_context(mock.patch.object(field_page, "_answer", return_value={}))
+            stack.enter_context(mock.patch.object(gauntlet_page, "_gauntlet", return_value=object()))
+            stack.enter_context(mock.patch.object(gauntlet_page, "_active", return_value=[job]))
+            stack.enter_context(mock.patch.object(gauntlet_page, "_answer", return_value={}))
             stack.enter_context(mock.patch.object(variant_page, "_forge", return_value=self.box.forge))
             stack.enter_context(mock.patch.object(variant_page, "_pending", return_value={"base": {"id": deck_id},
                                                                                        "against": "field"}))
@@ -396,9 +398,9 @@ class RunRouteTests(PermissionTestCase):
 
     def test_everyone_may_start_and_stops_require_a_visible_target(self):
         self.set_mode("everyone")
-        for call in (api.run_matchup, api.run_field, api.run_variant, api.more_variant):
+        for call in (gauntlet_page.run_gauntlet, api.run_variant, api.more_variant):
             self.check(lambda p: call(self.body(p)), set(WHO))
-        for kind in ("matchup", "field", "variant"):
+        for kind in ("matchup", "gauntlet", "variant"):
             for who in WHO:
                 with self.subTest(kind=kind, who=who):
                     self.assertEqual(self.stop_status(who, kind, "casual/gruul-test"),
@@ -416,10 +418,10 @@ class RunRouteTests(PermissionTestCase):
 
     def test_admins_only_holds_at_home_too(self):
         # The default. It goes by role: User1 named on the home network is refused, a script naming Matt isn't.
-        for call in (api.run_matchup, api.run_field, api.run_variant, api.more_variant):
+        for call in (gauntlet_page.run_gauntlet, api.run_variant, api.more_variant):
             self.check(lambda p: call(self.body(p)), {"matt", "script"})
         # The start setting does not remove a member's right to stop their own visible run.
-        for kind in ("matchup", "field", "variant"):
+        for kind in ("matchup", "gauntlet", "variant"):
             with self.subTest(kind=kind):
                 self.assertEqual(self.stop_status("local", kind, "casual/gruul-test"), 200)
                 self.assertEqual(self.stop_status("user2", kind, "casual/gruul-test", public={"home"}), 403)
@@ -430,13 +432,13 @@ class RunRouteTests(PermissionTestCase):
 
     def test_paused_starts_nothing(self):
         self.set_mode("paused")
-        for call in (api.run_matchup, api.run_field, api.run_variant, api.more_variant):
+        for call in (gauntlet_page.run_gauntlet, api.run_variant, api.more_variant):
             self.check(lambda p: call(self.body(p)), set())
         with access.using({"profile": "user2", "email": "", "remote": True}):
             with self.assertRaises(api.ApiError) as caught:
-                api.run_matchup(self.body("user2"))
+                gauntlet_page.run_gauntlet(self.body("user2"))
         self.assertIn("paused", caught.exception.message)
-        for kind in ("matchup", "field", "variant"):
+        for kind in ("matchup", "gauntlet", "variant"):
             with self.subTest(kind=kind):
                 self.assertEqual(self.stop_status("user1", kind, "casual/gruul-test"), 200)
 

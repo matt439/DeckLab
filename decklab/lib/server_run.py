@@ -219,8 +219,7 @@ def _wait_for_matchup(wait=FORGE_STOP_WAIT):
 
 
 def _join_runs(seconds):
-    """Wait up to seconds in all for the matchups (api.forge_runs.FORGE_JOBS) and wave 3's
-    field runs and variant tests (COORD_JOBS) to stop; True when both have."""
+    """Wait up to seconds in all for Forge and cross-check jobs to stop."""
     deadline = time.monotonic() + seconds
     done = api.forge_runs.FORGE_JOBS.join(seconds)
     done = api.forge_runs.COORD_JOBS.join(max(0.0, deadline - time.monotonic())) and done
@@ -279,9 +278,7 @@ def _forge_slots_busy():
 
 
 def _forge_runs_busy():
-    """"a Forge run is going" while any Forge job waits or plays: a matchup or variant test
-    (FORGE_JOBS), or a field run, a gauntlet run (an overnight "All" one included) or a test of a
-    change (COORD_JOBS); else None."""
+    """A short activity label while a Forge or cross-check job waits or plays."""
     from decklab.lib.api.crosscheck_page import CROSSCHECK_JOBS
     if CROSSCHECK_JOBS.active():
         return "a simulator check is going"

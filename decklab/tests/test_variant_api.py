@@ -19,6 +19,7 @@ from unittest import mock
 
 from decklab.lib import api, cards, decks, jobs
 from decklab.lib import forge as real_forge
+from decklab.lib.api import variant_page
 from decklab.tests import test_forge
 from decklab.tests.test_api import ApiTestCase, _write
 from decklab.tests.test_matchups_api import deck_file
@@ -112,44 +113,26 @@ class VariantApiCase(ApiTestCase):
     def fake_run_test(self, base_entry, variant_cards, against, mode="ahead", *, by, progress=None, results_dir=None,
                       pool=None, local=False, log_dir=None, log_every=1, opponents=None, extend=None,
                       field_options=None):
-        """run_test's stand-in: notes the call, reports some progress, waits for the gate, and writes a
-        summary with one look ("better" at 200 games a deck)."""
+        raise AssertionError("This fixture only reads historic results")
+
+    def archived(self, opponent=RED_ID):
+        """A saved result made before new paired runs switched to the standard outside benchmark."""
         v = real_forge.variants
-        self.calls.append({"base": base_entry["id"], "against": against if against == "field" else against["id"],
-                           "mode": mode, "by": by, "extend": extend})
-        variant = v.variant_entry(base_entry, variant_cards)
-        tid = extend or v.test_id(base_entry, variant, against, mode,
-                                 field_space=(field_options or {}).get("space"))
-        opponents_ = [against] if against != "field" else []
-        summary = v.load_summary(tid, results_dir) or v._new_summary(tid, base_entry, variant, against, mode,
-                                                                      opponents_, 0.03, by, None,
-                                                                      (field_options or {}).get("space"))
-        v._write_summary(summary, results_dir)
-        # The same detail each time: a report replaces the last one's, and run_test never reports None, so a
-        # None here would race the test's reading of next_look and pairs.
-        detail = {"mode": mode, "stage": 1, "next_look": 200, "games_per_opponent": 200,
-                  "pairs": {"k" * 64: {"opponent": {"id": RED_ID}, "done": 100, "total": 200,
-                                       "wins": 55, "other": 0, "playing": True}}}
-        if progress is not None:
-            progress(100, 400, detail)
-        self.started.set()
-        while not self.gate.wait(0.05):
-            if progress is not None:
-                progress(100, 400, detail)
-        if extend:
-            summary["mode"] = "ahead"
-            for look in summary["looks"]:
-                look["interim"] = True
-        summary["looks"].append({"games_per_opponent": 200 * (len(summary["looks"]) + 1), "delta": 0.024,
-                                 "low": 0.006, "high": 0.042, "z": 2.6, "bound": 2.008, "interim": False,
-                                 "stopped": False, "decision": "better"})
+        base, other = v.base_entry(GREEN_ID), v.base_entry(opponent)
+        cards_, _ = variant_page._draft_cards(real_forge, GREEN_ID, "target", editor_list(SWAPPED))
+        variant = v.variant_entry(base, cards_)
+        tid = v.test_id(base, variant, other, "quick")
+        summary = v._new_summary(tid, base, variant, other, "quick", [other], 0.03, "Matt", None)
+        summary["looks"] = [{"games_per_opponent": 200, "delta": 0.024, "low": 0.006, "high": 0.042,
+                             "z": 2.6, "bound": 2.008, "interim": False, "stopped": False,
+                             "decision": "better"}]
         summary["outcome"] = "better"
-        v._write_summary(summary, results_dir)
-        return summary
+        v._write_summary(summary, None)
+        return tid
 
     def start(self, text=SWAPPED, against=None, mode=None, profile="matt", version="target"):
         data = {"profile": profile, "id": GREEN_ID, "version": version, "list": editor_list(text),
-                "against": against or {"id": RED_ID, "version": "target"}}
+                "against": against or "gauntlet"}
         if mode is not None:
             data["mode"] = mode
         return api.run_variant(body(**data))
@@ -162,68 +145,11 @@ class VariantApiCase(ApiTestCase):
 
 class RunTests(VariantApiCase):
 
-    def test_a_live_base_matchup_keeps_its_score_and_range_in_the_requested_order(self):
-        self.gate.clear()
-        answer = self.start(mode="quick")
-        self.assertTrue(self.started.wait(WAIT))
-        test_id = answer["test"]["test"]
-        coord = api.forge_runs.COORD_JOBS
-        job = coord.get(f"variant:{test_id}")
-        snap = coord.snapshot(job)
-        key = real_forge.engine.matchup_key(job.fn.base, job.fn.against)
-        variant = real_forge.variants.variant_entry(job.fn.base, job.fn.cards)
-        paired_key = real_forge.variants.paired_key(key, 0, variant["card_sha"], variant["dck_sha"])
-        pair = {"opponent": {"id": RED_ID, "version": "target", "title": "Red Test"},
-                "done": 50, "total": 200, "wins": 30, "other": 2, "playing": True}
-        snap["detail"] = {"pairs": {key: pair, paired_key: pair}}
-        with mock.patch.object(coord, "snapshot", return_value=snap):
-            by_key = api.matchup(key=key)
-            first = api.matchup(GREEN_ID, "target", RED_ID, "target")
-            other = api.matchup(RED_ID, "target", GREEN_ID, "target")
-            self.assertEqual((by_key["status"], first["status"], other["status"]), ("running",) * 3)
-            self.assertEqual(first["job"]["wins"], [30, 18])
-            self.assertEqual(other["job"]["wins"], [18, 30])
-            self.assertEqual(first["job"]["range"]["value"], 0.6)
-            self.assertEqual(other["job"]["range"]["value"], 0.36)
-            self.assertEqual(first["job"]["via"]["link"], f"#/variant?test={test_id}")
-            self.assertApiError(404, lambda: api.matchup(key=paired_key))
-
-    def test_a_test_plays_in_the_background_then_its_view_answers(self):
-        self.gate.clear()
-        answer = self.start()
-        self.assertIn(answer["status"], ("queued", "running"))
-        self.assertTrue(self.started.wait(WAIT))
-        test = answer["test"]["test"]
-        playing = api.variant_view(test)
-        self.assertEqual(playing["status"], "running")
-        self.assertIsNone(playing["words"])             # no verdict while it plays
-        job = playing["job"]
-        self.assertEqual((job["done"], job["total"], job["next_look"], job["by"]), (100, 400, 200, "Matt"))
-        self.assertEqual(len(job["pairs"]), 1)
-        self.assertEqual(self.calls[0], {"base": GREEN_ID, "against": RED_ID, "mode": "ahead", "by": "Matt",
-                                         "extend": None})
-        self.assertEqual(playing["test"]["variant"]["changes"],
-                         {"remove": [[1, "Fiery Annihilation"]], "add": [[1, "Giant Growth"]]})
-        self.gate.set()
-        done = self.wait_done(test)
-        self.assertEqual((done["status"], done["verdict"], done["job"]), ("done", "better", None))
-        self.assertEqual(done["words"], "Better against Red Test: +2.4 points of win rate (+0.6 to +4.2)")
-        json.dumps(done, allow_nan=False)
-        # The same draft again joins nothing new: the same test id.
-        again = self.start()
-        self.assertEqual(again["test"]["test"], test)
-
-    def test_quick_and_the_field(self):
-        answer = self.start(mode="quick")
-        self.wait_done(answer["test"]["test"])
-        self.assertEqual(self.calls[-1]["mode"], "quick")
-        with mock.patch.object(real_forge.field, "opponents", side_effect=NotImplementedError):
-            self.assertApiError(400, lambda: self.start(against="field"), contains="field view")
-        with mock.patch.object(real_forge.field, "opponents",
-                               return_value=[real_forge.variants.base_entry(RED_ID)]):
-            answer = self.start(against="field")
-            self.wait_done(answer["test"]["test"])
-        self.assertEqual(self.calls[-1]["against"], "field")
+    def test_only_the_standard_opponents_start_a_new_test(self):
+        for against in ("field", {"id": RED_ID, "version": "target"}, "gauntlet:sample:000000000039"):
+            with self.subTest(against=against):
+                self.assertApiError(400, lambda: self.start(against=against), contains="standard outside")
+        self.assertEqual(self.calls, [])
 
     def test_refusals(self):
         removed = test_forge.GREEN.replace("1 Fiery Annihilation\n", "")
@@ -242,41 +168,10 @@ class RunTests(VariantApiCase):
         self.assertApiError(404, lambda: api.variant_view("a" * 64))
 
 
-class StopAndMoreTests(VariantApiCase):
-
-    def test_stop(self):
-        self.gate.clear()
-        answer = self.start()
-        self.assertTrue(self.started.wait(WAIT))
-        test = answer["test"]["test"]
-        stopped = api.stop_variant(body(profile="user1", test=test))
-        self.assertNotIn(stopped["status"], ("queued", "running"))
-        job = api.forge_runs.COORD_JOBS.get(f"variant:{test}")
-        self.assertEqual(api.forge_runs.COORD_JOBS.snapshot(job)["error"], jobs.STOPPED)
-        self.assertEqual(job.cancelled_by, "User1")
-
-    def test_play_more(self):
-        test = self.start(mode="quick")["test"]["test"]
-        self.wait_done(test)
-        more = api.more_variant(body(profile="user1", test=test))
-        self.assertIn(more["status"], ("queued", "running", "done"))
-        done = self.wait_done(test)
-        self.assertEqual(self.calls[-1]["extend"], test)
-        self.assertEqual(self.calls[-1]["by"], "User1")
-        self.assertEqual(done["test"]["mode"], "ahead")
-        self.assertTrue(done["test"]["looks"][0]["interim"])
-        # The list changing since makes "Play more" a 409.
-        _write(self.box.magic / "decks" / "casual" / "green-test.md",
-               deck_file("Green Test", test_forge.GREEN.replace("6 Forest", "5 Forest\n1 Mountain")))
-        self.assertApiError(409, lambda: api.more_variant(body(profile="matt", test=test)), contains="changed")
-        self.assertApiError(404, lambda: api.more_variant(body(profile="matt", test="b" * 64)))
-
-
 class ListAndEstimateTests(VariantApiCase):
 
     def test_the_tests_of_a_list(self):
-        test = self.start()["test"]["test"]
-        self.wait_done(test)
+        test = self.archived()
         listed = api.variant_tests(GREEN_ID, "target")["tests"]
         self.assertEqual([t["test"] for t in listed], [test])
         item = listed[0]
@@ -291,8 +186,7 @@ class ListAndEstimateTests(VariantApiCase):
         self.assertTrue(api.variant_tests(GREEN_ID, "target")["tests"][0]["saved"])
 
     def test_current_deck_includes_a_saved_alternative_test(self):
-        test = self.start()["test"]["test"]
-        self.wait_done(test)
+        test = self.archived()
         summary = real_forge.variants.load_summary(test)
         summary["base"]["version"] = "owned"
         real_forge.variants._write_summary(summary, None)
@@ -303,35 +197,10 @@ class ListAndEstimateTests(VariantApiCase):
         self.assertFalse(view["may_edit"])
         self.assertNotIn("buying", view)
 
-    def test_a_running_test_is_listed(self):
-        self.gate.clear()
-        test = self.start()["test"]["test"]
-        self.assertTrue(self.started.wait(WAIT))
-        listed = api.variant_tests(GREEN_ID, "target")["tests"]
-        self.assertEqual((listed[0]["test"], listed[0]["running"], listed[0]["done"]), (test, True, 100))
-        self.assertEqual((listed[0]["delta"], listed[0]["low"], listed[0]["high"]), (None, None, None))
-        self.gate.set()
-
-    def test_estimate(self):
-        answer = api.variant_estimate(GREEN_ID, "target", RED_ID, "target")
-        self.assertEqual((answer["opponents"], answer["available"]), (1, True))
-        for span in (answer["quick"], answer["ahead"]):     # A's estimator: (low, high) minutes
-            self.assertEqual(len(span), 2)
-            self.assertLessEqual(span[0], span[1])
-        self.assertEqual(answer["max"], {"quick": 200, "ahead": 3200})
-        seen = []
-
-        def minutes(pairs):
-            seen.append([games for _, _, games in pairs])
-            return (pairs[0][2] / 100, pairs[0][2] / 50)
-
-        with mock.patch.object(real_forge.estimate, "minutes", minutes):
-            answer = api.variant_estimate(GREEN_ID, "target", RED_ID, "target")
-        self.assertEqual(seen[0], [400])            # 200 base games to play first, then the variant's 200
-        self.assertEqual(answer["quick"], [4.0, 8.0])
-        self.assertEqual(answer["ahead"], [8.0, 128.0])
-        self.assertEqual(answer["default"], "quick")        # the worst case passes 30 minutes
-        with mock.patch.object(real_forge.field, "opponents", side_effect=NotImplementedError):
-            field = api.variant_estimate(GREEN_ID, "target", "field")
-        self.assertEqual((field["available"], field["opponents"]), (False, 0))
-        self.assertIn("field view", field["problem"])
+    def test_archived_opponents_are_read_only(self):
+        test = self.archived()
+        self.assertFalse(api.variant_view(test)["may_extend"])
+        self.assertApiError(409, lambda: api.more_variant(body(profile="matt", test=test)), contains="archived")
+        for opponent in ("field", RED_ID):
+            self.assertApiError(400, lambda: api.variant_estimate(GREEN_ID, "target", opponent),
+                                contains="standard outside")

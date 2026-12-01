@@ -100,7 +100,7 @@ class ShellUiTests(unittest.TestCase):
         self.run_js("""
           const names = Object.fromEntries(ROUTES.map((r) => [r.path, r.label]));
           same(names, { library: "Decks", collection: "Collection", shopping: "Shopping",
-            matchups: "Simulate", assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
+            assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
             wishlist: "Wishlist", activity: "Changes & undo", help: "Help", visibility: "Who sees what",
             settings: "Administration", deck: "Deck", edit: "Edit deck",
             new: "New deck", history: "History", compare: "Compare decks", variant: "Test of a change", receipt: "Receive delivery",
@@ -111,18 +111,27 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(routeSection("history").path, "library");
           assert.equal(routeSection("receipt").path, "shopping");
           for (const path of ["assembly", "tokens", "accessories"]) assert.equal(routeSection(path).path, "collection");
-          assert.equal(routeSection("matchup").path, "matchups");
-          assert.equal(routeSection("forge-pods").path, "matchups");
+          assert.equal(routeSection("matchup").path, "library");
+          assert.equal(routeSection("forge-pods").path, "library");
           assert.equal(routeSection("nowhere").path, "library");
-          // Simulate keeps #/matchups and the #/testing alias.
-          assert.equal(routeFor("matchups").h1, "Simulate");
-          assert.equal(routeFor("matchups").title, "Simulate");
-          location.hash = "#/testing?view=rankings";
-          const parsed = parseHash();
-          assert.equal(parsed.path, "matchups"); assert.equal(parsed.alias, true);
-          assert.equal(parsed.params.get("view"), "rankings");
-          location.hash = "#/matchups";
-          assert.equal(parseHash().alias, false);
+          // Old hub links land in Decks or the linked deck. Specific results keep their address.
+          for (const old of ["matchups", "testing", "simulate"]) {
+            location.hash = `#/${old}?view=rankings`;
+            const parsed = parseHash();
+            assert.equal(parsed.path, "library"); assert.equal(parsed.alias, true);
+            assert.equal(parsed.params.toString(), "");
+            location.hash = `#/${old}?a=user2%2Fcasual%2Ftest&av=owned`;
+            assert.equal(parseHash().path, "deck");
+            assert.equal(parseHash().params.get("id"), "user2/casual/test");
+            assert.equal(parseHash().params.get("tab"), "analysis");
+          }
+          location.hash = "#/forge-pods?deck=user2%2Fcommander%2Fone&v=owned";
+          assert.equal(parseHash().path, "deck"); assert.equal(parseHash().params.get("part"), "pod");
+          location.hash = "#/forge-pods"; assert.equal(parseHash().path, "library");
+          for (const hash of ["#/matchup?key=old", "#/forge-pods?key=old", "#/variant?test=old"]) {
+            location.hash = hash;
+            assert.equal(parseHash().alias, false);
+          }
           // The lists' names (decision 2), for every page.
           same(LIST_NAME, { target: "Planned list", owned: "Alternative list" });
           assert.equal(listName("owned"), "Alternative list");
@@ -139,16 +148,16 @@ class ShellUiTests(unittest.TestCase):
           location.hash = "#/library";
           drawShell(); await flush();
           const nav = document.getElementById("main-nav"), bar = document.getElementById("tabbar");
-          const destinations = ["Simulate", "Wishlist", "Changes & undo", "Help"];
+          const destinations = ["Wishlist", "Changes & undo", "Help"];
           same(labels(nav), ["Decks", "Collection", "Shopping", ...destinations]);
           same(labels(bar), ["Decks", "Collection", "Shopping"]);
           assert(bar.textContent.includes("More"));
           same(labels(document.getElementById("more-list")), [...destinations, "Administration"]);
           const sheetGroups = () => byId("more-list").querySelectorAll("section").map(s => [s.querySelector("h3").textContent, labels(s)]);
-          same(sheetGroups(), [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
+          same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
             ["Help and settings", ["Changes & undo", "Help", "Administration"]]]);
           same(nav.querySelectorAll("[role=group]").map(g => [g.getAttribute("aria-label"), labels(g)]),
-            [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
+            [["Manage cards and kit", ["Wishlist"]],
              ["Help and settings", ["Changes & undo", "Help"]]]);
           assert(document.body.classList.contains("has-shell"));
           // The deliveries waiting: orders with a part still pending.
@@ -172,7 +181,7 @@ class ShellUiTests(unittest.TestCase):
             assert(current().every((route) => route === "collection") && current().length >= 2);
             assert(!bar.querySelector(".tab-more").classList.contains("is-current"));
           }
-          for (const path of ["help", "matchups"]) {
+          for (const path of ["help", "wishlist"]) {
             syncShell(path);
             assert(current().every((route) => route === path) && current().length === 2);
             assert(nav.querySelector(".nav-more").classList.contains("is-current"));
@@ -187,14 +196,14 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(document.getElementById("menu-settings").hidden, true);
           same(labels(document.getElementById("more-list")), destinations);
           assert(labels(nav).includes("Shopping"));
-          // User2 (his own space) keeps Simulate and Help in More.
+          // User2 (his own space) keeps Wishlist and Help in More.
           as("user2");
           state.may = { ...state.may, see_inventory: ["home", "user2"], see_home_records: false };
           const reads = [], read = api;
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
           same(labels(nav), ["Decks", "Collection", ...destinations]);
-          same(sheetGroups(), [["Play and prepare", ["Simulate"]], ["Manage cards and kit", ["Wishlist"]],
+          same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
             ["Help and settings", ["Changes & undo", "Help"]]]);
           same(labels(bar), ["Decks", "Collection"]);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
@@ -216,7 +225,11 @@ class ShellUiTests(unittest.TestCase):
           noteRuns([{ status: "running", sides: [{ title: "A" }, { title: "B" }], done: 3, games: 10 }]);
           assert(tab.classList.contains("has-run"));
           assert.equal(tab.getAttribute("aria-label"), "More destinations, simulations active");
+          const activity = byId("more-list").querySelector("[data-run-activity]");
+          assert(!activity.hidden); activity.click();
+          assert(byId("run-details").textContent.includes("A vs B"));
           noteRuns([]);
+          assert(activity.hidden);
           assert(!tab.classList.contains("has-run"));
           assert.equal(tab.getAttribute("aria-label"), "More destinations");
           stopRunsPill();
@@ -304,7 +317,7 @@ class ShellUiTests(unittest.TestCase):
           assert.equal(button.getAttribute("aria-expanded"), "false");
           // A child page without a crumb of its own goes back to its parent route; a top page has the logo.
           state.crumb = null; location.hash = "#/matchup?key=k"; syncShellBack();
-          assert.equal(back.getAttribute("href"), "#/matchups");
+          assert.equal(back.hidden, true);   // the result supplies its own deck crumb once loaded
           location.hash = "#/collection"; syncShellBack();
           assert.equal(back.hidden, true);
         """)
@@ -318,18 +331,18 @@ class ShellUiTests(unittest.TestCase):
           const nav = document.getElementById("main-nav");
           const button = nav.querySelector(".nav-more"), menu = document.getElementById("nav-more-menu");
           const items = menu.querySelectorAll("[role=menuitem]");
-          for (const item of items) item.getClientRects = () => item.dataset.route === "wishlist" ? [] : [{}];
+          for (const item of items) item.getClientRects = () => item.dataset.route === "activity" ? [] : [{}];
           const label = () => document.activeElement.textContent;
           const key = (k) => menu.fire("keydown", { key: k, target: document.activeElement });
-          same(items.map((a) => a.textContent).slice(0, 3), ["Simulate", "Wishlist", "Changes & undo"]);
+          same(items.map((a) => a.textContent).slice(0, 3), ["Wishlist", "Changes & undo", "Help"]);
           button.click();
           assert.equal(menu.hidden, false);
-          assert.equal(label(), "Simulate");
+          assert.equal(label(), "Wishlist");
           assert(key("ArrowDown").defaultPrevented);
-          assert.equal(label(), "Changes & undo", "ArrowDown steps over a hidden item");
-          key("ArrowUp"); assert.equal(label(), "Simulate", "and so does ArrowUp");
+          assert.equal(label(), "Help", "ArrowDown steps over a hidden item");
+          key("ArrowUp"); assert.equal(label(), "Wishlist", "and so does ArrowUp");
           for (const item of items) item.getClientRects = () => [{}];
-          key("ArrowDown"); assert.equal(label(), "Wishlist");
+          key("ArrowDown"); assert.equal(label(), "Changes & undo");
           closeMenus();
 
           // A hidden first item: opening focuses the first one shown, and wrapping skips the hidden one both ways.

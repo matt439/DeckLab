@@ -86,7 +86,7 @@ class LibraryTitleSearchTests(_Shelf):
     def test_lab_detail_uses_matching_selection_and_clear_restores_prior_deck(self):
         self.run_js(r'''
           as('matt',MAY.admin);window.matchMedia(LIB_LAB_QUERY).matches=true;
-          const asked=[];api=async path=>{asked.push(path);if(path==='/api/library/forge')return {decks:{}};
+          const asked=[];api=async path=>{asked.push(path);if(path==='/api/library/gauntlet')return {decks:{}, formats:{}};
             if(path.startsWith('/api/deck?'))return {sections:{}};throw Error(path);};
           const filters=libraryFilters(new URLSearchParams('all=1&deck=casual/gruul'));drawLibrary(DATA,filters);await flush();
           const initial=asked.length,input=typeTitle('Ott');await flush();
@@ -96,7 +96,7 @@ class LibraryTitleSearchTests(_Shelf):
           const readCount=asked.length;typeTitle('Otters');await flush();assert.equal(asked.length,readCount);
           typeTitle('No matching title');await flush();assert.equal(main.querySelector('.lib-detail'),null);assert.equal(asked.length,readCount);
           clearTitle().click();await flush();assert.equal(search(),input);assert.equal(main.querySelector('.lib-detail').getAttribute('data-id'),'casual/gruul');
-          assert.equal(asked.length,readCount);assert.equal(asked.filter(path=>path==='/api/library/forge').length,1);
+          assert.equal(asked.length,readCount);assert.equal(asked.filter(path=>path==='/api/library/gauntlet').length,1);
           assert.equal(asked.filter(path=>path==='/api/tables/stale').length,0);assert.equal(pushes,0);
         ''')
 

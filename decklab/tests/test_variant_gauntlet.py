@@ -307,7 +307,7 @@ class GauntletCommandLineTests(GauntletVariantCase):
 
     def test_mistakes(self):
         green = self.dck("green", GREEN)
-        for argv, words in ((["--gauntlet", SAMPLE["id"], "--field"], "not more than one"),
+        for argv, words in ((["--gauntlet", SAMPLE["id"], "--against", green], "Choose one opponent"),
                             (["--gauntlet", "sample:ffffffffffff"], "There's no saved gauntlet sample"),
                             (["--gauntlet", "sample:commander000"], "is a commander sample")):
             code, out, err = self.main("variant", green, "--remove", "1 Fiery Annihilation", "--add", "1 Shock",

@@ -19,11 +19,11 @@ Decision 3 replaces "Visible to the family" with **Public**. The [current audien
 
 **What a member has.** Everything in their own space (the space id is their profile id):
 - their collection, token cards and raw imports;
-- their decks: the Planned list (Commander, Companion, Deck and Sideboard), the Play-now list, the prose, the history, retired decks included;
+- their saved deck lists, notes, archived Alternative lists and history, including retired decks;
 - their [download of historical games and sideboard plans](../README.md#download-game-history), scoped to the requesting viewer;
 - their wishlist (already owner-only, `lib/permissions.py:197-202`);
 - their profile settings;
-- the Forge results, field runs and variant tests made only of their own decks.
+- their deck’s outside-opponent benchmarks and change tests. Results involving other saved decks require visibility of every participant, including four-player Forge pods and XMage cross-checks. A member’s first deck can use the standard outside benchmark.
 
 Members have their own accessories (E8-S26). In **Collection → Pack decks**, a member can pack several decks from their own pool, resume their checklist and confirm a physical build or take a deck apart. Orders, products, the purchase queue and Commander-night notes are home-only. The [simplification plan](product-simplification.md#start-with-one-collector) also calls for a common shopping-list workflow. Extending order tracking to personal spaces is a separate decision.
 

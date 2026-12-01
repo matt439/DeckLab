@@ -5,7 +5,7 @@ styled once in sim-ui.css: a win rate as a figure (winRateFigure), its 95% range
 bad: the flags and the verdict pills say that, in words, in Forge's strong and weak colours. Each piece with a
 number has its words spoken from an element with a role, never an aria-label on a plain span.
 
-Loaded first of the matchup scripts (index.html): the matchup pages, the deck page's field part (field.js), its
+Loaded first of the matchup scripts (index.html): the saved matchup page, the deck’s outside benchmark, its
 tests of changes (variant.js) and the run activity (runs-pill.js) use them. Uses core.js's el, thousands and
 capitalise when called; nothing runs at load. */
 "use strict";
@@ -59,7 +59,7 @@ function simNumbers(text) {
     .map((part, i) => (i % 2 ? el("span", { class: "sim-num", text: part }) : part)).filter((part) => part !== "");
 }
 
-/** A figure's or a bar's spoken words: "Forge field win rate 61 percent, range 59 to 63, tested 3 days ago". what
+/** A figure's or a bar's spoken words: "Forge 1v1 win rate 61 percent, range 59 to 63, tested 3 days ago". what
  * names the rate; more: further facts, in order (null ones are left out). */
 function winRateWords(rate, what = "Win rate", more = [], rangeLabel = null) {
   const known = rate && rate.value != null;
@@ -73,13 +73,13 @@ function winRateWords(rate, what = "Win rate", more = [], rangeLabel = null) {
 // ------------------------------------------------------------------ the win-rate figure
 
 /** A win rate as a figure (4.9), in ink and never coloured. size: "inline" (a row: "61% 59–63"), "tile" (61% and a
- * caption, "Forge field") or "hero" (the big number with "59–63% 95% range" and the games, and the rank, under
+ * caption naming the rate) or "hero" (the big number with "59–63% 95% range" and the games, and the rank, under
  * it). rate: {value, low, high}; what: the rate's name in the spoken words; games, rank ({rank, of}) and tested
  * (words such as "tested 3 days ago") go into them too, and the games and rank under a hero; barred: it stands
  * beside a decorative range bar, so its words also say when that bar clamps the rate (rangeBeyond). role="img", so
  * its words are what's read. */
 function winRateFigure(rate, { size = "inline", what = "Win rate", games = null, rank = null, tested = null,
-  caption = "Forge field", label = null, barred = false, rangeLabel = null } = {}) {
+  caption = what, label = null, barred = false, rangeLabel = null } = {}) {
   const known = rate && rate.value != null;
   const value = known ? simPoints(rate.value) : "?";
   const range = simRange(rate);

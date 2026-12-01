@@ -19,10 +19,10 @@ class BusyPreviewTests(unittest.TestCase):
         return answer, conn, factory
 
     def test_existing_named_admin_preview_is_poll_marked_read_only_and_returns_no_decks_or_actors(self):
-        answer, conn, factory = self.read({"busy": ["2 Forge matchups playing or waiting", "1 field run or variant test",
+        answer, conn, factory = self.read({"busy": ["2 Forge matchups playing or waiting", "1 Forge deck test",
                                                    "1 practice-hand run", "1 simulator check playing or waiting"],
                                           "ignored_private_field": "PRIVATE_DECK_NAME"})
-        self.assertEqual(answer, ["2 Forge matchups", "1 field run or variant test", "1 practice-hand run", "1 simulator check"])
+        self.assertEqual(answer, ["2 Forge matchups", "1 Forge deck test", "1 practice-hand run", "1 simulator check"])
         factory.assert_called_once_with("127.0.0.1", 12345, timeout=update_busy.TIMEOUT)
         args, options = conn.request.call_args
         self.assertEqual(args, ("GET", "/api/server/restart"))
@@ -31,6 +31,10 @@ class BusyPreviewTests(unittest.TestCase):
         self.assertNotIn("X-Deck-Lab-Script", options["headers"])
         self.assertNotIn("PRIVATE", str(answer))
         conn.close.assert_called_once()
+
+    def test_old_and_current_servers_report_running_deck_tests(self):
+        for description in ("2 Forge deck tests", "2 field runs or variant tests"):
+            self.assertEqual(self.read({"busy": [description]})[0], ["2 Forge deck tests"])
 
     def test_empty_is_confirmed_only_with_a_good_schema_and_unknown_never_relays_source_text(self):
         self.assertEqual(self.read({"busy": []})[0], [])

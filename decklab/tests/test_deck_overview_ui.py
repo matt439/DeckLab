@@ -61,46 +61,43 @@ class DeckAnalysisEvidenceUiTests(unittest.TestCase):
           same(jumped, ['sec-tests']);
         """)
 
-    def test_late_field_growth_keeps_the_jump_until_the_reader_scrolls(self):
+    def test_former_field_and_group_links_reach_saved_duels_without_reading_the_field(self):
         self.run_js("""
-          let release, fieldContext;
-          api = (url) => url.startsWith('/api/field?') ? new Promise((resolve) => release = resolve)
-            : Promise.resolve(url === '/api/decks' ? {decks: []} : url.startsWith('/api/deck?')
-              ? {...makePage(), matchups: null} : {tests: []});
-          const actualDraw = fvDraw;
-          fvDraw = (ctx, answer) => { fieldContext = ctx; actualDraw(ctx, answer);
-            target.box.top += 300; target.box.bottom += 300; };
-          const settle = async () => { for (let i = 0; i < 8; i++) await Promise.resolve(); };
-          open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=matchups'); await settle();
-          const target = main.querySelector('#sec-tests'); target.box = {top: 200, bottom: 400, left: 0, right: 800};
-          const scrolls = []; window.scrollBy = (x, y) => scrolls.push(y);
-          jumpTo('sec-tests'); release({format: 'casual', opponents: []}); await settle();
-          assert(scrolls.includes(300), 'late content keeps the destination at its prior screen line');
-          window.fire('wheel'); const before = scrolls.length;
-          const refreshing = fvRefresh(fieldContext); release({format: 'casual', opponents: []}); await refreshing;
-          assert.equal(scrolls.length, before, 'manual scrolling releases the jump anchor');
+          const reads = [];
+          api = async url => {
+            reads.push(url);
+            return url.startsWith('/api/deck?') ? {...makePage(), matchups: {results: [], running: []}} : {tests: []};
+          };
+          for (const part of ['field','group']) {
+            open('#/deck?id=casual%2Ftest&v=target&part='+part);
+            assert.equal(parseHash().params.get('part'), 'matchups');
+            assert(main.querySelector('#sec-matchups'));
+            assert(!main.querySelector('#sec-field'));assert(!main.querySelector('#sec-group'));
+          }
+          assert(!reads.some(url => url.startsWith('/api/field')));
         """)
 
-    def test_late_opponent_library_keeps_the_tests_jump_in_place(self):
+    def test_saved_duels_need_only_the_selected_deck(self):
         self.run_js("""
           clear(main); state.library = null;
-          let release, target = null;
-          api = (url) => url === '/api/decks' ? new Promise((resolve) => release = resolve)
-            : Promise.resolve({tests: []});
-          const actualDraw = drawDeckMatchups;
-          drawDeckMatchups = (host, data, matchups) => {
-            actualDraw(host, data, matchups);
-            if (target && state.library) { target.box.top += 240; target.box.bottom += 240; }
-          };
+          const reads = []; api = async url => { reads.push(url); return {results: []}; };
           const data = {...makePage(), matchups: {results: [], running: []}};
-          main.append(deckMatchupsPart(data), variantTestsSection(data));
-          target = main.querySelector('#sec-tests');
-          target.box = {top: 200, bottom: 400, left: 0, right: 800};
-          const scrolls = []; window.scrollBy = (x, y) => scrolls.push(y);
-          jumpTo('sec-tests');
-          release({decks: [data.summary, {id: 'casual/other', title: 'Other', kind: 'casual'}]});
+          main.append(deckMatchupsPart(data));
+          assert(main.querySelector('#sec-matchups').textContent.includes('No matchups played'));
+          assert(!reads.includes('/api/decks'));
+        """)
+
+    def test_revoked_deck_read_clears_its_evidence_on_initial_or_later_fetch(self):
+        self.run_js("""
+          let withdrawn = 0, onLost;
+          route = () => { clear(main); withdrawn++; };
+          watchMatchupUpdates = opts => { onLost = opts.onLost; };
+          api = async () => { throw new ApiError(404, 'Missing'); };
+          main.append(deckMatchupsPart(makePage()));
           for (let i = 0; i < 8; i++) await Promise.resolve();
-          assert(main.querySelector('#sec-matchups').textContent.includes('Not played yet against: Other.'));
-          assert(scrolls.includes(240), 'late opponent names keep the tests heading at its prior screen line');
-          assert.equal(document.activeElement, target);
+          assert.equal(withdrawn, 1); assert(!main.querySelector('#sec-matchups'));
+          const page = {...makePage(), matchups: {results: [], running: []}};
+          main.append(deckMatchupsPart(page)); onLost(new ApiError(503, 'Offline'));
+          assert(main.querySelector('#sec-matchups')); onLost(new ApiError(403, 'Private'));
+          assert.equal(withdrawn, 2); assert(!main.querySelector('#sec-matchups'));
         """)

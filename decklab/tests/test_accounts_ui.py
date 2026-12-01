@@ -638,12 +638,10 @@ class AccountsUiTests(unittest.TestCase):
 
     # ------------------------------------------------------------------ stopping runs
 
-    def test_only_an_admin_is_shown_stop(self):
-        # E10-S30's interim rule ("run.stop"): the server refuses anyone else, so the page offers Stop only to
-        # an admin, on a field run (fvLive), as on a matchup and a test of a change.
+    def test_stop_for_older_jobs_without_per_run_permissions_defaults_to_admin(self):
         self.run_js(r"""
           const live = { status: "running", job: { done: 1, total: 4, pairs: {} } };
-          const stopShown = () => fvLive({}, live).some((node) => node && node.querySelectorAll &&
+          const stopShown = () => gtLive({}, live).some((node) => node && node.querySelectorAll &&
             node.querySelectorAll("button").some((b) => b.textContent.trim() === "Stop"));
           as("matt", MAY.admin);
           assert.equal(mayStopRuns(), true);

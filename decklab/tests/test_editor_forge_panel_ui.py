@@ -108,3 +108,28 @@ class EditorForgePanelTests(unittest.TestCase):
           assert.equal(JSON.stringify(draftBody()),body);assert.equal(ed.history.length,history);assert.equal(ac.seq,seq);
           assert.equal(presentationRequests.length,0);
         ''')
+
+    def test_saving_a_proposal_only_saves_the_deck_even_with_a_remembered_old_retest(self):
+        self.run_js(r'''
+          local.set('editor.testPopular.matt','1');
+          const baseline='b'.repeat(64), revised='c'.repeat(64);
+          const ed=full({forge_lists:{target:baseline}});
+          assert.equal(editorSavedForgeFingerprint(ed),baseline);
+          setQty(ed.lists.Deck[0].uid,3);
+          setQty(ed.lists.Deck[1].uid,57);
+          assert.equal(editorSavedForgeFingerprint(ed),baseline);
+          assert(!ed.dom.forge.querySelector('input'));
+          const writes=[];
+          apiWrite=async(path,body)=>{
+            writes.push(path);
+            return {id:ed.id,title:ed.title,changed:true,deck:view({sha256:revised,
+              forge_lists:{target:revised},lists:{target:structuredClone(ed.lists)}})};
+          };
+          removeDraft=()=>true;showToast=()=>{};
+          await doSave(null,ed.dom.barParts.save);
+          same(writes,['/api/deck/save']);assert.equal(presentationRequests.length,0);
+          assert.equal(editorSavedForgeFingerprint(editor),revised);
+          window.matchMedia('(min-width: 600px)').matches=false;
+          const quick=begin({forge_lists:{target:baseline}}, {restoreDraft:false});
+          assert.equal(editorSavedForgeFingerprint(quick),baseline);
+        ''')

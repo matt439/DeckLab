@@ -145,7 +145,8 @@ run('small-swaps', async review => {
           const pendingPopular = new Promise(resolve => { releasePopular = resolve; });
           await page.route('**/api/variant/estimate?*', async route => {
             const against = new URL(route.request().url()).searchParams.get('against');
-            if (against === 'gauntlet') await pendingPopular;
+            assert.equal(against, 'gauntlet');
+            await pendingPopular;
             await route.fulfill({json:{against,available:true,opponents:2}});
           });
         }
@@ -173,18 +174,19 @@ run('small-swaps', async review => {
         if(testing) {
           // The explicit test action only opens the normal test review; it cannot press its Start button.
           await page.getByRole('heading',{name:/Simulate this change|Test a change/}).last().waitFor();
-          const field = page.locator('.vt-sheet input[value="field"]');
-          await page.locator('.vt-sheet input[value="gauntlet"]:checked').waitFor();
-          assert(await page.locator('.vt-sheet [data-action="start"]').isDisabled());
-          await field.click();
+          const sheet = page.locator('.vt-sheet');
+          const start = sheet.getByRole('button', {name:'Start', exact:true});
+          assert(await start.isDisabled());
+          assert.equal(await sheet.getByLabel('Household field').count(), 0);
           const popularResponse = page.waitForResponse(response => {
             const url = new URL(response.url());
             return url.pathname === '/api/variant/estimate' && url.searchParams.get('against') === 'gauntlet';
           });
           releasePopular();
           await popularResponse;
-          assert(await field.isChecked(), 'Delayed popular-deck estimate replaced the chosen Household field');
-          result.keptHouseholdField = true;
+          await sheet.getByText(/standard outside opponents/i).first().waitFor();
+          await page.waitForFunction(() => !document.querySelector('.vt-sheet [data-action="start"]').disabled);
+          result.standardOpponentsReviewed = true;
         } else await page.locator('.edit-row').first().waitFor();
         const saved = await page.evaluate(() => Object.entries(localStorage).map(([,value]) => {
           try {return JSON.parse(value);} catch {return null;}

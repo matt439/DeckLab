@@ -1,67 +1,9 @@
-/* Deck Lab's matchup screens (Milestone 5; redesigned in the UI review's WP12): Forge, a free Magic rules
-engine, plays two decks against each other on the PC, many times over, and these screens start the games,
-follow them and show what came out, in words a non-statistician can read.
-
-The matchup scripts load after the editor (editor.js first), in this order:
-    sim-ui.js             Forge's result pieces: win-rate figures, range bars, freshness badges, flags, tests
-    matchups.js           shared constants, words, the run choice and AI limits
-    matchups-overview.js  cross-device refresh, result rows, the Matchups home (opponent table/cards, play
-                          sheet) and the deck page's results (deckResultParts)
-    matchups-detail.js    one matchup (the pair page): starting, following and stopping a run
-    matchups-results.js   the verdict, "Why we're confident", "Details" and how the games were played
-    matchups-cards.js     per-card numbers from the card log
-runs-pill.js (the top bar's run activity) loads after them. They share classic-script globals, as
-the editor does. Nothing calls across files until the page is running. core.js supplies el, svgEl, api,
-apiWrite, load, state, note, status, pct, fitWidth, progressBar, pairingId, sameDeckId, pageHead, crumb,
-listName, ...; stats.js supplies tile(); deck.js supplies cardNames(), cardLink() and
-pairingLinks(); version.js supplies simulationsGate() and mayStartRuns(); editor.js supplies openSheet(),
-ask(), busy() and unbusy(); app.js supplies afterRender(). app.js routes to showMatchups and showMatchup;
-the deck page's Matchups tab (deck-tools.js) uses deckResultParts, aiLimitsParts and the refresh loop.
-
-Routes:
-    #/matchups[?a=<deck id>&av=target|owned]   the Matchups home: one deck's opponents, as a lab table or casual cards, the runs
-                                               playing now, and "Play a matchup" (a sheet). a/av open the
-                                               sheet with that deck picked (the deck page's link).
-    #/matchup?a=<id>&av=<v>&b=<id>&bv=<v>      one pair, from deck a's side: not played yet (the run choice
-                                               and Play), waiting or running (progress, the score so far, Stop)
-                                               or done (the verdict first)
-    #/matchup?key=<64 hex>                     a saved result by its key (a list that has changed since, or
-                                               an earlier engine's result; sides as saved)
-
-Every number comes from the server (decklab/lib/api/forge_runs.py): GET /api/matchups (?running=1: only the
-runs, for the run activity), GET /api/matchup, POST /api/matchup/run and /api/matchup/stop, and the deck view's
-"matchups". Saved sides carry their deck's title today (MU-15).
-
-One run vocabulary everywhere (MU-05): Quick look (200 games), Settle it (forge/adaptive.py's "ahead": checks
-at 400, 800, 1,600 and 3,200 games until one deck is clearly ahead, or they're about even) and Precise
-("assess": until the win rate is known to within ±3 points), with a set number of games under "More
-options" and one time estimate (the server's "estimates", forge/estimate.py; without them, roughMinutes from
-Milestone 0's speeds, which batchPlan splits as forge/lists.py's _batch_count does). The choice is the
-profile's "matchup_mode" and "matchup_games" settings, saved when it changes. Field runs (field.js) and tests
-of changes (variant.js) use the same words for their own budgets.
-
-While a run is waiting or going, the pair page asks again every POLL_MS (core.js) and updates its progress
-box in place; pages also check while idle so runs started on another device appear. Hidden pages pause and
-route changes cancel reads and listeners; only a lost connection is shown (MU-13). Stop asks first; every
-game that finished is kept.
-
-A win rate is a mono figure in ink with its range bar on the fixed 20-80% scale (sim-ui.js, design/visual-
-design.md 4.9; E11-S30 slice 6, in place of MU-06's diverging green and red bars): the figure is never coloured,
-and no result figure is coloured by its rate. A result that means nothing (a commander Forge's AI never
-casts) gets a faded mark and no band, and says so in words.
-
-Engines (simulation wave 2): every saved result says which engine played it ("engine": {kind, run_version,
-current, words}). A result of another engine than today's gets a neutral "Earlier engine" tag, and only when no
-newer result of the pair exists (MU-02); more games of its lists start a new result with today's engine.
-*/
+/* Shared Forge result formatting, game counts, uncertainty and polling controls.
+   Deck Analysis reads historical duels by saved key. The run activity and individual
+   result pages follow active jobs through the same progress and stop controls. */
 "use strict";
 
-const FORGE_WORKERS = 16;               // Forge processes at once on the PC (config.json's forge_workers)
-const SMALL_BATCH = 25;                 // the fewest games forge.plan gives a batch (forge/lists.py's SMALL_BATCH)
 const NEVER_CAST_GAMES = 100;           // cast in none of this many games: flagged (forge's MIN_GAMES_NEVER_CAST)
-const PROCESS_GAMES_PER_MIN = 55;       // one busy process's games a minute (16 of them: about 880)
-const BIG_BOARD_GAMES_PER_MIN = 14.5;   // ... when both decks fill the board with tokens (16: about 230)
-const COMMANDER_GAMES_PER_MIN = [23, 12];   // one process's Commander games a minute: few going, 16 going
 const LIST_POLL = 2;                    // the list page asks every LIST_POLL × POLL_MS while a run goes
 const IDLE_MATCHUP_POLL_MS = 15000;      // discover games started on another device while this page is idle
 const MAX_BACKOFF = 5;                  // while the PC doesn't answer, ask at most every MAX_BACKOFF × POLL_MS
@@ -71,8 +13,6 @@ const SIDE_KIND_WORDS = { casual: "60-card", commander: "Commander", product: "P
 const SEAT_BLOCK = 25;                  // the card log's engine swaps the decks' seats every this many games (forge/seeds.py)
 // A deck Forge's AI plays with its auto-profile on (forge's side "auto_profile"), as cli.AUTO_PROFILE_WORDS says it.
 const AUTO_PROFILE_WORDS = "Forge's AI plays this deck as a slower, non-aggro deck in every game";
-const NEW_ENGINE_WORDS = "Playing more starts a new result with today's engine; this one stays as it is.";
-const QUICK_GAMES = 200;                // a Quick look's games (the smallest of forge.GAME_CHOICES)
 const AHEAD_LOOKS = [400, 800, 1600, 3200];     // Settle it's planned checks (forge/seqstats.py's HP_LOOKS)
 // Who started a run, when it wasn't a person: the replays, the command line and Claude's checks aren't shown (MU-07).
 const NOT_A_PERSON = /^(replay|command line|claude\b)/i;
@@ -143,38 +83,6 @@ function personName(by) {
 
 /** A row's facts as one string ("1,600 games · Sam · 4 Oct"), so a wrapped line never starts with "·". */
 function metaWords(...parts) { return parts.filter(Boolean).join(" · "); }
-
-/** How the PC splits a run into batches: {workers} from the server's answer (its config.json's
- * forge_workers) when it sends it, else the usual 16. */
-function batching(data) {
-  return { workers: Number(data && data.workers) || FORGE_WORKERS };
-}
-
-/** forge.plan's batches for a run of games on `workers` Forge processes, {batches, size}, as
- * forge/lists.py's _batch_count splits it: the largest even number of batches, at least 2 and at most
- * min(workers, games / SMALL_BATCH) rounded down, that divides the games; 1 batch when 2 doesn't. */
-function batchPlan(games, workers) {
-  const cap = Math.max(2, Math.min(workers, Math.floor(games / SMALL_BATCH)));
-  for (let count = cap - cap % 2; count >= 2; count -= 2) {
-    if (games % count === 0) return { batches: count, size: games / count };
-  }
-  return { batches: 1, size: games };
-}
-
-/** The rough time a run of this many games takes, in minutes: [usually, at worst]. Each of
- * batchPlan's batches is one Forge process, up to `workers` at once, so the time follows the games
- * each process plays. At worst: big boards, or for Commander, a busy PC. */
-function roughMinutes(games, commander = false, { workers = FORGE_WORKERS } = {}) {
-  const { batches } = batchPlan(games, workers);
-  const each = games / Math.min(workers, batches);
-  const [usual, slow] = commander ? COMMANDER_GAMES_PER_MIN : [PROCESS_GAMES_PER_MIN, BIG_BOARD_GAMES_PER_MIN];
-  return [each / usual, each / slow];
-}
-
-/** A set number of games' one time estimate without the server's (roughMinutes): "about 1-4 minutes". */
-function roughTimeWords(games, commander = false, split) {
-  return estimateWords(roughMinutes(games, commander, split));
-}
 
 /** 55 -> "55 s", 200 -> "3 min 20 s", 1500 -> "25 min". */
 function durationWords(s) {
@@ -328,175 +236,8 @@ function runChoiceControl(options, value, onPick, { label = "How long to play" }
   return { node, set(next) { current = next; show(); }, redraw: show };
 }
 
-/** The number of games to play: a row of buttons with its one time estimate under it. Choosing one saves it as
- * the profile's usual number (saveGames) and calls onChange(games). commander: the time is for Commander games
- * (setCommander changes it); split: how the PC splits a run (batching()); estimates: the server's for each count.
- * unpick() shows none chosen (another run choice holds it); a press picks again. */
-function gamesChoice(choices, start, onChange, { label = "Games to play", commander = false, split, estimates } = {}) {
-  const list = choices && choices.length ? choices : [200, 400, 800, 1600, 3200];
-  let games = list.includes(start) ? start : list[Math.floor(list.length / 2)];
-  let picked = true;
-  const time = el("p", { class: "rough-time", "aria-live": "polite" });
-  const buttons = list.map((n) => el("button", { type: "button", text: thousands(n), onclick: () => pick(n) }));
-  function show() {
-    buttons.forEach((b, i) => b.setAttribute("aria-pressed", String(picked && list[i] === games)));
-    // The server's estimate (forge/estimate.py) when it sends one; else the rough time from Milestone 0's speeds.
-    const span = estimates && estimates[String(games)];
-    time.textContent = picked ? `${capitalise(span ? estimateWords(span) : roughTimeWords(games, commander, split))}.` : "";
-    time.hidden = !picked;
-  }
-  function pick(n) {
-    if (n === games && picked) return;
-    games = n;
-    picked = true;
-    show();
-    saveGames(n);
-    if (onChange) onChange(n);
-  }
-  show();
-  const id = `games-label-${++gamesChoiceIds}`;
-  const node = el("div", { class: "games-pick" },
-    el("span", { class: "games-label", id, text: label }),
-    el("div", { class: "segmented", role: "group", "aria-labelledby": id }, buttons),
-    time);
-  return { node, value: () => games, setCommander(on) { commander = !!on; show(); },
-    setEstimates(next) { estimates = next; show(); },
-    unpick() { picked = false; show(); } };
-}
-
-/** The games choice to start from: the one chosen last on this page, else the server's (the profile's). */
-function startingGames(data) {
-  return state.matchupGames || Number(data.default_games) || 800;
-}
-
-async function saveGames(n) {
-  state.matchupGames = n;
-  const profile = state.profile;
-  if (!profile) return;
-  try {
-    await apiWrite(`/api/profiles/${encodeURIComponent(profile.id)}/settings`, { matchup_games: String(n) }, "PUT");
-  } catch (e) {
-    toast(`${profile.name}'s usual number of games couldn't be saved: ${e.message}`);
-  }
-}
-
-// The run vocabulary (MU-05) for a matchup: each choice's server mode (forge/adaptive.py's, sim-wave3-contract.md
-// section 9.4) and words. A set number of games is the fourth, under "More options".
-const RUN_CHOICES = [
-  { id: "quick", mode: "fixed", title: "Quick look", sub: `${QUICK_GAMES} games: a first idea.` },
-  { id: "settle", mode: "ahead", title: "Settle it",
-    sub: "Plays until one deck is clearly ahead, or they're about even (checks at 400, 800, 1,600 and 3,200 games)." },
-  { id: "precise", mode: "assess", title: "Precise",
-    sub: "Plays until the win rate is known to within 3 points either way (usually 700-1,100 games)." },
-];
-// The server's modes (forge/adaptive.py), as startingMode reads the profile's "matchup_mode".
-const RUN_MODES = ["assess", "ahead", "fixed"];
-// What a joined run plays until (run_matchup's "joined"), for "Joined the run already playing (...)".
 const MODE_UNTIL = { assess: "Precise: until the win rate is known to within 3 points", ahead: "Settle it: until " +
   "one deck is clearly ahead, or they're about even", fixed: null };
-
-/** [low, high] minutes (forge/estimate.py) in words: "under a minute", "about 2-6 minutes", "about 1-2 hours". */
-function estimateWords(span) {
-  if (!Array.isArray(span) || span.length !== 2) return null;
-  const [low, high] = span.map(Number);
-  if (!(high >= 0)) return null;
-  if (high < 1) return "under a minute";
-  if (low >= 90) {
-    const a = Math.round(low / 60), b = Math.max(a, Math.round(high / 60));
-    return a === b ? `about ${a} hour${a === 1 ? "" : "s"}` : `about ${a}-${b} hours`;
-  }
-  const a = Math.max(1, Math.round(low)), b = Math.max(a, Math.round(high));
-  if (b >= 90) return `about ${a} minutes to ${Math.round(high / 60)} hours`;
-  return a === b ? `about ${a} minute${a === 1 ? "" : "s"}` : `about ${a}-${b} minutes`;
-}
-
-/** The mode to start from: the one chosen last on this device, else the profile's (read on the Matchups
- * page, or the matchup answer's "default_mode"), else "assess". */
-function startingMode(data) {
-  for (const mode of [state.matchupMode, data && data.default_mode]) {
-    if (RUN_MODES.includes(mode)) return mode;
-  }
-  return "assess";
-}
-
-async function saveMode(mode) {
-  state.matchupMode = mode;
-  const profile = state.profile;
-  if (!profile) return;
-  try {
-    await apiWrite(`/api/profiles/${encodeURIComponent(profile.id)}/settings`, { matchup_mode: mode }, "PUT");
-  } catch (e) {
-    toast(`${profile.name}'s usual kind of run couldn't be saved: ${e.message}`);
-  }
-}
-
-/** "How long to play": Quick look, Settle it or Precise (runChoiceControl), with one time estimate from the
- * answer's "estimates", and a set number of games (gamesChoice) under "More options". The profile's mode and
- * games pick the first choice (a set 200 games is a Quick look); a pick saves them. onChange() after any
- * change. value(): {mode, games} (games only for "fixed"). setCommander(on) and setEstimates(estimates,
- * commander) change every time shown (the play sheet's, as its decks change). */
-function runModeChoice(data, onChange) {
-  let estimates = data.estimates || null;
-  let commander = data.format === "Commander";
-  const split = batching(data);
-  const mode = startingMode(data);
-  const start = startingGames(data);
-  let choice = mode === "ahead" ? "settle" : mode === "assess" ? "precise" : start === QUICK_GAMES ? "quick" : "custom";
-  const games = gamesChoice(data.choices, start, () => {
-    choice = "custom";
-    control.set(null);
-    saveMode("fixed");
-    if (onChange) onChange();
-  }, { commander, split, estimates: estimates && estimates.fixed, label: "A set number of games" });
-  const timeOf = (id) => {
-    if (id === "quick") {
-      const span = estimates && estimates.fixed && estimates.fixed[String(QUICK_GAMES)];
-      return span ? estimateWords(span) : roughTimeWords(QUICK_GAMES, commander, split);
-    }
-    if (estimates) return estimateWords(estimates[id === "settle" ? "ahead" : "assess"]);
-    // Without the server's (the Matchups page's sheet): Milestone 0's speeds, from the first check to the last.
-    const [few, many] = id === "settle" ? [400, 3200] : [700, 1100];
-    return estimateWords([roughMinutes(few, commander, split)[0], roughMinutes(many, commander, split)[1]]);
-  };
-  const options = RUN_CHOICES.map((c) => ({ ...c, time: timeOf(c.id) }));
-  function retime() {
-    for (const o of options) o.time = timeOf(o.id);
-    control.redraw();
-  }
-  const control = runChoiceControl(options,
-    choice === "custom" ? null : choice, (id) => {
-      choice = id;
-      games.unpick();
-      const picked = RUN_CHOICES.find((c) => c.id === id);
-      saveMode(picked.mode);
-      if (id === "quick") saveGames(QUICK_GAMES);
-      if (onChange) onChange();
-    });
-  if (choice !== "custom") games.unpick();
-  const more = el("details", { class: "more mu-more-options", open: choice === "custom" || null },
-    el("summary", { text: "More options" }), games.node);
-  return {
-    node: el("div", { class: "mu-modes" }, control.node, more),
-    value() {
-      if (choice === "custom") return { mode: "fixed", games: games.value() };
-      const picked = RUN_CHOICES.find((c) => c.id === choice);
-      return { mode: picked.mode, games: picked.mode === "fixed" ? QUICK_GAMES : null };
-    },
-    setCommander(on) {
-      if (commander === !!on) return;
-      commander = !!on;
-      games.setCommander(on);
-      retime();
-    },
-    setEstimates(next, on) {
-      estimates = next || null;
-      commander = !!on;
-      games.setCommander(on);
-      games.setEstimates(estimates && estimates.fixed);
-      retime();
-    },
-  };
-}
 
 /** An adaptive run's summary (result.adaptive_last, forge/adaptive.py) in a sentence, as
  * adaptive.words says it on the command line: why the run stopped. lead is the result's (the summary's

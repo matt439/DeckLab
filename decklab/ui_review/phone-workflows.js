@@ -176,48 +176,19 @@ async function packing(review, page, result) {
 }
 
 async function simulations(review, page, result) {
-  const board = structuredClone(require('./data/board-commander.json'));
-  const original = board.rows[0];
-  original.deck.id = COMMANDER;
-  const noResult = state => ({...original, state, overall: null, of: 20, played: 0, games: 0,
-    deck: {...original.deck, id: 'commander/synthetic-' + state, title: 'Synthetic ' + state},
-    before: null, older: null, notes: [], updated: null});
-  board.rows.push(noResult('untested'), {...noResult('done'), played: 1, games: 12});
-  await page.route('**/api/gauntlet/board?*', route => route.fulfill({json: board}));
-  await page.route('**/api/gauntlet?*', route => route.fulfill({json: {
-    deck: original.deck, is_standard: true, sample: {decks: 20}, default_budget: 'fixed:100',
-    budgets: {'fixed:100': {new_games: 200, minutes: [3, 5]}},
-  }}));
-  await navigate(review, page, result.spec, '/#/matchups?view=popular');
-  const tested = page.locator('.gb-row[data-deck="' + COMMANDER + '"]');
-  await tested.waitFor();
-  assert.match(await tested.innerText(), /average win rate/i);
-  assert.match(await tested.innerText(), /estimated range/i);
-  assert(!/95%/.test(await tested.innerText()), 'Confidence level repeated as a row figure');
-  const help = page.locator('.gb-help');
-  await help.locator('summary').click();
-  await help.getByText(/95% confidence interval/).waitFor();
-  await help.locator('summary').click();
-  assert.match(await page.locator('.gb-row[data-state=partial]').innerText(), /partly tested/i);
-  assert.match(await page.locator('.gb-row[data-state=stale_list]').innerText(), /earlier|previous|before|older|changed/i);
-  assert.equal(await page.locator('.gb-row[data-state=unreadable] .gb-actions button').count(), 0);
-  const untested = page.locator('.gb-row[data-state=untested]');
-  assert.match(await untested.innerText(), /Untested/);
-  assert.match(await untested.locator('.gb-actions button').innerText(), /Test deck/);
-  assert.equal(await untested.locator('.gb-art img').count(), 0, 'Unlisted deck loaded another deck’s art');
-  assert(await untested.locator('.gb-art').isVisible(), 'Missing authorised art has no identity fallback');
-  assert.match(await page.locator('.gb-row[data-deck="commander/synthetic-done"]').innerText(), /no usable win rate/i);
-  await capture(review, page, result, 'popular-decks', tested);
-  result.board = await page.locator('.gb-row').evaluateAll(rows => rows.map(row => ({
-    title: row.querySelector('.gb-title').innerText, state: row.dataset.state,
-    height: Math.round(row.getBoundingClientRect().height),
-    top: Math.round(row.getBoundingClientRect().top),
-  })));
-  await tested.locator('.gb-actions button').click();
-  const estimate = page.locator('dialog[open]');
-  await estimate.getByText(/200 new games/).waitFor();
-  await estimate.getByRole('button', {name: 'Cancel'}).click();
-  assert.equal(await page.locator('dialog[open]').count(), 0);
+  await navigate(review, page, result.spec, review.config.ready.routes.home_variant);
+  const verdict = page.locator('.vt-verdict');
+  await verdict.waitFor();
+  assert.match(await verdict.innerText(), /against the sampled popular decks/);
+  const how = verdict.locator('.vt-how');
+  await how.locator('summary').click();
+  assert.match(await how.innerText(), /200 games a deck/);
+  await how.locator('summary').click();
+  const opponents = page.locator('.vt-rows').filter({has: page.locator('.vt-list')});
+  assert.match(await opponents.innerText(), /Red Burn/);
+  assert.match(await opponents.innerText(), /Izzet Shocks/);
+  assert.match(await opponents.locator('.vt-row-dropped').innerText(), /opponent list could not be read/);
+  await capture(review, page, result, 'paired-result', verdict);
 }
 
 async function historyDownload(review, page, result) {

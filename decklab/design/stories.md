@@ -37,7 +37,7 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 |---|---:|---:|---:|---:|---:|
 | [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 18 | 0 | 0 | 3 |
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 24 | 2 | 0 | 3 |
-| [E3: Test a deck](#e3-test-a-deck) | 46 | 42 | 4 | 0 | 0 |
+| [E3: Test a deck](#e3-test-a-deck) | 46 | 35 | 3 | 0 | 8 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
@@ -46,7 +46,7 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **418** | **346** | **21** | **6** | **45** |
+| **Total** | **418** | **339** | **20** | **6** | **53** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -164,7 +164,7 @@ Evidence:
 
 As a deck builder, I want a field-rank summary on first opening a deck, so I can choose a deck for a tougher opponent.
 
-**Retired (2026-12-01).** The Cards tab opens on the list. The field result and its uncertainty are available with the other deck tests on Analysis (E3-S09). Removing the duplicate Overview panel also removes its separate pilot lookup.
+**Retired (2026-12-01).** The Cards tab opens on the list. Analysis shows the deck’s standard outside-opponent result and uncertainty (E3-S33). The household field and its rank have been retired (E3-S09).
 
 **E1-S13** · Matt · could · L · built
 
@@ -174,7 +174,7 @@ As a deck builder, I want to compare two decks side by side (curve, colours, lan
 - Given cards both lists use, when the comparison opens, then they are listed with how many copies the pool can cover for both.
 - Given a saved Forge result for the two lists, when the comparison opens, then it links to the latest simulated matchup.
 
-Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. Compare links the latest saved Forge result between the two lists, or offers to play a matchup. Each part loads after the stats with its own Try again.
+Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. Compare links the latest saved Forge result between the two lists when one is available. Each part loads after the stats with its own Try again.
 
 Evidence:
 - `decklab/web/compare.js`: showCompare, compareDraw, compareBrief, compareCurves, compareColours, compareTypes, compareShared, compareHeadToHead, compareLatestResult, openCompareChooser, openCompareFirst
@@ -836,9 +836,9 @@ As a player sent a deck link by a friend, I want to open it in Deck Lab's import
 
 ## E3: Test a deck
 
-A player opens **Analysis** on a saved list to check its rules, mana, roles and opening consistency, even with an empty collection. They can test the deck or an eligible edit against outside opponents, inspect Forge duel evidence, and open four-player Forge or an independent XMage duel where available. A simulation uses the run permissions in Settings. **More → Simulate** still holds the wider simulation views. Results respect deck visibility. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
+A player opens **Analysis** on a saved list to check its rules, mana, roles and opening consistency, even with an empty collection. They can test the deck or an eligible edit against outside opponents, inspect Forge duel evidence, and open four-player Forge or an independent XMage duel where available. A simulation uses the run permissions in Settings. Saved results are available on the relevant deck. Results respect deck visibility. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 
-Open: E3-S13, E3-S23.
+Open story criteria: E3-S13, E3-S50 and E3-S55. E3-S40 records the separate installed XMage bridge qualification.
 
 **E3-S01** · Matt · must · M · built
 
@@ -875,22 +875,14 @@ Evidence:
 
 **E3-S05** · Matt · must · L · built
 
-As a player who plays 1v1 at home, I want to know which of two decks is stronger, without playing hundreds of games myself, so that I know what to improve before sitting down to play.
+As a player who plays 1v1 at home, I want to read the saved games between two decks so I can judge the pairing before changing my list.
 
-- Given two lists of the same format that I may see, when I start a run with Precise, Settle it, Quick look or a set number of games, then Forge plays them and saves the result.
-- Given a run choice, when I pick it, then one rough time is shown and my choice follows me to other devices.
-- Given four matchups are already playing, when I start another, then it queues.
-- Given my run is queued, then its waiting message gives the combined remaining game workload of the runs ahead in that queue, including private runs without naming them. Adaptive budgets say "up to"; unknown sizes stay explicit. This is workload, not an estimated wait or a total across the PC's separate queues.
-- Given #/matchups, when I look at the matrix, then each cell shows the latest win rate, with older-list results faded.
+- Given a saved Forge duel, when I open its evidence from a participant’s Analysis tab, then I can identify the lists, opponent, number of games and range.
+- Given results for a different list or engine, the page distinguishes those games from the current list’s games.
+- Given a hidden participant, its identity and private results stay out of the viewer’s deck history.
+- Given a new test, a player can benchmark a deck against the standard outside opponents (E3-S33) or cross-check a compatible saved opponent using Forge and XMage (E3-S40).
 
-Evidence:
-- `decklab/web/matchups.js`: runModeChoice, gamesChoice, roughTimeWords, saveGames, saveMode
-- `decklab/lib/api/forge_runs.py`: MATCHUPS_AT_ONCE (4, max_queued 10)
-- `decklab/web/matchups-overview.js`: matrixDecks, matchupMatrix, pairsOf
-- `decklab/lib/api/settings.py`: matchup_mode and matchup_games profile settings
-- `python -m decklab.lib.forge play`
-
-Review note: size L bundling run modes, synced choice, queueing and the matrix; could be split.
+A saved single-duel detail link opens its evidence. The standalone matchup matrix has been retired.
 
 **E3-S06** · Matt · should · M · built
 
@@ -928,46 +920,23 @@ Evidence:
 - `decklab/web/matchups-detail.js`: earlierBox
 - `decklab/tests/test_matchup_verdict.py`: test_the_page_and_the_command_line_say_the_same
 
-**E3-S09** · Matt · must · L · built
+**E3-S09** · Matt · wont · L · not_wanted
 
 As a deck builder, I want to see how a deck does against the decks of its space as a whole and where it ranks, so that I know which deck needs work most.
 
-- Given a deck, when I open Against the field in its deck tests on Analysis, then it shows the win rate against an average deck of its field and a rank with its likely range.
-- Given matchups that differ from what the rating predicts, when shown, then they are listed as strong or weak.
-- Given I press Play the field with a budget, when it runs, then it adds games where they narrow the answer most and the budget is saved per profile.
-- Given a deck of a person's space, when measured on the page, then its field is that space's decks plus Public spaces' decks, and it never joins home's field; the command line's `forge field` keeps home's field.
+**Retired (2026-12-01).** The household field and its estimated rank have been retired. Open **Analysis → Test this deck** for the saved list’s record against the standard outside opponents. Earlier visible duels can still be read from the deck.
 
-Now: A member's deck is measured against its own and Public spaces' decks since 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/web/field.js`: fvHeadline, fvRows, fvPlayBox, fvSaveBudget
-- `decklab/lib/api/field_page.py`: _field_options, _field_budget, _answer
-- `decklab/lib/forge/field.py`: _field, plan, _alloc_left
-- `decklab/tests/test_field_privacy.py`: test_members_field_has_own_and_public_spaces_but_home_field_does_not_auto_add_them, test_cli_default_is_still_homes_field_even_for_a_members_entry
-- `decklab/tests/test_field_api.py`: test_the_budget_follows_the_profile
-
-**E3-S10** · Matt · should · M · built
+**E3-S10** · Matt · wont · M · not_wanted
 
 As a deck builder, I want one ranking of every deck of a format, best first, with their ranges, so that I can compare all decks at a glance instead of opening each one.
 
-- Given saved results, when I open Rankings on #/matchups, then every current list of a format that I may see is listed by rating with its likely rank range, from results whose every side I may see.
-- Given a list with too few games, when listed, then it is marked unsettled.
-- Given a deck left out of the field, when listed, then it says why.
-- Given lists with no games connecting them, when ranked, then each connected group is ranked on its own.
-
-Now: Filtered by privacy since 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/web/matchups-overview.js`: muRefreshRankings, muDrawRankings, muRankingRow
-- `decklab/lib/api/rankings.py`: rankings_view (`GET /api/rankings`)
-- `decklab/lib/forge/rankings.py`: view, _excluded, _seen_result
-- `decklab/tests/test_matchup_rankings_ui.py`: test_every_current_list_remains_visible_with_uncertainty_reasons_and_notes, test_disconnected_groups_sort_only_within_each_group
+**Retired (2026-12-01).** The format-wide rankings have been retired. The library links to each deck’s outside-opponent benchmark and its uncertainty.
 
 **E3-S11** · Matt · must · L · built
 
 As a buyer who wants the most improvement per dollar, I want to find out whether swapping a card makes a deck better before I buy or move it, so that I don't spend money or sleeves on changes that do nothing.
 
-- Given a changed main deck of the same size in the editor of a deck of my space, when I tap Test this change, then I can test against the field or one deck, until it's clear or as a Quick look, with a time estimate.
+- Given a changed main deck of the same size in the editor of a deck of my space, when I tap Test this change, then I can review a paired test of the saved list and proposed change against the format’s standard outside opponents.
 - Given the test runs, when it finishes, then it says Better, Worse, Makes little difference or Not settled yet, with each opponent's difference.
 - Given a sideboard-only or size change, when I try to test it, then it is refused with the reason.
 - Given a verdict, when I press Save this change, then the editor opens with the tested list, and testing never saves on its own.
@@ -980,7 +949,7 @@ Evidence:
 
 **E3-S13** · User1 · could · M · partial
 
-As a member who plays her own decks, I want to start a matchup for my deck, or ask for one, from my phone, so that I can see how my deck does without waiting for Matt to be at the PC.
+As a member who plays her own decks, I want to start a deck test, or ask for one, from my phone, so that I can see how my deck does without waiting for Matt to be at the PC.
 
 - Given the simulations setting is Anyone, when I press Play, then my run starts.
 - Given the setting is Only admins, when I look at Play, then the reason shows beside it ('Only an admin can start simulations right now.'), naming nobody.
@@ -1028,20 +997,11 @@ Evidence:
 - `decklab/web/matchups-overview.js` ('Per-card stats are off')
 - `python -m decklab.lib.forge cards`
 
-**E3-S19** · Matt · could · M · built
+**E3-S19** · Matt · wont · M · not_wanted
 
 As a player preparing for games against a much more experienced space member, I want to test my decks against a chosen group of that space member's decks, so that I know which of my decks stands up best.
 
-- Given a space member's deck is Public, when I start a matchup, then I can pick it as an opponent; a private one isn't offered.
-- Given several chosen opponents, when I start a group run, then one view shows my deck's average against them.
-- Given that space's collection is private, when I view the matchup, then only the list and results show, never its counts.
-
-Evidence:
-- `decklab/lib/permissions.py`: sees_deck (own space or Public, no admin override)
-- `decklab/web/matchups-overview.js`: matrixDecks (built from the viewer's visible library)
-- `decklab/lib/forge/cli_evaluate.py`: `forge field --opponents` (command line only)
-
-Built (2026-11-05, as E3-S31): criterion 2, the group run of chosen opponents and its averaged view, on the Testing tab's Against chosen decks part and `forge field --group`. See E3-S31.
+**Retired (2026-12-01).** Custom groups of saved opponents have been retired. The deck’s standard outside sample supplies opponents even for the first deck in a collection.
 
 **E3-S20** · Claude Code · should · L · built
 
@@ -1050,7 +1010,7 @@ As an operator keeping Forge accurate for Matt, I want to replay stale results, 
 - Given an engine change, when I run `replay --dry-run`, then it lists matchups played on another engine with games needed and time.
 - Given an experiment spec, when I run `experiment`, then its arms play on the control's games and never mix with matchups.
 - Given overrides, when I run `overrides check`, then overrides that no longer match Forge's scripts are reported.
-- Given runs from the page, when they play, then at most 4 matchups and 2 field or variant runs play at once, and every Forge process, command-line runs included, takes a slot under the shared worker limit.
+- Given runs from the page, when they play, then the queue enforces its concurrency limit and every Forge process, command-line runs included, takes a slot under the shared worker limit.
 
 Now: the criteria hold. Further experiment games and the next Forge upgrade with its full replay are follow-up work in PLAN.md, not unmet criteria.
 
@@ -1061,45 +1021,11 @@ Evidence:
 - `decklab/lib/api/forge_runs.py`: MATCHUPS_AT_ONCE, COORDINATORS_AT_ONCE; `decklab/lib/forge/slots.py`: limit
 - `decklab/tests/test_forge_replay.py`: test_a_dry_run_lists_what_it_would_play
 
-**E3-S23** · Matt · could · M · partial
+**E3-S23** · Matt · wont · M · not_wanted
 
 As a deck builder who reads the field rank, I want to choose on the page which decks belong to the field for each format (for example leave out a deck Forge pilots badly), so that the average and ranking compare against the decks we actually play, without hand-editing a file.
 
-- Given an admin on a home deck's field view, when they open 'Who's in the field', then every list the rules include or leave out is shown, with why.
-- Given an admin, when they add or take out a list for Constructed or Commander, then it is saved as one change in the audit trail and the field view shows the new membership.
-- Given a list taken out of the field, when a field rank is shown, then it says how many lists were left out by hand.
-- Given a member, when they view their field, then they can see its membership but not change home's.
-
-Evidence:
-- `decklab/lib/forge/field.py`: _simulation_edits (reads `decklab/simulation.json`'s field add/remove)
-- `decklab/lib/forge/rankings.py`: _excluded (exclusion reasons shown in Rankings)
-
-Now: read-only membership slice built 2026-10-28 ([HISTORY.md](../HISTORY.md#read-only-field-membership-2026-10-28-e3-s23-slice)). Who's in the field shows current canonical lists/versions, fixed inclusion/exclusion reasons and visible manual-exclusion counts, with the assessed deck's membership separate from self-opponent eligibility. Members see only their visible field; names/counts and pairing readers follow visibility. The optional selector trace preserves legacy results and notes; incomplete/capped answers expose no partial totals. The bounded disclosure remains useful without games and keeps current membership apart from saved results. Root's 205 protected checks passed without skips, including 43 new fixtures and existing regressions; source checks and independent review pass.
-
-Further evidence: `forge/field_membership.py`, optional `field._field` trace, `api/field_membership.py`, GET/HEAD route in `feature_routes.py`, `web/field-membership.js`, `field.js` retained mount, explicit script/source-contract registrations, and the three `test_field_membership*` modules.
-
-Further slice (2026-10-28): field ranks and Rankings show how many visible current lists were actually removed by hand. A bounded observer records distinct canonical list/version removals during the same selection pass, before simulation-list deduplication. Duplicate directives and no-ops do not inflate it; incomplete reads, malformed configuration, ignored observers and overflow produce an unavailable count. The field carries the count inside its copied rating, so the existing hidden-opponent boundary removes both. Ranking mathematics, groups, game totals and current exclusion explanations stay unchanged. Rankings reuses that pass's parsed removal names instead of reading configuration again. The UI labels current-field context separately from saved games and rank denominators; it starts no request or write.
-
-Identity foundation (2026-10-29): a pure checked incarnation resolver and explicit same-transaction PostgreSQL reader distinguish ordinary edits/renames from deletion and recreation. Complete bounded history and current text must agree; imported M-start history can establish only a labelled database baseline. The fixed result relays only the epoch and current revision/hash receipt. Fake connectors qualify the transaction and failure boundaries, without configured database access. The pure per-format policy now retains Include/Exclude/Use field rules by that full epoch, with strict validation, detached copies, CAS before no-op, capacity and revision-overflow checks. [Editing design](field-membership-editing.md) records both contracts and the remaining integration; these foundations do not yet change field selection or permit writes.
-
-Persistence slice (2026-10-29): both stores now apply a policy CAS only after fresh epoch, exact text, explicit version and card-hash proof, including no-ops. PostgreSQL owns READ COMMITTED before audit insertion and obtains the shared inventory claim before its format lock; empty audits roll back. Memory uses an explicit locked fixture source with policy/audit rollback and fixed provider errors. Migration 0017 is unapplied; export/check registration and home-only Activity are built in source. Root's 402 guarded checks passed with 18 skips, including 114 new cases without skips. The loop stops after this commit as requested.
-
-Selector slice (2026-10-29): home's field selection now applies the saved policy through `forge/field_policy_overlay.py`. For each current home house deck whose incarnation is proved (`pg_deck_epoch.read_many`, one read-only transaction, receipts tied to the pinned snapshot), an entry masks that deck's legacy directives; Include pins a list, Exclude takes it out as a counted manual exclusion, Use field rules restores the automatic choice. No store, an empty policy or the missing 0017 table give today's field exactly; a failed read or unproved deck keeps legacy selection with a note naming no deck and an unavailable membership/count. Member fields don't read home's policy. 25 new fixture checks pass.
-
-Edit slice (2026-10-29): a home admin now changes the field on the page. Who's in the field's membership answer carries `can_edit` (a named home admin on a home field only), and its **Change the field** panel picks one current home house list of the format and Include this list, Leave the deck out or Follow the field rules. **Preview change** (`POST /api/field/policy/preview`, `api/field_choices.py`) writes nothing: it reads the format's policy and the list's proof (the stores' new `field_policy_review`: memory's fixture source, PostgreSQL's one read-only repeatable-read transaction, needing no 0017 table) and shows the current and proposed choice with the revision (a decimal string) and proof. **Save change** (`POST /api/field/policy`) sends exactly that back; the store's audited CAS rechecks both (409 on a stale revision or changed list), Exclude needs a reason kept only in the change history, and the membership is read again; the List, Choice and reason stay disabled while a save is in flight, so its confirmation or refusal always shows. New action `field.edit` (permissions): members, outside admins and requests naming nobody are refused before any store read, in words naming nobody; hidden decks answer as missing. Before migration 0017 the preview works and says so, and a save answers 503 with `python -m decklab.db migrate`. 23 new fixture checks (API over memory store, fake-SQL review, Node UI) pass with the neighbouring modules.
-
-Fail-closed slice (2026-10-29): saved choices that can't be read no longer lapse silently. A missing 0017 table (or no store, or an empty policy) is still today's field; any other failed read, and a missing table after the same store has read that format's policy, refuse every field run and field test (`field.opponents(fail_closed=True)`, `run_field`, `variants`) with one sentence naming nobody: `POST /api/field/run` answers 503 without a job, `GET /api/field`'s `run_refused` disables Play the field with the sentence beside it, and Who's in the field's `choices_unreadable` shows fixed words with no rows or counts. Views keep the legacy selection with a note and unavailable counts; member fields never read home's choices; an unproved deck stays noted, not refused. 12 new fixture checks pass ([HISTORY.md](../HISTORY.md#field-runs-fail-closed-on-unreadable-field-choices-2026-10-29-e3-s23-fail-closed-slice)).
-
-Remaining (2026-11-11): a saved field choice used in an actual browser and real run. TODO's recorded setup receipt lists 0017 as applied by 2026-10-30; this goal performed no live migration or policy change. Disposable PostgreSQL checks belong to required CI and do not establish that live acceptance. Existing config removals record no human reason, so the view does not invent one. The separately denied E1-S12 temporary correction/poor-AI caveat remains stopped.
-
-Acceptance prepared (2026-11-18): a temporary opponent exclusion, real run
-and restoration were authorised. Browser controls could not safely establish
-the current URL, so the policy was left untouched. The browser preview/save,
-policy-backed real run and restoration remain unqualified.
-
-Awaiting: browser
-
-First slice (reserve review, 2026-10-28): a read-only Who's in the field view using the existing membership and exclusion calculations, filtered through the viewer's deck visibility before returning names or counts. Cover current lists, explicit exclusions, poor-AI reasons and missing results with fixtures. Follow with revision-checked, audited home-admin membership changes that invalidate the field view but start no games; do not change the household's real field during development. E3-S19's chosen-opponent runs are a later dependent slice, not a second membership implementation.
+**Retired (2026-12-01).** Field membership, exclusions and their editing controls have been retired with the household field. This closes the planned live exclusion and restoration check.
 
 **E3-S24** · Matt · could · S · built
 
@@ -1166,22 +1092,15 @@ Built 2026-10-29: the matchup page's live box shows `job.fallback` on its own li
 
 First slice (TODO audit, 2026-10-29): Read job.fallback in web/matchups-detail.js and matchups-overview.js progress lines; Node UI fixtures for set, null and member views.
 
-**E3-S27** · Matt · should · S · built
+**E3-S27** · Matt · wont · S · not_wanted
 
 As a deck builder using Simulate, I want the "Show matchups for" picker to show each deck's colours and a small picture, so that I can pick the deck I mean by eye instead of by a shortened name.
 
-- Given Simulate’s Deck vs deck view, when I open "Show matchups for", then each deck shows its colour pips and a small crop of its library picture (cover card or automatic) beside its name, and the chosen deck shows the same in the closed control.
-- Given a deck whose picture can't load, then its name and pips still show, as a library tile falls back.
-- Given a keyboard or screen reader, then the picker keeps the select's behaviour: arrow keys, type-ahead, its label and the deck's full title.
-- Given only decks the viewer may see, then the picker lists nothing else (unchanged).
-
-Evidence of the gap (Matt, 2026-10-29): `decklab/web/matchups-overview.js` drawHome builds a native `<select id="mu-deck-pick">` whose options hold only `shortNames(decks)` text, with the title as a tooltip; a native option can't show art or pips. The library already has each deck's colours and picture.
-
-Built (2026-10-29): `web/deck-picker.js` `deckListbox` replaces the select with a button and popover listbox (`aria-activedescendant`, arrows, Home/End, type-ahead, Escape), drawing each deck's picture (`library.js` `deckArtThumb`, falling back to its tint) and pips; held Enter after a choice doesn't reopen it (`keyboardMenuButton`). `HOME_DECK_KEY`, `choose()` and the decks offered are unchanged. Tests: `decklab/tests/test_matchup_deck_picker_ui.py`. The two-deck Play pickers can adopt it later. See [HISTORY.md](../HISTORY.md#matchups-deck-picker-with-pictures-and-pips-2026-10-29-e3-s27).
+**Retired (2026-12-01).** The standalone Simulate page and its deck picker have been retired. Choose a deck in the library and open its **Analysis** tab.
 
 **E3-S28** · Matt · should · L · built
 
-As a deck builder whose field holds only a handful of household decks, I want to play a deck against a balanced sample of popular outside decks and read the results by colour and style, so that I know what kinds of deck it beats and loses to, not just how it ranks at home.
+As a deck builder with only one saved deck, I want outside opponents and results by colour and style so I can see what kinds of deck it beats and loses to.
 
 - Given the command line on the PC, when I run `python -m decklab.lib.forge gauntlet build`, then a catalogue is written of EDHREC's average decks for its top commanders (`core` and `upgraded`), the newest MTGJSON Commander precons and Forge's bundled 60-card decks, each fixed, screened for the AI, tagged with its colours and style, and the build prints its counts and every deck left out with why; no page request ever fetches.
 - Given EDHREC, when the build fetches, then it asks one request a second and caches the pages (average decks 30 days), and a failed fetch keeps the older copy.
@@ -1202,7 +1121,7 @@ Evidence:
 
 As a deck builder on the deck page, I want a "Test this deck" section for outside opponents in Analysis, so that I can start a gauntlet run and read its groups without the command line.
 
-- Given the tests on Analysis, when the format's catalogue exists, then "Test this deck" offers a sample's size, colour, style and tier choices (in a closed disclosure that says them) and a budget (Quick look, Settle it or Precise: 50, 100 or 200 games an opponent, each with its time estimate), then **Play**; before a catalogue exists it shows the command that builds one.
+- Given the tests on Analysis, when the format's catalogue exists, then **Test this deck** offers the standard outside opponents, a game budget and an estimate before starting; before a catalogue exists it shows the command that builds one.
 - Given the simulations setting, when a viewer can't start runs, then Play is disabled with the reason, naming nobody; a running gauntlet can be stopped by whoever started it, someone of the deck's space or an admin.
 - Given saved results, when shown, then they're grouped by colour, style, tier and number of colours, each group with its opponents, games, range and spread, and a group of one says it isn't a group; then each opponent, hardest first, with where it's from (an EDHREC average deck, linked, with its rank and deck count; an MTGJSON precon; a Forge deck), and EDHREC credited. Opponent rows don't link to matchup pages: they aren't house decks.
 - Given a gauntlet run playing, then the Running list names it ("Gauntlet run of <deck>", linking to the part) to the deck's space, and to an admin of another space only anonymously.
@@ -1220,25 +1139,19 @@ Evidence:
 
 **E3-S30** · Matt · could · M · built
 
-As a deck builder testing a swap, I want Test this change to play against a gauntlet sample, so that I know whether the change helps against outside decks as well as the household's.
+As a deck builder testing a swap, I want the saved and proposed lists to face the same opponents, seats and seeds so I can judge the difference.
 
-- Given the editor's Test this change or `forge variant`, when I choose a saved gauntlet sample as what to test against, then the changed list plays the base list's own gauntlet games (the same seeds and seats) from the gauntlet's results folder.
-- Given the answer, when shown, then it gives the difference against the sample and by group, saying it covers those sampled opponents only.
+- Given an eligible same-size main-deck edit in my space, when I choose **Test this change**, the test uses the format’s standard outside opponents.
+- Given a completed test, the result reports the paired difference and uncertainty, the opponents and games used, and the limits of that sample.
+- Given a previous test against another saved sample, I can still read its result. Starting a fresh test from the page uses the standard sample.
 
-Built (2026-11-05): the command line. `forge variant --gauntlet <sample id>|standard` (or `--against gauntlet:<sample id>`) plays the changed list on the base list's own gauntlet games (the same seeds and seats) in the gauntlet's results folder, never the field's. Its answer gives the paired difference against the whole sample and by colour, number of colours, style and tier (an opponent the catalogue didn't tag counts as Unknown), saying it covers those sampled opponents only (`forge/variants_gauntlet.py`; `variants.view`'s `groups` and `note`). Tests: `decklab/tests/test_variant_gauntlet.py`. See [HISTORY.md](../HISTORY.md#variant-tests-against-a-gauntlet-sample-2026-11-05-e3-s30-slice).
+Evidence: `decklab/lib/forge/variants_gauntlet.py`, `decklab/lib/api/variant_page.py`, `decklab/tests/test_variant_gauntlet_api.py`.
 
-Built (2026-11-05): the page. The editor's Test this change sheet offers **Popular decks (N decks, a sample)**, the format's standard sample, once `GET /api/variant/estimate?against=gauntlet` says it's available (a catalogue built on the PC; never a mirror or a trial's own precon). `POST /api/variant/run {"against": "gauntlet"}` (or `"gauntlet:<sample id>"`) saves the standard sample and starts the command line's own test (the same id) in the gauntlet's results folder, and the view, the deck's Tests of changes list, Stop and Play more find it there (`lib/api/variant_page.py`). Its opponents are public sparring decks, always shown and never linked to the matchup page. The test page adds **By group** (`web/variant.js` `vtGroups`): a small table each for colour, number of colours, style and tier, each group's bar on the page's one scale, under the caveat that every range covers those sampled opponents only. Tests: `decklab/tests/test_variant_gauntlet_api.py`, `test_web_variant.py`. See [HISTORY.md](../HISTORY.md#test-this-change-against-popular-decks-2026-11-05-e3-s30). Known limits: no browser or device check; the sheet offers only the standard sample (a saved sample by id is the API's and the command line's).
-
-Built (2026-11-20): **Try a change against this sample** on the deck's Testing tab opens the editor for that list and offers **Saved sample from Testing**. Starting that comparison requires a current successful estimate and an explicit Start. A missing sample, wrong format, failed estimate or refused start keeps the draft. Variant estimates and starts apply the Testing view's Same commander sample rules. API and editor fixtures exercise those cases and navigation away during an estimate or start.
-
-**E3-S31** · Matt · could · M · built
+**E3-S31** · Matt · wont · M · not_wanted
 
 As a player preparing against a space member's Public decks, I want E3-S19's group run of chosen opponents to reuse the gauntlet's run and group view, so that it doesn't need a second chosen-field mechanism.
 
-- Given chosen house or Public decks the viewer may see, when a group run starts, then it plays them through `run_field`'s `opponent_entries` into the ordinary results folder, so its games count in the ratings.
-- Given the results, when shown, then one view gives the deck's average against the chosen group, as the gauntlet's view does.
-
-Built (2026-11-05): `lib/forge/group.py` checks, plans, runs and views a group of up to 12 chosen decks the viewer may see (their own space's, or a Public space's; never a trial or a Beginner Box half), played through `run_field`'s `opponent_entries` into the ordinary results folder, so the games count in Rankings and the ratings; its overall row is the gauntlet's `_group`. `GET /api/field/group`, `POST /api/field/group/run` and `/stop` (`lib/api/field_group.py`) answer a hidden chosen deck as a missing one before any 403, and a group run is shown (Running list, view, Stop's answer) only to a viewer who sees every chosen deck, while it waits too. A list plays one field or group run at a time, both ways, under one lock. The Testing tab's **Against chosen decks** part (`web/field-group.js`) and `forge field <deck> --group a,b` drive it. Tests: `test_forge_group.py`, `test_field_group_api.py`, `test_field_group_ui.py`. See [HISTORY.md](../HISTORY.md#play-a-deck-against-chosen-decks-2026-11-05-e3-s31).
+**Retired (2026-12-01).** Chosen-opponent group runs have been retired with the household field. Previously saved duels remain accessible with their visible decks.
 
 **E3-S32** · Matt · could · S · built
 
@@ -1256,7 +1169,7 @@ As a deck builder, I want every Commander deck tested against the same standard 
 - Given a format's catalogue, when the standard sample is drawn (seed `''`; Commander 20 opponents from `core` and `upgraded`, 60-card 24 `medium` and `hard` duels), then every deck of that format gets the same opponents, the page's default choice is the standard sample, and `gauntlet play --standard` fills exactly that sample from the command line.
 - Given saved results, when the view or `GET /api/gauntlet/summary` answers, then it gives the equal-weight average over all the sample's opponents with its range, how many opponents have games out of how many, a tally of ahead, even, behind and not settled, the newest result's date, each opponent's verdict and date, and up to three hardest opponents; the summary reads saved games of the standard sample only, and never plans, estimates, saves a sample or plays.
 - Given a Commander deck, when I open the deck’s outside-opponent tests in Analysis, then I can distinguish a missing catalogue, an untested list, a partial sample, a completed sample and a running test.
-- Given the deck’s outside-opponent test, then it shows its headline above the groups, the results before the play box once there are games, and a sample other than the standard one is kept in the address (`&gsample=`) with **Back to the standard sample**.
+- Given the deck’s outside-opponent test, then it shows its headline above the groups, the results before the play box once there are games, and earlier evidence for other samples remains identifiable by its own opponents.
 - Given a deck the viewer may not see, then the summary answers as the missing deck's 404 before anything else; it never names a house deck, a file path or who started a run, and only an admin gets the build command.
 
 Decided (Matt, 2026-11-03): Against popular decks is Deck Lab's lead feature. The Commander standard sample is 20 opponents from `core` and `upgraded` (seed `''`), not the page's old 12 `core`; results of other samples stay visible when chosen, but the headline and summary use only the standard sample.
@@ -1285,82 +1198,46 @@ Evidence:
 - `decklab/web/gauntlet.js`: gtBeforeLine, gtOlderLine, the Moved chip and a row's Before; `decklab/web/gauntlet.css`
 - `decklab/tests/test_gauntlet_before.py`, `test_gauntlet_summary.py`, `test_gauntlet_ui.py`, `test_deck_overview_ui.py`
 
-**E3-S35** · Matt · should · M · built
+**E3-S35** · Matt · wont · M · not_wanted
 
 As a deck builder, I want the Popular decks board in Simulate so I can compare the saved evidence across visible decks.
 
-- Given the main navigation, when I open More → Simulate, then I can reach the Popular decks board. Its address remains `#/matchups`.
-- Given Simulate, when Popular decks is chosen (kept in `?view=`, Commander first), then each deck the viewer may see has a row: its standard-sample figure and range, "N of M" opponents, games, how old it is, its hardest opponent and a Details link to the deck’s tests in Analysis; hidden decks are left out entirely, and the board is labelled as not a rating, apart from Rankings.
-- Given a row, then its own Play runs the standard sample through the usual simulations check; there's no Play all.
-
-Decided (Matt, 2026-11-03): yes, rename Matchups to Testing and move it next to Decks, with the Popular decks board.
-
-**Current entry (2026-12-01).** Open a deck’s **Analysis** tab for its tests or **More → Simulate** for the board. [Deck evaluation plan](product-simplification.md#3-put-deck-evaluation-on-the-deck)
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#testing-next-to-decks-with-the-popular-decks-board-2026-11-03-e3-s35)). The nav reads Decks, Testing, Collection, Shopping, More (a member's leaves out Shopping; `TAB_COUNT` stays 4), in the top bar and the tab bar alike; Testing is still `#/matchups`, and `#/testing` opens it with the address rewritten. Its heading, crumbs and tab title say Testing, and the deck page's Matchups tab is called Testing too (its key stays `matchups`, so `?tab=matchups`, `?tab=testing` and `?part=field|gauntlet` open it); "matchup" stays the word for one pairing. Popular decks is the page's first and default view (Popular decks, Matchups, Rankings, kept in `?view=`, else `testing.view`), Commander first (`testing.popularFormat`). `GET /api/gauntlet/board?format=commander|constructed` lists only the decks `guard.visible_decks` lets the viewer see (hidden ones never read, counted or named; Beginner Box halves and pairings left out), each its Planned list's standard-sample standing from the summary's own logic (`_summary_of`): overall and range, played of the sample, games, updated, hardest opponent, `before` and `older`, and the states `untested`, `partial`, `done`, `stale_list`, `stale_older` and `unreadable`, sorted by figure, then the out-of-date states, untested and unreadable. Rows are cached on their own result-file and run-note stamps (`forge/gauntlet.stamps`, `noted`), answers per format, viewer space and public spaces for up to 10 minutes; the history walk for an untested list runs at most 8 times a request, the rest said as "still being looked at". It never plans, estimates or plays, and carries no inventory fields, revisions or Rankings numbers. Each row has Details (the deck's Testing tab at the popular-decks part) and its own Play (`POST /api/gauntlet/run` with `expected_card_sha`, the standard sample at `fixed:100`, after a question), shown only when the simulations setting allows and nothing of that list waits or plays; there's no Play all. The intro says a figure isn't a rating and Rankings are separate. Known limits: no device check; partly tested rows rank by their figure among complete ones.
-
-Evidence:
-- `decklab/lib/api/gauntlet_board.py`: board_view, clear_cache, MAX_WALKS; `decklab/lib/api/gauntlet_page.py`: _summary_of; `decklab/lib/forge/gauntlet.py`: stamps, noted; `decklab/lib/feature_routes.py`: the `("gauntlet","board")` route
-- `decklab/web/gauntlet-board.js`, `gauntlet-board.css` (`gb-`); `decklab/web/shell.js`, `core.js` (nav order, Testing), `app.js` (`#/testing`), `deck.js` (the Testing tab), `matchups-overview.js` (the three views)
-- `decklab/tests/test_gauntlet_board.py`, `test_gauntlet_board_ui.py`, `test_shell_ui.py`, `test_feature_ui.py`, `test_deck_page_ui.py`
+**Retired (2026-12-01).** The standalone board has been retired. Find the standard outside-opponent result in the library and open **Analysis** for its opponents, games and uncertainty.
 
 **E3-S36** · Matt · could · S · built
 
-As a deck builder browsing the library, I want a Commander deck's popular-decks figure in its empty Forge slots and a sort by it, so that I can see which decks are strongest without opening each one.
+As a deck builder browsing the library, I want each deck’s outside-opponent figure and a way to sort by it so I can choose a deck to investigate.
 
-- Given a Commander deck with standard-sample results, when the library shows it (tile line, lab row, detail pane), then the figure is shown labelled "vs popular", linking to its outside-opponent tests in Analysis; a 60-card deck gets it as a second line in the detail pane.
-- Given the library's sorts, then "Strongest vs popular decks" orders decks by that figure, untested decks last.
+- Given a Commander or 60-card deck with standard-sample games, the library shows the evidence against popular decks and links to that deck’s tests in Analysis.
+- Given the strength sort, the library orders tested decks by their outside-opponent figure. It distinguishes an untested deck from results for an earlier list or results that have no usable rate.
+- Given a hidden deck, the answer omits its name and result.
 
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#popular-decks-standing-in-the-library-2026-11-03-e3-s36)). `GET /api/library/gauntlet` gives each deck the viewer may see (the board's `guard.visible_decks`, no Beginner Box half) its Planned list's standard-sample standing, from the board's own rows and caches (`gauntlet_board.standing`: a library load and a board load of one viewer build once): format, state, figure and range, played of the sample, games, updated, `before` and `older`, with each format's catalogue state and sample size; no hardest opponent, playing state, title, inventory fields or revisions. A format that can't be worked out is said as an error and its decks are left out, never shown as untested. The library reads it once a draw (`web/library-gauntlet.js`): a Commander tile's Forge line and lab row's Forge cell show the figure ("vs popular decks"; the cell `—` when untested, blank while loading), a figure from before the list's last change muted with "before the last change"; the detail pane has it as a Commander deck's hero figure and a 60-card deck's second block, with **Popular decks view** (the Testing tab's popular-decks part), the board's out-of-date words, or "Not tested against popular decks yet."; the sort **Strongest vs popular decks** ranks current figures by rate, then out of date, untested and unreadable. visual-design.md 4.1 and 4.2 changed with it (the Commander cell is no longer blank). Known limits: tiles and rows have no inner link (they're links already); the order settles once the numbers arrive; no device check.
+Evidence: `decklab/lib/api/library_gauntlet.py`, `decklab/web/library-gauntlet.js`, `decklab/tests/test_library_gauntlet.py`.
 
-Evidence:
-- `decklab/lib/api/library_gauntlet.py`: library_gauntlet_view; `decklab/lib/api/gauntlet_board.py`: standing; `decklab/lib/feature_routes.py`: the `("library","gauntlet")` route
-- `decklab/web/library-gauntlet.js` (libLoadGauntlet, libGauntlet, libGauntletLine, libGauntletRowCell, libDetailGauntlet, libGauntletRank); `decklab/web/library.js` (LIB_SORTS, sortDecks, deckRowForge); `library.css` (`lib-gauntlet`)
-- `decklab/tests/test_library_gauntlet.py`, `test_library_ui.py`
-
-**E3-S37** · Matt · could · S · built
+**E3-S37** · Matt · wont · S · not_wanted
 
 As a deck builder saving an edit, I want to choose to re-test the deck against popular decks after saving, so that the before and after (E3-S34) is ready without a second visit.
 
-- Given the editor, when I save with "Test against popular decks after saving (same <N> opponents)" ticked (unticked by default), then the standard sample's run starts after the save, through the simulations setting, sending the saved list's `expected_card_sha`.
-- Given a refused run (paused, not allowed, a run already waiting), then the save still stands and the reason is shown, naming nobody.
-- Given a Commander deck, then the choice is offered too.
-
-Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#test-against-popular-decks-after-saving-2026-11-03-e3-s37)). The full editor of a saved deck's Planned list (not a new deck, Quick or the Play-now list), Commander and 60-card alike, offers "Test against popular decks after saving (same 20 opponents)" (24 for 60-card) beside the field re-test once the list is changed and `GET /api/gauntlet/catalogue` (read once then, not on a look) says the format's catalogue has a standard sample (its answer gained `standard`, drawn and never saved, with its `opponents`). It's unticked by default and remembered per profile on this device (`local` `editor.testPopular.<profile>`), outside the draft and its history; while the simulations setting refuses, it's shown unticked and disabled with the setting's reason (the remembered tick is kept for when runs are allowed again), and it's offered only once the Planned list itself changes (a prose or details edit asks for no run). Ticked, the save review says "Then tests the saved list against the same 20 popular decks (about 2,000 games)." and, after a confirmed save, one `POST /api/gauntlet/run` (the board's Play: the standard sample at `fixed:100`) is sent with the saved Planned list's `expected_card_sha`, the gate checked again. The editor's "Deck saved" box (or the deck page's saved box after Save & view) says it was requested or why not (the setting's reason, the server's own words for 403/409/503, an unconfirmed list or a lost answer), with **Popular decks view** (the deck's Testing tab at its popular-decks part); a refusal never retries, fails or undoes the save or the later draft. Known limits: a remembered tick asks for a run on every save of a changed list (one job a saved list; the server refuses a second while one waits); no device check.
-
-Evidence:
-- `decklab/web/editor-forge.js` (mountEditorPopularChoice, editorPopularCatalogue, editorPopularReviewLine, queueEditorPopularTest, editorRetestNotice, observeEditorRetest's slot); `decklab/web/editor-save.js` (doSave, drawReview); `decklab/web/editor-deckpage.js` (savedBox)
-- `decklab/lib/api/gauntlet_page.py`: catalogue_view's `standard`
-- `decklab/tests/test_editor_retest_ui.py` (8 new), `test_gauntlet_api.py`
+**Retired (2026-12-01).** Saving a deck no longer queues a field or outside-opponent test. Start the saved list’s benchmark from **Analysis**, or test an eligible proposed change before saving it.
 
 **E3-S38** · Matt · should · M · built
 
-As a deck builder, I want larger popular-decks runs, up to every playable deck of the chosen tiers for Commander, run overnight, so that the figure is as wide and as tight as the catalogue allows.
+As the operator testing a larger sample, I want to estimate the work before starting it and keep the server awake throughout the run.
 
-- Given the deck page's choices, then Commander offers 6, 12, 20, 40 or All (every playable deck of the chosen tiers, colours and styles, both of a commander's decks included) and 60-card 12, 24, 36, 72 or 144, at 50, 100 or 200 games an opponent; the API takes 1 to 300 opponents (`MAX_SIZE`), or `all` for Commander only, and refuses anything else with a 400.
-- Given a choice, then the run's opponents, new games and time estimate show above Play, and when the high estimate is over 2 hours the page says plainly it's an overnight run and that Deck Lab keeps the PC awake while it plays; drawing, planning and estimating All costs no more than a normal sample.
-- Given a gauntlet run playing, then the keep-awake check counts it as busy, holding a sleeping server PC awake until it ends.
-- Given the command line, then `gauntlet sample|plan|play|view --size all` draws All too; an All sample has its own id, never shared with a normal sample.
+- Given a Commander catalogue, the command-line `gauntlet plan`, `play` and `view` commands support a larger sample or all playable decks of the chosen tiers. Sampled decks and game budgets are explicit.
+- Given an active gauntlet run, Deck Lab counts it as busy and holds the sleeping server awake.
+- Given a new test on a deck’s Analysis tab, the benchmark uses the standard sample for its format. Historical results for other samples remain available.
 
-Decided (Matt, 2026-11-03): the page offers runs up to every playable deck of the chosen tiers for Commander (about 201 in the catalogue: 59 core, 110 upgraded, 32 precon), run overnight; 60-card has no All (about 1,280 decks).
-
-Now: built 2026-11-03 alongside E3-S33 ([HISTORY.md](../HISTORY.md#against-popular-decks-first-a-standard-sample-and-a-headline-2026-11-03-e3-s33-e3-s38)). Real overnight throughput isn't measured yet (TODO.md, `FG#4`).
-
-Evidence:
-- `decklab/lib/gauntlet/sample.py`: every, sample_id's `every`; `decklab/lib/forge/gauntlet.py`: draw's `size="all"`
-- `decklab/lib/api/gauntlet_page.py`: SIZES, MAX_SIZE, OVERNIGHT_MINUTES, the budgets' `overnight`
-- `decklab/lib/server_run.py`: _forge_runs_busy (the keep-awake provider)
-- `decklab/web/gauntlet.js`: gtRunTime, gtMinutesWords
-- `decklab/tests/test_gauntlet_sample.py`: test_every_is_all_the_playable_decks_and_has_its_own_id; `test_gauntlet_api.py` (sizes, `all`, overnight, the keep-awake provider), `test_gauntlet_ui.py`
+Evidence: `decklab/lib/forge/cli_gauntlet.py`, `decklab/lib/forge/gauntlet.py`, `decklab/lib/keepawake.py`.
 
 **E3-S39** · Matt · should · M · built
 
 As a deck builder thinking of buying a precon, I want to test a published precon my space doesn't own in Forge against our own decks and popular decks, so that I know whether it's worth buying before I buy it.
 
-- Given a collector chooses a precon from **Try a precon** in Simulate or **Try it in Forge** in Precons we could build, then the trial opens at its tests in Analysis. It is an `idea` in that collection with a `- **Trial:** precon <FILE>` line. Starting the same trial again opens the existing deck.
+- Given a collector chooses a precon from **Try a precon** in the library or **Try it in Forge** in Precons we could build, then the trial opens at its tests in Analysis. It is an `idea` in that collection with a `- **Trial:** precon <FILE>` line. Starting the same trial again opens the existing deck.
 - Given a trial deck, then it's a normal private deck of its space: every deck and Forge-results privacy rule applies unchanged (a viewer outside the space gets the missing deck's 404, a space they can't see the hidden collection's 403), and starting a run follows the simulations setting, whose reason the sheet shows, naming nobody, when this viewer can't start one.
-- Given a precon whose list is too small for the 60-card field and gauntlet (not Commander, under 60 cards), then it can't be tried and the reason is shown.
-- Given a trial deck, then its own field and gauntlet runs play as any deck's, but it's never another deck's field opponent, a Rankings node, a missing card on Shopping or in the shop snapshot, an arrival notice, or a choice in the Build decks or usual-opponents pickers; it stays in the library (a **Trying out** group), the Popular decks board ("Not owned"), Play a matchup's picker and search.
+- Given a precon whose list is too small for the 60-card benchmark (not Commander, under 60 cards), then it can't be tried and the reason is shown.
+- Given a trial deck, its own gauntlet run plays as any deck's. Its missing cards stay out of Shopping, the shop snapshot and arrival notices. The library lists it under **Trying out** and search can find it.
 - Given a trial deck's gauntlet, then its own precon's catalogue copy is left out of its sample, and no house list ever plays or counts games against an identical list.
 - Given a trial deck's Cards tab, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
 
@@ -1371,9 +1248,9 @@ Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#try-a-precon-before-buying-it-
 Evidence:
 - `decklab/lib/decks/trial.py`: parse_trial, format_trial, set_trial, trial_of; `decklab/lib/decks/__init__.py`: list_decks's `trial`; `decklab/lib/decks/edit.py`: set_status
 - `decklab/lib/api/precon_trial.py`: trial_view, start_trial, keep_trial, trials; `decklab/lib/api/precon_coverage.py`: built_list, create_idea, kind_and_cards, why_not_testable; `decklab/lib/api/precons.py`: add_precon's and plan_add's `trials`, _free_title; `decklab/db/inv_collection.py`: the add-precon line; `decklab/lib/feature_routes.py`: the `("precons","trial")` routes
-- `decklab/lib/forge/field.py`: _field, _opponents; `decklab/lib/forge/rankings.py`: _catalog, _without_trials; `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`: _keep, job_key, _answer, run_gauntlet; `decklab/lib/api/gauntlet_board.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
+- `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
 - `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
-- `decklab/web/precon-trial.js` (openTrialSearch, openTrialPrecon, ptrTestingButton, ptrCoverageAction, ptrDeckNotice, ptrKeep, ptrTrialsPart, ptrRetireTrial); `library.js` (the Trying out group), `gauntlet-board.js`, `matchups-overview.js`, `precon-coverage.js`, `deck.js`, `deck-retirement.js` (onRetired), `editor-deckpage.js`, `collection.js`
+- `decklab/web/precon-trial.js`, `library.js` (the Trying out group), `precon-coverage.js`, `deck.js`, `deck-retirement.js`, `collection.js`
 - `decklab/tests/test_precon_trial.py`, `test_precon_trial_exclusions.py`, `test_precon_trial_gauntlet.py`, `test_precon_trial_ui.py`
 
 **E3-S40** · Matt · should · L · built
@@ -1438,22 +1315,12 @@ Built (2026-11-11): Free cards by role supports ordinary casual lists using the 
 
 **E3-S43** · Matt · could · S · built
 
-As the person who runs the gauntlet, I want to see when the popular decks list was built and what a rebuild would change, so that a rebuild never orphans results by surprise.
+As the operator maintaining the outside-opponent catalogue, I want to know when it was built and what rebuilding it would change.
 
-- Given a built catalogue, when I open Testing's Popular decks board or the deck’s Test this deck section, then one muted line reads "Popular decks list built <date>", with its short sha.
-- Given a catalogue older than a stated age, then the line adds a plain note of its age; it never asks for a rebuild.
-- Given a saved catalogue, when I run `python -m decklab.lib.forge gauntlet build`, then before saving it prints how many opponents' lists changed and whether the standard sample would change.
-- Given `gauntlet export FILE` on one PC and `gauntlet import FILE` on another, then the catalogues and saved samples arrive with a verified sha, playable decks are screened again, and no house deck's results are included.
+- Given a built catalogue, the deck’s outside-opponent test shows its build date and short hash. A catalogue at least 90 days old shows its age.
+- Given a previous catalogue, `gauntlet build` reports changed, added and removed opponents and whether the standard sample would change.
 
-Status: partial. Now: the first slice is built (2026-11-10; [HISTORY.md](../HISTORY.md#when-the-popular-decks-list-was-built-and-what-a-rebuild-would-change-2026-11-10-e3-s43-first-slice)): the muted "Popular decks list built <date> (<short sha>)" line on the Popular decks board and a deck's Against popular decks, with its age from 90 days old and never a request to rebuild (`gauntlet_page.catalogue_stamp`, `gtBuiltLine`), and `gauntlet build`'s printed difference before saving and on a dry run (opponents' lists changed, joined, left; whether the standard sample would change: `lib/gauntlet/catalogue.difference`). Left: `gauntlet export FILE` / `gauntlet import FILE` (catalogues and saved samples with a verified sha, playable decks screened again, no house results), which waits for Matt's decision on `FG#4` (copy the development PC's catalogue to the server, or build its own).
-
-Decided (Matt, 2026-11-13): each PC builds its own catalogue (`FG#4` builds the server's with `gauntlet build`), so criterion 4's `gauntlet export`/`import` isn't wanted and is withdrawn; the story is complete with criteria 1-3.
-
-Withdrawn criterion 4 (kept for the record): `gauntlet export FILE` / `gauntlet import FILE` (catalogues and saved samples with a verified sha, playable decks screened again, no house deck's results). It waits for Matt's decision on FG#4: copy the development PC's catalogue to the server, or build its own there. Criteria 1-3 (the built line on the board and Testing tab, the age note from 90 days, and gauntlet build's printed difference) are done.
-
-Gap: the catalogue already records its build date and sha (E3-S28), and E3-S34 explains results a rebuild set aside; there is no export or import yet. From the product review of 2026-11-10. Needs Matt's decision: whether `FG#4` copies the development PC's catalogue to the server or builds its own as planned.
-
-First slice: the date line and the build difference only: the catalogue's `built` date and short sha in `decklab/lib/api/gauntlet_board.py`, drawn in `decklab/web/gauntlet-board.js` and `gauntlet.js`, and the printed difference in `decklab/lib/forge/cli_gauntlet.py`.
+Each PC builds its own catalogue (Matt, 2026-11-13). See the [catalogue design](gauntlet.md).
 
 **E3-S44** · Matt · could · M · built
 
@@ -1488,7 +1355,7 @@ Built (2026-11-11): versioned optional round histograms, strict protocol validat
 
 As a deck builder without statistics training, I want a result to warn me when many of its games stalled or its sample is thin, so that I don't act on a figure that rests on too little.
 
-- Given a matchup where games ending in a time limit, a draw or an error exceed a stated share, when I read it on the page or the command line, then one caution line says so with the split by who went first; its field and gauntlet rows show it too.
+- Given a matchup where games ending in a time limit, a draw or an error exceed a stated share, when I read it on the page or the command line, then one caution line says so with the split by who went first; its gauntlet rows show it too.
 - Given a popular-decks group row below a stated minimum of opponents or games, when shown, then it is muted and says it has too few.
 - Given a token suggestion resting on few games that made the token, when shown, then it says so.
 - Given the popular-decks part, when shown, then it says how many catalogue decks of each colour and style the AI screen left out, and calls its hardest opponents "lowest observed" unless their range clears 50%.
@@ -1504,7 +1371,7 @@ Built (2026-11-11): a declared10% engineering caution threshold adds one stalled
 As Matt, the household admin, I want a run that a restart cut short to be offered back to whoever started it, so that a long run isn't quietly left half played.
 
 - Given runs playing or queued, when `python -m decklab.update` reaches its restart, then it stops with a plain message naming what is busy unless `--force`.
-- Given a field, gauntlet or variant run stopped by a restart or a crash, when its starter next opens Deck Lab, then the run activity icon's details offer "Unfinished run: Play the rest" and Dismiss, only to that starter and only for decks they may still see.
+- Given a supported checkpointed deck test interrupted by a restart or a crash, when its starter next opens Deck Lab, then the run activity icon's details offer "Unfinished run: Play the rest" and Dismiss, only to that starter and only for decks they may still see.
 - Given Play the rest, when pressed, then the original request passes the usual permission and simulations-setting checks and is planned again from the saved games, so nothing is played twice.
 - Given a run that finished or that a person stopped, when its starter returns, then no offer is shown; nothing ever starts by itself.
 
@@ -1533,12 +1400,14 @@ Built (2026-11-11; Matt approved OPEN feature defaults): explicit CLI `--size-ch
 
 As a Commander deck builder, I want to test my deck head to head against the popular builds of its own commander (EDHREC's core and upgraded average decks, and a published precon with the same commander, when the catalogue has them), so that I know whether my take plays better than the common one, without treating those lists as advice.
 
-- Given a Commander deck, when I pick "Same commander" among the deck tests in Analysis, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
-- Given a 60-card deck, then the choice isn't offered and the API refuses it.
+- Given a Commander deck, when the operator selects `--same-commander` with the gauntlet CLI, then the run plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order), core, upgraded and precon alike, not one per commander.
+- Given a 60-card deck, the same-commander option is unavailable.
 - Given a trial deck (E3-S39), then its own precon is never one of its opponents.
-- Given the catalogue holds no deck with that commander, then the choice says so instead of starting an empty run.
+- Given the catalogue holds no matching deck, the operator sees that no opponents are available.
 
 Built (2026-11-12): a Commander deck's Against popular decks offers **Which decks: A balanced sample | Same commander**. Same commander plays every playable catalogue deck whose commanders match the deck's (a partner pair in either order, a double-faced commander by its front face, case ignored), core, upgraded and precon alike, most popular first (`sample.same_commander`, `commander_key`, `commanders_of`; `forge.gauntlet.same_commander`). Its sample id hashes the commander key, so it never matches a balanced or All sample's, and once played it's saved like any other sample. `GET /api/gauntlet?commander=same` and `POST /api/gauntlet/run` read the commanders from the deck's own Commander section, never from the request; any other value, a 60-card deck, a deck without a commander, and a size, colour, style, tier or saved sample sent with it get 400, after a hidden deck's 404. A trial's own precon is left out. With no matching deck the choice says so and is disabled, and a run is refused instead of starting empty. The CLI has `gauntlet plan|play|view <deck> --same-commander`. Tests: `decklab/tests/test_gauntlet_same_commander.py` (20, sample to Node-DOM UI), with the neighbouring gauntlet modules passing. That implementation check used fixtures; live results were qualified separately below.
+
+**Current (2026-12-01).** New deck-page tests use the standard outside opponents. Read previously saved same-commander results in Analysis. The command line still supports `--same-commander`.
 
 Live coverage qualified through HomeOps (2026-11-18, after the replay gate):
 the rebuilt catalogue supplied four matching entries representing three
@@ -1584,9 +1453,9 @@ Built (2026-11-12): `decklab/lib/forge/views.py`'s `clock(games, side)` gives th
 
 **E3-S52** · Matt · should · S · built
 
-As a deck builder reading the Popular decks board, I want to see when games were played but Forge could not give a strength figure, so I can tell whether running more games would answer my question.
+As a deck builder reading the standard outside-opponent result, I want to see when games were played but Forge could not give a strength figure, so I can tell whether running more games would answer my question.
 
-- Given 20 opponents with 100 saved games each and every result flagged as nonmeaningful, then the board and library detail report the played coverage and why the figure is unavailable. They show neither a percentage nor the invitation for an untested list.
+- Given 20 opponents with 100 saved games each and every result flagged as nonmeaningful, then Analysis and the library detail report the played coverage and why the figure is unavailable. They show neither a percentage nor the invitation for an untested list.
 - Given some usable opponents, then the figure still uses only eligible results. A new list with zero games and a list with games in only one seat each get wording that describes their own evidence.
 
 Built (2026-11-20): the Popular decks board, Library detail and deck Testing tab show saved coverage and the reason when a rate is unavailable. Results flagged by Forge, results with games in only one seat and zero-game lists have distinct messages. Mixed samples label the evidence used for the rate. Synthetic fixtures cover the 20-opponent, 2,000-game flagged result. FG#4 owns the engine investigation.
@@ -1625,9 +1494,7 @@ As a player taking a Commander deck to a social night, I want to test it against
 - Given one saved Commander deck I may see, when I choose a lineup, then the preview names three engine-supported published precons and shows their list sources, the games still to play and the estimated time. Starting follows the existing simulation policy and explicit confirmation.
 - Given the run finishes, then its results name the lineup and verified game counts, show the deck's results across the seat rotations and sit beside the other four-player simulations. The existing 1v1 Against popular decks figures stay tied to their own games.
 
-**Gap.** Against popular decks (E3-S28) uses published lists in 1v1. Four-player pods (E9-S11) take four distinct visible saved decks. A player with one deck needs to create the other three in their library to test that lineup.
-
-**First slice.** Offer a curated lineup from the existing catalogue and use the current pod preview, engine admission, rotation and result flow. Check the route, privacy and a representative lineup with fixtures. Qualify an actual run in an approved idle window.
+**Gap.** The published lineup still needs a real, rotated Forge run in an approved idle window. The catalogue and result fixtures cover players with a single saved deck.
 
 **Now (2026-11-21).** Four-player pods offers a published-precon lineup with one saved deck and three stock lists from the Forge-screened catalogue. Review the sources, remaining games and estimate before Start. Saved results include the tested deck's record by starting seat.
 
@@ -4292,18 +4159,13 @@ Evidence:
 
 **E9-S10** · Matt · could · M · built
 
-As a deck builder, I want to compare my Commander deck's strength with the household's other Commander decks in 1v1, so that I can tell whether it's roughly as strong as they are.
+As a deck builder, I want to tell how my Commander deck performed in simulated duels and which results may say little about its strength.
 
-- Given two Commander decks, when I play a matchup, then Forge plays them as 1v1 Commander and the result says Commander results are indicative only.
-- Given a home Commander deck, when I open Against the field, then it is rated against the home Commander decks.
-- Given Forge's AI never casts a deck's commander, when the result shows, then it says the result means nothing for that deck.
+- Given a Commander benchmark on Analysis, it identifies the evidence as 1v1 Commander and names the outside opponents, tested list, game count and uncertainty.
+- Given a saved duel against another visible deck, I can open its results from Analysis.
+- Given Forge could not pilot the deck meaningfully, its result shows why a figure is unavailable.
 
-Pods and bracket fit are E9-S11 and E9-S21.
-
-Evidence:
-- `decklab/web/matchups-results.js`: COMMANDER_WORDS, trustPart, caveatLine
-- `decklab/lib/forge/field.py`: _field
-- `decklab/tests/test_matchups_api.py`: test_commander_decks_play_commander_decks
+The four-player result has its own lineup and seat rotations (E9-S11 and E3-S55).
 
 **E9-S11** · Matt · could · L · partial
 
@@ -4315,7 +4177,7 @@ As a player going to 4-player pods, I want to start a run of 4-player Commander 
 Evidence:
 - `decklab/lib/forge/pods.py`: isolated cold-process samples, shared worker leases, rotated seats, checkpoints and fresh seeds for resumed partial batches
 - `decklab/lib/api/forge_pods.py`: four visible Commander lists, recorded target brackets at most one apart, reviewed list/engine key and normal simulation permissions
-- `decklab/web/forge-pods.js`: Testing's chooser, explicit Check/Start, saved results and guarded progress/Stop
+- `decklab/web/forge-pods.js`: the four-player chooser, explicit Check/Start, saved results and guarded progress/Stop
 - `decklab/lib/api/forge_runs.py`: four-seat coordinator visibility and the shared Forge playing pill
 - `decklab/tests/test_forge_pods.py`, `test_forge_pods_api.py`, `test_forge_pods_integration.py`, `test_forge_pods_ui.py`, `test_run_recovery_pods.py`: disposable fixtures, no real Forge or household records
 
@@ -4365,14 +4227,12 @@ As an experienced space member with my own Commander deck, I want to see my deck
 - Given my deck in my space, when I open its Analysis tab, then I see the Commander rules and the minimum bracket.
 - Given home has made its decks public, when I open a home Commander deck, then I see its list, stats and bracket but not home's owned or missing counts while home's collection is private.
 - Given home's decks are private (the default), when I open a home deck, then it answers as a missing deck.
-- Given my deck, when a Commander matchup or field run has been played, then I can read the result; my field is my own space's decks plus public spaces' decks.
+- Given my deck has Commander duel evidence, I can read the results for visible opponents in Analysis. The standard outside benchmark also works when mine is the only saved deck.
 
 Evidence:
 - `decklab/lib/permissions.py`: sees_deck, sees_inventory
 - `decklab/lib/api/guard.py`: public_deck_spaces, sees_deck
-- `decklab/lib/forge/field.py`: _field
 - `decklab/tests/test_deck_visibility.py`: test_a_member_gets_only_his_own_decks, test_the_switches_extend_it_with_one_set
-- `decklab/tests/test_field_privacy.py`: test_members_field_has_own_and_public_spaces_but_home_field_does_not_auto_add_them
 
 **E9-S18** · Matt · wont · XL · not_wanted
 
@@ -4811,7 +4671,7 @@ Evidence:
 
 As a member with my own space, I want to read the household's decklists, guides, stats and matchups without seeing the home's card counts, so that I know what I might face in games against home's decks while the household's collection stays theirs.
 
-- Given User3 opens a home deck, when the page loads, then he sees the list, How to play, Stats, Practice and Matchups, with no availability banner, card marks, token lines or price table.
+- Given User3 opens a home deck, when the page loads, then he sees the list, How to play and Analysis, with no availability banner, card marks, token lines or price table.
 - Given he opens the library, then home decks show without readiness chips or token lines, and no sleeves or deck boxes appear anywhere.
 - Given he looks for Shopping, the Packing plan or Sleeves & boxes, then they aren't in his navigation, and their APIs answer 403.
 
@@ -4942,20 +4802,14 @@ Decided (Matt, 2026-10-18): remote access requires a configured profile through 
 
 **E10-S23** · User1 · could · S · built
 
-As a member who switches between a phone and a household device, I want my theme and my matchup and field run choices to follow me to whichever device I use, so that Deck Lab looks and behaves the same for me everywhere without setting it up on each device.
+As a member who switches between devices, I want my theme to follow me when I sign in.
 
-- Given User1 picks Dark in the avatar menu on her phone, when she opens Deck Lab as herself on another device, then it is dark there too.
-- Given she changes a matchup's games or mode, when she opens a matchup on another device, then it starts with her choice.
-- Given she picks a field run budget (Quick look, Settle it, Precise), when she opens a field run on another device, then that budget is preselected.
-- Given a setting can't be saved, when she changes it, then a toast says so and the device keeps its local choice.
+- Given User1 chooses Dark on her phone, the same profile sees Dark on another device.
+- Given a setting cannot be saved, the device keeps its local choice and tells the player.
 
-Now: built 2026-10-15 with E3-S09; checks on physical devices are E2-S22's.
+The 1 December retirement of the standalone Simulate page and household field closed their run-choice preferences. Physical device checks remain in E2-S22.
 
-Evidence:
-- `decklab/lib/api/settings.py`: SETTINGS, put_settings
-- `decklab/web/app.js`: changeTheme
-- `decklab/web/field.js`: fvSaveBudget
-- `decklab/lib/api/field_page.py`: default_budget
+Evidence: `decklab/lib/api/settings.py`, `decklab/web/app.js`.
 
 **E10-S24** · Matt · must · M · built
 
@@ -5034,13 +4888,13 @@ Evidence:
 As Matt, I want each space's decks seen only by that space unless it makes them public, so that the household's decks and plans stay ours until we choose to show them, and a member's stay theirs.
 
 - Given home's decks are private, when User5 asks for GET `/api/decks`, then no home deck, product deck or pairing is in it, his library says 'Nothing else is public yet.', and `halves`, `usual_opponents`, `shelf_extras`, `aliases`, `edited`, `revision` and `decks_revision` are worked out over his own decks only.
-- Given he asks for `/api/deck`, `/deck/edit`, `/deck/history`, `/deck/revision`, `/deck/cards`, `/goldfish`, `/api/field`, `/api/opponents`, the cover picker, the rename or retire preview, or POST `/api/deck/check` on `casual/gruul-ramp`, or 'Save as a new deck' from `product/...`, then each answers exactly what a missing id answers (404 "No deck 'casual/gruul-ramp'").
+- Given he asks for `/api/deck`, `/deck/edit`, `/deck/history`, `/deck/revision`, `/deck/cards`, `/goldfish`, `/api/opponents`, the cover picker, the rename or retire preview, or POST `/api/deck/check` on `casual/gruul-ramp`, or 'Save as a new deck' from `product/...`, then each answers exactly what a missing id answers (404 "No deck 'casual/gruul-ramp'").
 - Given he asks for the history or a revision of a retired deck, or posts a restore, whose former space isn't his, then the answer is the same 404, checked before the revision lookup.
 - Given he posts `/api/deck/save`, `/deck/cover` or `/deck/check` naming a home deck, deleted or not, then the answer is the same 404, never a 403, a 409 or a title: the deck rule comes first, then permission, then the conflict.
 - Given the historical games download, then each visible record masks any deck he may not see (E10-S32).
-- Given GET `/api/rankings`, then its rows and ratings are worked out only over decks he may see.
+- Given the library’s outside-opponent test summaries, the list includes only decks he may see.
 - Given GET `/api/matchups`, `?running=1`, `/api/matchup?key=`, `/api/variant?test=` or `/api/variants?id=` for anything with a side he may not see, then nothing of it reaches him (404 for a key, test or id), and `by`, `stopped_by` and `cancelled_by` from other spaces read 'someone'.
-- Given a run, when someone posts stop for a matchup, field run or variant test, then it stops only for an admin, its starter, or an owner of one of its decks (E10-S31), and an admin sees a run he may not see as an anonymous item.
+- Given a supported run, when someone posts Stop, then it stops only for an admin, its starter, or an owner of one of its decks (E10-S31), and an admin sees a run he may not see as an anonymous item.
 - Given home's products, then product and pairing decks go only to home's profiles (owned ones also when home's decks are public), and ordered or preordered products never leave home.
 - Given home's decks are public, then User2 sees them read-only, with Try a change but no Edit, and their counts only if home's collection is public too.
 - Given a wishlist entry whose source is a hidden deck, then the page shows the path, not the deck.
@@ -5061,28 +4915,15 @@ Review note: XL; it was delivered as two halves (the library and deck pages, the
 
 **E10-S31** · Matt · must · L · built
 
-As Matt, I want Forge results, runs and fields to follow the decks' visibility exactly, so that a matchup never shows a list its viewer may not see, and nobody loses results for their own list.
+As a collector, I want each result and run to respect deck visibility so a private deck’s name and list are never revealed through another person’s tests.
 
-- Given a result whose `seen_as` names only a home deck, and User2's deck has the identical list, when User2 opens his deck, then the result shows under his deck, never under the home deck's id or title.
-- Given a deck page, then its matchups, earlier results, per-card stats and "cards the AI can't play" count only results whose both sides the viewer sees.
-- Given User2 runs a field run of his own deck, then its field is his space's decks plus the decks of spaces with decks public; and with nothing public the answer is 400 "There's no other deck in the <format> field for it to play."
-- Given a home deck's field, then it is today's field, the existing field notes still load, and a non-home viewer's view leaves out ordered products and any member they can't see, with the rating fitted only over results they may see.
-- Given the simulations mode is `everyone`, when User5 starts a matchup, field run or variant test, then every side must be his own or public, and a variant's base deck must be in his own space.
-- Given User1 asks to test a change to one of User2's public decks, then `/api/variant/run` answers 403, while a matchup run against it is allowed.
-- Given a run User4 can see, when he posts stop, then it stops only if he started it or one of its decks is his own; given a run he can't see, then the answer is 404; and given Matt, then the pill shows it as 'A run of one of User4's decks' with Stop.
-- Given a starter from another space, then results and runs name them 'someone'.
-- Given the PC's command line, when `python -m decklab.lib.forge field` runs, then it is unchanged.
+- Given the viewer has the same list as a hidden deck, results attributed to the viewer’s own list use its visible identity.
+- Given a deck page, its historical duels, earlier results and per-card statistics include only evidence with visible participants. A four-player result requires visibility of every saved participant.
+- Given a first deck in a personal space, its standard outside benchmark requires no other collector’s decks. Testing a change requires the base deck to belong to the viewer’s space.
+- Given a run the viewer may see, Stop is available to its starter, a participant’s space or an admin. An admin can stop a hidden run through anonymous controls.
+- Given a starter from another space, the run shows no identifying details about that person.
 
-Decided (Matt, 2026-10-13): results take their decks' visibility and are never made public on their own; variant tests only of a deck in the viewer's own space; an admin may stop any run, shown anonymously.
-
-Now: built 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)); no real Forge games were run for it.
-
-Evidence:
-- `decklab/lib/api/forge_runs.py`: _Seen
-- `decklab/lib/api/field_page.py`: _seen_field, stop_field
-- `decklab/lib/forge/field.py`: NO_OPPONENTS
-- `decklab/lib/api/variant_page.py`: _sees_test
-- `decklab/tests/test_forge_privacy.py`: SavedVisibilityTests, StopIdentityTests; `decklab/tests/test_field_privacy.py`: FieldPrivacyTests
+Evidence: `decklab/lib/api/forge_runs.py`, `decklab/lib/api/variant_page.py`, `decklab/tests/test_forge_privacy.py`, `decklab/tests/test_forge_pods_api.py`.
 
 **E10-S32** · Matt · must · M · built
 
@@ -5800,9 +5641,9 @@ Popular decks now separates the average, its range and the coverage behind it. S
 As Matt, I want Deck Lab to look like one app with two densities, casual on the phone and a "lab" on the desktop, so that User1 and the members find it friendly on their phones while I get a dense tool for building, buying and testing decks, and the Forge results that set it apart from collection apps are visible where we already look.
 
 - Given the phone or the iPad in portrait, when any page opens, then it uses the casual density of [visual-design.md](visual-design.md): mana-tinted deck tiles, words for counts and 44 px targets.
-- Given a window 1000 px or wider (the desktop or the iPad in landscape), when the library, a deck page, Matchups, Collection or Shopping opens, then it uses the lab density: a list beside the selected item's detail, mono numerals, and keyboard hints only with a fine pointer; on a touch screen every target stays 44 px.
+- Given a window 1000 px or wider (the desktop or the iPad in landscape), when the library, a deck page, Collection or Shopping opens, then it uses the lab density: a list beside the selected item's detail, mono numerals, and keyboard hints only with a fine pointer; on a touch screen every target stays 44 px.
 - Given either density, then shared accent tokens define action and selection emphasis, deck identity colours remain distinct from actions, and both themes (light and dark) pass 4.5:1 text contrast.
-- Given a tested casual deck, when I read its saved field results on Analysis, then the field win rate, number of games and last-run date appear with the result.
+- Given a tested casual deck, when I read its standard outside-opponent result in Analysis, then the win rate (where available), number of games and last-run date appear with the result.
 - Given the fonts, then Figtree and JetBrains Mono are self-hosted; the page still loads nothing from the internet.
 - Given each rollout slice in visual-design.md section 7, when it ships, then it ships alone on the existing UI kit with its tests, a device check in both themes and UI-KIT.md updated in the same commit.
 
@@ -6173,7 +6014,7 @@ Built (2026-10-29): the ten draft and rebase functions moved byte for byte into 
 As Matt, the household admin, I want to restart Deck Lab from its Settings page, on my phone through decklab.example.com too, so that a "Restart needed" banner doesn't wait until I'm at the PC.
 
 - Given I'm a named home admin and the checkout's code is committed, when I press **Restart Deck Lab…** on Settings' About part and confirm, then the PC runs `homenet restart` and the page reloads once the new server answers.
-- Given Forge matchups, field runs, variant tests or practice hands are running, when I confirm, then I'm told what would stop and must press **Restart anyway**.
+- Given deck tests are running, when I confirm, then I'm told what would stop and must press **Restart anyway**.
 - Given uncommitted application code, an unverifiable version, a server not started in the background on its usual port, or no task or service to start it again, then the restart is refused with why, and nothing stops.
 - Given a member, an admin of another space, a request naming nobody or a script, then there's no control and the API refuses (no script bypass).
 - Given the banner says a restart is needed, then a home admin's banner links to the restart.
@@ -6414,7 +6255,7 @@ Evidence:
 
 As Matt, finding things on Deck Lab, I want to know whether the More menus help or hide things, so that what people use often is in plain sight.
 
-Current entry (2026-12-01): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review box**. More includes Simulate and Help. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
+Current entry (2026-12-01): **Collection** offers **Pack decks**, **Storage map**, **Tokens** and **Sleeves & boxes**. A deck in the collector’s space offers **Build deck** or **Review box**. Help is in More. Deck tests open from Analysis. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
 
 - Given the top bar's More and the deck page's More, when they're reviewed, then each item has a recorded answer: keep it there, move it into plain sight, or remove it, using Settings, Visits for how much pages are opened.
 - Given that review, when Matt has decided, then the agreed moves are made and the reasons are recorded here.

@@ -162,11 +162,7 @@ class TrialGauntletTests(GauntletApiTestCase):
         entry = gauntlet_page.field_page._field_entry(self.forge, TRIAL, "target")[1]
         self.assertNotEqual(gauntlet_page.job_key(entry, SAMPLE, (PRECON,)), gauntlet_page.job_key(entry, SAMPLE))
 
-    def test_the_board_and_library_mark_it(self):
-        board = self.call("matt", gauntlet_board.board_view, "constructed")
-        rows = {row["deck"]["id"]: row for row in board["rows"]}
-        self.assertTrue(rows[TRIAL]["trial"])
-        self.assertFalse(rows["casual/gruul-test"]["trial"])
+    def test_the_library_marks_a_trial(self):
         figure = self.call("matt", library_gauntlet.library_gauntlet_view)
         self.assertTrue(figure["decks"][TRIAL]["trial"])
         self.assertFalse(figure["decks"]["casual/gruul-test"]["trial"])

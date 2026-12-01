@@ -22,7 +22,7 @@ Routes (hash routing, so the server only ever serves index.html):
     #/deck?id=<deck id>&v=target|owned       e.g. id=casual/boros-burn, pairing/cats+vampires
     #/edit?id=<deck id>&v=target|owned       the editor (editor.js)
     #/new[?kind=casual|commander | ?from=<library id>]   a new deck (editor.js)
-    #/matchups[?a=<deck id>&av=target|owned]  "Play a matchup" and every saved result (matchups.js)
+    #/matchups, #/testing and #/simulate      old links open Decks or the selected deck’s Analysis
     #/matchup?a=<id>&av=<v>&b=<id>&bv=<v>     one Forge matchup, or ?key=<key> (matchups.js)
     #/variant?test=<id>                       one test of a change to a deck (variant.js, wave 3)
     #/settings[?part=about]                   simulations, Forge workers and the version: admins (settings.js)
@@ -284,13 +284,24 @@ function drawWho() {
 function parseHash() {
   const raw = location.hash.replace(/^#\/?/, "");
   const q = raw.indexOf("?");
-  let path = (q < 0 ? raw : raw.slice(0, q)) || "library";
+  const path = (q < 0 ? raw : raw.slice(0, q)) || "library";
+  const params = new URLSearchParams(q < 0 ? "" : raw.slice(q + 1));
   // Old game links lead to Help and its historical download. Drop deck and action parameters.
   if (path === "play") return { path: "help", alias: true, params: new URLSearchParams() };
-  // #/testing is Testing's other address (E3-S35): the page stays at #/matchups, where older links go.
-  const alias = path === "testing";
-  if (alias) path = "matchups";
-  return { path, alias, params: new URLSearchParams(q < 0 ? "" : raw.slice(q + 1)) };
+  if (path === "forge-pods" && !params.get("key")) {
+    const id = params.get("deck");
+    if (id) return { path: "deck", alias: true, params: new URLSearchParams({ id, tab: "analysis", part: "pod" }) };
+    return { path: "library", alias: true, params: new URLSearchParams() };
+  }
+  if (["matchups", "testing", "simulate"].includes(path)) {
+    const id = params.get("a") || params.get("deck");
+    if (id) return { path: "deck", alias: true, params: new URLSearchParams({ id, tab: "analysis", part: "matchups" }) };
+    const query = new URLSearchParams();
+    if (params.get("open") === "precon") query.set("open", "precon");
+    else if (params.get("view") === "popular") query.set("sort", "popular");
+    return { path: "library", alias: true, params: query };
+  }
+  return { path, alias: false, params };
 }
 
 function route() {
@@ -344,7 +355,6 @@ function route() {
   if (path === "deck" && params.get("id")) return showDeck(params, token);
   if (path === "edit" && params.get("id")) return showEditor(params, token);
   if (path === "new") return showNewDeck(params, token);
-  if (path === "matchups") return showMatchups(params, token);
   if (path === "forge-pods") return showForgePods(params, token);
   if (path === "matchup" && (params.get("key") || (params.get("a") && params.get("b")))) {
     return showMatchup(params, token);

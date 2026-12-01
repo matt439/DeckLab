@@ -379,11 +379,12 @@ class ShellTests(unittest.TestCase):
 
     def test_optional_tasks_live_in_more_at_both_densities(self):
         routes = _text("core.js")
-        for path in ("matchups", "help"):
+        for path in ("wishlist", "help"):
             self.assertRegex(routes, rf'path: "{path}",[^}}]*nav: "more"')
         for path in ("assembly", "accessories", "tokens"):
             self.assertRegex(routes, rf'path: "{path}",[^}}]*parent: "collection"')
         self.assertNotIn('path: "play",', routes)
+        self.assertNotIn('path: "matchups",', routes)
         self.assertNotIn("nav-wide", _css("shell.css"))
         self.assertNotIn("nav-narrow", _css("shell.css"))
 
@@ -422,7 +423,7 @@ class ShellTests(unittest.TestCase):
 
     def test_the_more_tab_simulations_dot(self):
         self.assertIn(".tab.has-run::after {", _block(_css("shell.css"), SHELL_CASUAL))
-        self.assertIn('more.classList.toggle("has-run", runs.length > 0)', _function(_scripts(), "drawRunsPill"))
+        self.assertIn('more.classList.toggle("has-run", available)', _function(_scripts(), "drawRunsPill"))
 
 
 class DeckColourTests(unittest.TestCase):
@@ -619,7 +620,7 @@ class SimComponentTests(unittest.TestCase):
         self.assertIn("background: var(--ink)", _rule(css, ".range-point"))
         self.assertIn("border-left: 1px dashed var(--ink-4)", _rule(css, ".range-even"))
         self.assertIn("--range-thick: var(--range-h-compact)", _rule(css, ".range-bar-compact"))
-        # A tile's "Forge field" caption is 13 px (4.9), its own token rather than a meta line's 14.
+        # A tile's win-rate caption is 13 px (4.9), its own token rather than a meta line's 14.
         self.assertIn("font-size: var(--fs-wr-caption)", _rule(css, ".wr-caption"))
         self.assertIn("--fs-wr-caption: .8125rem;", _css("tokens.css"))
 
@@ -713,13 +714,13 @@ class SimComponentUiTests(unittest.TestCase):
     def test_the_win_rate_figure(self):
         self.run_js("""
           const rate = {value: 0.613, low: 0.588, high: 0.634};
-          const inline = winRateFigure(rate, {what: "Forge field win rate", tested: "tested 3 days ago"});
+          const inline = winRateFigure(rate, {what: "Forge 1v1 win rate", tested: "tested 3 days ago"});
           assert.equal(inline.getAttribute("class"), "wr wr-inline");
           assert.equal(inline.getAttribute("role"), "img");
-          assert.equal(inline.getAttribute("aria-label"), "Forge field win rate 61 percent, range 59 to 63, tested 3 days ago");
+          assert.equal(inline.getAttribute("aria-label"), "Forge 1v1 win rate 61 percent, range 59 to 63, tested 3 days ago");
           same(inline.children.map((c) => [c.getAttribute("class"), c.textContent]), [["wr-value", "61%"], ["wr-range", "59–63"]]);
           const tile = winRateFigure(rate, {size: "tile"});
-          same(tile.children.map((c) => c.textContent), ["61%", "Forge field"]);
+          same(tile.children.map((c) => c.textContent), ["61%", "Win rate"]);
           const hero = winRateFigure(rate, {size: "hero", games: 3400, rank: {rank: 3, of: 11}});
           assert.equal(hero.tag, "div");
           assert.equal(hero.getAttribute("aria-label"), "Win rate 61 percent, range 59 to 63, 3,400 games, rank 3 of 11");

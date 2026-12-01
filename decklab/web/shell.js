@@ -27,7 +27,6 @@ const ICONS = {
   decks: "M8 3h10a2 2 0 0 1 2 2v13M6 6h9a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z",
   collection: "M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z",
   shopping: "M5 8h14l-1.2 11.1a2 2 0 0 1-2 1.9H8.2a2 2 0 0 1-2-1.9zM9 8V7a3 3 0 0 1 6 0v1",
-  matchups: "M4 8h14m-4-4 4 4-4 4M20 16H6m4-4-4 4 4 4",
   pod: "M7 7h10v10H7zM10 3h4m-4 18h4M3 10v4m18-4v4",
   tokens: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z",
   sleeves: "M7 3h10a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM6 7h12",
@@ -215,7 +214,7 @@ function drawShell() {
     watchTabbarHeight(bar);
   }
   const list = byId("more-list");
-  if (list) clear(list).append(...moreRouteGroups(sheetRoutes));
+  if (list) clear(list).append(...moreRouteGroups(sheetRoutes), runActivityButton());
   syncAccountMenu();
   if (typeof drawGlobalSearch === "function") drawGlobalSearch();
   syncShell();

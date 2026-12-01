@@ -2,6 +2,7 @@
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const {run} = require('./common.js');
+const {deckBenchmark} = require('./deck-benchmark.js');
 
 const HOME = 'commander/woodland-council';
 const PERSONAL = 'user2/commander/woodland-study';
@@ -149,7 +150,7 @@ async function analysis(review, page, profile) {
   return readings;
 }
 
-async function compare(page, keepIdea = false) {
+async function compare(page, {keepIdea = false, testBaseline} = {}) {
   await page.getByRole('button', {name: 'Compare lists', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'Saved list and proposed edit'});
   const table = sheet.getByRole('table');
@@ -172,6 +173,34 @@ async function compare(page, keepIdea = false) {
     const link = await saved.getByRole('link', {name: 'Woodland variation'}).getAttribute('href');
     assert.equal(new URLSearchParams(link.split('?')[1]).get('id'), idea.id);
     await saved.getByRole('button', {name: 'Keep editing'}).click();
+  } else if (testBaseline) {
+    let estimates = 0, starts = 0;
+    await page.route('**/api/variant/estimate?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('id'), HOME);
+      assert.equal(params.get('against'), 'gauntlet');
+      estimates++;
+      return route.fulfill({json: {against:'gauntlet', available:true, opponents:2, default:'quick'}});
+    });
+    await page.route('**/api/variant/run', route => {
+      const {id, version, against, profile, expected_card_sha, mode, list} = route.request().postDataJSON();
+      assert.deepEqual({id, version, against, profile, expected_card_sha, mode},
+        {id:HOME, version:'target', against:'gauntlet', profile:'matt', expected_card_sha:testBaseline, mode:'quick'});
+      assert.equal(list.Deck.find(row => row.name === 'Forest').qty, 93);
+      assert.equal(list.Deck.some(row => row.name === 'Harmonize'), false);
+      assert.equal([...list.Commander, ...list.Deck].reduce((sum,row) => sum + row.qty, 0), 100);
+      starts++;
+      return route.fulfill({status:202, json:{test:{test:'a'.repeat(64)}}});
+    });
+    await sheet.getByRole('button', {name:'Test this change'}).click();
+    const test = page.getByRole('dialog', {name:'Simulate this change'});
+    await test.getByText(/same 1v1 games against 2 decks/).waitFor();
+    assert.equal(estimates, 1);
+    assert.equal(starts, 0);
+    await test.getByRole('button', {name:'Start', exact:true}).click();
+    await test.getByRole('button', {name:'See the test'}).waitFor();
+    assert.equal(starts, 1);
+    await test.getByRole('button', {name:'Keep editing'}).click();
   } else {
     await sheet.getByRole('button', {name: 'Keep editing'}).click();
   }
@@ -208,6 +237,7 @@ run('deck-evaluation', async review => {
     assert.equal(imported.owned.totals.missing, packed.held.length);
     assert.equal(imported.owned.rows.every(row => row.owned === 0), true);
     assert.equal(listText(imported.sections), sourceList);
+    report.first_personal_test = await deckBenchmark(review, context, PERSONAL, 'user2');
     const emptyFindings = await analysis(review, page, 'personal');
     report.personal_missing_after_add = await addPersonalCopy(review, page, context, imported);
     await archives(review, page, false);
@@ -216,13 +246,14 @@ run('deck-evaluation', async review => {
     ({context, page} = await session('matt'));
     await open(review, page, '#/deck?id=' + HOME);
     const homeFindings = await analysis(review, page, 'home');
+    report.home_test = await deckBenchmark(review, context, HOME, 'matt');
     assert.deepEqual(emptyFindings, homeFindings);
     report.identical_findings = homeFindings;
     await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
     assert.equal(await page.getByRole('button', {name: /alternative list|owned-only version/i}).count(), 0);
     await page.getByRole('button', {name: 'Remove Harmonize', exact: true}).click();
     await page.getByRole('button', {name: 'One more Forest', exact: true}).click();
-    report.proposed = await compare(page);
+    report.proposed = await compare(page, {testBaseline:report.home_test.tested_list});
     await page.getByRole('button', {name: 'More ways to save'}).click();
     await post(page, '/api/deck/draft', () => page.getByText('Save draft for later', {exact: true}).click());
     const unchanged = await readDeck(review, context, HOME);
@@ -235,7 +266,7 @@ run('deck-evaluation', async review => {
     await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
     await page.getByRole('button', {name: 'Resume it', exact: true}).click();
     await page.getByRole('heading', {name: 'You picked up the draft kept for later'}).waitFor();
-    assert.deepEqual(await compare(page, true), report.proposed);
+    assert.deepEqual(await compare(page, {keepIdea:true}), report.proposed);
     const idea = await readDeck(review, context, 'commander/woodland-variation');
     assert.equal(idea.summary.status, 'idea');
     assert.equal(idea.sections.Deck.find(row => row.name === 'Forest').qty, 93);

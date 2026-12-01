@@ -71,11 +71,11 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertTrue(result["availability_problem"])
         self.assertTrue(all(row[field] is None for row in result["rows"] for field in AVAILABILITY_FIELDS))
 
-    def saved_view(self):
+    def saved_view(self, viewer_space="home"):
         test = self.summary()
         test.update(looks=[{}], outcome="better", against={"id": support.RED_ID})
         saved = {"test": test, "opponents": [], "verdict": "better", "words": "Fixture verdict"}
-        seen = SimpleNamespace(deck=lambda deck_id: True, sides=lambda sides: True, mask=lambda answer: answer,
+        seen = SimpleNamespace(space=viewer_space, deck=lambda deck_id: True, sides=lambda sides: True, mask=lambda answer: answer,
                                coordinator=lambda job: True, can_stop=lambda job, visible: True)
         return saved, seen
 
@@ -367,7 +367,7 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertEqual((result["omitted"]["queued"], result["omitted"]["references"]), (0, 0))
 
     def test_variant_view_keeps_buying_absent_for_viewers_without_home_records(self):
-        saved, seen = self.saved_view()
+        saved, seen = self.saved_view("user2")
         with mock.patch.object(support.real_forge.variants, "view", return_value=saved), \
                 mock.patch.object(guard, "sees_home_records", return_value=False), \
                 mock.patch.object(variant_buying, "build", side_effect=AssertionError("No buying reader")) as buying:

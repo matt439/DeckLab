@@ -150,6 +150,7 @@ function showLibrary(params, token) {
       return;
     }
     drawLibrary(data, libraryFilters(params));
+    openLinkedPreconTrial(params, token);
   }, { cardWaitAction: () => findAndBuyButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
 }
 
@@ -219,7 +220,6 @@ function drawLibrary(data, filters) {
   libKeys(results, view);
   // The numbers come after the shelf is drawn: their redraw keeps the focused tile, row or link (library-gauntlet.js).
   const refreshKept = () => libRefreshKeepingFocus(results, refresh);
-  libLoadForge(data, refreshKept);
   libLoadGauntlet(data, refreshKept);                   // library-gauntlet.js
   const set = (key, value) => {
     if (!view.current?.()) return;
@@ -760,7 +760,7 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
       deckStatusPill(d),
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-      strength || d.error ? null : deckForgeLine(d) || libGauntletLine(d),
+      strength || d.error ? null : libGauntletLine(d),
       deckTokens(d.tokens),
       kitShown ? null : deckSleeve(d.kit))];
   if (ctx.picking) {
@@ -818,7 +818,7 @@ function deckRow(d, ctx) {
       deckMeta(d)),
     strength ? el("span", { class: "lib-row-strength" }, libStrengthResult(d)) : null,
     el("span", { class: "deck-row-end" }, owned, chip, libBoxMismatch(d)),
-    strength ? null : deckRowForge(d)];
+    strength ? null : libGauntletRowCell(d)];
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
   return el("a", { class: "deck-row", href: ready.href,
@@ -858,80 +858,11 @@ function libDetail(d, ctx) {
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-        d.error ? null : libDetailForge(d),
         d.error || ctx.sort === "popular" ? null : libDetailGauntlet(d),
         deckTokens(d.tokens),
         deckSleeve(d.kit),
         libBoxSelectedNote(d)),
        glance.facts, glance.cards)));
-}
-
-/** The library's Forge numbers (GET /api/library/forge: each casual list's field average and when it was tested,
- * worked out on the PC from the saved games and cached there), fetched once the shelf is drawn and drawn in when
- * they come. Until then, or when they can't be worked out, the Forge lines are left out (never shown as untested). */
-function libLoadForge(data, refresh) {
-  if (!data.decks.some((d) => d.kind === "casual")) return;
-  const profile = state.profile ? state.profile.id : null;
-  const epoch = state.libraryEpoch || 0;
-  api("/api/library/forge").then((answer) => {
-    if (epoch !== (state.libraryEpoch || 0) || profile !== state.profile?.id) return;
-    if (!answer || answer.error) return;
-    state.libraryForge = { profile, decks: answer.decks || {} };
-    refresh();
-  }).catch(() => {});
-}
-
-/** A deck's Forge numbers ({version, rate, partial, counted, of, games, tested}), null for a casual deck with none
- * (not in the field, or not tested), or undefined while they aren't known or for a Commander deck (whose figure is
- * its popular-decks one, libGauntlet). */
-function libForge(d) {
-  const known = state.libraryForge;
-  if (!known || known.profile !== (state.profile ? state.profile.id : null) || d.kind !== "casual") return undefined;
-  return known.decks[d.id] || null;
-}
-
-/** A tile's Forge line (4.1), only when the deck has been tested: the field win rate (mono 16 / 600, "Forge field")
- * and the freshness badge. */
-function deckForgeLine(d) {
-  const n = libForge(d);
-  if (!n || !n.rate) return null;
-  return el("span", { class: "deck-forge" },
-    winRateFigure(n.rate, { size: "tile", what: "Forge field win rate", games: n.games }),
-    freshnessBadge(n.tested, { size: "casual" }));
-}
-
-/** A lab row's Forge field column (4.2): the inline win rate, its range and the freshness; "—" for a casual deck
- * without a field result; a Commander deck's popular-decks figure (library-gauntlet.js); blank while the numbers are
- * on their way. */
-function deckRowForge(d) {
-  if (d.kind === "commander") return libGauntletRowCell(d);      // E3-S36: its popular-decks figure
-  const cell = el("span", { class: "deck-row-forge" });
-  const n = libForge(d);
-  if (n === undefined) return cell;
-  if (!n || !n.rate) {
-    cell.append(el("span", { class: "deck-row-untested", role: "img", "aria-label": "Not tested against the Forge field",
-      text: "—" }));
-    return cell;
-  }
-  add(cell, [winRateFigure(n.rate, { what: "Forge field win rate", games: n.games, barred: true }),
-    rangeBar(n.rate, { compact: true, decorative: true }),
-    freshnessBadge(n.tested, { size: "row", compact: true })]);
-  return cell;
-}
-
-/** The detail pane's Forge field summary (5, Library): the hero figure with its games, the range bar on the 20-80%
- * scale, the freshness, how much of the field it has played, and the way to the deck's field view. */
-function libDetailForge(d) {
-  const n = libForge(d);
-  if (!n || !n.rate) return null;
-  return el("div", { class: "lib-detail-forge", role: "group", "aria-label": "Forge field" },
-    el("p", { class: "lib-detail-label", text: "Forge field" }),
-    el("div", { class: "lib-detail-forge-figure" },
-      winRateFigure(n.rate, { size: "hero", what: "Forge field win rate", games: n.games, barred: true }),
-      freshnessBadge(n.tested, { size: "panel" })),
-    rangeBar(n.rate, { axis: true, decorative: true }),
-    n.partial && n.of ? el("p", { class: "lib-detail-forge-note", text: `Against ${num(n.counted)} of the ${plural(n.of, "deck")} in the field so far.` }) : null,
-    el("a", { class: "btn btn-quiet btn-inline", href: `${deckHref(d.id, n.version)}&tab=analysis&part=field`, text: "Field view" }));
 }
 
 /** The order the lab's rows show in (home first, then each person's; Commander then 60-card; Built, Building,

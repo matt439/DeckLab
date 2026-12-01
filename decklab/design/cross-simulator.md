@@ -1,6 +1,6 @@
 # Check a result with another simulator
 
-Owner of E3-S40 (Matt, 2026-11-09). This is an independent check of a matchup or a card change, not another source of games for the existing Forge ratings.
+Owner of E3-S40 (Matt, 2026-11-09). This is an independent check of a matchup or a card change, not part of the standard outside-opponent benchmark.
 
 ## What the result means
 
@@ -16,7 +16,7 @@ On a deck, open **Analysis → Deck tests → XMage cross-check (1v1)** and choo
 
 The existing deck visibility, simulations mode and stop permissions apply. Every participant must still be visible when reading a job or saved receipt. A private deck is answered exactly like a missing deck, before engine readiness or detailed run errors. No inventory, kit or other private-derived information belongs in a receipt's web answer. A public deck does not grant the right to save a change to it.
 
-Cross-check results live under the gitignored `decklab/data/crosscheck/`, outside Forge's ordinary matchups, field, gauntlet, rankings and card statistics. Reading or installing this feature does not rewrite existing results or database records.
+Cross-check results live under the gitignored `decklab/data/crosscheck/`, separate from Forge’s duel results, outside benchmark and card statistics. Reading or installing this feature does not rewrite existing results or database records.
 
 ## Engine boundary
 

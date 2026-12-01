@@ -324,7 +324,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 /* The Matchups tab's line about earlier-engine games, between Head to head and the AI's limits. */
 .mu-deck-content > .mu-earlier-engine { margin: var(--s-4) 0 0; }
 /* The tests of changes after the field part, as far below it as the deck page's other sections. */
-.fv-section + .vt-tests { padding-top: var(--s-6); }
 
 @media (pointer: coarse) {
   .pair-links .card-link { min-height: var(--tap); }

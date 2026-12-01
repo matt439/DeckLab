@@ -39,12 +39,9 @@ Usage:
 
     # Forge matchups (Milestone 5).
     api.matchups()                        # GET /api/matchups: saved results, runs going, Forge's state
-    api.rankings_view(format="Constructed") # GET /api/rankings: current field lists' ratings and uncertainty
-    api.library_forge_view()                # GET /api/library/forge: each casual list's field average (cached)
     api.matchup(a="casual/gruul-ramp", av="owned", b="casual/izzet-prowess", bv="target")
                                           # GET /api/matchup?a=...&av=...&b=...&bv=...[&profile=matt]
     api.matchup(key="<64 hex>")           # GET /api/matchup?key=...: a saved result by its key
-    api.run_matchup(body)                 # POST /api/matchup/run: start (or join) a run
     api.stop_matchup(body)                # POST /api/matchup/stop: Stop
     api.stop_jobs()                       # the server is stopping: both job runners stop
 
@@ -138,10 +135,8 @@ called as before (from decklab.lib import api; api.<name>). Each part:
     deck_page.py     decks_index(), deck_view() (the space's inventory only for those who may
                      see it)
     practice.py      practice hands: JOBS, goldfish()
-    forge_runs.py    Forge matchups: FORGE_JOBS, matchups(), matchup(), run_matchup(),
+    forge_runs.py    Forge matchups: FORGE_JOBS, matchups(), matchup(),
                      stop_matchup(), stop_jobs(); COORD_JOBS (wave 3's coordinators)
-    field_page.py    the field view (wave 3): field_view(), run_field(), stop_field()
-    library_forge.py the library's Forge line: library_forge_view(), each casual list's cached field average
     library_gauntlet.py the library's popular-decks line (E3-S36): library_gauntlet_view(), the board's
                      cached rows (gauntlet_board.standing), imported when first asked for
     variant_page.py  paired variant tests (wave 3): variant_view(), variant_estimate(),
@@ -242,7 +237,7 @@ COORD_JOBS and STOP_WAIT (forge_runs), _log (common), _read_draft (drafts), and 
 # (the tests use api.jobs).
 from decklab.lib import cards, config, decks, jobs, pool
 
-from . import (card_lookup, carddata, commits, common, deck_page, drafts, editor, field_page, forge_runs, library,
+from . import (card_lookup, carddata, commits, common, deck_page, drafts, editor, forge_runs, library,
                practice, saving, settings, swaps, variant_page, wishlists)
 from .card_lookup import (DID_YOU_MEAN, MAX_PRINTINGS, MAX_SEARCH, REGULAR_SET_TYPES, SEARCH_LIMIT, _PRICE_KEYS,
                           _card_json, _card_printings, _default_printing, _line_json, _lines_json, _newest_nonfoil,
@@ -260,14 +255,11 @@ from .drafts import (MAX_ARCHETYPE, MAX_LINES, MAX_SUGGESTED, _Draft, _blocks_er
                      _rule_warnings, _warnings_json)
 from .editor import (EDITOR_SECTIONS, MAX_PASTE, _ARENA_ABOUT_RE, _file_edit_json, _new_source, _new_title,
                      _offered_sections, _paste_line, check_draft, edit_view, find_cards, parse_list)
-from .forge_runs import (MATCHUP_BAD_KEY, MATCHUP_BUSY, MATCHUP_FAILED, MATCHUP_NO_KEY, MATCHUP_STOPPING,
-                         MATCHUP_WAITING, _MatchupRun, _TodaysLists, _asked, _batching, _deck_matchups, _forge_module,
+from .forge_runs import (MATCHUP_BAD_KEY, MATCHUP_FAILED, MATCHUP_NO_KEY, MATCHUP_STOPPING,
+                         MATCHUP_WAITING, _TodaysLists, _asked, _batching, _deck_matchups, _forge_module,
                          _forge_runner, _games, _item_json, _job_json, _matchup_by_key, _matchup_error, _matchup_games,
                          _matchup_json, _matchup_key, _matchup_lists, _matchup_notice, _running_json, matchup, matchups,
-                         run_matchup, stop_jobs, stop_matchup)
-from .field_page import field_view, run_field, stop_field
-from .rankings import rankings_view
-from .library_forge import library_forge_view
+                         stop_jobs, stop_matchup)
 from .library import (DECK_KINDS, VERSIONS, _deck_sections, _find_summary, _half_title, _load_pool, _scrub_summary,
                       _sort_halves, check_deck_id, is_half)
 from .practice import (RUN_FAILED, _deck_practice, _goldfish_json, _goldfish_module, _job_runner, _practice_saved,

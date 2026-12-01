@@ -40,8 +40,8 @@ USER_AGENT = "DeckLab/0.1 (personal deck tool)"
 # forge_pin pins each worker to one physical core while it plays (the V-Cache cores first);
 # false leaves Windows to place them (for comparing the two).
 # Simulation wave 3 (forge-trial/sim-wave3-contract.md section 17): forge_field_inflight is how many
-# pair runs a field run or a variant test plays at once; forge_variant_margin and
-# forge_variant_margin_one are a variant test's "makes little difference" margins against the field
+# pair runs an opponent set or a variant test plays at once; forge_variant_margin and
+# forge_variant_margin_one are a variant test's "makes little difference" margins against a sample
 # and against one deck (the owner's choice of 2026-10-03); forge_performance_mode and
 # forge_game_patches are battery knobs for the combined run (both true for every real run).
 # forge_decision_log (AI round 1) lists the card names whose AI decisions Forge prints as DLAI| lines

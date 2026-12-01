@@ -4,12 +4,10 @@ Run: python scripts/test_fixtures.py decklab.tests.test_field_exclusion_counts
 """
 import json
 import unittest
-from types import SimpleNamespace
 from unittest import mock
 
 from decklab.lib import decks, inventory
-from decklab.lib.api import field_page
-from decklab.lib.forge import engine, field, field_exclusions as counts, lists, rankings
+from decklab.lib.forge import field, field_exclusions as counts
 from decklab.tests import test_forge_field as fixtures
 
 
@@ -180,47 +178,6 @@ class ActualExclusionTests(fixtures.FieldTestCase):
         with mock.patch.object(observer, "begin", side_effect=KeyboardInterrupt), self.assertRaises(KeyboardInterrupt):
             field._field("Constructed", exclusions=observer)
 
-    def test_one_configuration_read_and_private_names_reused_for_existing_prose(self):
-        self.configure(remove=["casual/alpha"])
-        observer = counts.Observation()
-        with lists.one_snapshot(), mock.patch.object(field, "_simulation_edits", wraps=field._simulation_edits) as read, \
-                mock.patch.object(field, "_field", wraps=field._field) as select:
-            rows, _ = rankings._catalog("Constructed", eng={"kind": engine.KIND_DECKLAB}, exclusions=observer)
-        read.assert_called_once()
-        select.assert_called_once()
-        alpha = next(row for row in rows if row["id"] == "casual/alpha")
-        self.assertEqual(alpha["exclusion"], "Left out by the field configuration.")
-        self.assertEqual(counts.count(observer), 1)
-
-    def test_mixed_legacy_configuration_retains_exclusion_prose_with_unknown_count(self):
-        fixtures._write(self.simulation, json.dumps({"field": {"Constructed": {
-            "remove": ["casual/alpha", 4]}}}))
-        observer = counts.Observation()
-        with lists.one_snapshot():
-            rows, _ = rankings._catalog("Constructed", eng={}, exclusions=observer)
-        alpha = next(row for row in rows if row["id"] == "casual/alpha")
-        self.assertEqual(alpha["exclusion"], "Left out by the field configuration.")
-        self.assertIsNone(counts.count(observer))
-
-    def test_ranking_visibility_gates_counts_even_without_field_options(self):
-        self.configure(remove=["casual/alpha", "casual/gamma"])
-        observer = counts.Observation(lambda name: name != "casual/gamma")
-        with lists.one_snapshot():
-            rows, _ = rankings._catalog("Constructed", observer.visible,
-                                        eng={"kind": engine.KIND_DECKLAB}, exclusions=observer)
-        self.assertNotIn("casual/gamma", {row["id"] for row in rows})
-        self.assertEqual(counts.count(observer), 1)
-
-    def test_ignored_selector_observer_has_unknown_count_and_no_second_config_read(self):
-        observer = counts.Observation()
-        with mock.patch.object(field, "_field", return_value=([], [])) as select, \
-                mock.patch.object(field, "_simulation_edits", side_effect=AssertionError("Second read")), \
-                lists.one_snapshot():
-            rows, _ = rankings._catalog("Constructed", eng={}, exclusions=observer)
-        select.assert_called_once()
-        self.assertIsNone(counts.count(observer))
-        self.assertTrue(all(row["exclusion"] != "Left out by the field configuration." for row in rows))
-
     def test_field_rating_adds_count_in_a_copy_only_when_a_rating_exists(self):
         self.configure(remove=["casual/gamma"])
         original_rating = {"value": 1000, "rank": 1, "of": 2}
@@ -232,7 +189,7 @@ class ActualExclusionTests(fixtures.FieldTestCase):
         with mock.patch.object(field, "_rating", return_value=(None, {})):
             self.assertIsNone(field.view(self.entry("casual/alpha"))["rating"])
 
-    def test_factory_and_property_errors_keep_field_and_rankings_results_usable(self):
+    def test_factory_and_property_errors_keep_field_results_usable(self):
         with mock.patch.object(counts, "Observation", side_effect=ValueError("constructor")), \
                 mock.patch.object(field, "_rating", return_value=({"value": 1000}, {})):
             self.assertIsNone(field.view(self.entry("casual/alpha"))["rating"]["manual_excluded"])
@@ -247,26 +204,9 @@ class ActualExclusionTests(fixtures.FieldTestCase):
         self.assertEqual(counts.removals(BrokenProperties()), ())
         for value in (True, -1, 1001, "2", float("nan")):
             self.assertIsNone(counts.count(type("BrokenValue", (), {"count": value})()))
-        with mock.patch.object(rankings, "_catalog", return_value=([], [])), \
-                mock.patch.object(field, "_bt_data", return_value={}), \
-                mock.patch.object(rankings, "_historical", return_value={}), \
-                mock.patch.object(engine, "read_only_today", return_value={"kind": engine.KIND_DECKLAB, "complete": True}):
-            self.assertIsNone(rankings._view("Constructed", None, None)["manual_excluded"])
 
 
 class BoundedExclusionTests(unittest.TestCase):
-    def test_hidden_opponent_removes_rating_and_its_manual_count_together(self):
-        seen = SimpleNamespace(deck=lambda name: name == "casual/visible", historical=lambda name: True)
-        original = {"opponents": [{"id": "casual/visible", "games": 200}, {"id": "casual/hidden"}],
-                    "rating": {"rank": 1, "manual_excluded": 3}, "average": {"value": 0.5},
-                    "notes": ["Hidden details"], "last_run": None}
-        answer, fields, whole = field_page._seen_field(original, original["opponents"], seen)
-        self.assertFalse(whole)
-        self.assertIsNone(answer["rating"])
-        self.assertNotIn("manual_excluded", json.dumps(answer))
-        self.assertEqual([row["id"] for row in fields], ["casual/visible"])
-        self.assertEqual(original["rating"]["manual_excluded"], 3)
-
     def test_broken_unavailable_and_fallback_cannot_escape_metadata_dispatch(self):
         class BrokenObserver:
             __slots__ = ()

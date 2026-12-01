@@ -8,7 +8,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 PREPARE = "const realRecoveryPoll=pollRunRecovery;\n" + SETUP + r'''
   pollRunRecovery=realRecoveryPoll;as('matt',false);location.hash='#/deck?id=casual/test';routeToken++;
-  const offer=()=>({id:'a'.repeat(32),kind:'field',title:'Unfinished field run: Fixture deck',created:'2026-11-11T01:00:00Z',
+  const offer=()=>({id:'a'.repeat(32),kind:'gauntlet',title:'Unfinished benchmark: Fixture deck',created:'2026-11-11T01:00:00Z',
     may_resume:true,why_not:null,link:'#/deck?id=casual%2Ftest'});
   const body=el('div');document.body.append(body);runsPill.details={body,hash:location.hash,close(){body.remove();}};
   runsPill.unfinished=[offer()];runsPill.running=[];runsPill.recoveryAvailable=true;
@@ -37,6 +37,19 @@ class RecoveryUiTests(unittest.TestCase):
           assert.equal(writes[0].options.wakeHop,false);assert(writes[0].options.signal);assert.equal(editor,draft);
           same(editor.typed,['KEEP']);assert.equal(runsPill.unfinished.length,0);assert(toasts.length);
           assert(reads.every(row=>row.options.poll===true&&row.options.wakeHop===false));
+        ''')
+
+    def test_pod_and_paired_offers_open_the_exact_results_without_hiding_other_recovery(self):
+        self.run_js(r'''
+          const key='a'.repeat(64);
+          const rows=[offer(), {...offer(), id:'b'.repeat(32),kind:'pods',link:'#/forge-pods?key='+key},
+            {...offer(), id:'c'.repeat(32),kind:'variant_more',link:'#/variant?test='+key}];
+          const answer={available:true,unfinished:rows};
+          assert(recoveryAnswer(answer));api=async()=>answer;
+          pollRunRecovery(true); await flush();paint();
+          same(body.querySelectorAll('a').map(a=>a.getAttribute('href')),rows.map(r=>r.link));
+          rows[1].link='#/forge-pods?key=invalid';
+          assert(!recoveryAnswer(answer));assert.equal(writes.length,0);
         ''')
 
     def test_disabled_changed_plan_cannot_resume_and_dismiss_never_reloads_or_starts_work(self):

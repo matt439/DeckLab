@@ -1,10 +1,4 @@
-/* Deck Lab's matchup screens (matchups.js and its parts; runs-pill.js): the Matchups home's opponent table
-   and cards, the play sheet, the pair page (verdict first), the deck page's Matchups part, per-card numbers and the
-   top bar's run activity's slot. The win-rate figures, range bars, freshness badges and flags are
-   sim-ui.css's (sim-ui.js).
-
-   Built on components.css (.btn, .box, .chart, .legend, .segmented, the tables, .progress) and
-   deck.css (.deck-section). Phone first; then 600 (tablet), 1000 (desktop, iPad landscape) and 1600 (QHD). */
+/* Saved Forge results, deck Analysis and run progress. */
 
 /* ---------------------------------------------------------------- bars */
 
@@ -18,26 +12,6 @@
 
 .mu-group { margin-top: var(--s-5); }
 .mu-group > h2 { display: flex; align-items: baseline; gap: var(--s-2); }
-.mu-view { flex: none; }
-.mu-rankings { max-width: 64rem; margin-top: var(--s-3); }
-.mu-ranking-group { margin-top: var(--s-4); }
-.mu-ranking-group h3 { margin-bottom: var(--s-2); }
-.mu-ranking-list { list-style: none; padding: 0; margin: 0; }
-.mu-ranking-row {
-  display: grid; grid-template-columns: minmax(0, 1fr) max-content;
-  gap: var(--s-1) var(--s-3); padding: var(--s-3) 0; border-bottom: 1px solid var(--border);
-}
-.mu-ranking-name, .mu-ranking-score { display: grid; align-content: start; gap: var(--s-1); min-width: 0; }
-.mu-ranking-name > a { display: inline-flex; align-items: center; min-height: var(--tap); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
-.mu-ranking-score { text-align: right; max-width: 16rem; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.mu-ranking-row .sub { font-size: var(--fs-sm); color: var(--ink-2); }
-.mu-rank-position { font-size: var(--fs-fig-mid); line-height: var(--lh-tight); font-weight: var(--fw-semibold); }
-.mu-ranking-score .status { justify-self: end; }
-.mu-ranking-reasons { grid-column: 1 / -1; margin: var(--s-1) 0 0; font-size: var(--fs-sm); }
-@media (max-width: 399px) {
-  .mu-ranking-row { gap: var(--s-1) var(--s-2); }
-  .mu-ranking-score { max-width: 10.5rem; font-size: var(--fs-sm); }
-}
 .mu-list {
   list-style: none;
   display: grid;
@@ -92,132 +66,9 @@
 /* A pair page with no result yet: Play (or the run going) in the result's place (matchups-detail.js). */
 .mu-pair-run { min-width: 0; }
 
-/* ------------------------------------------------------------ the Matchups home */
-
-/* The heading and the format switch together, at the matrix's start (not across the page from it). */
-.mu-home-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin-bottom: var(--s-3); }
-.mu-home-head h2 { margin: 0; }
-.mu-home-head .mu-view { min-width: 0; max-width: 100%; }
-.mu-home:has(.gb) .mu-home-head { max-width: 64rem; }
-.mu-home > .empty { margin: var(--s-3) 0; }
-
-/* The selected list's field and latest test are separate from saved pairs, which may use other lists. */
-.mu-selected-summary { display: grid; gap: var(--s-3); margin-bottom: var(--s-4); }
-.mu-selected-panel { min-width: 0; padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-panel); background: var(--surface); }
-.mu-selected-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); }
-.mu-selected-head h3 { margin: 0; }
-.mu-selected-list { margin: var(--s-2) 0 var(--s-3); }
-.mu-selected-content > :last-child { margin-bottom: 0; }
-.mu-selected-summary .vt-test-item { flex-wrap: wrap; }
-.mu-selected-summary .vt-test-link { min-width: 0; }
-@media (min-width: 1000px) {
-  .mu-selected-summary { grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); }
-}
-
-/* One selected deck's opponents: casual cards below 1000 px, a real table in the mouse lab and
-   a list of whole-row links in the touch lab. Both representations share one sorted data model. */
-.mu-home-body { max-width: 100rem; }
-.mu-deck-field { max-width: 30rem; margin-bottom: var(--s-3); }
-
-/* The deck picker (deck-picker.js): a field-sized button showing the chosen deck's picture, name and pips, and a
-   popover listbox of decks drawn the same way. The option under the arrow keys or the pointer is --hover with an
-   accent edge; the chosen one is in --accent-strong. Pictures fall back to the deck's tint (library.css). */
-.deck-pick-wrap { position: relative; }
-.deck-pick-button {
-  display: flex; align-items: center; gap: var(--s-2); width: 100%;
-  min-height: var(--input-h); padding: var(--s-1) var(--s-3);
-  border: 1px solid var(--border-strong); border-radius: var(--r-field);
-  background: var(--surface); color: var(--ink);
-  font: inherit; font-size: var(--fs-input); text-align: left; cursor: pointer;
-}
-.deck-pick-button:focus-visible { outline: 2px solid transparent; border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-halo); }
-.deck-pick-button[aria-expanded="true"] { border-color: var(--accent); }
-.deck-pick-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.deck-pick-caret {
-  margin-left: auto; width: 8px; height: 8px; flex: none;
-  border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: translateY(-2px) rotate(45deg);
-}
-.deck-pick .deck-pick-art { flex: none; width: 36px; height: 25px; }
-.deck-pick-pips { flex: none; }
-.deck-pick-list {
-  position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 4px);
-  max-height: min(60vh, 26rem); overflow-y: auto;
-  margin: 0; padding: var(--s-1); list-style: none;
-  background: var(--surface); color: var(--ink);
-  border: 1px solid var(--border); border-radius: var(--r-row); box-shadow: var(--shadow-2);
-}
-.deck-pick-list:focus-visible { outline: none; }
-.deck-pick-option {
-  display: flex; align-items: center; gap: var(--s-2); min-height: var(--btn-h);
-  padding: 2px var(--s-3); border-radius: var(--r-sm); cursor: pointer;
-}
-.deck-pick-option.is-active { background: var(--hover); box-shadow: inset 0 0 0 1px var(--accent-line); }
-.deck-pick-option[aria-selected="true"] { color: var(--accent-strong); font-weight: var(--fw-bold); }
-@media (forced-colors: active) {
-  .deck-pick-option.is-active { outline: 2px solid Highlight; outline-offset: -2px; }
-}
-.mu-opponent-table { display: none; }
-.mu-opponent-links {
-  list-style: none; padding: 0; margin: 0;
-  display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: var(--s-3);
-}
-.mu-opponent-row {
-  display: grid; align-content: start; gap: var(--s-2); height: 100%; min-height: var(--tap);
-  padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-panel);
-  background: var(--surface); color: var(--ink); text-decoration: none;
-}
-.mu-opponent-name { min-width: 0; overflow-wrap: anywhere; font-weight: var(--fw-semibold); }
-.mu-opponent-row .mu-opponent-name { font-size: var(--fs-row); font-weight: var(--fw-bold); }
-.mu-opponent-flags { display: inline-flex; flex-wrap: wrap; gap: var(--s-1); }
-.mu-opponent-flags:empty { display: none; }
-.mu-opponent-row.is-older { border-style: dashed; border-color: var(--border-strong); }
-.mu-opponent-row.is-older .range-bar { opacity: .7; }
 .mu-key-swatch {
   width: 18px; height: 14px; border-radius: var(--r-sm); display: inline-block;
   background: var(--surface-2); outline: 1.5px dashed var(--ink-2); outline-offset: -1.5px;
-}
-@media (min-width: 1000px) and (pointer: fine) {
-  .mu-opponent-table { display: block; }
-  .mu-opponent-links { display: none; }
-  .mu-opponent-table table { background: var(--surface); }
-  .mu-opponent-table th:nth-child(2), .mu-opponent-table th:nth-child(3) { width: 7rem; text-align: right; }
-  .mu-opponent-table th:nth-child(4) { width: 12rem; }
-  .mu-opponent-table th:nth-child(5) { width: 6rem; text-align: right; }
-  .mu-opponent-table th:nth-child(6) { width: 15rem; }
-  .mu-opponent-table .mu-opponent-name { display: inline-flex; align-items: center; }
-  .mu-opponent-table .range-bar { min-width: 0; }
-  .mu-opponent-table tr.is-older > * { border-bottom-style: dashed; border-bottom-color: var(--border-strong); }
-  .mu-opponent-table tr.is-older .range-bar { opacity: .7; }
-  .mu-opponent-flags:not(:empty) { margin-right: var(--s-1); }
-}
-@media (min-width: 1000px) and (pointer: coarse) {
-  .mu-opponent-links { grid-template-columns: 1fr; gap: 0; border: 1px solid var(--border); border-radius: var(--r-panel); overflow: hidden; }
-  .mu-opponent-row {
-    grid-template-columns: minmax(0, 1fr) minmax(12rem, 20rem) minmax(12rem, 16rem);
-    align-items: center; min-height: var(--row-h); padding: var(--s-2) var(--s-3);
-    border: 0; border-bottom: 1px solid var(--divider); border-radius: 0;
-  }
-  .mu-opponent-links > li:last-child .mu-opponent-row { border-bottom: 0; }
-  .mu-opponent-row .mu-opponent-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-row); }
-  .mu-opponent-row:focus-visible { outline-offset: -3px; }
-  .mu-opponent-row:active { background: var(--accent-soft); }
-  .mu-opponent-row.is-older { border-bottom: 1px dashed var(--border-strong); }
-}
-
-/* ------------------------------------------------------------ the play sheet and the run choice */
-
-.mu-play .sub { color: var(--ink-2); font-size: var(--fs-sm); }
-.mu-picker { display: grid; gap: var(--s-4); }
-.mu-pick { display: grid; gap: var(--s-2); min-width: 0; margin: 0; padding: 0; border: 0; }
-.mu-pick legend { padding: 0; margin-bottom: var(--s-2); font-weight: var(--fw-bold); }
-.mu-pick select { width: 100%; }
-.mu-pick .segmented { display: flex; width: 100%; }
-.mu-pick .segmented > * { flex: 1 1 0; }
-.mu-pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
-.mu-pair select { width: 100%; }
-.mu-kind-note { margin: var(--s-3) 0 0; }
-@media (min-width: 600px) {
-  .mu-picker { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .mu-modes { margin: var(--s-4) 0 var(--s-1); min-width: 0; }
 .games-label { display: block; margin-bottom: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); font-weight: var(--fw-semibold); }
@@ -417,9 +268,6 @@
   .mu-pair-run + .mu-decks .mu-sides { margin-top: 0; }
 }
 
-/* A commander the AI never casts makes the result uninformative; words remain, its figures fade. */
-.mu-opponent-row.is-muted .mu-barline, .mu-opponent-table tr.is-muted .wr { opacity: .7; }
-
 /* Independent simulator scores retain all columns in a local, keyboard-scrollable region.
    The result panel and native selects must not impose their min-content width on a phone. */
 #sec-crosscheck, .cc-content, .cc-result { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
@@ -433,11 +281,4 @@
 .cc-table table.data td { white-space: nowrap; }
 @media (min-width: 600px) {
   .cc-controls { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
-}
-
-/* The position, its uncertainty and the modelled rating follow the list name on casual screens. */
-@media (max-width: 999px) {
-  .mu-ranking-row { grid-template-columns: minmax(0, 1fr); }
-  .mu-ranking-score { text-align: left; max-width: none; }
-  .mu-ranking-score .status { justify-self: start; }
 }

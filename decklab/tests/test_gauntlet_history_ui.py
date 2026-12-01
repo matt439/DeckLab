@@ -52,6 +52,33 @@ class GauntletHistoryUiTests(unittest.TestCase):
           assert(node.querySelector('.gt-history').querySelector('h3').textContent==='Earlier lists');
         """)
 
+    def test_earlier_opponent_samples_open_the_frozen_list_even_without_todays_catalogue(self):
+        self.run_js("""
+          const earlier='b'.repeat(64),sid='sample:fedcba987654';
+          api=async(path)=>{
+            calls.push(path);
+            const q=new URLSearchParams(path.split('?')[1]);
+            if(q.get('archive')==='samples')return {samples:[{list_sha:earlier,sample:sid,versions:['owned'],
+              games_added:40,runs:1,matchups:1,when:'2026-10-10T03:00:00'}]};
+            if(q.get('archive')===sid && q.get('list_sha')===earlier)return {opponents:[
+              {title:'Old precon',card_sha:sha,engine:'old-build',games:100,rate:{value:.45,low:.35,high:.55}}],
+              unavailable:0};
+            return base({catalogue:null});
+          };
+          const node=await draw();
+          assert.equal(calls.length,1);
+          const archive=node.querySelectorAll('details').find(n=>n.querySelector('summary')?.textContent==='Earlier outside tests');
+          archive.open=true;archive.fire('toggle');await settle();
+          assert.equal(calls.length,2);
+          const sample=archive.querySelector('details');
+          assert(sample.textContent.includes('List ID bbbbbbbb'));
+          assert(sample.textContent.includes(listName('owned')));
+          sample.open=true;sample.fire('toggle');await settle();
+          assert(sample.textContent.includes('Old precon'));
+          assert(sample.textContent.includes('100 games'));assert(sample.textContent.includes('old-build'));
+          assert.equal(calls.length,3);assert.equal(writes.length,0);
+        """)
+
     def test_each_list_and_step(self):
         self.run_js("""
           const node=await draw();

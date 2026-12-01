@@ -103,22 +103,26 @@ opens the archived list on Cards. Its substitution note, handwritten availabilit
 estimate survive the edit. A reader of the public deck sees the old cards and published
 substitution write-up. The collector keeps the post-list note and archived availability
 table. Adding one missing card to the personal collection reduces its deck's shortage by
-one on the next visit.
+one on the next visit. The personal collector tests their first deck against the two
+outside opponents in the fixture. The same walkthrough at home follows the former
+Simulate bookmark back to the deck. Both collectors review the game estimate, start
+and stop the benchmark, read its retained results and open an interrupted request
+from **Active and unfinished runs**. Browser intercepts answer the engine requests.
 
-The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
+The opt-in `phone-workflows` suite exercises Deck Cards, packing, paired Forge test results
 and the game history download at 393px in light and 320px in dark, including
 200% root-font stress. It checks that a public deck with private inventory shows
 its list without a substitutes lookup. Synthetic missing lines cover absent art,
 two printings in different sections and separate viewer and substitute targets.
 The packing walkthrough opens and changes a selection, then visits a fixture with
-no eligible decks. The board retains row measurements and native estimate review.
+no eligible decks. The paired test shows the stopping point, matched opponents and the reason an opponent was omitted.
 The download walkthrough opens an old game bookmark and Help, then reads the JSON
 file from both participating accounts and checks their access to the mixed duel.
 It opens the household venue notes from a Commander deck and checks the same
 public deck as a member of another collection.
 Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
 
-The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises a paired Forge result, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, four-player results, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
@@ -177,7 +181,7 @@ are synthetic; no final order, queue change or retailer fetch is allowed. Phone
 and enlarged-text screenshots require visual inspection.
 
 `--check` does not start any application processes. `--smoke` captures a desktop
-board in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
+paired result in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
 cases (12 cases total); the editor suite still runs its complete interaction
 sequence. `--suite` selects one suite.
 The opt-in 38-case `composition` suite adds populated Commander and casual Cards tabs,
@@ -199,19 +203,21 @@ themes, including enlarged text. Exact, capped, partially unknown and wholly
 unknown anonymous work summaries must fit their containers. Responses are
 intercepted; no run is started or stopped and no household data is read.
 
-The opt-in `forge-pods` suite checks native four-deck selection, reviewed Check
-and Start requests, global run progress, simulation-policy guidance and complete
+The opt-in `forge-pods` suite opens the pod chooser on a Commander deck, checks that
+the selected deck keeps its seat, and chooses three opponents. It checks reviewed
+Check and Start requests, global run progress, simulation-policy guidance and complete
 or partial win shares at phone, tablet and desktop widths in both themes. Every
 pod response is intercepted in the browser: no Forge game or inventory/state
 write reaches the fixture. Screenshots still need visual inspection, and this
 does not qualify real Forge or physical devices.
 
-The opt-in `crosscheck` suite exercises the new second-simulator section on the
-Testing tab, in light and dark at phone, tablet and desktop widths. Ready saved
+The opt-in `crosscheck` suite exercises the XMage cross-check on the deck's Analysis
+tab, in light and dark at phone, tablet and desktop widths. Ready saved
 results, an unavailable engine, running and partial games, failed reads and
 loading states use explicitly intercepted synthetic responses. It checks that
 the collapsed section makes no request, the opponent picker remains usable and
-the two scores stay separate. No engine or database write is made; these
+the two scores stay separate. Opening an earlier receipt shows its frozen opponent,
+list ID, completed games and unfinished games. No engine or database write is made; these
 captures qualify rendering only, not native XMage behavior or device acceptance.
 
 The opt-in 58-case `shell-layout` suite measures header siblings, search form/input,
@@ -303,8 +309,7 @@ script can also be invoked by its full path from another working directory.
 
 The capture matrix uses both themes and DPR 2:
 
-- Popular decks with complete, partial, changed-list, older-engine and unreadable
-  synthetic rows at 1440px, 320px and a short 393×700 viewport.
+- A completed paired test with its overall difference, range and stopping point at 1440px, 320px and a short 393×700 viewport.
 - Failed/running variant results, a member result, and failed/stale pair results.
 - Receipt Pictures at exactly 429, 430, 999 and 1000 CSS pixels, independently
   with fine and coarse pointer emulation. One local checkbox is selected to
@@ -319,10 +324,10 @@ The capture matrix uses both themes and DPR 2:
   guide focus and sticky clearance, plus desktop Back/Forward, in both themes.
 
 Capture and composition measurements include bounded element text, typography,
-spacing and board/editor row allocations. Absent samples remain null; they are
+spacing and editor row allocations. Absent samples remain null; they are
 not evidence about an element's appearance. The matrices retain explicit viewport,
 pointer and theme settings, including the existing QHD root enlargement.
-Native board/receipt help disclosures are opened and closed through their summaries
+Native paired-test and receipt help disclosures are opened and closed through their summaries
 after each PNG, retaining the local receipt selection. Coarse receipt recovery must
 measure at least 44px; root-font editor identity/printing must retain at least 80%
 of the row width. These bounded assertions do not qualify every page or device.
@@ -381,8 +386,7 @@ available for other work throughout a headless run.
 
 The checked-in JSON adapters are deliberately invented renderer inputs. Scores,
 ordering and repeated explanatory prose are not evidence about production results.
-Some board Details destinations are not seeded, pair deep detail is sparse, and a
-failed variant retains illustrative result rows. These cases exercise renderer
+Pair detail is sparse and a failed variant retains illustrative result rows. These cases exercise renderer
 branches; do not report those adapter choices as application defects.
 
 The synthetic identity transport lets ordinary own-space permission checks run,

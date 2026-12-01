@@ -25,7 +25,7 @@ Refused (why_not, and POST's 409, in plain words naming nobody) when:
 - the checkout has uncommitted application changes, or its version can't be checked
   (AGENTS.md: commit before restarting), since the new server would run them;
 - a restart was asked for in the last RESTART_GRACE seconds.
-Forge matchups, field runs, variant tests, simulator checks and practice hands in progress are "busy": the POST
+Forge matchups and deck tests, simulator checks and practice hands in progress are "busy": the POST
 answers 409 with them unless "anyway", as they stop (keeping the games they finished).
 Migrations are never applied here: `python -m decklab.db migrate` stays on the PC.
 """
@@ -126,7 +126,7 @@ def _busy():
     if matchups:
         out.append(f"{matchups} Forge matchup{'s' if matchups != 1 else ''} playing or waiting")
     if coordinated:
-        out.append(f"{coordinated} field run{'s' if coordinated != 1 else ''} or variant test{'s' if coordinated != 1 else ''}")
+        out.append(f"{coordinated} Forge deck test{'s' if coordinated != 1 else ''}")
     if hands:
         out.append(f"{hands} practice-hand run{'s' if hands != 1 else ''}")
     if checks:
