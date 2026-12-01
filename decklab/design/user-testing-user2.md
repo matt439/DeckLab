@@ -38,7 +38,6 @@ Once his device is confirmed, cross out the device notes in section 3 that don't
 | Deck change (T5) | A test deck in his space, status `idea`, with a title that says so, such as "Test deck (to delete)". Best made by User2 himself with **New deck** on Decks, as a warm-up. If Matt makes it beforehand (with his agreement): `python -m decklab.db deck new casual <slug> --space user2 --from FILE`, its text with an empty owned-vs-needed table, then `deck tables user2/casual/<slug> --reprice --apply`, since a deck without that table blocks his space's table refreshes | A real change he's been meaning to make to one of his decks | Afterwards, the deck's More, **Retire deck…** (only for a deck that isn't built). History keeps every revision. |
 | Collection quantity (T6) | One fewer or one more of a card, then change it back | A count that really is wrong | Set the count back in the same sheet. Going to 0 means **Remove…** instead. |
 | Wishlist (T7) | A card he doesn't want | A card he does want | Remove it from the Wishlist (it has an Undo). |
-| Game (T8) | A practice record, cancelled with **Undo** before the 8-second toast runs out. He must stay on the page until he has tapped Undo: locking the phone or leaving the app while "Saving the game…" shows saves it at once, and it can't be undone | A game he really played (safer) | I found no way to delete a saved game on the page. Agree beforehand which it is. |
 
 Agreed: ______________________________________________
 
@@ -85,9 +84,9 @@ Success: the count shown for that card changes to the new number.
 Success: the "… is on your wishlist" message, and the card shows on the list.
 > **For Matt (don't read out):** the Wishlist is under More. "Find a card to add" needs at least 2 letters, then **Add**. It searches by name only.
 
-**T8. Record a game.** *(adapt)* "Record [a game you played recently / a practice game we'll cancel] with one of your decks."
-Success: "Game saved." and the game shows under Played games. For a practice record, he cancels it with **Undo** instead, staying on the page until he has tapped it.
-> **For Matt (don't read out):** Game log is under More, or on the deck page's More. One of the decks must be his; the opponent's deck can be anyone's, and that list is long. The other player defaults to "Opponent", which can be renamed under More details. The buttons are "User2 won", "Opponent won" and "Draw", and a "Saving the game…" toast with Undo shows for 8 seconds. If he locks the phone or leaves the app while it's showing, the game is saved at once and can't be undone. For a practice record, ask him to stay on the page until he has tapped Undo, or prefer option B (a real game).
+**T8. Find your past games.** "Where would you go to get a copy of the game records available to you?"
+Success: he finds **Download game history (JSON)** in Help. He can stop there or download the file privately. An empty history is a valid result.
+> **For Matt (don't read out):** More → Help → Game history. Observe whether he finds the download and understands whose history it contains. Let him keep the contents private.
 
 **T9. Search with a filter.** "Find your creatures with vigilance. Now narrow that to a colour of your choice. Now just one mana value, you pick." Optional: "Now find creatures with vigilance that you don't own yet."
 Success: he gets a grid of his creatures with vigilance in his chosen colour, then his chosen mana value, and judges whether they fit (an empty grid is fine when that's the right answer).
@@ -200,7 +199,7 @@ One block per task, with room to write under each line. Leave every result blank
 - Impact (blocks / needs help / minor friction): ____
 - Follow-up (story id, new story, or none): ____
 
-**T8 Game: "Game saved." and listed (or undone)**
+**T8 Game history download found**
 
 - Outcome (U / H + help step / N): ____
 - Observed (tagged, with where):<br><br>

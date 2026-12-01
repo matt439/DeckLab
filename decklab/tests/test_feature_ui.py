@@ -72,20 +72,20 @@ class FeatureUiTests(unittest.TestCase):
           // The nine-button row is gone: the shell's nav (core.js's ROUTES) has every page, under one name each.
           for(const name of ['Accessories','Plan decks','Played games','Activity']) assert(!main.textContent.includes(name), name);
           same([...navRoutes('main'), ...navRoutes('more')].map(r => r.label),
-            ['Decks','Collection','Shopping','At the table','Simulate','Pack decks together','Tokens',
+            ['Decks','Collection','Shopping','Simulate','Pack decks together','Tokens',
               'Sleeves & boxes','Wishlist','Changes & undo','Help']);
           assert.equal(main.querySelector('#filter-readiness').value,'ready');
           let seen=[];
           showCollection=()=>seen.push('collection'); showAssembly=()=>seen.push('assembly');
-          showPlay=()=>seen.push('play'); showHistory=()=>seen.push('history'); showReceipt=()=>seen.push('receipt');
+          showHistory=()=>seen.push('history'); showReceipt=()=>seen.push('receipt');
           showAccessories=()=>seen.push('accessories'); showTokens=()=>seen.push('tokens');
           showActivity=()=>seen.push('activity');
           editor=null;
-          for(const hash of ['#/collection','#/assembly','#/play','#/history?id=casual/a','#/receipt?order=a',
+          for(const hash of ['#/collection','#/assembly','#/history?id=casual/a','#/receipt?order=a',
                              '#/accessories','#/tokens','#/activity']) {
             location.hash=hash; route();
           }
-          same(seen,['collection','assembly','play','history','receipt','accessories','tokens','activity']);
+          same(seen,['collection','assembly','history','receipt','accessories','tokens','activity']);
           // #/testing opens Simulate (#/matchups) at the canonical address with its query kept.
           const replaced=[];history.replaceState=(s,t,url)=>replaced.push(url);
           let shown=null;showMatchups=(params)=>{shown=params.get('view');};

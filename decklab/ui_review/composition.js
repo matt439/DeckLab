@@ -74,11 +74,11 @@ async function measure(page) {
       bodyFont: getComputedStyle(document.body).fontSize,
       title: document.querySelector('#main h1')?.textContent,
       elements: Object.fromEntries(['.deck-page-head','.deck-title-row','.deck-avail','.deck-meta','.deck-top',
-        '.deck-tabs','.deck-overview-played','.deck-played','.lib-detail','.lib-detail-body',
+        '.deck-tabs','.lib-detail','.lib-detail-body',
         '.lib-detail h2','.lib-glance-facts','.lib-key-cards','.deck-row-main','.deck-row-title','#sec-guide']
         .map(selector => [selector, box(document.querySelector(selector))])),
       typeSamples: ['#main h1', '.deck-section h2', '.deck-section h3', '.deck-meta', '.deck-avail',
-        '.deck-tabs a', '.deck-overview-played', '.deck-played', '.lib-detail h2', '.lib-detail h3',
+        '.deck-tabs a', '.lib-detail h2', '.lib-detail h3',
         '.lib-glance-facts', '.lib-key-cards', '.deck-row-title', '.deck-row .deck-availability',
         '.deck-card-title', '.deck-group h2', '.deck-group h3', '.btn-primary', '.btn-quiet',
         '#main input:not([type="checkbox"],[type="radio"],[type="hidden"])', '.nav-item', '.tabbar a',
@@ -86,7 +86,6 @@ async function measure(page) {
       headings: [...document.querySelectorAll('#main h1,#main h2,#main h3')].map(n => n.textContent.trim()),
       libraryRows: document.querySelectorAll('.deck-row,.deck-card').length,
       selected: document.querySelector('.lib-detail')?.dataset.id,
-      playedText: document.querySelector('.deck-overview-played')?.textContent.trim(),
       stateText: [...document.querySelectorAll('#main .load-failed,#main .box-crit,#main .empty')].map(n => n.textContent.trim()),
       links: [...document.querySelectorAll('#main a')].slice(0, 30).map(n => ({ text: n.textContent.trim(), href: n.getAttribute('href') })),
     };
@@ -119,8 +118,6 @@ run('composition', async review => {
         ready: '.deck-tabs', width:393, height:700, coarse:true, theme });
       specs.push({ name: `commander-guide-393-${theme}`, route: routes.commander_guide,
         ready:'#sec-guide', width:393, height:700, coarse:true, theme, scrollTo:'#sec-guide' });
-      specs.push({ name: `commander-history-393-${theme}`, route: routes.commander,
-        ready:'.deck-overview-played', width:393, height:700, coarse:true, theme, scrollTo:'.deck-overview-played' });
       specs.push({ name: `library-filter-empty-393-${theme}`, route:routes.populated_library + '&q=NoSuchSyntheticDeck',
         ready:'.empty', width:393, height:700, coarse:true, theme });
       specs.push({ name: `library-failed-1470-${theme}`, route:routes.populated_library,
@@ -128,7 +125,7 @@ run('composition', async review => {
     }
   }
   review.report.expected_captures = specs.length;
-  review.report.scope = 'Invented populated Commander, casual with no history, empty idea and multi-deck library; no final writes, real-art or device acceptance.';
+  review.report.scope = 'Invented populated Commander, casual deck, empty idea and multi-deck library; no final writes, real-art or device acceptance.';
   for (const spec of specs) {
     let context, page;
     const result = { spec, status:'failed', page_errors:[], http_errors:[] };

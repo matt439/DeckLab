@@ -199,8 +199,6 @@ class RouteAccessTests(PermissionTestCase):
                   "revision": "1", "sha256": "b" * 64, "format": "commander", "row": "1"}
         if route[:1] == ("activity",):
             params["id"] = "1"
-        if route in (("play", "sideboard-preview"), ("play", "sideboard-tests")):
-            params["id"] = RECORD
         if route in (("deck", "edhrec"), ("deck", "wishlist")):
             params.pop("space")
         if route == ("rankings",):
@@ -218,11 +216,8 @@ class RouteAccessTests(PermissionTestCase):
                   "file": "TestDinos_TST", "title": "Fixture", "kind": "casual", "action": "edit",
                   "ids": ["fixture-notice"], "rows": [], "fields": {}, "expect": {}, "fingerprint": "b" * 64,
                   "list": {"Deck": [{"name": "Llanowar Elves", "qty": 4}]}, "key": "b" * 64,
-                  "samples": [], "changes": [], "record": {"id": RECORD}, "result": "a", "seats": [], "row": {}}
-        values.update(mode="pod", game_version=2, test="b" * 64,
-                      holder=DECK, field="sleeves", holder_sha256="b" * 64,
-                      seats=[{"seat_id": name, "type": "deck", "player": "Fixture", "deck": selected}
-                             for name in ("s1", "s2", "s3")])
+                  "samples": [], "changes": [], "record": {"id": RECORD}, "row": {},
+                  "mode": "include", "test": "b" * 64, "holder": DECK, "field": "sleeves", "holder_sha256": "b" * 64}
         return values.get(key)
 
     def probe(self, method, route, who, access_class, *, source_id=1, legacy_path=None):
@@ -244,8 +239,6 @@ class RouteAccessTests(PermissionTestCase):
                 body["expected_key"] = "b" * 64
         if access_class == "profile" and who is not None:
             body["profile"] = "user3"     # another profile's state, not the caller's own notices
-        if route[:1] == ("play",):
-            body["id"] = RECORD
         if route[:1] == ("activity",):
             body["id"] = source_id
         if route[:1] == ("accessories",):
@@ -312,7 +305,7 @@ class RouteAccessTests(PermissionTestCase):
                     self.assertNotIn(PRIVATE, json.dumps(answer))
                     strict = access_class in {"admin", "home-admin", "inventory", "inventory-edit", "draft", "deck", "deck-edit", "deck-run"}
                     strict |= access_class == "home-records" and who in (None, "user2")
-                    strict |= method == "POST" and access_class in {"play", "accessories"}
+                    strict |= method == "POST" and access_class == "accessories"
                     if strict and status not in (403, 404):
                         failures.append((method, path, who, status, answer, bool(observed)))
                     # This backend has no supported inventory inverse for a game audit. Its fixed

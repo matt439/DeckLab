@@ -18,7 +18,7 @@ from decklab.lib.api import receipts
 from decklab.tests.test_api import ApiTestCase, _write
 from decklab.tests.test_collection_edit import CollectionEditTestCase, USER2
 from decklab.tests.test_inventory_privacy import CARD, R_BUILT
-from decklab.tests.test_play_records import MixedFixture, encoded
+from decklab.tests.game_history_fixtures import MixedFixture
 from decklab.tests.test_workspace_ui import NODE, WEB, RUNNER
 
 ACTOR = state.Actor("test", "a test", source="test")
@@ -185,7 +185,7 @@ class PublicPoolProjectionTests(CollectionEditTestCase):
         elves = next(row for row in answer["owned"]["rows"] if row["name"] == "Llanowar Elves")
         self.assertEqual(elves["on_the_way_from"], [[None, 2]])
         with self.as_("user2"), mock.patch.object(editor, "_load_pool", return_value=p):
-            draft = editor.check_draft(encoded({"profile": "user2", "id": "casual/gruul-test"}))
+            draft = editor.check_draft(json.dumps({"profile": "user2", "id": "casual/gruul-test"}).encode())
         self.assertIsNotNone(draft["owned"])
         for secret in ("Secret product", "hidden-id", "magic/orders"):
             self.assertNotIn(secret, json.dumps(draft["availability"]))
@@ -216,35 +216,22 @@ class PublicGameTests(MixedFixture, ApiTestCase):
     def test_games_publication_is_independent_from_decks_and_sideboard_plans(self):
         publish(self.box.state, "user2", "games")
         with access.viewing("matt"):
-            games, plans, answer = self.seen()
-        self.assertEqual(games, {self.home, self.mixed, self.members_game})
-        self.assertEqual(plans, {self.home_plan})
-        public = next(entry for entry in answer["games"] if entry["record"]["id"] == self.members_game)
-        self.assertTrue(all(side["hidden"] and "sections" not in side for side in public["record"]["sides"]))
-        self.assertEqual(public["can"], {"sides": [False, False], "result": False, "delete": False})
-        self.assertEqual(public["record"]["updated_by"], "someone")
+            answer = play.play_history_download()
+        self.assertEqual({game["id"] for game in answer["games"]}, {self.home, self.mixed, self.members_game})
+        self.assertEqual({plan["id"] for plan in answer["sideboards"]}, {self.home_plan})
+        public = next(record for record in answer["games"] if record["id"] == self.members_game)
+        self.assertTrue(all(side["hidden"] and "sections" not in side for side in public["sides"]))
+        self.assertEqual(public["updated_by"], "someone")
         self.assertNotIn("User2 Elves", json.dumps(public))
         self.assertNotIn("User3 Elves", json.dumps(public))
         self.assertNotIn("A private note.", json.dumps(public))
 
-    def test_public_game_is_read_only_before_its_sha_is_checked(self):
-        publish(self.box.state, "user2", "games")
-        record = self.box.state.play_get("games", self.members_game)
-        payload = {"profile": "matt", "id": self.members_game, "sha256": "0" * 64, "preview": True,
-                   **{key: record[key] for key in ("date", "sides", "result", "notes")}}
-        before = self.box.state.changes()
-        with access.viewing("matt"):
-            self.assertApiError(403, lambda: play.save_game(encoded(payload)))
-        self.assertEqual(self.box.state.changes(), before)
-
-    def test_home_page_naming_nobody_gets_only_public_games(self):
+    def test_home_visitor_download_includes_only_public_games(self):
         publish(self.box.state, "user2", "games")
         with access.answering(False), access.viewing(None):
-            games, plans, answer = self.seen()
-        self.assertEqual(games, {self.mixed, self.members_game})
-        self.assertEqual(plans, set())
-        self.assertEqual(answer["lists"], [])
-        self.assertTrue(all(entry["record"] is not None for entry in answer["games"]))
+            answer = play.play_history_download()
+        self.assertEqual({game["id"] for game in answer["games"]}, {self.mixed, self.members_game})
+        self.assertEqual(answer["sideboards"], [])
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")

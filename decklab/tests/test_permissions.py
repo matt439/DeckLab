@@ -62,7 +62,6 @@ class DeckTests(unittest.TestCase):
         self.assertFalse(permissions.can(USER2, "deck.edit", HERS, script=True))
         self.assertTrue(permissions.can(USER2, "deck.edit", USER2S, script=True))
         self.assertFalse(permissions.can(USER1, "deck.create", {"space": "home", "player": "user"}, script=True))
-        self.assertFalse(permissions.can(USER1, "play.record", [HIS, EITHER], script=True))
 
     def test_a_home_member_changes_the_home_decks_played_by_them(self):
         self.assertTrue(permissions.can(USER1, "deck.edit", HERS))
@@ -96,25 +95,6 @@ class DeckTests(unittest.TestCase):
         self.assertTrue(permissions.can(USER2, "deck.create", {"space": "user2"}))
         self.assertFalse(permissions.can(USER2, "deck.create", {"space": "home", "player": None}))
         self.assertFalse(permissions.can(USER2, "deck.create", {"space": "user3"}))
-
-    def test_play_records_need_one_of_their_decks(self):
-        self.assertTrue(permissions.can(USER1, "play.record", [HIS, HERS]))
-        self.assertFalse(permissions.can(USER1, "play.record", [HIS, EITHER]))
-        self.assertTrue(permissions.can(USER2, "play.record", [HIS, USER2S]))
-        self.assertFalse(permissions.can(USER2, "play.record", [HIS, USER3S]))
-        self.assertFalse(permissions.can(USER2, "play.record", []))
-        # An admin records only games with one of his own space's decks (E10-S29).
-        self.assertFalse(permissions.can(MATT, "play.record", [USER2S, USER3S]))
-        self.assertTrue(permissions.can(MATT, "play.record", [EITHER, USER2S]))
-        self.assertTrue(permissions.can(None, "play.record", [USER2S, USER3S], script=True))
-
-    def test_a_member_picked_at_home_cant_record_a_game_of_two_home_decks(self):
-        # The write rule matches the Game log's read rule (sees_play_record): User2 would be refused
-        # seeing such a game, so he can't save one either, at home as through the tunnel (E10-S03).
-        for local in (False, True):
-            self.assertFalse(permissions.can(USER2, "play.record", [HIS, HERS], script=local))
-            self.assertTrue(permissions.can(USER2, "play.record", [HIS, USER2S], script=local))
-        self.assertTrue(permissions.can(None, "play.record", [HIS, HERS], script=True))
 
 
 class OtherActionTests(unittest.TestCase):
@@ -351,7 +331,7 @@ class ActivityScopeTests(unittest.TestCase):
 
 
 class PlayRecordTests(unittest.TestCase):
-    # Who sees a game or sideboard plan (the Game log, and the play_record rows on the Activity page).
+    # Who sees a game or sideboard plan (the historical download and the play_record rows on the Activity page).
     HOME_GAME = ["casual/gruul", "commander/giada-angels"]
     MIXED = ["casual/gruul", "user2/casual/elves"]
     MEMBERS = ["user2/casual/elves", "user3/commander/goblins"]

@@ -516,8 +516,8 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.request(fixture, "/api/profiles/matt/wishlist", status=403)
                 self.assertEqual(self.request(fixture, "/api/me")["profile"], "user2")
 
-    def test_populated_composition_uses_real_deck_and_game_readers(self):
-        from decklab.ui_review.fixture import HOME, review_fixture
+    def test_populated_composition_and_scoped_history_download(self):
+        from decklab.ui_review.fixture import MEMBER, review_fixture
         from decklab.ui_review.composition_data import COMMANDER, EMPTY
 
         with tempfile.TemporaryDirectory() as parent:
@@ -526,12 +526,11 @@ class ReviewFixtureTests(unittest.TestCase):
                 commander = self.request(fixture, f"/api/deck?id={COMMANDER}&omit=matchups")
                 self.assertEqual(commander["summary"]["kind"], "commander")
                 self.assertEqual(sum(line["qty"] for rows in commander["sections"].values() for line in rows), 100)
-                self.assertEqual(commander["played"]["games"], 3)
-                self.assertEqual(commander["played"]["last"], "2000-01-05")
-                self.assertEqual(commander["played"]["since"]["changes"], [])
+                self.assertNotIn("played", commander)
                 self.assertGreaterEqual(len(commander["guide"]["sections"]), 2)
-                casual = self.request(fixture, f"/api/deck?id={HOME}&omit=matchups")
-                self.assertEqual(casual["played"]["games"], 0)
+                history = self.request(fixture, "/api/play/download")
+                self.assertEqual([game["date"] for game in history["games"]], ["2000-01-02"])
+                self.assertNotIn(MEMBER, json.dumps(history))
                 empty = self.request(fixture, f"/api/deck?id={EMPTY}&omit=matchups")
                 self.assertFalse(any(empty["sections"].values()))
                 index = self.request(fixture, "/api/decks")

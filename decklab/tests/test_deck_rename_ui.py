@@ -198,7 +198,7 @@ class DeckRenameUiTests(unittest.TestCase):
             canonicalDeckAddress('casual/new-deck');assert.equal(parseHash().params.get('id'),'casual/new-deck');
             for(const [key,value] of [['v','owned'],['tab','cards'],['filter','missing'],['revision','4']]) assert.equal(parseHash().params.get(key),value);
           }
-          location.hash='#/play?id=casual%2Ftest';canonicalDeckAddress('casual/new-deck');assert.equal(parseHash().params.get('id'),'casual/test');
+          location.hash='#/activity?id=casual%2Ftest';canonicalDeckAddress('casual/new-deck');assert.equal(parseHash().params.get('id'),'casual/test');
         """)
 
     def test_old_and_current_drafts_are_a_choice_and_neither_changes_without_confirmation(self):

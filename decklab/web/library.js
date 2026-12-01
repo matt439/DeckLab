@@ -14,8 +14,8 @@ selection. Products stay tiles in both.
 Decks are grouped by whose they are: the home decks first, then each person's (their own space, lib/spaces.py),
 by name, in a part that folds away; within each, Commander then 60-card (kind "casual"). Products (sealed decks, read only)
 come last, folded until opened (remembered on this device). The filters (whose decks, format, status,
-colour identity, archetype, availability) and the sort (Ready first, Recently changed, Least recently played (1v1), Strongest vs
-popular decks, Name) are kept in the address; on a phone they're
+colour identity, archetype, availability) and the sort (Ready first, Recently changed, Strongest vs popular
+decks, Name) are kept in the address; on a phone they're
 behind a "Filter" sheet. Title search stays in sight, with its query in the address too. "Mine" is the
 decks Played by the visitor at home, or a person's own decks.
 
@@ -26,7 +26,7 @@ plays each deck. Nothing here runs at load.
 */
 "use strict";
 
-const LIB_SORTS = { ready: "Ready first", recent: "Recently changed", played: "Least recently played (1v1)",
+const LIB_SORTS = { ready: "Ready first", recent: "Recently changed",
   popular: "Strongest vs popular decks", name: "Name" };
 // The deck kinds' groups, in the order they show (decided 2026-10-27: Commander first).
 const LIB_KIND_ORDER = ["commander", "casual"];
@@ -470,16 +470,8 @@ function libTime(at) {
   return Number.isFinite(t) ? t : -Infinity;
 }
 
-/** How long ago a deck was last played, to sort by (E1-S27): never played smallest, then the oldest game first;
- * a deck whose games couldn't be read last. */
-function libPlayedRank(d) {
-  if (!d.played) return [2, ""];
-  return d.played.last ? [1, d.played.last] : [0, ""];
-}
-
 /** decks sorted by the library's sort: Ready first (built, then ready, waiting, fewest missing, unknown),
- * Recently changed (newest edit first, never-edited last), Least recently played (no 1v1 games first, then the oldest
- * last game, libPlayedRank) or Name; by title within a tie. */
+ * Recently changed (newest edit first, never-edited last), Strongest vs popular decks, or Name. */
 function sortDecks(decks, sort) {
   const title = (a, b) => (a.title || a.id).localeCompare(b.title || b.id);
   const keyed = decks.map((d) => ({ d, r: deckReadiness(d) }));
@@ -494,10 +486,6 @@ function sortDecks(decks, sort) {
     if (sort === "popular") {
       const ga = libGauntletRank(a.d), gb = libGauntletRank(b.d);
       return ga[0] - gb[0] || ga[1] - gb[1] || ga[2] - gb[2] || title(a.d, b.d);
-    }
-    if (sort === "played") {
-      const [ra, la] = libPlayedRank(a.d), [rb, lb] = libPlayedRank(b.d);
-      return ra - rb || la.localeCompare(lb) || title(a.d, b.d);
     }
     return title(a.d, b.d);
   });
@@ -782,14 +770,6 @@ function deckMeta(d, person) {
   return parts.length ? factLine("deck-meta", parts) : null;
 }
 
-/** The visible physical 1v1 games (E1-S27). The Commander line-up also counts pods. */
-function deckPlayed(d, showEmpty = true) {
-  const p = d.played;
-  if (!p || d.error) return null;
-  return p.games && p.last ? factLine("deck-played", [`Last 1v1 game ${p.last}`, plural(p.games, "game")])
-    : showEmpty ? el("span", { class: "deck-played", text: "No 1v1 games recorded yet" }) : null;
-}
-
 function libBoxMismatch(d) {
   const words = "missing" in d && !d.error && assembledMismatch(d.assembled);
   return words ? el("span", { class: "deck-box-mismatch", text: words }) : null;
@@ -822,7 +802,6 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
       deckStatusPill(d),
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-      compact && ctx.sort !== "played" ? null : deckPlayed(d, ctx.sort === "played"),
       strength || d.error ? null : deckForgeLine(d) || libGauntletLine(d),
       deckTokens(d.tokens),
       kitShown ? null : deckSleeve(d.kit))];
@@ -921,7 +900,6 @@ function libDetail(d, ctx) {
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
-        deckPlayed(d, ctx.sort === "played"),
         d.error ? null : libDetailForge(d),
         d.error || ctx.sort === "popular" ? null : libDetailGauntlet(d),
         deckTokens(d.tokens),

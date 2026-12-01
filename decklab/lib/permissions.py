@@ -25,8 +25,8 @@ The rules:
   no profile's rights and sees only what's open to everyone;
 - an admin writes only in his own space (E10-S29, private by default): every
   deck there (any Played by), new decks there, its collection and tokens,
-  play records with one of its decks, and its decks' tables; with home's
-  admin-only actions below when that space is home. The admin role opens
+  and its decks' tables. A home admin can also take the home-only actions
+  below. The admin role opens
   nothing in another space: Matt asks Claude, and the command line still
   writes every space;
 - a member may change:
@@ -37,7 +37,6 @@ The rules:
   - the collection and tokens of their own space, home's included for a
     home member (User1 changes home's as Matt can, E10-S43);
   - their own wishlist and settings (an admin those of his own space's profiles too);
-  - play records that involve at least one deck they can change;
   - the owned-vs-needed tables of decks they can change;
 - accessories: each home profile its own and the shared ones, and a
   person with their own space their own (E8-S25)
@@ -105,16 +104,13 @@ the broad system scope, with those per-row privacy filters still applied.
 Through the tunnel with no profile, or at home naming nobody without script
 proof, no private activity is shown.
 
-The Game log's records (real games and sideboard plans, GET /api/play and
-the play_record rows on the Activity page) are seen by sees_play_record:
-a script naming nobody sees every one; anyone else, an admin included
-(E10-S29: the admin role opens no other space), only those with one of
-their own space's decks in them (a game's two
-sides, a plan's deck only: E10-S32), so Matt and User1 see every game with
-a home deck and a member only the games and plans of their own decks,
-never the household's (inside a game they see, api/play_records.py names a
-side of a deck they may not see only by its space, decision G); a request naming nobody that isn't a script
-(at home or through the tunnel) sees none. A deck id that can't be read counts only for those who see every one.
+The historical download (GET /api/play/download) and Activity use
+sees_play_record. A space's profiles see games involving its decks and
+sideboard plans for its own decks. A Public games switch also lets other
+viewers download those games. Plans remain private and only the recording
+space sees its notes. Deck visibility determines which captured lists the
+download includes. Public games do not widen Activity. Admins follow the
+same rules. A script naming nobody sees every record.
 
 The decks are read by space (sees_deck, E10-S30): a deck is seen only by
 the profiles of its own space (home's, product decks and Beginner Box
@@ -137,7 +133,6 @@ Actions and their targets:
     "deck.create"      {"space": ..., "player": ...}; a None player means the
                        route fills in the profile's plays_as
     "tables.update"    a deck, as for deck.edit
-    "play.record"      the decks of the game (an iterable of decks)
     "collection.edit"  a space id
     "tokens.edit"      a space id
     "storage.edit"     a space id: its storage setup (E8-S25), as collection.edit (its own people)
@@ -181,7 +176,7 @@ SPACE_ACTIONS = ("collection.edit", "tokens.edit", "storage.edit")
 OWN_ACTIONS = ("wishlist.edit", "settings.edit")
 ADMIN_ACTIONS = ("receipts.apply", "products.edit", "orders.edit", "postage.edit", "pricing.edit")
 ACTIONS = (DECK_ACTIONS + SPACE_ACTIONS + OWN_ACTIONS + ADMIN_ACTIONS
-           + ("accessories.edit", "deck.create", "play.record", "run", "run.start", "run.stop",
+           + ("accessories.edit", "deck.create", "run", "run.start", "run.stop",
               "simulations.edit", "commander_night.edit", "members.edit", "field.edit", "server.restart"))
 RUN_MODES = ("everyone", "admins", "paused")    # the simulations setting (lib/api/simulations.py)
 RUNS_PAUSED = "Simulations are paused for now, while the PC is busy. Saved results still show; try again later."
@@ -316,7 +311,7 @@ def sees_play_record(profile, deck_ids, *, script=False, space_of=None, public=f
     space_of(deck_id) is a deck id's space, None when it
     can't be read (by default lib/spaces.py's split_deck_id); a deck id that
     can't be read, or isn't text, counts only for those who see every one.
-    The Game log (GET /api/play) and Activity both use it, with their own scope."""
+    The historical download and Activity both use it, with their own scope."""
     if not profile and script:
         return True
     if space_of is None:
@@ -368,7 +363,7 @@ def _deck_space(deck_id):
 
 
 def _deck_reason(profile, deck):
-    """None when profile may change deck (deck.edit, tables.update, a play record's side):
+    """None when profile may change deck (deck.edit, tables.update):
     a deck of its own space; at home, an admin any home deck and a member those Played by
     them. An admin's role opens no other space's decks (E10-S29)."""
     space = _get(deck, "space") or HOME
@@ -464,11 +459,6 @@ def reason(profile, action, target=None, *, script=False):
         if plays_as and plays_as != EITHER and player in (None, plays_as):
             return None
         return "A home deck you add is played by you."
-    if action == "play.record":
-        decks_ = list(target or ())
-        if any(_deck_reason(profile, d) is None for d in decks_):
-            return None
-        return "A game you record needs one of your decks in it."
     if action in SPACE_ACTIONS:
         # Its own space's, home's for a home member too (E10-S43); an admin no other (E10-S29).
         what = {"collection.edit": "collection", "tokens.edit": "tokens", "storage.edit": "storage setup"}[action]

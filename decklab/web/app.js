@@ -14,7 +14,7 @@ Routes (hash routing, so the server only ever serves index.html):
     #/shopping                            shared purchases and deliveries
     #/accessories                         sleeves, deck boxes and playmats (accessories.js)
     #/tokens                              physical token and reminder cards (tokens.js)
-    #/collection, #/assembly, #/play      the shared collection, packing plan and played games
+    #/collection, #/assembly              the shared collection and packing plan
     #/history?id=<deck id>                a deck's saved versions
     #/compare?a=<id>&b=<id>[&av=&bv=]     two decks' stats side by side (compare.js)
     #/activity                            who changed what in Deck Lab's database (activity.js)
@@ -122,9 +122,6 @@ function closeAllSheets() {
   closeAssemblySheets();
   closeProductStorageSheets();
   closeTokenPlanSheets();
-  if (typeof closePlayDeleteSheets === "function") closePlayDeleteSheets();
-  if (typeof closeLifeCounter === "function") closeLifeCounter();     // life-counter.js: its game stays kept
-  if (typeof closePodLifeCounter === "function") closePodLifeCounter();
   closeAccessorySheets();
   closeReceiptSheets();
   closeWishlistSheets();
@@ -218,7 +215,7 @@ function backFromAway() {
   session.remove("hiddenAt");
 }
 
-/** Fetch the viewer's current archive on click, even on a filtered history page or before a home profile is chosen. */
+/** Download the current viewer’s permitted records from Help or the home profile chooser. */
 function gameHistoryDownload() {
   const profile = state.profile, token = routeToken, hash = location.hash;
   const message = el("span", { class: "sub", role: "status" });
@@ -289,6 +286,8 @@ function parseHash() {
   const raw = location.hash.replace(/^#\/?/, "");
   const q = raw.indexOf("?");
   let path = (q < 0 ? raw : raw.slice(0, q)) || "library";
+  // Old game links lead to Help and its historical download. Drop deck and action parameters.
+  if (path === "play") return { path: "help", alias: true, params: new URLSearchParams() };
   // #/testing is Testing's other address (E3-S35): the page stays at #/matchups, where older links go.
   const alias = path === "testing";
   if (alias) path = "matchups";
@@ -302,7 +301,7 @@ function route() {
   const { path, params, alias } = parseHash();
   if (alias) {
     const query = params.toString();
-    history.replaceState(history.state, "", `#/matchups${query ? `?${query}` : ""}`);
+    history.replaceState(history.state, "", `#/${path}${query ? `?${query}` : ""}`);
   }
   boxCollectionRoute(path, token);
   storageAuditCorrectionRoute(token);
@@ -329,7 +328,6 @@ function route() {
   if (path === "tokens") return showTokens(token, params);
   if (path === "collection") return showCollection(params, token);
   if (path === "assembly") return seesHomeInventory(state.may) ? showAssembly(params, token) : showNoInventory(routeH1("assembly"));
-  if (path === "play") return showPlay(params, token);
   if (path === "history" && params.get("id")) return showHistory(params, token);
   if (path === "compare" && (params.get("a") || params.get("ap")) && (params.get("b") || params.get("bp"))) return showCompare(params, token);
   if (path === "activity") return showActivity(params, token);

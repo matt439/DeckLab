@@ -2,7 +2,7 @@
 
 Deck Lab is a self-hosted web app for a household's Magic: The Gathering cards. It keeps the collection, decks, orders and deliveries, sleeves and deck boxes, token cards and wishlists in PostgreSQL, and it plays decks against each other thousands of times with [Forge](https://github.com/Card-Forge/forge)'s computer players to show how a deck does against the rest of its format.
 
-It runs on a Windows or Linux server PC and is used from phones, tablets and browsers on the home network. Outside access is optional. Members sign in from outside through a Cloudflare Tunnel behind Cloudflare Access, and each person's collection, decks and games stay private to their own space.
+It runs on a Windows or Linux server PC and is used from phones, tablets and browsers on the home network. Outside access is optional. Members sign in from outside through a Cloudflare Tunnel behind Cloudflare Access, and each space controls who can see its collection, decks and historical games. All three start private.
 
 ## What's in it
 

@@ -1,10 +1,10 @@
-"""Routes for collection, physical play, delivery, accessories and tokens tools, the Activity page, and visits
+"""Routes for collection, game history downloads, delivery, accessories and tokens tools, the Activity page, and visits
 (the page's beacon, POST /api/visit, and the Settings page's GET /api/visits: api/visits.py).
 
 Use the server's normal query, method and same-origin write guards. Each
 part of the API is imported when first asked for. A POST takes at most
 api.MAX_EDIT_BODY bytes, except routes with their explicit bound, including
-pod records (play_pods.MAX_BODY), import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
+import previews (collection_edit.MAX_IMPORT_BODY), scanned photos
 (collection_scan.MAX_SCAN_BODY, for cards and token cards), scanned token lists (tokens_scan.MAX_ADD_BODY), editor drafts kept for later (deck_drafts.MAX_BODY), field choices
 (field_choices.MAX_BODY), a restart (server_restart.MAX_BODY)
 and accessory saves with a local picture (accessories.MAX_SAVE_BODY). The gauntlet's view, run and
@@ -61,12 +61,7 @@ ACCESS = MappingProxyType({
     ('GET', 'compare/shared'): 'deck',
     ('GET', 'compare/deck'): 'deck',
     ('GET', 'compare/precon'): 'open',
-    ('GET', 'play'): 'play',
     ('GET', 'play/download'): 'play',
-    ('GET', 'play/sideboard-preview'): 'play',
-    ('GET', 'play/sideboard-tests'): 'play',
-    ('GET', 'play/pairs'): 'profile',
-    ('GET', 'commander-night/lineup'): 'home-records',
     ('GET', 'deck/history'): 'deck',
     ('GET', 'deck/retire'): 'deck',
     ('GET', 'deck/rename'): 'deck',
@@ -123,11 +118,6 @@ ACCESS = MappingProxyType({
     ('POST', 'assembly/built'): 'home-records',
     ('POST', 'assembly/ticks'): 'home-records',
     ('POST', 'assembly/standins'): 'home-records',
-    ('POST', 'play/game'): 'play',
-    ('POST', 'play/game/delete'): 'play',
-    ('POST', 'play/pod'): 'play',
-    ('POST', 'play/sideboard'): 'play',
-    ('POST', 'play/sideboard-test'): 'deck-run',
     ('POST', 'receipt/preview'): 'home-admin',
     ('POST', 'receipt/apply'): 'home-admin',
     ('POST', 'arrivals/dismiss'): 'profile',
@@ -333,23 +323,6 @@ def _trial_keep(body):
     return _precon_trial("keep_trial")(body)
 
 
-def _sideboard_preview(**params):
-    """Load the sideboard preview, which reads Forge's paired-game budgets, only when asked for."""
-    from decklab.lib.api.sideboard_preview import preview_sideboard
-    return preview_sideboard(**params)
-
-
-def _sideboard_tests(**params):
-    """Load a sideboard plan's tests (api/sideboard_test.py, over Forge's variant tests) only when asked for."""
-    from decklab.lib.api.sideboard_test import sideboard_tests
-    return sideboard_tests(**params)
-
-
-def _start_sideboard_test(body):
-    from decklab.lib.api.sideboard_test import start_sideboard_test
-    return start_sideboard_test(body)
-
-
 def _shopping_compare(**params):
     from decklab.lib.api.shopping_compare import compare_view
     return compare_view(**params)
@@ -456,7 +429,7 @@ def route_tables():
     from decklab.lib.api import space_download
     from decklab.lib.api import precon_upgrades, small_swaps
     from decklab.lib.api import (accessories, accessory_undo, activity, arrivals, activity_mixed_undo, activity_undo, assembly, commander_candidates, commander_draft, assembly_completion, assembly_standins, assembly_ticks, box_check, box_repair, collection, compare, comparison_lists, considering, collection_edit, collection_locations, collection_scan, collection_trade, cover, deck_drafts, deck_printings, dice, edhrec, editor, history,
-                                 library_forge, maintenance, opponents, play_pods, play_records, play_tonight, precon_coverage, precons, products, product_tokens, rankings, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
+                                 library_forge, maintenance, opponents, play_records, precon_coverage, precons, products, product_tokens, rankings, receipts, reference_facts, rename, retirement, role_cards, server_restart, shopping, shopping_order_changes, shopping_orders, shopping_queue, shopping_queue_combined, shopping_queue_missing, swaps, token_cards, token_plan, tokens, tokens_scan, variant_queue, visits, wishlist_ideas, wishlist_undo)
     from decklab.lib.api.common import MAX_BODY
     from decklab.lib.api import changes
     from decklab.lib.api import data_sources
@@ -471,7 +444,6 @@ def route_tables():
     from decklab.lib.api import collection_loans, collection_storage_map
     from decklab.lib.api import practice
     from decklab.lib.api import product_kit_undo
-    from decklab.lib.api import commander_lineup
     from decklab.lib.api import official_changes
     from decklab.lib.api import forge_pods
 
@@ -510,12 +482,7 @@ def route_tables():
         ("compare", "shared"): (compare.shared_view, ("a", "av", "b", "bv")),
         ("compare", "deck"): (comparison_lists.current_view, ("id", "version")),
         ("compare", "precon"): (comparison_lists.precon_view, ("file",)),
-        ("play",): (play_records.play_overview, ("id",)),
         ("play", "download"): (play_records.play_history_download, ()),
-        ("play", "sideboard-preview"): (_sideboard_preview, ("id", "sha256")),
-        ("play", "sideboard-tests"): (_sideboard_tests, ("id", "sha256")),
-        ("play", "pairs"): (play_tonight.pairs_view, ()),
-        ("commander-night", "lineup"): (commander_lineup.lineup_view, ()),
         ("deck", "history"): (history.deck_history, ("id",)),
         ("deck", "retire"): (retirement.retirement_view, ("id",)),
         ("deck", "rename"): (rename.rename_view, ("id",)),
@@ -578,11 +545,6 @@ def route_tables():
         ("assembly", "built"): assembly_completion.mark_built,
         ("assembly", "ticks"): (assembly_ticks.packing_ticks, assembly_ticks.MAX_BODY),
         ("assembly", "standins"): assembly_standins.save_standins,
-        ("play", "game"): play_records.save_game,
-        ("play", "game", "delete"): play_records.delete_game,
-        ("play", "pod"): (play_pods.save_pod, play_pods.MAX_BODY),
-        ("play", "sideboard"): play_records.save_sideboard,
-        ("play", "sideboard-test"): _start_sideboard_test,     # run.start (require_start), after the preview's checks
         ("receipt", "preview"): receipts.preview_receipt,
         ("receipt", "apply"): receipts.apply_receipt,
         ("arrivals", "dismiss"): arrivals.dismiss_arrivals,
@@ -676,8 +638,7 @@ def dispatch(handler, route, query):
         function, names = gets[key]
         params = handler._query(query, names)
         if "id" in names and key not in {("activity", "undo"), ("activity", "wishlist-undo"), ("activity", "accessory-undo"),
-                                         ("activity", "mixed-undo"), ("activity", "product-kit-undo"), ("play", "sideboard-preview"),
-                                         ("play", "sideboard-tests")}:
+                                         ("activity", "mixed-undo"), ("activity", "product-kit-undo")}:
             params["deck_id"] = handler._deck_id(params) if "id" in params else None
             params.pop("id", None)
         answer = function(**params)

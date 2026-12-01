@@ -1,23 +1,11 @@
 'use strict';
-// Rendered synthetic checks for readiness and publication hierarchy. No saves or live records.
+// Rendered synthetic checks for publication, storage and shopping. No saves or live records.
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
-const row = (id, title, extra = {}) => ({id, title, status:'built', built:true, version:'target',
-  target_bracket:2, minimum:1, deciding:[], below_range:false, played_known:true, last_played:null,
-  stand_ins:[], box_checked_on:null, ...extra});
-const lineup = {available:true, basis:'The household aims for Bracket 2.',
-  night:{name:'Synthetic Commander night',published_min:1,published_max:2}, groups:{
-    fits:[row('commander/ready','Synthetic ready deck',{box_checked_on:'2026-11-10'}),
-      row('commander/unfinished','Synthetic deck needing packing',{status:'idea',built:false,
-        stand_ins:[{for:'Synthetic rare card',using:'Synthetic spare card',qty:1}]})],
-    above:[row('commander/above','Synthetic above-aim deck',{minimum:3,
-      deciding:[{reason:'Game Changer',cards:['Synthetic deciding card']}]})],
-    unknown:[row('commander/unknown','Synthetic unknown deck',{minimum:null,unknown_reason:'Card checks unavailable.'})]}};
-
 run('ui-priorities', async review => {
   review.report.results=[];
-  review.report.scope='Synthetic Commander line-up, publication confirmation, Storage editor/preview and Shopping capacity renderer; no real data or writes. CSS/font/touch observations are not physical-device acceptance.';
+  review.report.scope='Synthetic publication confirmation, Storage editor/preview and Shopping capacity renderer; no real data or writes. CSS/font/touch observations are not physical-device acceptance.';
   for (const theme of ['light','dark']) for (const width of review.options.smoke ? [393] : [393,1280]) {
     const spec={width,height:900,theme,coarse:width<1000};
     let context;
@@ -26,7 +14,6 @@ run('ui-priorities', async review => {
       review.select('matt'); context=await review.context(spec); const page=await context.newPage();
       page.setDefaultTimeout(10000);
       review.observe(page,result.page_errors,result.http_errors);
-      await page.route('**/api/commander-night/lineup',route=>route.fulfill({status:200,json:lineup}));
       await page.route('**/api/visibility',route=>route.request().method()==='GET'
         ? route.fulfill({status:200,json:{switches:[{owner:'home',thing:'decks',public:false}]}})
         : route.fallback());
@@ -40,19 +27,6 @@ run('ui-priorities', async review => {
         const filename=`${name}-${width}-${theme}.png`;result.screenshots.push(filename);
         await page.screenshot({path:path.join(review.out,filename),fullPage:true,animations:'disabled'});
       };
-      await page.goto(review.pageUrl('/#/play',theme),{waitUntil:'domcontentloaded'});
-      await page.locator('.play-choose-tonight > summary').click();
-      await page.getByRole('button',{name:'Show the line-up',exact:true}).click();
-      await page.getByRole('heading',{name:'Synthetic deck needing packing',exact:true}).waitFor();
-      const card=page.locator('.commander-lineup-deck').filter({hasText:'Synthetic deck needing packing'});
-      assert.equal(await card.locator('.commander-lineup-standins.note-warn').count(),1);
-      assert((await card.locator('.commander-lineup-readiness').innerText()).includes('Needs packing'));
-      assert.equal(await card.locator('.commander-lineup-box').count(),0);
-      const built=page.locator('.commander-lineup-deck').filter({hasText:'Synthetic above-aim deck'});
-      assert.equal(await built.locator('.commander-lineup-box.note-warn').innerText(),'Box to check');
-      await capture('lineup');
-      await page.getByText('What the bracket check covers',{exact:true}).click();
-      assert.equal(await page.locator('.commander-lineup-help').getAttribute('open'),'');
       await page.goto(review.pageUrl('/#/visibility',theme),{waitUntil:'domcontentloaded'});
       await page.locator('[data-public=true]').click();
       let dialog=page.locator('dialog[open]').last();
@@ -104,7 +78,7 @@ run('ui-priorities', async review => {
       await dialog.getByRole('button',{name:'Count by hand',exact:true}).waitFor();
       await dialog.getByRole('button',{name:'Scan',exact:true}).waitFor();
       assert((await dialog.innerText()).includes('save a dated audit'));
-      assert((await dialog.innerText()).includes('temporary difference report'));
+      assert((await dialog.innerText()).includes('Review and save the count.'));
       await capture('storage-check');
       await dialog.locator('[data-action=close]').click();
       await page.getByRole('button',{name:'Storage setup',exact:true}).click();

@@ -1,5 +1,4 @@
-/* Four-player Commander simulations (E9-S11, E9-S21, E9-S22, E3-S55). A reviewed pod is separate from
- * head-to-head tests and the Game log's physical games. No request starts a run except Start.
+/* Four-player Commander simulations (E9-S11, E9-S21, E9-S22, E3-S55). A run starts when the player confirms the reviewed pod.
  * Loaded with the matchup scripts; every response belongs to one route, profile and connected page. */
 "use strict";
 

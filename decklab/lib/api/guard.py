@@ -75,7 +75,6 @@ The routes and what each checks:
     POST /api/deck/swaps                          nothing to write: a dry run, with GET's reading rule (the
                                                   deck's 404, then its space's inventory: require_sees_inventory)
     POST /api/tables/update                       tables.update on each deck (others are skipped)
-    POST /api/play/game, /api/play/sideboard      play.record on the record's decks (old and new)
     POST /api/receipt/preview|apply               receipts.apply, and the profile must see home's
                                                   inventory (require_sees_inventory, below)
     POST /api/shopping/check                      orders.edit, and the profile must see home's
@@ -122,8 +121,6 @@ upkeep in another space; the command line writes every space.
     POST /api/field/group/run                     the deck and every chosen deck seen first (their 404),
                                                   then run.start as /api/field/run (api/field_group.py)
     POST /api/field/group/stop                    the deck seen first, then run.stop as /api/field/stop
-    POST /api/play/sideboard-test                 the plan preview's reading rule (its own space, both
-                                                  lists visible), then run.start as /api/variant/run
     PUT  /api/simulations                         simulations.edit (an admin, by role)
     PUT  /api/commander-night                     commander_night.edit (a home admin)
     PUT  /api/shop-postage                        postage.edit (a home admin; GET: home's record readers)
@@ -253,21 +250,18 @@ messages cannot name hidden decks. A request naming nobody that isn't a script (
 profile config.json no longer lists) is shown nothing; through the tunnel
 with no profile visitor() has already refused it.
 
-A fifth rule covers the Game log and its historical download
-(permissions.sees_play_record, GET /api/play and GET /api/play/download).
+A fifth rule covers the historical game download
+(permissions.sees_play_record, GET /api/play/download).
 Games are visible to each participating space and when a participating
 space publishes its games. Sideboard plans belong to their deck's space.
 A trusted home visitor before profile selection can read public games.
 Admins follow these rules too. A script naming nobody sees all records,
 and a tunnel login that isn't set up gets 403 (visitor()). Inside a
-game, a side whose deck the viewer may not see is only "one of the home
-decks" with no list, and another space's notes and plans are left out; each
-side's space changes only its own side, the date, result and notes only the
-recording space, and no save names a deck its writer may not see (decision
-G, E10-S32: play_records.py's module docstring). A record that can't be shown is warned about only to
-a viewer who may see it. Its "lists" and "decks" hold only the decks the
-viewer may see (the sixth rule). The Activity page's play_record rows ask
-the same rule.
+game, a hidden deck is identified only by its space and its list is omitted.
+The download also masks recording-space notes and pod seat labels from
+other spaces. Only an authorized reader receives a warning for a damaged
+record. Activity applies the same ownership rule to play_record rows with
+no Public games access.
 
 A sixth rule is about reading the decks (sees_deck over
 permissions.sees_deck, E10-S30; the viewer found as above, or the writer

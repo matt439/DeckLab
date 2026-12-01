@@ -163,8 +163,7 @@ button.deck-card { cursor: pointer; }
   overflow-wrap: break-word; hyphens: auto; min-width: 0;
 }
 .deck-meta { color: var(--ink-2); font-size: var(--fs-meta); }
-/* When it was last played at home and its games (library.js deckPlayed, E1-S27). */
-.deck-played, .deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
+.deck-assembled { color: var(--ink-2); font-size: var(--fs-meta); }
 .deck-box-mismatch, .lib-strength-qualifier { color: var(--ink); font-weight: var(--fw-semibold); }
 .deck-box-mismatch { margin: 0; font-size: var(--fs-sm); }
 .lib-strength { display: grid; gap: var(--s-1); min-width: 0; font-size: var(--fs-meta); }

@@ -2,8 +2,8 @@
 
 The containing play-record envelope remains version 1. Only an exact pair of
 content markers opts into pods; a partial or unknown pair is never an old game.
-Selectors are allowed here so the API can validate before reading snapshots.
-The API additionally checks the captured lists and their hashes.
+Ownership is derived from seat and deck identities. The historical download
+additionally checks each captured list and its hash before including a pod.
 """
 import re
 from datetime import date

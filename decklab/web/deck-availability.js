@@ -126,7 +126,7 @@ function availabilityBanner(data, screen) {
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
   const boxMismatch = data.version === "owned"
-    ? data.play_list?.packed_match === false && assembled ? "Recorded box differs from the alternative list." : null
+    ? assembled?.alternative_changed ? "Recorded box differs from the alternative list." : null
     : assembledMismatch(assembled);
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];

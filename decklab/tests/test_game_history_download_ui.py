@@ -1,4 +1,4 @@
-"""Game history downloads from Help, the game log and the home chooser use the current viewer."""
+"""Game history downloads from Help, retired bookmarks and the home chooser use the current viewer."""
 import unittest
 
 from decklab.tests import test_accounts_ui as accounts
@@ -9,7 +9,7 @@ class GameHistoryDownloadUiTests(unittest.TestCase):
     def run_js(self, scenario):
         accounts.AccountsUiTests.run_js(self, scenario)
 
-    def test_download_from_each_entry_uses_viewer_and_ignores_page_filters(self):
+    def test_help_chooser_and_retired_bookmarks_download_only_on_click_for_current_viewer(self):
         self.run_js(r'''
           const requests = [], files = [], clicked = [], released = [];
           const payload = {version: 1, games: [], pods: [], sideboards: [], warnings: []};
@@ -29,14 +29,19 @@ class GameHistoryDownloadUiTests(unittest.TestCase):
             };
             return node;
           };
-          for (const [viewer, route] of [[null, "who"], ["user2", "help"], ["matt", "play"]]) {
+          for (const [viewer, page] of [[null, "who"], ["user2", "help"], ["matt", "play"]]) {
             const n = requests.length;
             if (viewer) as(viewer, viewer === "matt" ? MAY.admin : MAY.user2);
-            if (route === "who") {state.profile = null; state.remote = false; drawWho();}
-            if (route === "help") {location.hash = "#/help"; showTerminology();}
-            if (route === "play") {
-              location.hash = "#/play?id=casual%2Ftest&history=pods";
-              main.append(playHistory({games: [], lists: []}, "casual/test", "pods"));
+            if (page === "who") {state.profile = null; state.remote = false; drawWho();}
+            if (page === "help") {location.hash = "#/help"; showTerminology();}
+            if (page === "play") {
+              location.hash = "#/play?id=casual%2Ftest&action=record&history=pods";
+              history.replaceState = (_state, _title, url) => {location.hash = url;};
+              noteVisit = () => {};
+              route();
+              assert.equal(location.hash, "#/help");
+              assert.equal(document.title, "Help – Deck Lab");
+              assert.equal(main.querySelector(".play-form"), null);
               payload.warnings = ["Some records were unavailable."];
             }
             assert.equal(requests.length, n);

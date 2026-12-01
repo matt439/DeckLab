@@ -100,13 +100,6 @@ class StructureTests(unittest.TestCase):
         self.assertIn('el("h2", { class: "sr-only", text: listName(data.version) })', parts)
         self.assertIn("return [heading, screen.cardsBar", parts)
 
-    def test_pod_cards_name_their_game_too(self):
-        pods = _function(_text("play-pods.js"), "podCard")
-        self.assertIn('el("h3", { id: headId }', pods)
-        self.assertIn('"aria-describedby": headId', pods)
-        self.assertIn("playSnapshotDetails(record.seats", pods)
-        self.assertIn(", headId)", pods)
-
     def test_library_tiles_say_the_title_before_the_colours(self):
         card = _function(_text("library.js"), "deckCard")
         self.assertIn('pips.setAttribute("aria-hidden", "true")', card)

@@ -387,7 +387,6 @@ class StoreContract:
                                              "Save")["extra"], [10 ** 16, True, None])
 
     def test_a_play_record_round_trips_with_the_same_hash(self):
-        from decklab.lib.api import play_records
         for record in (game(ID_A, notes="Ünïcode — notes ✓"), game(ID_C, created="2026-10-11T00:00:00+00:00"),
                        plan(ID_B)):
             with self.subTest(id=record["id"]):
@@ -396,8 +395,8 @@ class StoreContract:
                 saved = self.store.play_put(kind, record, None, MATT, "Save")
                 self.assertEqual(saved, record)
                 loaded = self.store.play_get(kind, record["id"])
-                self.assertEqual(play_records._bytes(loaded), play_records._bytes(record))
-                self.assertEqual(rules.record_sha(loaded), play_records._hash(play_records._bytes(record)))
+                self.assertEqual(rules.record_bytes(loaded), rules.record_bytes(record))
+                self.assertEqual(rules.record_sha(loaded), rules.record_sha(record))
 
     def test_play_history_snapshot_returns_both_kinds_as_independent_records(self):
         self.assertEqual(self.store.play_history_snapshot(), ({}, []))
@@ -924,9 +923,9 @@ class StateModuleTests(unittest.TestCase):
         self.assertNotIn(".", rules.jsonb_time(when.replace(microsecond=0)))
 
     def test_record_bytes_match_the_play_files(self):
-        from decklab.lib.api import play_records
-        record = game(ID_A, notes="Ünïcode")
-        self.assertEqual(rules.record_bytes(record), play_records._bytes(record))
+        record = {"notes": "Ünïcode", "date": "2026-10-08"}
+        expected = '{\n  "date": "2026-10-08",\n  "notes": "Ünïcode"\n}\n'.encode("utf-8")
+        self.assertEqual(rules.record_bytes(record), expected)
 
 
 if __name__ == "__main__":

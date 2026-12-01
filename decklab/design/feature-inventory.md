@@ -2,7 +2,7 @@
 
 **1 December 2026 · Source revision `e1a4339`**
 
-For the proposed cuts and implementation order, see the [product simplification plan](product-simplification.md).
+This inventory describes the starting point for the [product simplification plan](product-simplification.md). The counters, game recording and related features documented here were retired on 1 December. For access to historical records, see [Download game history](../README.md#download-game-history).
 
 The household starts with **Decks**, **Collection** and **Shopping**. Open one saved deck and there are five tabs to choose from, covering its overview, cards, deck checks, practice and simulation. Many more features live a level deeper. For example, lending a card starts in **Collection → Manage collection**, while recording part of a parcel starts in **Shopping → Orders & deliveries**. [Navigation](../web/core.js) · [Deck tabs](../web/deck.js)
 
@@ -28,7 +28,7 @@ The household starts with **Decks**, **Collection** and **Shopping**. Open one s
 | **Can I play this deck tonight?** | The **Planned** list describes the build you want. An **Alternative list** substitutes other cards and can still depend on a delivery. For Commander, **Build from cards free tonight** starts a new draft around an available commander. **Draft from free copies** proposes substitutions for shortages in an existing deck. **Packed in this box** records the cards actually assigned to the box. A box check compares that record with the cards in hand. [Deck and physical-play guide](../README.md#collection-and-physical-play) |
 | **Do I need to buy this card?** | A private **checklist** records what you checked by hand. **Missing cards** calculates gaps from recorded inventory. **Combined shortages** accounts for copies several decks need simultaneously. A **Wishlist** saves a personal interest. The household purchase queue records a buying decision, and an **order** records cards already ordered. [Shopping guide](../README.md#shopping-and-deliveries) |
 | **Where do these copies go?** | A **storage location** says where to find loose copies. **Where these go** offers advice after an addition. **Pack decks together** works out pulls and transfers for selected builds. Confirming a change to **Packed in this box** changes what other decks can use. [Storage and physical play](../README.md#collection-and-physical-play) |
-| **How does this deck play?** | **Check deck** describes the list. **Practice** lets you deal a hand or estimate mana and casting consistency. **Simulate** plays computer opponents. **At the table** keeps a live counter and records games people actually played. The resulting numbers answer different questions. [Deck tabs](../web/deck.js) · [At the table](../web/play.js) |
+| **How does this deck play?** | **Check deck** describes the list. **Practice** lets you deal a hand or estimate mana and casting consistency. **Simulate** plays computer opponents. **At the table** keeps a live counter and records games people actually played. The resulting numbers answer different questions. [Deck tabs](../web/deck.js) |
 | **How do I get this precon into Deck Lab?** | You can look up its published list, compare it with cards in your collection, or try a stock list against simulated opponents. Adding an **owned** precon reviews actual cards and creates a deck. Receiving an ordered product also records its delivery and whether the product stays intact. [Precon entry](../web/precon-add.js) · [Precon trials](../web/precon-trial.js) · [Receiving](../web/receipts.js) |
 
 ### Where the web features live
@@ -336,7 +336,7 @@ Sources include the [deck tabs](../web/deck.js), [play guide](../web/guide.js), 
 | Keep opponent-specific sideboard plans | In **At the table** or deck Overview, choose the opponent and list versions, pair equal quantities in and out and save notes. Read the swaps as card pictures between games and use the plan when recording a duel. Changed lists are flagged. Deck sideboard notes appear when there is no matching plan. |
 | Preview or test the post-board list | An existing plan can show the exact before/after list with printings, a proposed game count and any previous tests. Eligible users can start a paired Forge test against that opponent, with the original and post-board lists playing the same seeded games. |
 
-Sources include the [Game log](../web/play.js), [tonight's pairs](../web/play-tonight.js), [pod recording and rematches](../web/play-pods.js), [duel counter](../web/life-counter.js), [pod counter](../web/pod-life-counter.js), [counter details](../web/play-counter-details.js), [duel comparisons](../web/matchups-play.js), [sideboard plans](../web/deck-sideboard.js) and [post-board preview](../web/sideboard-preview.js).
+The retired Game log implementation can be inspected with `git show e1a4339:decklab/web/play.js`.
 
 ### Build for a Commander night
 
@@ -358,7 +358,7 @@ Sources include the [Game log](../web/play.js), [tonight's pairs](../web/play-to
 | See official changes that affect decks | When card data changes, the Decks page can list added or removed Game Changers and Commander bans or unbans, the two data dates and visible decks to recheck. Deck checks also flag data or bracket rules older than a known Wizards announcement. |
 | Pick a Commander deck for the venue | In **At the table → Choose decks for tonight → Commander night line-up**, check home's eligible Commander decks against the recorded aim and range. See which fit, exceed the aim or need checking, plus deciding cards, packed version, stand-ins, box-check and last-played dates when available. |
 
-Sources include [commander candidates](../web/commander-candidates.js), [draft selection](../lib/decks/commander_draft.py), [EDHREC ideas](../web/deck-edhrec.js), [cut evidence](../web/deck-cuts.js), [Commander checks and disclosures](../web/commander-readiness.js), [bracket fixes](../web/bracket-fixes.js), [answers](../web/deck-answers.js), [near combos](../web/deck-near-combos.js), [precon upgrades](../web/precon-upgrades.js), [official changes](../web/library-official.js), [night settings](../web/commander-night.js) and [line-up](../web/commander-lineup.js).
+Sources include [commander candidates](../web/commander-candidates.js), [draft selection](../lib/decks/commander_draft.py), [EDHREC ideas](../web/deck-edhrec.js), [cut evidence](../web/deck-cuts.js), [Commander checks and disclosures](../web/commander-readiness.js), [bracket fixes](../web/bracket-fixes.js), [answers](../web/deck-answers.js), [near combos](../web/deck-near-combos.js), [precon upgrades](../web/precon-upgrades.js), [official changes](../web/library-official.js) and [night settings](../web/commander-night.js).
 
 ## Simulations and deck experiments
 

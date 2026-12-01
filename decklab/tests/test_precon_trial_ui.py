@@ -209,8 +209,8 @@ class PreconTrialUiTests(unittest.TestCase):
     def test_a_trial_decks_overview_notice(self):
         self.run_js("""
           as('matt', MAY.admin); location.hash = '#/deck?id=commander%2Fghalta-test-dinos&v=target&tab=matchups&part=gauntlet';
-          const data = {summary: TRIAL, version: 'target', played: {games: 0}, considering: {lines: [], sha256: 'a'.repeat(64)}};
-          const notice = deckOverviewPlayed(data);
+          const data = {summary: TRIAL, version: 'target', considering: {lines: [], sha256: 'a'.repeat(64)}};
+          const notice = ptrDeckNotice(data);
           main.append(notice);
           const words = notice.textContent;
           assert(words.includes('This published list is saved as a trial.') && !words.includes('1v1 games'), words);
@@ -241,13 +241,11 @@ class PreconTrialUiTests(unittest.TestCase):
           ask = async () => 'cancel';
           button(notice, 'Keep as a deck idea').click(); await flush();
           assert.equal(calls.length, 1);
-          // A viewer who can't change the deck reads the notice without its actions; an ordinary idea keeps its history line.
+          // A viewer who can't change the deck reads the notice without its actions.
           as('user1', MAY.user1);
           const readOnly = ptrDeckNotice({summary: {...TRIAL, player: 'user'}, version: 'target'});
           assert.equal(button(readOnly, 'Keep as a deck idea'), null);
           assert.equal(button(readOnly, 'Remove trial'), null);
-          const idea = deckOverviewPlayed({summary: {...TRIAL, trial: null}, played: {games: 0}});
-          assert(idea.textContent.includes('No 1v1 games recorded yet'));
         """)
 
     def test_library_group_picker_and_board_marks(self):

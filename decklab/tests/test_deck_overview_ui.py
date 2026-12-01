@@ -229,62 +229,6 @@ class DeckOverviewUiTests(unittest.TestCase):
           assert.equal(document.activeElement, target);
         """)
 
-    def test_last_played_and_what_changed_since(self):
-        self.run_js("""
-          api = async (url) => url.startsWith('/api/field') ? {format: 'casual', opponents: []} : {tests: []};
-          const draw = (played, summary = {}) => {
-            clear(main); location.hash = '#/deck?id=casual%2Ftest&v=target';
-            const page = makePage();
-            drawDeck({...page, summary: {...page.summary, ...summary}, played}, deckViewOf(parseHash().params));
-            return panel('overview').querySelector('.deck-overview-played');
-          };
-          // Games that couldn't be read: no line at all, never "not played".
-          assert.equal(draw(null), null);
-          assert.equal(draw(undefined), null);
-          const empty = draw({last: null, games: 0, since: null, can_record: true});
-          assert.equal(empty.querySelector('.deck-played').textContent, 'No 1v1 games recorded yet');
-          assert.equal(empty.querySelector('h2'), null);
-          // The Game log narrowed to the deck, in plain sight (E11-S61).
-          assert.equal(empty.querySelector('.deck-played-log').textContent, 'Record a game');
-          assert.equal(empty.querySelector('.deck-played-log').getAttribute('href'), '#/play?id=casual%2Ftest&version=target&action=record&sha=' + 'a'.repeat(64));
-          // A viewer who may not record a game with it (another space's Public deck) is only shown the Game log.
-          for (const can_record of [false, undefined]) {
-            const shown = draw({last: null, games: 0, since: null, can_record});
-            assert.equal(shown.querySelector('.deck-played-log').textContent, 'View recorded games');
-            assert.equal(shown.querySelector('.deck-played-log').getAttribute('href'), '#/play?id=casual%2Ftest&version=target');
-          }
-          let part = draw({last: '2026-10-20', games: 3, since: {version: 'target', changes: [], more: 0}});
-          assert.equal(part.querySelector('.deck-played').textContent, 'Last 1v1 game 2026-10-20 · 3 games');
-          assert.equal(part.querySelector('h2').textContent, 'Recorded games');
-          const log = part.querySelector('.deck-played-log');
-          assert(log.closest('.deck-section-head'));
-          assert.equal(log.textContent, 'View recorded games');
-          assert.equal(log.getAttribute('href'), '#/play?id=casual%2Ftest&version=target');
-          assert(part.textContent.includes("Its planned list hasn't changed since that game."));
-          part = draw({last: '2026-10-20', games: 1, since: null});
-          assert(part.textContent.includes('1 game'));
-          assert(!part.textContent.includes('changed'));
-          part = draw({last: '2026-10-20', games: 2, since: {version: 'owned', more: 2, changes: [
-            {section: 'Deck', name: 'Sol Ring', delta: 1, printing: false},
-            {section: 'Deck', name: 'Elvish Mystic', delta: -2, printing: true},
-            {section: 'Sideboard', name: 'Pick Your Poison', delta: 0, printing: true}]}});
-          same(part.querySelectorAll('li').map((li) => li.textContent), ['Added 1 Sol Ring',
-            'Took out 2 Elvish Mystic, another printing', 'Changed the printing of Pick Your Poison (sideboard)']);
-          assert(part.textContent.includes('Its alternative list has changed since that game:'));
-          assert(part.textContent.includes('And 2 more changes; its History has them all.'));
-          assert.equal(part.querySelector('.deck-played-since').querySelector('a').getAttribute('href'), '#/history?id=casual%2Ftest&v=owned');
-          // A read-only (product or pairing) page has no History link, but keeps its Game log.
-          part = draw({last: '2026-10-20', games: 2, since: {version: 'target', more: 1, changes: []}}, {read_only: true});
-          assert.equal(part.querySelector('.deck-played-since').querySelector('a'), null);
-          same(part.querySelectorAll('a').map((a) => a.textContent), ['View recorded games']);
-          assert(part.textContent.includes('And 1 more change.'));
-          part = draw({last: null, games: 0, since: null, pods: {last: '2026-11-01', three_player: 1, four_player: 2}});
-          assert(part.textContent.includes('No 1v1 games recorded yet'));
-          assert(part.textContent.includes('Last Commander pod 2026-11-01 · 1 3-player game · 2 4-player games'));
-          const pods = part.querySelector('.deck-played-pods').querySelector('a');
-          assert.equal(pods.getAttribute('href'), '#/play?id=casual%2Ftest&version=target&action=pods');
-        """)
-
     # ------------------------------------------------------------------ E3-S33: Against popular decks
 
     GAUNTLET = """

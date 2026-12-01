@@ -5,7 +5,6 @@ const path = require('node:path');
 const {run} = require('./common.js');
 
 const COMMANDER = 'commander/woodland-council';
-const DUEL = 'casual/safari-fixture';
 
 async function capture(review, page, result, name, anchor) {
   if (anchor) await anchor.evaluate(node => {
@@ -219,53 +218,63 @@ async function simulations(review, page, result) {
   assert.equal(await page.locator('dialog[open]').count(), 0);
 }
 
-async function realPlay(review, page, result) {
-  const go = id => navigate(review, page, result.spec, '/#/play?id=' + id + '&action=start');
-  await go(COMMANDER);
-  const modes = page.locator('.play-modes');
-  await modes.waitFor();
-  assert.equal(await modes.getByRole('button', {name: 'Commander pod', exact: true}).getAttribute('aria-pressed'), 'true');
-  const pod = page.locator('[data-play-pod-action=start]');
-  await pod.waitFor();
-  await page.waitForFunction(() => document.activeElement === document.querySelector('[data-play-pod-action=start]'));
-  assert.equal(await page.locator('[data-play-start]:visible').count(), 0);
-  await capture(review, page, result, 'pod-launcher');
-  await pod.click();
-  await page.getByRole('button', {name: 'Start pod counter', exact: true}).click();
-  const counter = page.locator('dialog.pod-life-counter[open]');
-  const close = counter.getByRole('button', {name: 'Close', exact: true});
-  await close.click();
-  const resume = page.getByRole('button', {name: 'Resume pod counter', exact: true});
-  await resume.waitFor();
-  assert(await resume.evaluate(button => !!(button.compareDocumentPosition(document.querySelector('.play-modes')) &
-    Node.DOCUMENT_POSITION_FOLLOWING)), 'Resume follows the new-game choices');
-  await resume.click();
-  await close.click();
-  await go(DUEL);
-  const start = page.locator('[data-play-start]');
-  await start.waitFor();
-  await page.waitForFunction(() => document.activeElement === document.querySelector('[data-play-start]'));
-  const secondary = page.locator('.play-duel-record > summary');
-  assert(await secondary.isVisible());
-  assert.equal(await secondary.locator('..').getAttribute('open'), null);
-  assert.equal(await page.locator('#play-games-title').innerText(), 'Game history');
-  await secondary.click();
-  assert.equal(await secondary.locator('..').getAttribute('open'), '');
-  await capture(review, page, result, 'duel-record', secondary);
-  await page.getByLabel('Show games with').selectOption('');
-  await page.waitForURL(url => url.hash === '#/play?history=all');
-  await page.waitForFunction(() => document.activeElement?.id === 'play-games-title');
+async function historyDownload(review, page, result) {
+  const member = result.spec.workflow === 'member-history';
+  // A bookmarked game launcher should also lead the returning player to their archive.
+  await navigate(review, page, result.spec, member ? '/#/help' : '/#/play?id=' + COMMANDER + '&action=start');
+  await page.waitForURL(url => url.hash === '#/help');
+  const button = page.getByRole('button', {name: 'Download game history (JSON)', exact: true});
+  await button.waitFor();
+  assert.equal(await page.locator('a[href^="#/play"]').count(), 0);
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()]);
+  assert.equal(file.suggestedFilename(), 'decklab-game-history.json');
+  const chunks = [];
+  for await (const chunk of await file.createReadStream()) chunks.push(chunk);
+  const archive = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  assert.equal(archive.version, 1);
+  assert.deepEqual(archive.warnings, []);
+  assert.equal(archive.games.length, 1);
+  const [duel] = archive.games;
+  assert.equal(duel.id, '00000000000000000000000000000001');
+  const ownDeck = member ? 'user2/casual/member-fixture' : COMMANDER;
+  assert(duel.sides.some(side => side.id === ownDeck && side.sections));
+  assert.equal(duel.notes, member ? '' : 'Fixture game notes');
+  if (!member) {
+    assert(duel.sides.some(side => side.hidden && !side.sections));
+    assert(!JSON.stringify(archive).includes('user2/casual/member-fixture'));
+  }
+  await capture(review, page, result, 'history-download-' + (member ? 'member' : 'home'), button);
+
+  await navigate(review, page, result.spec, '/#/deck?id=' + COMMANDER);
+  const checks = page.locator('.commander-readiness');
+  await checks.waitFor();
+  const night = checks.locator('.commander-night');
+  if (member) {
+    assert.equal(await night.count(), 0, 'Public deck exposed household venue notes');
+  } else {
+    await night.getByRole('heading', {name: 'Fixture Commander night'}).waitFor();
+    const notes = await night.innerText();
+    for (const fact of ['Fixture hall', 'Bracket 2', 'Brackets 1–3', 'Discuss optional rules before play.']) {
+      assert(notes.includes(fact), 'Commander checks omitted ' + fact);
+    }
+    await night.getByRole('link', {name: 'Edit venue notes'}).click();
+    await page.waitForURL(url => url.hash === '#/settings?part=commander-night');
+    const form = page.locator('#commander-night-settings form');
+    await form.waitFor();
+    assert.equal(await form.locator('#night-venue').inputValue(), 'Fixture hall');
+  }
 }
 
 run('phone-workflows', async review => {
   review.report.results = [];
   const layouts = [{width: 393, height: 852, theme: 'light'}, {width: 320, height: 700, theme: 'dark'}];
   if (!review.options.smoke) layouts.push({width: 320, height: 700, theme: 'dark', large: true});
-  const workflows = {cards: deckCards, 'private-inventory': deckCards, packing, simulations, play: realPlay};
+  const workflows = {cards: deckCards, 'private-inventory': deckCards, packing, simulations,
+    'home-history': historyDownload, 'member-history': historyDownload};
   for (const layout of layouts) for (const [workflow, walk] of Object.entries(workflows)) {
-    const spec = {...layout, coarse: true, workflow};
+    const spec = {...layout, coarse: true, workflow, acceptDownloads: workflow.endsWith('-history')};
     const result = {spec, status: 'failed', page_errors: [], http_errors: [], captures: []};
-    review.select(workflow === 'private-inventory' ? 'user2' : 'matt');
+    review.select(['private-inventory', 'member-history'].includes(workflow) ? 'user2' : 'matt');
     const context = await review.context(spec);
     try {
       const page = await context.newPage();

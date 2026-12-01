@@ -169,10 +169,13 @@ class StandInApiTests(StandInFixtures):
             self.assertEqual(packed["version"], "owned")
             self.assertEqual(packed["rows"][0]["card"]["name"], "Black Lotus")
             self.assertEqual(packed["rows"][0]["using"], "Aerie Mystics")
-            self.assertIs(answer["play_list"]["packed_match"], version == "target")
+            if version == "owned":
+                self.assertTrue(answer["assembled"]["alternative_changed"])
         with mock.patch.object(api.deck_page.guard, "sees_inventory", return_value=False), \
                 mock.patch.object(endpoint, "project_packed", side_effect=AssertionError("inventory hidden")):
-            self.assertNotIn("packed_placeholders", api.deck_view(OWN, omit=("matchups",)))
+            private_view = api.deck_view(OWN, "owned", omit=("matchups",))
+            self.assertNotIn("packed_placeholders", private_view)
+            self.assertNotIn("assembled", private_view)
 
     def test_projection_picture_failure_preserves_mapping_and_product_has_none(self):
         self.choose()

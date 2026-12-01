@@ -224,16 +224,10 @@ called as before (from decklab.lib import api; api.<name>). Each part:
     assembly.py      the packing plan (Plan decks): assembly_view(), assembly_preview(), over
                      home's pool, with each deck's tokens
     guard.py         the permission check every write route makes, and the reading rules for
-                     accessories, wishlists, the inventory, the Activity page and the Game log
+                     accessories, wishlists, the inventory, the Activity page and the game history download
                      (lib/permissions.py's rules)
     simulations.py   who may start Forge runs (the mode, in the state store) and the worker limit
-    play_records.py  played games and sideboard plans (the state store): play_overview(),
-                     save_game(), save_sideboard(). Imported when first asked, as tokens.py
-    play_tonight.py  tonight's pairs (E1-S28): pairs_view(), GET /api/play/pairs, over
-                     lib/play_pairs.py's suggest(). Imported when first asked, as tokens.py
-    commander_lineup.py  a Commander night line-up (E9-S34): lineup_view(), GET
-                     /api/commander-night/lineup, over lib/commander_lineup.py's lineup(). Imported
-                     when first asked, as tokens.py
+    play_records.py  the historical game and sideboard plan download, filtered for its viewer
     activity.py      the Activity page: activity_view(), the audit trail filtered for each
                      viewer (visible_change). Imported when first asked, as tokens.py. Its rows'
                      words are activity_summaries.py's, its headlines activity_headlines.py's

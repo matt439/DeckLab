@@ -12,7 +12,7 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_preco
 from unittest import mock
 
 from decklab.lib import arrivals, decks, inventory, pool, shop_needs
-from decklab.lib.api import (assembly, card_decks, collection_filing, opponents, play_records, precon_coverage,
+from decklab.lib.api import (assembly, card_decks, collection_filing, opponents, precon_coverage,
                              shopping, wishlist_short)
 from decklab.lib.forge import engine, field, lists, rankings
 from decklab.lib.inventory import refresh
@@ -162,13 +162,7 @@ class InventoryTests(ExclusionTestCase):
         self.assertOnlyIdea(self.ids(deck for deck, _ in found))
 
 
-class PlayTests(ExclusionTestCase):
-
-    def test_not_in_the_game_logs_lists(self):
-        with self.as_("matt"):
-            answer = play_records.play_overview()
-        self.assertOnlyIdea(answer["decks"])
-        self.assertNotIn(self.trial, {item["id"] for item in answer["lists"]})
+class DeckUseTests(ExclusionTestCase):
 
     def test_not_a_deck_to_build(self):
         with self.as_("matt"):

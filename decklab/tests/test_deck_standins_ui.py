@@ -44,7 +44,6 @@ class DeckStandinsUiTests(unittest.TestCase):
           same(section.querySelectorAll('.qty').map(node => node.textContent), ['2', '1']);
           const ids = overview.querySelectorAll('section').map(node => node.id);
           assert(ids.indexOf('sec-standins') < ids.indexOf('sec-opponents'));
-          assert(ids.indexOf('sec-standins') < ids.indexOf('sec-sideboard'));
           const rows = section.querySelectorAll('.card-row');
           rows[0].click();
           assert.equal(inspections[0].card, elf);

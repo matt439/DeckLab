@@ -87,8 +87,8 @@ run('compare-baselines',async review=>{
         await page.waitForSelector('#h-compare-deltas');
       }
       await page.evaluate(()=>document.fonts.ready);
-      assert.equal(await page.locator('#h-compare-shared,#h-compare-h2h').count(),0);
-      assert(!result.reads.some(row=>['/api/compare/shared','/api/play','/api/deck'].includes(row.path)),'Baseline fetched pool/results readers');
+      assert.equal(await page.locator('#h-compare-shared').count(),0);
+      assert(!result.reads.some(row=>['/api/compare/shared','/api/deck'].includes(row.path)),'Baseline fetched pool/deck readers');
       const labels=await page.locator('.compare-title').allTextContents();
       assert(labels[1].includes(spec.mode==='precon'||spec.mode==='picker'?'Published precon:':'Revision 3,'));
       result.metrics=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth,

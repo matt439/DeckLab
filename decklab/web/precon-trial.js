@@ -311,7 +311,7 @@ function openLinkedPreconTrial(params, token) {
   });
 }
 
-/** A trial deck's Overview notice (deck-overview.js deckOverviewPlayed: a trial isn't played at home). */
+/** A trial deck's Overview notice. */
 function ptrDeckNotice(data) {
   const s = data.summary;
   const editable = canEditDeck(s) && !s.read_only;

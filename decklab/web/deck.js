@@ -10,9 +10,9 @@ opens: the practice games start when Practice opens, and the matchup details (as
 omit=matchups until then) when Matchups does. Overview's field and latest-swap panels make separate,
 read-only requests; they start no simulations.
 
-Overview: Commander readiness, the building action, last played at home and Forge field/curve/latest-swap panels
+Overview: Commander readiness, the building action and Forge field/curve/latest-swap panels
 (deck-overview.js), the stats' verdict strip, key-card pictures, token and kit information, intact-product
-storage, stand-ins and swaps, opponent and sideboard plans, and the play guide. Cards: the decklist as a list or as
+storage, stand-ins and swaps, usual opponents, and the play guide. Cards: the decklist as a list or as
 pictures at every width (remembered), filtered to All, Missing, On the way or In other decks, each card
 marked from /api/deck's owned rows, with shortage counts and substitute choices beside missing cards, then
 the Play-now list's swaps (deck-swaps.js), the Tokens part and the price table
@@ -278,7 +278,7 @@ function openDeckTab(name, opts = {}) { selectDeckTab(name, { focus: false, ...o
 
 /** The head: the title with its colour pips, then Edit (or Try a change, or Save as a new deck), Build deck
  * and More on the same row (on a phone they go under the title when Build deck is there, and More is a compact
- * "⋯"), a status pill and one line of facts. More holds the game log, history, copy, download, print and the
+ * "⋯"), a status pill and one line of facts. More holds history, copy, download, print and the
  * library picture, which shows small beside the title. The sentence the editor puts beside
  * a product's or someone else's button goes under the facts, so the title keeps its row. A Beginner Box half
  * links to its pairings. */
@@ -372,16 +372,6 @@ function deckPageColours(data) {
   return "WUBRG".split("").filter((c) => found.has(c));
 }
 
-/** The Game log link, with a saved list identity when it starts or records play. */
-function deckGameHref(data, action = null) {
-  const version = data.version === "owned" ? "owned" : "target";
-  const href = `#/play?id=${encodeURIComponent(data.summary.id)}&version=${version}`;
-  if (!action || action === "pods") return action ? `${href}&action=${action}` : href;
-  const list = data.play_list;
-  if (!state.profile || !/^[a-f0-9]{64}$/.test(list?.sha256 || "") || list.packed_match === false) return null;
-  return `${href}&action=${action}&sha=${list.sha256}`;
-}
-
 /** The More menu's items. */
 function deckMoreItems(data) {
   const s = data.summary;
@@ -392,11 +382,7 @@ function deckMoreItems(data) {
   // POST /api/deck/cover refuses products and pairings, so only a deck text the viewer may change.
   const cover = typeof openCoverPicker === "function" && !s.read_only
     && !/^(product|pairing)\//.test(s.id) && canEditDeck(s);
-  const start = deckGameHref(data, "start");
-  const log = !s.trial && !s.id.startsWith(BOX_PREFIX) ? deckGameHref(data) : null;
-  const game = start ? { label: "Start a real game", href: start } : log && { label: "View recorded games", href: log };
   return [
-    game,
     !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
     // compare.js: the other deck is chosen from the decks this viewer sees.
     typeof openCompareChooser === "function" ? { label: "Compare with…", onclick: () => {
@@ -449,8 +435,8 @@ function deckWarnings(data) {
 
 // ----------------------------------------------------------------- overview
 
-/** The Overview tab's readiness, build, last played (E1-S27) and evidence panels, stats, key cards, tokens, kit, storage,
- * stand-ins/swaps, opponent and sideboard plans, and play guide; each part applies its own visibility. */
+/** The Overview tab's readiness, build and evidence panels, stats, key cards, tokens, kit, storage,
+ * stand-ins/swaps, usual opponents, and play guide; each part applies its own visibility. */
 function overviewParts(data) {
   const verdict = data.stats ? statsVerdict(data.stats, data.summary) : null;
   const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, l]) => l));
@@ -462,13 +448,12 @@ function overviewParts(data) {
     keyCardsPart(data, total),
     deckAssemblySection(data),
     commanderReadiness(data),
-    deckOverviewPlayed(data),
+    data.summary.trial ? ptrDeckNotice(data) : null,
     el("div", { class: "deck-overview-panels" }, deckOverviewStrength(data), deckOverviewCurve(data), deckOverviewSwap(data)),
     deckTokensChip(data),
     deckKit(data),
     productStorageSection(data),
     deckOpponentsSection(data),
-    deckSideboardSection(data),
     guideSection(data)];
 }
 

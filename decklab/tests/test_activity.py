@@ -414,7 +414,7 @@ class FixtureRowTests(unittest.TestCase):
                     self.assertNotIn("Otters", json.dumps(shown))
         self.assertIsNone(activity.visible_change(change, {"space": "user3", "profile": "user3"}, BY_ID))
         # Who saved it goes only to the space that recorded it (home's, a game saved before
-        # E10-S32 with a home side), as the Game log's updated_by: User2 is told "someone".
+        # E10-S32 with a home side), as in the historical download: User2 is told "someone".
         self.assertEqual({k: activity.visible_change(change, USER2S, BY_ID)[k] for k in ("actor", "actor_name")},
                          {"actor": None, "actor_name": activity.SOMEONE})
         self.assertNotIn("Matt", json.dumps(activity.visible_change(change, USER2S, BY_ID)))
@@ -473,8 +473,7 @@ class FixtureRowTests(unittest.TestCase):
         for scope in (HOME, USER2S):
             self.assertIsNone(activity.visible_change(change, scope, BY_ID))
 
-    def test_play_records_ask_the_game_logs_rule(self):
-        # One rule for the Game log and the Activity page (permissions.sees_play_record).
+    def test_play_records_use_the_common_ownership_rule(self):
         row = _row("play_record", "INSERT", {"id": "a" * 32, "kind": "games"},
                    after={"id": "a" * 32, "kind": "games", "content": {}, "revision": 1,
                           "deck_ids": ["casual/gruul", "user2/casual/elves"]})

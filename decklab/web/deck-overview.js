@@ -1,7 +1,7 @@
 "use strict";
 
 /* P1's deck Overview panels. Field and swap-test summaries use the same result components as Matchups,
-   with their own ids and one read per panel; recorded game counts come with /api/deck itself. Nothing here starts a simulation or polls in the background.
+   with their own ids and one read per panel. Nothing here starts a simulation or polls in the background.
    Late reads belong to the original screen, route and person, and never redraw a replacement page. */
 
 function deckOverviewHere(section, context) {
@@ -185,48 +185,4 @@ function deckOverviewCurve(data) {
         el("span", { class: "deck-overview-count", text: bucket.total ? String(bucket.total) : "" }),
         el("span", { class: "deck-overview-bar", style: `--curve-height: ${(100 * bucket.total / top).toFixed(1)}%` }),
         el("span", { class: "deck-overview-mv", text: String(bucket.mv) })))));
-}
-
-/** Recorded 1v1 games and Commander pods stay independently scoped. */
-function deckOverviewPlayed(data) {
-  if (data.summary.trial) return ptrDeckNotice(data);         // precon-trial.js: a trial isn't played at home (E3-S39)
-  const p = data.played;
-  if (!p) return null;
-  const record = p.can_record === true ? deckGameHref(data, "record") : null;
-  const log = (canRecord) => el("a", { class: "btn btn-quiet deck-more-link deck-played-log",
-    href: canRecord && record || deckGameHref(data), text: canRecord && record ? "Record a game" : "View recorded games" });
-  if ((!p.games || !p.last) && !p.pods) {
-    return el("div", { class: "deck-overview-played deck-played-empty" },
-      el("p", {}, deckPlayed(data)),
-      // Only a viewer the Game log would let record one with this deck (play.record) is offered to.
-      el("p", {}, log(true)));
-  }
-  return el("section", { class: "deck-section deck-overview-played", "aria-labelledby": "h-overview-played" },
-    el("div", { class: "deck-section-head" }, el("h2", { id: "h-overview-played", text: "Recorded games" }),
-      log(!p.games && !p.pods?.last)),
-    el("p", {}, deckPlayed(data)), deckPlayedSince(p.since, data.summary),
-    p.pods ? el("p", { class: "deck-played-pods" }, p.pods.last
-      ? [`Last Commander pod ${p.pods.last} · ${plural(p.pods.three_player, "3-player game")} · ${plural(p.pods.four_player, "4-player game")} · `,
-        el("a", { href: deckGameHref(data, "pods"), text: "View pod history" })]
-      : "No Commander pods recorded yet") : null);
-}
-
-/** played.since in words: its list unchanged, or each card it gained or lost (a sideboard's named), the History
- * holding the rest. */
-function deckPlayedSince(since, summary) {
-  if (!since) return null;
-  const list = listName(since.version, true);
-  if (!since.changes.length && !since.more) {
-    return el("p", { class: "sub", text: `Its ${list} hasn't changed since that game.` });
-  }
-  const where = (c) => c.section === "Deck" ? "" : ` (${c.section === "Sideboard" ? "sideboard" : c.section})`;
-  const words = (c) => c.delta > 0 ? `Added ${c.delta} ${c.name}${where(c)}`
-    : c.delta < 0 ? `Took out ${-c.delta} ${c.name}${where(c)}` : `Changed the printing of ${c.name}${where(c)}`;
-  const history = summary.read_only ? null
-    : el("a", { href: `#/history?id=${encodeURIComponent(summary.id)}&v=${since.version}`, text: "History" });
-  return el("div", { class: "deck-played-since" },
-    el("p", { class: "sub", text: `Its ${list} has changed since that game:` }),
-    el("ul", {}, since.changes.map((c) => el("li", { text: words(c) + (c.delta && c.printing ? ", another printing" : "") }))),
-    since.more ? el("p", { class: "sub" }, `And ${plural(since.more, "more change")}`,
-      history ? ["; its ", history, " has them all"] : null, ".") : null);
 }

@@ -34,7 +34,7 @@ There is one switch per thing, never a per-person list.
 |---|---|---|---|
 | A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, Shopping, the Packing plan, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | Home: Matt or User1. A person: themselves. |
 | A space | `decks` | Every deck in the space, **as its text is written**: list, header, prose (the Substitutes and Notes sections included), stats, history, practice hands, "Try a change" (a dry run), Forge results whose other side is also visible, and a place in other spaces' pickers and fields. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
-| A space | `games` | The Game log's game records that have one of that space's decks in them. A side whose deck the viewer can't see is anonymised (section 2). Sideboard plans remain readable and writable only by their deck's space (MT decision G), even when games are public. | As above |
+| A space | `games` | Historical game records in the [game history download](../README.md#download-game-history). A hidden deck side stays anonymous. Only a plan’s own space can download its sideboard plan. | As above |
 | An accessory owner (`matt`, `user1`, `shared`) | `accessories` | That owner's sleeves, deck boxes and playmats, and their pictures. A holder deck's title shows only if the viewer can also see that deck. | `matt`: Matt. `user1`: User1. `shared`: either home profile. |
 
 **Per space, not per deck.** A per-deck switch would leak through every cross-reference inside a space, and each of these would need anonymising deck by deck:
@@ -217,6 +217,8 @@ Reading uses `accessory_readers` and writing uses `accessory_owners`. Every writ
 | `web/accessories.js:228, 419-431`, `core.js:301, 320-322, 357-363`, `ROUTES:413` | Visible means editable. Only home sees the route. | Read-only per row from `editable`, rows grouped by owner. The route shows when `may.accessory_readers` isn't empty. |
 
 ### Game log, Activity, settings
+
+The Game log rows below record the original endpoint audit. Historical games are now read through the [game history download](../README.md#download-game-history).
 
 | Surface | Today | After |
 |---|---|---|

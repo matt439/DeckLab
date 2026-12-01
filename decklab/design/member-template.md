@@ -18,7 +18,7 @@ Decision 3 replaces "Visible to the family" with **Public**. The [current audien
 **What a member has.** Everything in their own space (the space id is their profile id):
 - their collection, token cards and raw imports;
 - their decks: the Planned list (Commander, Companion, Deck and Sideboard), the Play-now list, the prose, the history, retired decks included;
-- their Game log: the records where one side is one of their decks;
+- their [download of historical games and sideboard plans](../README.md#download-game-history), scoped to the requesting viewer;
 - their wishlist (already owner-only, `lib/permissions.py:197-202`);
 - their profile settings;
 - the Forge results, field runs and variant tests made only of their own decks.
@@ -67,7 +67,7 @@ Matt accepted every recommendation below on 2026-10-18.
 **F. Simulations wording.** A member gets the mode, who set it, when, the worker counts and the admins' names (`lib/api/simulations.py:84-109`).
 **Decided (Matt, 2026-10-18), as recommended:** members get only the mode and a reason without names ("Simulations are limited to the admin"). `by`, `since` and `workers` go to admins only.
 
-**G. Mixed Game-log records.** Today any space a record names may overwrite the whole record (`lib/api/play_records.py:306-310`, `lib/permissions.py:345-348`). So User5 can rewrite Matt's notes on a game against User5's deck, or create games naming home decks that then show in Matt's and User1's Game log.
+**G. Mixed Game-log records (original design).** When the template was written, either space named in a mixed record could overwrite it, including the other space’s notes. The following decisions established who could read and change each part. The [historical download](../README.md#download-game-history) now applies the read rules.
 **Decided (Matt, 2026-10-18), as recommended:**
 - each side's space edits only its own side (its deck, its mulligans), and the result and notes stay with the space that recorded the game;
 - a sideboard plan belongs only to its deck's space;

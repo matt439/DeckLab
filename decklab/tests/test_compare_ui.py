@@ -247,7 +247,7 @@ class CompareUiTests(unittest.TestCase):
           assert(main.querySelector('.compare-verdict').textContent.includes('Enough shared cards for both at once now'));
         """)
 
-    def test_head_to_head_from_forge_and_the_game_log(self):
+    def test_comparison_shows_the_latest_matching_forge_result(self):
         self.run_js("""
           const side = (id, version, title, current = true) => ({id, version, title, current});
           const result = (b, updated, value) => ({key: updated, games: 20, updated, winrate: {value, low: value - 0.1, high: value + 0.1},
@@ -257,89 +257,31 @@ class CompareUiTests(unittest.TestCase):
             result(side('casual/burn', 'target', 'Burn', false), '2026-10-01T00:00:00Z', 0.4),
             result(side('casual/burn', 'target', 'Burn'), '2026-10-20T00:00:00Z', 0.7),
             result(side('casual/burn', 'owned', 'Burn'), '2026-10-26T00:00:00Z', 0.2)]};
-          const game = (x, y, result) => ({record: {sides: [x, y], result, date: '2026-10-2' + result.length}});
-          const T = {id: 'casual/test', version: 'target', title: 'Test Deck', sha256: 'test-current'};
-          const B = {id: 'casual/burn', version: 'target', title: 'Burn', sha256: 'burn-current'};
           answers = {'/api/deck?id=casual%2Ftest&version=target&omit': deckA(), '/api/deck?id=casual%2Ftest&version=target': full,
-            '/api/deck?id=casual%2Fburn&': deckB(),
-            '/api/play?id=casual%2Ftest': {lists: [T, B], games: [game(T, B, 'a'), game(B, T, 'a'),
-              game(B, {...T, sha256: 'test-previous'}, 'b'), game(T, B, 'draw'),
-              game(T, {id: 'casual/zoo', version: 'target', title: 'Zoo'}, 'a'), game(T, {hidden: true, title: 'one of the home decks'}, 'b')]}};
+            '/api/deck?id=casual%2Fburn&': deckB()};
           await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
-          assert(asked.includes('/api/play?id=casual%2Ftest'));
+          assert(!asked.some(path => path.startsWith('/api/play')));
           // The newest result against Burn's Planned list: not Zoo's, not its Alternative list's.
           const rowsShown = main.querySelector('.compare-forge').querySelectorAll('.mu-row');
           assert.equal(rowsShown.length, 1);
           assert.equal(rowsShown[0].getAttribute('href'), '#/matchup?a=casual%2Ftest&av=target&b=casual%2Fburn&bv=target');
           assert(rowsShown[0].textContent.includes('70%'));
           assert(main.textContent.includes('Simulated 1v1 · Forge'));
-          assert(main.textContent.includes('Recorded 1v1 · Game log'));
-          assert(main.querySelector('.compare-games').textContent.includes('3 games match both displayed saved lists'));
-          // The Game log: Test Deck won 2 (once as the second side), Burn 1, 1 draw; the others aren't counted.
-          assert.equal(main.querySelector('.compare-games-count').textContent, '4 games: Test Deck 2 wins, Burn 1 win, 1 draw.');
-          const log = main.querySelector('.compare-games').querySelector('a');
-          same([log.textContent, log.getAttribute('href')], ['Open the Game log', '#/play?id=casual%2Ftest']);
-        """)
-
-    def test_head_to_heads_game_log_counts_games_saved_before_a_rename(self):
-        self.run_js("""
-          // Play records keep the id they were saved under; both decks were renamed since (their old ids are aliases).
-          const a = deckA(); a.aliases = ['casual/old-test'];
-          const b = deckB(); b.aliases = ['casual/old-burn', 'casual/older-burn'];
-          const full = deckA(); full.aliases = a.aliases; full.matchups = {results: []};
-          const T = {id: 'casual/old-test', version: 'target'}, B = {id: 'casual/older-burn', version: 'target'};
-          answers = {'/api/deck?id=casual%2Ftest&version=target&omit': a, '/api/deck?id=casual%2Ftest&version=target': full,
-            '/api/deck?id=casual%2Fburn&': b,
-            '/api/play?': {games: [{record: {sides: [T, B], result: 'a'}},
-              {record: {sides: [{id: 'casual/old-burn', version: 'target'}, {id: 'casual/test', version: 'target'}], result: 'a'}},
-              {record: {sides: [T, {id: 'casual/old-burn', version: 'owned'}], result: 'b'}},
-              {record: {sides: [T, {id: 'casual/old-zoo', version: 'target'}], result: 'b'}}]}};
-          await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
-          // The two games between these lists count, whichever id they were saved under; another list or deck doesn't.
-          assert.equal(main.querySelector('.compare-games-count').textContent, '2 games: Test Deck 1 win, Burn 1 win.');
         """)
 
     def test_head_to_head_with_nothing_yet(self):
         self.run_js("""
           const full = deckA(); full.matchups = {results: []};
           answers = {'/api/deck?id=casual%2Ftest&version=target&omit': deckA(), '/api/deck?id=casual%2Ftest&version=target': full,
-            '/api/deck?id=casual%2Fburn&': deckB(), '/api/play?': {games: []}};
+            '/api/deck?id=casual%2Fburn&': deckB()};
           await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
           const forge = main.querySelector('.compare-forge');
           assert(forge.textContent.includes("Forge hasn't played these two lists against each other yet."));
           const play = forge.querySelector('a');
           same([play.textContent, play.getAttribute('href')], ['Simulate a matchup', '#/matchup?a=casual%2Ftest&av=target&b=casual%2Fburn&bv=target']);
-          const games = main.querySelector('.compare-games');
-          assert(games.textContent.includes('No games between these two lists have been recorded.'));
-          same([games.querySelector('a').textContent, games.querySelector('a').getAttribute('href')], ['Open the Game log', '#/play?id=casual%2Ftest']);
-          const listHashes=['a'.repeat(64),'b'.repeat(64)], [a,b]=[deckA(),deckB()];
-          [a,b].forEach((d,i)=>{d.play_list={sha256:listHashes[i],packed_match:true};});
-          const answer={games:[],decks:{'casual/test':{can_record:true}},lists:[a,b].map((d,i)=>({
-            id:d.summary.id,version:d.version,sha256:listHashes[i]}))};
-          const link=compareGameParts(answer,a,b,['A','B']).querySelector('a');
-          assert.equal(link.textContent,'Record a game');
-          const params=new URLSearchParams(link.getAttribute('href').split('?')[1]);
-          same([params.get('id'),params.get('version'),params.get('sha')],[a.summary.id,a.version,listHashes[0]]);
-          same([params.get('opponent'),params.get('opponentVersion'),params.get('opponentSha')],[b.summary.id,b.version,listHashes[1]]);
-          b.play_list.sha256='c'.repeat(64);
-          assert.equal(compareGameParts(answer,a,b,['A','B']).querySelector('a').textContent,'Open the Game log');
-          // Matchups that couldn't be worked out (null) say so; a Game log that can't be had offers Try again.
           full.matchups = null;
-          answers['/api/play?'] = new ApiError(503, 'The database is not reachable.');
           clear(main); await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
           assert(main.querySelector('.compare-forge').textContent.includes("Forge's results couldn't be worked out"));
-          assert(main.querySelector('.compare-games').textContent.includes("The Game log couldn't be loaded."));
-        """)
-
-    def test_a_decks_two_lists_head_to_head(self):
-        self.run_js("""
-          const owned = deckA(); owned.version = 'owned';
-          const T = {id: 'casual/test', version: 'target', title: 'Test Deck'}, O = {id: 'casual/test', version: 'owned', title: 'Test Deck'};
-          answers = {'/api/deck?id=casual%2Ftest&version=target': deckA(), '/api/deck?id=casual%2Ftest&version=owned': owned,
-            '/api/play?': {games: [{record: {sides: [O, T], result: 'a'}}, {record: {sides: [T, T], result: 'a'}}]}};
-          await show('#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned');
-          // Named by list; a game of the Planned list against itself isn't one of theirs.
-          assert.equal(main.querySelector('.compare-games-count').textContent, '1 game: Planned list 0 wins, Alternative list 1 win.');
         """)
 
     def test_differences_show_unique_cards_and_quantity_changes(self):
@@ -357,7 +299,7 @@ class CompareUiTests(unittest.TestCase):
           same(rows('Main deck: Quantity changed'), [['Elf', '4 Listed printings: 4 FDN 227', '2 Listed printings: 2 FDN 227'],
             ['Forest', '8', '10']]);
           assert(main.textContent.includes('Copies are counted by card name within each section.'));
-          assert.equal(asked.length, 5); // The panel uses the existing two deck answers; no extra API.
+          assert.equal(asked.length, 4); // Two lists, the shared-card counts and the saved Forge results.
         """)
 
     def test_differences_keep_commander_main_and_sideboard_apart(self):

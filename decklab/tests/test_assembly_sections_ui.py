@@ -207,9 +207,9 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert.equal(node.querySelector('.deck-box-mismatch').textContent, 'Recorded box differs from the planned list.');
           assert(node.querySelector('.deck-avail-assembled').textContent.includes('Packed in this box: 60 main-deck cards + 0 of 3 sideboard'));
           data.version = 'owned';
-          data.play_list = {packed_match:true};
+          data.assembled.alternative_changed = false;
           assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch'), null);
-          data.play_list.packed_match = false;
+          data.assembled.alternative_changed = true;
           assert.equal(availabilityBanner(data,{view:{tab:'overview'}}).querySelector('.deck-box-mismatch').textContent,
                        'Recorded box differs from the alternative list.');
           data.version = 'target';

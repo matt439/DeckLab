@@ -10,7 +10,6 @@ const PAGES = [
   {name:'shopping', route:'/#/shopping', endpoint:'/api/shopping', ready:'.shop-page'},
   {name:'tokens', route:'/#/tokens', endpoint:'/api/tokens', ready:'.tok-page'},
   {name:'accessories', route:'/#/accessories', endpoint:'/api/accessories', ready:'.acc-page'},
-  {name:'play', route:'/#/play', endpoint:'/api/play', ready:'#play-games-title'},
   {name:'activity', route:'/#/activity', endpoint:'/api/activity', ready:'.activity-layout'},
   {name:'settings', route:'/#/settings', endpoint:'/api/settings/maintenance', ready:'.settings-group:not([hidden]) .settings-part'},
   {name:'wishlist', route:'/#/wishlist', endpoint:'/api/profiles/matt/wishlist', ready:'.wishlist-page'},
@@ -53,7 +52,7 @@ async function measure(page) {
 
 async function settingsLayout(page) {
   return page.evaluate(() => {
-    const shown = node => {const b=node.getBoundingClientRect();return b.width>0&&b.height>0&&getComputedStyle(node).visibility!=='hidden';};
+    const shown = node => node.checkVisibility({visibilityProperty:true}) && node.getClientRects().length>0;
     const panels=[...document.querySelectorAll('.settings-part')];
     const rows=panels.flatMap(panel=>[panel,...panel.querySelectorAll('input,select,textarea,button,fieldset,summary,a[href]')]
       .filter(shown).map(node=>{
@@ -63,11 +62,12 @@ async function settingsLayout(page) {
       }));
     const controls=panels.flatMap(panel=>[...panel.querySelectorAll('input,select,textarea,button,summary,a[href]')])
       .filter(node=>shown(node)&&!node.disabled);
-    let horizontalScroll=false,focusFailures=0;
+    let horizontalScroll=false;
+    const focusFailures=[];
     for(const control of controls) {
       control.focus();
       horizontalScroll ||= Math.abs(scrollX)>1;
-      if(document.activeElement!==control) focusFailures++;
+      if(document.activeElement!==control) focusFailures.push(control.id || control.outerHTML.slice(0, 120));
     }
     document.activeElement?.blur();
     scrollTo(innerWidth, innerHeight);
@@ -104,7 +104,9 @@ async function settingsSections(page, width) {
     if (layout.needsVerticalScroll) assert(layout.attemptedScroll.y>0,'Settings can no longer scroll vertically');
     assert(layout.rows.every(row=>row.left>=-1&&row.right<=layout.clientWidth+1),'Settings content extends beyond the viewport');
     assert(layout.rows.every(row=>row.left>=row.panelLeft-1&&row.right<=row.panelRight+1),'Settings controls extend beyond their panel');
-    assert(layout.controls>0&&!layout.horizontalScroll&&layout.focusFailures===0,'Settings controls need horizontal scrolling to receive focus');
+    assert(layout.controls>0,`No focusable controls in Settings ${part}`);
+    assert(!layout.horizontalScroll,`Focusing a control in Settings ${part} scrolls horizontally`);
+    assert.deepEqual(layout.focusFailures, [], `Settings ${part} controls that did not receive focus`);
     layouts[part] = layout;
   }
   await select('deck-settings').click();

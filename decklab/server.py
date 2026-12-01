@@ -261,19 +261,8 @@ inventory writes answer 503 with "reason": "database":
                                          deck with a Trial line (409 {"existing"} when there's one)
     POST /api/precons/trial/keep         body {"profile", "id", "expected_sha"}: a trial deck kept as an
                                          ordinary idea (its Trial line removed)
-    GET  /api/play[?id=<deck id>]        list snapshots, visible games and the viewer's space's sideboard
-                                         plans, with their edit hashes, warnings and today's date
     GET  /api/play/download              historical duels, pods and sideboard plans as versioned JSON,
-                                         with the Game log's record, deck and private-note visibility
-    GET  /api/play/pairs                 tonight's pairs: up to 3 ready home pairs, evenest and least lately
-                                         played first, with reasons (home profiles only; lib/api/play_tonight.py)
-    GET  /api/commander-night/lineup     home's Commander decks sorted into fits, above the aim (naming the
-                                         cards that decide it) and unknown against the recorded Commander
-                                         night, each with built, stand-ins, box checked and last played (home
-                                         profiles only; E9-S34, lib/api/commander_lineup.py)
-    POST /api/play/game, /api/play/sideboard   body {"profile", "id", "sha256", <the record's fields>,
-                                         "preview", "review_sha256"?}: preview, then save a game or a
-                                         sideboard plan (409 when it changed since it was read)
+                                         filtered by current record, deck and private-note visibility
     GET  /api/activity?before=<id>&limit=<1-100>&kind=<kind>&actor=<profile id>   the Activity page: the
                                          database's change sets this viewer may see, newest first, each
                                          with a plain headline, and "next" (lib/api/activity.py)
@@ -338,13 +327,11 @@ tunnel's host names are accepted. That request then acts as that profile:
 Handler.identity (and access.current(), for the code it calls) is
 {"profile", "email", "remote": True}, a "profile" in a JSON body or the
 query is replaced by the login's, and changing another profile's settings or
-wishlist is 403. What that profile may change is checked on every write
-route (lib/api/guard.py over lib/permissions.py: 403 with the reason in plain
-words otherwise): an admin everything; a member their own space's decks,
-collection and tokens (or, for a home member, the home decks Played by them),
-their wishlist and settings, and play records with one of their decks;
-anyone may run and stop matchups, field runs and tests. Four rules are about
-reading: a wishlist is its owner's only (permissions.sees_wishlist), so
+wishlist is 403. Every write route checks the profile's permissions through
+lib/api/guard.py and lib/permissions.py. Deck edits depend on the deck's
+space and, for a home member, its Played by assignment. Starting a simulation
+also follows the server's simulations setting. A wishlist is its owner's
+only (permissions.sees_wishlist), so
 GET /api/profiles/<id>/wishlist is 403 for anyone else, an admin included,
 and on the home listener too (the viewer the page's chooser names; none
 named is 403). Sleeves, deck boxes, playmats and their pictures follow accessory-owner
@@ -443,7 +430,7 @@ the tunnel it's always the login's).
 The server writes inside decklab/data/ (the image cache, saved practice-hand
 and matchup results, and collection import previews for an hour in
 decklab/data/collection-imports/), into the database (wishlists, profile
-settings, the simulations mode and play records through lib/state/, and the
+settings and the simulations mode through lib/state/, and the
 inventory through lib/inventory/: every space's collection, token cards and
 raw imports, the orders, the products with their status (an intact product's
 sleeves and deck box too) and the watchlist; each write one change set in the

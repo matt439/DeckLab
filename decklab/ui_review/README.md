@@ -74,7 +74,6 @@ python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
 python scripts/ui_review.py --suite precon-bonus
-python scripts/ui_review.py --suite life-counters
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite member-tools --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
@@ -90,15 +89,19 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 ```
 
 The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
-and deck-linked game launchers at 393px in light and 320px in dark, including
+and the game history download at 393px in light and 320px in dark, including
 200% root-font stress. It checks that a public deck with private inventory shows
 its list without a substitutes lookup. Synthetic missing lines cover absent art,
 two printings in different sections and separate viewer and substitute targets.
 The packing walkthrough opens and changes a selection, then visits a fixture with
 no eligible decks. The board retains row measurements and native estimate review.
+The download walkthrough opens an old game bookmark and Help, then reads the JSON
+file from both participating accounts and checks their access to the mixed duel.
+It opens the household venue notes from a Commander deck and checks the same
+public deck as a member of another collection.
 Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
 
-The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Overview and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, pod, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises Popular decks, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Overview and Find cards. `hierarchy-secondary` mounts the production library, ranking, matchup, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
@@ -160,15 +163,15 @@ and enlarged-text screenshots require visual inspection.
 board in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide
 cases (12 cases total); the editor suite still runs its complete interaction
 sequence. `--suite` selects one suite.
-The opt-in 40-case `composition` suite adds populated Commander/casual Overview,
+The opt-in 38-case `composition` suite adds populated Commander/casual Overview,
 multi-deck library and empty/failed states at short phone, tablet, laptop and QHD
 sizes in both themes. Its `--smoke` subset is 20 matched deck and library captures,
 including library work areas at a consistent 80px top clearance. Top-of-page
 captures retain the synthetic stale-table warning; the scrolled captures expose
 the actual rows/detail instead of inferring composition from hidden content.
-The complete suite also captures QHD Commander Overview in both themes, the populated Played at home line and guide
+The complete suite also captures QHD Commander Overview in both themes and the written guide
 after scrolling, tests native library selection, and confirms the saved Commander
-deck response is unchanged. Its fixtures use the ordinary deck, guide and Game log
+deck response is unchanged. Its fixtures use the ordinary deck and guide
 readers, with invented records and placeholder art. Scores and a realistic mana
 base are not being assessed. `all` retains the original capture/editor suites;
 run `composition` separately when changing these page compositions.
@@ -251,9 +254,9 @@ Reload requires explicit Resume and must retain exactly the local checking draft
 the saved receipt response stays unchanged. No preview or arrival write is allowed.
 
 The opt-in `families` suite covers Collection Find/Card list, Shopping, Tokens,
-accessories, Game log, Activity, Settings and Wishlist in both themes at phone,
-tablet and desktop widths. Its 116 cases include empty primary lists, unavailable
-and pending GET responses; `--smoke` captures 42 cases. Settings additionally covers
+accessories, Activity, Settings and Wishlist in both themes at phone,
+tablet and desktop widths. Its 104 cases include empty primary lists, unavailable
+and pending GET responses. The smoke run captures 38 cases. Settings additionally covers
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
@@ -268,7 +271,7 @@ The opt-in `zoom` suite uses fresh owned Chrome profiles below the private runti
 to compare 100% and 200% **actual browser page zoom** at fixed physical window sizes.
 It requires CDP zoom=2, a halved CSS layout viewport, doubled CSS-to-device scale
 and unchanged outer window width; unsupported browser preferences fail the suite.
-It uses the same origin/write guards as the other suites. All 13 task/page families
+It uses the same origin/write guards as the other suites. All 12 task/page families
 are captured in both themes; native editor Remove/Undo/More and a long blocked Save
 review preserve the saved deck. This is desktop Chromium page zoom, separately
 from CSS root-font stress, OS text scaling or physical Safari/touch acceptance.

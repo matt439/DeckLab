@@ -298,6 +298,10 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False):
         fixture.state._seeded_mode["mode"] = "everyone"  # UI branches only; every simulation mutation is refused.
         fixture.state.visibility_set("home", "decks", True, Actor("matt", "Matt"),
                                      "Synthetic fixture public-deck control")
+        fixture.state.commander_night_put(
+            {"name": "Fixture Commander night", "venue": "Fixture hall", "target_bracket": 2,
+             "published_min": 1, "published_max": 3, "house_rules": "Discuss optional rules before play.",
+             "checked_on": "2000-01-01"}, 0, Actor("matt", "Matt"), "Seed fixture venue notes")
         for name in ("Llanowar Elves", "Forest"):
             fixture.state.wishlist_add("matt", {"name": name, "set": "", "number": "",
                 "notes": "Synthetic saved note: keep me after Zoom.",

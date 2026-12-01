@@ -4,14 +4,12 @@ import threading
 from unittest import mock
 
 from decklab.lib import access, server_http, state
-from decklab.lib.api import play_records as play
 from decklab.lib.state import rules
 from decklab.tests import test_server_access as listeners
 from decklab.tests.test_access import AUD, NOW, TEAM, Fetcher, claims, token
 from decklab.tests.test_api import ApiTestCase
 from decklab.tests.test_collection_edit import ROLES
-from decklab.tests.test_play_counter_facts import details
-from decklab.tests.test_play_records import MixedFixture
+from decklab.tests.game_history_fixtures import MixedFixture, details, snapshot
 
 
 DOWNLOAD = "/api/play/download"
@@ -60,14 +58,11 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
             return
         return json.loads(body)
 
-    def compared(self, who):
-        overview = self.fetch(who, "/api/play")
+    def downloaded(self, who):
         download = self.fetch(who)
         self.assertEqual(set(download), {"version", *BUCKETS, "warnings"})
         self.assertEqual(download["version"], 1)
         self.assertEqual(download["warnings"], [])
-        for bucket in BUCKETS:
-            self.assertEqual(download[bucket], [entry["record"] for entry in overview[bucket]])
         return {bucket: {record["id"]: record for record in download[bucket]} for bucket in BUCKETS}
 
     def publish(self, thing, value):
@@ -81,7 +76,7 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
         side = record["sides"][0]
         side.update(sections=plan["after"], base_sha256=side["sha256"],
                     plan_id=plan["id"], plan_sha256=rules.record_sha(plan))
-        side["sha256"] = play._hash(play._bytes({key: side[key] for key in ("id", "version", "sections")}))
+        side["sha256"] = rules.record_sha({key: side[key] for key in ("id", "version", "sections")})
         record.update(revision=record["revision"] + 1, counter=details())
         self.box.state.play_put("games", record, previous, ACTOR, "Apply a fixture plan")
         return plan
@@ -89,8 +84,8 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
     def test_participants_retrieve_their_sides_and_private_plans(self):
         plan = self.mixed_game_with_plan()
         before = self.box.state.changes()
-        home = self.compared("matt")
-        member = self.compared("user2")
+        home = self.downloaded("matt")
+        member = self.downloaded("user2")
 
         self.assertEqual(set(home["games"]), {self.home, self.mixed})
         self.assertEqual(set(member["games"]), {self.mixed, self.members_game})
@@ -116,7 +111,7 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
         self.assertEqual(self.box.state.changes(), before)
 
         self.box.state.visibility_set("user2", "decks", True, ACTOR, "Publish the fixture deck")
-        public_side = self.compared("matt")["games"][self.mixed]["sides"][0]
+        public_side = self.downloaded("matt")["games"][self.mixed]["sides"][0]
         self.assertEqual(public_side["sections"], plan["after"])
         self.assertNotIn("plan_id", public_side)
         self.assertNotIn("plan_sha256", public_side)
@@ -126,15 +121,15 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
             "date": "2026-10-08", "mode": "pod", "game_version": 2, "space": "home",
             "result": "s2", "notes": "Private pod notes", "counter": details(("s1", "s2", "s3")),
             "seats": [{"seat_id": "s1", "type": "deck", "player": "Fixture host",
-                       "deck": play._snapshot("commander/elf-commander", "target")},
+                       "deck": snapshot("commander/elf-commander")},
                       {"seat_id": "s2", "type": "external", "player": "Fixture guest", "commander": "Secret leader"},
                       {"seat_id": "s3", "type": "external", "player": "Third guest", "commander": ""}]})
-        own = self.compared("matt")["pods"][pod_id]
+        own = self.downloaded("matt")["pods"][pod_id]
         self.assertEqual(own, self.box.state.play_get("games", pod_id))
         self.publish("games", True)
         for who in ("user3", None):
             with self.subTest(who=who):
-                published = self.compared(who)
+                published = self.downloaded(who)
                 self.assertIn(self.mixed, published["games"])
                 self.assertNotIn(self.home_plan, published["sideboards"])
                 pod = published["pods"][pod_id]
@@ -144,15 +139,15 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
                 for hidden in ("Secret leader", "Fixture guest", "Private pod notes", "counter", "commander/elf-commander"):
                     self.assertNotIn(hidden, json.dumps(pod))
         self.publish("decks", True)
-        pod = self.compared("user3")["pods"][pod_id]
+        pod = self.downloaded("user3")["pods"][pod_id]
         self.assertEqual(pod["seats"][0]["deck"], own["seats"][0]["deck"])
         self.assertEqual(pod["seats"][1]["commander"], "")
         self.publish("games", False)
-        unrelated = self.compared("user3")
+        unrelated = self.downloaded("user3")
         self.assertEqual(set(unrelated["games"]), {self.members_game})
         self.assertEqual(unrelated["pods"], {})
-        self.assertEqual(self.compared(None), {bucket: {} for bucket in BUCKETS})
-        self.assertIn(pod_id, self.compared("matt")["pods"])
+        self.assertEqual(self.downloaded(None), {bucket: {} for bucket in BUCKETS})
+        self.assertIn(pod_id, self.downloaded("matt")["pods"])
 
     def test_read_only_route_and_record_store_failure(self):
         before = self.box.state.changes()
@@ -166,6 +161,15 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
             error = self.fetch(expected=503)
         self.assertEqual(error.get("reason"), "database")
         self.assertNotIn(self.home, json.dumps(error))
+
+    def test_duels_saved_before_recording_spaces_keep_their_original_note_visibility(self):
+        mixed_id = self.stored_game("user2/casual/r-elves", "casual/gruul-test")
+        members_id = self.stored_game("user2/casual/r-elves", "user3/casual/m-elves")
+        self.assertEqual(self.downloaded("matt")["games"][mixed_id]["notes"], "A private note.")
+        user2 = self.downloaded("user2")["games"]
+        self.assertEqual(user2[mixed_id]["notes"], "")
+        self.assertEqual(user2[members_id]["notes"], "A private note.")
+        self.assertEqual(self.downloaded("user3")["games"][members_id]["notes"], "")
 
     def test_damaged_record_is_omitted_and_warns_only_its_readers(self):
         self.box.state._play[("games", self.members_game)]["content"]["sides"][0]["sha256"] = "0" * 64

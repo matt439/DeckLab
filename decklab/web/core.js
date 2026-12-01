@@ -513,7 +513,6 @@ const ROUTES = [
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
     visible: (profile, may) => seesHomeInventory(may) },
-  { path: "play", label: "At the table", h1: "At the table", title: "At the table", icon: "log", nav: "more", task: "Play and prepare" },
   { path: "matchups", label: "Simulate", h1: "Simulate", title: "Simulate", icon: "matchups", nav: "more", task: "Play and prepare" },
   { path: "assembly", label: "Pack decks together", h1: "Pack decks together", title: "Pack decks together",
     icon: "plan", nav: "more", task: "Play and prepare", visible: (profile, may) => seesHomeInventory(may) },

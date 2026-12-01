@@ -6,12 +6,12 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. The [historical game download](decklab/design/product-simplification.md#1-retire-at-the-table) is in place. Next, retire **At the table** and its recording APIs together. Keep the download, its Public games switch and the household’s Commander venue notes accessible. Design retained workflows for [one account managing a collection](decklab/design/product-simplification.md#start-with-one-collector).
+**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Next, [bring packing, storage and accessories into Collection](decklab/design/product-simplification.md#2-keep-packing-storage-and-accessories-in-collection). Start with a shared-copy packing preview and a checklist that the same collector can resume, at home and in a separate collection. The [one-collector design](decklab/design/product-simplification.md#start-with-one-collector) sets out how to preserve existing kit and deck assignments.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 
 - **Household phones and iPad.** Use the [feature review walkthrough](decklab/design/feature-focus-review-2026-11-22.md#household-acceptance) to test physical readiness, storage and box audits (`E8-S28`, `E7-S32`), partial collections, buying and receiving, and first card entry. Resume drafts across devices (`E2-S16`), check touch and layout (`E2-S22`, `E11-S30`), global search (`E11-S31`), simulated pod controls and results (`E9-S11`), VoiceOver (`E11-S55`), real card and token photos from each phone and the [bulk scan timing trial](decklab/design/scanning-spike.md#compare-cards-per-hour) (`E7-S32`), and cold/repeat load timings (`E11-S64`). The [Safari Simulator evidence](decklab/safari/EVIDENCE.md) covers repeat functional checks on earlier builds.
-- **Deck building.** Try the deck-linked checklist during an actual deck change (`E5-S44`). Revisit the precon tuning session (`E9-S40`) with the proposed assistant cuts. The plan's real-game retirement supersedes the Game log replay session (`E4-S35`).
+- **Deck building.** Try the deck-linked checklist during an actual deck change (`E5-S44`). Revisit the precon tuning session (`E9-S40`) with the proposed assistant cuts.
 - **Signed-in browser and wake.** Check the off page, deck save and photo upload (`E11-S02`), browser policy and camera (`E11-S63`), and real phone access, scanning and timed wake on the Linux installation (`E11-S58`). The wake-on-request check (`E11-S59`) follows the owner-authenticated NAS update (`E11-S75`, deferred). Time a real request through the hardened gate.
 - **Forge and XMage.** Qualify Syr Elenora's engine behavior (`FG#4`), the corrected XMage bridge on the installed server (`E3-S40`), the separate Forge side-build speed/winner comparison (`FG#2`), and the published-precon pod (`E3-S55`). The plan's field retirement supersedes the live exclusion session (`E3-S23`). Real Forge runs need Matt's OK and run one workflow at a time on an idle PC. The completed replay and pod games are recorded in [PLAN.md](decklab/PLAN.md#details).
 - **People.** Matt reviews and publishes the draft release (`E11-S49`). Arrange User2's device and [testing session](decklab/design/user-testing-user2.md) (`E11-S28`).
@@ -24,7 +24,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 | id | status | pri | size | item |
 |---|---|---|---|---|
 | `E10-S41` | DEFERRED | could | L | Per-deck public (decision A): only once someone wants it. |
-| `E10-S18` | DEFERRED | could | M | Small person-space items (`E10-S18` first-visit landing, `E4-S19` game players): only if a member asks. Check Settings, Visits first. |
+| `E10-S18` | DEFERRED | could | M | First-visit landing for a personal space, if a member asks. Check Settings, Visits first. |
 
 ## Deck Lab: decks, kit and the table
 
@@ -47,13 +47,12 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 ## Deck Lab: Commander nights
 
-**Owner:** [design/stories.md](decklab/design/stories.md), E4 for playing at the table and [E9](decklab/design/stories.md#e9-commander-nights) for Commander nights.
+**Owner:** [Commander nights stories (E9)](decklab/design/stories.md#e9-commander-nights).
 
 | id | status | pri | size | item |
 |---|---|---|---|---|
 | `E9-S11` | DECISION | could | L | Real 16-game rotated pod, statistics and Stop/resume passed 2026-11-18 after the replay gate. Left: chooser, progress pill and result acceptance on the actual phone/iPad. |
 | `E9-S40` | DECISION | should | M | Review the [early-interaction swaps](decklab/design/stories.md#e9-s40) with a player tuning a real precon. |
-| `E4-S35` | DEFERRED | could | S | The [simplification plan](decklab/design/product-simplification.md) retires real-game recording. Reconcile the pending replay check when removing it. |
 
 ## Deck Lab: testing and Forge
 

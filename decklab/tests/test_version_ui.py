@@ -445,7 +445,7 @@ class VersionInteractionTests(unittest.TestCase):
           // A migration the stores need (usable false) says what can't be done meanwhile.
           renderVersionStatus({...answer(), database: {ok: false, usable: false, error: "migrations pending",
             pending_migrations: 1, last_backup: null, backup_stale: false, stale_hours: 36, venv: null}});
-          assert.match(host.textContent, /migrate on the PC .*Until then, wishlists, settings and play records can't/);
+          assert.match(host.textContent, /migrate on the PC .*Until then, wishlists, settings and game history downloads are unavailable/);
           // A database migrated by later code (E11-S70) is named as that, not as migrations needing attention.
           renderVersionStatus({...answer(), database: {ok: false, usable: true, error: "database newer",
             pending_migrations: 0, last_backup: "2026-10-11T03:30:00+10:00", backup_stale: false, stale_hours: 36, venv: null}});

@@ -7,7 +7,7 @@ switches yet), with no admin override, and a hidden deck answers exactly as a mi
 - PageTests: GET /api/deck, /api/deck/edit, /api/deck/cards, /api/deck/opponents and practice
   hands answer a hidden id with the missing deck's 404, word for word.
 - StaleTablesTests: the Tables out of date list and a save's stale_tables.
-- PlayAndVisitsTests: GET /api/play's decks and lists, and Visits' beacon and panel.
+- VisitsTests: Visits' beacon and panel.
 
 test_api_permissions' sandbox: Matt (admin) and User1 at home, User2 and User3 with their own
 spaces, User2 with one deck. Run from the repo root:
@@ -218,18 +218,7 @@ class StaleTablesTests(PermissionTestCase):
             self.assertEqual([e["id"] for e in api.saving._stale_list(object())], [HOME_DECK])
 
 
-class PlayAndVisitsTests(PermissionTestCase):
-
-    def test_the_game_log_offers_only_visible_decks(self):
-        from decklab.lib.api import play_records
-        with _as("user2"):
-            answer = play_records.play_overview()
-        self.assertEqual(set(answer["decks"]), {R_DECK})
-        self.assertEqual({item["id"] for item in answer["lists"]}, {R_DECK})
-        with _as("matt"):
-            answer = play_records.play_overview()
-        self.assertNotIn(R_DECK, answer["decks"])
-        self.assertIn(HOME_DECK, answer["decks"])
+class VisitsTests(PermissionTestCase):
 
     def test_the_beacon_keeps_no_id_of_a_hidden_deck(self):
         from decklab.tests.test_visits import recorder

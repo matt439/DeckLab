@@ -42,13 +42,14 @@ def _availability(deck, version, p, result):
             for row in result["rows"]}
 
 
-def project(deck, p=None, result=None, *, version="target", sections=None, standins=None):
+def project(deck, p=None, result=None, *, version="target", sections=None, standins=None, alternative=None):
     """Describe actual/proposed assembly against the full chosen intended list.
 
     By default a built deck's physical snapshot (or legacy built list) is compared
     with Planned, even when its physical build uses Play-now. ``sections`` instead
     describes a packing preview's proposed build of ``version``. ``standins`` is
     that preview's selected marker mappings; actual builds use installed mappings.
+    A deck page displaying the Alternative list can pass it for a separate box comparison.
 
     ``remaining`` counts desired real cards outside the build, including those
     currently represented by a marker. Missing and on-the-way counts come from the
@@ -109,10 +110,15 @@ def project(deck, p=None, result=None, *, version="target", sections=None, stand
             remaining.append({"section": section, "name": name, "intended": intended_count,
                               "assembled": assembled_count, "represented": marker_counts.get((section, name), 0),
                               "remaining": count, "missing": missing, "on_the_way": waiting})
-    return {"version": installed_version, "intended_version": version,
-            "main_count": sum(count for section, counts in actual_counts.items() if section != "Sideboard"
-                              for count in counts.values()),
-            "sideboard_count": sum(actual_counts.get("Sideboard", {}).values()),
-            "sideboard_intended": sum(intended_counts.get("Sideboard", {}).values()),
-            "remaining_count": sum(row["remaining"] for row in remaining), "remaining": remaining,
-            "changed": recipe_counts(actual) != recipe_counts(intended) or bool(remaining)}
+    actual_recipe = recipe_counts(actual)
+    projection = {
+        "version": installed_version, "intended_version": version,
+        "main_count": sum(count for section, counts in actual_counts.items() if section != "Sideboard"
+                          for count in counts.values()),
+        "sideboard_count": sum(actual_counts.get("Sideboard", {}).values()),
+        "sideboard_intended": sum(intended_counts.get("Sideboard", {}).values()),
+        "remaining_count": sum(row["remaining"] for row in remaining), "remaining": remaining,
+        "changed": actual_recipe != recipe_counts(intended) or bool(remaining)}
+    if alternative is not None:
+        projection["alternative_changed"] = actual_recipe != recipe_counts(alternative)
+    return projection

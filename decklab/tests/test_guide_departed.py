@@ -17,7 +17,7 @@ from decklab.lib.api import common, deck_page, guard
 from decklab.lib.api import guide as guide_module
 from decklab.lib.inventory.model import DeckRevision
 from decklab.tests.test_api import ApiTestCase
-from decklab.tests.test_play_records import DECK, MixedFixture
+from decklab.tests.game_history_fixtures import DECK, MixedDeckFixture
 from decklab.tests.test_web import NODE_RUNNER
 
 
@@ -43,7 +43,7 @@ def revision(number, text, op="M", deck_id="casual/gruul-test"):
                         actor="matt", message="Save", op=op, text=text)
 
 
-class DepartedTests(MixedFixture, ApiTestCase):
+class DepartedTests(MixedDeckFixture, ApiTestCase):
     def setUp(self):
         super().setUp()
         self.deckfile.write_text(DECK + GUIDE, encoding="utf-8")

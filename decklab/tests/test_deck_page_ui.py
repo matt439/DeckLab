@@ -19,7 +19,6 @@ PAGE = """
       player: 'user', status: 'building', read_only: false, card_count: 29, sideboard_count: 0,
       versions: ['target', 'owned'], kit: null},
     version: 'target', versions: ['target', 'owned'],
-    play_list: {sha256: 'a'.repeat(64)},
     sections: {Deck: [
       {qty: 4, name: 'Elf', set: 'fdn', number: '1', finish: 'nonfoil', card: elf},
       {qty: 2, name: 'Elf', set: 'm21', number: '2', finish: 'foil', card: elf},
@@ -448,27 +447,6 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!prices.querySelector('table').textContent.includes('Forest'));
         """)
 
-    def test_real_game_actions_use_the_exact_saved_list_and_respect_the_packed_box(self):
-        self.run_js("""
-          const data = makePage();
-          data.played = {games:0, can_record:true};
-          data.version = 'owned';
-          const items = () => deckMoreItems(data).filter(item => item?.label);
-          const start = () => items().find(item => item.label === 'Start a real game');
-          assert.equal(start().href, '#/play?id=casual%2Ftest&version=owned&action=start&sha=' + data.play_list.sha256);
-          const record = () => deckOverviewPlayed(data).querySelector('.deck-played-log');
-          assert.equal(record().getAttribute('href'), '#/play?id=casual%2Ftest&version=owned&action=record&sha=' + data.play_list.sha256);
-          data.play_list.packed_match = false;
-          assert(!start());
-          assert.equal(record().textContent, 'View recorded games');
-          data.play_list = null;
-          data.summary.id = 'product/fdn-beginner-box/cats';
-          assert(!start());
-          data.summary.id = 'commander/trial';
-          data.summary.trial = 'Trial_TST';
-          assert(!start());
-        """)
-
     def test_head_and_overview(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
@@ -485,7 +463,8 @@ class DeckPageUiTests(unittest.TestCase):
           // No "build on your computer" sentence; More holds the rest.
           assert(!main.textContent.includes('on your computer'));
           const more = head.querySelectorAll('[role=menuitem]').map((i) => i.textContent);
-          for (const words of ['Start a real game', 'History', 'Export & print'])
+          assert(!more.includes('Start a real game') && !more.includes('View recorded games'));
+          for (const words of ['History', 'Export & print'])
             assert(more.includes(words), words);
           // The library's cover picker (cover.js) for a deck text the viewer may change, never a product.
           assert(more.includes('Change library picture…'));
@@ -847,7 +826,7 @@ class DeckPageUiTests(unittest.TestCase):
           // It's left More, which keeps the rest.
           let page = makePage();
           let seen = buttons(page);
-          assert(!seen.more.includes('Build decks')); assert(seen.more.includes('Start a real game'));
+          assert(!seen.more.includes('Build decks'));
           // The list shown is the list built.
           page.version = 'owned';
           assert.equal(buttons(page).build.getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=owned');

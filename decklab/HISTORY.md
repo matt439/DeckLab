@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Retire At the table (2026-12-01)
+
+Past duels, Commander pods and saved sideboard plans are available as a [game history download](README.md#download-game-history) from Help, or from the profile chooser for public records on the home network. Each download uses the viewer’s current access. Owners can change public access to future downloads under **Who sees what → Game history**.
+
+The live counters, game recording and correction APIs, opponent-specific sideboard tests, pair suggestions and venue line-ups have been retired. Deck, library and simulation pages no longer summarize human games. Decks keep their Sideboard section and written notes. Home Commander decks show the saved venue, bracket and house rules in **Check deck**. Forge four-player simulations continue in **Simulate**.
+
 ## Download game history (2026-12-01, E10-S32)
 
 **Help → Game history** and **At the table → Game history** offer a JSON download of saved duels, Commander pods and sideboard plans. Each download uses the requesting viewer’s current access to the games, captured lists and notes. A trusted home visitor can download public game history from **Who are you?**. [Game history download guide](README.md#download-game-history)

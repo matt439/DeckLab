@@ -106,12 +106,6 @@ older code (the committed tests/fixtures/inventory_goldens):
   (BUILT_IN_ORDER: {"rule": "colour-type", "container": "Storage box", "sleeved": False, "sections":
   its rows' groups}, slices 6 and 7; one container, so no slice 7 "containers") is dropped. test_assembly_storage_order
   checks its values.
-- "played-defaults": E1-S27 adds each library summary's "played" (when it was last played at
-  home and its games). No golden scenario records a game, so only the no-games answer
-  ({"last": None, "games": 0}) or the unread one (None) is dropped from decks_index summaries;
-  a recorded game still compares. test_library_played checks its values. Its second slice adds
-  deck_view's "played" too, dropped only as {"last": None, "games": 0, "since": None} or None
-  (E11-S61's "can_record" and the exact empty pod counts beside it ignored).
 - "keep-rule-defaults": E4-S09 adds deck_view's "keep_rule" (the practice games' keep rule, the
   same constant for every deck and viewer) and each Deck line's "keep_land"; both are dropped
   (test_keep_rule checks their values).
@@ -659,31 +653,6 @@ def storage_location_defaults(dump):
                 plan.pop("storage_order")
 
 
-def played_defaults(dump):
-    """Drop no-games defaults and the additive, separately tested Game log link metadata."""
-    for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
-        index = mine.get("decks_index") if isinstance(mine, dict) else None
-        for summary in (index.get("decks") or []) if isinstance(index, dict) else []:
-            if isinstance(summary, dict) and summary.get("played", 0) in (None, {"last": None, "games": 0}):
-                summary.pop("played")
-        views = mine.get("deck_view") if isinstance(mine, dict) else None
-        for view in views.values() if isinstance(views, dict) else []:
-            if not isinstance(view, dict):
-                continue
-            played = view.get("played", 0)
-            if isinstance(played, dict):    # E11-S61's can_record, the viewer's play.record answer, compares nowhere
-                played = {k: v for k, v in played.items() if k != "can_record"}
-                if played.get("pods") == {"last": None, "three_player": 0, "four_player": 0}:
-                    played.pop("pods")
-            if played in (None, {"last": None, "games": 0, "since": None}):
-                view.pop("played")
-            link = view.get("play_list", False)
-            if link is None or (isinstance(link, dict) and link.keys() <= {"sha256", "packed_match"}
-                                and isinstance(link.get("sha256"), str) and re.fullmatch(r"[0-9a-f]{64}", link["sha256"])
-                                and ("packed_match" not in link or ("owned" in view and type(link["packed_match"]) is bool))):
-                view.pop("play_list")
-
-
 def keep_rule_defaults(dump):
     """Drop E4-S09's deck_view "keep_rule" and its Deck lines' "keep_land"."""
     for mine in [dump, *((dump.get("by_viewer") or {}).values())]:
@@ -1113,7 +1082,7 @@ EXPECTED_P5 = (("intrinsic-card-defaults", golden_card_defaults.normalise),
                ("assembly-colors", assembly_colors), ("assembly-token-pictures", assembly_token_pictures),
                ("considering-defaults", considering_defaults),
                ("box-label-defaults", box_label_defaults), ("category-defaults", category_defaults),
-               ("storage-location-defaults", storage_location_defaults), ("played-defaults", played_defaults),
+               ("storage-location-defaults", storage_location_defaults),
                ("departed-defaults", departed_defaults), ("counter-defaults", counter_defaults),
                ("opponent-token-defaults", opponent_token_defaults), ("token-peak-defaults", token_peak_defaults),
                ("absent-shop-prices", absent_shop_prices), ("role-target-defaults", role_target_defaults),

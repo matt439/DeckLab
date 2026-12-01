@@ -36,7 +36,7 @@ from decklab.lib import access, api, config, inventory, jobs, permissions, pool,
 from decklab.lib import accessories as lib_accessories
 from decklab.lib import tokens as lib_tokens
 from decklab.lib.api import (accessories, assembly, card_lookup, collection, collection_edit, guard, history,
-                             play_records, precons, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens as api_tokens)
+                             precons, receipts, shopping, shopping_order_changes, shopping_orders, shopping_queue, tokens as api_tokens)
 from decklab.lib.forge import slots
 from decklab.lib.api import field_page, forge_runs, variant_page
 from decklab.lib.inventory.files import FileInventory
@@ -305,29 +305,6 @@ class DeckRouteTests(PermissionTestCase):
                     mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in listed]):
                 stale = api.saving._stale_list(object())
             self.assertEqual([e["may_update"] for e in stale], expected)
-
-
-class PlayRouteTests(PermissionTestCase):
-
-    def save(self, profile, sides):
-        content = {"date": "2026-10-01", "sides": [{"id": side} for side in sides], "result": "a", "notes": ""}
-        with mock.patch.object(play_records, "_game", return_value=content):
-            return play_records.save_game(self.body(profile, id="", sha256=None, date="2026-10-01", sides=[],
-                                                    result="a", notes="", preview=True))
-
-    def test_a_game_needs_one_of_your_decks(self):
-        self.check(lambda p: self.save(p, ["casual/gruul-test", "commander/elf-commander"]),
-                   {"matt", "user1", "local", "script"})
-        self.check(lambda p: self.save(p, ["casual/gruul-test", "casual/gruul-test"]), {"matt", "script"})
-        self.check(lambda p: self.save(p, ["user2/casual/r-elves", "casual/gruul-test"]),
-                   {"matt", "user2", "script"})
-
-    def test_a_sideboard_plan_too(self):
-        content = {"deck": {"id": "commander/elf-commander"}, "opponent": {"id": "casual/gruul-test"}}
-        with mock.patch.object(play_records, "_sideboard", return_value=content):
-            self.check(lambda p: play_records.save_sideboard(self.body(
-                p, id="", sha256=None, deck={}, opponent={}, out=[], **{"in": []}, notes="", preview=True)),
-                {"matt", "user1", "local", "script"})
 
 
 class AdminRouteTests(PermissionTestCase):

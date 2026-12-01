@@ -29,8 +29,7 @@ def card_rows(original):
 
 def seed(fixture, casual_text):
     from decklab.lib import cards
-    from decklab.lib.api import play_records
-    from decklab.lib.state import Actor
+    from decklab.lib.state import Actor, rules
 
     commander = """# Woodland council — mana, cards and a carefully timed finish
 
@@ -102,11 +101,17 @@ An empty local idea for rendered-state qualification.
             target = cards.IMAGES_DIR / size / "sft" / f"{number}.jpg"
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(image, target)
-    # Valid snapshots pass the ordinary Game log reader, rather than adapting /api/deck.
-    sides = [dict(play_records._snapshot(deck_id, "target"), player="Matt", mulligans=0)
-             for deck_id in (COMMANDER, LONG)]
-    for n, day in enumerate(("2000-01-02", "2000-01-03", "2000-01-05"), 1):
-        fixture.state.play_put("games", {"version": 1, "kind": "games", "id": f"{n:032x}", "revision": 1,
-            "created_on": f"{day}T01:00:00+00:00", "updated_on": f"{day}T01:00:00+00:00",
-            "updated_by": "Matt", "date": day, "result": "a" if n != 2 else "b", "notes": "",
-            "space": "home", "sides": sides}, None, Actor("matt", "Matt"), "Seed synthetic played history")
+    # Historic lists are frozen independently of the current fixture decks.
+    sides = []
+    for deck_id, title, card, player in (
+        (COMMANDER, "Fixture home deck", "Forest", "Matt"),
+        ("user2/casual/member-fixture", "Fixture member deck", "Island", "User2"),
+    ):
+        snapshot = {"id": deck_id, "version": "target",
+                    "sections": {"Deck": [{"name": card, "qty": 60, "finish": "nonfoil"}]}}
+        sides.append(dict(snapshot, sha256=rules.record_sha(snapshot), title=title, player=player, mulligans=0))
+    played_on = "2000-01-02T01:00:00+00:00"
+    fixture.state.play_put("games", {"version": 1, "kind": "games", "id": "0" * 31 + "1", "revision": 1,
+        "created_on": played_on, "updated_on": played_on, "updated_by": "Matt", "date": "2000-01-02",
+        "result": "a", "notes": "Fixture game notes", "space": "home", "sides": sides},
+        None, Actor("matt", "Matt"), "Seed synthetic game archive")

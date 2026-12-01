@@ -35,18 +35,18 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 
 | Epic | Stories | Built | Partial | Missing | Not wanted |
 |---|---:|---:|---:|---:|---:|
-| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 21 | 0 | 0 | 0 |
+| [E1: Find, plan and choose decks](#e1-find-plan-and-choose-decks) | 21 | 19 | 0 | 0 | 2 |
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 26 | 2 | 0 | 1 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 42 | 4 | 0 | 0 |
-| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 26 | 2 | 0 | 3 |
+| [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 15 | 0 | 0 | 16 |
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 37 | 1 | 0 | 0 |
 | [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 22 | 0 | 0 | 2 |
-| [E9: Commander nights](#e9-commander-nights) | 35 | 32 | 2 | 0 | 1 |
+| [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 34 | 1 | 1 | 2 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 70 | 10 | 4 | 4 |
-| **Total** | **418** | **372** | **23** | **6** | **17** |
+| **Total** | **418** | **357** | **21** | **6** | **34** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -187,12 +187,12 @@ As a deck builder, I want to compare two decks side by side (curve, colours, lan
 
 - Given two lists chosen from the library or a deck page, when the comparison opens, then their stats verdicts and curves show side by side.
 - Given cards both lists use, when the comparison opens, then they are listed with how many copies the pool can cover for both.
-- Given saved Forge results or recorded games between them, when the comparison opens, then the latest result and the Head to head count are linked.
+- Given a saved Forge result for the two lists, when the comparison opens, then it links to the latest simulated matchup.
 
-Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. **Head to head** shows the latest saved Forge result of the first list against the second (from its matchups, earlier lists faded as on the deck page), linked to the matchup page, or Play a matchup; and the Game log's games between the two lists (those saved under an id either deck had before a rename too) with each side's wins and draws, linked to `#/play?id=`. Each part loads after the stats with its own Try again.
+Now: built 2026-10-28 ([first slice](../HISTORY.md#compare-two-decks-side-by-side-2026-10-28-e1-s13), [shared cards and head to head](../HISTORY.md#compare-two-decks-the-cards-both-use-and-head-to-head-2026-10-28-e1-s13)). A deck page's More has **Compare with…**, and the library's More **Compare two decks…** (choose the first of the decks shown, then the second), each a sheet of the decks the viewer sees and, for a deck with both lists, its own other list; choosing opens the read-only `#/compare?a=<id>&b=<id>[&av=owned&bv=owned]` (a child page of Decks). It reads each list as its deck page does (GET /api/deck, the viewer's rights, so a deck the viewer may not see answers as missing, E10-S30's 404, and nothing of the other deck shows). Side by side: each deck's colours, title, format and card counts; In brief; both mana curves on one scale with each bar's cards; colour sources; card types. **Cards both use** (GET /api/compare/shared, `lib/api/compare.py`; both decks seen first) lists each card in both lists, basic lands left out, with each list's copies and, only for a viewer who sees the space's collection, the copies free for both at once (owned or on the way, less other built decks' and intact products' holds, the two compared decks' own counted free: `pool.free_copies`) against what both need, the short ones first; one deck's two lists need the larger count, and decks in separate spaces get no counts. Compare links the latest saved Forge result between the two lists, or offers to play a matchup. Each part loads after the stats with its own Try again.
 
 Evidence:
-- `decklab/web/compare.js`: showCompare, compareDraw, compareBrief, compareCurves, compareColours, compareTypes, compareShared, compareHeadToHead, compareLatestResult, compareGameParts, openCompareChooser, openCompareFirst
+- `decklab/web/compare.js`: showCompare, compareDraw, compareBrief, compareCurves, compareColours, compareTypes, compareShared, compareHeadToHead, compareLatestResult, openCompareChooser, openCompareFirst
 - `decklab/web/compare.css`
 - `decklab/lib/api/compare.py`: shared_view; `decklab/lib/feature_routes.py` (compare, shared)
 - `decklab/web/core.js`: ROUTES (compare); `decklab/web/app.js`: route
@@ -200,7 +200,7 @@ Evidence:
 - `decklab/web/stats.js`: drawCurve (a shared scale's top)
 - `decklab/tests/test_compare_ui.py`, `decklab/tests/test_compare.py`
 
-Gap: None for the story. Head to head counts only games and results of these two lists (any revision); a Forge result between other lists of the two decks isn't shown.
+Gap: None for the story. The Forge comparison uses results between the two selected lists.
 
 **E1-S18** · User1 · could · S · built
 
@@ -305,36 +305,17 @@ Evidence:
 
 History-revision comparisons remain separate future work. Browser geometry and touch/Safari/device acceptance are unverified; the local-file browser preview was denied by URL policy. See [HISTORY.md](../HISTORY.md#compare-list-differences-2026-10-28-e1-s26).
 
-**E1-S27** · User1 · should · S · built
+**E1-S27** · User1 · wont · S · not_wanted
 
 As a player choosing tonight's 1v1 game, I want each deck to say when it was last played at home and how many games it has, and the library to sort by decks not played lately, so that we rotate through our built decks instead of reaching for the same two.
 
-- Given a deck with recorded games the viewer may see, when the library or Overview loads, then it shows 'Last played <date> · N games' from those games only.
-- Given a game whose other side is in a space the viewer can't see, when counts are made, then the game counts for the viewer's own deck but names no hidden deck.
-- Given the 'Not played lately' sort, when chosen, then never-played decks come first, then oldest last-played.
-- Given a deck with no games, then it says 'Not played at home yet'.
+**Retired (2026-12-01).** Removed last-played dates, game totals and the library sort that used them.
 
-Evidence of the gap (TODO audit, 2026-10-29): web/library.js LIB_SORTS has only ready/recent/name; no last_played anywhere in web or lib/api; journeys.md E1 stage 3 lists 'last played' as an unbuilt opportunity; play records already carry dates and per-side snapshots.
-
-Slice 1 built (2026-10-29): GET /api/decks gives each summary `played` ({last, games}, or null when the games can't be read) from `lib/api/library_played.py` `played_extras`: the Game log's own visibility and damage checks (`play_records._sees_record`, `_checked`), 1v1 records only (pods left out as `playLegacyGame` does), renamed decks' old ids resolved, a mirror counted once, and a hidden other side counted for the viewer's deck without naming it. The library's tiles and lab detail pane say "Last played <date> · N games" or "Not played at home yet", and `LIB_SORTS.played` ("Not played lately") puts never-played decks first, then the oldest last game. Tests: `decklab/tests/test_library_played.py`, `test_library_played_ui.py`. See [HISTORY.md](../HISTORY.md#last-played-in-the-library-2026-10-29-e1-s27-slice-1).
-
-Slices 2 and 3 built (2026-10-29): GET /api/deck gives `played` from `library_played.deck_played`, the same games and counts for the one deck plus `since`, what its list changed after its last game. The list a game was played with is found by the sha256 its side recorded (a sideboard plan's game by its `base_sha256`): today's list when it still matches, else the newest of the deck's own saved revisions (`inventory.deck_revisions_with_text`, the History's, up to 100) that does; the difference is the History's own comparison (`history._list_changes`) of that list and today's, sent as section, name, count change and printing change, at most 30 with the rest counted. `since` is null when no list it was played with can be found (a product or pairing that changed, a list older than the revisions read, the comparison failing), and the page then says nothing about changes. The Overview's **Played at home** part (`web/deck-overview.js` `deckOverviewPlayed`) says "Last played <date> · N games" or "Not played at home yet", then "Its list hasn't changed since that game." or each card added, taken out or reprinted (the sideboard named, the Play-now list named when that was played), with a History link for the rest on a deck that isn't a product or pairing (read-only). Only this deck's own list is described, never the other side. Tests: `test_library_played.py` (`DeckPlayedTests`), `test_deck_overview_ui.py`. See [HISTORY.md](../HISTORY.md#last-played-on-the-deck-overview-2026-10-29-e1-s27-slices-2-and-3).
-
-Known low issues: idea, building and product decks say "Not played at home yet" too; dates are raw ISO dates; on a day with several games and different lists, a game played with today's list wins, else the newest matching revision; no browser or device check.
-
-First slice (TODO audit, 2026-10-29): Server: add last_played and games per deck to the library answer (lib/api/library.py shelf extras), computed from play records through the Game log's existing visibility filter, pods excluded from 1v1 counts as playLegacyGame does. Client: one tile facts fragment and a new LIB_SORTS entry in web/library.js. Fixture tests for counts, hidden-space exclusion and sort order. Overview line and 'changed since the last game' (diff of the last snapshot via compare.py) are slices 2 and 3.
-
-**E1-S28** · Matt · could · M · built
+**E1-S28** · Matt · wont · M · not_wanted
 
 As a player choosing what to play at home tonight, I want Deck Lab to suggest a few ready pairs of decks (one for each of us) that are evenly matched and not played lately, so that we pick a fair, fresh game in seconds.
 
-- Given home's built casual decks the viewer may see, when suggestions are asked for, then up to 3 pairs are returned, one deck playable by each home player, each with plain reasons.
-- Given a pair with at least 10 real games, then the real record decides evenness, else the Forge estimate, else 'unknown'.
-- Given a deck not ready, then it isn't suggested.
-
-Built (2026-10-29): `decklab/lib/play_pairs.py` `suggest(decks, games, forge_pairs, today)` is pure: only built casual decks marked ready take part, each pair seated one deck for each home player (an `either` deck takes the seat its partner leaves; two `either` decks make one pair), evenness from the two decks' real record once they have met 10 times (play_comparison's minimum, draws counting half), else the Forge share of their built lists, else unknown, in bands (even within 10 points of 50%, fairly even within 20, then unknown, then one-sided), then the pair never met or met longest ago, then the decks played longest ago; a deck is used once while another pair without it is left. Each pair has plain reasons (the record or Forge's share and games, too few real games, when they last met). GET /api/play/pairs (`decklab/lib/api/play_tonight.py` `pairs_view`) answers home profiles (and a script naming nobody) only: home's built casual decks they see, ready when the built list (`pool._built_version`) has nothing missing in home's pool and its availability is confirmed (the library's E1-S03 rule; `unconfirmed` counts the rest), the Game log's own visible two-player games (`library_played._games`, now with each game's result), and the Constructed field's saved pair rates (`forge.field.pair_rates` through `library_forge.pair_rates`, sharing the library's per-viewer cache; never a game played), each kept only when both its lists' versions are the two decks' built lists (a field addition can put a deck's other list in the field). A member or a request naming nobody gets `{"available": false, "pairs": []}` with no count; unreadable games suggest nothing, unreadable Forge numbers leave the real record. The Game log (`decklab/web/play-tonight.js`) shows **Tonight's pairs** above Record a game for home profiles only (not on one deck's Game log): each pair's two decks, who takes which, its reasons and **Use this pair**, which puts both lists in the quick record's pickers by seat (`playQuickChoose`); nothing is saved. Tests: `decklab/tests/test_play_pairs.py`, `test_play_tonight_ui.py`, `test_library_forge.py` (pair rates). See [HISTORY.md](../HISTORY.md#tonights-pairs-on-the-game-log-2026-10-29-e1-s28).
-
-Known low issues: the real record counts every game between the two decks, whatever lists they were played with, while Forge's share is of today's built lists; Forge's point share is used without its interval; one pool warning (any unreadable deck) leaves every deck unconfirmed, as the library's chips do; no browser or device check.
+**Retired (2026-12-01).** Removed tonight’s pair suggestions.
 
 **E1-S29** · Matt · could · S · built
 
@@ -356,7 +337,7 @@ Built (2026-11-04): the viewer's line from every page. `card-viewer.js` `viewerU
 As a deck builder about to re-test, I want Compare to take one of its History revisions, or the published precon it began as, as a side, so that I see what my changes did to its curve, colour sources, roles and bracket without making a second deck.
 
 - Given a deck I may see, when Compare opens with its revision as a side, then that side is labelled "Revision N, <date>" and card differences and stat rows show against the deck now.
-- Given a revision side, when the page shows, then Cards both use and Head to head are hidden, its bracket is labelled as judged by today's lists, with no kit, owned or missing counts.
+- Given a revision side, when the page shows, then Cards both use and saved matchup results are hidden, its bracket is labelled as judged by today's lists, with no kit, owned or missing counts.
 - Given a revision naming a card the index doesn't know, when its stats are worked out, then they say unknown; a deck I can't see answers as missing.
 - Given a precon picked from the precon search, when it is a side, then its MTGJSON list is compared, saving no deck.
 
@@ -1355,7 +1336,7 @@ As a deck builder, I want Matchups renamed Testing and moved next to Decks, with
 
 Decided (Matt, 2026-11-03): yes, rename Matchups to Testing and move it next to Decks, with the Popular decks board.
 
-Current entry (2026-11-22): **Simulate** is in More. The deck and its proposed changes link to simulations in context, with **Against popular decks** as the leading choice. The board and its existing links still use `#/matchups`. [Feature focus review](feature-focus-review-2026-11-22.md)
+Current entry (2026-12-01): **Simulate** is in More. The deck and its proposed changes link to simulations in context, with **Against popular decks** as the leading choice. The board and its existing links still use `#/matchups`. [Feature focus review](feature-focus-review-2026-11-22.md)
 
 Now: built 2026-11-03 ([HISTORY.md](../HISTORY.md#testing-next-to-decks-with-the-popular-decks-board-2026-11-03-e3-s35)). The nav reads Decks, Testing, Collection, Shopping, More (a member's leaves out Shopping; `TAB_COUNT` stays 4), in the top bar and the tab bar alike; Testing is still `#/matchups`, and `#/testing` opens it with the address rewritten. Its heading, crumbs and tab title say Testing, and the deck page's Matchups tab is called Testing too (its key stays `matchups`, so `?tab=matchups`, `?tab=testing` and `?part=field|gauntlet` open it); "matchup" stays the word for one pairing. Popular decks is the page's first and default view (Popular decks, Matchups, Rankings, kept in `?view=`, else `testing.view`), Commander first (`testing.popularFormat`). `GET /api/gauntlet/board?format=commander|constructed` lists only the decks `guard.visible_decks` lets the viewer see (hidden ones never read, counted or named; Beginner Box halves and pairings left out), each its Planned list's standard-sample standing from the summary's own logic (`_summary_of`): overall and range, played of the sample, games, updated, hardest opponent, `before` and `older`, and the states `untested`, `partial`, `done`, `stale_list`, `stale_older` and `unreadable`, sorted by figure, then the out-of-date states, untested and unreadable. Rows are cached on their own result-file and run-note stamps (`forge/gauntlet.stamps`, `noted`), answers per format, viewer space and public spaces for up to 10 minutes; the history walk for an untested list runs at most 8 times a request, the rest said as "still being looked at". It never plans, estimates or plays, and carries no inventory fields, revisions or Rankings numbers. Each row has Details (the deck's Testing tab at the popular-decks part) and its own Play (`POST /api/gauntlet/run` with `expected_card_sha`, the standard sample at `fixed:100`, after a question), shown only when the simulations setting allows and nothing of that list waits or plays; there's no Play all. The intro says a figure isn't a rating and Rankings are separate. Known limits: no device check; partly tested rows rank by their figure among complete ones.
 
@@ -1420,7 +1401,7 @@ As a deck builder thinking of buying a precon, I want to test a published precon
 - Given someone who may add decks in a space (home's Matt and User1; a member in their own space), when they choose a precon in Testing's **Try a precon…** (or **Try it in Forge** in Precons we could build), then it's saved as an ordinary `idea` deck of that space with a `- **Trial:** precon <FILE>` line and opens at its Testing tab; nothing goes into the collection, and a second trial of the same precon in that space opens the first.
 - Given a trial deck, then it's a normal private deck of its space: every deck and Forge-results privacy rule applies unchanged (a viewer outside the space gets the missing deck's 404, a space they can't see the hidden collection's 403), and starting a run follows the simulations setting, whose reason the sheet shows, naming nobody, when this viewer can't start one.
 - Given a precon whose list is too small for the 60-card field and gauntlet (not Commander, under 60 cards), then it can't be tried and the reason is shown.
-- Given a trial deck, then its own field and gauntlet runs play as any deck's, but it's never another deck's field opponent, a Rankings node, a missing card on Shopping or in the shop snapshot, an arrival notice, a Tables out of date row, or a choice in the play, Game log, Build decks or usual-opponents pickers; it stays in the library (a **Trying out** group), the Popular decks board ("Not owned"), Play a matchup's picker and search.
+- Given a trial deck, then its own field and gauntlet runs play as any deck's, but it's never another deck's field opponent, a Rankings node, a missing card on Shopping or in the shop snapshot, an arrival notice, a Tables out of date row, or a choice in the Build decks or usual-opponents pickers; it stays in the library (a **Trying out** group), the Popular decks board ("Not owned"), Play a matchup's picker and search.
 - Given a trial deck's gauntlet, then its own precon's catalogue copy is left out of its sample, and no house list ever plays or counts games against an identical list.
 - Given a trial deck's Overview, then it can be removed (the ordinary retirement), kept as an ordinary idea (its Trial line removed), or the precon added once bought; when Add a precon (page or command line) adds a precon a trial of which is in that space, it offers to retire the trial, whose games follow the list to the bought deck.
 
@@ -1432,7 +1413,7 @@ Evidence:
 - `decklab/lib/decks/trial.py`: parse_trial, format_trial, set_trial, trial_of; `decklab/lib/decks/__init__.py`: list_decks's `trial`; `decklab/lib/decks/edit.py`: set_status
 - `decklab/lib/api/precon_trial.py`: trial_view, start_trial, keep_trial, trials; `decklab/lib/api/precon_coverage.py`: built_list, create_idea, kind_and_cards, why_not_testable; `decklab/lib/api/precons.py`: add_precon's and plan_add's `trials`, _free_title; `decklab/db/inv_collection.py`: the add-precon line; `decklab/lib/feature_routes.py`: the `("precons","trial")` routes
 - `decklab/lib/forge/field.py`: _field, _opponents; `decklab/lib/forge/rankings.py`: _catalog, _without_trials; `decklab/lib/gauntlet/__init__.py`: trial_excluded, without; `decklab/lib/forge/gauntlet.py`: plan, run, view's `exclude_ids`, _unmirrored; `decklab/lib/api/gauntlet_page.py`: _keep, job_key, _answer, run_gauntlet; `decklab/lib/api/gauntlet_board.py`; `decklab/lib/forge/cli_gauntlet.py`: _house_sample
-- `decklab/lib/pool.py`: stale_tables; `decklab/lib/inventory/refresh.py`: table_blockers, plan_texts; `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/play_records.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
+- `decklab/lib/pool.py`: stale_tables; `decklab/lib/inventory/refresh.py`: table_blockers, plan_texts; `decklab/lib/api/shopping.py`, `shop_needs.py`, `arrivals.py`, `api/arrivals.py`, `api/receipts.py`, `api/assembly.py`, `api/opponents.py`, `api/card_decks.py`, `api/wishlist_short.py`, `api/collection_filing.py`
 - `decklab/web/precon-trial.js` (openTrialSearch, openTrialPrecon, ptrTestingButton, ptrCoverageAction, ptrDeckNotice, ptrKeep, ptrTrialsPart, ptrRetireTrial); `library.js` (the Trying out group), `gauntlet-board.js`, `matchups-overview.js`, `precon-coverage.js`, `deck-overview.js`, `deck-retirement.js` (onRetired), `editor-deckpage.js`, `collection.js`
 - `decklab/tests/test_precon_trial.py`, `test_precon_trial_exclusions.py`, `test_precon_trial_gauntlet.py`, `test_precon_trial_ui.py`
 
@@ -1697,9 +1678,7 @@ Awaiting: approved idle forge run
 
 ## E4: Get ready, play and learn
 
-This epic covers getting physical decks onto the table and learning from the games played: choosing the decks, pulling and sleeving the cards from home's shared pool on Build decks (#/assembly, the packing plan), reading a deck's How to play and practising opening hands, playing with sideboard plans, and recording the result on the Game log (#/play). Each game is seen only by the spaces whose decks it names, a side whose deck the viewer may not see shows only as words such as "one of the home decks", and each space changes only its own side (E10-S32). Teaching the rules is left to products like the Beginner Box, so Deck Lab keeps teaching minimal. User1 uses Deck Lab on her phone, so Build decks and the Game log on a phone matter most.
-
-Open: E4-S19.
+Players choose decks, pull and sleeve cards with the packing plan, check stand-ins, read the deck’s play guide and practise opening hands. The [simplification plan](product-simplification.md#1-retire-at-the-table) retired the real-game screens and recording APIs on 1 December 2026. Historical games and sideboard plans remain available through the viewer-scoped download (E10-S24 and E10-S32).
 
 **E4-S01** · Matt · must · L · built
 
@@ -1816,104 +1795,41 @@ Evidence:
 
 Built (2026-11-12): after **Keep hand** or **Mulligan**, Deal a hand on the Practice tab says whether the deck's keep rule agrees, and why, in plain words about lands. The rule is the practice games' goldfish rule (Karsten's): keep 7 cards with 2 to 5 lands, 6 or 5 after bottoming with 2 to 4, always keep 4 or fewer; a free multiplayer seven is kept with 3 to 5 lands, and spell // land cards count as lands. `GET /api/deck` sends it read-only as `keep_rule` with each main-deck line's `keep_land`, and the verdict links to its source. A land count at either end of the range is borderline, and the page says either choice is fair. A hand judged at Mulligan is bottomed first, as the rule does, and the hand's counts line counts lands the same way. The Notes' Mulligans or Opening hand topic shows beside any dealt hand, with the stale-guide warning. Nothing is saved. Limits, by design: the verdict judges lands only, not curve or colours, and "borderline" is Deck Lab's reading of the range's ends, not the rule's own label.
 
-**E4-S11** · User1 · must · M · built
+**E4-S11** · User1 · wont · M · not_wanted
 
 As a player who has just finished a game at home, I want to record who won in one tap, with mulligans and notes only if I want them, so that we keep a history of our games without it feeling like paperwork.
 
-- Given the Game log (or a deck's More > Game log), when I choose both decks and tap '<name> won' or Draw, then the game is reviewed by the server, shown in a toast with Undo for 8 seconds, and saved.
-- Given More details, then I can set the date (not in the future), names, mulligans, a sideboard plan and notes.
-- Given a saved game, then it keeps snapshots of both lists, and Correct this game keeps a preview step and offers only what's mine to change.
-- Given neither deck is one I may edit, then the save is refused with 'A game you record needs one of your decks in it.'
-- Given a deck I may not see, then I can't name it in a game (it answers as a missing deck), and a recorded side I may not see shows only as its space's words.
+**Retired (2026-12-01).** Retired the result form and its recording API. The game history download preserves existing results.
 
-Now: the privacy rules were built 2026-10-18 ([HISTORY.md, Mixed Game-log records](../HISTORY.md#mixed-game-log-records-2026-10-18)).
-
-Evidence:
-- `decklab/web/play.js`: playQuickRecord, playListWords
-- `decklab/lib/api/play_records.py`: _game, _snapshot, _view, save_game
-- `decklab/lib/permissions.py`: play.record
-- `decklab/tests/test_play_ui.py`: test_quick_record_undo_saves_nothing_and_hiding_the_page_saves_at_once, test_a_hidden_side_shows_its_words_only_and_goes_back_unchanged
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
-
-**E4-S12** · Matt · should · S · built
+**E4-S12** · Matt · wont · S · not_wanted
 
 As a player comparing our decks, I want to see head-to-head wins and draws between two decklists, and filter games by deck, so that we can see which of our decks has been doing well in real games.
 
-- Given recorded games, when I open the Game log, then Head to head groups games with the same two lists and counts wins and draws per side.
-- Given I filter by a deck, then only games with that deck are shown (the filter offers only decks I may see).
-- Given a deck's list changes, then games with the old list are kept and grouped separately.
+**Retired (2026-12-01).** Removed the Game log’s head-to-head standings and filters.
 
-Evidence:
-- `decklab/web/play.js`: playMatchupSummaries, playSideKey
-- `decklab/lib/api/play_records.py`: play_overview
-- `decklab/tests/test_play_ui.py`: test_session_summary_balances_seats_and_keeps_list_revisions_separate
-
-**E4-S13** · Matt · could · M · built
+**E4-S13** · Matt · wont · M · not_wanted
 
 As a player who uses Forge to judge decks, I want to see our real head-to-head record next to Forge's predicted win rate for the same two lists, so that I know how far Forge's verdicts hold up for our decks and our play.
 
-- Given recorded games between two lists that also have a Forge result, when I open the pair's matchup page or Head to head, then both are shown side by side with the number of real games.
-- Given only a few real games, then the page says the real record can't confirm or contradict Forge yet.
-- Given the lists differ from Forge's (an older list), then they aren't paired.
+**Retired (2026-12-01).** Removed human results from Forge matchup comparisons. Forge still reports the simulated games.
 
-Now (2026-10-26): [Real games is shown beside the Forge result](../HISTORY.md#real-games-beside-forge-results-2026-10-26-e4-s13) on a pair's matchup page. Only the same deck identities and historical main-deck/commander cards actually played count, with rename aliases and either recorded seat order handled. The separate human wins/draws/sample and plain wins-per-all-games share use a below-10 warning; ten or more games remain observational, not certification.
-
-Evidence:
-- `decklab/lib/api/play_comparison.py`, `forge_runs.py`: read-only aggregate over visible historical played sections, exact pair identities/cards, rename and seat mapping; printing choices and unused Sideboard/Companion sections are outside this comparison
-- `decklab/web/matchups-play.js`, `matchups-results.js`: static Real games panel beside the verdict, explicit plain human denominator versus Forge's balanced headline, matching-scope note and honest unavailable/unsupported states without false zero counts
-- `decklab/tests/test_play_comparison.py`, `test_matchups_play_ui.py`: historical changed/sideboarded cards, permissions, generic failures, strict counts/dates, reverse sides, zero/draws, 9/10 threshold, text escaping and no actions or extra reads
-
-The panel exposes only aggregate counts and dates, with no player names, notes or game-record ids. It neither starts simulations nor changes Forge field ratings.
-
-**E4-S14** · Matt · should · M · built
+**E4-S14** · Matt · wont · M · not_wanted
 
 As a player playing best of three, I want to write down which sideboard cards come in and out against a particular opponent deck, so that between games I swap the same cards each time instead of deciding again at the table.
 
-- Given a list with a sideboard and an opponent list, when I make a sideboard plan, then I set equal quantities in and out, and the deck itself never changes.
-- Given either list changes later, then the plan shows as stale.
-- Given I record a game using the plan, then the game stores the sideboarded list.
-- Given someone else saved the plan meanwhile, then my save is refused and I'm asked to review it again.
-- Given a plan, then it is only its deck's space's: the deck must be one of my space's, and an opponent I may not see is kept only as its space's words.
+**Retired (2026-12-01).** Retired editing and applying opponent-specific plans. The deck still has its ordinary sideboard and written sideboard notes. Historical plans remain in their owner’s download.
 
-Evidence:
-- `decklab/lib/api/play_records.py`: _plan_moves, _sideboard, _save, save_sideboard
-- `decklab/web/play.js`: playPlanForm
-- `decklab/tests/test_play_records.py`: PlayRecordsTests, PlayMemberRulesTests
-- `decklab/tests/test_play_ui.py`: test_sideboard_form_uses_finite_source_quantities_and_reviews
-
-**E4-S15** · User1 · should · S · built
+**E4-S15** · User1 · wont · S · not_wanted
 
 As a player between games at the table, I want to see the sideboard plan for the deck I'm facing right where my deck is, so that I can swap cards in seconds without going to another page and matching list versions.
 
-- Given my deck's page, when I pick the opponent's deck, then the matching sideboard plan shows its ins and outs as card pictures.
-- Given no plan exists for that opponent, then the deck's Sideboard notes topic shows if there is one, with a link to make a plan.
-- Given the plan is stale, then it's still shown, with a plain warning.
+**Retired (2026-12-01).** Retired opponent-specific sideboard plans on Overview. Written sideboard notes still belong to the deck.
 
-Now: Built 2026-10-15 ([HISTORY.md, Opponent sideboard plans on the deck page](../HISTORY.md#opponent-sideboard-plans-on-the-deck-page-2026-10-15)). Physical-device testing remains with E2-S22.
-
-Evidence:
-- `decklab/web/deck-sideboard.js`: deckSideboardSection, deckSideboardPlan, deckSideboardNotes
-- `decklab/lib/api/play_records.py`: play_overview, _plan_cards
-- `decklab/tests/test_deck_sideboard_ui.py`: DeckSideboardUiTests
-
-**E4-S16** · Matt · could · L · built
+**E4-S16** · Matt · wont · L · not_wanted
 
 As a player planning sideboards, I want to test a sideboard plan against its opponent in simulated games, so that I know the swap helps before relying on it in a real best of three.
 
-- Given a saved plan, when I preview it, then its exact still-visible deck snapshots produce a printing-aware post-board list and a conditional game-budget guide, without changing lists or starting games; stale or unavailable pairs refuse safely.
-- Given a sideboard plan, when I start a test, then Forge plays the sideboarded list against the opponent on the base list's games and gives a Better / Worse / Makes little difference verdict.
-- Given the simulations setting doesn't let me start runs, then the reason shows beside Start.
-- Given the plan's lists change, then the old test is marked as for an older list.
-
-Now: Built 2026-10-29 ([HISTORY.md, Sideboard-plan tests](../HISTORY.md#sideboard-plan-tests-2026-10-29-e4-s16)). The read-only preview (2026-10-28) now starts a paired test of the post-board main list on the base list's games (`POST /api/play/sideboard-test`), behind the preview's checks and the simulations setting; **Tests of this plan** lists its verdicts and marks tests of an older list.
-
-Evidence:
-- `lib/api/sideboard_preview.py` and the GET-only `feature_routes.py` registration: own-space record visibility before validation, fixed hidden/removed-opponent refusals, one pinned current inventory, bounded complete rows, authoritative plan transfers and derived snapshot digest.
-- `lib/api/sideboard_test.py`: start_sideboard_test (the preview first, so a hidden plan is a 404 before any 403; then require_start; Forge's entries bound to the record's verified snapshots; variant_page's _VariantRun, _ready and _submit), sideboard_tests (_for_plan, _today, older_list).
-- `web/sideboard-preview.js`: explicit fetch, literal section/printing comparisons and full post-board list, spvStart (the simulations setting's reason under a disabled Start), spvTestsOpen and spvTestsAnswer (whole-answer validation, older-list marks), with the original profile/page/sheet/control guards.
-- `decklab/tests/test_sideboard_test.py` (21 cases over the real forge package with test_variant_api's stand-in run_test) and `test_sideboard_test_ui.py` (10 Node DOM cases, a not-settled verdict included), with the preview's 24 backend and 22 UI cases.
-
-Gap: Forge games are still best of one, so a test measures only the post-board main list against the opponent's game-one list; the sideboard itself and the opponent's own plan aren't played. Real Forge games keep the separate authorization and idle-PC gates; browser/device and actual PostgreSQL qualification were not run.
+**Retired (2026-12-01).** Retired the post-board preview and tests of opponent-specific plans. Players can still evaluate an ordinary deck edit with Test this change.
 
 **E4-S17** · User1 · should · S · built
 
@@ -1927,38 +1843,17 @@ Evidence:
 - `decklab/web/deck-tools.js`: exportedDeck, downloadDeck, copyDeck, printDeck
 - `decklab/tests/test_deck_tools.py`: test_export_preserves_selected_cards_faces_sections_and_printing
 
-**E4-S18** · Matt · could · M · built
+**E4-S18** · Matt · wont · M · not_wanted
 
 As a player at a social Commander night, I want to record a multiplayer game, including opponents who have no deck in Deck Lab, so that our Commander decks' real results are kept alongside our games at home.
 
-- Given a 3- or 4-player pod, when I record a game, then I can name each seat with one of my space's decks or a free-text opponent and choose the winner.
-- Given an opponent with no Deck Lab deck, then no deck snapshot is needed for that seat.
-- Given these games, then Head to head keeps them apart from 1v1 games at home.
+**Retired (2026-12-01).** Retired recording Commander pod results. The archive preserves historical pods under their existing visibility rules.
 
-Now: Built 2026-10-28 ([HISTORY.md, Reviewed Commander pod records](../HISTORY.md#reviewed-commander-pod-records-2026-10-28-e4-s18-e9-s16)). Three or four stable seats, captured own-space Commander lists, private external labels, winner/draw, date and notes use explicit review/Save. Pods have their own cards and count, outside 1v1 results.
-
-Evidence:
-- `lib/state/pods.py`, `lib/state/play.py`: strict content discriminator, actual deck references and stable-seat validation, with unchanged legacy record bytes.
-- `lib/api/play_pods.py`, `lib/api/play_records.py`, `lib/feature_routes.py`: permission-checked selectors, historical snapshot reuse, reviewed saves and separate overview buckets.
-- `web/play-pods.js`, `web/play.js`, `web/compare.js`, `lib/api/play_comparison.py`: explicit form/review, literal labels, original-context guards and strict 1v1 separation.
-- `lib/api/activity.py`, `lib/api/activity_summaries.py`, `db/space_remove.py`: private generic Activity and whole-record departure handling.
-- `tests/test_pod_model.py`, `test_pod_store.py`, `test_pod_lifecycle.py`, `test_play_pods.py`, `test_play_pods_ui.py`: isolated model, fake-store, privacy, lifecycle, API and DOM fixtures. Genuine PostgreSQL, browser/device and Commander-night acceptance remain separate.
-
-Implementation boundary: the version-1 envelope is preserved; explicit pod content has its own game version and seat list. Every captured deck belongs to the recording space. New/replacement selections require a current visible Commander list; corrections keep unchanged historical snapshots. Player/external commander labels remain private even when games are Public. Closing a form never saves. No migration or Forge pod engine is needed. This bounded slice preceded cross-device editor drafts because the game store already supplies revision checks and snapshots, while drafts need a separate private store and lifecycle. E4-S26's multiplayer counter can now build on this model.
-
-**E4-S19** · Space members · could · S · partial
+**E4-S19** · Space members · wont · S · not_wanted
 
 As a space member playing my own deck against Matt or User1, I want the game record to name both players correctly without typing, so that games between spaces show up properly in the Game log.
 
-- Given home's decks are Public and I record a game of my deck against one, then the other side defaults to that deck's player's name, not 'Opponent'.
-- Given the other player isn't a profile, then I can type a name.
-- Given home's decks aren't Public, then I can't name one in a game (it answers as a missing deck; E10-S32).
-
-Evidence:
-- `decklab/web/play.js`: playPlayers (the other profile of the visitor's space, else 'Opponent'), playQuickRecord (More details name fields)
-- `decklab/lib/api/play_records.py`: _game
-
-Gap: Criterion 1 isn't met: playPlayers gives a person-space visitor 'Opponent' rather than the chosen deck's player. Home's decks can be made Public since E10-S28 (live 2026-10-19), but none is yet, so it can't be tried with real data.
+**Retired (2026-12-01).** Retired real-game recording across all spaces. The player-name follow-up closed with the recorder.
 
 **E4-S21** · User1 · should · M · built
 
@@ -2048,30 +1943,11 @@ Evidence:
 - `decklab/web/deck-tools.css`: the `cards` page (6 mm margin) and `.card-page`, `.proxy-card`
 - `decklab/tests/test_deck_proxies_ui.py`
 
-**E4-S26** · Matt · could · M · built
+**E4-S26** · Matt · wont · M · not_wanted
 
 As a player at the table, I want a life counter on my phone (life, poison, commander damage, a timer) that ends by recording the game, so that keeping score and logging the result are one step.
 
-- Given two decks chosen from the Game log, when the counter starts, then each player's life (20, or 40 for Commander) shows full screen with large tap targets.
-- Given a two-player game in progress, when a player reaches 0 or concedes, then Record result opens with the winner filled in.
-- Given a two-player Commander game, when commander damage is tracked, then it is kept per source commander and reaching 21 opens the result review.
-- Given E4-S18's 3–4-seat game records, when a pod counter ends, then each seat's life and commander damage have been tracked separately and its reviewed result saves as a pod, outside 1v1 totals.
-- Given a pod, when a seat is marked out, then the remaining seats continue; the result review opens when one remains or End game is chosen. Commander damage remains separate per source commander, including a player with more than one commander.
-
-Decided (Matt, 2026-10-27): added from the comparison with TopDecked. Multiplayer results remain E4-S18.
-
-Now: built 2026-10-29 ([HISTORY.md](../HISTORY.md#source-aware-two-player-life-counter-2026-10-29-e4-s26)). New two-player counters keep actual commander sources separately; the pod counter does the same for three or four seats. Counts resume locally, while results enter explicit reviewed game forms and retain the normal 1v1/pod separation.
-
-Evidence:
-- `web/life-source-model.js`: strict v2 packets, 20/40 life, independent sources including own commanders, poison, concede, Undo and source-preserving new-session transitions.
-- `web/life-counter.js`: v2 and labelled legacy launchers, scoped local storage, owned taps/holds, terminal-release handoff, wake/visibility guards and session-safe cleanup.
-- `web/play.js`: `lifeSourceReview` and the v2-only ordinary result form, explicit current list/plan replacements and verified preview/save responses; normal corrections and quick-record timing are unchanged.
-- `web/pod-life-model.js`, `web/pod-life-counter.js`, `web/play-pods.js`: three/four-seat counts, separate partner sources, first-out continuation and explicit pod result review.
-- `tests/test_life_source_model_ui.py`, `test_life_source_counter_ui.py`, `test_life_source_bridge_ui.py`, the three `test_pod_life_*_ui.py` suites and `test_life_counter_ui.py`: guarded pure-model, fake storage/DOM, gesture, ownership, stale-choice and legacy regression checks.
-
-Compatibility: existing v1 aggregate counters remain explicitly labelled legacy. Their bytes are retained until an actual user change; no positive historical total is assigned to a current commander, split between partners or silently reset. New games use v2. Changed/deleted selectors can still resume counting but need explicit current replacements before recording; changed selected sideboard plans require a current-plan or None acknowledgement. Held terminal counts open the form only on a matching foreground release, while interrupted gestures leave an explicit Record action. All result saves remain explicit.
-
-Rules: [Wizards' current Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt), checked via [the official rules page](https://magic.wizards.com/en/rules) on 2026-10-29, keep damage from each commander separate (903.10a and 702.124d); stable own-source identities also cover control changes. The counter is bookkeeping, not a card-rules engine. Actual browser/device and Commander-night acceptance remain separate; E2-S22 owns the household hardware check.
+**Retired (2026-12-01).** Removed the live duel and Commander pod counters, including their table markers and result forms.
 
 **E4-S27** · User1 · wont · S · not_wanted
 
@@ -2082,7 +1958,7 @@ As a player who packed two decks for a game at home, I want Deck Lab to offer to
 - Given the two decks aren't both the viewer's to see, then no notice is shown.
 - Given nothing was packed, then nothing changes.
 
-Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts for it. The Game log stays as it is, for whoever chooses to use it; features that read it (last played, tonight's pairs, pod records) stay empty without games.
+Decided (Matt, 2026-11-03): recording games isn't necessary, so nothing prompts for it. Game recording itself was retired on 1 December 2026.
 
 **E4-S28** · Matt · should · M · built
 
@@ -2136,31 +2012,17 @@ First slice: split `printDeck` in `web/deck-tools.js` into a `playSheet(data)` b
 
 Built (2026-11-11): Download play sheet saves a deck-named HTML file from the exact shared print builder, including list, stand-ins, Commander facts and all guide sections/review warnings, plus a UTC saved date and stale-copy note. Its whitelist serialization retains text structure and symbol words without pictures, scripts, active attributes, links, kit or inventory extras. No further request or record/cache is made. The More callback belongs to the original page/profile.43 focused print/stand-in/web checks pass, including malicious text, no extra data, no writes and unchanged printed facts. Opening a local saved file on iOS remains an unverified platform behavior, not a claimed device receipt.
 
-**E4-S31** · Matt · could · M · built
+**E4-S31** · Matt · wont · M · not_wanted
 
 As Matt, who records a game from the life counter now and then, I want to delete a game saved by mistake and the result form to keep what the counter knew, so that the Game log holds only real games.
 
-- Given a saved 1v1 or pod game of my space, when I choose Delete this game, give a reason and confirm, then it leaves the Game log as one audited change. A game changed since I opened it is refused.
-- Given a game another space recorded, then no delete is offered and the request is refused; one I can't see answers as a missing game.
-- Given the deletion on Activity, then its row quotes neither notes nor reason outside the recording space.
-- Given a counter game ends, when the result form opens, then game length, each seat's reason and order out, and final life totals are filled in as optional fields.
+**Retired (2026-12-01).** Retired the result form and game deletion. Historical results are available read-only.
 
-Built 2026-11-11 under the all-OPEN feature approval: legacy and pod records have one audited, revision-checked delete with a reason/confirmation sheet and positive delete capability. Only the recording space may delete; hidden records answer404 first, and activity reasons/notes stay private even when deck lists are Public. Optional reviewed counter facts carry duration, final life and elimination reason/order into result forms, with explicit clearing and normal-edit preservation. New packets retain elimination order; old packet bytes and snapshot hashes remain compatible, with unknown old tie ordering left unknown. No migration or automatic game record is made.
-
-Evidence:188 comprehensive state/API/HTTP/bridge/web checks pass (one separate DB skip), plus132 overlapping activity/privacy/bridge checks. Memory/transaction-shaped PG fixtures cover CAS/audit rollback; a real-PG case is separately guarded for CI. The eight-case native-control smoke passed with clean source/cleanup and no record POST; phone result/delete layouts were inspected and new fieldsets aligned with shared styles. Hand-entered extras such as who went first/best-of-three links remain excluded. From the product review of 2026-11-10, compared with Playgroup.gg and MTG Compendium.
-
-**E4-S32** · Matt · could · M · built
+**E4-S32** · Matt · wont · M · not_wanted
 
 As Matt, keeping score for a Commander pod on my phone, I want the pod counter to keep the screen on and both counters to say when they can't, so that the phone doesn't dim mid-game without my knowing why.
 
-- Given a pod counter where the browser supports a screen wake lock, then the screen is held on while it's open, asked for again when the page comes back into view, and released on close.
-- Given either counter where the wake lock isn't available (the plain home address), then one line says "Screen may sleep on this address; your count is saved".
-- Given several mis-taps, when Undo is repeated, then each goes back through a short bounded history, and Undo never brings back an ended or recorded game.
-- Given chosen decks whose cards use poison, energy or experience counters, or make the Monarch or Initiative reminder cards, then those markers start on and can be switched off.
-
-Built 2026-11-11: both modern counters use a shared guarded wake-lock helper, re-request on visible return and release stale/acquired locks on close. Unsupported/rejected locks have honest saved/unsaved fallback wording. All counters keep up to 20 frame-local Undo steps; ended/recorded games cannot be resurrected. Validated optional marker state supports poison, energy, experience, Monarch and Initiative, defaulted from the chosen visible lists' rules only. Marker controls use the existing filter-chip states. Older local packets remain readable and old v1 bytes survive resume; no historical snapshot or play record is rewritten by these presentation hints.
-
-Evidence: `play_markers.py`, `life-counter-tools.js`, life/pod models and controls, and scoped marker/Undo/wake/privacy fixtures. 222 targeted tests pass (one DB qualification skip); smoke rendering passed 8/8 cases with simulated Wake Lock and complete cleanup. The full `life-counters` matrix has 24 synthetic cases, including supported/unavailable wake, both themes and phone/tablet/desktop controls. Real device wake/Safari acceptance remains separate. From the product review of 2026-11-10, compared with Lifetap, Playgroup.gg and Magic Life Counter.
+**Retired (2026-12-01).** Retired both counters and their screen-awake controls.
 
 **E4-S33** · Matt · wont · L · not_wanted
 
@@ -2175,37 +2037,21 @@ Gap: Deal a hand (E4-S08) stops after the draw: `web/hands.js` has only hand and
 
 Decided (Matt, 2026-11-13): not wanted. Magic here is played with physical cards; Deal a hand and keep-or-mulligan cover the opening and Forge covers how a deck plays, so a manual board with no rules engine would be digital play for little gain (free playtesters such as Moxfield's already exist).
 
-**E4-S34** · Matt · could · M · built
+**E4-S34** · Matt · wont · M · not_wanted
 
 As Matt, who plays mostly Commander pods, I want each deck's recorded pod games rolled up into one line, so that I can see how it has done at the table without counting records myself.
 
-- Given a deck with at least the minimum number of recorded pod games I may see, when its Game log opens, then one line above the pod records gives pods won of pods played, the fair share for those seat counts and a Wilson range, draws counted apart.
-- Given fewer games than the minimum, then the line says only that there aren't enough pod games yet.
-- Given the pods that deck lost, then the outside commander labels that most often won are named, only to the space that recorded them.
-- Given records the viewer can't see, then they add nothing to any count; a renamed deck's games still count.
-
-Built 2026-11-11 under the all-OPEN approval: a deck-filtered Game log rolls up only pod records already admitted to that viewer. It needs 10 decided pods; draws are separate and outside the win denominator. Fair share is the mean of1/table-size, with the existing95% Wilson range. Duplicate targets, unresolved/non-results are excluded, renamed decks use pinned aliases, and below the minimum only the insufficient-games line shows. Top-three external commander winners in losses are named only for the recording space, never public outsiders. No additional inventory/card/record read or write is made.
-
-Evidence:176 broad play/pod/bridge/web fixtures pass (one DB class skip), plus67 overlapping focused checks. Tests cover varying3/4-seat baselines, draws/minimum/Wilson, repeated/ambiguous targets, aliases/no-extra-read, hidden records/private labels, optional-failure preservation and no-write audit invariance. The ordinary read-only paragraph uses existing wrapping styles; native record or device acceptance is not inferred. Seat splits/winning turn/ratings remain excluded. From the product review of 2026-11-10.
+**Retired (2026-12-01).** Removed real-game pod statistics. The historical download retains each visible pod record.
 
 ---
 
 <a id="e4-s35"></a>
 
-**E4-S35** · Matt · could · S · partial
+**E4-S35** · Matt · wont · S · not_wanted
 
 As a player whose Commander table is staying together, I want to start another game with the same seats, so that we can play again without setting up each player and deck from scratch.
 
-- Given I have saved a pod game in my space, when I choose Play another with these seats, then the new setup starts with the same seat order, players and deck choices, including external commanders. I can change any seat before starting.
-- Given a saved deck has since changed or is unavailable, then the setup asks me to confirm the current list or choose a replacement. Starting the new game resets the counters and timer. Saving its result creates a separate record.
-
-**Gap.** The Game log and pod counter already save reviewed pod games (E4-S18, E4-S26, E9-S16). A successful save returns to the Game log, and Start a pod opens a fresh setup.
-
-**First slice.** Open the existing counter setup with the roster from the just-saved pod. Exercise an external seat, a changed deck, fresh counters and the recording-space boundary in fixtures, then try two consecutive games on a phone.
-
-**Now (2026-11-21).** Play another with these seats in the Game log opens a fresh counter setup with the saved players, decks and external commanders in order. Changed lists need an explicit choice. Recording the result creates a separate game.
-
-Awaiting: phone
+**Retired (2026-12-01).** Retired starting another game with the same seats and closed its pending phone check.
 
 ## E5: Decide what to buy
 
@@ -2636,7 +2482,7 @@ Built (2026-11-04): the second slice. Each price-check shop's flat postage and f
 
 As a buyer with several unbuilt decks drawing on one pool, I want to pick decks on Shopping and see what to buy so that all of them can be built at the same time, so that I don't buy for one deck a card another chosen deck will take.
 
-Current entry (2026-11-22): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks together** with the same lists.
+Current entry (2026-12-01): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks together** with the same lists.
 
 - Given two or more decks of the viewer's space, when I choose them under Missing cards across decks, then the list shows each card's shortfall with the chosen decks built together: each free copy counted once, copies held by other built decks and intact products not counted, and cards on the way counted as E5-S04 counts them.
 - Given the chosen set, then each card names which chosen decks share the shortage, and the total rises above the sum of the single-deck shortfalls where they compete.
@@ -4417,7 +4263,7 @@ Built (2026-11-22): [Storage audit guide](../README.md#audit-a-storage-section).
 
 ## E9: Commander nights
 
-Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; a Commander deck's Overview opens with a plain bracket sentence, what opponents will face and the dates of the card data behind them, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge plays Commander decks 1v1 only, marked indicative. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). The Game log records three/four-player pods separately from 1v1 (E4-S18/E9-S16, 2026-10-28). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29). Multiplayer counters/simulations remain separate work.
+Getting the household's Commander decks ready for social Commander nights at a local shop, where staff make 4-player pods and the shop publishes a bracket range. The editor checks the Commander deck rules and a minimum bracket from Game Changers, mass land denial and extra turns; a Commander deck's Overview opens with a plain bracket sentence, what opponents will face and the dates of the card data behind them, and home admins can record the usual night's aim and house rules. Practice games use the free multiplayer mulligan, and Forge offers 1v1 testing and simulated four-player pods. Two-card combos (from Commander Spellbook) and Wizards' latest Commander announcement are checked too (2026-10-21). EDHREC ideas are on the deck page and in the editor, a new deck's included (E9-S07, 2026-10-29).
 
 Open: E9-S11, E9-S21, E9-S22.
 
@@ -4629,20 +4475,11 @@ Evidence:
 - `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
 - `decklab/tests/test_order_fulfilment.py`
 
-**E9-S16** · User1 · could · M · built
+**E9-S16** · User1 · wont · M · not_wanted
 
 As a player back from a Commander night, I want to note how my deck did in each pod, against which commanders, so that we remember what worked and change the deck with the table in mind.
 
-- Given the Game log, when I record a pod game, then I can enter up to four players, the commanders faced (opponents without a Deck Lab deck included) and who won.
-- Given recorded pod games, when I open my deck's Game log, then they show apart from 1v1 games at home.
-- Given a pod record, when it's saved, then it's one change set in Activity by me, seen only in my space. Making the Game log Public shares the read-only result, not Activity or private opponent labels.
-
-Now: Built 2026-10-28 with E4-S18 ([HISTORY.md](../HISTORY.md#reviewed-commander-pod-records-2026-10-28-e4-s18-e9-s16)). The deck-filtered Game log has separate pod records, private external commander labels and explicit review/Save; results never enter 1v1 totals.
-
-Evidence:
-- `lib/api/play_pods.py`, `lib/api/play_records.py`, `web/play-pods.js`: recorded lists or private external opponents in three/four stable seats, winner/draw and corrections.
-- `lib/api/activity.py`, `lib/api/activity_summaries.py`, `db/space_remove.py`: one own-space change, generic summary and departure cleanup through the existing guarded workflow.
-- `tests/test_play_pods.py`, `test_play_pods_ui.py`, `test_pod_lifecycle.py`: deck filters, privacy/Public projections, review/conflicts, literal labels and private audit fixtures. Real devices, PostgreSQL and a Commander night were not used to qualify it.
+**Retired (2026-12-01).** Retired real Commander pod recording. Simulated four-player games and the historical pod download remain available.
 
 **E9-S17** · Space members · could · S · built
 
@@ -4672,8 +4509,8 @@ Decided (Matt, 2026-10-19): not wanted: 'fun' has no testable measure, and the b
 
 As a player heading to a Commander night, I want to note the bracket we're aiming for at the night and any shop house rules, and see them on our Commander deck pages, so that I can compare our plans with what that table expects.
 
-- Given a home admin, when they record the usual Commander night in Settings (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
-- Given a home viewer on a home Commander deck page, when a night is recorded, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
+- Given a home admin, when they record the usual Commander night from Check deck or Administration (a name, and optionally the venue, the household's target bracket, the published bracket range, house-rule notes and the date checked), then it's saved as one change in Activity; anything left blank stays unknown, and nothing is filled in or guessed.
+- Given a home viewer on a home Commander deck page, when they open Check deck for a recorded night, then its aim and published range show beside the deck's own Target bracket, with any difference stated; profiles of other spaces never see it, an admin included.
 - Given house-rule notes, when they show, then they're shown as written with the date checked (or 'unknown'), as notes for before the game, not as enforced rules or a claim that the deck fits.
 - Given no night is recorded, then nothing extra appears; given the notes can't be read, then the page says so rather than claiming none were saved; and a recorded night's note still shows when the card checks or the deck's inventory figures are unavailable.
 - Given someone else changed or cleared the notes since I opened them, when I save, then my older copy can't overwrite theirs; clearing needs a reason and a confirmation.
@@ -4898,16 +4735,11 @@ First slice: let `decklab/lib/combos.py` reduce and match three pieces into a se
 
 Built (2026-11-11): explicit card-data update reduces the cached public export into a separate three_card.json; page reads load it lazily without a fetch. Only complete Commander-legal three-named-piece recipes with one copy each and no templates/unreleased pieces match, respecting commander-only requirements. A pair achieving all the triple's named outcomes suppresses the spare-piece recipe; a necessary third payoff with a new result remains. Stats, What opponents will face and the printed sheet show a separate Three-card combos heading, total and capped25 findings, cached date, unavailable states and explicit no-bracket/no-early-timing wording. Triples never enter min_bracket or cuts. Missing pair data also withholds a positive deduplicated triple claim.164 focused combo/stats/readiness/print/default checks pass, and both complete historical inventory golden cases pass. Narrow compatibility removes only exact role-derived category proposals and the exact unavailable-triple default; real triple facts, wrong labels and all counted bracket values still compare. No actual metadata download, deck write, inventory read or game was run for this story.
 
-**E9-S34** · Matt · should · M · built
+**E9-S34** · Matt · wont · M · not_wanted
 
 As Matt, heading to the shop's Commander night, I want one list of home's Commander decks showing each deck's counted minimum bracket against the night's recorded aim and range, whether it's built, its stand-ins, when its box was last checked and when it was last played, so that I pick a deck that fits the pod without opening every deck page.
 
-- Given a recorded Commander night, then the list sorts home's Commander decks (no trials or retired decks) into fits, above the aim (naming the cards that decide the minimum) and unknown; a built deck is judged on its built version.
-- Given unread card data, tags or combos, or no recorded night, then a deck is unknown, never shown as fitting.
-- Given a viewer, then only decks they may see are listed, and stand-ins and the box-checked date only to inventory readers.
-- Given a deck whose checks don't finish in time, then it's listed as unknown.
-
-Built (2026-11-12): Commander night has **Show the line-up** after Tonight's pairs, for the home profiles (`GET /api/commander-night/lineup`, `lib/api/commander_lineup.py`, the pure `lib/commander_lineup.py` `lineup()`). It sorts home's Commander decks into Fits the night (the counted minimum at or below the lowest of the night's limit, the household aim and the top of the published range), Above the aim (naming the cards that decide the minimum) and Unknown (no recorded night, aim or range, an unknown card, unread tags or combos, a failed check, or checks that didn't finish within the 20-second budget); Unknown is never shown as fitting. A built deck is judged on its built list, any other on its Planned list; trials, products, pairings and retired decks aren't listed, and decks follow `guard.visible_decks`. Each deck shows whether it's built, its target bracket, its stand-ins (inventory readers only), its box-checked date (home record readers only) and when it was last played. Nothing is fetched or saved. Tests: `test_commander_lineup`, `test_commander_lineup_api`, `test_commander_lineup_ui`. A check already running isn't interrupted when the budget runs out, so the answer can be late by that check's time, but it never gives that deck a verdict.
+**Retired (2026-12-01).** Retired venue line-ups. Each home Commander deck still shows the household’s saved venue, bracket and house-rule notes in Check deck (E9-S20).
 
 **E9-S35** · Matt · should · M · built
 
@@ -5040,7 +4872,7 @@ Evidence:
 
 **E10-S04** · User1 · must · M · built
 
-As User1, sharing a household device with Matt, I want to say who I am quickly, and have the device ask again after it has been put down, so that my saves and game records are labelled as mine and I see my own wishlist and sleeves, not Matt's.
+As User1, sharing a household device with Matt, I want to say who I am quickly, and have the device ask again after it has been put down, so that my saves are labelled as mine and I see my own wishlist and sleeves, not Matt's.
 
 - Given the page is opened on the home network, when no one is chosen, then the 'Who are you?' screen lists the home profiles with the last choice first.
 - Given the tab has been in the background for more than 30 minutes and 'This is my device' isn't ticked, when it comes back, then the chooser shows again.
@@ -5209,14 +5041,13 @@ As a space member visiting Deck Lab for the first time, I want to land on my own
 
 - Given User3 signs in for the first time, when the library opens, then it shows 'Mine' (his decks) by default.
 - Given he has one deck, then the page leads him to it, with a short note on what he can and can't see.
-- Given he has no game records, then the Game log opens with its plain note (E10-S24), and given no Activity of his own, then Activity says what will appear there once his cards change.
+- Given he has no Activity of his own, then Activity says what will appear there once his cards change.
 - Given Shopping, the Build decks page and Sleeves & boxes, then they are hidden from him.
 
 Decided (Matt, 2026-10-13): the space members will use Deck Lab rarely, mostly on phones. User5's first visit follows this story too.
 
 Evidence:
 - `decklab/web/library.js`: filters.all (Mine unless `?all=1`)
-- `decklab/web/play.js`: playNoGamesWords
 - `decklab/web/activity.js`: activityNothing
 - `decklab/web/core.js`: ROUTES
 
@@ -5264,20 +5095,13 @@ Evidence:
 
 **E10-S24** · Matt · must · M · built
 
-As Matt, the household's admin, I want the household's Game log kept to User1 and me, with others seeing only games that include one of their own decks or games made public, so that our games at home stay ours.
+As Matt, I want downloads of the household's historical games to respect the people and spaces involved, so that each viewer can recover only what they may read.
 
-- Given User2 is the viewer, when he opens `#/play` or GET `/api/play`, then only games with a deck in his space or a space whose games are public, and only sideboard plans of his own decks, are returned, and no other game, plan or count reaches the page.
-- Given Matt or User1 is the viewer, when they open the Game log, then they see every game and plan with a home deck in it.
-- Given a viewer with no games, when they open the Game log, then it opens empty with a plain note.
-- Given the rule, then it's one rule in `decklab/lib/permissions.py` used by both the Game log and Activity, though Activity never widens for public games.
+- Given a viewer who participated in a mixed-space duel, the download includes the duel and masks any opposing deck the viewer cannot see.
+- Given an unrelated viewer, the download includes only games their current Public games grants allow. Withdrawing a grant affects the next download. An eligible viewer with no records receives an empty archive.
+- Given a viewer who can see a public game, Activity still follows its own space rules.
 
-Now: built 2026-10-13; its admin branch was removed and public games added by E10-S29, E10-S32 and E10-S28 (2026-10-18).
-
-Evidence:
-- `decklab/lib/permissions.py`: sees_play_record
-- `decklab/lib/api/play_records.py`: _owner_ids, _view
-- `decklab/web/play.js`: playNoGamesWords
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
+Evidence: [game history download](../README.md#download-game-history), [HTTP fixtures](../tests/test_play_download.py), and the account and visitor entry points in [app.js](../web/app.js).
 
 **E10-S25** · Matt · should · M · built
 
@@ -5337,7 +5161,7 @@ As User2 or User5, with my own space, I want my collection and tokens seen only 
 - Given home's collection is public, when User2 opens Collection or Tokens, then he sees no order ids, no pending token orders and no warnings about orders or products; rows on the way show only a count.
 - Given home's collection is public but its decks private, when User2 opens Collection or Tokens, then decks are named only as 'one of the home decks'.
 - Given User3 edits his own deck while home's collection is public, when he opens the printing picker or pastes a list, then the counts and default printings are User3's, not home's.
-- Given Matt opens User5's Collection, Tokens, decks or Game log on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
+- Given Matt opens User5's Collection, Tokens or decks on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
 - Given the PC's command line, when `collection merge --space user2` runs, then it still works.
 
 Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Shopping, receipts and the packing plan stay home's, whatever the switches say.
@@ -5358,7 +5182,7 @@ As Matt, I want each space's decks seen only by that space unless it makes them 
 - Given he asks for `/api/deck`, `/deck/edit`, `/deck/history`, `/deck/revision`, `/deck/cards`, `/goldfish`, `/api/field`, `/api/opponents`, the cover picker, the rename or retire preview, or POST `/api/deck/check` on `casual/gruul-ramp`, or 'Save as a new deck' from `product/...`, then each answers exactly what a missing id answers (404 "No deck 'casual/gruul-ramp'").
 - Given he asks for the history or a revision of a retired deck, or posts a restore, whose former space isn't his, then the answer is the same 404, checked before the revision lookup.
 - Given he posts `/api/deck/save`, `/deck/cover`, `/deck/check` or `/tables/update` naming a home deck, deleted or not, then the answer is the same 404, never a 403, a 409 or a title: the deck rule comes first, then permission, then the conflict.
-- Given GET `/api/play`, then `lists`, `decks` and `warnings` hold or name only decks he may see.
+- Given the historical games download, then each visible record masks any deck he may not see (E10-S32).
 - Given GET `/api/rankings`, then its rows and ratings are worked out only over decks he may see.
 - Given GET `/api/matchups`, `?running=1`, `/api/matchup?key=`, `/api/variant?test=` or `/api/variants?id=` for anything with a side he may not see, then nothing of it reaches him (404 for a key, test or id), and `by`, `stopped_by` and `cancelled_by` from other spaces read 'someone'.
 - Given a run, when someone posts stop for a matchup, field run or variant test, then it stops only for an admin, its starter, or an owner of one of its decks (E10-S31), and an admin sees a run he may not see as an anonymous item.
@@ -5407,27 +5231,14 @@ Evidence:
 
 **E10-S32** · Matt · must · M · built
 
-As Matt, I want the Game log seen only by a record's own spaces unless a space makes its games public, and each space to change only its own side of a game, so that no admin or member reads games they weren't part of, a game with someone else's deck doesn't show its list, and nobody rewrites the other side's notes.
+As a player, I want to recover the parts of historical games and sideboard plans my space may read, including after a deck has changed.
 
-- Given User4's games are private, when Matt opens `#/play`, then no game with only User4's decks appears.
-- Given a game of User5's deck against a home deck, with home's decks private, when User5 views it, edits it or receives its saved answer, then the home side reads 'one of the home decks', with no list snapshot.
-- Given that game was recorded by Matt, when User5 edits it, then he may change only his own side (his deck and his mulligans); the result and notes stay Matt's to change, and a body changing them answers 403.
-- Given a sideboard plan, then only its deck's space may read or change it, even in a record that names a deck of another space, and even when that space's games are public.
-- Given someone posts an edit of a record they may not see with a stale sha, then the answer is 404, not 409.
-- Given Activity, when anyone reads a game's change set, then no side they may not see is named, and older 'Save game A vs B' messages show only to viewers who see both decks.
-- Given User5 records a game against a deck that is neither his own nor public, then the answer is 404, so no game naming a private home deck reaches Matt's and User1's Game log.
+- Given a mixed-space duel, each participant can retrieve their visible played lists. A hidden opposing deck has no id or snapshot. Private notes and counter details stay with the recording space.
+- Given a private sideboard plan, only its deck's space sees the plan. Making a game or deck public grants no access to the private plan or its identifiers.
+- Given a publicly visible pod, an outside viewer sees generic seat labels. Private player names, external commander labels and recording-space notes stay out of their download.
+- Given an owner switches games back to Private, subsequent downloads omit records that reader could see only through the withdrawn grant.
 
-Decided (Matt, 2026-10-18): a game's date, result and notes stay with the space that recorded it.
-
-Now: built 2026-10-18 ([HISTORY.md, Mixed Game-log records](../HISTORY.md#mixed-game-log-records-2026-10-18)); the `games` switch came with E10-S28.
-
-The [historical game download](../README.md#download-game-history) follows these same read rules. Each request checks the current switches. A mixed-space duel can therefore produce different files for its two participants, and withdrawing Public games removes that space's grant for subsequent downloads.
-
-Evidence:
-- `decklab/lib/api/play_records.py`: _view, _owner_ids, SIDE_MESSAGE, RESULT_MESSAGE
-- `decklab/lib/permissions.py`: sees_play_record
-- `decklab/lib/api/activity.py`: visible_change
-- `decklab/tests/test_play_records.py`: PlayMemberRulesTests
+The historical [download](../README.md#download-game-history) is read-only. [HTTP fixtures](../tests/test_play_download.py) cover the two participants, an unrelated account and a trusted home visitor.
 
 **E10-S33** · User1 · should · M · built
 
@@ -6121,7 +5932,7 @@ Awaiting: member session
 As Matt, I want to watch User2, an experienced Magic player using Deck Lab for the first time, do everyday jobs in it, so that I can find where a first-time user needs clearer navigation, wording or feedback.
 
 - Given the session is being prepared, when the checklist is written, then it uses User2's usual device and browser (confirmed with him, not assumed), plain goal-based prompts without click-by-click instructions, and an observable success condition for each task; tasks may assume Magic fluency.
-- Given the checklist is prepared, then it covers signing in at decklab.example.com and returning later; finding one of his decks; finding a card and reading its rules; explaining owned versus missing cards; making, saving and checking a small deck change; finding a card in his collection and updating its quantity; adding a card to his wishlist; and recording a game where his space supports it. Tasks follow what he wants to do and what exists on the day, using disposable data or changes he wants to keep, with cleanup agreed before any edits.
+- Given the checklist is prepared, then it covers signing in at decklab.example.com and returning later; finding one of his decks; finding a card and reading its rules; explaining owned versus missing cards; making, saving and checking a small deck change; finding a card in his collection and updating its quantity; adding a card to his wishlist; and locating the game history download. An empty archive is a valid result. Tasks follow what he wants to do and what exists on the day, using disposable data or changes he wants to keep, with cleanup agreed before any edits.
 - Given card searching and filtering are tested, then a goal such as "Find creatures with vigilance" is included, combined with a colour or mana-value limit where supported; an unsupported filter is recorded as an unmet need.
 - Given User2 attempts each task, when Matt observes, then he lets User2 try first, invites him to say what he expects, makes clear the software is being tested, and records unaided completion, completion with help or non-completion, with hesitations, wrong turns, unclear wording, errors and help kept apart from User2's comments.
 - Given a task has been attempted, then the notes use a repeatable row: task and success condition; outcome; observed problem and where; help needed; User2's words or a labelled paraphrase; impact (blocks the task, needs help, or minor friction); follow-up; with date, device, browser and app version recorded once.
@@ -6786,7 +6597,7 @@ Evidence:
 
 As Matt, finding things on Deck Lab, I want to know whether the More menus help or hide things, so that what people use often is in plain sight.
 
-Current entry (2026-11-22): Decks offers **Pack decks together** where supported, with **Build deck** or **Review build** on an individual deck. More includes the packing workspace, At the table, Simulate and Help at all widths. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
+Current entry (2026-12-01): Decks offers **Pack decks together** where supported, with **Build deck** or **Review build** on an individual deck. More includes the packing workspace, Simulate and Help at all widths. The [household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) checks whether players find the right task unprompted.
 
 - Given the top bar's More and the deck page's More, when they're reviewed, then each item has a recorded answer: keep it there, move it into plain sight, or remove it, using Settings, Visits for how much pages are opened.
 - Given that review, when Matt has decided, then the agreed moves are made and the reasons are recorded here.
@@ -7237,12 +7048,12 @@ Built (2026-11-12): `read_settings()` checks the config file, the control folder
 
 **E11-S90** · Matt · should · M · built
 
-As a home player opening the Game log or Build decks, I want Deck Lab to read each deck once per request, so that these pages don't slow down with the square of the library's size.
+As a home player opening Build decks, I want Deck Lab to read each deck once per request, so that the page stays usable as the library grows.
 
 - Given one request, then each deck's text is parsed at most once, however many lookups it makes.
 - Given a returned deck summary, then changing it changes no other caller's copy; given a write, the next read sees it.
 
-Built (2026-11-12): the deck library is read once per inventory snapshot (`decklab/lib/decks/library_cache.py`): its parses, summaries, product decks and Beginner Box pairings are kept on the snapshot object, so each deck's text is parsed at most once per request across `find_summary`, `list_decks`, `load_deck`, the Game log's record lookups and Build decks (`GET /api/assembly` and its preview, usual opponents, packing, stand-ins, sections and completion, through `decks.parsed_stored`). Every caller gets its own copy, and a write's new snapshot is read afresh. Write paths still parse on their own, by design. Tests: `decklab/tests/test_deck_library_cache.py` (parse counts, copies, writes, growth linear in the library).
+Built (2026-11-12): the deck library is read once per inventory snapshot (`decklab/lib/decks/library_cache.py`): its parses, summaries, product decks and Beginner Box pairings are kept on the snapshot object, so each deck's text is parsed at most once per request across `find_summary`, `list_decks`, `load_deck`, and Build decks (`GET /api/assembly` and its preview, usual opponents, packing, stand-ins, sections and completion, through `decks.parsed_stored`). Every caller gets its own copy, and a write's new snapshot is read afresh. Write paths still parse on their own, by design. Tests: `decklab/tests/test_deck_library_cache.py` (parse counts, copies, writes, growth linear in the library).
 
 **E11-S91** · Matt · should · S · built
 

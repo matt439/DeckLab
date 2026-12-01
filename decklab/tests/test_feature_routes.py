@@ -1,6 +1,6 @@
 """New feature routes through real loopback HTTP, over a temporary repository.
 
-Mutation handlers are mocked: even valid receipt/game requests never touch user
+Mutation handlers are mocked: even valid receipt requests never touch user
 data. Collection and assembly reads use the sandbox's real inventory and cards.
 """
 from contextlib import ExitStack
@@ -31,7 +31,6 @@ GETS = (
      {"a": "casual/gruul-test", "av": "target", "b": "commander/elf-commander", "bv": "owned"}),
     ("/api/compare/deck", comparison_lists, "current_view", "id=casual%2Fgruul-test&version=owned", {"deck_id": "casual/gruul-test", "version": "owned"}),
     ("/api/compare/precon", comparison_lists, "precon_view", "file=TestDinos_TST", {"file": "TestDinos_TST"}),
-    ("/api/play", play_records, "play_overview", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
     ("/api/play/download", play_records, "play_history_download", "", {}),
     ("/api/deck/history", history, "deck_history", "id=casual%2Fgruul-test", {"deck_id": "casual/gruul-test"}),
     ("/api/deck/revision", history, "deck_revision", "id=casual%2Fgruul-test&version=owned&revision=" + "a" * 40,
@@ -65,9 +64,6 @@ POSTS = (
     ("/api/assembly/preview", assembly, "assembly_preview"),
     ("/api/assembly/built", assembly_completion, "mark_built"),
     ("/api/assembly/ticks", assembly_ticks, "packing_ticks"),
-    ("/api/play/game", play_records, "save_game"),
-    ("/api/play/game/delete", play_records, "delete_game"),
-    ("/api/play/sideboard", play_records, "save_sideboard"),
     ("/api/receipt/preview", receipts, "preview_receipt"),
     ("/api/receipt/apply", receipts, "apply_receipt"),
     ("/api/shopping/check", shopping, "resolve_check"),
@@ -171,11 +167,22 @@ class FeatureRouteTests(ServerTestCase):
                 self.assertError(path, 404, method="POST", body=b'{"profile":"matt"}',
                                  headers=dict(WRITE, Origin=f"http://127.0.0.1:{self.port}"))
 
+    def test_at_the_table_routes_are_retired(self):
+        for path in ("play", "play/pairs", "commander-night/lineup", "play/sideboard-preview", "play/sideboard-tests"):
+            with self.subTest(path=path):
+                self.assertError("/api/" + path, 404)
+        for path in ("play/game", "play/game/delete", "play/pod", "play/sideboard", "play/sideboard-test"):
+            with self.subTest(path=path):
+                self.assertError("/api/" + path, 404, method="POST", body=b'{"profile":"matt"}')
+        self.assertEqual(self.box.state.play_list("games"), [])
+        self.assertEqual(self.box.state.play_list("sideboards"), [])
+        self.assertEqual(self.box.state.changes(), [])
+
     def test_id_routes_normalize_pairing_plus_but_refuse_traversal(self):
-        with mock.patch.object(play_records, "play_overview", return_value={}) as handler:
-            self.get_json("/api/play?id=pairing/cats+elves")
+        with mock.patch.object(history, "deck_history", return_value={}) as handler:
+            self.get_json("/api/deck/history?id=pairing/cats+elves")
             handler.assert_called_once_with(deck_id="pairing/cats+elves")
-        for path in ("/api/play", "/api/deck/history", "/api/deck/revision"):
+        for path in ("/api/deck/history", "/api/deck/revision"):
             self.assertError(path + "?id=casual%2F..%2Foutside", 400)
 
     def test_real_collection_and_assembly_reads_only_the_sandbox(self):

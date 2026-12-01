@@ -7,7 +7,6 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_deck_
 from unittest import mock
 
 from decklab.lib import decks, inventory
-from decklab.lib.api import play_records
 from decklab.lib.decks import DeckLine, library_cache
 from decklab.lib.inventory import ops_decks  # noqa: F401 (registers deck.save)
 from decklab.lib.state import Actor
@@ -78,14 +77,6 @@ class ParsedOnceTests(LibraryCacheTestCase):
             counts[len(ids)] = len(self.parses)
         self.assertEqual(counts, {n: n for n in counts})
         self.assertEqual(sorted(counts), [3, 13, 33])
-
-    def test_the_game_logs_record_lookups_share_one_reading(self):
-        record = {"sides": [{"id": "casual/gruul-test"}, {"id": "commander/elf-commander"}]}
-        with inventory.pinned(), self.counting():
-            for _ in range(20):
-                found = play_records._record_decks(record)
-        self.assertEqual([s["id"] for s in found], ["casual/gruul-test", "commander/elf-commander"])
-        self.assertEqual(len(self.parses), len(SANDBOX_DECKS))
 
     def test_product_decks_and_pairings_are_read_once_a_snapshot(self):
         with inventory.pinned():

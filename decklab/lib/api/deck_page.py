@@ -26,7 +26,6 @@ from .common import _jsonable, _public, _scrub, _unique
 from .forge_runs import _deck_matchups
 from .guide import departed_cards, playing_guide
 from .keep_rule import view as keep_rule_view
-from .library_played import deck_played, played_extras
 from .library import (_deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
                       viewer_decks_revision)
 from .practice import _deck_practice
@@ -63,10 +62,8 @@ def decks_index():
     reminders among them; see _index_tokens), or None
     for an idea deck, a pairing, or when the tokens can't be worked out.
 
-    "cover", "colors", "revision" and "edited" are library.shelf_extras' (the
-    cover card, colour identity, the text's revision and when it was last edited),
-    "played" library_played.played_extras' (when it was last played at home and its
-    games, from the Game log's games the viewer may see; None when they can't be read).
+    "cover", "colors", "revision" and "edited" are the cover card, colour identity,
+    text revision and most recent edit from library.shelf_extras.
 
     A built ordinary deck also has "assembled": its saved physical main/sideboard
     counts and the real Planned cards still outside that build (assembly_intent.project).
@@ -108,7 +105,6 @@ def decks_index():
         _named_by_id(_scrub_summary(summary))
         metadata(summary, summary["id"])
     shelf_extras(summaries)
-    played_extras(summaries)
     halves = [{"id": s["id"], "title": _half_title(s)} for s in summaries
               if s["id"].startswith(f"product/{decks.BEGINNER_BOX}/") and not s.get("error")]
     answer = {"decks": summaries, "halves": halves, "warnings": _unique(_scrub(warnings)),
@@ -167,7 +163,7 @@ def _index_counts(summary, p, warnings):
         summary["assembled"] = assembled
 
 
-def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=False):
+def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=False, alternative=None):
     """Inventory-only physical build and retained Planned intent; optional when unreadable."""
     if summary.get("status") != "built" or summary.get("error") or summary["id"].startswith(("product/", "pairing/")):
         return None
@@ -183,7 +179,7 @@ def _assembled_view(summary, p, warnings, *, deck=None, result=None, check_date=
             from decklab.lib.decks import boxcheck
             summary["box_check"] = {"checked_on": boxcheck.checked_on(deck)}
         from .assembly_intent import project
-        return project(deck, p, result)
+        return project(deck, p, result, alternative=alternative)
     except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError) as error:
         warnings.append(f"The physical build and remaining intended cards couldn't be checked: {_public(error)}")
         return None
@@ -525,31 +521,6 @@ def parse_omit(text):
     return frozenset(parts)
 
 
-def _played(deck_id, summary):
-    """library_played.deck_played's answer with "can_record": whether this viewer may record a game
-    with this deck (the Game log's own per-deck play.record answer, so the Overview offers Record a game
-    only where the Game log's quick record would take it: never a Public deck of another space)."""
-    played = deck_played(deck_id, include_pods=decks.engine_kind(summary) == "commander")
-    if played is not None:
-        played["can_record"] = guard.allowed(guard.viewer(), "play.record", [summary])
-    return played
-
-
-def _play_list(summary, version, sections, deck_file):
-    """Identity for an exact Game log link, with physical matching where visible."""
-    from . import play_records
-    if summary.get("trial"):
-        return None
-    try:
-        captured = play_records.snapshot_from_sections(summary, version, sections)
-    except ApiError:
-        return None
-    choice = {"sha256": captured["sha256"]}
-    if play_records.may_check_packed_list(summary):
-        choice["packed_match"] = play_records.packed_list_matches(deck_file, version)
-    return choice
-
-
 def deck_view(deck_id, version="target", omit=()):
     """GET /api/deck?id=<deck id>&version=target|owned[&omit=matchups]: the decklist with card
     data and images, its stats, and owned vs needed.
@@ -638,15 +609,8 @@ def deck_view(deck_id, version="target", omit=()):
 
     assembled describes a built ordinary deck's physical snapshot and remaining Planned
     intent, independent of the displayed list version (assembly_intent.project). Cards
-    outside the build can already be owned, on the way or missing; neither list is edited.
-
-    played is library_played.deck_played's: when the deck was last played at home and how many
-    games it has, from the Game log's games this viewer may see (a hidden other side counted,
-    never named), with "since", what its list changed after its last game, from the deck's own
-    revisions, and "can_record", whether this viewer may record a game with it (play.record, as the
-    Game log's decks say); None when the games can't be read.
-    play_list identifies the selected list in the Game log, or None if it cannot be used there.
-    Its optional packed_match verdict follows the inventory's visibility.
+    outside the build can already be owned, on the way or missing. On the Alternative list,
+    alternative_changed indicates whether its recipe differs from the box.
 
     box_label is an owned intact product's box label (product_label.box_label: its name,
     colours, decks and the deck page its QR code opens), only for a viewer who sees home's
@@ -734,9 +698,6 @@ def deck_view(deck_id, version="target", omit=()):
         "keep_rule": keep_rule_view(),
         "guide": playing_guide(deck_file),
         "usual_opponents": usual_opponents(deck_id),
-        # When it was last played at home and what its list changed since (E1-S27): the Game log's games.
-        "played": _played(deck_id, summary),
-        "play_list": _play_list(summary, version, sections, deck_file),
         "swaps": view_swaps(deck_file),
         # The Considering list (E2-S23): its free counts only for a viewer who sees the inventory.
         "considering": considering_view(deck_file, deck_id, p, sees, warnings),
@@ -778,7 +739,8 @@ def deck_view(deck_id, version="target", omit=()):
             found = printings_view(deck_file, inventory.current().deck(deck_id), p)
             if found is not None:
                 answer["printings_in_box"] = found
-        assembled = _assembled_view(summary, p, warnings, deck=deck_file, result=owned if version == "target" else None)
+        assembled = _assembled_view(summary, p, warnings, deck=deck_file, result=owned if version == "target" else None,
+                                    alternative=sections if version == "owned" else None)
         if assembled is not None:
             answer["assembled"] = assembled
             try:

@@ -148,12 +148,11 @@ class HomeTimeTests(unittest.TestCase):
 class DatesTests(unittest.TestCase):
     def test_household_dates_use_hometime(self):
         from decklab.db import inv_receive
-        from decklab.lib.api import play_records, receipts
+        from decklab.lib.api import receipts
         with mock.patch.object(hometime, "household_today", return_value="2026-11-01") as today:
             self.assertEqual(inv_receive._today(), "2026-11-01")
-            self.assertEqual(play_records._play_today(), "2026-11-01")
             self.assertEqual(receipts._receipt_today(), "2026-11-01")
-        self.assertEqual(today.call_count, 3)
+        self.assertEqual(today.call_count, 2)
 
 
 class NightlyZoneTests(unittest.TestCase):

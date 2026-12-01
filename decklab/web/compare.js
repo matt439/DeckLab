@@ -7,9 +7,8 @@
  *
  * Below the stats, list differences count cards by name within each section and label listed printings separately.
  * Then the cards both lists use (compareShared: GET /api/compare/shared, whose copies the pool can
- * cover for both come only to a viewer who may see the space's collection) and how the two have done against
- * each other (compareHeadToHead: the latest saved Forge result between them, from the first deck's matchups,
- * and the Game log's games between them), each fetched after the stats show, with its own Try again.
+ * cover for both come only to a viewer who may see the space's collection) and the latest Forge simulation
+ * between them (from the first deck's matchups), each fetched after the stats show, with its own Try again.
  */
 "use strict";
 
@@ -67,7 +66,7 @@ function compareDraw(sides) {
   add($("#main"), [
     pageHead({ crumb: anchor ? [deckHref(anchor.summary.id, anchor.version), anchor.summary.title] : null, title: routeH1("compare"),
       description: baseline ? "Compare the lists and their stats using current card data."
-        : "Their stats, list differences, the cards both use and how they've done against each other. Nothing here changes either deck.",
+        : "Compare stats, list differences, shared cards and the latest Forge result between these lists.",
       primary: el("button", { type: "button", class: "btn", text: "List differences",
         "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
@@ -82,7 +81,7 @@ function compareDraw(sides) {
     compareTypes(sides, labels),
     compareDifferences(sides, labels),
     baseline ? null : compareShared(sides, labels, sameDeck),
-    baseline ? null : compareHeadToHead(sides, labels)]);
+    baseline ? null : compareHeadToHead(sides)]);
   drawCharts();
 }
 
@@ -373,7 +372,7 @@ function compareDifferences(sides, labels) {
     parts.length ? parts : emptyBox("The lists have the same cards, quantities and listed printings."));
 }
 
-// Cards both use, head to head ---------------------------------------------
+// Shared cards and the latest Forge result ---------------------------------
 
 /** Fetch path into host (a part of the page) and draw the answer there with draw(answer); a failure says so
  * with Try again. Nothing is drawn once the page has been left. */
@@ -431,26 +430,19 @@ function compareSharedParts(answer, labels, sameDeck) {
   return [box, el("p", { class: "sub", text: lead }), verdict ? el("p", { class: "compare-verdict" }, verdict) : null, table];
 }
 
-/** Whether a Forge or Game log side is the compared list: its deck (a pairing's halves in either order, or an id
- * it had before a rename: play records keep the id they were saved under) and list. */
+/** Match a saved Forge side across a deck rename or a reversal of a pairing's halves. */
 function compareIsSide(side, data) {
   if (!side || !side.id || (side.version || "target") !== data.version) return false;
   const id = sameDeckId(side.id);
   return [data.summary.id, ...(data.aliases || [])].some((known) => sameDeckId(known) === id);
 }
 
-/** How the two have done against each other: the latest saved Forge result between the lists (from the first
- * deck's matchups, fetched as its Matchups tab fetches them), and the Game log's games between them. */
-function compareHeadToHead(sides, labels) {
+function compareHeadToHead(sides) {
   const [a, b] = sides;
   const forge = el("div", { class: "compare-forge" });
-  const games = el("div", { class: "compare-games" });
   compareFetch(forge, `/api/deck?id=${encodeURIComponent(a.summary.id)}&version=${a.version}`, "Forge's results",
     (answer) => compareForgeParts(answer, a, b));
-  compareFetch(games, `/api/play?id=${encodeURIComponent(a.summary.id)}`, "The Game log",
-    (answer) => compareGameParts(answer, a, b, labels));
-  return comparePart("h-compare-h2h", "Head to head",
-    el("h3", { text: "Simulated 1v1 · Forge" }), forge, el("h3", { text: "Recorded 1v1 · Game log" }), games);
+  return comparePart("h-compare-h2h", "Simulated 1v1 · Forge", forge);
 }
 
 /** The newest saved Forge result of a's list against b's (with an earlier list of either too, faded as on the
@@ -469,47 +461,6 @@ function compareForgeParts(answer, a, b) {
   const basis = latest.sides.map(side => `${side.title} · ${listName(side.version)}${side.current === false ? " (earlier revision)" : ""}`);
   return [el("p", { class: "sub", text: basis.join(" vs ") }),
     el("ul", { class: "mu-list" }, resultRow(latest, { against: true, deckId: a.summary.id }))];
-}
-
-/** The Game log's games between the two lists: how many, each side's wins and the draws, linked to the log. */
-function compareGameParts(answer, a, b, labels) {
-  const mirror = compareIsSide({ id: b.summary.id, version: b.version }, a);
-  let played = 0, draws = 0;
-  const wins = [0, 0];
-  const exact = [a, b].map(data => (answer.lists || []).find(side => compareIsSide(side, data))?.sha256);
-  const sameSave = exact.every(Boolean);
-  let current = 0;
-  for (const entry of answer.games || []) {
-    const record = (entry && entry.record) || {};
-    if (Object.hasOwn(record, "mode") || Object.hasOwn(record, "game_version") ||
-        !Array.isArray(record.sides) || record.sides.length !== 2) continue;
-    const [x, y] = record.sides || [];
-    const straight = compareIsSide(x, a) && compareIsSide(y, b), turned = compareIsSide(x, b) && compareIsSide(y, a);
-    if (!straight && !turned) continue;
-    played += 1;
-    if (sameSave && (straight ? [x, y] : [y, x]).every((side, i) => side.sha256 === exact[i])) current += 1;
-    if (record.result === "draw") draws += 1;
-    else if (record.result === "a" || record.result === "b") wins[(record.result === "a") === straight ? 0 : 1] += 1;
-  }
-  const params = new URLSearchParams({ id: a.summary.id });
-  const record = !played && exact.every(sha => /^[a-f0-9]{64}$/.test(sha || "")) &&
-    [a, b].some(side => answer.decks?.[side.summary.id]?.can_record === true) &&
-    [a, b].every((side, i) => side.play_list?.packed_match !== false &&
-      (!side.play_list?.sha256 || side.play_list.sha256 === exact[i]));
-  if (record) {
-    for (const [key, value] of Object.entries({ action: "record", version: a.version, sha: exact[0],
-      opponent: b.summary.id, opponentVersion: b.version, opponentSha: exact[1] })) params.set(key, value);
-  }
-  const log = el("a", { href: `#/play?${params}`, text: record ? "Record a game" : "Open the Game log" });
-  if (!played) return emptyBox("No games between these two lists have been recorded.", log);
-  const words = mirror ? `${plural(played, "game")}, both with this list`
-    : `${plural(played, "game")}: ${labels[0]} ${plural(wins[0], "win")}, ${labels[1]} ${plural(wins[1], "win")}`;
-  const basis = sameSave && current === played ? "With the displayed saved lists."
-    : sameSave ? `${plural(current, "game")} ${current === 1 ? "matches" : "match"} both displayed saved lists. Other records may use earlier saves or sideboard changes.`
-      : "By list choice. Saved revisions and sideboard changes may differ from the lists displayed here.";
-  return [el("p", { class: "sub", text: basis }),
-    el("p", { class: "compare-games-count", text: words + (draws ? `, ${plural(draws, "draw")}` : "") + "." }),
-    el("p", {}, log)];
 }
 
 // The chooser ---------------------------------------------------------------

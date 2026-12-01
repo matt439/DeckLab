@@ -572,7 +572,8 @@ class LibraryShelfTests(_Shelf):
           assert(sheet.textContent.includes("Format") && sheet.textContent.includes("Sort"));
           // The sheet's sort field has its label shown, so its options don't repeat "Sort:" (the row's do).
           same(sheet.querySelector("#sheet-filter-sort").querySelectorAll("option").map((o) => o.textContent),
-               ["Ready first", "Recently changed", "Least recently played (1v1)", "Strongest vs popular decks", "Name"]);
+               ["Ready first", "Recently changed", "Strongest vs popular decks", "Name"]);
+          assert.equal(libraryFilters(new URLSearchParams("sort=played")).sort, "ready");
           assert.equal(main.querySelector("#filter-sort").querySelector("option").textContent, "Sort: Ready first");
           const format = sheet.querySelector("#sheet-filter-format");
           format.focus();

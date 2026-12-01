@@ -350,7 +350,7 @@ async function loadVisits(token) {
 /** A page a visitor opened, in words: its route's name, and its deck's title on a deck's pages (a deck the
  * viewer can't see comes with no id and a title such as "one of Jordan's decks"). */
 function visitPageName(page) {
-  const label = routeFor(page.route).label;
+  const label = page.route === "play" ? "At the table (retired)" : routeFor(page.route).label;
   if (page.deck) return `${label}: ${page.title || page.deck}`;
   return page.title ? `${label}: ${page.title}` : label;
 }
