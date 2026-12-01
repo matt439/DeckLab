@@ -147,8 +147,11 @@ def _historical(rows, fmt, results_dir, eng, keep=None):
             if side.get("id"):
                 aliases.append(side)
             for row in rows:
+                # Retired Alternative lists belong to this deck's history as well.
                 named = any(field._same_id(alias.get("id"), row["id"]) and
-                            alias.get("version") in row["versions"] for alias in aliases)
+                            (alias.get("version") in row["versions"] or
+                             alias.get("version") == "owned" and row["version"] == "target")
+                            for alias in aliases)
                 if named and (
                         not current or side.get("card_sha") != row["card_sha"] or row.get("_entry") is None
                         or side.get("engine_id") != field._side_id(row["_entry"], eng)):

@@ -63,7 +63,7 @@ class EditorKeyboardTests(unittest.TestCase):
           assert(document.activeElement===document.getElementById('edit-tab-cards'));
         ''')
 
-    def test_undo_preserves_fresh_bar_parts_and_falls_back_when_play_now_save_becomes_disabled(self):
+    def test_undo_preserves_fresh_bar_parts_on_redraw(self):
         self.run_js(r'''
           for(const key of ['addCards','save','saveMore','checks']) {
             const ed=full();if(key==='addCards')width(false);setQty(ed.lists.Deck[0].uid,5);
@@ -73,10 +73,6 @@ class EditorKeyboardTests(unittest.TestCase):
             const fresh=ed.dom.barParts[key];assert(fresh!==old&&document.activeElement===fresh,JSON.stringify({key,active:document.activeElement?.dataset.focus,connected:document.activeElement?.isConnected,hidden:fresh.hidden,disabled:fresh.disabled}));
             assert.equal(fresh.getAttribute('data-focus'),address);assert.equal(ed.dom.page.querySelectorAll(`[data-focus="${address}"]`).length,1);
           }
-          const ed=full({lists:{target:{Deck:[{qty:4,name:elves.name,card:elves}]},owned:null}},{version:'owned'});
-          assert(noOwnedList());startOwned();const old=ed.dom.barParts.save;assert(!old.disabled);old.focus();
-          document.fire('keydown',{key:'z',ctrlKey:true,target:old});assert(noOwnedList());assert(ed.dom.barParts.save.disabled);
-          assert(document.activeElement===document.getElementById('edit-tab-cards'));
         ''')
 
     def test_duplicate_printing_undo_focus_keeps_the_semantic_occurrence(self):

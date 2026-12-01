@@ -489,7 +489,7 @@ class CommandLineTests(ForgeCase):
         # Alias-aware deck lookup reads one inventory even when these lists are mocked.
         # Registered after ForgeCase's folder cleanup, so LIFO restores it before deletion.
         self.addCleanup(inventory.use(FileInventory(self.tmp)))
-        summaries = [{"id": "casual/green", "title": "Green", "kind": "casual", "versions": ["target", "owned"]},
+        summaries = [{"id": "casual/green", "title": "Green", "kind": "casual", "versions": ["target"], "legacy_alternative": True},
                      {"id": "casual/red", "title": "Red", "kind": "casual", "versions": ["target"]}]
         lists = {"casual/green": GREEN, "casual/red": RED}
         library_stand_in.start(self, summaries)
@@ -538,7 +538,7 @@ class CommandLineTests(ForgeCase):
         with mock.patch.object(forge.cardstats, "list_cards", return_value=None) as list_cards:
             self.assertEqual(self.run_main("cards", "casual/green", "--owned"), (0, "No card data yet.\n", ""))
         self.assertEqual(list_cards.call_args.args[1], "constructed")
-        self.assertEqual(self.run_main("cards", "casual/red", "--owned"), (1, "", "casual/red has no owned-only list\n"))
+        self.assertEqual(self.run_main("cards", "casual/red", "--owned"), (1, "", "casual/red has no archived Alternative list\n"))
         self.assertEqual(self.run_main("cards", "casual/red", "--results-dir", str(self.tmp / "nowhere"))[0], 1)
 
     def test_cards_prints_a_table(self):
@@ -701,7 +701,8 @@ class CommandLineTests(ForgeCase):
         code, out, _ = self.run_main("audit", "casual/red", "--json")
         self.assertEqual(json.loads(out)["cannot_play"], [{"name": "Devout Decree", "qty": 1, "why": "script"}])
         self.assertEqual(self.run_main("audit", "casual/nope"), (1, "", "No deck 'casual/nope'\n"))
-        self.assertEqual(self.run_main("audit", "casual/red", "--owned"), (1, "", "casual/red has no owned-only list\n"))
+        with self.assertRaises(SystemExit):
+            self.run_main("audit", "casual/red", "--owned")
 
     def test_play(self):
         code, out, err = self.play("--by", "User1", "--a-first")
@@ -717,13 +718,13 @@ class CommandLineTests(ForgeCase):
         self.assertEqual(saved["batches"][0]["deck1"], green)          # --a-first: Green is deck 1 first
 
     def test_play_without_saving_as_json(self):
-        code, out, err = self.run_main("play", "casual/green", "casual/red", "--owned-a", "--games", "200",
+        code, out, err = self.run_main("play", "casual/green", "casual/red", "--games", "200",
                                        "--results-dir", str(self.results), "--no-save", "--json")
         self.assertEqual(code, 0, err)
         shown = json.loads(out)
         self.assertEqual((shown["view"]["games"], shown["result"]["runs"][0]["by"]), (200, "command line"))
         seen = {s["seen_as"][0]["id"]: s["seen_as"][0]["version"] for s in shown["result"]["sides"]}
-        self.assertEqual(seen, {"casual/green": "owned", "casual/red": "target"})
+        self.assertEqual(seen, {"casual/green": "target", "casual/red": "target"})
         self.assertFalse(self.results.exists())
 
     def test_play_errors_are_plain_sentences(self):

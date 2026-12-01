@@ -1,7 +1,7 @@
 """The compare page's cards both lists use (E1-S13, its second slice): GET /api/compare/shared.
 Imported when first needed, by feature_routes.dispatch.
 
-    GET /api/compare/shared?a=<deck id>&av=target|owned&b=<deck id>&bv=target|owned   shared_view()
+    GET /api/compare/shared?a=<deck id>&av=target&b=<deck id>&bv=target   shared_view()
 
 Each list is read as its deck page reads it (library._deck_sections: a deck the viewer may not
 see answers as a missing one, E10-S30's 404, before anything of the other is read). The cards
@@ -12,8 +12,7 @@ decks share a space: each space is a separate physical collection. The counts ar
 decks' own holds counted free (pool.free_copies with both decks' self_ids). No answer names the
 decks holding copies.
 
-Two decks are played at once, so a card's need is both lists' copies together; one deck's two
-lists (or one list against itself) are never assembled at once, so its need is the larger.
+Compare sums copies across distinct decks. A deck compared with itself counts its copies once.
 """
 from decklab.lib import pool, spaces
 

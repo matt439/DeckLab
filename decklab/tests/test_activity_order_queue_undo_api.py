@@ -6,7 +6,7 @@ from unittest import mock
 
 from decklab.lib import inventory
 from decklab.lib.api import activity_undo as api, activity_order_queue_undo as order_api
-from decklab.lib.inventory import changes, model, orders, refresh, undo_order_queue_verify as verify
+from decklab.lib.inventory import changes, model, orders, undo_order_queue_verify as verify
 from decklab.tests import test_undo_order_queue as facts
 
 
@@ -125,11 +125,14 @@ class OrderQueueUndoApiTests(unittest.TestCase):
         with self.case.as_("user1"):
             self.assertIsNone(order_api.hint(change, {"id": facts.CHANGE}, api.guard.viewer()))
 
-    def test_preview_also_refuses_a_refresher_that_would_erase_authored_text(self):
+    def test_preview_refuses_an_order_inverse_that_changes_deck_text(self):
         deck = model.Deck("home", "casual", "queue-fixture", facts.pg_facts.TEXT + "\n### Substitute version private tactical notes\n")
         self.store.snapshot = self.store.snapshot.with_deck(deck)
-        def tampered(before, after, summary):
+        preview = inventory.preview
+
+        def tampered(op):
+            after, summary = preview(op)
             return after.with_deck(deck.replace(text=deck.text.replace("private tactical notes", "ERASED authored heading"))), summary
-        with mock.patch.object(refresh, "in_op", side_effect=tampered):
+        with mock.patch.object(inventory, "preview", side_effect=tampered):
             self.error(409, self.get)
         self.assertEqual(self.writes, [])

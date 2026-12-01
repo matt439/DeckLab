@@ -113,7 +113,7 @@ def change(body):
         if action == "complete":
             with saving.inventory_write_lock():
                 _, summary = inventory.apply(batch_import.BatchImport(space, bid, data["review"]),
-                                             _web_actor(profile), "Add a reviewed collection batch", refresh=False)
+                                             _web_actor(profile), "Add a reviewed collection batch")
             return {"available": True, "draft_contract": batches.DRAFT_CONTRACT_VERSION, "space": space,
                     "batch_id": batches._identity(bid), "status": "committed", "receipt": summary.extra["collection_batch"]}
         def work(cur):

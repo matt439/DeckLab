@@ -465,10 +465,10 @@ class ApiEndpointTests(ServerTestCase):
         self.assertEqual(deck_page.parse_omit(""), frozenset())
 
     def test_deck(self):
-        view = self.get_json("/api/deck?id=casual/gruul-test&version=owned")
-        self.assertEqual((view["summary"]["id"], view["version"]), ("casual/gruul-test", "owned"))
+        self.assertError("/api/deck?id=casual/gruul-test&version=owned", 404)
         view = self.get_json("/api/deck?id=casual%2Fgruul-test")
         self.assertEqual(view["version"], "target")
+        self.assertIn("Llanowar Elves", view["legacy_alternative"]["list"])
         self.assertEqual(view["sections"]["Deck"][0]["card"]["img"], "/img/fdn/227/normal")
         # A pairing id's "+", encoded or not (a bare "+" in a query means a space).
         for query in ("id=pairing/cats+elves", "id=pairing%2Fcats%2Belves", "id=pairing/elves%2Bcats"):
@@ -556,8 +556,8 @@ class GoldfishEndpointTests(ServerTestCase):
                          ("done", "constructed", True))
         self.assertEqual(len(self.fake.runs), 1)
 
-    def test_a_pairing_id_and_the_owned_list(self):
-        for query in ("id=pairing/cats+elves", "id=pairing%2Felves%2Bcats", "id=casual/gruul-test&version=owned"):
+    def test_a_pairing_id_and_the_current_deck_list(self):
+        for query in ("id=pairing/cats+elves", "id=pairing%2Felves%2Bcats", "id=casual/gruul-test&version=target"):
             with self.subTest(query=query):
                 code, _, body = self.request("GET", "/api/goldfish?" + query)
                 self.assertIn(code, (200, 202), body)
@@ -593,8 +593,8 @@ class GoldfishEndpointTests(ServerTestCase):
 class MatchupEndpointTests(ServerTestCase):
     """The Forge matchup endpoints with the Sandbox's stand-in forge module."""
 
-    A_B = "a=casual/gruul-test&av=target&b=casual/gruul-test&bv=owned"
-    RUN = {"profile": "matt", "a": "casual/gruul-test", "av": "target", "b": "casual/gruul-test", "bv": "owned",
+    A_B = "a=casual/gruul-test&av=target&b=pairing/cats%2Belves&bv=target"
+    RUN = {"profile": "matt", "a": "casual/gruul-test", "av": "target", "b": "pairing/cats+elves", "bv": "target",
            "mode": "fixed"}     # wave 3: without a mode or games, a run plays the profile's matchup_mode ("assess")
 
     def setUp(self):
@@ -948,7 +948,7 @@ class WriteTests(ServerTestCase):
         self.assertEqual(self.settings(), before)
 
     def test_a_preflight_is_never_approved(self):
-        for path in ("/api/deck/save", "/api/decks", "/api/profiles/matt/settings", "/api/tables/update"):
+        for path in ("/api/deck/save", "/api/decks", "/api/profiles/matt/settings"):
             with self.subTest(path=path):
                 code, headers, _ = self.request("OPTIONS", path, headers={
                     "Origin": "http://evil.example", "Access-Control-Request-Method": "POST",
@@ -1030,14 +1030,13 @@ class WriteTests(ServerTestCase):
         self.assertEqual((found["name"], set(found)), ("Llanowar Elves", {"name", "available", "updated", "rulings"}))
         self.assertError("/api/cards/rulings?name=Nonsense%20Card", 404)
         self.assertError("/api/cards/rulings?name=x&extra=1", 400)
-        self.assertIn("stale", self.get_json("/api/tables/stale"))
+        self.assertError("/api/tables/stale", 404)
         parsed = self.post("/api/decklist/parse", {"text": "4 Llanowar Elves\n"})
         self.assertEqual(parsed["count"], {"cards": 4, "lines": 1})
-        self.post("/api/tables/update", {"decks": []}, 400)
+        self.post("/api/tables/update", {"decks": []}, 404)
         for method, path, allow in (("GET", "/api/deck/save", "POST"), ("PUT", "/api/deck/check", "POST"),
                                     ("POST", "/api/deck/edit?id=casual/gruul-test", "GET, HEAD"),
-                                    ("DELETE", "/api/decks", "GET, HEAD, POST"),
-                                    ("POST", "/api/tables/stale", "GET, HEAD")):
+                                    ("DELETE", "/api/decks", "GET, HEAD, POST")):
             with self.subTest(method=method, path=path):
                 code, headers, _ = self.request(method, path, b"{}")
                 self.assertEqual((code, headers["Allow"]), (405, allow))

@@ -454,8 +454,7 @@ def add_precon(body):
                 added["filing"]["message"] = collection_filing.PRECON_UNKNOWN
         from .precon_trial import trials
         return {"collection": added, "cards_only": made["built"]["cards_only"],
-                "deck": None if made["built"]["cards_only"] else saving.created_answer(made["plan"], made["deck_id"], made["table"], made["text"]),
-                **({"stale_tables": ce._stale_tables(space)} if made["built"]["cards_only"] else {}),
+                "deck": None if made["built"]["cards_only"] else saving.created_answer(made["plan"], made["deck_id"], made["text"]),
                 "trials": trials(made["built"]["entry"]["file"], space, profile),
                 **({"tokens": {"cards": summary.counts["token_cards"], "rows": summary.counts["token_rows"]}} if add_tokens else {})}
 
@@ -465,8 +464,7 @@ def plan_add(space, file, title, fields, profile, author, sha=None, *, add_token
              capture_filing=False, bonus_choices=None, bonus_source_sha256=None, preview=False):
     """Everything adding a precon checks and works out before anything is saved, for the page's
     add_precon and the command line's collection add-precon (decklab/db/inv_collection.py):
-    {"built" (_build's), "plan" (saving.plan_new_deck's), "whose", "deck_id", "table", "text"
-    (the deck's, its table worked out against the collection as the import leaves it), "op"
+    {"built" (_build's), "plan" (saving.plan_new_deck's), "whose", "deck_id", "text" (the deck's), "op"
     (the precon.add operation to apply), "message" (the page's words for the change),
     "refused" (_precon_refused, for saving.apply_op), "trials" (precon_trial.trials: the
     space's trial decks of this precon that profile sees, left for retiring)}. profile: whose rights the checks are
@@ -540,26 +538,19 @@ def plan_add(space, file, title, fields, profile, author, sha=None, *, add_token
     with common.state_errors():
         cards_words = ops.message(inventory.current(), "collection.import", collection)
     refused = _precon_refused(space, whose, plan)
-    # The deck's table counts the cards this precon adds: worked out against the collection as
-    # the import would leave it (nothing is written; precon.add still saves both as one change).
-    if built["cards_only"]:
-        deck_id, table, text = None, {}, None
-    elif built["good"]:
-        try:
-            merged, _ = inventory.preview(inventory.Op("collection.import", collection), refresh=False)
-        except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as e:    # as precon.add would be
-            raise (refused(e) or saving._refused(e)) from None
-        except ValueError as e:
-            raise ApiError(409, _public(e)) from None
-        with inventory.pinned(merged):
-            deck_id, table, text = saving.new_deck_text(plan)
-    else:
-        deck_id, table, text = saving.new_deck_text(plan)
+    deck_id, text = saving.new_deck_text(plan) if plan else (None, None)
     op = inventory.Op("precon.add", {"space": space, "kind": plan["kind"] if plan else None,
                                      "slug": plan["slug"] if plan else None, "text": text,
                                      "collection": collection, "owners": guard.accessory_owners(profile), **token_params,
                                      **({"cards_only": True} if built["cards_only"] else {}),
                                      **({"capture_filing": True} if capture_filing else {})})
+    if preview:
+        try:
+            inventory.preview(op)
+        except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as e:
+            raise (refused(e) or saving._refused(e)) from None
+        except ValueError as e:
+            raise ApiError(409, _public(e)) from None
     message = (f"{cards_words}; cards only, no deck created" if built["cards_only"] else
                f"{cards_words}; new deck {plan['title']}" if built["good"] else
                f"add the {name} precon's deck {plan['title']} to {whose}")
@@ -568,7 +559,7 @@ def plan_add(space, file, title, fields, profile, author, sha=None, *, add_token
     from .precon_trial import trials
     with common.state_errors():
         found = trials(built["entry"]["file"], space, profile)
-    return {"built": built, "plan": plan, "whose": whose, "deck_id": deck_id, "table": table, "text": text,
+    return {"built": built, "plan": plan, "whose": whose, "deck_id": deck_id, "text": text,
             "op": op, "message": message, "refused": refused, "trials": found}
 
 

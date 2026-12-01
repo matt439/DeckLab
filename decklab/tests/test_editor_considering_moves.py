@@ -3,7 +3,6 @@ from copy import deepcopy
 from unittest import mock
 
 from decklab.lib import api, decks
-from decklab.lib.api import saving
 from decklab.tests import test_editor as support
 
 
@@ -59,17 +58,15 @@ class EditorConsideringMoveTests(support.EditorTestCase):
                 self.assertEqual(after.considering, [])
                 self.assertEqual(after.target[section][-1], source)
                 self.assertIsNone(after.owned)
-                self.assertIsNone(saved["deck"]["lists"]["owned"])
+                self.assertNotIn("owned", saved["deck"]["lists"])
                 self.assertEqual(saved["marked"], support.TODAY)
-                self.assertTrue(saved["table"]["rewritten"])
                 self.assertEqual(after.get_field("Status"), before.get_field("Status"))
                 self.assertIn("Keep this prose.", self.text(DECK_ID))
 
-    def test_promotion_and_independent_play_now_edits_share_the_same_save(self):
-        self.save(DECK_ID, {"owned": {"Deck": [{"qty": 2, "name": "Llanowar Elves", "set": "fdn", "number": "227"}]}})
+    def test_promoting_a_card_keeps_the_archived_list(self):
+        text = self.text(DECK_ID) + "\n### Owned-only version\n\n```\nDeck\n3 Llanowar Elves (FDN) 227\n```\n"
+        support._write(self.path(DECK_ID), text)
         view, lists = self.proposal("Sideboard")
-        lists["owned"] = deepcopy(view["lists"]["owned"])
-        lists["owned"]["Deck"][0]["qty"] = 3
         with mock.patch.object(self.box.inventory, "apply", wraps=self.box.inventory.apply) as apply:
             self.assertTrue(self.check(lists)["ok"])
             self.save(DECK_ID, lists, sha=view["sha256"])

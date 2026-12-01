@@ -27,7 +27,7 @@ class CheckTests(GroupTestCase):
 
     def test_house_entries_are_the_lists_the_field_plays(self):
         # Beta is built with an owned-only Built version line; Gamma is built without one.
-        self.assertEqual(group.house_entry("casual/beta")["version"], "owned")
+        self.assertEqual(group.house_entry("casual/beta")["version"], "target")
         self.assertEqual(group.house_entry("casual/gamma")["version"], "target")
         self.assertEqual(group.house_entry("casual/beta", "target")["version"], "target")
         with self.assertRaisesRegex(ValueError, "No deck"):
@@ -60,7 +60,7 @@ class RunTests(GroupTestCase):
         note = self.group_run()
         self.assertEqual(sorted(c[0] for c in self.fake.calls), ["casual/beta", "casual/gamma"])
         self.assertEqual(note["played"], 100)
-        self.assertEqual(note["group"], [{"id": "casual/beta", "version": "owned"},
+        self.assertEqual(note["group"], [{"id": "casual/beta", "version": "target"},
                                          {"id": "casual/gamma", "version": "target"}])
         # Ordinary matchups: the field view (and so the ratings) sees the group's games.
         shown = {o["id"]: o["games"] for o in field.view(a, results_dir=self.results)["opponents"]}
@@ -117,12 +117,12 @@ class GroupCliTests(GroupTestCase):
     run_cli = base.CliTests.run_cli
 
     def test_group_dry_run_show_and_play(self):
-        code, out, err = self.run_cli("casual/alpha", "--group", "casual/beta,casual/gamma@owned", "--dry-run",
+        code, out, err = self.run_cli("casual/alpha", "--group", "casual/beta,casual/gamma@target", "--dry-run",
                                       "--json", "--fixed", "50", "--results-dir", str(self.results))
         self.assertEqual(code, 0, err)
         planned = json.loads(out)
         self.assertEqual([(p["id"], p["version"]) for p in planned["pairs"]],
-                         [("casual/beta", "owned"), ("casual/gamma", "owned")])
+                         [("casual/beta", "target"), ("casual/gamma", "target")])
         self.assertEqual(planned["new_games"], 100)
         code, out, err = self.run_cli("casual/alpha", "--group", "casual/beta", "--fixed", "50",
                                       "--results-dir", str(self.results))
@@ -137,7 +137,8 @@ class GroupCliTests(GroupTestCase):
     def test_group_refusals(self):
         for argv, words in ((("--group", "casual/beta", "--opponents", "casual/gamma"), "one of them"),
                             (("--group", "casual/nope"), "No deck"),
-                            (("--group", "casual/beta@built"), "@target or @owned"),
+                            (("--group", "casual/beta@built"), "only the current list (@target)"),
+                            (("--group", "casual/gamma@owned"), "only the current list (@target)"),
                             (("--group", "casual/alpha"), "its own group"),
                             (("--group", ""), group.NONE)):
             with self.subTest(argv=argv):

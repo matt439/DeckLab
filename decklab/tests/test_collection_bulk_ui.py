@@ -62,7 +62,7 @@ class CollectionBulkUiTests(unittest.TestCase):
           assert(s.sheet.querySelector('.col-bulk-merged').textContent.includes('2 rows hold copies whose conditions'));
           choose(s.language, 'en'); s.condition('NM');
           const calls = [];
-          apiWrite = async (path, body) => { calls.push(body); return {ok: true, sha256: 's2', rows, changed: 4, stale_tables: []}; };
+          apiWrite = async (path, body) => { calls.push(body); return {ok: true, sha256: 's2', rows, changed: 4}; };
           button(s.sheet, 'Save 4 rows').click(); await flush();
           assert.equal(calls.length, 1);
           assert(!JSON.stringify(calls[0]).includes('notes'));  // setting a field never rewrites the historical evidence
@@ -88,7 +88,7 @@ class CollectionBulkUiTests(unittest.TestCase):
           const calls = [];
           const after = rows.map(r => ({...r, language: r.language || 'en'}));
           apiWrite = async (path, body) => { calls.push([path, body]);
-            return {ok: true, sha256: 's2', rows: after, changed: 2, stale_tables: []}; };
+            return {ok: true, sha256: 's2', rows: after, changed: 2}; };
           button(s.sheet, 'Save 2 rows').click(); await flush();
           same(calls, [['/api/collection/bulk', {space: 'home', sha256: 's1', language: 'en', only_blank: true,
             keys: [{set: 'fdn', collector_number: '227', finish: 'nonfoil'}, {set: 'sld', collector_number: '2539', finish: 'nonfoil'}]}]]);
@@ -114,12 +114,11 @@ class CollectionBulkUiTests(unittest.TestCase):
           same(calls, [['/api/collection/bulk', {space: 'home', sha256: 's1', condition: 'NM', language: 'en', only_blank: false,
             keys: [{set: 'lea', collector_number: '232', finish: 'nonfoil'}, {set: 'fdn', collector_number: '227', finish: 'nonfoil'},
               {set: 'sld', collector_number: '2539', finish: 'nonfoil'}]}]]);
-          answer({ok: true, sha256: 's2', rows: rows.map(r => ({...r, condition: 'NM', language: 'en'})), changed: 3,
-            stale_tables: [{id: 'casual/x', title: 'X'}]});
+          answer({ok: true, sha256: 's2', rows: rows.map(r => ({...r, condition: 'NM', language: 'en'})), changed: 3});
           await flush();
           const said = main.querySelector('.col-message').textContent;
           assert(said.includes('Condition and language saved on 3 rows.'), said);
-          assert(said.includes('Review on Decks'), said);           // the out-of-date tables, as a single save says
+          assert(!said.includes('Review on Decks'), said);
         """)
 
     def test_when_nothing_is_shown_after_a_save_the_search_keeps_the_focus(self):
@@ -128,7 +127,7 @@ class CollectionBulkUiTests(unittest.TestCase):
           const search = main.querySelector('#col-row-search'); search.value = 'elves'; search.fire('input');
           const s = open(); choose(s.language, 'en'); s.condition('NM');
           // The Elves are recorded now; other rows still aren't, so the filter stays on and shows nothing.
-          apiWrite = async () => ({ok: true, sha256: 's2', changed: 1, stale_tables: [],
+          apiWrite = async () => ({ok: true, sha256: 's2', changed: 1,
             rows: rows.map(r => r.name === 'Llanowar Elves' ? {...r, condition: 'NM', language: 'en'} : r)});
           button(s.sheet, 'Save 1 row').click(); await flush();
           assert(opener().hidden);

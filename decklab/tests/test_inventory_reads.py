@@ -274,7 +274,6 @@ class CommandLineDbTests(db_support.DbTestCase):
         """{name: () -> exit code} of the command lines, run in this process."""
         from decklab.lib import pool, purchases
         from decklab.lib.forge import cli
-        from decklab.db import __main__ as db_cli
         from decklab.lib.inventory import entry
 
         def forge_field():
@@ -285,7 +284,6 @@ class CommandLineDbTests(db_support.DbTestCase):
                 "pool product": lambda: pool.main(["product/fdn-beginner-box/elves", "--no-prices"]),
                 "purchases --check": lambda: purchases.main(["--check"]),
                 "purchases": lambda: purchases.main([]),
-                "deck tables --check": lambda: db_cli.main(["deck", "tables", "--check"]),
                 "forge field --show": forge_field}
 
     @staticmethod
@@ -330,9 +328,6 @@ class CommandLineDbTests(db_support.DbTestCase):
             if builder is contract.built_decks_and_kits:
                 self.assertEqual(expected["pool deck"][0], 0)
                 self.assertIn("casual/elves (target list)", expected["pool deck"][1])
-                # The intact product with no list makes the pool incomplete: refused alike.
-                self.assertEqual(expected["deck tables --check"][0], 1)
-                self.assertIn("Product lost-precon has a status but no card list", expected["deck tables --check"][2])
                 self.assertEqual(expected["forge field --show"][0], 0)
                 self.assertIn('"id": "casual/idea"', expected["forge field --show"][1])
             else:
@@ -342,7 +337,7 @@ class CommandLineDbTests(db_support.DbTestCase):
     def test_a_database_with_no_inventory_is_exit_2(self):
         from decklab.lib import inventory
         with inventory.use(self.backend):
-            for name in ("pool", "purchases --check", "deck tables --check"):
+            for name in ("pool", "purchases --check"):
                 with self.subTest(name):
                     code, out, err = self.run_command(self.commands()[name])
                     self.assertEqual(code, 2)

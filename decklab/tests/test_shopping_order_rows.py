@@ -1,17 +1,16 @@
 """Pending Shopping payload edits and extra-copy flags, on files and disposable PostgreSQL."""
-import contextlib
 import csv
 import json
 import unittest
 from unittest import mock
 
-from decklab.lib import inventory
+from decklab.lib import inventory, pool
 from decklab.lib.api import shopping, shopping_order_changes as api
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files, orders, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
-from decklab.tests.test_inventory_orders import CLAUDE, card, fake_refresh, tables_answer, token
+from decklab.tests.test_inventory_orders import CLAUDE, card, token
 from decklab.tests.test_shopping_order_changes import ORDER, OrderChangeApiTests, changes_tree
 
 
@@ -68,7 +67,7 @@ class OrderRowsApiTests:
         self.assertEqual(preview["component"], {"id": "cards", "kind": "cards", "rows": expected,
                                                "extra_copies": True})
         self.assertEqual(files.render(self.backend.load()), files.render(before))
-        self.assertIn({"id": "casual/shopping-test", "title": "Shopping test"}, preview["tables"]["written"])
+        self.assertNotIn("tables", preview)
         saved = self.save(preview["preview"])
         after = self.backend.load()
         self.assertEqual(saved["component"], preview["component"])
@@ -153,7 +152,7 @@ class OrderRowsApiTests:
         before = self.backend.load()
         preview = self.preview(rows=self.rows())
         self.assertEqual(preview["changes"], [])
-        self.assertEqual(preview["tables"], tables_answer())
+        self.assertNotIn("tables", preview)
         saved = self.save(preview["preview"])
         self.assertEqual(saved["revision"], before.revision)
         self.assertEqual(files.render(self.backend.load()), files.render(before))
@@ -184,27 +183,19 @@ class OrderRowsApiTests:
         self.refused(400, self.change(action="extra_copies", component="tokens", undo=False))
         self.refused(400, self.change(action="extra_copies", order="2026-10-01-shop", undo=False))
 
-    def test_unmark_refuses_an_actual_new_owned_printing_pool_blocker(self):
+    def test_unmark_restores_the_warning_for_a_suspected_duplicate(self):
         from decklab.lib.inventory import ops_collection  # noqa: F401 (registers collection.import)
         self.save(self.preview(action="extra_copies", order="2026-10-02-precon",
                                component="precon", undo=False)["preview"])
         inventory.apply(inventory.Op("collection.import", {
             "space": "home", "sources": [("Fixture owned copies", self.rows())]}), CLAUDE, "Add fixture copies")
-        self.refused(400, self.change(action="extra_copies", undo=True))
-        self.assertTrue(self.backend.load().order(ORDER).audit_notes.endswith("cards."))
-
-    def test_refresh_refuses_new_blockers_but_reports_existing_failures_for_edit_and_unmark(self):
-        for values in ({}, {"action": "extra_copies", "undo": True}):
-            with self.subTest(values=values), contextlib.ExitStack() as stack:
-                tables = mock.Mock(return_value=tables_answer(error="New pool problem"))
-                plan = mock.Mock(return_value=[])
-                fake_refresh(stack, tables, plan)
-                self.refused(400, self.change(**values))
-                plan.side_effect = ValueError("Existing pool problem")
-                preview = self.preview(**values)
-                self.assertEqual(preview["tables"]["error"], "New pool problem")
-                saved = self.save(preview["preview"])
-                self.assertEqual(saved["tables"]["error"], "New pool problem")
+        preview = self.preview(action="extra_copies", undo=True)
+        self.assertFalse(preview["component"]["extra_copies"])
+        self.assertTrue(any("already in the collection" in warning for warning in preview["warnings"]))
+        self.save(preview["preview"])
+        self.assertNotIn("cards", rules.extra_copies(self.backend.load().order(ORDER).audit_notes))
+        self.assertTrue(any(ORDER in warning and "already in the collection" in warning
+                            for warning in pool.load_pool().warnings))
 
     def test_edit_and_toggle_previews_cannot_overwrite_a_transaction_race(self):
         for values in ({}, {"action": "extra_copies", "undo": True}):
@@ -261,7 +252,7 @@ class PgOrderRowsApiTests(OrderRowsApiTests, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_edit_and_refreshed_table_share_one_audited_change_and_transaction(self):
+    def test_edit_uses_one_audited_change_and_transaction(self):
         from decklab.lib.inventory import pg
         preview = self.preview()
         before = self.backend.load()
@@ -286,4 +277,5 @@ class PgOrderRowsApiTests(OrderRowsApiTests, db_support.DbTestCase):
                 "select table_name from audit.row_change where change_set_id = %s", (changes[-1][0],)).fetchall()}
         self.assertEqual(len(changes), count + 1)
         self.assertEqual(changes[-1][1:], ("matt", "web", "tunnel"))
-        self.assertTrue({"order_card_item", "deck"} <= tables, tables)
+        self.assertTrue({"order_card_item"} <= tables, tables)
+        self.assertNotIn("deck", tables)

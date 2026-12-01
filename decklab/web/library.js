@@ -19,8 +19,7 @@ decks, Name) are kept in the address; on a phone they're
 behind a "Filter" sheet. Title search stays in sight, with its query in the address too. The collection switch appears when other collections have visible decks.
 
 Loaded after core.js, whose helpers (el, load, state, deckHref, pairingId, warningsBox, ...) it uses, and
-library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-tables.js (the Tables out
-of date list, libTablesPanel), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(). Nothing here runs at load.
+library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(). Nothing here runs at load.
 */
 "use strict";
 
@@ -58,7 +57,6 @@ function libraryFilters(params) {
     sort: LIB_SORTS[sort] ? sort : "ready",
     deck: params.get("deck") || "",            // the lab's selected deck
     q: (params.get("q") || "").trim(),        // title text only, never a card/deck-id query
-    tables: params.get("tables") === "1",      // scroll to the Tables out of date list (not kept in the address)
   };
 }
 
@@ -298,20 +296,11 @@ function drawLibrary(data, filters) {
   const rowMore = !primary && more.length
     ? el("div", { class: "lib-more" }, menuButton("⋯", more, { aria: "More" })) : null;
 
-  // The decks whose owned-vs-needed tables are out of date (library-tables.js), filled after the shelf.
-  // Asked for in the address (?tables=1), it's scrolled to once; the address then drops the ask.
-  const tables = libTablesPanel(filters.tables ? () => {
-    filters.tables = false;
-    if (!results.isConnected) return;
-    syncAddress();
-  } : null, () => libReloadShelf(data, refresh));
-
   // The warnings go first: they say when the missing-card counts can't be trusted.
   add(main, [
     ...pageHead({ title: routeH1("library"),
       primary: [primary, buying].filter(Boolean), more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
-    tables,
     libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)
     titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
@@ -437,23 +426,15 @@ function libCounts(d, version) {
 function deckReadiness(d) {
   const built = d.status === "built";
   if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0, href: deckHref(d.id) };
-  const target = libCounts(d, "target");
-  const builtAlternative = built && d.built_version === "owned" && (d.versions || []).includes("owned");
-  let version = builtAlternative ? "owned" : "target";
-  let counts = builtAlternative ? libCounts(d, version) : target;
-  if (builtAlternative && counts.known && !counts.missing && !counts.waiting && target.known && target.missing) {
-    version = "target";
-    counts = target;
-  }
-  const prefix = builtAlternative ? `${listName(version)} · ` : "";
+  const counts = libCounts(d, "target");
   const result = (rank, kind, text, filter = "") => ({
-    rank: built ? 0 : rank, chip: status(kind, prefix + text), missing: counts.known ? counts.missing : 0,
-    href: deckHref(d.id, version) + (filter ? `&tab=cards&filter=${filter}` : ""),
+    rank: built ? 0 : rank, chip: status(kind, text), missing: counts.known ? counts.missing : 0,
+    href: deckHref(d.id, "target") + (filter ? `&tab=cards&filter=${filter}` : ""),
   });
   if (!counts.known) return result(4, "plain", LIB_READINESS.unknown);
   if (counts.missing) return result(3, "warn", `${num(counts.missing)} missing from records`, "missing");
   if (counts.waiting) return result(2, "info", `${num(counts.waiting)} on the way`, "coming");
-  if (version === "target" && d.card_count === 0) return result(4, "plain", "No main-deck cards yet");
+  if (d.card_count === 0) return result(4, "plain", "No main-deck cards yet");
   return result(1, "plain", LIB_READINESS.ready);
 }
 
@@ -715,11 +696,9 @@ function deckStatusPill(d, always = false) {
 }
 
 /** The counts a deck's owned bar shows: {owned, waiting, missing, total} of its Planned list, or null when they
- * aren't known (the visitor may not see its space's collection, or it can't be counted) or a built deck holds its
- * Play-now list (whose size isn't in /api/decks: the readiness chip says it). */
+ * aren't known or the viewer cannot see the collection. */
 function libOwnedCounts(d) {
   if (d.error || !("missing" in d)) return null;
-  if (d.status === "built" && d.built_version === "owned" && (d.versions || []).includes("owned")) return null;
   const counts = libCounts(d, "target");
   const total = (d.card_count || 0) + (d.sideboard_count || 0);
   if (!counts.known || !total) return null;
@@ -737,16 +716,6 @@ function deckOwned(d, lab = false) {
   words.setAttribute("aria-label", `${listName("target")} · ${words.textContent}`);
   words.setAttribute("title", `${listName("target")} availability. Basic lands are treated as covered.`);
   return el("span", { class: "deck-owned" }, ownedBar(c.owned, c.waiting, c.total), words);
-}
-
-/** What the readiness chip still has to say beside the owned bar: only that the Play-now list is ready (or
- * will be once its cards arrive); everything else is in the bar's words. */
-function deckOwnedExtra(d) {
-  const target = libCounts(d, "target");
-  if (d.status === "built" || !target.missing || !(d.versions || []).includes("owned")) return null;
-  const owned = libCounts(d, "owned");
-  if (!owned.known || owned.missing) return null;
-  return status("plain", owned.waiting ? `${listName("owned")} once ${num(owned.waiting)} arrive` : `${listName("owned")} covered now`);
 }
 
 /** The deck size and Commander bracket for library tiles and rows. */
@@ -868,7 +837,7 @@ function libDetail(d, ctx) {
   const colours = libColours(d);
   const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d);
-  const chip = owned ? deckOwnedExtra(d) : ready.chip;
+  const chip = owned ? null : ready.chip;
   const open = ready.href;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const glance = libGlance(d);                                  // library-glance.js

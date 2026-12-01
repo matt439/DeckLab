@@ -206,9 +206,7 @@ def apply_mixed_undo(body):
     if plan["action"] == "trade_undo" and (counts.get("returned") != confirmed.get("returned_rows")
                                             or counts.get("returned_cards") != preview["returned_cards"]):
         raise ApiError(503, UNCONFIRMED)
-    tables = extra.get("tables") or {}
     return {"saved": True, "source_id": change_id, "expect": data["expect"], "kind": "mixed", "space": plan["space"],
             "action": plan["action"], "cards": preview["cards"], **confirmed,
             **({"returned_cards": preview["returned_cards"]} if plan["action"] == "trade_undo" else {}),
-            "tables_refreshed": len(tables.get("written") or ()), "tables_error": bool(tables.get("error")),
             "revision": after.revision, "summary": summary.text}

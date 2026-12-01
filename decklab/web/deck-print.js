@@ -14,7 +14,7 @@ too).
 const PRINT_WAIT_MS = 15000;         // the longest a sheet waits for its pictures before printing anyway
 const CARDS_PER_PAGE = 9;            // 3 × 3 cards of 63 × 88 mm fit A4 and US Letter inside a 6 mm margin
 
-/** The current deck's exports, with the different proxy scope visible before printing. */
+/** The decklist, its play sheet and the copies missing for this plan. */
 function openDeckExportSheet(data) {
   const profile = state.profile, token = routeToken, hash = location.hash;
   const sheet = openSheet({ title: "Export & print" });
@@ -23,14 +23,14 @@ function openDeckExportSheet(data) {
   const button = (label, action) => el("button", { type: "button", class: "btn", text: label,
     onclick: event => { if (current() && sheet.dialog.contains(event.currentTarget)) action(event.currentTarget); } });
   add(sheet.body, [
-    el("h3", { text: `Decklist · ${listName(data.version)}` }),
+    el("h3", { text: "Decklist" }),
     el("div", { class: "actions" }, button("Copy decklist", trigger => copyDeck(data, {}, trigger)),
       button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger)),
       button("Download decklist", () => downloadDeck(data))),
-    el("h3", { text: `Play sheet · ${listName(data.version)}` }),
+    el("h3", { text: "Play sheet" }),
     el("div", { class: "actions" }, button("Print play sheet", () => printDeck(data)),
       button("Download play sheet", () => downloadPlaySheet(data))),
-    offersProxies(data) ? el("div", {}, el("h3", { text: "Missing cards · Planned list" }),
+    offersProxies(data) ? el("div", {}, el("h3", { text: "Missing cards" }),
       button("Print proxies for the Planned list", () => printProxies(data, current))) : null]);
   sheetActions(sheet, [{ text: "Done", onclick: () => sheet.close() }]);
   return sheet;
@@ -136,40 +136,25 @@ function proxyIntro(target, copies) {
       (e.covers ? `: covers the physical placeholder (${e.covers})` : "")}))));
 }
 
-/** The Planned list's answer: data when it is the Planned list, else /api/deck's. */
-async function plannedListOf(data) {
-  if (data.version === "target") return data;
-  return api(`/api/deck?id=${encodeURIComponent(data.summary.id)}&version=target&omit=matchups`);
-}
-
 /** Print the Planned list's missing copies at card size. */
 async function printProxies(data, owns = () => true) {
   if (!seesInventory(data.summary.space || deckSpaceOf(data.summary.id))) return;
   const token = routeToken, profile = state.profile, hash = location.hash;
   const current = () => routeToken === token && state.profile === profile && location.hash === hash && owns();
-  let target;
-  try {
-    target = await plannedListOf(data);
-  } catch (e) {
-    if (current()) toast(`The Planned list couldn't be loaded: ${e.message}`);
-    return;
-  }
   if (!current()) return;
-  if (!deckAvailabilityConfirmed(target?.owned)) { toast("Check availability before using the missing-card quantities."); return; }
-  const copies = proxyCopies(target);
+  if (!deckAvailabilityConfirmed(data.owned)) { toast("Check availability before using the missing-card quantities."); return; }
+  const copies = proxyCopies(data);
   if (copies === null) { toast("Missing cards show only to the people whose collection this deck uses."); return; }
   if (!copies.length) { toast("Nothing in the Planned list is missing."); return; }
   toast(`Getting ${plural(copies.length, "picture", "pictures")} ready to print…`);
   const sheet = el("article", {class: "print-sheet proxy-sheet"},
-    proxyIntro(target, copies), cardSizePages(copies.map(proxyPiece)));
+    proxyIntro(data, copies), cardSizePages(copies.map(proxyPiece)));
   await printCardSheet(sheet, current);
 }
 
-/** Whether More offers Print proxies: to a viewer who sees the deck's inventory, when the Planned list has
- * missing copies (the Play-now list's answer doesn't say, so it's offered there and checked on use). */
+/** Offer proxies when the viewer may see confirmed shortages in this collection. */
 function offersProxies(data) {
   const s = data.summary;
   if (!data.owned || !(data.versions || []).includes("target") || !seesInventory(s.space || deckSpaceOf(s.id))) return false;
-  if (data.version === "target" && !deckAvailabilityConfirmed(data.owned)) return false;
-  return data.version !== "target" || (data.owned.totals?.missing || 0) > 0;
+  return deckAvailabilityConfirmed(data.owned) && (data.owned.totals?.missing || 0) > 0;
 }

@@ -11,8 +11,8 @@ A trial deck is an ordinary private deck of its space: every privacy rule of dec
 results applies unchanged, and starting a run follows the simulations setting
 (guard.require_start), as any run does. Making one needs only deck.create on the space, as
 "Start a deck from it" (api/precon_coverage.start_deck), whose path it shares. Trial decks are
-kept out of other decks' field, Rankings, Shopping, the shop snapshot, arrival notices, Tables
-out of date and the physical-play pickers (each reader filters on the summary's "trial");
+kept out of other decks' field, Rankings, Shopping, the shop snapshot, arrival notices and
+the physical-play pickers (each reader filters on the summary's "trial");
 removing one is the deck page's ordinary retirement. Add a precon names the trials of the precon
 it adds (trials()), so they can be retired once it's bought; their games follow the list.
 """

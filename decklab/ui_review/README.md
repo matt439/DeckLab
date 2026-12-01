@@ -98,7 +98,12 @@ The `deck-evaluation` suite pastes a 100-card Commander list into an empty perso
 Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
 the stocked home deck. The collector compares a proposed swap, keeps the draft, resumes it
 in a fresh browser, creates a separate idea and saves the edited list. The fixture checks the
-box's reserved copies and exact printings after each step.
+box's reserved copies and exact printings after each step. An old Alternative editor bookmark
+opens the archived list on Cards. Its substitution note, handwritten availability note and dated
+estimate survive the edit. A reader of the public deck sees the old cards and published
+substitution write-up. The collector keeps the post-list note and archived availability
+table. Adding one missing card to the personal collection reduces its deck's shortage by
+one on the next visit.
 
 The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
 and the game history download at 393px in light and 320px in dark, including

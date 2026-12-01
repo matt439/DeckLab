@@ -207,7 +207,7 @@ function registerCollectionKeyboardHelp(cv) {
 function registerEditorKeyboardHelp(ed) {
   const page = ed.dom.page, token = routeToken, frame = keyboardEditorFrame(ed);
   ed.dom.keyboardRoutes = {page, token, frame, profile: ed.profile, id: ed.id, version: ed.version, mode: ed.mode, space: ed.space};
-  const searchReady = () => !noOwnedList() && !ed.saving && !ed.asking
+  const searchReady = () => !ed.saving && !ed.asking
     && (ed.quick || !ed.dom.sideBody || editorPanesCurrent(ed.dom.panes));
   registerKeyboardHelp(page, () => [
     {keys: ["F", "/"], label: "Find a card to add", characters: true, routeKey: "f", invoke: () => { focusSearch(); return true; },
@@ -233,7 +233,7 @@ function registerEditorKeyboardHelp(ed) {
       unavailable: "There is no current search-result quantity here, or the current operation must finish first."},
     !ed.readOnly ? {keys: ["Ctrl/Cmd+S"], label: ed.mode === "new" ? "Create the deck" : "Save the draft",
       scope: "In this Editor. Uses the existing checks and confirmation.",
-      available: () => !noOwnedList() && !ed.saving && !ed.asking && Boolean(ed.dom.barParts?.save) && !ed.dom.barParts.save.disabled,
+      available: () => !ed.saving && !ed.asking && Boolean(ed.dom.barParts?.save) && !ed.dom.barParts.save.disabled,
       unavailable: "There is no save ready, or the current operation must finish first."} : null,
     {keys: ["M"], label: "Open this card row's More menu", characters: true, routeKey: "m",
       invoke: () => { const more = editorMoreRoute(ed); if (!more) return false; more.focus({preventScroll: true}); more.click(); return true; },
@@ -249,14 +249,14 @@ function registerEditorKeyboardHelp(ed) {
     refresh: enabled => {
       const searchInput = ed.ac?.input;
       // F is a page route. A reachable modal Quick field keeps its existing slash/Alt+Enter metadata.
-      keyboardCharacterKeys(searchInput, ["F", "/"], enabled && !noOwnedList() && !ed.saving && !ed.asking,
+      keyboardCharacterKeys(searchInput, ["F", "/"], enabled && !ed.saving && !ed.asking,
         searchInput?.closest("dialog") ? ["/"] : ["F", "/"]);
       for (const row of ed.dom.lines?.querySelectorAll(".edit-row") || []) {
         const more = row.editorChange?.more;
         keyboardCharacterKeys(more, ["M"], enabled && Boolean(editorMoreRoute(ed, row.querySelector(".step-minus"))));
       }
       const save = ed.dom.barParts?.save;
-      keyboardCharacterKeys(save, ["Control+S", "Meta+S"], editorKeyboardCurrent(ed) && !ed.readOnly && !noOwnedList()
+      keyboardCharacterKeys(save, ["Control+S", "Meta+S"], editorKeyboardCurrent(ed) && !ed.readOnly
         && !ed.saving && !ed.asking && !ed.leaving && save && !save.disabled && !save.matches(":disabled"));
     }});
 }
@@ -317,7 +317,7 @@ function keyboardEditorFrame(ed) { return JSON.stringify([ed.id, ed.version, ed.
 
 /** The original row retains its own More button; no first-global-More lookup or row reconstruction. */
 function editorMoreRoute(ed, target = document.activeElement) {
-  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving || noOwnedList()
+  if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving
       || keyboardEditing(target) || !keyboardRouteControl(target)) return null;
   const row = target.closest?.(".edit-row"), record = row?.editorChange;
   if (!record?.more || record.keyboardFrame !== keyboardEditorFrame(ed)

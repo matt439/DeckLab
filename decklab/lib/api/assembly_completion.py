@@ -5,7 +5,7 @@ import traceback
 
 from decklab.lib import accessories, decks, inventory, spaces, tokens
 from decklab.lib.decks import assembled, standins
-from decklab.lib.inventory import ops_decks, refresh
+from decklab.lib.inventory import ops_decks
 
 from . import assembly_sections, common, drafts, guard, saving
 from .carddata import _require_cards
@@ -88,8 +88,7 @@ def decorate(plan, selected, profile=False):
 def _review(item, parsed, profile, editable, selected_sections):
     """Only expose a kit's current values when its owner lets this viewer choose it."""
     result = {key: item[key] for key in ("id", "title", "version")}
-    result.update(versions=["target", "owned"] if parsed.owned else ["target"],
-                  owner=None, kit=None, kit_why_not=None)
+    result.update(owner=None, kit=None, kit_why_not=None)
     if item["build_scope"]["sideboard_intended"] or item["build_scope"]["return_count"]:
         result["build_scope"] = item["build_scope"]
         result["returns"] = item["returns"]
@@ -112,7 +111,7 @@ def _review(item, parsed, profile, editable, selected_sections):
 
 
 class _BuildPlan:
-    """Normal deck saves, all or none, including final-pool table rewrites.
+    """Save the participating decks and their physical assignments together.
 
     Every rendered text is prepared before the write. The revision is checked
     inside the backend's transaction/lock, covering all reservations and supply,
@@ -286,33 +285,10 @@ def _texts(plan, profile, kit=None, chosen=None):
         items.append({"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
                       "allow_assembled": True,
                       "kit_changes": changes,
-                      "owners": guard.accessory_owners(profile), "building": before.status != "built"})
+                      "owners": guard.accessory_owners(profile)})
         warnings.extend(draft.warnings)
 
-    # Compute every affected table from the FINAL reservations, including the
-    # selected decks themselves (refresh.in_op deliberately skips changed decks).
-    try:
-        after, _ = inventory.preview(_BuildPlan(snapshot, items))
-    except ops_decks.DeckRefused as error:
-        raise ApiError(error.code, str(error), **(getattr(error, "extra", None) or {})) from None
-    except (inventory.Invalid, inventory.Conflict, inventory.Unavailable) as error:
-        raise saving._refused(error) from None
-    tables = {"written": [], "skipped": [], "error": None}
-    try:
-        with inventory.pinned(after):
-            planned = refresh.plan_texts(only={plan["space"]})
-    except Exception as error:       # as the normal inventory table refresh: saved, with an explicit warning
-        tables["error"] = refresh.public_error(error)
-        planned = []
-    by_id = {item["deck_id"]: item for item in items}
-    for deck_id, title, _, text in planned:
-        if deck_id in by_id:
-            by_id[deck_id]["text"] = text
-        else:
-            by_id[deck_id] = {"deck_id": deck_id, "text": text,
-                              "base_sha256": snapshot.deck(deck_id).sha256}
-        tables["written"].append({"id": deck_id, "title": title})
-    return list(by_id.values()), _scrub(warnings), tables
+    return items, _scrub(warnings)
 
 
 def mark_built(body):
@@ -356,9 +332,9 @@ def mark_built(body):
         chosen = picks(data.get("printings"), plan)
         if set(chosen) - {item["id"] for item in built}:
             raise ApiError(400, "printings may name only the decks this save marks built")
-        items, warnings, tables = _texts(plan, profile, data.get("kit"), chosen)
+        items, warnings = _texts(plan, profile, data.get("kit"), chosen)
         snapshot = inventory.current()
         saving.apply_op(_BuildPlan(snapshot, items), profile,
                         "mark built: " + ", ".join(item["title"] for item in built))
         return {"saved": True, "built": built, "plan": assembly._preview(data["decks"], profile=profile),
-                "warnings": warnings, "tables": tables}
+                "warnings": warnings}

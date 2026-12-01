@@ -129,7 +129,7 @@ class EditorProposalUiTests(unittest.TestCase):
         self.run_js(r'''
           state.profile = state.profiles[2];
           state.may = {deck_spaces:['other'], create:[{space:'other'}], see_inventory:['other']};
-          const ed = full({id:'other/casual/sample', space:'other'}, {version:'owned'});
+          const ed = full({id:'other/casual/sample', space:'other'});
           setQty(ed.lists.Deck[0].uid, 3);
           ed.lists.Sideboard[0].finish = 'foil';
           changed({list:false});
@@ -159,7 +159,7 @@ class EditorProposalUiTests(unittest.TestCase):
           assert.equal(body.title, title.value);
           assert.equal(body.space, 'other');
           assert.equal(body.from, ed.id);
-          assert.equal(body.from_version, 'owned');
+          assert.equal(body.from_version, 'target');
           assert.equal(body.fields.status, 'idea');
           assert.equal(JSON.stringify(body.lists), JSON.stringify({target:proposal}));
           for (const key of ['id', 'kind', 'sha256', 'prose']) assert(!Object.hasOwn(body, key), key);

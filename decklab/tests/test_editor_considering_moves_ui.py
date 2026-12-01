@@ -73,7 +73,7 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
             same(ed.considering.map(line=>line.uid),remainingUids);
             same(ed.view.lists,original);same(ed.view.lists.owned,owned);
             same(calls[0][1].lists,{target:sendList(ed.lists),considering:plainConsidering(ed)});
-            assert.equal(calls[0][1].lists.owned,undefined);assert.equal(ed.starting,false);
+            assert.equal(calls[0][1].lists.owned,undefined);
           }
         """)
 
@@ -198,42 +198,12 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
           assert.equal(calls.length,1);
         """)
 
-    def test_owned_and_unstarted_owned_move_to_separate_planned_without_starting_play_now(self):
-        self.run_js(r"""
-          for(const isQuick of [true,false])for(const owned of [structuredClone(list),null]) {
-            const ed=beginMove({lists:{target:structuredClone(list),owned}},{version:'owned'},isQuick);
-            const own=sendList(ed.lists),calls=acceptMoveChecks();moveControl(ed,0,'Sideboard').click();await settleMoves();
-            same(sendList(ed.lists),own);assert.equal(ed.starting,false);assert.equal(ed.hasFileList,owned!==null);
-            assert(ed.planned&&ed.planned!==ed.lists);assert(ed.base.planned);
-            assert.equal(exactCopies(ed.planned,moveRows[0]),moveRows[0].qty);
-            same(ed.view.lists.target,list);assert.equal(calls.length,1);
-            same(draftBody().lists,{target:sendList(ed.planned),considering:plainConsidering(ed)});
-            assert.equal(draftBody().lists.owned,undefined);
-            if(owned===null){assert(noOwnedList());assert(!ed.dom.barParts.save.disabled);}
-          }
-        """)
-
-    def test_owned_move_undo_and_draft_resume_preserve_planned_and_play_now_separately(self):
-        self.run_js(r"""
-          const extra={lists:{target:structuredClone(list),owned:null}},ed=beginMove(extra,{version:'owned'});
-          const own=sendList(ed.lists);acceptMoveChecks();moveControl(ed).click();await settleMoves();
-          assert(undoLast());assert.equal(draftBody().lists,undefined);same(sendList(ed.lists),own);
-          same(plainConsidering(ed),moveRows.map(sendLine));assert(!isDirty());assert(noOwnedList());
-          moveControl(ed,0,'Sideboard').click();await settleMoves();const target=sendList(ed.planned),alternatives=plainConsidering(ed);
-          assert(saveDraft(ed));const storedDraft=JSON.parse(local.get(draftKey(ed)));
-          same(sendList(storedDraft.planned),target);same(sendList(storedDraft.base.planned),sendList(list));
-          startEditor({mode:'edit',view:consideringView(extra,moveRows),version:'owned'});
-          same(sendList(editor.lists),own);same(sendList(editor.planned),target);same(plainConsidering(editor),alternatives);
-          same(draftBody().lists,{target,considering:alternatives});assert(noOwnedList());
-          assert.equal(editor.starting,false);assert.equal(editor.hasFileList,false);
-        """)
-
     def test_missing_pair_capability_roundtrip_preserves_private_draft_then_recovers_with_review(self):
         self.run_js(r"""
           for(const missing of ['target','considering','both']) {
-            const ed=beginMove({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
+            const ed=beginMove({lists:{target:structuredClone(list),owned:null}},{});
             acceptMoveChecks();moveControl(ed).click();await settleMoves();
-            const target=sendList(ed.planned),alternatives=plainConsidering(ed),moves=structuredClone(ed.consideringMoves);
+            const target=sendList(ed.lists),alternatives=plainConsidering(ed),moves=structuredClone(ed.consideringMoves);
             assert(saveDraft(ed));const key=draftKey(ed);
             const unavailable=view({sha256:'b'.repeat(64),lists:{
               target:missing==='considering'?structuredClone(list):null,owned:null,
@@ -243,18 +213,18 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
             assert(editor.notice.notes.some(note=>note.includes('linked Planned and Considering move')));
             let writes=0;apiWrite=async()=>{writes++;throw new Error('Unavailable pair must remain private');};
             for(let pass=0;pass<2;pass++) {
-              same(sendList(editor.planned),target);same(plainConsidering(editor),alternatives);
+              same(sendList(editor.lists),target);same(plainConsidering(editor),alternatives);
               same(editor.consideringMoves,moves);assert(editor.promotionUnavailable);assert(isDirty());
               assert(main.textContent.includes('kept on this device'));assert(saveDraft(editor));
-              const stored=JSON.parse(local.get(key));same(sendList(stored.planned),target);
+              const stored=JSON.parse(local.get(key));same(sendList(stored.lists),target);
               same(stored.considering.map(sendLine),alternatives);same(stored.consideringMoves,moves);
               assert(stored.promotionUnavailable);await saveNow();assert.equal(writes,0);
-              startEditor({mode:'edit',view:structuredClone(unavailable),version:'owned'});
+              startEditor({mode:'edit',view:structuredClone(unavailable),version:'target'});
             }
             assert(saveDraft(editor));
             startEditor({mode:'edit',view:consideringView({sha256:'b'.repeat(64),
-              lists:{target:structuredClone(list),owned:null}},moveRows),version:'owned'});
-            same(sendList(editor.planned),target);same(plainConsidering(editor),alternatives);
+              lists:{target:structuredClone(list),owned:null}},moveRows),version:'target'});
+            same(sendList(editor.lists),target);same(plainConsidering(editor),alternatives);
             same(editor.consideringMoves,moves);assert(!editor.promotionUnavailable);assert(!editor.consideringUnavailable);
             assert(editor.promotionReview);assert(editorPromotionReviewNeeded(editor));assert(isDirty());
             await doSave(null,editor.dom.barParts.save);assert.equal(writes,0);
@@ -266,31 +236,12 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
             api=async()=>consideringView({sha256:'c'.repeat(64),lists:{target:checkedSections(target),owned:null}},
               editor.considering);
             await reapplyLatest(null,{message:'Fixture pair already applied'},null);
-            same(sendList(editor.planned),target);same(plainConsidering(editor),alternatives);
+            same(sendList(editor.lists),target);same(plainConsidering(editor),alternatives);
             assert(!editor.promotionUnavailable);assert(!editor.consideringUnavailable);assert(!editor.promotionReview);
             assert(!editor.consideringMoves.length);assert(!isDirty());assert.equal(draftBody().lists,undefined);
-            assert(noOwnedList());assert.equal(editor.starting,false);assert.equal(local.get(key),null);
+            assert(editor.hasFileList);assert.equal(local.get(key),null);
             same(editor.notice.notes,[]);assert.equal(writes,0);
           }
-        """)
-
-    def test_added_local_alternative_can_leave_only_hidden_planned_dirty_and_save_enabled(self):
-        self.run_js(r"""
-          const ed=beginMove({lists:{target:structuredClone(list),owned:null}},{version:'owned'},true,[]);
-          addLocal(elves.name,2);acceptMoveChecks();moveControl(ed).click();await settleMoves();
-          same(ed.considering,[]);assert(!editorConsideringChanged(ed));assert(editorPromotionChanged(ed));
-          assert(isDirty());assert(noOwnedList());assert.equal(ed.dom.barParts.changeCount.textContent,'Unsaved Planned changes');
-          assert(!ed.dom.barParts.save.disabled);const target=sendList(ed.planned);
-          same(draftBody().lists,{target});assert.equal(ed.starting,false);assert.equal(ed.hasFileList,false);
-          const calls=[];apiWrite=async(path,body)=>{calls.push([path,body]);
-            assert.equal(body.lists.considering,undefined);assert.equal(body.lists.owned,undefined);
-            if(path==='/api/deck/check')return checkedMove({...body,lists:{...body.lists,considering:[]}},
-              {changes:{decklist:true,categories:false,considering:false,fields:[],prose:[],marker:false}});
-            return {id:ed.id,title:ed.title,changed:true,
-              deck:consideringView({sha256:'b'.repeat(64),lists:{target:checkedSections(target),owned:null}},[])};};
-          await saveNow();same(calls.map(([path])=>path),['/api/deck/check','/api/deck/save']);
-          for(const [,body]of calls)same(body.lists,{target});
-          assert(editor!==ed);assert(!isDirty());assert(noOwnedList());assert.equal(editor.view.lists.owned,null);
         """)
 
     def test_read_only_and_absent_api_have_no_move_controls_or_requests(self):
@@ -300,20 +251,6 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
           assert(!main.querySelector('.editor-considering-move-side'));
           startEditor({mode:'edit',view:view(),version:'target',restoreDraft:false});
           assert(!main.querySelector('.editor-considering-move-main'));assert.equal(calls,0);
-        """)
-
-    def test_target_validation_from_owned_editor_marks_only_the_separate_planned_rows(self):
-        self.run_js(r"""
-          const ed=beginMove({}, {version:'owned'}),own=sendList(ed.lists);acceptMoveChecks();
-          moveControl(ed).click();await settleMoves();
-          apiWrite=async(path,body)=>checkedMove(body,{blocks:[{list:'target',section:'Deck',index:0,
-            problem:'Fixture Planned-only problem'}]});
-          await runCheck(ed);
-          const planned=ed.dom.considering.querySelector(`[data-planned-uid="${ed.planned.Deck[0].uid}"]`);
-          assert(planned);assert(planned.querySelector('.edit-block').textContent.includes('Fixture Planned-only problem'));
-          assert.equal(ed.dom.lines.querySelector('.edit-block'),null);
-          assert.equal(ed.dom.lines.querySelector('.is-blocked'),null);same(sendList(ed.lists),own);
-          assert.equal(ed.starting,false);
         """)
 
     def test_late_preflight_cannot_promote_after_owner_or_proposal_changes(self):
@@ -403,21 +340,6 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
           same(ed.view.lists.considering,original);assert(!isDirty());
         """)
 
-    def test_unstarted_play_now_can_save_the_paired_move_without_creating_owned(self):
-        self.run_js(r"""
-          const ed=beginMove({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          acceptMoveChecks();moveControl(ed,0,'Sideboard').click();await settleMoves();
-          const target=sendList(ed.planned),alternatives=plainConsidering(ed),calls=[];
-          apiWrite=async(path,body)=>{calls.push([path,body]);assert.equal(body.lists.owned,undefined);
-            if(path==='/api/deck/check')return checkedMove(body);
-            return {id:ed.id,title:ed.title,changed:true,
-              deck:consideringView({sha256:'b'.repeat(64),lists:{target:checkedSections(target),owned:null}},ed.considering)};};
-          await saveNow();same(calls.map(([path])=>path),['/api/deck/check','/api/deck/save']);
-          for(const [,body]of calls)same(body.lists,{target,considering:alternatives});
-          assert(editor!==ed);assert.equal(editor.version,'owned');assert(noOwnedList());
-          assert.equal(editor.starting,false);assert.equal(editor.hasFileList,false);assert(!isDirty());
-        """)
-
     def test_rebase_against_unchanged_pair_keeps_move_once_without_additive_reapplication(self):
         self.run_js(r"""
           const ed=beginMove();acceptMoveChecks();moveControl(ed).click();await settleMoves();
@@ -462,25 +384,24 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
           assert.equal(exactCopies(ed.lists,{...source,name:bolt.name,set:'m11',number:'146',finish:'nonfoil'}),2);
         """)
 
-    def test_already_applied_pair_rebase_preserves_independent_owned_field_and_prose_edits(self):
+    def test_already_applied_pair_rebase_preserves_independent_field_and_prose_edits(self):
         self.run_js(r"""
-          const ed=beginMove({}, {version:'owned'});setQty(ed.lists.Deck[0].uid,5);
+          const ed=beginMove();
           ed.fields.archetype='My archetype';ed.prose.notes='My independent notes';changed({list:false});
           acceptMoveChecks();moveControl(ed).click();await settleMoves();
-          const target=sendList(ed.planned),alternatives=plainConsidering(ed),latestOwn=structuredClone(list);
-          latestOwn.Deck[0].qty=6;
+          const target=sendList(ed.lists),alternatives=plainConsidering(ed),latestOwn=structuredClone(list);
           api=async()=>consideringView({sha256:'b'.repeat(64),lists:{target:checkedSections(target),owned:latestOwn},
             fields:{...view().fields,archetype:'Their archetype'},
             prose:{notes:'Their independent notes',substitutes:'Existing substitutes.'}},ed.considering);
           await reapplyLatest(null,{message:'The linked move was saved elsewhere'},null);
-          same(sendList(ed.planned),target);same(plainConsidering(ed),alternatives);
-          assert(!ed.consideringMoves.length);assert(!editorPromotionChanged(ed));assert(!editorConsideringChanged(ed));
-          assert(!ed.promotionReview);assert.equal(ed.lists.Deck[0].qty,7);
-          assert.equal(ed.base.lists.Deck[0].qty,6);assert.equal(ed.fields.archetype,'My archetype');
+          same(sendList(ed.lists),target);same(plainConsidering(ed),alternatives);
+          assert(!ed.consideringMoves.length);assert(!editorConsideringChanged(ed));
+          assert(!ed.promotionReview);
+          assert.equal(ed.fields.archetype,'My archetype');
           assert.equal(ed.prose.notes,'My independent notes');assert(isDirty());
-          const body=draftBody();same(body.lists,{owned:sendList(ed.lists)});
+          const body=draftBody();assert.equal(body.lists,undefined);
           same(body.fields,{archetype:'My archetype'});same(body.prose,{notes:'My independent notes'});
-          assert.equal(exactCopies(ed.planned,moveRows[0]),moveRows[0].qty);
+          assert.equal(exactCopies(ed.lists,moveRows[0]),moveRows[0].qty);
         """)
 
     def test_divergent_pair_requires_explicit_review_before_the_atomic_save(self):
@@ -555,8 +476,8 @@ class EditorConsideringMovesUiTests(unittest.TestCase):
 
     def test_full_planned_review_explicitly_names_an_empty_replacement(self):
         self.run_js(r"""
-          const ed=beginMove({}, {version:'owned'});acceptMoveChecks();moveControl(ed).click();await settleMoves();
-          ed.planned={};ed.promotionReview=true;changed({list:false});const before=snapshot(ed);
+          const ed=beginMove();acceptMoveChecks();moveControl(ed).click();await settleMoves();
+          ed.lists={};ed.promotionReview=true;changed({list:false});const before=snapshot(ed);
           const sheet=openSheet('An empty full Planned draft');drawReview(sheet,checkedMove(draftBody()));
           assert(sheet.body.textContent.includes('Planned will be saved as:'));
           assert(sheet.body.textContent.includes('No cards: clears Planned.'));

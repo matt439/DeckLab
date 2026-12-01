@@ -27,8 +27,8 @@ class PackingChecklistTests(PreparationCase):
         self.store = MemoryStore()
         self.addCleanup(state.use(self.store))
         (self.magic / "people/user2/decks/casual").mkdir(parents=True)
-        text = deck_md("Elves", "building", "Deck\n1 Forest\n",
-                       owned="Deck\n1 Llanowar Elves\n\nSideboard\n1 Forest\n")
+        text = deck_md("Elves", "building", "Deck\n1 Llanowar Elves\n\nSideboard\n1 Forest\n",
+                       owned="Deck\n1 Forest\n")
         self.write("decks/casual/elves.md", text)
         self.write("people/user2/decks/casual/elves.md", text.replace("- **Played by:** either\n", ""))
         self.cards_csv("collection.csv", CARD)
@@ -38,10 +38,10 @@ class PackingChecklistTests(PreparationCase):
                    "ownbox,deck_box,user2,UG,Boulder,blue,1,100,,,,,\n")
 
     def checklist(self, deck_id=DECK):
-        selected = [{"id": deck_id, "version": "owned", "sideboard": {}, "prefer": [ELVES]}]
+        selected = [{"id": deck_id, "version": "target", "sideboard": {}, "prefer": [ELVES]}]
         plan = assembly.assembly_preview(json.dumps({"decks": selected}))
         self.assertEqual(plan["selections"], selected)
-        tick = json.dumps([f"{deck_id}:owned", f"pull|{ELVES}", 1, ""])
+        tick = json.dumps([f"{deck_id}:target", f"pull|{ELVES}", 1, ""])
         return {"decks": selected, "ticks": [tick], "plan_key": plan["plan_key"]}
 
     @staticmethod
@@ -52,6 +52,20 @@ class PackingChecklistTests(PreparationCase):
         with self.assertRaises(ApiError) as caught:
             call(*args)
         self.assertEqual(caught.exception.status, code, caught.exception.message)
+
+    def test_archived_list_in_an_old_checklist_returns_the_deck_for_fresh_review(self):
+        with signed_in("user2"):
+            legacy = {"decks": [{"id": MEMBER_DECK, "version": "owned", "sideboard": {}, "prefer": [ELVES]}],
+                      "plan_key": "a" * 64, "ticks": ["an old checked pull"],
+                      "kit": {MEMBER_DECK: {"deck_box": "ownbox"}}}
+            saved = self.store.packing_checklist_put("user2", "user2", 0, legacy)
+            resumed = assembly_checklist.checklist_view()
+            self.assertEqual(resumed, {"space": "user2", "revision": saved["revision"], "review_required": True,
+                                       "checklist": {"decks": [{"id": MEMBER_DECK, "version": "target"}],
+                                                     "ticks": [], "plan_key": legacy["plan_key"]}})
+            self.assertEqual(self.store.packing_checklist("user2", "user2"), saved)
+            with self.assertRaises(ApiError):
+                self.save("user2", legacy, saved["revision"])
 
     def test_resume_lists_choices_kit_printings_and_ticks_in_each_collection(self):
         for who, space, deck, sleeve, box in (("matt", "home", DECK, "shared", "box"),

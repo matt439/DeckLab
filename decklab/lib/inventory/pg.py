@@ -52,14 +52,12 @@ backend makes (model.py) so every reader works the same on either.
   gives the same Inventory object while neither has moved. apply() writes the decks part's
   difference with the inventory's in the same change, and bumps each counter only when its own
   rows changed (a deck save never moves the inventory's revision, so receipt previews and
-  expected_revision stay valid; an inventory write whose deck-table refresh changed a deck
-  bumps both). A saved text adds a deck_revision naming the change set. While the database
+  expected_revision stay valid). A saved text adds a deck_revision naming the change set. While the database
   holds no decks (no 0006 tables, or no decks_revision row: a fresh database, or a bad
   restore), the snapshot's decks part is empty (no decks, accessories or pictures; never read
   from files), and an operation that would change it refuses (Unavailable: DECK_SAVES_PAUSED);
-  saves_decks() says which (the in-op table refresh asks it, so a receipt still goes ahead, its
-  tables left alone). The database keeps LF deck texts: an operation giving a text with a
-  carriage return is refused (the files backend keeps a CRLF file's exact bytes). While the
+  saves_decks() reports whether that part is available. The database keeps LF deck texts. An operation
+  giving a text with a carriage return is refused (the files backend keeps a CRLF file's exact bytes). While the
   database can't be reached, load() serves the last good snapshot with the decks part it had;
   once the database has 0006's tables, a stale snapshot without a decks part is refused
   (Unavailable).

@@ -51,7 +51,7 @@ async function printedLabel(review, page, deckId, title, decks, profile) {
 }
 
 async function transferCopy(review, context, page, from, to) {
-  // Build B with the copy freed by taking A apart. Its alternative drops that copy.
+  // Build B with the copy freed by taking A apart, then change only B's saved list.
   await page.locator('[data-pack-tick="pull|' + CARD + '"]').click();
   await page.locator('.pack-built[aria-disabled="false"]').click();
   await submitted(page, '/api/assembly/built', () =>
@@ -59,8 +59,18 @@ async function transferCopy(review, context, page, from, to) {
   const recorded = async id => (await review.readFixture(context, '/api/deck?id=' + encodeURIComponent(id))).printings_in_box?.recorded || [];
   const copy = await recorded(from);
   assert.deepEqual(copy.map(row => [row.name, row.label, row.quantity]), [[CARD, 'SFT 11', 1]]);
-  await submitted(page, '/api/assembly/preview', () =>
-    page.locator('[data-pack-id="' + from + '"][data-pack-control="version:owned"]').click());
+  const editor = await context.newPage();
+  try {
+    await editor.goto(review.pageUrl('/#/edit?id=' + encodeURIComponent(from)));
+    await editor.getByRole('button', {name: 'Remove ' + CARD, exact: true}).click();
+    await editor.getByRole('searchbox', {name: 'Card name', exact: true}).fill('Forest');
+    await editor.getByRole('button', {name: 'Add Forest', exact: true}).click();
+    await submitted(editor, '/api/deck/save', () =>
+      editor.getByRole('button', {name: /^Save(?: \(unsaved changes\))?$/}).click());
+  } finally {
+    await editor.close();
+  }
+  assert.deepEqual(await recorded(from), copy);
   const plan = await choose(page, to, true);
   assert.equal(plan.totals.transfers, 1);
   const move = page.locator('.card-tile').filter({has: page.locator('[data-pack-tick^="move|"]')});
@@ -144,8 +154,7 @@ run('packing-checklist', async review => {
       await page.getByText('1 copy not available for this plan.', {exact: true}).waitFor();
       result.combinedShortage = both.totals.missing;
       await choose(page, b, false);
-      const version = '[data-pack-id="' + a + '"][data-pack-control="version:owned"]';
-      await submitted(page, '/api/assembly/preview', () => page.locator(version).click());
+      assert.equal(await page.locator('[data-pack-control="version:owned"]').count(), 0);
 
       const kit = page.getByRole('button', {name: 'Choose a deck box', exact: true});
       await kit.click();
@@ -168,7 +177,6 @@ run('packing-checklist', async review => {
       await page.locator(pull + '[aria-pressed="true"]').waitFor();
       assert(await page.locator('[data-pack-control="choose"][data-pack-id="' + a + '"]').isChecked());
       assert.equal(await page.locator('[data-pack-control="choose"]:checked').count(), 1);
-      assert.equal(await page.locator(version).getAttribute('aria-pressed'), 'true');
       assert(await page.locator('.pack-kit-row').filter({hasText: 'Deck box: Packing box'}).isVisible());
       result.resumed = true;
       await page.locator('.pack-built[aria-disabled="false"]').click();

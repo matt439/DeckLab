@@ -125,7 +125,7 @@ class EditorConsideringUiTests(unittest.TestCase):
             assert.equal(ed.considering.length,3);
             assert.equal(ed.considering[1].name,'Old unknown card');
             assert.equal(listSignature(ed.lists),playable);
-            assert.equal(ed.starting,false);assert(ed.history.length>=3);
+            assert(ed.history.length>=3);
             same(draftBody().lists.considering,plainConsidering(ed));
           }
           assert.equal(requests,0);
@@ -137,12 +137,12 @@ class EditorConsideringUiTests(unittest.TestCase):
           apiWrite=async(...args)=>{writes.push(args);throw new Error('No immediate write');};
           history.replaceState=(data,unused,hash)=>{history.state=data;if(hash)location.hash=hash;};
           load=(path,token,ready)=>ready(consideringView());
-          location.hash=editHref('casual/sample','owned')+'&focus=considering&consider=Opt';
+          location.hash=editHref('casual/sample','target')+'&focus=considering&consider=Opt';
           showEditor(parseHash().params,routeToken);
           flushTimers();
           const ed=editor, before=plainConsidering(ed);
-          assert.equal(location.hash,editHref('casual/sample','owned'));
-          assert.equal(ed.version,'owned');
+          assert.equal(location.hash,editHref('casual/sample','target'));
+          assert.equal(ed.version,'target');
           assert(!editorConsideringChanged(ed));
           const sheet=document.querySelector('dialog');
           assert.equal(sheet.querySelector('.editor-considering-name').value,'Opt');
@@ -178,7 +178,7 @@ class EditorConsideringUiTests(unittest.TestCase):
             const section=ed.dom.considering,help=section.querySelector('details');
             assert(help);assert.equal(help.getAttribute('open'),null);
             assert(help.querySelector('summary').textContent.includes('Considering'));
-            assert(help.textContent.includes('outside its playable lists, counts and packing'));
+            assert(help.textContent.includes('outside its playable list, counts and packing'));
             assert(help.textContent.includes('Save keeps these changes with the deck'));
             assert(section.querySelector('h2').textContent.includes('(0)'));
             assert.equal(section.querySelectorAll('.editor-considering-add').length,1);
@@ -426,7 +426,7 @@ class EditorConsideringUiTests(unittest.TestCase):
 
     def test_undo_restores_each_considering_change_without_touching_playable_or_owned_flags(self):
         self.run_js(r"""
-          const ed=openConsidering({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
+          const ed=openConsidering();
           const playable=listSignature(ed.lists),original=plainConsidering(ed);
           quantity(ed,0,8);main.querySelectorAll('.editor-considering-remove')[1].click();
           assert.equal(ed.considering.length,2);assert.equal(ed.history.length,2);
@@ -434,7 +434,7 @@ class EditorConsideringUiTests(unittest.TestCase):
           assert(undoLast());same(plainConsidering(ed),original);
           assert.equal(isDirty(),false);assert.equal(ed.dirty,false);
           assert.equal(listSignature(ed.lists),playable);
-          assert.equal(ed.starting,false);assert.equal(ed.hasFileList,false);assert(noOwnedList());
+          assert(ed.hasFileList);
           assert.equal(draftBody().lists,undefined);
           assert.equal(local.get(draftKey(ed)),null);
         """)
@@ -455,21 +455,6 @@ class EditorConsideringUiTests(unittest.TestCase):
             assert.equal(fields[1].value,'2');assert.equal(fields[1].focusOptions.preventScroll,true);
             same(plainConsidering(ed),duplicates.map(sendLine));
             assert.equal(listSignature(ed.lists),playable);assert(!isDirty());
-          }
-        """)
-
-    def test_unstarted_play_now_enables_considering_save_without_creating_owned(self):
-        self.run_js(r"""
-          for(const isQuick of [true,false]) {
-            const ed=openConsidering({lists:{target:structuredClone(list),owned:null}},{version:'owned'},isQuick);
-            assert(noOwnedList());assert(main.querySelector('.editor-considering-add'));
-            quantity(ed,0,4);
-            assert.equal(ed.starting,false);assert.equal(ed.hasFileList,false);assert(noOwnedList());
-            same(sendList(ed.lists),{});assert(!listChanged());
-            same(draftBody().lists,{considering:plainConsidering(ed)});
-            assert.equal(draftBody().lists.owned,undefined);
-            assert(!ed.dom.barParts.save.disabled);
-            assert.equal(ed.view.lists.owned,null);
           }
         """)
 

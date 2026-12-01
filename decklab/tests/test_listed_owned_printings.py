@@ -104,7 +104,6 @@ class CompareTests(PoolTestCase):
             for key in OWN_KEYS:
                 row.pop(key, None)
         self.assertEqual(stripped, plain)                           # every count, total and warning as it was
-        self.assertEqual(pool.table_rows(noted), pool.table_rows(plain))    # the saved table's rows too
         self.assertEqual((self.magic / "decks/casual/a.md").read_bytes(), before)
         # Never the Play-now list.
         self.deck("b", "B", "idea", "Deck\n1 Sol Ring\n", owned="Deck\n1 Llanowar Elves (FDN) 227\n")

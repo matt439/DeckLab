@@ -10,14 +10,12 @@ of files in magic/decks:
   python -m decklab.db deck delete ID --expect N -m MSG --reason R
   python -m decklab.db deck history ID
   python -m decklab.db deck revision ID N [-o FILE]
-  python -m decklab.db deck tables [ID ...] [--reprice] [--check | --apply]
 
 ID is a deck id as the library has it (casual/gruul-ramp, commander/x, user2/casual/elves).
 
-list prints every deck of a space (every space without --space): id, title, kind, status, who
-plays it, its revision, the date of its "Decklist changed in Deck Lab" line when it has one, and
-whether its owned-vs-needed table is out of date. show prints a deck's list (the target list, or
-the substitute list with --version owned).
+list prints each deck's id, title, kind, status, revision and the date of its
+"Decklist changed in Deck Lab" line when present. show prints the target list, or
+the archived substitute list with --version owned.
 
 pull writes a deck's text, byte for byte as Deck Lab keeps it (LF), to FILE (or stdout), and
 prints "revision N" and its sha256: give either to push's --expect, so a push never writes over a
@@ -32,10 +30,9 @@ most 1 MiB, and must parse as a deck with a "## Decklist" block. A deck cannot g
 Played by assignment. A text the deck already has writes
 nothing. Changed Sleeves or Deck box lines are chosen as the deck page's picker chooses them
 (kit.set, in the same change: the ids must refer to kit in the deck's collection; older free
-text is kept as written). Deck Lab's own parts (the owned-vs-needed table, its labels and prices)
-are written as given: push re-renders nothing, and says afterwards when the table is out of date
-(deck tables --apply refreshes it), the token cards the deck makes, any unknown card names and
-what accessories --check reports about the deck.
+text is kept as written). A push must retain any archived availability table with its original
+counts, prices and handwritten notes. The
+command checks card names, lists tokens the deck makes and reports accessory problems.
 
 The "Decklist changed in Deck Lab on <date>" workflow: deck pull, update the prose to match the
 decklist and remove that line, deck push.
@@ -50,23 +47,7 @@ history lists a deck's saved revisions, newest first (a deleted deck's too), wit
 when (in this PC's time zone) and its whole message; revision prints (or writes to FILE) one
 revision's text. The files backend keeps no history.
 
-tables works out the owned-vs-needed tables (and the substitute lists' notes) again from the
-inventory, as the receipts do, for the decks named (every deck without IDs): without --check or
---apply it lists the decks whose tables would change; --check does the same and exits 1 when any
-would; --apply saves them as one change (deck.update_tables: all of them, or none when one
-changed meanwhile). --reprice also prices the tables again with today's card prices and exchange
-rate, as Deck Lab's "Update the table" and the Decks page's "Update all" do (a table whose rate
-is worded some other way keeps its prices). It refuses while any space's card pool is incomplete
-(unknown cards, warnings) or a deck can't be worked out (no table, unknown card names), as the
-refresh does, and then lists every one of those problems (refresh.table_blockers), not only the
-first.
-
-push and new also name the other decks of the deck's space whose tables are now out of date (a
-built deck's list, status or built version changes what they can use), with the deck tables
-command that updates them, or what would stop it (stale_notes; collection merge says the same).
-
-Exit codes as the other commands: 0 done, 1 refused or something to fix (--check: a table is out
-of date), 2 the database can't be reached.
+Exit codes: 0 done, 1 refused, 2 the database can't be reached.
 """
 import difflib
 import json
@@ -84,14 +65,13 @@ PUSH_KIND = "deck.push"             # push's operation when the kit lines change
 
 def register(sub):
     """Add the deck command and its own subcommands to python -m decklab.db's parser."""
-    p = sub.add_parser("deck", help="Read or change a deck (list, show, pull, push, new, delete, history, revision, "
-                                    "tables).",
+    p = sub.add_parser("deck", help="Read or change a deck (list, show, pull, push, new, delete, history, revision).",
                        description="Read or change a deck's text, kept by Deck Lab. Writes need -m saying what they "
                                    "do; a deletion also --reason.")
     p.set_defaults(func=run)
     actions = p.add_subparsers(dest="action", required=True, metavar="action")
 
-    sp = actions.add_parser("list", help="List the decks: id, title, status, revision, stale tables.")
+    sp = actions.add_parser("list", help="List the decks: id, title, status, revision.")
     sp.add_argument("--space", help="one space's decks (default every space's)")
     sp.add_argument("--json", action="store_true", help="print them as JSON")
     sp = actions.add_parser("show", help="Print a deck's list.")
@@ -124,14 +104,6 @@ def register(sub):
     sp.add_argument("id", help="the deck's id")
     sp.add_argument("number", type=int, help="the revision, as deck history numbers it")
     sp.add_argument("-o", "--output", metavar="FILE", help="write it to FILE instead of stdout")
-    sp = actions.add_parser("tables", help="Work out the owned-vs-needed tables again (--check, --apply).")
-    sp.add_argument("ids", nargs="*", metavar="ID", help="the decks (default every deck)")
-    sp.add_argument("--reprice", action="store_true", help="price them again with today's prices and rate")
-    mode = sp.add_mutually_exclusive_group()
-    mode.add_argument("--check", action="store_true", help="exit 1 when a table is out of date; write nothing")
-    mode.add_argument("--apply", action="store_true", help="save the new tables (one change)")
-    sp.add_argument("-m", "--message", help="what the change does, for the history (--apply; a default is given)")
-    cli_actor.add_argument(sp)
 
 
 def _write_options(sp, expect=False):
@@ -178,40 +150,11 @@ def parsed(deck):
     return decks.parse_deck(deck.data, deck.slug, deck.kind, None, deck.space)
 
 
-def _pools():
-    """A space -> pool getter (each loaded once; None when it can't be read)."""
-    from decklab.lib import pool
-    found = {}
-
-    def get(space):
-        if space not in found:
-            try:
-                found[space] = pool.for_space(space)
-            except Exception:           # noqa: BLE001 - a pool that can't be read is shown as "?"
-                found[space] = None
-        return found[space]
-    return get
-
-
-def _stale(deck_file, pool_of):
-    """True when the deck's table no longer matches its space's pool, False when it does (or it
-    has no table), None when that can't be worked out."""
-    from decklab.lib import pool
-    supply = pool_of(deck_file.space)
-    if supply is None:
-        return None
-    try:
-        return bool(pool.table_changes(deck_file, supply))
-    except Exception:                   # noqa: BLE001 - unknown cards, no card index: "?"
-        return None
-
-
 def deck_rows(space=None):
-    """[{id, title, kind, space, status, revision, sha256, marker, stale, error}] of every
+    """[{id, title, kind, space, status, revision, sha256, marker, error}] of every
     deck (of space), in the library's order."""
     from decklab.lib import inventory, spaces
     inv = inventory.current()
-    pool_of = _pools()
     wanted = [space] if space else spaces.space_ids()
     out = []
     for space_id in wanted:
@@ -219,7 +162,7 @@ def deck_rows(space=None):
                            key=lambda d: (("casual", "commander").index(d.kind), d.slug)):
             row = {"id": deck.id, "title": deck.slug, "kind": deck.kind, "space": deck.space, "status": None,
                    "revision": deck.revision or None, "sha256": None, "marker": None,
-                   "stale": None, "error": deck.error}
+                   "error": deck.error}
             if deck.error is None:
                 row["sha256"] = deck.sha256
                 try:
@@ -227,8 +170,7 @@ def deck_rows(space=None):
                 except Exception as e:  # noqa: BLE001 - listed with its error
                     row["error"] = str(e)
                 else:
-                    row.update(title=found.title, status=found.status,
-                               marker=found.changed_on, stale=_stale(found, pool_of))
+                    row.update(title=found.title, status=found.status, marker=found.changed_on)
             out.append(row)
     return out
 
@@ -250,9 +192,8 @@ def _list(args):
         if row["error"]:
             print(f"  {row['id']}  ! {row['error']}")
             continue
-        stale = {True: "table out of date", False: "", None: "table ?"}[row["stale"]]
         bits = [row["kind"], row["status"] or "no status",
-                f"revision {row['revision']}" if row["revision"] else "", stale,
+                f"revision {row['revision']}" if row["revision"] else "",
                 f"decklist changed {row['marker']}" if row["marker"] else ""]
         print(f"  {row['id']}  {row['title']}  ({', '.join(b for b in bits if b)})")
     return 0
@@ -502,8 +443,29 @@ def _sharing_warnings(changes):
     return [words for words in found if words]
 
 
+def _preserve_table(before, proposed):
+    """Keep the saved archive verbatim. A pull editor can change line endings or boundary blank lines."""
+    old, new = before.archived_table, proposed.archived_table
+    if old == new:
+        return proposed.text
+
+    def body(section):
+        lines = section.splitlines(keepends=True)
+        while lines and not lines[-1].strip():
+            lines.pop()
+        return "".join(lines).rstrip("\r\n")
+
+    if old is not None and new is not None:
+        original, submitted = body(old), body(new)
+        if original.replace("\r\n", "\n").replace("\r", "\n") == submitted:
+            start = proposed.spans["archived_table"][0]
+            return proposed.text[:start] + original + proposed.text[start + len(submitted):]
+    raise ValueError("the archived availability table is read-only. Keep its saved prices, counts and notes")
+
+
 def _push(args, actor):
     from decklab.lib import inventory
+    from decklab.lib.decks import legacy_alternative
     from decklab.lib.inventory import Op
     deck = _deck(args.id)
     if deck is None:
@@ -515,6 +477,9 @@ def _push(args, actor):
     try:
         text = read_text(args.file)
         found = check_text(text, deck.slug, deck.kind, deck.space)
+        before = parsed(deck)
+        legacy_alternative.require_unchanged(before, found)
+        text = _preserve_table(before, found)
     except ValueError as e:
         _say(f"Not saved: {e}.")
         return 1
@@ -522,7 +487,7 @@ def _push(args, actor):
     if text == deck.text and not dry_run:
         print(f"{found.title} already has this text: nothing to save.")
         return 0
-    changes = _kit_changes(parsed(deck), found)
+    changes = _kit_changes(before, found)
     sharing = _sharing_warnings(changes)
     if changes:
         _registered()
@@ -534,7 +499,8 @@ def _push(args, actor):
         if text != deck.text and not inventory.backend().saves_decks():
             raise inventory.Unavailable(inventory.DECK_SAVES_PAUSED)
         print(f"Would save {deck.id} against {_token_words(deck)} (sha {deck.sha256}).")
-        diff = list(difflib.unified_diff(deck.text.splitlines(keepends=True), text.splitlines(keepends=True),
+        proposed = after.deck(deck.id).text
+        diff = list(difflib.unified_diff(deck.text.splitlines(keepends=True), proposed.splitlines(keepends=True),
                                         fromfile=f"{deck.id} (current)", tofile=f"{deck.id} (proposed)"))
         if not diff:
             print("No text differences.")
@@ -556,15 +522,17 @@ def _push(args, actor):
 
 
 def after_notes(deck_id, verbose=False):
-    """What push and new say about a deck once it's saved: an out-of-date table, unknown card
+    """What push and new say about a deck once it's saved: unknown card
     names, the token cards it makes and what accessories --check reports about it."""
     from decklab.lib import accessories, inventory, pool, tokens
     deck = inventory.current().deck(deck_id)
     if deck is None:
         return
     found = parsed(deck)
-    pool_of = _pools()
-    supply = pool_of(found.space)
+    try:
+        supply = pool.for_space(found.space)
+    except Exception:                   # noqa: BLE001 - checks after a save are advisory
+        supply = None
     if supply is not None:
         try:
             result = pool.compare(found.target, supply, pool.self_ids(deck_id), prices=False)
@@ -584,13 +552,6 @@ def after_notes(deck_id, verbose=False):
             print(f"The cards couldn't be checked ({e}).")
     elif verbose:
         print("Card names: couldn't be checked because the card pool couldn't be read.")
-    stale = _stale(found, pool_of)
-    if stale:
-        print(f"Its owned-vs-needed table is out of date: python -m decklab.db deck tables {deck_id} --apply "
-              "(--reprice to price it again).")
-    elif verbose:
-        print("Owned-vs-needed table: " + ("couldn't be checked." if stale is None else
-              "not present." if found.rows is None else "up to date."))
     try:
         inv, incoming, _ = tokens.for_space(found.space)
         counts = tokens.deck_tokens(found.target, inv, incoming)["counts"]
@@ -618,38 +579,6 @@ def after_notes(deck_id, verbose=False):
             print("Accessories: no problems found for this deck.")
     for problem in problems:
         print(f"Accessories: {problem}")
-    stale_notes(found.space, exclude=(deck_id,), other=True)
-
-
-def stale_notes(space, exclude=(), other=False):
-    """Print (stdout) the decks of space, other than exclude, whose owned-vs-needed tables are now
-    out of date (pool.stale_tables), then the deck tables command that updates them or, when
-    deck tables --apply would refuse (refresh.table_blockers: it plans every space), every
-    problem that stops it. Nothing when none is stale. other: say "other decks" (push and new,
-    whose own table after_notes names). Notes only: never raises (one quiet line instead) and
-    never changes an exit code."""
-    try:
-        from decklab.lib import pool
-        supply = pool.for_space(space)
-        stale = pool.stale_tables(supply, exclude=exclude, only={space})
-        if not stale:
-            return
-        found = pool.table_blockers(supply)
-        blockers = [entry["why"] for entry in found["spaces"] + found["decks"]]
-    except Exception as e:              # noqa: BLE001 - notes only
-        print(f"Whether other decks' tables are out of date couldn't be worked out ({e}).")
-        return
-    n = len(stale)
-    whose = ("deck's" if n == 1 else "decks'") if not other else ("other deck's" if n == 1 else "other decks'")
-    tables = "table is" if n == 1 else "tables are"
-    print(f"{n} {whose} owned-vs-needed {tables} now out of date: "
-          + ", ".join(f"{entry['id']} ({entry['title']})" for entry in stale) + ".")
-    if blockers:
-        print("deck tables --apply would refuse until this is fixed:")
-        for why in dict.fromkeys(blockers):
-            print(f"  {why}")
-    else:
-        print(f"Update {'it' if n == 1 else 'them'}: python -m decklab.db deck tables --apply -m \"...\"")
 
 
 def names_holder(problem, title, titles=()):
@@ -665,6 +594,7 @@ def names_holder(problem, title, titles=()):
 
 def _new(args, actor):
     from decklab.lib import decks, inventory, spaces
+    from decklab.lib.decks import legacy_alternative
     from decklab.lib.inventory import Op
     if args.space != spaces.HOME and not spaces.exists(args.space):
         _say(f"There's no space {args.space!r} in decklab/config.json.")
@@ -675,6 +605,7 @@ def _new(args, actor):
     try:
         text = read_text(args.file)
         found = check_text(text, args.slug, args.kind, args.space)
+        legacy_alternative.require_unchanged(None, found)
     except ValueError as e:
         _say(f"Not made: {e}.")
         return 1
@@ -708,114 +639,6 @@ def _delete(args, actor):
     return 0
 
 
-# ------------------------------------------------------------------ tables
-
-def repriced(deck):
-    """(the deck's text with its owned-vs-needed table worked out and priced again as Deck Lab's
-    "Update the table" does, a note or None); the text as it is when it has no table. A table
-    whose rate is worded some other way keeps the prices that still apply (no new ones). Cards the
-    card data doesn't know are left out of the table and named in the note, as Deck Lab does."""
-    from decklab.lib import decks, pool
-    found = parsed(deck)
-    if found.rows is None:
-        return deck.text, "it has no owned-vs-needed table"
-    other = "prices_other" in found.spans
-    supply = pool.for_space(found.space)
-    result = pool.compare(found.target, supply, pool.self_ids(deck.id), prices=not other)
-    decks.set_table(found, *pool.table_rows(result))
-    notes = []
-    if other:
-        notes.append("its rate is worded some other way above the table, so its prices weren't changed")
-    if result["unresolved"]:
-        names = sorted({name for name, _ in result["unresolved"]})
-        notes.append(f"cards the card data doesn't know aren't in its table: {', '.join(names)}")
-    return decks.render_deck_file(found), "; ".join(notes) or None
-
-
-class NoSuchDeck(ValueError):
-    """plan_tables named a deck that doesn't exist (not one of the refresh's refusals)."""
-
-
-def plan_tables(ids=(), reprice=False, unchanged=None):
-    """[(deck id, title, text now, text after, note)] of the decks (ids, or every deck) whose saved
-    tables the inventory changes (refresh.plan_texts' rule; with reprice, also priced again).
-    unchanged, a list when given, gets (deck id, title, note) for each deck named in ids whose
-    text stays as it is but has a note (no table, say). ValueError (and the refresh's other
-    refusals) when it can't be worked out."""
-    from decklab.lib import inventory
-    from decklab.lib.inventory import refresh
-    inv = inventory.current()
-    unknown = [i for i in ids if inv.deck(i) is None]
-    if unknown:
-        raise NoSuchDeck(f"there's no deck {', '.join(unknown)}")
-    planned = {deck_id: (title, raw, out, None)          # a trial deck only when named (E3-S39)
-               for deck_id, title, raw, out in refresh.plan_texts(include=set(ids))}
-    if reprice:
-        for deck_id in ids or sorted(inv.decks):
-            deck = inv.deck(deck_id)
-            if deck.error is not None:
-                continue
-            title, raw, out, _ = planned.get(deck_id, (parsed(deck).title, deck.text, deck.text, None))
-            text, note = repriced(deck.replace(text=out))
-            planned[deck_id] = (title, raw, text, note)
-    wanted = set(ids) if ids else None
-    if unchanged is not None and wanted:
-        unchanged.extend((deck_id, title, note) for deck_id, (title, raw, out, note) in planned.items()
-                         if deck_id in wanted and out == raw and note)
-    return [(deck_id, title, raw, out, note) for deck_id, (title, raw, out, note) in planned.items()
-            if (wanted is None or deck_id in wanted) and out != raw]
-
-
-def _tables(args, actor):
-    from decklab.lib import decks, inventory
-    from decklab.lib.inventory import Op
-    unchanged = []
-    try:
-        planned = plan_tables(tuple(args.ids), args.reprice, unchanged)
-    except inventory.Unavailable:
-        raise                           # exit 2, from decklab.db's main
-    except (ValueError, OSError, RuntimeError, decks.DeckFileError, inventory.StateError) as e:
-        blockers = [] if isinstance(e, NoSuchDeck) else _blockers()
-        if blockers:
-            _say("The tables can't be worked out until this is fixed:")
-            for why in blockers:
-                _say(f"  {why}")
-        else:
-            _say(f"The tables can't be worked out: {e}")
-        return 1
-    for deck_id, title, note in unchanged:
-        print(f"Not changed: {deck_id} ({title}); {note}")
-    if not planned:
-        print("Every table is up to date." if not args.ids else "Those tables are up to date.")
-        return 0
-    if not args.apply:
-        for deck_id, title, _, _, note in planned:
-            print(f"{'Out of date' if args.check else 'Would update'}: {deck_id} ({title})"
-                  + (f"; {note}" if note else ""))
-        print(f"{_plural(len(planned), 'deck')} {'need' if len(planned) != 1 else 'needs'} its table updated"
-              + ("" if args.check else " (--apply saves them)") + ".")
-        return 1 if args.check else 0
-    items = [{"id": deck_id, "text": out, "base_sha256": decks.text_sha(raw)} for deck_id, _, raw, out, _ in planned]
-    message = (args.message or "").strip() or ("update and reprice owned-vs-needed tables" if args.reprice
-                                                else "update owned-vs-needed tables")
-    _, summary = inventory.apply(Op("deck.update_tables", {"items": items}), actor, message)
-    for deck_id, title, _, _, note in planned:
-        print(f"Updated: {deck_id} ({title})" + (f"; {note}" if note else ""))
-    print(f"{summary.text}.")
-    return 0
-
-
-def _blockers():
-    """Every problem that stops the tables being worked out (refresh.table_blockers' "why"s:
-    the spaces' first, then the decks'), [] when none or when that can't be worked out."""
-    try:
-        from decklab.lib import pool
-        found = pool.table_blockers()
-        return list(dict.fromkeys(entry["why"] for entry in found["spaces"] + found["decks"]))
-    except Exception:                   # noqa: BLE001 - the refusal's own text is said instead
-        return []
-
-
 # ------------------------------------------------------------------ the command
 
 def run(args):
@@ -843,4 +666,4 @@ def run(args):
         return _new(args, actor)
     if args.action == "delete":
         return _delete(args, actor)
-    return _tables(args, actor)
+    raise ValueError(f"Unknown deck action {args.action!r}")

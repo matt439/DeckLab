@@ -61,7 +61,6 @@ class CompareUiTests(unittest.TestCase):
           same([r.path, r.h1, r.parent, r.nav || null], ['compare', 'Compare decks', 'library', null]);
           assert.equal(routeSection('compare').path, 'library');
           assert.equal(compareHref('casual/test', 'user2/casual/elves'), '#/compare?a=casual%2Ftest&b=user2%2Fcasual%2Felves');
-          assert.equal(compareHref('casual/test', 'casual/test', 'target', 'owned'), '#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned');
         """)
 
     def test_two_decks_side_by_side(self):
@@ -81,9 +80,7 @@ class CompareUiTests(unittest.TestCase):
           same(main.querySelectorAll('.compare-title').map((a) => [a.textContent, a.getAttribute('href')]),
             [['Test Deck', '#/deck?id=casual%2Ftest&v=target'], ['Burn', '#/deck?id=casual%2Fburn&v=target']]);
           assert(main.querySelector('.compare-facts').textContent.includes('29 cards'));
-          assert(main.querySelectorAll('.compare-facts').every(n => n.textContent.includes('Planned list')));
-          const changeList = main.querySelector('.compare-head').querySelectorAll('a').find(a => a.textContent === 'Alternative list');
-          assert.equal(changeList.getAttribute('href'), '#/compare?a=casual%2Ftest&b=casual%2Fburn&av=owned');
+          assert(!main.querySelector('.compare-head').querySelector('.segmented'));
           same(rows('The two lists in brief'), [['Cards', '29', '29'], ['Average mana value', '1.8', '2.1'],
             ['Lands', '20 formula 23.5', '22 formula 23.5'], ['Creatures', '10', '5'], ['Other spells', '2', '13'],
             ['Colour sources', 'Enough', 'Short: red']]);
@@ -131,17 +128,20 @@ class CompareUiTests(unittest.TestCase):
           assert(!box.querySelectorAll('button').some((b) => b.textContent === 'Try again'));
         """)
 
-    def test_a_decks_own_two_lists(self):
+    def test_older_links_open_the_archives_without_comparing_the_wrong_lists(self):
         self.run_js("""
-          const owned = deckA(); owned.version = 'owned';
-          owned.stats = statsOf([[0, 0], [3, 0]], 1.5, 21, [green], {creature: 3, land: 21});
-          answers = {'/api/deck?id=casual%2Ftest&version=target': deckA(), '/api/deck?id=casual%2Ftest&version=owned': owned};
-          await show('#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned');
-          assert.equal(document.title, 'Test Deck: its two lists – Deck Lab');
-          same(main.querySelectorAll('.compare-title').map((a) => [a.textContent, a.getAttribute('href')]),
-            [['Test Deck: Planned list', '#/deck?id=casual%2Ftest&v=target'],
-             ['Test Deck: Alternative list', '#/deck?id=casual%2Ftest&v=owned']]);
-          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map((th) => th.textContent), ['Planned list', 'Alternative list']);
+          answers = {'/api/compare/deck?id=casual%2Ftest&version=target': deckA(),
+            '/api/compare/deck?id=casual%2Fburn&version=target': deckB()};
+          await show('#/compare?a=casual%2Ftest&b=casual%2Fburn&av=owned&bv=owned');
+          same(main.querySelector('.actions').querySelectorAll('a').map(a => a.getAttribute('href')),
+            ['#/deck?id=casual%2Ftest&v=target&part=legacy', '#/deck?id=casual%2Fburn&v=target&part=legacy']);
+          assert(main.textContent.includes('retired Alternative list'));
+          assert(!main.querySelector('table'));
+          assert(!asked.some(path => path.includes('version=owned') || path.includes('/api/compare/shared')));
+          answers['/api/compare/deck?id=casual%2Fburn&version=target'] = new ApiError(404, 'No deck');
+          await show('#/compare?a=casual%2Ftest&b=casual%2Fburn&av=owned');
+          assert(!main.textContent.includes('Test Deck'));
+          assert(!main.querySelector('.actions')?.querySelector('a[href*="legacy"]'));
         """)
 
     def test_each_sides_bar_cards_are_their_own_viewer_group(self):
@@ -172,14 +172,10 @@ class CompareUiTests(unittest.TestCase):
           same(main.querySelectorAll('.compare-title').map(head => head.textContent), ['Test Deck', longTitle]);
           same(main.querySelectorAll('.compare-head').map(head => head.querySelector('strong').textContent), ['List A', 'List B']);
           const pairing = (id) => { const p = deckA(); Object.assign(p.summary, {id, title: 'Cats + Vampires'}); return p; };
-          const owned = pairing('pairing/vampires+cats'); owned.version = 'owned';
           answers = {'/api/deck?id=pairing%2Fcats%2Bvampires&': pairing('pairing/cats+vampires'),
-            '/api/deck?id=pairing%2Fvampires%2Bcats&': owned};
-          clear(main); asked.length = 0;
-          await show('#/compare?a=pairing%2Fcats%2Bvampires&b=pairing%2Fvampires%2Bcats&bv=owned');
-          // A pairing's halves in either order are one deck, so these are its two lists.
-          assert.equal(document.title, 'Cats + Vampires: its two lists – Deck Lab');
-          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map((th) => th.textContent), ['Planned list', 'Alternative list']);
+            '/api/deck?id=pairing%2Fvampires%2Bcats&': pairing('pairing/vampires+cats')};
+          await show('#/compare?a=pairing%2Fcats%2Bvampires&b=pairing%2Fvampires%2Bcats');
+          same(main.querySelector('thead').querySelectorAll('th').slice(1, 3).map(th => th.textContent), ['List A', 'List B']);
         """)
 
     def test_missing_stats_say_why(self):
@@ -441,19 +437,20 @@ class CompareUiTests(unittest.TestCase):
           assert(!differencePanel.textContent.includes('Free')); assert(!differencePanel.querySelector('[data-viewer]'));
         """)
 
-    def test_differences_use_the_selected_planned_and_play_now_lists(self):
+    def test_differences_use_the_archived_alternative_of_the_selected_revision(self):
         self.run_js("""
           const target = deckA(), owned = deckA(); owned.version = 'owned';
           target.sections = {Deck: [{name: 'Elf', qty: 4}]};
           owned.sections = {Deck: [{name: 'Elf', qty: 2}, {name: 'Opt', qty: 2}]};
-          answers = {'/api/deck?id=casual%2Ftest&version=target': target,
-            '/api/deck?id=casual%2Ftest&version=owned': owned};
-          await show('#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned');
+          owned.comparison = {kind: 'revision', revision: 3, date: '2026-10-06T12:00:00Z'};
+          answers = {'/api/compare/deck?id=casual%2Ftest&version=target': target,
+            '/api/deck/revision?id=casual%2Ftest&version=owned&revision=3&stats=1': owned};
+          await show('#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned&br=3');
           same(rows('Main deck: Quantity changed'), [['Elf', '4', '2']]);
-          same(rows('Main deck: Only in Alternative list'), [['Opt', '0', '2']]);
+          same(rows('Main deck: Only in Revision 3'), [['Opt', '0', '2']]);
           const table = main.querySelector('.compare-difference-table');
           same(table.querySelector('thead').querySelectorAll('th').map((th) => th.textContent),
-            ['Card', 'Planned list', 'Alternative list']);
+            ['Card', 'Current list', 'Revision 3']);
         """)
 
     def test_a_hidden_first_deck_reveals_no_difference_cards_from_either_list(self):
@@ -488,10 +485,9 @@ class CompareUiTests(unittest.TestCase):
           item.onclick(); await settle();
           const sheet = document.querySelector('.sheet');
           assert.equal(sheet.querySelector('h2').textContent, 'Compare with…');
-          // Its own other list first, then the other readable decks by title; never itself or an unreadable one.
+          // Only other readable decks, in title order.
           const links = () => sheet.querySelectorAll('.compare-choice').filter((a) => !a.parentNode.hidden);
           same(links().map((a) => [a.textContent, a.getAttribute('href')]), [
-            ['Test Deck: its alternative list', '#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned'],
             ['Burn', '#/compare?a=casual%2Ftest&b=casual%2Fburn'],
             ['Zoo', '#/compare?a=casual%2Ftest&b=casual%2Fzoo']]);
           const search = sheet.querySelector('.compare-search');
@@ -513,11 +509,10 @@ class CompareUiTests(unittest.TestCase):
           const firsts = sheet.querySelectorAll('.compare-choice');
           same(firsts.map((b) => b.textContent), ['Test Deck', 'Zoo']);
           firsts[0].click(); await settle();
-          // The second from the same decks (nothing fetched again), with the first's own other list.
+          // Reuse the visible choices without fetching the library again.
           assert(!asked.includes('/api/decks'));
           sheet = document.querySelectorAll('.sheet').find((s) => s.querySelector('h2').textContent === 'Compare with…');
           same(sheet.querySelectorAll('.compare-choice').map((a) => [a.textContent, a.getAttribute('href')]), [
-            ['Test Deck: its alternative list', '#/compare?a=casual%2Ftest&b=casual%2Ftest&bv=owned'],
             ['Zoo', '#/compare?a=casual%2Ftest&b=casual%2Fzoo']]);
           // One deck isn't two.
           openCompareFirst(decks.slice(0, 1)); await settle();
@@ -532,8 +527,8 @@ class CompareUiTests(unittest.TestCase):
           assert(sheet.textContent.includes('The database is not reachable.'));
           answers = {'/api/decks': {decks: []}};
           sheet.querySelectorAll('button').find((b) => b.textContent === 'Try again').click(); await settle();
-          // Only its own other list is left to choose.
-          same(sheet.querySelectorAll('.compare-choice').map((a) => a.textContent), ['Test Deck: its alternative list']);
+          // An archived list is not another current deck.
+          same(sheet.querySelectorAll('.compare-choice').map((a) => a.textContent), []);
         """)
 
 

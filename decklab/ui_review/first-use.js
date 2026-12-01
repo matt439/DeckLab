@@ -24,7 +24,7 @@ run('first-use', async review => {
         await page.goto(review.pageUrl(target,theme),{waitUntil:'domcontentloaded'});
         if(mode==='help') {
           await page.getByRole('heading',{name:'Help',exact:true}).waitFor();
-          assert((await page.locator('#main').innerText()).includes('Availability needs updating'));
+          assert((await page.locator('#main').innerText()).includes('Use recorded collection'));
         } else {
           const start = page.getByRole('button',{name:'Add cards',exact:true});
           await start.waitFor();

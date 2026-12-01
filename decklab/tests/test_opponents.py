@@ -291,12 +291,10 @@ class OpponentApiTests(editor_tests.EditorTestCase):
         self.assertEqual(self.text(SECOND), original)
         self.assertEqual(self.ids(SECOND), [OTHER])
 
-    def test_generic_editor_save_and_table_refresh_keep_the_metadata(self):
+    def test_generic_editor_save_keeps_the_metadata(self):
         self.choose([OTHER])
         line = FIELD + OTHER + "\n"
         self.save(OWN, fields={"status": "idea"})
-        self.assertIn(line, self.text(OWN))
-        api.update_tables(self.body(decks=[{"id": OWN, "sha256": self.sha(OWN)}]))
         self.assertIn(line, self.text(OWN))
 
 

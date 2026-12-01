@@ -306,14 +306,11 @@ class FeatureUiTests(unittest.TestCase):
           sheet.querySelector('.pack-show-plan').click();assert(!sheet.isConnected);
           assert(!chooser.isConnected);assert(document.activeElement===main.querySelector('.pack-chooser-launcher'));
           media.matches=true;media.fire('change');assert(main.contains(chooser));
-          // A deck with two lists offers them once it's chosen.
-          const alternative = main.querySelectorAll('button').find(b => b.textContent === 'Alternative list');
-          alternative.click(); flushTimers(); await null; await null;
-          same(posts.at(-1)[1].decks[1], {id:'casual/b',version:'owned'});
+          assert(!main.querySelector('.pack-version'));
           // Unticking a deck takes it out.
           const boxes = main.querySelectorAll('input');
           boxes[0].checked = false; boxes[0].fire('change'); flushTimers(); await null; await null;
-          same(posts.at(-1)[1].decks, [{id:'casual/b',version:'owned'}]);
+          same(posts.at(-1)[1].decks, [{id:'casual/b',version:'target'}]);
         """)
 
     def test_library_cards_show_their_kit(self):
@@ -530,4 +527,34 @@ class FeatureUiTests(unittest.TestCase):
           showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
           assert.equal(opened,1); assert(main.textContent.includes('Keep my existing draft'));
           main.querySelector('button').fire('click'); assert.equal(opened,2);
+        """)
+
+    def test_history_recovers_substitution_notes_without_creating_a_draft(self):
+        self.run_js("""
+          clear(main); state.profile = {id:'matt'};
+          const old = {title:'Elf deck', id:'casual/a', revision:7, current:{lists:{target:{}}},
+            sections:{}, warnings:[], archived_table:'Prices pulled 2026-09-21. Handwritten shelf note.',
+            legacy_alternative:{list:null, substitutes:'Compare Elf and Scout.'}};
+          const read = path => { assert(path.includes('version=target&revision=7')); return old; };
+          api = async path => read(path);
+          load = (path, token, draw) => draw(read(path));
+          startEditor = () => { throw new Error('An archive is read-only'); };
+          await historyCompare(main, {revision:7}, 'casual/a', 'target', routeToken);
+          assert(main.textContent.includes('Archived substitution notes'));
+          assert(main.textContent.includes('Archived availability table'));
+          assert.equal(main.querySelector('.archived-table').textContent, old.archived_table);
+          assert.equal(main.querySelector('.legacy-alternative').querySelector('pre').textContent, old.legacy_alternative.substitutes);
+          clear(main);
+          showRevisionEditor(new URLSearchParams('id=casual/a&v=owned&revision=7'),routeToken);
+          assert(main.textContent.includes('Elf deck · revision 7'));
+          assert.equal(main.querySelector('.legacy-alternative').querySelector('pre').textContent, old.legacy_alternative.substitutes);
+          assert(!main.querySelector('textarea'));
+          old.has_list = false;
+          await historyCompare(main, {revision:7}, 'casual/a', 'target', routeToken);
+          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(!main.textContent.includes('The cards match'));
+          clear(main);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
+          assert(main.textContent.includes('This revision has no saved planned list.'));
+          assert(!main.querySelector('textarea'));
         """)

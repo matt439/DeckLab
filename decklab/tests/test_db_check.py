@@ -1,6 +1,6 @@
 """Tests for the nightly check of the database's data (decklab/db/check.py, `python -m decklab.db
 check`): every sub-check over one snapshot of a throwaway database holding a test tree's inventory
-and decks, a broken invariant failing its sub-check (and the run), the deck tables as a warning,
+and decks, a broken invariant failing its sub-check (and the run), a stale box printing as a warning,
 the run recorded in ops.backup_run (kind 'check', migration 0007) and --history. They skip
 without a database (db_support.py); db.log goes to a temporary file (decklab/tests/__init__.py).
 
@@ -15,7 +15,7 @@ from datetime import datetime
 from types import SimpleNamespace
 from unittest import mock
 
-from decklab.db import backup, check, conn as db, inv_decks
+from decklab.db import backup, check, conn as db
 from decklab.lib import config, pool, spaces, tokens
 from decklab.tests import household_config
 from decklab.tests.test_inventory_contract import FIXTURE_PROFILES, WATCH_HEADER, _tokens
@@ -46,12 +46,6 @@ class CheckTests(_Db):
         with self.connect("owner") as c:
             c.execute("delete from ops.backup_run")
         self.said = []
-        # The deck tables need the card index, which a worktree may not have: judged here by hand.
-        self.planned = []
-        patcher = mock.patch.object(inv_decks, "plan_tables", lambda *a, **k: list(self.planned))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        # So does the pool the Printings in box records are read from: its parts in use, by hand too.
         self.in_use = []
         patcher = mock.patch.object(pool, "load_pool", lambda *a, **k: SimpleNamespace(in_use=list(self.in_use)))
         patcher.start()
@@ -71,7 +65,7 @@ class CheckTests(_Db):
         self.assertEqual(code, 0, self.said)
         self.assertEqual((data["revision"], data["decks_revision"]), ("1", "1"))
         expected = (["accessories"] + [f"tokens ({s})" for s in spaces.space_ids()]
-                    + ["orders and queue", "deck tables", "printings in box", "card loans", "deck aliases", "deck revisions", "deck texts", "deck lines",
+                    + ["orders and queue", "printings in box", "card loans", "deck aliases", "deck revisions", "deck texts", "deck lines",
                        "deck headers", "revision rows", "audit trail", "Commander-night notes", "Shops' postage",
                        "Price settings", "storage setups", "collection audits", "field policy", "visibility",
                        "member departures", "files round trip"])
@@ -86,7 +80,6 @@ class CheckTests(_Db):
         for c in checks.values():
             self.assertEqual(set(c), {"name", "ok", "warning", "detail", "seconds"})
             self.assertIsInstance(c["seconds"], float)
-        self.assertFalse(checks["deck tables"]["warning"])
         self.assertFalse(checks["card loans"]["warning"])
         self.assertIn("give the database's snapshot", checks["files round trip"]["detail"])
         self.assertEqual(checks["deck lines"]["detail"], "the lines of 2 decks match their texts")
@@ -122,18 +115,6 @@ class CheckTests(_Db):
         self.assertEqual(checks["orders and queue"]["detail"], "4 orders, 2 queued purchases")
         self.assertTrue(checks["files round trip"]["ok"])
 
-    def test_stale_deck_tables_are_a_warning_not_a_failure(self):
-        self.import_tree()
-        self.planned = [("casual/test", "Test", "old", "new", None)]
-        code, _, checks = self.run_check()
-        self.assertEqual(code, 0, self.said)
-        self.assertTrue(checks["deck tables"]["ok"])
-        self.assertTrue(checks["deck tables"]["warning"])
-        self.assertIn("1 deck with an out-of-date table: casual/test", checks["deck tables"]["detail"])
-        lines = check.history(dbname=self.dbname)
-        self.assertIn("passed (2 warnings)", lines[0])
-        self.assertIn("    warning deck tables: 1 deck with an out-of-date table: casual/test", "\n".join(lines))
-
     def test_a_printing_record_that_cant_be_true_is_a_warning_not_a_failure(self):
         self.import_tree()
         self.in_use = [SimpleNamespace(title="Test", recorded_stale=["1 Opt (DOM) 60: the box holds none"])]
@@ -142,22 +123,6 @@ class CheckTests(_Db):
         self.assertTrue(checks["printings in box"]["ok"])
         self.assertTrue(checks["printings in box"]["warning"])
         self.assertIn("Test: 1 Opt (DOM) 60: the box holds none", checks["printings in box"]["detail"])
-
-    def test_a_deck_table_refresh_that_cant_be_worked_out_is_a_warning_saying_why(self):
-        # A forced order leaves the pool incomplete until it arrives (AGENTS.md, "Placing an order"):
-        # a legitimate state, so never a failure. Nor is a missing card index, or a refusal of the deck.
-        self.import_tree()
-        for error in (ValueError("Cannot refresh from an incomplete card pool: Unknown card: Opt"),
-                      FileNotFoundError("No card index at x. Run: python -m decklab.lib.cards update"),
-                      FileNotFoundError("test.md is missing")):
-            with self.subTest(error=str(error)):
-                with mock.patch.object(inv_decks, "plan_tables", side_effect=error):
-                    code, _, checks = self.run_check()
-                self.assertEqual(code, 0, self.said)
-                self.assertTrue(checks["deck tables"]["ok"])
-                self.assertTrue(checks["deck tables"]["warning"])
-                self.assertEqual(checks["deck tables"]["detail"],
-                                 f"not checked: the tables can't be worked out ({error})")
 
     def test_broken_invariants_fail_their_sub_checks(self):
         self.import_tree()

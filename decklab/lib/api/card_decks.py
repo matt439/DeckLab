@@ -29,23 +29,17 @@ def _name(name):
     return name.strip()
 
 
-def _lists(summary, unresolved):
-    """Each saved list's copies of every non-basic card, the Planned list first, then the Play-now list (the
-    Considering list is neither), and whether every list could be read."""
+def _wanted(summary, unresolved):
+    """Current planned copies, or None when the list cannot be read."""
     if summary.get("error"):
-        return [], False
-    found = []
-    complete = True
-    for version in ("target", "owned"):
-        if version not in summary.get("versions", ()):
-            continue
-        try:
-            sections = decks.load_deck(summary["id"], version)
-        except (decks.DeckNotFound, decks.DeckFileError, OSError):
-            complete = False
-            continue
-        found.append(pool._count_sections(sections, summary["id"], unresolved))
-    return found, complete
+        return None
+    if "target" not in summary.get("versions", ()):
+        return {}
+    try:
+        sections = decks.load_deck(summary["id"], "target")
+    except (decks.DeckNotFound, decks.DeckFileError, OSError):
+        return None
+    return pool._count_sections(sections, summary["id"], unresolved)
 
 
 def deck_use(p, summaries, names, space, sees=None, records=None):
@@ -90,12 +84,14 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
         # A trial deck (E3-S39) is a precon not owned: trying it out wants nothing of the shelf.
         if deck_space != space or kind not in decks.KINDS or summary.get("trial") or not sees(summary):
             continue
-        lists, complete = _lists(summary, unresolved)
-        decks_complete = decks_complete and complete
+        counts = _wanted(summary, unresolved)
+        if counts is None:
+            decks_complete = False
+            continue
         for name in use:
             if deck_id in holding.get(name, ()):
                 continue
-            copies = next((counts[name] for counts in lists if counts[name]), 0)
+            copies = counts.get(name, 0)
             if copies:
                 use[name]["wants"].append({"id": deck_id, "title": summary.get("title") or deck_id,
                                            "status": summary.get("status"), "copies": copies})
@@ -112,7 +108,7 @@ def card_decks(name, space=None):
     "decks_complete" (all eligible visible lists could be read)}.
 
     holds: the decks whose physical copies are the card's (built decks first, then intact products, each by
-    title), as the pool counts them; wants: the space's other decks whose Planned list (else its Play-now list)
+    title), as the pool counts them; wants: the space's other decks whose planned list
     has the card (building first, then ideas, then built decks whose built list doesn't hold it). A basic land
     gives basic true, empty lists and null counts: its copies in decks aren't tracked, as the Card list says.
     400 for a bad name, 404 for one that isn't a card, 403 for a space whose inventory the viewer may not see

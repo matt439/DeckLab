@@ -755,15 +755,11 @@ class Handler(BaseHTTPRequestHandler):
                 self._allow(*GET)
                 return self._send_json(200, api.edit_view(self._deck_id(self._query(query, ("id",)))))
             writes = {("deck", "check"): api.check_draft, ("deck", "save"): api.save_deck,
-                      ("decklist", "parse"): api.parse_list, ("tables", "update"): api.update_tables}
+                      ("decklist", "parse"): api.parse_list}
             if tuple(route) in writes:
                 self._allow("POST")
                 self._no_query(query)
                 return self._send_json(200, writes[tuple(route)](self._write_body()))
-            if route == ["tables", "stale"]:
-                self._allow(*GET)
-                self._no_query(query)
-                return self._send_json(200, api.stale_view())
             if route == ["goldfish"]:
                 self._allow(*GET)
                 params = self._query(query, ("id", "version", "retry"))

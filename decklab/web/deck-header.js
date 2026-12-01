@@ -65,10 +65,10 @@ function deckNeighbours(data) {
   return nav;
 }
 
-/** Each neighbour keeps the current tab/filter and uses Play-now only when that deck has that list. */
+/** Keep the current tab/filter. A legacy archive belongs only to the deck it was opened on. */
 function deckNeighbourHref(deck, screen) {
-  const version = screen.data.version === "owned" && deck.versions?.includes("owned") ? "owned" : "target";
-  return versionHref({summary: deck}, version, screen.view);
+  const {tab, filter, part} = screen.view;
+  return versionHref({summary: deck}, "target", {tab, filter, part: part === "legacy" ? null : part});
 }
 
 function syncDeckNeighbours(screen) {

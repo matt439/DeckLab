@@ -90,10 +90,12 @@ class ComparisonBaselineApiTests(fixtures.PreconTestCase):
     def test_historical_and_current_available_versions_are_independent(self):
         old_text = TEXT.replace("## Owned vs needed", "### Owned-only version\n\n```\nDeck\n1 Llanowar Elves (FDN) 227\n```\n\n## Owned vs needed")
         self.history.revisions[self.deck_id] = [revision(self.deck_id, 1, old_text)]
+        self.box.magic.joinpath("decks/casual/gruul-test.md").write_text(old_text, encoding="utf-8")
         with self.as_("matt"):
             old = history.deck_revision(self.deck_id, "1", version="owned", stats="1")
             current = comparison_lists.current_view(self.deck_id)
             index = history.deck_history(self.deck_id)
+            self.assertApiError(404, comparison_lists.current_view, self.deck_id, version="owned")
         self.assertEqual(old["versions"], ["target", "owned"])
         self.assertEqual(current["versions"], ["target"])
         self.assertEqual(index["versions"], ["target"])

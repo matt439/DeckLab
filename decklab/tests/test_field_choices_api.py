@@ -63,12 +63,11 @@ class FieldChoicesApiTests(PermissionTestCase):
         self.assertEqual(self.save(again), {"changed": False, "format": "Constructed", "revision": "1"})
         self.assertEqual(len(self.box.state.changes()), 1)
 
-    def test_play_now_include_and_use_rules_keep_their_reviewed_versions(self):
-        owned = self.preview(version="owned")
-        self.assertEqual(owned["proposed"], {"mode": "include", "version": "owned"})
-        self.save(owned)
+    def test_only_the_current_list_can_be_chosen_for_new_games(self):
+        self.assertApiError(400, lambda: self.preview(version="owned"))
+        self.save(self.preview())
         rules = self.preview(mode="rules")
-        self.assertEqual(rules["current"], {"mode": "include", "version": "owned"})
+        self.assertEqual(rules["current"], {"mode": "include", "version": "target"})
         self.assertEqual(rules["proposed"], {"mode": "rules"})
         self.assertEqual(self.save(rules)["revision"], "2")
         self.assertEqual(self.box.state.changes()[-1]["message"],

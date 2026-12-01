@@ -50,10 +50,10 @@ class AssemblyTakeApartTests(PreparationCase):
     def rows(self, checklist):
         return [row for rows in checklist["sections"].values() for row in rows]
 
-    def test_legacy_list_is_complete_and_independent_of_the_current_selected_version(self):
+    def test_legacy_built_list_is_complete_and_read_only(self):
         before = files.render(inventory.current(), decks=True)
         with mock.patch.object(self.inventory, "apply", side_effect=AssertionError("Checklist reads never write")):
-            result = self.checklist("owned")
+            result = self.checklist()
         self.assertTrue(result["available"])
         self.assertTrue(result["can_take_apart"])
         self.assertEqual((result["source"], result["version"], result["sha256"]),

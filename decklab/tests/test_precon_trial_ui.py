@@ -16,7 +16,7 @@ FIXTURE = SETUP + """
   const VIEW = {deck: ENTRY, kind: 'commander', title: 'Ghalta: Test Dinos', trial: null, owned_deck: null,
     may_create: true, testable: true, why_not_testable: null, cards: 100};
   const SEARCH = {date: '2026-10-08', more: false, decks: [ENTRY]};
-  const CREATED = {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: [], stale_tables: []};
+  const CREATED = {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: []};
   const TRIAL = {id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', kind: 'commander', status: 'idea',
     space: 'home', trial: 'Dinos_TST'};
   function stub(view = VIEW) {
@@ -274,7 +274,7 @@ class PreconTrialUiTests(unittest.TestCase):
         self.run_js("""
           as('matt', MAY.admin); location.hash = '#/deck?id=commander%2Fbought&v=target';
           state.saved = {hash: location.hash, profile: 'matt', version: 'target', mode: 'new',
-            answer: {created: true, id: 'commander/bought', title: 'Bought', warnings: [], stale_tables: [],
+            answer: {created: true, id: 'commander/bought', title: 'Bought', warnings: [],
               precon: {name: 'Test Dinos', whose: 'the collection', cards: 90,
                 trials: [{id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos'}]}}};
           const box = savedBox('commander/bought');

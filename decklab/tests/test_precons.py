@@ -14,7 +14,7 @@ import os
 import time
 from unittest import mock
 
-from decklab.lib import precons, sealed
+from decklab.lib import pool, precons, sealed
 from decklab.lib.api import precons as api
 from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import CollectionEditTestCase
@@ -374,17 +374,13 @@ class AddTests(PreconTestCase):
                       "https://magic.wizards.com/en/news/test.", text)
         self.assertIn("4 Dinosaur.", text)
 
-    def test_the_table_counts_the_cards_the_precon_just_added(self):
+    def test_live_availability_counts_the_cards_added_with_the_precon(self):
         with self.as_("user2"):
             answer = self.add(profile="user2")
-        text = (self.box.magic / "people" / "user2" / "decks" / "commander" / "ghalta-test-dinos.md").read_text(
-            encoding="utf-8")
-        # Worked out after the import, as the same change saves it: nothing it just added is missing.
-        self.assertIn("| Ghalta, Primal Hunger | 1 | 1 | 0 |", text)
-        self.assertIn("| Sol Ring | 1 | 1 | 0 |", text)
-        self.assertIn("| Elvish Mystic | 1 | 1 | 0 |", text)
-        self.assertIn("| **Total to buy** | | | **0** |", text)
-        self.assertEqual(answer["deck"]["stale_tables"], [])
+        counts = pool.owned_vs_needed(answer["deck"]["id"], prices=False)
+        self.assertEqual(counts["totals"]["missing"], 0)
+        self.assertTrue({"Ghalta, Primal Hunger", "Sol Ring", "Elvish Mystic"}.issubset(row["name"] for row in counts["rows"]))
+        self.assertNotIn("stale_tables", answer["deck"])
 
     def test_home_keeps_deck_details_without_assigning_a_player(self):
         answer = self.add("ElfTheme_TST", "home", title="My Elves", fields={"archetype": "Elves"})
@@ -443,7 +439,7 @@ class AddTests(PreconTestCase):
         self.assertEqual(self.writes_made(), before)
 
     def test_a_failure_after_the_change_leaves_both_saved(self):
-        with mock.patch.object(api.saving, "_stale_after", side_effect=RuntimeError("tables")):
+        with mock.patch.object(api.saving, "created_answer", side_effect=RuntimeError("response unavailable")):
             with self.assertRaises(RuntimeError):
                 self.add()
         made = self.box.magic / "people" / "user2" / "decks" / "commander" / "ghalta-test-dinos.md"

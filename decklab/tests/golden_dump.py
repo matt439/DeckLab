@@ -9,8 +9,6 @@ What a dump holds (each item is the reader's own function, called as the server 
 - every summary in list_decks() and beginner_box_pairings(), with each of its versions'
   owned_vs_needed, without prices and with prices under a fixed USD->AUD rate (FIXED_RATE; the
   card prices themselves come from the local card index as they are);
-- every deck file's deck_table (prices off and on), stale_tables(), and inventory/refresh.py's
-  plan_refresh() as {deck file: sha256 of the bytes it would write};
 - purchases.overview(), read_records(), read_queue() and _coverage()'s warnings;
 - list_decks(), load_deck for every product and pairing id, and pool.read_status();
 - forge.field.field_lists and field_notes for Constructed and Commander (lists._source stubbed,
@@ -46,9 +44,7 @@ file path, which the ported code won't have), each asked as today's server or CL
 - "practice": per deck and version, goldfish's _deck_key, the engine kind and the cache key
   (practice's saved results aren't compared: they're the PC's runs);
 - "stats": stats.headline of every deck file's and product deck's versions; "guide":
-  playing_guide of every deck file; "refresh_plan": {deck id: sha256 of the bytes plan_refresh
-  would write}; "receipt_refresh_plan": the same after a pinned preview of receiving every pending
-  component (golden_p4.receipt_refresh_plan).
+  playing_guide of every deck file.
 Deck history isn't part of it: the database numbers revisions itself. GATE_READERS has an adapter for every deck and accessory read whose
 signature or storage phase 4 changes.
 
@@ -130,8 +126,6 @@ GATE_READERS = {
     "collection.special_basics": lambda root, space: _lib("api.collection")._special_basics(space),
     # Phase 4's: the deck files and accessories, read from files today.
     "decks.files": lambda root: _deck_files(root),
-    "decks.refresh_plan": lambda root: [(_rel(path, root), new)
-                                        for path, _, new in _lib("inventory.refresh").plan_refresh()],
     "accessories.read": lambda root: _lib("accessories").read(),
     "accessories.check": lambda root: _lib("accessories").check(root),
     "accessories.image_url": lambda root, row: _lib("accessories").image_url(row),
@@ -141,7 +135,6 @@ GATE_READERS = {
     "guide.playing_guide": lambda root, deck: _lib("api.guide").playing_guide(deck),
     "forge.base_entry": lambda root, deck_id, version: _lib("forge.variants").base_entry(deck_id, version),
     "accessories.image_file": lambda root, name: importlib.import_module("decklab.tests.golden_p4").image_answer(name),
-    "inventory.preview": lambda root, op: importlib.import_module("decklab.tests.golden_p4").preview_snapshot(op),
 }
 
 
@@ -398,21 +391,8 @@ def dump(root=None, backend=None, decks=False):
                         s["id"], version, pool=pools.get(s.get("space", spaces.HOME)), prices=prices))
             return found
 
-        def every_table(prices):
-            found = {}
-            for space, path in decks._space_files():
-                rel = path.relative_to(root).as_posix()
-                found[rel] = c(lambda: pool.deck_table(decks.read_deck_file(path, space=space),
-                                                       pools.get(space), prices=prices))
-            return found
-
         out["owned_vs_needed"] = every_version(False)
-        out["deck_table"] = every_table(False)
         out["owned_vs_needed_priced"] = every_version(True)
-        out["deck_table_priced"] = every_table(True)
-        out["stale_tables"] = c(pool.stale_tables)
-        out["plan_refresh"] = c(lambda: {path: hashlib.sha256(new).hexdigest()
-                                         for path, new in reader("decks.refresh_plan", root)})
 
         out["purchases"] = {
             "overview": c(lambda: reader("purchases.overview", root)),
@@ -652,12 +632,6 @@ def deck_items(root, summaries, pairings):
     out["guide"] = {deck_id: c(lambda: reader("guide.playing_guide", root, deck)) for deck_id, _, deck in files
                     if not isinstance(deck, Exception)}
 
-    def refresh_plan():
-        ids = {rel: deck_id for deck_id, rel, _ in files}
-        return {ids.get(rel, rel): hashlib.sha256(new).hexdigest() for rel, new in reader("decks.refresh_plan", root)}
-
-    out["refresh_plan"] = c(refresh_plan)
-    out["receipt_refresh_plan"] = c(lambda: importlib.import_module("decklab.tests.golden_p4").receipt_refresh_plan(root))
     return out
 
 

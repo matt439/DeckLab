@@ -9,14 +9,13 @@ from decklab.tests.test_editor import EditorTestCase
 
 
 class EditorForgeIdentityTests(EditorTestCase):
-    def test_edit_view_fingerprints_match_both_loaded_versions(self):
+    def test_edit_view_fingerprints_match_the_saved_list(self):
         from decklab.lib import api, decks
         answer = api.edit_view('casual/gruul-test')
         deck = decks.read_deck_file(self.path('casual/gruul-test'))
         self.assertEqual(answer['forge_lists'], {
-            'target': lists.card_sha(deck.target, 'constructed'),
-            'owned': lists.card_sha(deck.owned, 'constructed')})
-        self.assertIsNone(api.edit_view('casual/table-test')['forge_lists']['owned'])
+            'target': lists.card_sha(deck.target, 'constructed')})
+        self.assertNotIn('owned', api.edit_view('casual/table-test')['forge_lists'])
         self.assertNotIn('forge_lists', api.edit_view('product/fdc-test-precon'))
 
     def test_optional_identity_failure_preserves_the_editable_deck_and_its_lists(self):
@@ -42,7 +41,7 @@ class PlayableIdentityTests(unittest.TestCase):
         self.assertEqual(editor._forge_lists(deck), before)
         b.quantity += 1
         self.assertNotEqual(editor._forge_lists(deck)['target'], before['target'])
-        self.assertIsNone(editor._forge_lists(deck)['owned'])
+        self.assertNotIn('owned', editor._forge_lists(deck))
 
     def test_commander_role_and_constructed_main_use_the_engines_exact_semantics(self):
         a = SimpleNamespace(name='Synthetic Commander', quantity=1)
@@ -53,4 +52,4 @@ class PlayableIdentityTests(unittest.TestCase):
         deck.target = {'Deck': [a]}
         self.assertEqual(folded, editor._forge_lists(deck))
         self.assertNotEqual(commander, folded['target'])
-        self.assertIsNone(folded['owned'])
+        self.assertNotIn('owned', folded)

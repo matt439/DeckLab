@@ -17,8 +17,8 @@ SETUP = PAGE + r"""
   page.considering={sha256:'abc',lines:[{...source},{...source,qty:1,category:'Later'}]};
   const editView={id:page.summary.id,sha256:'abc',title:'Test Deck',may_save:true,
     fields:{status:'building',player:'user',archetype:'Keep the theme'},
-    prose:{notes:'Keep my guide',substitutes:'Keep my notes'},
-    lists:{target:structuredClone(page.sections),owned:null,considering:structuredClone(page.considering.lines)}};
+    prose:{notes:'Keep my guide'},
+    lists:{target:structuredClone(page.sections),considering:structuredClone(page.considering.lines)}};
   const answer={deck_id:page.summary.id,version:'target',goal:'earlier',sha256:'abc',reason:null,
     proposals:[{cuts:[{name:'Bolt',qty:1}],adds:[{...source,qty:1}],max_qty:2,
       reason:'The cheaper spell leaves mana for another play.',trade_off:'Less late-game punch.'}]};

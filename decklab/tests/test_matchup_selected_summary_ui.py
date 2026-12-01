@@ -12,7 +12,7 @@ class MatchupSelectedSummaryUiTests(unittest.TestCase):
         setup = r"""
           clear(main);editor=null;state.profile={id:'matt',name:'Matt'};state.may=null;
           const library={decks_revision:'library-one',halves:[],decks:[
-            {id:'casual/a',title:'Alpha',kind:'casual',status:'idea',revision:'a-one',versions:['target','owned']},
+            {id:'casual/a',title:'Alpha',kind:'casual',status:'idea',revision:'a-one',versions:['target']},
             {id:'casual/b',title:'Beta',kind:'casual',status:'built',revision:'b-one',versions:['target']}]};
           const data={running:[],results:[]};
           const makeView=()=>({mode:'matchups',format:'Constructed',deck:'casual/a',token:routeToken,
@@ -61,18 +61,15 @@ class MatchupSelectedSummaryUiTests(unittest.TestCase):
           assert.equal(host.querySelectorAll('[data-run]').length,0);assert.equal(writes,0);
         """)
 
-    def test_built_play_now_context_requires_an_available_owned_list(self):
+    def test_old_built_version_does_not_change_the_selected_simulation_list(self):
         self.run_js(r"""
-          for(const [status,built,versions,expected,words] of [
-            ['built','owned',['target','owned'],'owned','Alternative list'],
-            ['built','owned',['target'],'target','Planned list'],
-            ['idea','owned',['target','owned'],'target','Planned list'],
-            ['built','target',['target','owned'],'target','Planned list']]){
-            Object.assign(library.decks[0],{status,built_version:built,versions});view=makeView();const calls=[];
-            api=async url=>{calls.push(url);return isField(url)?field('casual/a',expected):{tests:[]};};
+          for(const [status,built,archived] of [['built','owned',true],['built','owned',false],
+            ['idea',null,true],['built','target',true]]){
+            Object.assign(library.decks[0],{status,built_version:built,legacy_alternative:archived});view=makeView();const calls=[];
+            api=async url=>{calls.push(url);return isField(url)?field():{tests:[]};};
             const host=mount();await muRefreshSelectedSummary(view);await settle();
-            assert.equal(calls.length,2);assert(calls.every(url=>params(url).get('version')===expected));
-            assert(host.textContent.includes(words));assert(host.textContent.includes('No tests of this list yet'));
+            assert.equal(calls.length,2);assert(calls.every(url=>params(url).get('version')==='target'));
+            assert(host.textContent.includes('Planned list'));assert(host.textContent.includes('No tests of this list yet'));
           }
           assert.equal(writes,0);
         """)
@@ -90,8 +87,8 @@ class MatchupSelectedSummaryUiTests(unittest.TestCase):
           library.decks[0].revision='a-two';mount();await muRefreshSelectedSummary(view);await settle();assert.equal(calls.length,6);
           library.decks_revision='library-two';mount();await muRefreshSelectedSummary(view);await settle();assert.equal(calls.length,8);
           Object.assign(library.decks[0],{status:'built',built_version:'owned'});
-          host=mount();await muRefreshSelectedSummary(view);await settle();assert.equal(calls.length,10);
-          assert(calls.slice(-2).every(url=>params(url).get('version')==='owned'));assert(host.textContent.includes('Alternative list'));
+          host=mount();await muRefreshSelectedSummary(view);await settle();assert.equal(calls.length,8);
+          assert(calls.every(url=>params(url).get('version')==='target'));assert(host.textContent.includes('Planned list'));
         """)
 
     def test_pending_read_is_reused_by_a_same_context_redraw(self):

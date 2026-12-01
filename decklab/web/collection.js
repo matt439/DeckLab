@@ -399,12 +399,10 @@ function setCollectionBusy(cv, busy, shown = null) {
   refreshKeyboardHints();
 }
 
-/** Say what happened (and toast it); stale: a save's stale_tables, the decks' tables it left out of date
- * (library-tables.js's line, linking to the Decks page's list). */
-function colSay(cv, words, stale) {
+function colSay(cv, words) {
   clear(cv.message);
   if (!words) return;
-  add(cv.message, [el("p", { text: words }), staleTablesNote(stale)]);
+  cv.message.append(el("p", { text: words }));
   toast(words);
 }
 
@@ -464,19 +462,19 @@ function colChanged(cv, answer, words, filing = null) {
   if (!colActive(cv)) { if (words && state.profile?.id === cv.profile) toast(words); return; }
   if (cv.kind === "rows") {
     drawColRowList(cv);
-    colSay(cv, words, answer && answer.stale_tables);
+    colSay(cv, words);
     if (words) colChangeLink(cv);
     if (filing) add(cv.message, [colFilingGuide(cv, filing)]);
     setCollectionBusy(cv, false);
     return;
   }
-  colReload(cv, words, answer && answer.stale_tables, filing, true);
+  colReload(cv, words, filing, true);
 }
 
 /** Load the view again from the server, then say what happened there: the Find cards counts, or the Card
  * list after an import, come from the server. */
-function colReload(cv, words, stale, filing = null, changed = false) {
-  state.colNotice = { space: cv.space, profile: cv.profile, words, stale, filing, changed };
+function colReload(cv, words, filing = null, changed = false) {
+  state.colNotice = { space: cv.space, profile: cv.profile, words, filing, changed };
   route();
 }
 
@@ -485,7 +483,7 @@ function colTakeNotice(cv) {
   const notice = state.colNotice;
   state.colNotice = null;
   if (notice && notice.space === cv.space && (!notice.profile || notice.profile === cv.profile) && notice.words) {
-    colSay(cv, notice.words, notice.stale);
+    colSay(cv, notice.words);
     if (notice.changed) colChangeLink(cv);
     if (notice.filing) add(cv.message, [colFilingGuide(cv, notice.filing)]);
   }
@@ -1061,7 +1059,7 @@ async function applyImport(ctx, skipProblems) {
     invalidateLibrary();
     const words = `Imported ${plural(added.cards || 0, "card")} (${plural(added.rows || 0, "row")}).`
       + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "") + colImportExcludedWords(answer) + scanRate;
-    if (here && !document.querySelector("dialog[open]")) colReload(cv, words, answer.stale_tables, colFilingSnapshot(answer, cv), true);
+    if (here && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true);
     else if (state.profile?.id === cv.profile) toast(words);
   } catch (error) {
     if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed) return;

@@ -36,7 +36,7 @@ SETUP = r"""
     summary: 'Cancel cards', changes: ['Mark cards cancelled'], record: {seller: pending.seller,
       ordered_on: pending.ordered_on, notes: pending.notes, sources: pending.sources}, checks: [],
     queue_restoration: {known: true, offered: [queueRow], restored: [queueRow], warnings: []},
-    tables: {written: [{id: 'casual/otters', title: 'Otters'}], skipped: [], error: null}, warnings: []};
+    warnings: []};
   const requests = [], messages = [], sheets = [];
   let refreshes = 0;
   route = () => {refreshes++;}; toast = words => messages.push(words);
@@ -111,8 +111,7 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
     def test_remove_requires_reason_restores_without_opt_out_and_applies_only_token(self):
         self.run_js(r"""
           respond = async path => ({...previewAnswer, component: undefined, action: 'remove', removed: true,
-            summary: 'Remove mistaken order', saved: !path.endsWith('/preview'), warnings: ['Keep this saved warning'],
-            tables: {...previewAnswer.tables, error: 'One deck table needs review'}});
+            summary: 'Remove mistaken order', saved: !path.endsWith('/preview'), warnings: ['Keep this saved warning']});
           const sheet = openRemove();
           assert.equal(sheet.body.querySelector('[data-order-change-field=restore_queue]'), null);
           action(sheet, 'Preview change').click(); await settle(); assert.equal(requests.length, 0);
@@ -123,12 +122,12 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
           same(applyRequests()[0], ['/api/shopping/order/change/apply', {profile: 'matt', preview: 'signed-cancel'}]);
           assert.equal(applyRequests().length, 1); assert(!sheet.closed); assert.equal(refreshes, 0);
           assert(sheet.body.textContent.includes('Opt')); assert(sheet.body.textContent.includes('Keep this saved warning'));
-          assert(sheet.body.querySelectorAll('a').some(link => link.textContent === 'Availability needs updating'));
+          assert(!sheet.body.textContent.includes('Availability needs updating'));
           action(sheet, 'Done').click(); await settle(); flushTimers(); await settle();
           assert(sheet.closed); assert.equal(refreshes, 1);
         """)
 
-    def test_cancel_preview_shows_exact_restored_rows_warnings_and_table_effects(self):
+    def test_cancel_preview_shows_exact_restored_rows_warnings(self):
         self.run_js(r"""
           respond = async () => ({...previewAnswer, queue_restoration: {...previewAnswer.queue_restoration,
             warnings: ['Review this recorded queue restoration']}, warnings: ['Check delivery status first']});
@@ -138,7 +137,7 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
           for (const text of ['2 x Opt for Otters', 'Exact: DOM 60', 'Waiting for stock', 'Part cards: cancelled',
                               'Review this recorded queue restoration', 'Check delivery status first'])
             assert(preview.includes(text), text);
-          assert(sheet.body.querySelectorAll('a').some(link => link.getAttribute('href') === deckHref('casual/otters')));
+          assert(!sheet.body.textContent.includes('Deck tables'));
           assert.equal(applyRequests().length, 0); assert(action(sheet, 'Cancel part'));
         """)
 

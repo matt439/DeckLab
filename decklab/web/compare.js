@@ -3,7 +3,7 @@
  * sources, and their card types and roles. It reads each deck as its own page does (GET /api/deck, the viewer's rights),
  * so a deck the viewer may not see answers as missing and the page shows that instead. Read-only: nothing here
  * changes either deck. The way in is a deck page's More, "Compare with…" (openCompareChooser), which lists the
- * decks the viewer sees (GET /api/decks) and, for a deck with both lists, its own other list.
+ * other decks the viewer sees (GET /api/decks), saved revisions and published precons.
  *
  * Below the stats, list differences count cards by name within each section and label listed printings separately.
  * Then the cards both lists use (compareShared: GET /api/compare/shared, whose copies the pool can
@@ -15,44 +15,45 @@
 // The card types in the order the Analysis tab lists them (lib/stats _types).
 const COMPARE_TYPES = ["creature", "instant", "sorcery", "artifact", "enchantment", "planeswalker", "battle", "land"];
 
-/** The compare page's address: deck a's list av against deck b's list bv. */
-function compareHref(a, b, av = "target", bv = "target") {
-  const q = new URLSearchParams({ a, b });
-  if (av === "owned") q.set("av", "owned");
-  if (bv === "owned") q.set("bv", "owned");
-  return `#/compare?${q}`;
+/** Compare two current lists. Historical addresses carry their numbered revision as well. */
+function compareHref(a, b) {
+  return `#/compare?${new URLSearchParams({ a, b })}`;
 }
 
 function showCompare(params, token) {
-  const a = compareSideParams(params, "a"), b = compareSideParams(params, "b");
-  const intrinsic = [a,b].some(side => side.revision || side.precon);
-  load([compareSideUrl(a, intrinsic), compareSideUrl(b, intrinsic)], token, (sides) => compareDraw(sides),
-    { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
+  const sides = ["a", "b"].map(key => compareSideParams(params, key));
+  const archived = sides.map(side => !side.revision && !side.precon && side.version === "owned");
+  const intrinsic = archived.includes(true) || sides.some(side => side.revision || side.precon);
+  const urls = sides.map((side, index) => compareSideUrl(archived[index] ? { ...side, version: "target" } : side, intrinsic));
+  load(urls, token, decks => {
+    if (!archived.includes(true)) { compareDraw(decks); return; }
+    const links = new Map();
+    decks.forEach((deck, index) => {
+      if (archived[index]) links.set(deck.summary.id, el("a", { class: "btn",
+        href: deckHref(deck.summary.id, "target") + "&part=legacy", text: `View archive for ${deck.summary.title}` }));
+    });
+    add($("#main"), [pageHead({ title: routeH1("compare"), crumb: ["#/library", "Decks"],
+      description: "This comparison used a retired Alternative list. Open the deck to view its archive." }),
+      el("div", { class: "actions" }, [...links.values()])]);
+  }, { title: "These decks couldn't be compared", back: ["#/library", "Back to the library"] });
 }
 
 /** Short column labels for the whole comparison. The heads retain full titles, dates and list choices. */
-function compareLabels(sides, sameDeck) {
+function compareLabels(sides) {
   const labels = sides.map(data => {
     if (data.comparison?.kind === "revision") return `Revision ${data.comparison.revision}`;
     if (data.comparison?.kind === "precon") return "Published precon";
     if (sides.some(compareBaseline)) return "Current list";
-    return sameDeck ? listName(data.version) : data.summary.title;
+    return data.summary.title;
   });
   return labels[0].toLowerCase() === labels[1].toLowerCase() || labels.some(label => label.length > 20)
     ? ["List A", "List B"] : labels;
 }
 
-/** Whether the sides are one deck's two lists (a pairing's halves in either order count as one deck); one list
- * against itself isn't, so its sides keep the deck's title. */
-function compareTwoLists(a, b) {
-  return ![a,b].some(compareBaseline) && sameDeckId(a.summary.id) === sameDeckId(b.summary.id) && a.version !== b.version;
-}
-
 function compareDraw(sides) {
   const [a, b] = sides;
-  const sameDeck = compareTwoLists(a, b);
-  const labels = compareLabels(sides, sameDeck);
-  setTitle(sameDeck ? `${a.summary.title}: its two lists` : `${a.summary.title} and ${b.summary.title}`);
+  const labels = compareLabels(sides);
+  setTitle(`${a.summary.title} and ${b.summary.title}`);
   // The card names this page shows open the card viewer with the two lists' cards.
   state.cards = new Map();
   for (const d of sides) {
@@ -71,7 +72,7 @@ function compareDraw(sides) {
         "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
         anchor ? { label: "Compare with another deck…", onclick: () => openCompareChooser(anchor) } : null] }),
-    el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sameDeck, sides, i))),
+    el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sides, i))),
     warningsBox(compareNotes(sides, labels), "About these stats"),
     typeof preconUpgradePanel === "function" ? preconUpgradePanel(sides) : null,
     compareBrief(sides, labels),
@@ -80,27 +81,27 @@ function compareDraw(sides) {
     compareColours(sides, labels),
     compareTypes(sides, labels),
     compareDifferences(sides, labels),
-    baseline ? null : compareShared(sides, labels, sameDeck),
+    baseline ? null : compareShared(sides, labels),
     baseline ? null : compareHeadToHead(sides)]);
   drawCharts();
 }
 
 /** A side's head: its colours, its title (a link to its page), its format, list and card counts. */
-function compareHead(data, label, sameDeck, sides = null, index = 0) {
+function compareHead(data, label, sides, index) {
   const s = data.summary;
-  const title = compareBaselineLabel(data) || (sameDeck ? `${s.title}: ${listName(data.version)}` : s.title);
+  const title = compareBaselineLabel(data) || s.title;
   const colours = data.stats_unknown ? null : deckColourPieces(Array.isArray(s.colors) ? s.colors : deckPageColours(data));
   const { main, side } = compareCounts(data);
   const facts = [data.comparison?.kind === "revision" ? s.title : null,
-    s.format, data.comparison?.kind === "precon" || sameDeck ? null : listName(data.version),
+    s.format, data.comparison?.kind === "revision" ? listName(data.version) : null,
     plural(main, "card"), side ? `${num(side)} in the sideboard` : null].filter(Boolean);
   return el("div", { class: "compare-head" },
-    label !== title && !sameDeck ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
+    label !== title ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
     data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
       : el("a", { class: "compare-title", href: data.comparison?.kind === "revision"
         ? `#/history?id=${encodeURIComponent(s.id)}&v=${data.version}` : deckHref(s.id, data.version),
       text: title }),
-    el("p", { class: "compare-facts", text: facts.join(" · ") }), sides ? compareVersionLinks(sides, index) : null);
+    el("p", { class: "compare-facts", text: facts.join(" · ") }), compareVersionLinks(sides, index));
 }
 
 /** The list's cards: {main: the commander and main deck, side: the sideboard}. */
@@ -389,16 +390,16 @@ function compareFetch(host, path, what, draw) {
 
 /** The cards both lists use (basic lands left out), each list's copies, and, for a viewer the server gives
  * counts (one who may see the space's collection), the copies free for both against what both need. */
-function compareShared(sides, labels, sameDeck) {
+function compareShared(sides, labels) {
   const [a, b] = sides;
   const q = new URLSearchParams({ a: a.summary.id, av: a.version, b: b.summary.id, bv: b.version });
   const host = el("div", { class: "compare-shared" });
   compareFetch(host, `/api/compare/shared?${q}`, "The cards both lists use",
-    (answer) => compareSharedParts(answer, labels, sameDeck));
+    (answer) => compareSharedParts(answer, labels));
   return comparePart("h-compare-shared", "Cards both use", host);
 }
 
-function compareSharedParts(answer, labels, sameDeck) {
+function compareSharedParts(answer, labels) {
   const cards = answer.cards || [];
   const counts = answer.counts === true;
   const notes = [answer.why_no_counts, ...(answer.warnings || [])].filter(Boolean);
@@ -546,10 +547,7 @@ function compareChoiceList(choices, target) {
 
 function drawCompareChoices(sheet, data, answer) {
   const s = data.summary;
-  const other = data.version === "owned" ? "target" : "owned";
-  const own = (data.versions || []).includes(other)
-    ? [{ id: s.id, title: `${s.title}: its ${listName(other, true)}`, colors: s.colors, version: other }] : [];
-  const choices = [...own, ...compareSorted(answer.decks).filter((d) => d.id !== s.id)];
+  const choices = compareSorted(answer.decks).filter(d => d.id !== s.id);
   const token = routeToken, profile = state.profile;
   const precon = el("button", { type: "button", class: "btn", text: "Compare with a published precon…", onclick: () => {
     if (!sheet.closed && token === routeToken && profile === state.profile && sheet.body.contains(precon)
@@ -558,6 +556,6 @@ function drawCompareChoices(sheet, data, answer) {
   add(clear(sheet.body), [el("p", { class: "sub", text: `Show ${s.title}'s stats beside another list's.` }), precon,
     /^(?:[a-z0-9-]+\/)?(?:casual|commander)\//.test(s.id) ? el("a", { class: "btn btn-quiet",
       href: `#/history?id=${encodeURIComponent(s.id)}&v=${data.version || "target"}`, text: "Choose a revision from History" }) : null,
-    choices.length ? compareChoiceList(choices, (d) => ({ href: compareHref(s.id, d.id, data.version, d.version || "target") }))
+    choices.length ? compareChoiceList(choices, (d) => ({ href: compareHref(s.id, d.id) }))
       : emptyBox("There's no other saved deck to compare it with yet.")]);
 }

@@ -328,12 +328,6 @@ class ComponentTests(unittest.TestCase):
         self.assertRegex(re.search(r"^\.note \{([^}]*)\}", css, re.M).group(1), r"background: var\(--warn-soft\)")
         self.assertEqual([sel.strip() for sel in re.findall(r"([^\n{}]*)\{[^}]*var\(--info-soft\)", css)],
                          [".chip-info, .status-info"])
-        # The out-of-date panels are the refresh kind.
-        for name, cls in (("library-tables.js", "box box-stale lib-tables"), ("editor-screen.js", "box box-stale banner saved-stale"),
-                          ("editor-deckpage.js", "box box-stale stale-own")):
-            with self.subTest(script=name):
-                self.assertIn(f'class: "{cls}"', _text(name))
-
     def test_sizes_on_touch(self):
         css = _css("components.css")
         # A segmented track stays 44 on touch: its segments fill it (no inset), rather than growing it to 50.

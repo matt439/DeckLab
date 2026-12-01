@@ -27,7 +27,34 @@ def seed_evaluation(fixture):
 
     magic = fixture.root / "magic"
     path = magic / f"decks/{COMMANDER}.md"
-    deck = decks.parse_deck(path.read_bytes(), "woodland-council", "commander")
+    legacy = """## Substitutes
+
+Use Opt while looking for a spare Harmonize.
+
+### Owned-only version
+
+```
+Commander
+1 Marwyn, the Nurturer (SFT) 5
+Deck
+1 Opt (SFT) 3
+98 Forest
+```
+
+The spare is under the green divider.
+
+## Owned vs needed
+
+Market estimates on 2000-01-15.
+
+| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |
+|---|---|---|---|---|---|---|
+| Harmonize | 1 | 0 | 1 | 1.25 | 1.25 | Check the green divider. |
+| **Total to buy** | | | **1** | | **1.25** | |
+
+"""
+    archived = path.read_text(encoding="utf-8").replace("## Notes\n", legacy + "## Notes\n", 1)
+    deck = decks.parse_deck(archived.encode("utf-8"), "woodland-council", "commander")
     decks.set_field(deck, "Target bracket", "2")
     assembled.install(deck, "target", deck.target)
     recorded = [printings.PrintingLine(row.quantity, row.name, row.set, row.number)

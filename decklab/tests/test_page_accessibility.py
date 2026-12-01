@@ -46,10 +46,6 @@ class EditorTests(unittest.TestCase):
         # Identity and badge each get a full line; tools no longer consume the name's remaining width.
         self.assertIn('"card card card"', row)
         self.assertIn('"badge badge badge"', row)
-        # The list switch stays one row while it fits, and wraps its words rather than widening the page.
-        switch = _rule(css, ".edit-head .version-pick .segmented > *")
-        self.assertIn("white-space: normal", switch)
-        self.assertIn("min-width: 0", switch)
 
 
 class NamesAndLandmarksTests(unittest.TestCase):

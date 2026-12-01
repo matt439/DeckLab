@@ -101,7 +101,7 @@ def bulk_set(body):
     rows, now = ce._view(sheet)
     shown = ce._rows_json(rows)
     return {"ok": True, "sha256": now, "rows": shown, **ce._extras(space, shown),
-            "changed": summary.counts["changed"], "stale_tables": []}
+            "changed": summary.counts["changed"]}
 
 
 def capacity():

@@ -140,7 +140,7 @@ class MatchupRenameUiTests(unittest.TestCase):
           assert.equal(sheet.body.querySelector('#pick-2').value,'casual/second');
           for(const picker of sheet.body.querySelectorAll('.mu-pick')){
             const owned=picker.querySelectorAll('button').find(button=>button.textContent===listName('owned'));
-            assert.equal(owned.getAttribute('aria-pressed'),'true');
+            assert.equal(owned,undefined);
           }
           same(requests,[]);assert.equal(writes,0);
         """)

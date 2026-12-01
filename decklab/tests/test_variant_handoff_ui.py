@@ -70,6 +70,12 @@ class VariantHandoffUiTests(unittest.TestCase):
             for (const version of ['target', 'owned']) {
               location.hash = originalHash; stored.clear();
               const f = fixture(id, version); api = async path => { assert(path.includes(encodeURIComponent(id))); return f.view; };
+              if (version === 'owned') {
+                assert(!f.save); assert(!f.back);
+                assert(!vtVerdictPanel(f.page, f.data).textContent.includes('Simulate more games'));
+                assert.equal(stored.size, 0);
+                continue;
+              }
               await vtSaveChange(f.page, f.data, f.save);
               const draft = JSON.parse(stored.get(f.key));
               assert.equal(draft.sha256, 'saved-sha'); assert.equal(draft.starting, false);

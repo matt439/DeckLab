@@ -27,11 +27,11 @@ let deckScreen = null;
 
 function showDeck(params, token) {
   const id = addressDeckId(params.get("id"));
-  const version = params.get("v") === "owned" ? "owned" : "target";
   const view = deckViewOf(params);
   const omit = DECK_TEST_PARTS.includes(view.part) ? "" : "&omit=matchups";
-  load(`/api/deck?id=${encodeURIComponent(id)}&version=${version}${omit}`, token, (data) => {
+  load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
     canonicalDeckAddress(data.summary.id);
+    if (params.get("v") === "owned") history.replaceState(history.state, "", deckHref(data.summary.id) + "&part=legacy");
     drawDeck(data, view);
   });
 }
@@ -39,6 +39,7 @@ function showDeck(params, token) {
 /** Map old tab bookmarks onto the tab and section they originally opened. */
 function deckViewOf(params) {
   const requested = params.get("tab"), section = params.get("part");
+  if (params.get("v") === "owned" || section === "legacy") return { tab: "cards", filter: "all", part: "legacy" };
   let tab = "cards", part;
   if (section === "guide") part = section;
   else if (DECK_TEST_PARTS.includes(section) || section === "opening") { tab = "analysis"; part = section; }
@@ -68,11 +69,10 @@ function drawDeck(data, view = { tab: "cards", filter: "all" }) {
     savedBox(s.id),                 // editor-deckpage.js: what the save just made did (null otherwise)
     el("div", { class: "deck-top" },
       deckHeader(data),
-      data.versions.length > 1 ? versionPicker(data, screen) : null,
       warningsBox(deckWarnings(data), "Warnings")),
     tabs])]);
   selectDeckTab(screen.view.tab, { initial: true });
-  if (screen.view.part === "guide" || !state.scroll.has(location.hash)) {
+  if (["guide", "legacy"].includes(screen.view.part) || !state.scroll.has(location.hash)) {
     const section = screen.view.part ? deckPartId(screen.view.part)
       : screen.view.tab === "cards" && screen.view.filter !== "all" ? "sec-cards" : null;
     if (section) reachDeckSection(screen, section);
@@ -260,13 +260,10 @@ function deckAddress(screen) {
   if (part) params.set("part", part); else params.delete("part");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
-  for (const [v, link] of screen.versionLinks || []) {
-    link.setAttribute("href", versionHref(screen.data, v, screen.view));
-  }
   syncDeckNeighbours(screen);
 }
 
-/** Switch lists at the same destination. Cards drops a filter if the new list has no matches. */
+/** A link to the same tab or section on another deck. */
 function versionHref(data, version, {tab, filter, part}) {
   const href = deckHref(data.summary.id, version);
   const filtered = tab === "cards" && filter && filter !== "all";
@@ -317,7 +314,7 @@ function deckHeader(data) {
 
 /** Build decks' address for the list shown. */
 function deckBuildHref(data) {
-  return `#/assembly?deck=${encodeURIComponent(data.summary.id)}&version=${data.version}`;
+  return `#/assembly?deck=${encodeURIComponent(data.summary.id)}&version=target`;
 }
 
 /** The head's way to Pack decks for a collector's deck. For a deck not built yet
@@ -353,8 +350,6 @@ function deckHeadMeta(data) {
     parts.push(`${plural(s.card_count, "card")}` + (s.sideboard_count ? ` + ${s.sideboard_count} sideboard` : ""));
   }
   if (s.kind === "commander" && s.target_bracket) parts.push(`Bracket ${s.target_bracket}`);
-  if (s.built_version && data.versions.length > 1) parts.push(`Built: ${listName(s.built_version, true)}`);
-  else if (s.built_version_text) parts.push(`Built: ${s.built_version_text}`);
   if (s.sleeves && !s.kit && mayDo("see_accessories")) parts.push(`Sleeves: ${s.sleeves}`);
   if (s.halves) {
     parts.push(add(el("span", {}), s.halves.map((id, i) => [i ? " + " : "",
@@ -681,17 +676,26 @@ function cardsParts(data, screen) {
   screen.cardsHost = list;
   screen.cardsBar = el("div", { class: "toolbar deck-cards-bar" });
   redrawCards(screen);
-  // The list's own heading, for a screen reader's outline: the type groups under it are h3s (E11-S55). The
-  // switch above the tabs already shows which list it is.
+  // The list's own heading for a screen reader's outline: the type groups under it are h3s (E11-S55).
   const heading = el("h2", { class: "sr-only", text: listName(data.version) });
-  const improvements = [deckConsideringSection(data), deckEdhrecSection(data), deckSwapsSection(data)].filter(Boolean);
+  const improvements = [deckConsideringSection(data), deckEdhrecSection(data)].filter(Boolean);
   const improve = improvements.length ? el("section", { class: "deck-section", "aria-labelledby": "h-improve" },
     el("h2", { id: "h-improve", text: "Improve deck" }), improvements) : null;
   const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, lines]) => lines));
   return [availabilityBanner(data, screen), heading, screen.cardsBar, list, guideSection(data),
+    legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
     keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, deckAssemblySection(data),
     deckTokensChip(data), deckKit(data), productStorageSection(data),
-    improve, tokensSection(data), ownedSection(data)];
+    improve, tokensSection(data), ownedSection(data),
+    archivedTableSection(data.archived_table)];
+}
+
+/** Read the original notes and prices on Cards and in a selected historical revision. */
+function archivedTableSection(text) {
+  return text ? el("details", { class: "deck-section" },
+    el("summary", { text: "Archived availability table" }),
+    el("p", { class: "sub", text: "The counts, prices and notes below were saved with this revision." }),
+    el("pre", { class: "archived-table", text })) : null;
 }
 
 /** The remembered List or Pictures choice; the first time, pictures where the screen is wide. */

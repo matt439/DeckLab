@@ -25,8 +25,7 @@ class ShoppingProductInteractionTests(unittest.TestCase):
           const writes = [];
           const productAnswer = body => ({...previewAnswer, summary: "Correct the pending product",
             component: {id: "precon", kind: "product", extra_copies: false, product: {...product, ...body.values}},
-            checks: [{component: "precon", checks: ["Inspect the tokens"]}],
-            tables: {written: [{id: "casual/elves", title: "Elves"}], skipped: [], error: null}});
+            checks: [{component: "precon", checks: ["Inspect the tokens"]}]});
           apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? productAnswer(body) : {saved: true};};
         """ + scenario)
 
@@ -42,7 +41,7 @@ class ShoppingProductInteractionTests(unittest.TestCase):
             values: {name: "Correct precon", format: "", status: "ordered"}});
           const preview = sheet.body.querySelector(".shop-order-preview");
           for (const text of ["Correct precon", "Not recorded", "ordered", product.notes, "Llanowar Elves", "227",
-              product.rows[0].notes, "Inspect the tokens", "Elves"]) assert(preview.textContent.includes(text), text);
+              product.rows[0].notes, "Inspect the tokens"]) assert(preview.textContent.includes(text), text);
           action(sheet, "Save change").click(); await settle();
           same(writes[1], ["/api/shopping/order/change/apply", {preview: "signed-change"}]); assert(sheet.closed);
           assert.equal(product.name, "Old precon"); assert.equal(product.format, "Commander");

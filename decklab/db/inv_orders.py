@@ -23,7 +23,7 @@ has the operations and their rules):
   python -m decklab.db order merge ID OTHER... [--rename OTHER:COMPONENT=NEW]... [--notes T] -m MSG
   python -m decklab.db order extra-copies ID COMPONENT [--undo] -m MSG
   python -m decklab.db product add STEM --order ID (--csv FILE | --from-mtgjson FILE [--no-bonus-cards])
-                       [--name N] [--format F] [--status ordered|preordered] [--notes T] -m MSG
+                       [--name N] [--format F] [--status ordered|preordered] [--notes T] [--extra-copies] -m MSG
   python -m decklab.db product set-intact STEM yes|no -m MSG
   python -m decklab.db product kit STEM [--json]
   python -m decklab.db product set-kit STEM --expect SHA [--sleeves ID|none] [--deck-box ID|none]
@@ -75,41 +75,26 @@ and status, and the OTHER records go. A component whose id ID already has needs 
 OTHER:COMPONENT=NEW. The orders must share a seller and have nothing received yet; their sources
 are combined and their notes joined (--notes replaces them), and their recorded fulfilment history
 moves with the components, so a later cancel or remove still restores the right queue copies.
-Each payload keeps its file, so the deck tables' "on the way (order <file>)" labels don't change. Historical
+Each payload keeps its file, so its "on the way (order <file>)" labels don't change. Historical
 orders without recorded fulfilment history require manual queue review; no copies are inferred.
 
 `order extra-copies ID COMPONENT` marks a pending cards or product component as extra copies of
 printings already owned (a second copy of a printing in the collection), as one sentence in the
 record's audit_notes ("Extra copies of owned printings: cards."); --undo takes it off again.
-Without it, a pending component whose every printing is already in the collection makes the pool
-warn that it may have been merged without a receipt, which stops every deck table refresh and
-receipt (pool.py's module docstring). `order add --extra-copies COMPONENT` marks one in the same
-change, for an order known to be for more copies of owned printings (instead of --force).
+A newly pending component already covered by the collection needs an explicit extra-copies
+mark, or --force to record it while keeping the possible duplicate warning.
+This distinguishes additional purchases from cards already merged without a receipt.
+`order add --extra-copies COMPONENT` records that intent alongside a new order.
 
 A watchlist row is selected by NAME, NAME@FOR (its "for" column) or #N (its number in
 `watchlist list`). `watchlist list --csv` prints the whole list as CSV: edit a copy (in the
 scratchpad, never magic/) with a shop check's prices and `watchlist apply --csv` it in one change.
 
 Each write is one change (the audit trail's change set by "claude", or --actor PROFILE, from the command line, with
-the -m message and a removal's --reason). --dry-run shows what a write would do without saving it. A write
-that changes what decks count as on the way or in use (order add, edit, split, cancel and
-extra-copies, product add and set-intact: their kinds are registered with refresh=True) refreshes the deck tables in
-the same change (inventory/refresh.py's in_op) and says which it changed; a refresh that fails
-leaves the decks as they were and the change saved (exit 3).
---no-check skips the printing and finish checks; card names are still checked against the card
-index whenever it's there (a name it doesn't know stops every deck's table refresh), and only
-with no index at all do the rows go in unchecked, with a note.
+the -m message and a removal's --reason). --dry-run shows what a write would do without saving it. Deck availability uses the current inventory.
+--no-check skips printing and finish checks. Card names are checked whenever an index is available.
 
-Before such a write (and its --dry-run) the deck tables' refresh is planned on what the change
-would make (the change's own preview), as a receipt's preview plans it: a change after which
-they couldn't be refreshed (a product kept intact with no deck lists, a pending payload whose
-every card is already in the collection and that isn't marked as extra copies) is refused, since an incomplete pool refuses every
-receipt, unless --force is given, which saves it with the deck tables' refresh skipped. It isn't
-refused when the tables can't be refreshed before the change either.
-
-Exit codes as the other commands: 0 done (or nothing to change), 1 refused, 2 the database
-can't be reached, 3 saved, but the deck tables couldn't be refreshed (stderr says why; as
-receive's).
+Exit codes: 0 done or previewed, 1 refused, 2 database unavailable.
 """
 import csv
 import io
@@ -120,7 +105,6 @@ from pathlib import Path
 from decklab.db import cli_actor
 from decklab.lib.inventory.model import QUEUE_FIELDS
 
-FOLLOW_UP_FAILED = 3            # saved, but the deck tables' refresh didn't finish
 # The watchlist columns the set command's flags change ("for" is --for).
 QUEUE_FLAGS = {"name": "name", "set": "set_code", "collector_number": "number", "finish": "finish",
                "quantity": "quantity", "for": "for_deck", "printing": "printing", "listed_aud": "listed_aud",
@@ -145,7 +129,7 @@ def register(sub):
     sp.set_defaults(func=order_show)
 
     sp = _write(actions, "add", "Record a new order: its record, payloads, product and the watchlist rows it "
-                                "fulfils, in one change.", order_add, refreshes=True)
+                                "fulfils, in one change.", order_add)
     sp.add_argument("--record", metavar="RECORD.json", help="the record's fields as JSON (see the module help)")
     sp.add_argument("--id", help="the order id (YYYY-MM-DD-topic)")
     sp.add_argument("--seller")
@@ -173,8 +157,7 @@ def register(sub):
                     help="mark a cards or product component as extra copies of printings already owned (repeat)")
     sp.add_argument("--no-check", action="store_true", help="don't check printings against the card index")
 
-    sp = _write(actions, "edit", "Replace a pending cards or tokens component's rows (same totals).", order_edit,
-                refreshes=True)
+    sp = _write(actions, "edit", "Replace a pending cards or tokens component's rows (same totals).", order_edit)
     sp.add_argument("order")
     sp.add_argument("component")
     sp.add_argument("--csv", required=True, metavar="FILE", help="the component's rows, in its columns")
@@ -201,7 +184,7 @@ def register(sub):
                       help="drop check N, added by mistake (nothing is recorded as verified)")
 
     sp = _write(actions, "split", "Move part of a pending component to a new pending component of the order.",
-                order_split, refreshes=True)
+                order_split)
     sp.add_argument("order")
     sp.add_argument("component")
     sp.add_argument("--new-id", required=True, help="the new component's id")
@@ -215,14 +198,14 @@ def register(sub):
                     help="check N goes to both, as every check not moved or kept does (repeat)")
 
     sp = _write(actions, "cancel", "Cancel a pending component (cards, tokens or product).", order_cancel,
-                reason=True, refreshes=True)
+                reason=True)
     sp.add_argument("order")
     sp.add_argument("component")
     sp.add_argument("--restore-queue", action="store_true",
                     help="return its recorded fulfilled copies to the queue (historical orders need manual review)")
 
     sp = _write(actions, "remove", "Remove an unreceived order entered by mistake and restore its recorded queue copies.",
-                order_remove, reason=True, refreshes=True)
+                order_remove, reason=True)
     sp.add_argument("order")
 
     sp = _write(actions, "merge", "Combine orders the shop sent as one shipment into one order, so the "
@@ -235,7 +218,7 @@ def register(sub):
 
     sp = _write(actions, "extra-copies", "Mark a pending cards or product component as extra copies of printings "
                                          "already owned, so the pool doesn't warn that it may have been merged "
-                                         "without a receipt (--undo: unmark it).", order_extra_copies, refreshes=True)
+                                         "without a receipt (--undo: unmark it).", order_extra_copies)
     sp.add_argument("order")
     sp.add_argument("component")
     sp.add_argument("--undo", action="store_true", help="take the mark off again")
@@ -244,9 +227,10 @@ def register(sub):
                        description="The sealed products.")
     actions = p.add_subparsers(dest="action", required=True, metavar="action")
     sp = _write(actions, "add", "Add a product (card list, status row, component) to an existing order.",
-                product_add, refreshes=True)
+                product_add)
     sp.add_argument("stem", help="the product's id (its stem, such as fdc-wretched-ranks)")
     sp.add_argument("--order", required=True, help="the order it belongs to")
+    sp.add_argument("--extra-copies", action="store_true", help="confirm additional copies of owned printings")
     sp.add_argument("--csv", metavar="FILE", help="the product's card list")
     sp.add_argument("--from-mtgjson", metavar="FILE",
                     help="instead of --csv, fill its list from MTGJSON's deck or Secret Lair drop FILE, "
@@ -260,7 +244,7 @@ def register(sub):
     sp.add_argument("--no-check", action="store_true",
                     help="don't refuse it when there's no card index (names are checked when there is)")
     sp = _write(actions, "edit", "Correct supplied fields or replace the card list of a pending product.",
-                product_edit, refreshes=True)
+                product_edit)
     sp.add_argument("stem", help="the existing product's id")
     sp.add_argument("--csv", metavar="FILE", help="replace its complete card list")
     sp.add_argument("--name", help="the product's display name (empty clears it)")
@@ -269,8 +253,7 @@ def register(sub):
     sp.add_argument("--notes", help="the notes of its status (empty clears them)")
     sp.add_argument("--no-check", action="store_true",
                     help="don't refuse it when there's no card index (names are checked when there is)")
-    sp = _write(actions, "set-intact", "Keep an owned product intact (yes) or break it up (no).", product_intact,
-                refreshes=True)
+    sp = _write(actions, "set-intact", "Keep an owned product intact (yes) or break it up (no).", product_intact)
     sp.add_argument("stem")
     sp.add_argument("intact", choices=("yes", "no"))
 
@@ -333,15 +316,16 @@ def register(sub):
     sp.add_argument("--csv", required=True, metavar="FILE")
 
 
-def _write(actions, name, help_text, func, reason=False, refreshes=False):
+def _write(actions, name, help_text, func, reason=False):
     sp = actions.add_parser(name, help=help_text, description=help_text)
     sp.add_argument("-m", "--message", required=True, help="what this change does, for the audit trail")
     cli_actor.add_argument(sp)
     if reason:
         sp.add_argument("--reason", required=True, help="why, for the audit trail")
-    if refreshes:
+    if func in (order_add, order_edit, order_split, order_cancel, order_remove, order_extra_copies,
+                product_add, product_edit, product_intact):
         sp.add_argument("--force", action="store_true",
-                        help="save it even when the deck tables couldn't be refreshed afterwards")
+                        help="allow a possible duplicate of owned printings while keeping the warning")
     sp.add_argument("--dry-run", action="store_true", help="show what it would do; save nothing")
     sp.set_defaults(func=func)
     return sp
@@ -417,82 +401,29 @@ def read_queue_csv(path):
         raise ValueError(f"{path}: {e}") from None
 
 
-def _run(args, op, refresh=False):
-    """Apply op (or preview it with --dry-run) and say what happened. refresh: op's kind refreshes
-    the deck tables in the same change (registered with refresh=True); say how that went, and
-    refuse a change after which they couldn't be refreshed unless --force (which skips the
-    refresh)."""
+def _run(args, op):
+    """Apply or preview one audited inventory change."""
     if not isinstance(args.message, str) or not args.message.strip():
         raise ValueError("-m needs a message saying what this change does.")
     inventory = _ops()
     actor = cli_actor.resolve(args)
-    from decklab.lib.inventory import changes
+    from decklab.lib.inventory import changes, orders
     if op.kind in CHECKED:
         _load_index()
-    force = bool(refresh and getattr(args, "force", False))
-    if refresh and not force:
-        problem = _refresh_refusal(inventory, op)
-        if problem:
-            _say(f"Refused: after this change the deck tables couldn't be refreshed, and every receipt would be "
-                 f"refused until it's put right: {problem}")
-            _say("Fix the change, or add --force to save it anyway.")
-            return 1
+    op = orders.check_pending(op, force=getattr(args, "force", False))
     if args.dry_run:
-        before = inventory.current()
-        after, summary = inventory.preview(op, refresh=not force)
+        with inventory.pinned():
+            before = inventory.current()
+            after, summary = inventory.preview(op)
         _report(summary, preview=True)
         touched = changes.changed_labels(before, after)
         print("Dry run: nothing saved." + (" It would change:" if touched else " Nothing would change."))
         for words in touched:
             print(f"  {words}")
-        if force:
-            _say_forced(saved=False)
-        elif refresh:
-            error = ((summary.extra or {}).get("tables") or {}).get("error")
-            if error:
-                _say(f"Note: the deck tables wouldn't be refreshed: {error}")
         return 0
-    _, summary = inventory.apply(op, actor, args.message, reason=getattr(args, "reason", None),
-                                 refresh=not force)
+    _, summary = inventory.apply(op, actor, args.message, reason=getattr(args, "reason", None))
     _report(summary, link_removed=op.kind == "order.remove")
-    if force:
-        _say_forced(saved=True)
-    elif refresh and not say_tables((summary.extra or {}).get("tables")):
-        return FOLLOW_UP_FAILED
     return 0
-
-
-def _say_forced(saved):
-    """Say that --force skipped the deck tables' refresh (the change is saved all the same: exit 0)."""
-    were = "weren't" if saved else "wouldn't be"
-    _say(f"Note: --force: the deck tables {were} refreshed, so some may be stale.")
-    _say("  Update them with Update all on the Decks page's Tables out of date list (or python -m decklab.db "
-         "deck tables --apply) once the pool is put right.")
-
-
-def _refresh_refusal(inventory, op):
-    """Why the deck tables couldn't be refreshed after op (the error of the refresh inside op's
-    preview, as a receipt's preview plans them), or None. None too when they can't be refreshed
-    now in the spaces op touches (refresh.plan_refresh on the inventory as it is): a change can't
-    make that worse, and it may be the one that puts it right; and None while the backend can't
-    save deck texts."""
-    try:
-        from decklab.lib import decks
-        from decklab.lib.inventory import changes, refresh
-    except ImportError:
-        return None
-    failures = (OSError, ValueError, RuntimeError, decks.DeckFileError, inventory.StateError)
-    before = inventory.current()
-    after, summary = inventory.preview(op)      # refused as apply would refuse it
-    error = ((summary.extra or {}).get("tables") or {}).get("error")
-    if error in (None, inventory.DECK_SAVES_PAUSED):
-        return None
-    try:
-        with inventory.pinned(before):
-            refresh.plan_refresh(refresh.spaces_of(changes.changed_paths(before, after)))
-    except failures:
-        return None
-    return error
 
 
 # The operations that check names and printings against the card index (loaded before the
@@ -544,29 +475,6 @@ def _queue_notes(queue, preview=False):
                  "(--quantity) or watchlist set --add.")
     for warning in queue.get("warnings") or []:
         _say(f"Note: {warning}")
-
-
-def say_tables(result):
-    """Say how the deck tables' refresh inside a change went (refresh.in_op's
-    Summary.extra["tables"]: {written, skipped, error}); False when they couldn't be
-    refreshed (the change itself is saved either way, the tables left on the Decks page's
-    Tables out of date list). No outcome at all (the change changed nothing) is True."""
-    if not isinstance(result, dict):
-        return True
-    if result.get("error"):
-        _say(f"Note: the change is saved, but the deck tables weren't refreshed: {result['error']}")
-        _say("  Update them with Update all on the Decks page's Tables out of date list (or python -m decklab.db "
-             "deck tables --apply) once that's fixed.")
-        return False
-    written = result.get("written") or []
-    if written:
-        print(f"Deck tables refreshed: {', '.join(item.get('title') or item.get('id', '') for item in written)}")
-    for item in result.get("skipped") or []:
-        why = {"changed": "the change rewrote it itself",
-               "kit": "its Sleeves or Deck box would change"}.get(item.get("why"), item.get("why"))
-        _say(f"Note: {item.get('title') or item.get('id')}'s table wasn't refreshed ({why}); the Decks page's "
-             "Tables out of date list has it.")
-    return True
 
 
 def _fields(record_path):
@@ -762,7 +670,7 @@ def order_add(args):
         params["product"] = product
     if checks:
         raise ValueError(f"--check names no component of this order: {', '.join(sorted(checks))}")
-    return _run(args, _ops().Op("order.add", params), refresh=True)
+    return _run(args, _ops().Op("order.add", params))
 
 
 def order_edit(args):
@@ -771,8 +679,7 @@ def order_edit(args):
     c = next((c for c in (o.components if o else ()) if c.id == args.component), None)
     rows = read_tokens(args.csv) if c is not None and c.kind == "tokens" else read_cards_exact(args.csv)
     return _run(args, _ops().Op("order.edit", {"order": args.order, "component": args.component, "rows": rows,
-                                               "check_cards": not args.no_check}),
-                refresh=True)
+                                               "check_cards": not args.no_check}))
 
 
 def order_record(args):
@@ -816,8 +723,7 @@ def order_split(args):
     return _run(args, _ops().Op("order.split", {"order": args.order, "component": args.component,
                                                 "new_id": args.new_id, "take": take,
                                                 "move_checks": args.move_check, "copy_checks": args.copy_check,
-                                                "keep_checks": args.keep_check}),
-                refresh=True)
+                                                "keep_checks": args.keep_check}))
 
 
 def order_cancel(args):
@@ -825,16 +731,15 @@ def order_cancel(args):
     o = inv.order(args.order)
     c = next((c for c in (o.components if o is not None else ()) if c.id == args.component), None)
     code = _run(args, _ops().Op("order.cancel", {"order": args.order, "component": args.component,
-                                                 "reason": args.reason, "restore_queue": args.restore_queue}),
-                refresh=True)
-    if not args.dry_run and c is not None and c.kind != "product" and code in (0, FOLLOW_UP_FAILED):
+                                                 "reason": args.reason, "restore_queue": args.restore_queue}))
+    if not args.dry_run and c is not None and c.kind != "product" and code == 0:
         _cancel_notes(c.path)
     return code
 
 
 def order_remove(args):
     return _run(args, _ops().Op("order.remove", {"order": args.order, "reason": args.reason,
-                                                  "restore_queue": True}), refresh=True)
+                                                  "restore_queue": True}))
 
 
 def order_merge(args):
@@ -851,8 +756,7 @@ def order_merge(args):
 
 def order_extra_copies(args):
     return _run(args, _ops().Op("order.extra_copies", {"order": args.order, "component": args.component,
-                                                       "undo": args.undo}),
-                refresh=True)
+                                                       "undo": args.undo}))
 
 
 def _cancel_notes(old, removed=False):
@@ -944,13 +848,12 @@ def product_add(args):
                "format": args.format if args.format is not None else fmt,
                "status": args.status, "notes": args.notes, "checks": checks}
     return _run(args, _ops().Op("product.add", {"order": args.order, "product": product,
-                                                "check_cards": not args.no_check}),
-                refresh=True)
+                                                "extra_copies": args.extra_copies,
+                                                "check_cards": not args.no_check}))
 
 
 def product_intact(args):
-    return _run(args, _ops().Op("product.set_intact", {"stem": args.stem, "intact": args.intact}),
-                refresh=True)
+    return _run(args, _ops().Op("product.set_intact", {"stem": args.stem, "intact": args.intact}))
 
 
 def product_edit(args):
@@ -960,7 +863,7 @@ def product_edit(args):
     if args.csv:
         params["columns"], params["rows"] = read_product(args.csv)
         _bonus_notes(params["rows"], fetch=bool(args.dry_run))
-    return _run(args, _ops().Op("product.edit", params), refresh=True)
+    return _run(args, _ops().Op("product.edit", params))
 
 
 # ------------------------------------------------------------------ watchlist

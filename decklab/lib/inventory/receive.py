@@ -30,10 +30,7 @@ What the receipt does, as one change:
 - a product's status row becomes owned with the intact choice and "Received <date>" in its notes;
 - each component becomes received on the date; a cards or tokens component's payload moves to
   received/ (its path in the record moves with it) and its checks become verified_checks; a
-  product keeps its checks (its tokens are still to be recorded);
-- the deck tables the new inventory makes stale are refreshed in the same change (the kind is
-  registered with refresh=True: refresh.in_op, its outcome in Summary.extra["tables"]; a plan
-  that fails leaves the decks as they were and the receipt goes ahead).
+  product keeps its checks (its tokens are still to be recorded).
 
 Refusals (state.Invalid) keep the receipt planner's words: an unknown order or component, one
 that isn't pending, a date before the order's, a record or payload that breaks the records'
@@ -238,6 +235,33 @@ def delivery(inv, order_id):
             "components": components}
 
 
+def prepare_preview(inv, operation, require_cards):
+    """Use the recorded rows for unchanged components. Load card data when validating new facts."""
+    order = inv.order(operation.params["order"])
+    by_id = {component.id: component for component in order.components}
+    inputs = []
+    needs_index = False
+    for given in operation.params["components"]:
+        component = by_id[given["id"]]
+        item = dict(given)
+        if component.kind == "cards" and "take" in item:
+            needs_index = True  # partial receipts verify each arrived printing
+        if component.kind in FIELDS and "rows" in item:
+            previous = payload_rows(inv, component)
+            if item["rows"] == previous:
+                del item["rows"]
+            elif component.kind == "cards":
+                needs_index = True
+            else:
+                known = {row[side] for row in previous for side in ("front", "back")}
+                if any(row.get(side) and row[side] not in known for row in item["rows"] for side in ("front", "back")):
+                    needs_index = True
+        inputs.append(item)
+    if needs_index:
+        require_cards()
+    return Op(KIND, dict(operation.params, components=inputs))
+
+
 # ------------------------------------------------------------------ edited rows
 
 def _quantity(row):
@@ -333,7 +357,7 @@ def _token_rows(inv, component):
     return rows
 
 
-@register(KIND, refresh=True)
+@register(KIND)
 def receive(inv, *, order, components, received_on, wording="web"):
     """The receipt (see the module docstring): inv -> (inv after, Summary). Summary.extra
     ["totals"] is [[what, counts], ...] for the playable cards and the physical tokens merged
@@ -413,7 +437,7 @@ def receive(inv, *, order, components, received_on, wording="web"):
                 raise Invalid(f"{component.id}: product status must be ordered or preordered")
             if by_id[component.id]["intact"] == "yes" and not product.is_deck:
                 # product.set_intact's refusal: kept intact, a list with no decks (a Secret Lair drop with
-                # only its bonus card in extras, say) would hold nothing and stop every table refresh.
+                # only its bonus card in extras, say) would hold nothing.
                 raise Invalid(f"{component.id} has no deck lists, so keeping it intact would hold nothing; "
                               "receive it with intact no")
             matches[0]["status"] = "owned"

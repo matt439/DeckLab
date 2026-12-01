@@ -17,6 +17,7 @@ endings in every clone. The library tests read the real magic/products/ (fixed
 lists of sealed products). Nothing here needs the network.
 """
 import ast
+import importlib
 import copy
 import hashlib
 import pkgutil
@@ -295,7 +296,7 @@ class NewDeckHelperTests(unittest.TestCase):
 
     def test_notes_in_the_template(self):
         text = decks.new_deck_text("X", "casual", [], {}, notes="Started from Cats.")
-        self.assertTrue(text.endswith("## Substitutes\n\n## Notes\n\nStarted from Cats.\n"))
+        self.assertTrue(text.endswith("## Notes\n\nStarted from Cats.\n"))
         with self.assertRaises(ValueError):
             decks.new_deck_text("X", "casual", [], {}, notes="two\nlines")
 
@@ -540,7 +541,7 @@ class PatchedNamesTests(unittest.TestCase):
             if callable(value):
                 self.assertEqual(value.__module__, decks.__name__, name)
             for sub in submodules:
-                module = getattr(decks, sub)
+                module = importlib.import_module(f"{decks.__name__}.{sub}")
                 self.assertNotIn(name, vars(module), f"decks.{sub} has its own {name}")
                 tree = ast.parse(Path(module.__file__).read_text(encoding="utf-8"))
                 used = {n.id if isinstance(n, ast.Name) else n.attr for n in ast.walk(tree)

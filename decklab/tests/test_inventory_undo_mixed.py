@@ -346,7 +346,7 @@ class ReceiptUndoTests(ReceiptCase):
         self.assertEqual(set(self.store.snapshot.payloads), set(before.payloads))
         summary = self.store.writes[-1][3]
         self.assertEqual((summary.counts["components"], summary.counts["products"]), (3, 1))
-        self.assertIn("tables", summary.extra)
+        self.assertNotIn("tables", summary.extra)
 
     def test_a_receipt_of_one_part_undoes_only_that_part(self):
         change = self.receive([{"id": "cards", "verified": True}])

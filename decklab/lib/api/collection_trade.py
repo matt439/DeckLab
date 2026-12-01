@@ -18,22 +18,20 @@ The preview answers {ok, sha256, gave: [{name, set, collector_number, finish, qu
 before, after}], got (the rows kept, as checked), skipped_basics, in_use (the built decks and
 intact products that would hold more copies than are left: collection_guards.reduction_warnings,
 as a reduction's), confirm_in_use (the review token a save with in_use needs; null without),
-stale_tables ([{id, title}] of the decks it would leave out of date, the ones this visitor may
-see; null when that can't be worked out), message (the change set's) and reason}.
+message (the change set's) and reason}.
 
 The save refuses held copies (409 {in_use, confirm_in_use, sha256, rows}) unless confirm_in_use
 is the token for this exact trade, profile and inventory (as save_card's _reduction_guard binds
 it). Its change set's message is the message given, then both sides ("Trade with User3: gave 2
 Llanowar Elves (FDN 227); got 1 Sol Ring (C21 263)"), its reason "Traded" (or "Traded with T"),
 and it keeps no raw import; no prices anywhere. It answers as save_card does: {ok, sha256, rows,
-prices, storage, stale_tables (the space's decks now out of date: the trade doesn't refresh
-their tables, as no collection edit does), gave (copies), got (cards)}. A collection changed
+prices, storage, gave (copies), got (cards)}. A collection changed
 since sha256 answers 409 with its rows now, as save_card's.
 """
 import hashlib
 import json
 
-from decklab.lib import inventory, pool
+from decklab.lib import inventory
 from decklab.lib.inventory import ops_collection as ops
 from decklab.lib.inventory import rules
 
@@ -105,7 +103,7 @@ def _request(body, save):
 
 
 def _review(op, profile):
-    """(before, after, summary, warnings, token): op previewed on the inventory now, the held
+    """(before, summary, warnings, token): op previewed on the inventory now, the held
     copies it would leave short and the token that binds a confirmation to this exact trade,
     profile and both inventory revisions (None without warnings)."""
     from .collection_guards import ReductionCheckError, reduction_warnings
@@ -113,7 +111,7 @@ def _review(op, profile):
     with common.state_errors():
         before = inventory.current()
         try:
-            after, summary = inventory.preview(op, refresh=False)
+            after, summary = inventory.preview(op)
         except ops.Stale:
             raise ce._stale(space) from None
         except ops.Missing as e:
@@ -130,22 +128,7 @@ def _review(op, profile):
         content = {"profile": profile["id"], "kind": op.kind, "params": op.params,
                    "revision": before.revision, "decks_revision": before.decks_revision, "warnings": warnings}
         token = hashlib.sha256(json.dumps(content, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
-    return before, after, summary, warnings, token
-
-
-def _left_stale(before, after, space):
-    """[{id, title}] of the space's decks (those this visitor may see) whose tables after would
-    leave out of date that before didn't; None when that can't be worked out."""
-    try:
-        found = []
-        for snapshot in (before, after):
-            with inventory.pinned(snapshot):
-                found.append({e["id"]: e["title"] for e in pool.stale_tables(pool.for_space(space), only={space})})
-        sees = guard.deck_reader()
-    except Exception as e:      # noqa: BLE001 - a preview's note only
-        common._log(f"A trade preview's out-of-date tables can't be worked out: {type(e).__name__}: {e}")
-        return None
-    return [{"id": i, "title": t} for i, t in found[1].items() if i not in found[0] and sees(i)]
+    return before, summary, warnings, token
 
 
 def _words(before, op, summary, who, message):
@@ -160,20 +143,20 @@ def _words(before, op, summary, who, message):
 def preview_trade(body):
     """POST /api/collection/trade/preview: see the module docstring. Nothing is written."""
     profile, space, op, who, message, _ = _request(body, save=False)
-    before, after, summary, warnings, token = _review(op, profile)
+    before, summary, warnings, token = _review(op, profile)
     gave, tracked, words, reason = _words(before, op, summary, who, message)
     return {"ok": True, "sha256": ops.sha256_of(before.collection(space)),
             "gave": [{**{k: row[k] for k in ("name", "set", "collector_number", "finish")}, "quantity": n,
                       "before": int(row["quantity"]), "after": int(row["quantity"]) - n} for row, n in gave],
             "got": ce._rows_json(tracked), "skipped_basics": summary.counts.get("skipped_basics", 0),
-            "in_use": warnings, "confirm_in_use": token, "stale_tables": _left_stale(before, after, space),
+            "in_use": warnings, "confirm_in_use": token,
             "message": words, "reason": reason}
 
 
 def save_trade(body):
     """POST /api/collection/trade: see the module docstring."""
     profile, space, op, who, message, confirmation = _request(body, save=True)
-    before, _, summary, warnings, token = _review(op, profile)
+    before, summary, warnings, token = _review(op, profile)
     if warnings and confirmation != token:
         rows, now = ce._view(before.collection(space))
         raise ApiError(409, "These copies may be in use. Review the warning before saving.",
@@ -185,4 +168,4 @@ def save_trade(body):
     rows, now = ce._view(sheet)
     shown = ce._rows_json(rows)
     return {"ok": True, "sha256": now, "rows": shown, "pictures": ce._pictures(tracked), **ce._extras(space, shown),
-            "gave": summary.counts["gave"], "got": summary.counts["cards"], "stale_tables": ce._stale_tables(space)}
+            "gave": summary.counts["gave"], "got": summary.counts["cards"]}

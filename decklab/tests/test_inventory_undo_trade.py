@@ -61,6 +61,7 @@ class TradeUndoTests(TradeUndoCase):
 
     def test_undo_puts_the_collection_back_as_one_change(self):
         before = self.collection()
+        decks_before = self.store.snapshot.decks
         change = self.trade()
         source = copy.deepcopy(self.store.audit[change])
         self.undo(change)
@@ -72,7 +73,8 @@ class TradeUndoTests(TradeUndoCase):
         self.assertEqual((summary.counts["removed"], summary.counts["edited"], summary.counts["returned"],
                           summary.counts["returned_cards"]), (1, 1, 2, 2))
         self.assertEqual(summary.extra["action"], "trade_undo")
-        self.assertIn("tables", summary.extra)          # the deck tables are worked out again
+        self.assertNotIn("tables", summary.extra)
+        self.assertEqual(self.store.snapshot.decks, decks_before)
 
     def test_a_plain_reason_traded_counts_too(self):
         before = self.collection()

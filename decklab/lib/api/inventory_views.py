@@ -62,12 +62,3 @@ def owned(result, p):
     result["unresolved"] = [(name, place_words(where)) for name, where in result.get("unresolved", [])
                             if visible_place(where, sees, records)]
     return result
-
-
-def table_changes(changes, space):
-    """A saved table's label differences may name old orders, even after they arrived.
-    For outsiders to home show numeric changes without those free-text source labels."""
-    if space != spaces.HOME or guard.sees_home_records():
-        return changes
-    return [dict(change, **{side: dict(change[side], labels=[]) if change.get(side) else None
-                           for side in ("was", "now")}) for change in changes]

@@ -265,7 +265,9 @@ def assembly_view(deck=None, version="target"):
                         decks.load_deck(choice["id"], selected_version))
                 except (decks.DeckFileError, decks.DeckNotFound, OSError):
                     pass
-        selected = [{"id": deck, "version": version}] if deck else []
+        # Older links may name the archived list. Open the current plan; the
+        # box check and take-apart projections still use the recorded contents.
+        selected = [{"id": deck, "version": "target" if version == "owned" else version}] if deck else []
         answer = _preview(selected)
         answer["choices"] = choices
         answer["usual_opponents"] = pairings
@@ -426,7 +428,7 @@ def _preview_in_space(selected, profile, space):
     from .assembly_completion import decorate
     answer = decorate(answer, selections, profile)
     from .assembly_takealong import project as take_along
-    answer["take_along"] = take_along(answer, inv, profile)
+    answer["take_along"] = take_along(answer, inv, profile, dice=token_sources[3])
     from .assembly_checklist import plan_key
     answer["plan_key"] = plan_key(answer)
     return answer

@@ -6,7 +6,7 @@ from unittest import mock
 from decklab.lib import access, accessories, config, decks, inventory, pool
 from decklab.lib.api import products as api
 from decklab.lib.api.common import ApiError
-from decklab.lib.inventory import files, orders, refresh, rules
+from decklab.lib.inventory import files, orders, rules
 from decklab.tests import db_support, test_inventory_contract as contract
 from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_collection_edit import ROLES
@@ -112,7 +112,8 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
         self.assertTrue(answer["kit_cleared"])
         self.assertEqual((answer["before"], answer["after"]), ({"intact": "yes"}, {"intact": "no"}))
         self.assertEqual(answer["changes"], inventory.changed_labels(before, expected))
-        self.assertEqual(answer["tables"], summary.extra["tables"])
+        self.assertNotIn("tables", answer)
+        self.assertEqual(expected.decks, before.decks)
         self.assertEqual(files.render(inventory.current()), files.render(before))
         with mock.patch.object(inventory, "apply", wraps=inventory.apply) as apply:
             result = self.save(answer["preview"])
@@ -306,7 +307,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
         self.assertEqual(caught.exception.status, 409)
         self.assertEqual(self.row(), before)
 
-    def test_new_incomplete_pool_is_refused_but_existing_table_failure_is_reported(self):
+    def test_only_cards_in_the_product_need_to_resolve_when_keeping_it_intact(self):
         self.set_status("no", sleeves="", box="")
         self.deck("a", "A", "built", "Deck\n4 Llanowar Elves\n", table=TABLE)
         self.product(f"{STEM}.csv", ("deck", "Unknown Fixture Card", 2), column="section")
@@ -317,19 +318,8 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
         self.deck("a", "A", "idea", "Deck\n1 Unknown Fixture Card\n", table=TABLE)
         answer = self.preview()
         self.assertTrue(answer["ready"])
-        self.assertIsNotNone(answer["tables"]["error"])
-        saved = self.save(answer["preview"])
-        self.assertTrue(saved["saved"])
-        self.assertIsNotNone(saved["tables"]["error"])
-
-    def test_unexpected_apply_table_failure_reports_saved_storage_state(self):
-        token = self.preview()["preview"]
         before = inventory.current().deck("casual/a")
-        with mock.patch.object(refresh, "plan_texts", side_effect=ValueError("Fixture table failure")):
-            answer = self.save(token)
-        self.assertTrue(answer["saved"])
-        self.assertIn("Fixture table failure", answer["tables"]["error"])
-        self.assertEqual(self.row().text("intact"), "no")
+        self.assertTrue(self.save(answer["preview"])["saved"])
         self.assertEqual(inventory.current().deck("casual/a"), before)
 
 
@@ -350,7 +340,7 @@ class PgProductStorageTests(_ProductFixture, db_support.DbTestCase, PreparationC
         self.inventory = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.addCleanup(inventory.use(self.inventory))
 
-    def test_status_kit_and_tables_save_in_one_audit_with_receipt_checks_untouched(self):
+    def test_status_and_kit_save_in_one_audit_with_receipt_checks_untouched(self):
         before = inventory.current()
         with self.connect() as conn:
             count = conn.execute("select count(*) from audit.change_set").fetchone()[0]
@@ -361,8 +351,8 @@ class PgProductStorageTests(_ProductFixture, db_support.DbTestCase, PreparationC
         self.assertEqual(after.orders, before.orders)
         self.assertEqual([self.row(after).text(field) for field in ("intact", "sleeves", "deck_box")], ["no", "", ""])
         self.assertNotEqual(after.revision, before.revision)
-        self.assertNotEqual(after.decks_revision, before.decks_revision)
-        self.assertEqual(after.deck("casual/a").revision, before.deck("casual/a").revision + 1)
+        self.assertEqual(after.decks_revision, before.decks_revision)
+        self.assertEqual(after.deck("casual/a").revision, before.deck("casual/a").revision)
         with self.connect() as conn:
             self.assertEqual(conn.execute("select count(*) from audit.change_set").fetchone()[0], count + 1)
             self.assertEqual(conn.execute("select actor, message from audit.change_set order by id desc limit 1").fetchone(),

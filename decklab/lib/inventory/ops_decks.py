@@ -7,14 +7,11 @@ and run by inventory.apply() or preview() on either backend.
     inventory.apply(inventory.Op("deck.save", {"deck_id": "casual/gruul-ramp", "text": text,
                                                "base_sha256": sha}), actor, "save Gruul Ramp")
 
-Operations take final text (R4): the pricing and rendering a page or the command line does
-(apply_edit, the owned-vs-needed table, render_deck_file, new_deck_text) happen before apply,
-against the current snapshot, never inside the backend's lock (a price fetch can take seconds).
-An operation only checks and stores:
+Deck operations take final text. The caller renders it against the current snapshot. The
+operation checks and stores it under the backend's lock. Supported writes include:
 
     deck.save          {deck_id, text, base_sha256}
     deck.create        {space, kind, slug, text, owners}
-    deck.update_tables {items: [{id, text, base_sha256}]}      all or nothing
     deck.delete        {deck_id, base_sha256}
     kit.set            {holders: [{id, expected}], changes: [{holder, field, value, expect?}], owners}
     precon.add         {space, kind, slug, text, collection: {collection.import's params}, owners}
@@ -27,18 +24,16 @@ An operation only checks and stores:
 base_sha256 is the sha256 of the deck's text as the page or command line read it (Deck.sha256,
 decks.text_sha), always given (a string): the operation refuses when the deck has changed since
 (DeckRefused, reason "changed"; the caller builds its "who changed it" answer). A text must parse
-as a deck file (decks.parse_deck; DeckFileError's words, as Invalid). A save or table update that
-gives the text the deck already has changes nothing; deck.update_tables names each deck once. A
-new deck's slug must be a valid one and not be taken in its space by a deck of either kind,
+as a deck file (decks.parse_deck; DeckFileError's words, as Invalid). Saving the same text
+changes nothing. A new deck's slug must be a valid one and not be taken in its space by a deck of either kind,
 compared without case (decks.existing_deck_id's rule, checked inside the operation). A deck that
 is building or built and holds sleeves or a deck box can't be deleted (clear them, or take a built
 deck apart, first).
 
 The kit (the foundation review's H3). The Sleeves and Deck box header lines are written only by
 kit.set, which checks who may choose them (owners: permissions.accessory_owners of whoever asks;
-None for everything, a local command line). deck.save, deck.update_tables and the in-op table
-refresh refuse a text whose (Sleeves, Deck box) differ from the deck's now, or that takes a built
-deck holding them apart (its Status leaving "built") or makes a building deck holding them an idea:
+None for everything, a local command line). deck.save refuses a text whose (Sleeves, Deck box)
+differ from the deck's now, or that takes a built deck holding them apart (its Status leaving "built") or makes a building deck holding them an idea:
 DeckRefused, code 409, reason "kit"; kit.set clears them first. deck.create (and precon.add) may
 give a new building or built deck kit lines (an idea's are refused, code 400), checked as kit.set
 checks a choice (each value an accessory id the owners see and the deck's owner may use, or older
@@ -74,8 +69,7 @@ class DeckRefused(Conflict):
     """A deck operation refused: code is the HTTP status a page answers with (400, 403, 404,
     409); reason is "changed" when a deck changed since it was read, "exists" for a slug already
     taken, "kit" for a change to the Sleeves or Deck box lines only kit.set may make (or a choice
-    the owners may not make), else None; ids names the decks it's about (deck.update_tables lists
-    every one that changed)."""
+    the owners may not make), else None; ids names the decks it's about."""
 
     def __init__(self, message, code=409, reason=None, ids=()):
         super().__init__(message)
@@ -272,6 +266,9 @@ def _physical_save(deck_id, before, after, allow_assembled=False, confirm_box=Fa
         return decks.render_deck_file(after)
     current = assembled.get(before) if before is not None else None
     proposed = assembled.get(after)
+    if before is not None and before.status != "built" and after.owned and not allow_assembled:
+        # A newly packed box uses the current list even if a raw edit carried an old header.
+        decks.set_built_version(after, "target")
     if (not allow_assembled and before is not None
             and assembled.generation(before) != assembled.generation(after)):
         raise DeckRefused(f"{deck_id}: physical assembly history is changed in Build decks.",
@@ -364,21 +361,10 @@ def create(inv, *, space, kind, slug, text, owners=frozenset()):
                                         {"deck": deck.id})
 
 
-@register("deck.update_tables")
-def update_tables(inv, *, items):
-    """Several decks' texts replaced at once, or none (DeckRefused listing every deck that
-    changed since it was read, or is gone)."""
-    out, done = _save_many(inv, "deck.update_tables", "the tables were worked out", items, "table")
-    if not done:
-        return inv, Summary("Nothing to change")
-    return out, Summary(f"Updated the tables of {len(done)} deck{'s' if len(done) != 1 else ''}",
-                        {"decks": len(done)}, done)
-
-
 @register("deck.token_cards")
 def token_cards(inv, *, items, expected_inventory_revision=None, expected_decks_revision=None):
     """Several built decks' texts replaced at once with new Token cards lines (the Tokens page's
-    plan, lib/api/token_plan.py), or none, as deck.update_tables."""
+    plan, lib/api/token_plan.py), or none."""
     if expected_inventory_revision is not None and inv.revision != expected_inventory_revision:
         raise DeckRefused("The inventory changed after the token cards were planned.", 409, "changed")
     if expected_decks_revision is not None and inv.decks_revision != expected_decks_revision:
@@ -474,7 +460,7 @@ def add_precon(inv, *, space, kind, slug, text, collection, owners=frozenset(), 
                          {**imported.changed, **created.changed}, extra)
 
 
-KINDS = ("deck.save", "deck.create", "deck.update_tables", "deck.delete", "deck.rename", "kit.set", "precon.add",
+KINDS = ("deck.save", "deck.create", "deck.delete", "deck.rename", "kit.set", "precon.add",
          "accessory.add", "accessory.edit", "accessory.remove", "image.put", "image.remove")
 
 # The accessory, picture and kit operations (kit.set, accessory.*, image.*) live in their own module;

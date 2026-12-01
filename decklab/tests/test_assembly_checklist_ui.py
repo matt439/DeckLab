@@ -9,8 +9,8 @@ from decklab.tests.test_workspace_ui import NODE
 class AssemblyChecklistUiTests(unittest.TestCase):
     def run_js(self, scenario):
         sheets.AssemblySheetsUiTests.run_js(self, """
-          const data = kitReview(plan([item('casual/a','owned')]));
-          const selection = {id:'casual/a',version:'owned',sideboard:{},prefer:['Alpha']};
+          const data = kitReview(plan([item('casual/a','target')]));
+          const selection = {id:'casual/a',version:'target',sideboard:{},prefer:['Alpha']};
           data.selections = [selection];
           const printing = number => ({set:'tst',collector_number:number,finish:'nonfoil',
             label:'TST '+number,free:2});
@@ -60,13 +60,13 @@ class AssemblyChecklistUiTests(unittest.TestCase):
             return {...data,selections:body.decks,plan_key:'c'.repeat(64)};
           });
           const opened=reopen(); await settle();
-          same(previews,[[selection],[{id:'casual/a',version:'owned'}]]);
+          same(previews,[[selection],[{id:'casual/a',version:'target'}]]);
           assert.equal(record.revision,before);
           assert(opened.checklist.review); assert(builtBlocked()); same(checked(),['false']);
           const accept=opened.progressNote.querySelector('button');
           assert.equal(accept.textContent,'Use updated checklist');
           accept.click(); await settle(); assert.equal(record.revision,before+1);
-          same(record.checklist.ticks,[]); same(record.checklist.decks,[{id:'casual/a',version:'owned'}]);
+          same(record.checklist.ticks,[]); same(record.checklist.decks,[{id:'casual/a',version:'target'}]);
           assert.equal(record.checklist.plan_key,'c'.repeat(64));
         """)
 

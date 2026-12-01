@@ -32,12 +32,13 @@ class DeckKitUiTests(unittest.TestCase):
     def test_an_idea_explains_when_and_where_kit_is_chosen(self):
         self.run_js("""
           api = async () => ({lists: [], sideboards: [], games: [], warnings: [], decks: {}});
-          const page = withKit(); page.version = 'owned'; page.summary.status = 'idea';
-          clear(main); drawDeck(page);
+          const page = withKit(); page.summary.status = 'idea';
+          page.legacy_alternative = {list:'2 Archived Elf', substitutes:null};
+          clear(main); drawDeck(page, {tab:'cards', filter:'all', part:'legacy'});
           const kit = panel('cards').querySelector('.deck-kit');
           assert(kit.textContent.includes('Choose sleeves and a deck box when you start building'));
           assert(kit.textContent.includes('finish packing this deck in Build deck.'));
-          assert.equal(kit.querySelector('a').getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=owned');
+          assert.equal(kit.querySelector('a').getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=target');
           assert.equal(kit.querySelectorAll('button').length, 0, 'the hint does not choose kit early');
           assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 0);
         """)
@@ -50,12 +51,12 @@ class DeckKitUiTests(unittest.TestCase):
             spaces: ['user2'], deck_spaces: ['user2']};
           const page = withKit(); page.summary.status = 'idea';
           page.summary.id = 'user2/casual/test'; page.summary.space = 'user2';
-          for (const version of ['target', 'owned']) {
-            page.version = version;
+          for (const archive of [null, {list:'2 Archived Elf', substitutes:null}]) {
+            page.legacy_alternative = archive;
             const kit = deckKit(page);
             assert(kit.textContent.includes('Choose sleeves and a deck box when you start building'));
             assert.equal(kit.querySelector('a').getAttribute('href'),
-              `#/assembly?deck=user2%2Fcasual%2Ftest&version=${version}`);
+              '#/assembly?deck=user2%2Fcasual%2Ftest&version=target');
             assert.equal(kit.querySelectorAll('button').length, 0);
             assert.equal(kit.querySelectorAll('.deck-kit-tile').length, 0);
           }

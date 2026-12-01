@@ -45,7 +45,7 @@ DEEP_LINK_SETUP = r'''
   load=(path,token,ready)=>{requests.push(path);ready(routeView);};
   openSwapSheet=uid=>opened.push(uid);
   function deepLink(suffix) {
-    location.hash=editHref('casual/sample','owned')+suffix;
+    location.hash=editHref('casual/sample','target')+suffix;
     showEditor(new URLSearchParams(location.hash.split('?')[1]),routeToken);
     return editor;
   }
@@ -118,8 +118,6 @@ class EditorPanesUiTests(unittest.TestCase):
           assert(ed.dom.panes&&ed.ac.input.isConnected);assert.equal(ed.mode,'new');assert(main.querySelector('.bar-save'));
           startEditor({mode:'new',kind:'casual',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copied fixture'}}),restoreDraft:false});
           assert.equal(editor.from,'casual/source');assert(editor.dom.panes&&editor.ac.input.isConnected);
-          ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          assert(!ed.dom.panes&&!ed.dom.sideBody);assert(noOwnedList());assert(main.textContent.includes('Start it from'));
           ed=full();const ac=ed.ac,ctx=ed.dom.panes;ed.tab='notes';drawMain();const focus=document.activeElement;
           width(false);assert(main.querySelector('.edit-page').classList.contains('is-notes'));
           assert.equal(ed.ac,ac);assert(ctx.root.isConnected);assert.equal(document.activeElement,focus);
@@ -351,10 +349,10 @@ class EditorPanesUiTests(unittest.TestCase):
           }
         ''')
 
-    def test_actual_existing_owned_swap_link_keeps_the_canonical_pane_identity(self):
+    def test_actual_current_list_swap_link_keeps_the_canonical_pane_identity(self):
         self.run_js(DEEP_LINK_SETUP+r'''
-          const ed=deepLink('&swap='+encodeURIComponent(bolt.name)),hash=editHref(ed.id,'owned');
-          assert.equal(ed.version,'owned');assert(ed.hasFileList);assert(!ed.starting);
+          const ed=deepLink('&swap='+encodeURIComponent(bolt.name)),hash=editHref(ed.id,'target');
+          assert.equal(ed.version,'target');assert(ed.hasFileList);assert(!ed.starting);
           assert.equal(location.hash,hash);assert.equal(ed.dom.panes.hash,hash);
           same(replacements,[hash]);assert.equal(requests.length,1);assert(requests[0].startsWith('/api/deck/edit?'));
           same(opened,[ed.lists.Sideboard[0].uid]);assert.equal(ed.lists.Sideboard[0].name,bolt.name);
@@ -366,7 +364,7 @@ class EditorPanesUiTests(unittest.TestCase):
 
     def test_actual_notes_link_keeps_notes_intent_and_still_refuses_real_navigation(self):
         self.run_js(DEEP_LINK_SETUP+r'''
-          const ed=deepLink('&tab=notes'),hash=editHref(ed.id,'owned'),ac=ed.ac;
+          const ed=deepLink('&tab=notes'),hash=editHref(ed.id,'target'),ac=ed.ac;
           assert.equal(ed.dom.panes.hash,hash);assert.equal(location.hash,hash);same(replacements,[hash]);
           assert.equal(ed.tab,'notes');assert(main.querySelector('.edit-page').classList.contains('is-notes'));
           const prose=JSON.stringify(ed.prose),textarea=document.getElementById('prose-notes');
@@ -380,31 +378,24 @@ class EditorPanesUiTests(unittest.TestCase):
           const done=local.moves;revealEditorPaneFocus(ed.dom.panes,target);location.hash='#/library';flushTimers();assert.equal(local.moves,done,'old queued scope cannot follow navigation');assert.equal(moves,0);
         ''')
 
-    def test_alias_draft_gate_preserves_intent_until_callback_and_canonical_refresh_drops_old_frames(self):
+    def test_alias_draft_gate_resumes_the_notes_link_after_the_choice(self):
         self.run_js(DEEP_LINK_SETUP+r'''
           const alias='casual/earlier-address',stored=new Map();
           local.get=key=>stored.get(key)??null;local.set=(key,value)=>{stored.set(key,String(value));return true;};
           local.remove=key=>{stored.delete(key);return true;};
           routeView=view({requested_id:alias,aliases:[alias]});
-          const oldKey=draftKey({mode:'edit',profile:state.profile.id,id:alias,version:'owned'});
+          const oldKey=draftKey({mode:'edit',profile:state.profile.id,id:alias,version:'target'});
           const raw=JSON.stringify({v:1,saved:1000,sha256:routeView.sha256,starting:false,
-            base:{lists:sendList(routeView.lists.owned),fields:pickFields(routeView.fields)},
-            lists:sendList(routeView.lists.owned),fields:pickFields(routeView.fields)});
+            base:{lists:sendList(routeView.lists.target),fields:pickFields(routeView.fields)},
+            lists:sendList(routeView.lists.target),fields:pickFields(routeView.fields)});
           stored.set(oldKey,raw);deepLink('&tab=notes');
-          const intentHash=location.hash,params=new URLSearchParams(intentHash.split('?')[1]);
+          const intentHash=location.hash;
           assert.equal(editor,null);assert(intentHash.includes('tab=notes'));assert(main.textContent.includes('Choose a saved draft'));
           same(replacements,[]);button(main,'Open saved deck').click();const ed=editor,ctx=ed.dom.panes,ac=ed.ac;
-          assert(ed&&ctx);assert.equal(ctx.hash,intentHash);assert.equal(location.hash,intentHash);
-          assert.equal(stored.get(oldKey),raw);assert.equal(ed.tab,'cards','deferred callback keeps the existing intent timing');
-          width(false);setSide('add');const target=ac.input;let moves=0;flushTimers();
-          const scrollMeasure=dockGeometry(ed,target,32);ed.dom.bar.box={top:258,bottom:330,height:72,left:0,right:1000};
-          window.innerHeight=330;window.visualViewport.height=330;window.scrollBy=()=>moves++;if(document.activeElement!==target)target.focus();
-          const modal=el('dialog',{open:true});document.body.append(modal);revealEditorPaneFocus(ctx,target);assert.equal(moves,0);
-          openSwapsFromRoute(params,ed.id);const canonical=editHref(ed.id,'owned');
+          const canonical=editHref(ed.id,'target');
           assert.equal(location.hash,canonical);assert.equal(ctx.hash,canonical);same(replacements,[canonical]);
-          assert.equal(ed.tab,'notes');focusSearch();assert.equal(ed.ac,ac);assert(document.activeElement===target);
-          modal.remove();flushTimers();assert.equal(scrollMeasure.moves,0,'old queued deep-link hash cannot adopt the refreshed canonical address');assert.equal(moves,0);
-          focusSearch();revealEditorPaneFocus(ctx,target);flushTimers();assert(scrollMeasure.moves>0,'fresh canonical dock work remains allowed');assert.equal(moves,0);
+          assert.equal(ed.tab,'notes');width(false);setSide('add');focusSearch();
+          assert.equal(ed.ac,ac);assert(document.activeElement===ac.input);
           assert.equal(stored.get(oldKey),raw);assert.equal(requests.length,1);
         ''')
 

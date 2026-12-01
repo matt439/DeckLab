@@ -10,11 +10,6 @@ as {name, ok, warning, detail, seconds}:
 - tokens (<space>): what `tokens check` reports, for EVERY space in config.json, not only home
   (a name check skipped while the card data isn't loaded is a warning);
 - orders and queue: what `python -m decklab.lib.purchases --check` validates;
-- deck tables: what `deck tables --check` reports, across every space, as a WARNING only (tables
-  are expected to go stale after a collection merge or a token edit until "Update their
-  tables"); a refresh that can't be worked out (no card data, an incomplete pool while a forced
-  order is on the way, an unknown card) is a warning too, saying why: the decks' own
-  invariants below fail for a deck whose text is missing or wrong;
 - printings in box: built decks whose Printings in box line can't all be true (a card the
   box no longer holds, a printing the collection no longer has enough copies of), as a WARNING
   only: a collection edit may make a record stale, and the deck page says so until it's fixed;
@@ -109,8 +104,7 @@ class _Run:
 
 def _accessories():
     from decklab.lib import accessories
-    # Deck Lab warns about these rather than blocking (too few sleeves, a deck box used too often, ...),
-    # so they're a warning here too, as the deck tables' are.
+    # A sleeve shortage or an overbooked deck box is an advisory kit check.
     problems = accessories.check()
     return True, bool(problems), _listed(problems) if problems else "no problems"
 
@@ -130,21 +124,6 @@ def _orders():
     from decklab.lib import purchases
     data = purchases.overview()
     return True, False, f"{_plural(len(data['orders']), 'order')}, {_plural(len(data['to_buy']), 'queued purchase')}"
-
-
-def _deck_tables():
-    from decklab.db import inv_decks
-    try:
-        planned = inv_decks.plan_tables()
-    except (ValueError, OSError, RuntimeError) as e:
-        # The refresh's refusals (an incomplete pool, an unknown card, a deck it can't read: ValueError,
-        # DeckFileError, OSError) and the card index's (none, or an old one): each says why.
-        return True, True, f"not checked: the tables can't be worked out ({e})"
-    if planned:
-        return True, True, (f"{_plural(len(planned), 'deck')} with an out-of-date table: "
-                            + _listed(deck_id for deck_id, *_ in planned)
-                            + " (python -m decklab.db deck tables --apply)")
-    return True, False, "every table is up to date"
 
 
 def _printings_in_box():
@@ -607,7 +586,6 @@ def run(dbname=None, say=backup.say):
                 for space in spaces.space_ids():
                     result.sub(f"tokens ({space})", _tokens(space))
                 result.sub("orders and queue", _orders)
-                result.sub("deck tables", _deck_tables)
                 result.sub("printings in box", _printings_in_box)
                 def loans_check():
                     from decklab.lib.inventory import ops_loans

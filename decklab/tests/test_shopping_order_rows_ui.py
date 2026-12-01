@@ -28,8 +28,7 @@ class ShoppingOrderRowsInteractionTests(unittest.TestCase):
             checks: pending.components.map(part => ({component: part.id, checks: part.checks})),
             component: {id: body.component, kind: body.component === "tokens" ? "tokens" : "cards",
               rows: body.rows, extra_copies: body.action === "extra_copies" ? !body.undo : false},
-            warnings: ["Inspect the revised printing on arrival"],
-            tables: {written: [{id: "casual/elves", title: "Elves"}], skipped: [{id: "casual/old", title: "Old list"}], error: null}});
+            warnings: ["Inspect the revised printing on arrival"]});
         """ + scenario)
 
     def test_card_corrections_preserve_all_fields_and_show_exact_result_before_token_only_save(self):
@@ -46,7 +45,7 @@ class ShoppingOrderRowsInteractionTests(unittest.TestCase):
           same(writes[0][1], {expect: "revision-1", order: pending.id, action: "edit", component: "cards",
             rows: [{...originalCard, quantity: 2, condition: "LP"}]});
           const preview = sheet.body.querySelector(".shop-order-preview");
-          for (const text of [originalCard.notes, "collector number", "227", "LP", "Not recorded", "Inspect the foil", "Elves", "Old list",
+          for (const text of [originalCard.notes, "collector number", "227", "LP", "Not recorded", "Inspect the foil",
               "Inspect the revised printing on arrival"]) assert(preview.textContent.includes(text), text);
           action(sheet, "Save change").click(); await settle();
           same(writes[1], ["/api/shopping/order/change/apply", {preview: "signed-change"}]);

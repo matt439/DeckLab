@@ -84,7 +84,8 @@ def _gauntlet_args(sub):
                         ("view", "a deck's results against a sample")):
         part = actions.add_parser(name, help=about)
         part.add_argument("deck", help="deck id")
-        part.add_argument("--owned", action="store_true", help="the deck's owned-only list")
+        if name == "view":
+            part.add_argument("--owned", action="store_true", help="view results for the archived Alternative list")
         _sample_args(part)
         part.add_argument("--same-commander", action="store_true",
                           help="every popular deck with the deck's own commander (core, upgraded and precon; "
@@ -242,7 +243,7 @@ def _sample(args):
 def _deck(args):
     if args.deck.lower().endswith(".dck"):
         raise shared._CliError("The gauntlet plays a deck of the library: give its deck id.")
-    return shared._cli_entry(args.deck, args.owned)
+    return shared._cli_entry(args.deck, getattr(args, "owned", False))
 
 
 def _same_commander(args, a):

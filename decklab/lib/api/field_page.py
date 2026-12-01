@@ -85,10 +85,10 @@ def _field_entry(forge, deck_id, version):
     return _field_list(forge, deck_id, version)[::2]
 
 
-def _field_list(forge, deck_id, version):
+def _field_list(forge, deck_id, version, *, archived=False):
     """(summary, sections, entry): _field_entry's, with the decklist it was made from."""
     version = "target" if version is None else version
-    summary, sections = _deck_sections(deck_id, version)
+    summary, sections = _deck_sections(deck_id, version, archived=archived)
     if is_half(summary):
         raise ApiError(400, f"{_half_title(summary)} is half of a Beginner Box deck, which is only played "
                             f"shuffled together with another half: look at a pairing of two halves.")

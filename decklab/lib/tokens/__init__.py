@@ -28,7 +28,7 @@ names.py so tests patch that binding there.
     tokens.deck_tokens(decks.load_deck("casual/x"), owned, incoming)
 
     python -m decklab.lib.tokens --check [--space user2]
-    python -m decklab.lib.tokens commander/example [--owned]
+    python -m decklab.lib.tokens commander/example
 """
 import argparse
 import collections
@@ -682,16 +682,16 @@ def _shared_warnings(inv, space, file_label):
 
 
 
-def _print_deck(deck_id, owned):
+def _print_deck(deck_id):
     summary = decks.find_summary(deck_id)
     if summary is None:
         print(f"No deck {deck_id!r}.")
         return 1
-    sections = decks.load_deck(deck_id, "owned" if owned else "target")
+    sections = decks.load_deck(deck_id, "target")
     inv, inc, inc_problems = for_space(summary.get("space", spaces.HOME))
     result = deck_tokens(sections, inv, inc)
     c = result["counts"]
-    print(f"{summary['title']}{' (owned-only list)' if owned else ''}: "
+    print(f"{summary['title']}: "
           f"{_plural(c['kinds'], 'kind')} of token · {c['ready']} ready · {c['check']} to check · "
           f"{c['differs']} different · {c['incoming']} on the way · {c['none']} none owned")
     for problem in inv.problems + inc_problems:
@@ -737,7 +737,6 @@ def main(argv=None):
                                      description="Check the token inventory, or show a deck's tokens.")
     parser.add_argument("deck", nargs="?", help="a deck id, such as commander/gandalf-and-the-valley "
                                                 "or user2/casual/elves")
-    parser.add_argument("--owned", action="store_true", help="the deck's owned-only list")
     parser.add_argument("--check", action="store_true", help="report broken rules; exit 1 if there are any")
     parser.add_argument("--space", default=spaces.HOME, help="with --check: whose token cards (default home)")
     args = parser.parse_args(argv)
@@ -770,7 +769,7 @@ def _main(parser, args):
         parser.print_help()
         return 0
     try:
-        return _print_deck(args.deck, args.owned)
+        return _print_deck(args.deck)
     except RuntimeError as e:
         print(f"The card data isn't ready: {e}")
         return 1

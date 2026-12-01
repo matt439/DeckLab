@@ -10,6 +10,18 @@ the cards played. "Against the field" (field.js) leaves an opponent met head to 
 */
 "use strict";
 
+/** The text saved with this deck or revision. It may contain a list, substitution notes, or both. */
+function legacyAlternativeSection(archive, { id = null, open = false, drafts = false } = {}) {
+  if (!archive && !open) return null;
+  return el("details", { id, class: "more legacy-alternative", open: open || null },
+    el("summary", { text: archive && archive.list == null ? "Archived substitution notes" : "Archived Alternative list" }),
+    archive?.list != null ? el("pre", { text: archive.list }) : null,
+    archive?.substitutes ? [archive.list != null ? el("h3", { text: "Substitution notes" }) : null,
+      el("pre", { text: archive.substitutes })] : null,
+    archive ? null : el("p", { text: "No archived list or substitution notes are available here." }),
+    drafts && state.profile ? el("a", { href: "#/help", text: "Recover an unsaved deck draft in Help" }) : null);
+}
+
 function matchesReadiness(deck, filter) {
   if (!filter) return true;
   // Its collection isn't the visitor's to see: no readiness filter matches it, "unknown" included, since
@@ -82,7 +94,8 @@ function playSheet(data) {
   const guide = data.guide;
   if (guide?.changed_on) sheet.append(el("p", {class: "print-warning", text:
     `Guide needs review: the list changed on ${guide.changed_on}. Check its advice against this list.`}));
-  sheet.append(el("p", {text: "Guide notes may discuss both lists; follow their labels."}));
+  if (data.legacy_alternative?.list && guide?.sections?.length) sheet.append(el("p", {
+    text: "Older guide notes may refer to the archived Alternative list." }));
   for (const part of guide?.sections || []) sheet.append(el("h2", {text: part.title}), guideMarkdown(part.markdown));
   return sheet;
 }

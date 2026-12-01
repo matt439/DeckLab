@@ -4,7 +4,7 @@ watchlist.add_many takes rows as watchlist.set's add takes one: each a dict of t
 sets, checked as read_queue checks a row. A row whose identity (orders.queue_key: name,
 printing, set, number, finish and for) is already queued raises that row's quantity instead of
 adding a second one, keeping its state and every other detail, so the result never holds a
-duplicate purchase request. Nothing else in the inventory changes and no deck table refreshes:
+duplicate purchase request. Nothing else in the inventory changes:
 queued copies are intent, never on the way.
 """
 from decklab.lib.state import Invalid

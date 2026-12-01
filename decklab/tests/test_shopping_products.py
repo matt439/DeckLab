@@ -1,5 +1,4 @@
 """Pending product corrections on Shopping, using fixtures and disposable PostgreSQL."""
-import contextlib
 import dataclasses
 import json
 import unittest
@@ -11,7 +10,7 @@ from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
-from decklab.tests.test_inventory_orders import CLAUDE, fake_refresh, tables_answer
+from decklab.tests.test_inventory_orders import CLAUDE
 from decklab.tests.test_shopping_order_changes import OrderChangeApiTests, changes_tree
 from decklab.tests.test_shopping_orders import csv_text
 
@@ -87,21 +86,21 @@ class ProductApiTests:
         self.assertEqual(self.backend.load().order(ORDER).record(), before.order(ORDER).record())
         self.assertEqual(self.backend.load().product("precon").items, before.product("precon").items)
 
-    def test_name_only_preview_reports_product_change_and_refreshes_tables(self):
+    def test_name_only_preview_reports_product_change(self):
         before = self.backend.load()
         preview = self.preview(values={"name": "corrected-name"})
         self.assertIn("Product corrected-name", preview["changes"])
-        self.assertIn({"id": "casual/shopping-test", "title": "Shopping test"}, preview["tables"]["written"])
+        self.assertNotIn("tables", preview)
         self.assertEqual(preview["component"]["product"], {**self.product(), "name": "corrected-name"})
         self.assertEqual(files.render(self.backend.load()), files.render(before))
 
-    def test_csv_replacement_preserves_optional_fields_and_atomically_refreshes_tables(self):
+    def test_csv_replacement_preserves_optional_fields_and_deck_text(self):
         before = self.backend.load()
         columns, rows = self.replacement()
         preview = self.preview(values={}, csv="\ufeff" + csv_text(rows, columns))
         expected = {**self.product(), "columns": columns, "rows": rows}
         self.assertEqual(preview["component"]["product"], expected)
-        self.assertIn({"id": "casual/shopping-test", "title": "Shopping test"}, preview["tables"]["written"])
+        self.assertNotIn("tables", preview)
         self.assertEqual(files.render(self.backend.load()), files.render(before))
         real_apply = inventory.apply
         with mock.patch.object(inventory, "apply", wraps=real_apply) as apply:
@@ -155,18 +154,10 @@ class ProductApiTests:
         with mock.patch.object(inventory, "current", return_value=cancelled):
             self.refused(400, self.request(expect=cancelled.revision))
 
-    def test_list_requires_card_data_and_new_table_failures_are_refused(self):
+    def test_new_list_requires_card_data(self):
         columns, rows = self.replacement()
         with mock.patch.object(api, "_require_cards", side_effect=ApiError(503, "No card data")):
             self.refused(503, self.request(values={}, columns=columns, rows=rows))
-        with contextlib.ExitStack() as stack:
-            tables = mock.Mock(return_value=tables_answer(error="New pool problem"))
-            plan = mock.Mock(return_value=[])
-            fake_refresh(stack, tables, plan)
-            self.refused(400, self.request(columns=columns, rows=rows))
-            plan.side_effect = ValueError("Existing pool problem")
-            preview = self.preview(columns=columns, rows=rows)
-            self.assertEqual(preview["tables"]["error"], "New pool problem")
 
     def test_product_preview_keeps_writer_listener_and_exact_revision_guards(self):
         preview = self.preview()
@@ -204,7 +195,7 @@ class ProductApiTests:
         before = self.backend.load()
         preview = self.preview(values={"notes": self.product()["notes"]})
         self.assertEqual(preview["changes"], [])
-        self.assertEqual(preview["tables"], tables_answer())
+        self.assertNotIn("tables", preview)
         saved = self.save(preview["preview"])
         self.assertEqual(saved["revision"], before.revision)
         self.assertEqual(files.render(self.backend.load()), files.render(before))
@@ -236,7 +227,7 @@ class PgProductApiTests(ProductApiTests, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_product_fields_rows_and_table_are_one_audited_transaction(self):
+    def test_product_fields_rows_are_one_audited_transaction(self):
         from decklab.lib.inventory import pg
         columns, rows = self.replacement()
         metadata = {"name": "Correct product", "format": "Casual", "status": "ordered", "notes": "Confirmed list"}
@@ -265,7 +256,8 @@ class PgProductApiTests(ProductApiTests, db_support.DbTestCase):
                 "select table_name from audit.row_change where change_set_id = %s", (changes[-1][0],)).fetchall()}
         self.assertEqual(len(changes), count + 1)
         self.assertEqual(changes[-1][1:], ("matt", "web", "tunnel"))
-        self.assertTrue({"product", "product_item", "product_status", "deck"} <= tables, tables)
+        self.assertTrue({"product", "product_item", "product_status"} <= tables, tables)
+        self.assertNotIn("deck", tables)
 
     def test_display_metadata_can_be_cleared_without_changing_the_list(self):
         self.save(self.preview(values={"name": "Correct name", "format": "Casual"})["preview"])

@@ -17,7 +17,7 @@ EDIT_FIELDS = {"status": "Status", "archetype": "Archetype",
                "built_version": "Built version", "target_bracket": "Target bracket", "sleeves": "Sleeves",
                "deck_box": "Deck box"}
 BRACKET_NUMBERS = range(1, 6)               # Commander Brackets 1-5
-# The Notes-cell labels Deck Lab writes (pool.table_rows makes them), each a
+# The Notes-cell labels Deck Lab wrote, each a
 # whole "; "-separated part: copies on the way, copies other decks hold, the
 # cards the total leaves out, and the older precon labels written by hand
 # before Deck Lab, which it replaces. Only a run of these at the start of a
@@ -314,7 +314,7 @@ def set_table(deck, rows, total, prices=None):
     """Replace the owned-vs-needed rows and total, keeping each card's notes.
 
     The table always describes the target list: rows must come from
-    deck.target as it is now (pool.deck_table(deck) works them out), and a
+    deck.target as it is now, and a
     Need that doesn't match it raises ValueError, so an owned-only list or a
     list read before an edit can't replace the table.
 
@@ -371,7 +371,7 @@ def sort_table_rows(rows):
 
 def table_changes(deck, rows):
     """How the deck's owned-vs-needed rows differ from rows (TableRows as
-    pool.deck_table works them out now): [{"card", "was", "now"}], each side
+    supplied by the caller): [{"card", "was", "now"}], each side
     {"need", "owned", "missing", "labels": [Deck Lab's labels]}, or None for a
     card only on the other side. Only those count: prices, the rate and
     hand-written notes don't, so a table that is only out of date on price

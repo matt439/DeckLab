@@ -874,7 +874,7 @@ class PackageTests(unittest.TestCase):
 
     PATCHED = {"UPDATE": "carddata", "JOBS": "practice",
                "GOLDFISH_SETTINGS": "practice", "FORGE_JOBS": "forge_runs", "STOP_WAIT": "forge_runs",
-               "_log": "common", "_read_draft": "drafts", "_today": "saving", "_stale_after": "saving"}
+               "_log": "common", "_read_draft": "drafts", "_today": "saving"}
 
     def test_each_patched_name_has_one_binding(self):
         # Feature-route modules may load on their first request. Include those

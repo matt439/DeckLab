@@ -61,7 +61,7 @@ function drawPricingSettings(host, data, token, profile) {
   const notes = [
     el("p", {class: "sub", id: "pricing-source", text: pricingSourceLine(data)}),
     ...(data.shops.unavailable || []).map(text => el("p", {class: "field-hint", text})),
-    el("p", {class: "sub", text: "Deck Lab uses the new setting within a minute. Reprice existing availability tables under Decks → Availability needs updating → Update all, or with deck tables --reprice --apply on the PC. Shops list prices and postage in A$."})];
+    el("p", {class: "sub", text: "Deck Lab uses the new setting within a minute. Current deck estimates use the selected currency. Archived price snapshots keep their original amounts and currency. Shops list prices and postage in A$."})];
   if (!data.can_edit) {
     clear(host).append(...notes);
     return null;

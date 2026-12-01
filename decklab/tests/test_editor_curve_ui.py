@@ -73,23 +73,17 @@ class EditorCurveUiTests(unittest.TestCase):
           assert(ed.dom.stats.isConnected);assert(ed.ac.input.isConnected);
         ''')
 
-    def test_target_owned_and_readonly_trial_compare_their_own_actual_saved_version(self):
+    def test_readonly_trial_compares_the_current_saved_list_even_with_an_archived_list(self):
         self.run_js(r'''
           const lists={target:{Deck:[one(elves,7)]},owned:{Deck:[one(bolt,2)]}};
-          let ed=full({lists},{version:'owned'});setQty(ed.lists.Deck[0].uid,3);
-          assert.equal(ed.base.lists.Deck[0].name,bolt.name);same(deltas(),['+1']);
-          assert(curve().getAttribute('aria-label').includes('saved alternative list'));
-          assert(curve().getAttribute('aria-label').includes('1: 2 saved, 3 now'));
-          assert(!curve().getAttribute('aria-label').includes('7 saved'));
-          closeEditor();
-          ed=full({lists,may_save:false});assert(ed.readOnly);assert(!main.querySelector('.bar-save'));
+          const ed=full({lists,may_save:false});assert(ed.readOnly);assert(!main.querySelector('.bar-save'));
           setQty(ed.lists.Deck[0].uid,8);same(deltas(),['+1']);
           assert(curve().getAttribute('aria-label').includes('saved planned list'));
           assert(curve().getAttribute('aria-label').includes('1: 7 saved, 8 now'));
           assert(!main.querySelector('.bar-save'));
         ''')
 
-    def test_new_copied_and_started_missing_playnow_lists_never_claim_a_saved_baseline(self):
+    def test_new_and_copied_lists_never_claim_a_saved_baseline(self):
         self.run_js(r'''
           const noComparison=()=>{assert(curve());assert.equal(marks().length,0);same(deltas(),[]);
             assert(!curve().getAttribute('aria-label').includes('saved'));assert(!main.querySelector('.curve-comparison'));};
@@ -97,9 +91,6 @@ class EditorCurveUiTests(unittest.TestCase):
           addCard(elves,'Deck');noComparison();closeEditor();
           startEditor({mode:'new',from:'product/fixture',view:view({new_deck:{kind:'casual',title:'Copied fixture'}}),restoreDraft:false});
           setQty(editor.lists.Deck[0].uid,5);noComparison();closeEditor();
-          const ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          assert(!ed.hasFileList);assert(noOwnedList());startOwned();assert(ed.starting);assert(!ed.hasFileList);
-          setQty(ed.lists.Deck[0].uid,5);noComparison();
         ''')
 
     def test_gradient_uses_current_canonical_identity_with_unknown_distinct_from_colourless(self):

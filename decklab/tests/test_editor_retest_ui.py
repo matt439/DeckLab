@@ -265,8 +265,6 @@ class EditorRetestTests(unittest.TestCase):
           // Looking at a saved deck without changing it reads no catalogue.
           const reads=catalogueReads.length;full({forge_lists:{target:oldSha,owned:oldSha}});await drain();
           assert.equal(catalogueReads.length,reads);
-          startEditor({mode:'edit',view:view({forge_lists:{target:oldSha,owned:oldSha}}),version:'owned',restoreDraft:false});
-          assert(editor.dom.forgeSummary&&!editor.dom.forgeSummary.popular);
           startEditor({mode:'new',kind:'casual',restoreDraft:false});assert(!editor.dom.forgeSummary);
         ''')
 

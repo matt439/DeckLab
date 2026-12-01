@@ -33,7 +33,7 @@ SETUP = PAGE + r"""
   const action=(ctx,text)=>button(ctx.sheet.foot,text);
   const typeTitle=(ctx,text)=>{ctx.input.value=text;ctx.input.fire('input');};
   const acknowledge=ctx=>{ctx.confirm.checked=true;ctx.confirm.fire('change');};
-  const mount=(data=makePage())=>{clear(main);location.hash='#/deck?id='+encodeURIComponent(data.summary.id)+'&v=owned&tab=cards&filter=missing';
+  const mount=(data=makePage())=>{clear(main);location.hash='#/deck?id='+encodeURIComponent(data.summary.id)+'&v=target&tab=cards&filter=missing';
     drawDeck(data,deckViewOf(parseHash().params));return data;};
   const openRename=async(data=makePage())=>{mount(data);const ctx=openRenameDeck(data);assert(ctx);await settle();return ctx;};
   const ready=async()=>{const ctx=await openRename();typeTitle(ctx,'New Deck');action(ctx,'Preview rename').click();await settle();return ctx;};
@@ -112,7 +112,7 @@ class DeckRenameUiTests(unittest.TestCase):
           same(requests[1],['/api/deck/rename',{profile:'matt',id:'casual/test',title:'New Deck',new_id:'casual/new-deck',
             sha256:'a'.repeat(64),revision:7,decks_revision:'d'.repeat(64)}]);
           assert.equal(state.library,null);assert(ctx.sheet.closed);
-          const params=parseHash().params;assert.equal(params.get('id'),'casual/new-deck');assert.equal(params.get('v'),'owned');
+          const params=parseHash().params;assert.equal(params.get('id'),'casual/new-deck');assert.equal(params.get('v'),'target');
           assert.equal(params.get('tab'),'cards');assert.equal(params.get('filter'),'missing');
         """)
 
@@ -259,7 +259,7 @@ class DeckRenameUiTests(unittest.TestCase):
         self.run_js(r"""
           const ctx=await ready();acknowledge(ctx);const wait=held();answerWrite=()=>wait.promise;
           action(ctx,'Rename deck').click();await settle();ctx.sheet.close();wait.resolve({id:'casual/new-deck',title:'New Deck'});await settle();
-          assert.equal(parseHash().params.get('id'),'casual/new-deck');assert.equal(parseHash().params.get('v'),'owned');assert.equal(state.library,null);
+          assert.equal(parseHash().params.get('id'),'casual/new-deck');assert.equal(parseHash().params.get('v'),'target');assert.equal(state.library,null);
         """)
 
     def test_deck_and_history_entry_points_draw_canonical_links_and_keep_requested_tabs(self):
@@ -267,7 +267,8 @@ class DeckRenameUiTests(unittest.TestCase):
           location.hash='#/deck?id=casual%2Ftest&v=owned&tab=cards&filter=missing';
           answerRead=async()=>{const data=makePage();data.summary.id='casual/new-deck';data.requested_id='casual/test';return data;};
           showDeck(parseHash().params,routeToken);await settle();assert.equal(parseHash().params.get('id'),'casual/new-deck');
-          assert.equal(parseHash().params.get('tab'),'cards');assert.equal(deckScreen.data.summary.id,'casual/new-deck');
+          assert.equal(parseHash().params.get('part'),'legacy');assert.equal(parseHash().params.get('v'),'target');
+          assert.equal(deckScreen.data.summary.id,'casual/new-deck');
           location.hash='#/history?id=casual%2Ftest&v=owned';answerRead=async()=>({id:'casual/new-deck',title:'New Deck',
             retired:true,may_save:false,may_restore:true,retired_revision:9,revisions:[]});
           showHistory(parseHash().params,routeToken);await settle();assert.equal(parseHash().params.get('id'),'casual/new-deck');

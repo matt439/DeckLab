@@ -11,7 +11,6 @@ from decklab.lib.decks import assembled, boxcheck, boxrepair
 
 from . import assembly_takeapart, box_check
 from .box_check import SHA, checked, physical, recipe_sha256
-from .commits import _stale_list
 from .common import ApiError, _flag, _keys, _parse_body, _public
 from .library import _load_pool
 from .saving import _deck_refused, apply_op
@@ -59,8 +58,7 @@ def repair_box(body):
 
     Without confirm: a preview, writing nothing. With confirm, result_sha256 must be the
     preview's: the recipe hash of the corrected physical rows. One deck.save writes the
-    corrected build and Box checked; other decks whose tables are now out of date are
-    returned as stale_tables."""
+    corrected build and Box checked."""
     data = _parse_body(body)
     profile = _writer(data)
     _keys(data, ("profile", "id", "expect", "recipe_sha256", "rows", "extras"), ("confirm", "result_sha256"))
@@ -107,7 +105,6 @@ def repair_box(body):
     after_inv, _ = apply_op(op, profile, f"Correct the recorded box for {deck.title}",
                             _deck_refused(stored.id, deck.title, profile))
     held_record = after_inv.deck(stored.id)
-    stale = _stale_list(_load_pool([], stored.space), exclude={stored.id}, only={stored.space})
     return {"saved": True, "id": stored.id, "revision": held_record.revision, "sha256": held_record.sha256,
             "checked_on": checked_on, "recipe_sha256": recipe, "result_sha256": outcome,
-            "freed": _counts(freed), "held": _counts(held), "stale_tables": stale, **result}
+            "freed": _counts(freed), "held": _counts(held), **result}

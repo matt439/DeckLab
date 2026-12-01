@@ -7,16 +7,6 @@ function packSelectedChoice(item) {
     ...(Array.isArray(item.prefer) ? { prefer: [...item.prefer] } : {}) };
 }
 
-function packChooseVersion(view, picked, version, node = null) {
-  if (node && !packScopeCurrent(view, picked, node)) return;
-  if (picked.version === version) return;
-  picked.version = version;
-  delete picked.sideboard;
-  delete picked.prefer;
-  view.sideboardChoosing?.delete(picked.id);
-  packChanged(view);
-}
-
 function packScopeCurrent(view, picked, node) {
   return packChooserCanChange(view, node) && view.selected.includes(picked);
 }
@@ -134,14 +124,13 @@ function deckAssemblySection(data) {
   if (!packed) return deckStandinsSection(data);
   const label = typeof offersBoxLabel === "function" && offersBoxLabel(data);
   const review = info && canPackCollection(space);
-  const reviewVersion = data.versions?.includes(info?.version) ? info.version : data.version;
   const token = routeToken, profile = state.profile?.id;
   const current = () => {
     const { path, params } = parseHash();
     return token === routeToken && profile === state.profile?.id && seesInventory(space)
       && deckScreen?.data === data && path === "deck" && addressDeckId(params.get("id")) === summary.id;
   };
-  const checkAddress = review ? boxCheckAddress(summary.id, reviewVersion) : null;
+  const checkAddress = review ? boxCheckAddress(summary.id) : null;
   const scanButton = scan ? el("button", { type: "button", class: "btn", text: "Scan for differences", onclick: event => {
     if (!current() || space !== ownSpace() || !event.currentTarget.isConnected) return;
     const rows = audit.rows.map(row => row.manual ? { ...row,

@@ -926,7 +926,6 @@ function activityUndoMixedReceipt(answer, preview) {
   return Boolean(answer && answer.saved === true && answer.source_id === preview.id && answer.expect === preview.expect
     && answer.kind === "mixed" && answer.space === preview.space && answer.action === preview.action && answer.cards === preview.cards
     && Object.entries(counts).every(([key, value]) => answer[key] === value)
-    && Number.isSafeInteger(answer.tables_refreshed) && answer.tables_refreshed >= 0 && typeof answer.tables_error === "boolean"
     && typeof answer.revision === "string" && answer.revision.trim() && typeof answer.summary === "string" && answer.summary.trim());
 }
 
@@ -944,8 +943,8 @@ function activityUndoMixedShow(ctx) {
     el("p", { class: "box box-warn", text: importing
       ? "Save Undo takes every card this import added back out of the collection: " + copies(preview.cards) + " in all. The uploaded file stays kept as a record of what was sent."
       : trading ? "Save Undo reverses this trade: it takes the " + copies(preview.cards) + " that came in back out of the collection and puts back the "
-        + copies(preview.returned_cards) + " that left, as they were. The deck tables are worked out again."
-      : "Save Undo puts these order parts back on order, as if the delivery hadn't been received, and takes out the " + copies(preview.cards) + " and token cards it added. Their arrival checks come back to do again, and the deck tables are worked out again." }),
+        + copies(preview.returned_cards) + " that left, as they were."
+      : "Save Undo puts these order parts back on order, as if the delivery hadn't been received, and takes out the " + copies(preview.cards) + " and token cards it added. Their arrival checks come back to do again." }),
     el("p", { class: "sub", text: "Every row below is undone together, with no partial selection. If anything here changes before you save, nothing is saved. Saving creates one new audited change; the original change stays in Activity." }));
   add(sheet.body, [
     list("Order parts going back on order", preview.components.map(item => [el("strong", { text: "Order " + item.order + ": " + item.component + " (" + item.kind + ")" }),
@@ -1005,9 +1004,6 @@ function activityUndoMixedShow(ctx) {
       ctx.saved = true;
       if (ctx.current()) {
         const confirmation = el("p", { role: "status", tabindex: "-1" }, "Undo saved as a new change. " + answer.summary);
-        if (answer.tables_error) confirmation.append(" Some deck availability still needs updating. ",
-          el("a", { href: TABLES_HREF, text: "Review on Decks" }));
-        else if (answer.tables_refreshed) confirmation.append(` Updated availability for ${plural(answer.tables_refreshed, "deck")}.`);
         sheet.body.append(confirmation); actions(); if (ctx.here()) confirmation.focus();
       }
     } catch (failure) {

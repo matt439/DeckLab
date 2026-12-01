@@ -82,6 +82,16 @@ class VisibilityPreviewTests(PermissionTestCase):
         self.assertFalse(preview.mentions_purchases("# T\n\n```\nDeck\n4 Shop Card (X) 1\n```\n"))
         self.assertFalse(preview.mentions_purchases(None))
 
+    def test_publish_preview_uses_only_substitution_notes_visible_on_the_current_deck(self):
+        text = (R_DECK + "\n## Substitutes\n\nUse a free Elf.\n"
+                "### Substitute version (owned and incoming cards)\n\n"
+                "```\nDeck\n3 Llanowar Elves\n```\nA purchase reminder in the archive.\n"
+                "## Owned vs needed\n### Earlier prices\nCheck the shop.\n"
+                "## Notes\n\nKeep one land untapped.\n")
+        self.assertFalse(preview.mentions_purchases(text))
+        self.assertTrue(preview.mentions_purchases(text.replace("Use a free Elf.", "Wait for the order.")))
+        self.assertTrue(preview.mentions_purchases(text.replace("Keep one land untapped.", "Buy a spare Elf.")))
+
     def test_mention_list_is_capped(self):
         for n in range(preview.MENTION_LIMIT + 3):
             _write(self.box.magic / "people" / "user2" / "decks" / "casual" / f"o{n}.md",

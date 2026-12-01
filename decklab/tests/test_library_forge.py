@@ -19,13 +19,13 @@ from decklab.tests.test_forge_field import FieldTestCase
 class AveragesTests(FieldTestCase):
 
     def test_each_field_list_has_the_field_views_average(self):
-        alpha, beta, gamma = self.entry("casual/alpha"), self.entry("casual/beta", "owned"), self.entry("casual/gamma")
+        alpha, beta, gamma = self.entry("casual/alpha"), self.entry("casual/beta"), self.entry("casual/gamma")
         self.fake.add_games(alpha, beta, 200, rate=0.7)
         self.fake.add_games(alpha, gamma, 100, rate=0.4)["updated"] = "2026-10-20T10:00:00+10:00"
         self.fake.store[self.fake.key(alpha, beta)]["updated"] = "2026-10-22T10:00:00+10:00"
         found = field.averages("Constructed", self.results)
         self.assertEqual(set(found), {e["id"] for e in field.field_lists("Constructed")})
-        self.assertEqual(found["casual/beta"]["version"], "owned")
+        self.assertEqual(found["casual/beta"]["version"], "target")
         for deck_id, entry in (("casual/alpha", alpha), ("casual/gamma", gamma)):
             self.assertEqual(found[deck_id]["average"], field.view(entry, self.results)["average"])
         self.assertEqual(found["casual/alpha"]["games"], 300)

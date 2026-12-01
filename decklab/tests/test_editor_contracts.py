@@ -5,7 +5,7 @@ from unittest import mock
 from decklab.lib import api, cards, pool
 from decklab.tests.test_api import _write
 from decklab.tests.test_editor import (
-    EditorTestCase, TABLE_DECK, lines,
+    EditorTestCase, lines,
 )
 from decklab.tests.test_web import NODE, _run_page
 
@@ -19,7 +19,7 @@ class ReviewFixTests(EditorTestCase):
             with self.subTest(lists=lists):
                 error = self.assertApiError(400, api.save_deck, self.body(
                     id="casual/table-test", sha256=self.sha("casual/table-test"), lists=lists),
-                    contains="The planned list is empty")
+                    contains="The saved list would be empty")
                 block = error.extra["blocks"][0]
                 self.assertEqual((block["list"], block["confirm"]), ("target", "confirm_empty"))
         self.assertEqual(self.path("casual/table-test").read_bytes(), before)
@@ -30,7 +30,7 @@ class ReviewFixTests(EditorTestCase):
         answer = api.save_deck(self.body(id="casual/table-test", sha256=self.sha("casual/table-test"),
                                          lists={"target": {}}, confirm_empty=True))
         self.assertEqual(answer["changed"], True)
-        self.assertTrue(any("The planned list is empty" in w for w in answer["warnings"]))
+        self.assertTrue(any("removes every card from the saved list" in w for w in answer["warnings"]))
         self.assertIn("## Decklist\n\n```\n```\n", self.text("casual/table-test"))
         # A deck that's empty already needs no confirming, and a blocked line isn't "empty".
         again = self.save("casual/table-test", {"target": {}})
@@ -39,25 +39,6 @@ class ReviewFixTests(EditorTestCase):
             id="casual/gruul-test", sha256=self.sha("casual/gruul-test"),
             lists={"target": {"Deck": [{"qty": 1, "name": "Llanowar Elfs"}]}}))
         self.assertEqual([b.get("confirm") for b in error.extra["blocks"]], [None])
-
-    def add_second_table(self):
-        _write(self.path("casual/table-two"), TABLE_DECK.replace("# Table Test", "# Table Two"))
-        stale = api.stale_view()["stale"]
-        self.assertEqual([s["id"] for s in stale], ["casual/table-test", "casual/table-two"])
-        return [{"id": s["id"], "sha256": s["sha256"]} for s in stale]
-
-    def test_a_table_that_cant_be_saved_saves_none(self):  # finding 17
-        # One change saves every table, so a refusal leaves them all as they were.
-        wanted = self.add_second_table()
-        before = {d["id"]: self.path(d["id"]).read_bytes() for d in wanted}
-        inventory = api.saving.inventory
-        for error, status in ((inventory.Conflict("Another inventory operation is under way"), 409),
-                              (inventory.Unavailable("down"), 503), (inventory.Invalid("no"), 400)):
-            with self.subTest(error=type(error).__name__):
-                with mock.patch.object(inventory, "apply", side_effect=error):
-                    self.assertApiError(status, api.update_tables, self.body(decks=wanted))
-                self.assertEqual({d["id"]: self.path(d["id"]).read_bytes() for d in wanted}, before)
-                self.assertEqual(len(api.stale_view()["stale"]), 2)
 
     def test_suggestions_are_capped_and_the_draft_is_read_outside_the_lock(self):    # finding 12
         names = [{"qty": 1, "name": f"Llanowar Elfz {n}"} for n in range(30)]
@@ -77,11 +58,9 @@ class ReviewFixTests(EditorTestCase):
     def test_a_deck_that_never_existed_is_404(self):                    # finding 15
         self.assertApiError(404, api.save_deck, self.body(id="casual/aux-1", sha256="0" * 64),
                             contains="No deck 'casual/aux-1'")
-        error = self.assertApiError(404, api.update_tables, self.body(decks=[{"id": "casual/aux-1",
-                                                                              "sha256": "0" * 64}]))
-        self.assertIn("aux-1", error.message)
 
     def test_a_new_commander_decks_check_uses_the_default_bracket(self):   # finding 25
+        self.path("casual/broken").unlink()  # This case compares the editor and save on a readable pool.
         lists = {"target": {"Commander": [{"qty": 1, "name": "Ghalta, Primal Hunger"}],
                             "Deck": [{"qty": 1, "name": "Sol Ring"}]}}
         check = api.check_draft(self.body(kind="commander", lists=lists))
@@ -102,7 +81,8 @@ class ReviewFixTests(EditorTestCase):
         self.save("casual/gruul-test", fields={"status": "built"})
         view = api.edit_view("casual/gruul-test")
         self.assertNotIn("built_version", view["editable_fields"])
-        body = self.body(id=view["id"], sha256=view["sha256"], fields={"built_version": "target"})
+        self.assertEqual(view["fields"]["built_version"], "target")
+        body = self.body(id=view["id"], sha256=view["sha256"], fields={"built_version": "owned"})
         self.assertFalse(api.check_draft(body)["ok"])
         self.assertApiError(400, api.save_deck, body, contains="Confirm a change to the box in Pack decks")
         self.assertEqual(self.sha(view["id"]), view["sha256"])
@@ -189,7 +169,9 @@ class ReviewFixTests(EditorTestCase):
         self.assertIn("Oracle of the Alpha", [line["name"] for line in checked["lists"]["target"]["Deck"]])
 
     def test_taking_a_built_deck_apart_removes_its_built_version(self):  # finding 32
-        self.save("casual/gruul-test", fields={"status": "built", "built_version": "owned"})
+        deck_id = "casual/gruul-test"
+        _write(self.path(deck_id), self.text(deck_id).replace("- **Status:** building",
+               "- **Status:** built\n- **Built version:** owned-only"))
         self.assertIn("- **Built version:** owned-only\n", self.text("casual/gruul-test"))
         view = api.edit_view("casual/gruul-test")
         answer = self.save("casual/gruul-test", fields=view["fields"] | {"status": "building"})
@@ -213,26 +195,6 @@ class CoreFixThroughTheApiTests(EditorTestCase):
         answer = self.save("casual/table-test")
         self.assertEqual(answer["changed"], False)
         self.assertEqual(path.read_bytes(), before)
-
-    def test_a_rate_worded_another_way_isnt_repriced(self):             # findings 0 and 28
-        path = self.path("casual/table-test")
-        _write(path, TABLE_DECK.replace("converted at 1 USD = 1.5 AUD (ECB rate of 2026-09-20), pulled 2026-09-21",
-                                        "converted at USD 1 = AUD 1.4224 (ECB, 2026-09-25), pulled 2026-09-28"))
-        answer = self.save("casual/table-test", fields={"status": "built"})
-        self.assertEqual(answer["table"]["repriced"], False)
-        note = answer["table"]["note"]
-        self.assertIn('starts "Prices are estimates, converted at USD 1 = AUD 1.4224 (ECB..."', note)
-        self.assertIn('("converted at USD 1 = AUD 1.4224")', note)
-        self.assertIn('reword that rate exactly as "1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28"', note)
-        self.assertEqual(self.text("casual/table-test").split("## Owned vs needed")[1].count("converted at"), 1)
-
-    def test_a_second_rate_beside_the_stamp_is_named_in_the_note(self):
-        path = self.path("casual/table-test")
-        _write(path, TABLE_DECK.replace("pulled 2026-09-21", "pulled 2026-09-21; it was 1.41 AUD per USD last week"))
-        answer = self.save("casual/table-test", fields={"status": "built"})
-        self.assertEqual(answer["table"]["repriced"], False)
-        self.assertIn("take the other rate out of that paragraph, leaving only "
-                      '"1 USD = 1.5 AUD (ECB rate of 2026-09-20), pulled 2026-09-21"', answer["table"]["note"])
 
     def test_titles_and_archetypes_lose_invisible_characters(self):     # finding 14
         api.create_deck(self.body(title="Ajani's Pride", kind="casual"))
@@ -260,15 +222,17 @@ class ContractAdditionTests(EditorTestCase):
     # ---- item 6: one Built version warning
 
     def test_a_built_deck_without_a_built_version_is_warned_about_once(self):
-        answer = self.save("casual/gruul-test", fields={"status": "built"})
+        deck_id = "casual/gruul-test"
+        _write(self.path(deck_id), self.text(deck_id).replace("- **Status:** building", "- **Status:** built"))
+        answer = api.check_draft(self.body(id=deck_id))
         about = [w for w in answer["warnings"] if "Built version" in w]
         self.assertEqual(about, ["This deck has no Built version. Its Alternative list counts as in use. "
                                  "Confirm the box in Pack decks."])
         check = api.check_draft(self.body(id="casual/gruul-test"))
         self.assertEqual([w for w in check["warnings"] if "Built version" in w], about)
-        # Setting it: the pool's warning about the file as it is now isn't repeated either.
-        check = api.check_draft(self.body(id="casual/gruul-test", fields={"built_version": "target"}))
-        self.assertEqual([w for w in check["warnings"] if "Built version" in w], [])
+        # A list edit cannot switch a legacy box to the current list.
+        check = api.check_draft(self.body(id=deck_id, fields={"built_version": "target"}))
+        self.assertIn("built_version", [block.get("field") for block in check["blocks"]])
         # Another deck's missing Built version is still the pool's to report (naming the deck by id).
         self.assertIn("casual/gruul-test is built but has no 'Built version' field",
                       " ".join(api.check_draft(self.body(id="casual/table-test"))["warnings"]))
@@ -309,13 +273,11 @@ class ContractAdditionTests(EditorTestCase):
         view = api.edit_view("casual/gruul-test")
         lists = self.edit_lists(view)
         lists["target"]["Deck"].append({"qty": 2, "name": "llanowar elves"})
-        lists["owned"]["Deck"].append({"qty": 1, "name": "Llanowar Elves", "set": "fdn", "number": "227"})
         answer = api.check_draft(self.body(id="casual/gruul-test", lists=lists))
         about = dict(zip(answer["warnings"], answer["warning_cards"]))
         self.assertEqual(len(answer["warnings"]), len(answer["warning_cards"]))
         self.assertEqual(about["8 copies of Llanowar Elves; a deck can have at most 4."], ["Llanowar Elves"])
-        self.assertEqual(about["Play-now list: 5 copies of Llanowar Elves; a deck can have at most 4."],
-                         ["Llanowar Elves"])
+        self.assertFalse(any(w.startswith("Play-now list:") for w in about))
         self.assertEqual(about["25 cards; a casual deck has at least 60."], [])
         self.assertEqual(about["'Opt' isn't a card name in the card data; it was already in the file, so it's kept "
                                "as written"], ["Opt"])
@@ -396,7 +358,7 @@ class SleevesTests(EditorTestCase):
         self.assertApiError(400, api.check_draft, self.body(id="casual/gruul-test", fields={"colour": "Red"}))
 
     def test_taking_a_built_deck_apart_removes_its_sleeves(self):
-        self.save("casual/gruul-test", fields={"status": "built", "built_version": "owned", "sleeves": "Green"})
+        self.save("casual/gruul-test", fields={"status": "built", "sleeves": "Green"})
         view = api.edit_view("casual/gruul-test")
         answer = self.save("casual/gruul-test", fields=view["fields"] | {"status": "idea"})
         text = self.text("casual/gruul-test")
@@ -573,12 +535,15 @@ class AccessoryRefTests(EditorTestCase):
         self.assertEqual(view["accessories"]["deck_box"][0]["used_by"][0]["holder"], "casual/gruul-test")
 
     def test_too_few_sleeves_for_the_built_list(self):
-        warnings = self.check("casual/gruul-test", built_version="target", sleeves="katana-black")
+        warnings = self.check("casual/gruul-test", sleeves="katana-black")
         self.assertIn("Not enough sleeves: this deck needs 25 (23 in the deck, 2 in the sideboard) and KMC Katana "
                       "(Black) has 20. Get 5 more of the same sleeves, or fix the count on the Accessories page.",
                       warnings)
-        # Its owned-only version (4 cards) is the one put together: enough.
-        warnings = self.check("casual/gruul-test", built_version="owned", sleeves="katana-black")
+        # A box already recorded against the four-card Alternative list has enough sleeves.
+        deck_id = "casual/gruul-test"
+        _write(self.path(deck_id), self.text(deck_id).replace("- **Status:** building",
+               "- **Status:** built\n- **Built version:** owned-only"))
+        warnings = self.check(deck_id, sleeves="katana-black")
         self.assertEqual([w for w in warnings if w.startswith("Not enough sleeves")], [])
 
     def test_a_design_or_colour_another_holder_has_is_no_warning(self):
@@ -693,17 +658,15 @@ class SleevesPageTests(unittest.TestCase):
             ["", "true", '{"deck_box":"boulder"}', "Deck box: not set → Ultimate Guard Boulder 100+ (black)",
              "[false,false]", "null|HHeld (blue)100 sleevesAlso used by Gruul Ramp", "75", "false",
              '{"status":"idea","sleeves":null}'])
-        # A deck being built chooses a deck box too, and needs sleeves for its Planned list, every section,
-        # even while the Play-now list is the one being edited.
+        # A deck being built needs sleeves for every current section. A recorded box has its own count.
         building = dict(built, status="building", deck_box="boulder")
         self.assertEqual(self.run_editor(building, [
             f"editor.view.accessories = {json.dumps(rows)}; editor.id = 'casual/me'; ''",
             "String(fieldOffered('deck_box'))", "fieldValueWords('deck_box', 'boulder')",
             "JSON.stringify(kitTaken('deck_box', kitRows('deck_box')[0]))",
             "editor.lists = { Deck: [{ qty: 60 }], Sideboard: [{ qty: 15 }] }; String(kitNeed())",
-            "editor.version = 'owned'; editor.view.lists = { owned: { Deck: [{ qty: 40 }] }, "
-            "target: { Deck: [{ qty: 58 }], Sideboard: [{ qty: 2 }] } }; String(kitNeed())",
-            "editor.fields.status = 'built'; JSON.stringify(changedFields())",
+            "editor.fields.status = 'built'; editor.view.assembled_need = 60; String(kitNeed())",
+            "JSON.stringify(changedFields())",
             "editor.fields.status = 'idea'; JSON.stringify(changedFields())"]),
             ["", "true", "Ultimate Guard Boulder 100+ (black)", '{"others":[],"none":false,"taken":false}', "75",
              "60", '{"status":"built"}', '{"status":"idea","sleeves":null,"deck_box":null}'])

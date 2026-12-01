@@ -43,14 +43,13 @@ def _availability(deck, version, p, result):
             for row in result["rows"]}
 
 
-def project(deck, p=None, result=None, *, version="target", sections=None, standins=None, alternative=None):
+def project(deck, p=None, result=None, *, version="target", sections=None, standins=None):
     """Describe actual/proposed assembly against the full chosen intended list.
 
     By default a built deck's physical snapshot (or legacy built list) is compared
     with Planned, even when its physical build uses Play-now. ``sections`` instead
     describes a packing preview's proposed build of ``version``. ``standins`` is
     that preview's selected marker mappings; actual builds use installed mappings.
-    A deck page displaying the Alternative list can pass it for a separate box comparison.
 
     ``remaining`` counts desired real cards outside the build, including those
     currently represented by a marker. Missing and on-the-way counts come from the
@@ -122,6 +121,4 @@ def project(deck, p=None, result=None, *, version="target", sections=None, stand
         "changed": actual_recipe != recipe_counts(intended) or bool(remaining)}
     if not proposed and physical.provisional(deck):
         projection["provisional"] = True
-    if alternative is not None:
-        projection["alternative_changed"] = actual_recipe != recipe_counts(alternative)
     return projection

@@ -159,10 +159,10 @@ def save_standins(body):
         if data["sha256"] != stored.sha256:
             raise _conflict(summary["id"], deck.title, viewer=profile)
         version = data["version"]
-        if version not in standins.VERSIONS:
-            raise ApiError(400, "version must be target or owned")
-        sections = deck.target if version == "target" else deck.owned
-        if sections is None or (version == "target" and not deck.has_decklist):
+        if version != "target":
+            raise ApiError(400, "Choose placeholders for the current deck list.")
+        sections = deck.target
+        if not deck.has_decklist:
             raise ApiError(404, f"{deck.title} has no {version} list")
         try:
             rows = standins.validate_rows(data["rows"], sections)

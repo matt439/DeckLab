@@ -1,14 +1,9 @@
 """Transaction-local proof for an order lifecycle and its complete queue inverse."""
-import copy
 import json
-import re
 from dataclasses import replace
 
-from decklab.lib import decks
-from decklab.lib.decks.edit import _card_key, _split_notes
-
-from . import Summary, refresh
-from . import order_queue_models as models, pg_decks
+from . import Summary
+from . import order_queue_models as models
 from . import undo_order_queue as order_undo
 from .undo import UndoConflict
 
@@ -18,63 +13,21 @@ def restoring(summary):
         and isinstance((summary.extra or {}).get("order_queue"), dict)
 
 
-def _authored(record):
-    parsed = pg_decks.parsed(record.id, record.text) if record.text is not None else None
-    if parsed is None:
-        raise ValueError("A changed deck cannot be parsed")
-    text = parsed.text
-    spans = [(start, end, "<derived-table>") for key in ("table", "prices")
-             if (span := parsed.spans.get(key)) is not None for start, end in (span,)]
-    # The normal refresher changes one actual owned-list heading and one marker.
-    # A similarly worded authored heading elsewhere is ordinary prose.
-    owned = parsed.spans.get("owned")
-    if parsed.owned is not None and owned is not None:
-        heading = next((match for match in refresh.HEADING_RE.finditer(text) if 0 < match.start() < owned[0]), None)
-        if heading is not None:
-            spans.append((heading.start(), heading.end(), heading.group(1) + " <derived-owned-heading>"))
-            note = refresh.AVAILABILITY_RE.search(text)
-            if note is not None and heading.end() <= note.start() < note.end() <= owned[0]:
-                # When newly inserted, the refresher adds exactly two newlines
-                # before the marker while keeping the original suffix verbatim.
-                prefix = text[heading.end():note.start()]
-                start = heading.end() if prefix == parsed.newline * 2 else note.start()
-                spans.append((start, note.end(), ""))
-    for start, end, marker in sorted(spans, reverse=True):
-        text = text[:start] + marker + text[end:]
-    notes = {_card_key(row.card): _split_notes(row.notes_cell or "")[1].strip() for row in parsed.rows or []
-             if _split_notes(row.notes_cell or "")[1].strip()}
-    total = _split_notes(parsed.total.notes_cell or "")[1].strip() if parsed.total is not None else ""
-    return text, notes, total
-
-
 def prepare(before, after, summary):
-    """After the ordinary refresh, before SQL: freeze exactly the candidate being written.
-
-    The operation itself kept every current deck. Only the established refresher
-    may now change generated tables/availability notes; current authored lists,
-    categories, prose, handwritten notes and all private kit stay as they are.
-    """
+    """Freeze the reviewed order and queue changes before the database writes them."""
     if not restoring(summary):
         return summary
     extra = dict(summary.extra)
     proof = dict(extra["order_queue"])
     try:
-        if set(before.decks) != set(after.decks) or any(getattr(before, field) != getattr(after, field)
-                                                       for field in order_undo.UNTOUCHED):
+        if before.decks != after.decks or any(getattr(before, field) != getattr(after, field)
+                                              for field in order_undo.UNTOUCHED):
             raise ValueError("An unrelated inventory part changed")
-        changed_decks = []
-        for identity, was in before.decks.items():
-            now = after.decks[identity]
-            if was.text != now.text:
-                if was.space != "home" or now.space != "home" or _authored(was) != _authored(now):
-                    raise ValueError("A current authored deck or private kit changed")
-                changed_decks.append(identity)
         if models.images(after) != proof["order_after"]:
             raise ValueError("An order resource changed outside the reviewed inverse")
     except Exception:
         raise UndoConflict(order_undo.UNCONFIRMED) from None
-    proof.update(expected_decks={identity: saved.text for identity, saved in after.decks.items()},
-                 changed_decks=sorted(changed_decks), expected_order_audit=models.audit_delta(proof["order_before"], proof["order_after"]))
+    proof["expected_order_audit"] = models.audit_delta(proof["order_before"], proof["order_after"])
     extra["order_queue"] = proof
     return replace(summary, extra=extra)
 
@@ -97,28 +50,13 @@ def _order_audit(actual):
     return sorted(out)
 
 
-def _deck_audit(actual, changed):
-    seen = set()
-    for row in actual:
-        if row["table"] != "deck":
-            continue
-        old, new = row.get("before"), row.get("after")
-        identity = new.get("id") if isinstance(new, dict) else None
-        if identity not in changed or identity in seen:
-            raise ValueError("An unreviewed deck changed")
-        order_undo._deck_source(row)
-        seen.add(identity)
-    if seen != set(changed):
-        raise ValueError("The refreshed deck audit is incomplete")
-
-
 def confirm(before, saved, summary, actual, layout, reason):
     """Actual order/item/queue/deck trigger effects must match the frozen candidate."""
     extra = dict(summary.extra)
     proof = extra.pop("order_queue")
     plan = proof["plan"]
     try:
-        if not isinstance(actual, list) or any(not isinstance(row, dict) or row.get("table") not in {*models.TABLES, "deck", "watchlist_item"}
+        if not isinstance(actual, list) or any(not isinstance(row, dict) or row.get("table") not in {*models.TABLES, "watchlist_item"}
                                                 for row in actual):
             raise ValueError("An unrelated row was written")
         audit_ids = [row.get("id") for row in actual]
@@ -128,8 +66,7 @@ def confirm(before, saved, summary, actual, layout, reason):
         if reason != extra["undo_reason"] or _order_audit(actual) != proof["expected_order_audit"] \
                 or models.images(saved) != proof["order_after"]:
             raise ValueError("The recorded order facts or reason differ from the review")
-        _deck_audit(actual, proof["changed_decks"])
-        if {identity: record.text for identity, record in saved.decks.items()} != proof["expected_decks"] \
+        if saved.decks != before.decks \
                 or any(getattr(before, field) != getattr(saved, field) for field in order_undo.UNTOUCHED):
             raise ValueError("A current deck or unrelated inventory part changed")
         from . import undo_watchlist as updates, undo_watchlist_rows as presence, undo_watchlist_mixed as mixed

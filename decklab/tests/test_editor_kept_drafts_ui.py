@@ -43,6 +43,28 @@ class KeptDraftUiTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, keyboard.FIXTURE + SERVER + scenario)
 
+    def test_kept_private_substitution_draft_stays_recoverable_until_explicit_download(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          const draft=draftRecord(ed);draft.base.prose.substitutes='Original';
+          draft.prose={notes:'My updated plan',substitutes:'Private swap memo'};
+          const record={content:draft,saved_at:'2026-11-02T01:00:00Z',device:'iPad',started:{revision:4,current:true}};
+          server.rev=2;server.draft=record;await loadKeptDraft(ed);
+          setQty(ed.lists.Deck[0].uid,6);ask=async()=>'resume';
+          await resumeKeptDraft(ed);assert.equal(editor,null);
+          const key=draftKey(ed), deviceDraft=local.get(key);
+          assert.equal(JSON.parse(deviceDraft).lists.Deck[0].qty,6);
+          assert(!text().includes('Private swap memo'));assert.equal(server.posts.length,0);
+          closeEditor();assert.equal(local.get(key),deviceDraft);assert.equal(JSON.stringify(server.draft),JSON.stringify(record));
+          const downloads=[];downloadJsonFile=data=>downloads.push(structuredClone(data));
+          button(main,'Download original draft and resume').click();
+          assert.equal(JSON.stringify(downloads[0].kept),JSON.stringify(record));assert.equal(editor.prose.notes,'My updated plan');
+          assert(!JSON.stringify(draftBody()).includes('Private swap memo'));assert.equal(server.posts.length,0);
+          // Another device replaced this draft after it was opened. A later save cannot clear that copy.
+          server.rev++;server.draft={...record,device:'Second device'};
+          await discardKeptAfterSave(editor);assert.equal(server.draft.device,'Second device');
+        ''')
+
     def test_kept_on_one_device_resumed_on_the_other_and_published_by_saving(self):
         self.run_js(r'''
           let ed=full();await flush();

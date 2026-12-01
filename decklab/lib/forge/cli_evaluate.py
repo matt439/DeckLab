@@ -24,7 +24,6 @@ def _field_args(sub):
     """field (contract section 10.5): a deck against the current decks of its format."""
     play = sub.add_parser("field", help="a deck against the field: the current decks of its format (wave 3)")
     play.add_argument("deck", help="deck id")
-    play.add_argument("--owned", action="store_true", help="the deck's owned-only list")
     size = play.add_mutually_exclusive_group()
     size.add_argument("--budget", type=_field_budget, default="standard",
                       help="quick (200 games a deck), standard (about 400), thorough (about 800) or a number of "
@@ -32,9 +31,9 @@ def _field_args(sub):
     size.add_argument("--fixed", type=shared._positive, help="top every opponent up to N games, without APT (not with "
                                                       "--budget)")
     play.add_argument("--opponents", help="only these field lists: deck ids, comma-separated, each with an "
-                                          "optional @target or @owned")
+                                          "optional @target")
     play.add_argument("--group", help="play a chosen group of house decks instead of the field (E3-S31): deck ids, "
-                                      "comma-separated, each with an optional @target or @owned; the games count "
+                                      "comma-separated, each with an optional @target; the games count "
                                       "in the ratings as a field run's")
     play.add_argument("--show", action="store_true", help="print the field view and play nothing")
     play.add_argument("--dry-run", action="store_true", help="print the plan and its time, and play nothing")
@@ -121,7 +120,7 @@ def _cmd_field(args):
         raise shared._CliError("The seed base must be 0 or more (--seed-base).")
     if args.deck.lower().endswith(".dck"):
         raise shared._CliError("field plays a deck of the library: give its deck id.")
-    a = shared._cli_entry(args.deck, args.owned)
+    a = shared._cli_entry(args.deck, False)
     budget = f"fixed:{args.fixed}" if args.fixed else args.budget
     if args.group is not None:
         if args.opponents:
@@ -194,14 +193,14 @@ def _cmd_field(args):
 
 
 def _group_entries(group, text):
-    """The --group decks' entries: each "<deck id>[@target|@owned]", else the list the field plays."""
+    """The --group decks' entries: each "<deck id>[@target]", else the list the field plays."""
     out = []
     for name in (n.strip() for n in text.split(",")):
         if not name:
             continue
         deck_id, _, version = name.partition("@")
-        if version.strip() not in ("", "target", "owned"):
-            raise shared._CliError(f"{name}: a version is @target or @owned.")
+        if version.strip() not in ("", "target"):
+            raise shared._CliError(f"{name}: only the current list (@target) can be selected.")
         try:
             out.append(group.house_entry(deck_id.strip(), version.strip() or None))
         except ValueError as e:
@@ -290,7 +289,6 @@ def _cmd_group(args, a, budget):
 def _variant_args(sub):
     variant = sub.add_parser("variant", help="test a change to a deck on its own games (wave 3)")
     variant.add_argument("deck", help="the deck id whose list is changed")
-    variant.add_argument("--owned", action="store_true", help="change the owned-only list")
     variant.add_argument("--remove", action="append", default=[], metavar='"N Name"',
                          help="copies to take out of the deck (repeat it)")
     variant.add_argument("--add", action="append", default=[], metavar='"N Name"',
@@ -298,7 +296,6 @@ def _variant_args(sub):
     variant.add_argument("--list", dest="list_file", metavar="FILE",
                          help="the changed list as a decklist file (instead of --remove and --add)")
     variant.add_argument("--against", metavar="DECK", help="the deck to test against")
-    variant.add_argument("--owned-b", action="store_true", help="the --against deck's owned-only list")
     variant.add_argument("--field", action="store_true", help="test against the field of the deck's format")
     variant.add_argument("--gauntlet", metavar="SAMPLE",
                          help="test against a saved gauntlet sample (its id, sample:<12 hex>, or standard), on the "
@@ -407,7 +404,7 @@ def _cmd_variant(args):
     mode = "quick" if args.quick else args.games if args.games else "ahead"
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
         raise shared._CliError(f"There's no folder called {args.results_dir}.")
-    base = shared._cli_entry(args.deck, args.owned)
+    base = shared._cli_entry(args.deck, False)
     extend, results_dir, field_options = None, args.results_dir, None
     if args.more:
         summary = variants.load_summary(args.more, results_dir)
@@ -435,7 +432,7 @@ def _cmd_variant(args):
             against, field_options = _gauntlet_against(base, sample, args.deck)
             results_dir = results_dir or variants_gauntlet.results_dir()
         else:
-            against = "field" if args.field else shared._cli_entry(args.against, args.owned_b)
+            against = "field" if args.field else shared._cli_entry(args.against, False)
         opponents = [o.strip() for o in args.opponents.split(",") if o.strip()] if args.opponents else None
     try:
         variant = variants.variant_entry(base, cards_)

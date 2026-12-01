@@ -43,9 +43,8 @@ LABEL = "All these decks"
 
 
 def house_entry(deck_id, version=None):
-    """A house deck's Forge entry: version ("target" or "owned"), else the list the field plays
-    (field._house_version: its Built version when it's built, else the target list). ValueError
-    for a deck that doesn't exist, can't be read or has no such list."""
+    """The current playable list of a house deck. ValueError for a deck that cannot be
+    read or when the supplied version is unavailable."""
     summary = decks.find_summary(deck_id)
     if summary is None or summary.get("error"):
         raise ValueError(f"No deck {deck_id!r}")

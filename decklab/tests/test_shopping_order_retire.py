@@ -330,7 +330,7 @@ class PgOrderRetireApiTests(OrderRetireApiTests, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_removal_queue_restore_and_deck_tables_are_one_audited_transaction_with_rollback(self):
+    def test_removal_queue_restore_are_one_audited_transaction_with_rollback(self):
         from decklab.lib.inventory import pg
         self.known_order()
         preview = self.preview(order=KNOWN, action="remove")
@@ -355,7 +355,8 @@ class PgOrderRetireApiTests(OrderRetireApiTests, db_support.DbTestCase):
             tables = {row[0] for row in connection.execute(
                 "select table_name from audit.row_change where change_set_id = %s", (changes[-1][0],)).fetchall()}
         self.assertEqual((len(changes), changes[-1][1:]), (count + 1, ("matt", "web", "tunnel", REASON)))
-        self.assertTrue({"purchase_order", "order_component", "order_card_item", "watchlist_item", "deck"} <= tables, tables)
+        self.assertTrue({"purchase_order", "order_component", "order_card_item", "watchlist_item"} <= tables, tables)
+        self.assertNotIn("deck", tables)
 
 
 class OrderRetireHttpTests(ServerTestCase):

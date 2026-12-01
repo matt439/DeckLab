@@ -245,37 +245,6 @@ class DeckRouteTests(PermissionTestCase):
     def test_paste_a_list(self):
         self.check(lambda p: api.parse_list(self.body(p, text="1 Opt")), set(WHO))
 
-    def test_update_tables(self):
-        self.check(lambda p: api.update_tables(self.body(p, decks=[{"id": "casual/gruul-test",
-                                                                    "sha256": self.sha("casual/gruul-test")}])),
-                   {"matt", "script"}, hidden={"user2"})
-
-    def test_secondary_account_cannot_update_any_home_table(self):
-        decks = [{"id": i, "sha256": self.sha(i)} for i in ("casual/gruul-test", "commander/elf-commander")]
-        with access.using({"profile": "user1", "email": "", "remote": True}):
-            self.assertApiError(403, api.update_tables, self.body("user1", decks=decks))
-
-    def test_the_out_of_date_list_says_which_tables_you_may_update(self):
-        listed = [{"id": deck_id, "title": deck_id, "sha256": "0" * 64, "count": 1, "changes": []}
-                  for deck_id in ("casual/gruul-test", "commander/elf-commander", "user2/casual/r-elves")]
-        # An admin sees neither another space's inventory nor its private decks (E10-S29/E10-S30).
-        cases = {"matt": {"casual/gruul-test": True, "commander/elf-commander": True},
-                 "user1": {"casual/gruul-test": False, "commander/elf-commander": False},
-                 "user2": {"user2/casual/r-elves": True}}
-        for who, expected in cases.items():
-            with self.subTest(who=who), access.using({"profile": who, "email": "", "remote": True}), \
-                    mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in listed]), \
-                    mock.patch.object(pool, "table_blockers", return_value={"decks": [], "spaces": []}):
-                stale = api.stale_view()["stale"]
-            self.assertEqual({e["id"]: e["may_update"] for e in stale}, expected)
-        # On the home network, User1's name on the chooser has her own rights; a script, every one.
-        for viewer, expected in (("user1", [False, False]), (None, [True, True, True])):
-            with self.subTest(viewer=viewer), access.viewing(viewer), \
-                    mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in listed]):
-                stale = api.saving._stale_list(object())
-            self.assertEqual([e["may_update"] for e in stale], expected)
-
-
 class AdminRouteTests(PermissionTestCase):
 
     def test_receipts(self):

@@ -138,6 +138,8 @@ def save_draft(body):
     summary = _summary(data["id"], profile)
     if keeping:
         guard.require(profile, "deck.edit", summary)
+        if version == "owned":
+            raise ApiError(400, "This Alternative draft is read-only. Download it from Help or discard it.")
     content = _stamped(data["draft"], summary["id"])
     with state_errors():
         try:

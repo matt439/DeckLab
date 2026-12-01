@@ -1,7 +1,4 @@
-"""The Receipts page's API and `python -m decklab.db receive`, over disposable temp folders
-with the files backend, and over a throwaway database: the receipt and the deck
-tables it refreshes are one change (the receipt kind is registered with refresh=True), and the
-preview lists the deck files from the same in-change plan."""
+"""Receipt preview, inventory writes and live deck availability on files and PostgreSQL."""
 import contextlib
 import hashlib
 import io
@@ -12,7 +9,7 @@ from unittest import mock
 from decklab.lib import cards, config, inventory, pool
 from decklab.lib.api import receipts
 from decklab.lib.api.common import ApiError
-from decklab.lib.inventory import files, receive, refresh, rules
+from decklab.lib.inventory import files, receive, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_pool as base
 from decklab.tests import test_receive_order as support
@@ -244,7 +241,7 @@ class WebReceiptTests(FilesReceiptCase):
         self.assertEqual(caught.exception.status, 403)
         loaded.assert_not_called()
 
-    def test_a_preview_writes_nothing_then_the_receipt_and_the_tables_follow(self):
+    def test_preview_and_apply_only_change_the_collection_and_order(self):
         before = files.tree_files(self.root)
         preview = self.prepare()
         self.assertTrue(preview["ready"])
@@ -252,26 +249,54 @@ class WebReceiptTests(FilesReceiptCase):
         self.assertFalse((self.root / "decklab/data/receipts").exists())
         # The parts it changes in plain words, not the old files' paths: the order once, for its
         # record and its cards alike.
-        self.assertEqual(preview["changes"], ["Home's collection", "Order test", "Deck Test (casual/test)"])
+        self.assertEqual(preview["changes"], ["Home's collection", "Order test"])
         result = self.record_web(preview)
         self.assertTrue(result["received"])
         self.assertNotIn("commit", result)
         self.assertEqual(result["totals"][0][0], "playable cards")
-        self.assertEqual(result["tables"], {"written": [{"id": "casual/test", "title": "Test"}], "skipped": [],
-                                            "error": None})
-        # One change: the receipt and the deck table it refreshed.
+        self.assertNotIn("tables", result)
         self.assertEqual(self.owned("Llanowar Elves"), 2)
         deck = (self.magic / "decks/casual/test.md").read_text(encoding="utf-8")
         self.assertIn("keep hand note", deck)
         self.assertNotIn("on the way (order test)", deck)
 
-    def test_apply_says_how_ready_each_refreshed_deck_is_after_the_receipt(self):
-        # E6-S26: the refreshed tables' Planned counts in the saved snapshot.
+    def test_whole_components_with_recorded_printings_can_arrive_without_the_card_index(self):
+        with mock.patch.object(cards, "_get", side_effect=FileNotFoundError("fixture index")), \
+                mock.patch.object(receipts.common, "_log"):
+            # The browser posts every row, including unchanged cards and token faces.
+            data = self.request_data(("cards", "tokens", "kit"))
+            data["components"][1]["rows"][0]["notes"] = "Pair inspected"
+            preview = self.prepare(data)
+            self.assertTrue(preview["ready"])
+            result = self.record_web(preview)
+        self.assertTrue(result["received"])
+        self.assertEqual(result["remaining"], [])
+        self.assertEqual(self.owned("Llanowar Elves"), 2)
+        self.assertEqual(inventory.current().token_set().rows[0].notes, "Pair inspected")
+
+    def test_index_is_required_for_corrected_cards_partial_cards_and_new_token_faces(self):
+        whole = self.request_data()
+        whole["components"][0]["rows"][0]["collector_number"] = "314"
+        partial = self.request_data(components=[{"id": "cards", "verified": True,
+                                                  "take": [{"row": 1, "quantity": 1}]}])
+        tokens = self.request_data(("tokens",))
+        tokens["components"][0]["rows"][0]["back"] = "Angel"
+        before = self.inventory.revision()
+        with mock.patch.object(cards, "_get", side_effect=FileNotFoundError("fixture index")), \
+                mock.patch.object(receipts.common, "_log"):
+            for data in (whole, partial, tokens):
+                with self.subTest(components=data["components"]), self.assertRaises(ApiError) as caught:
+                    self.prepare(data)
+                self.assertEqual(caught.exception.status, 503)
+        self.assertEqual(self.inventory.revision(), before)
+
+    def test_apply_says_how_ready_each_matching_deck_is_after_the_receipt(self):
+        # E6-S26: the matching decks' live counts in the saved snapshot.
         self.deck("short", "Short", "building", "Deck\n2 Llanowar Elves (FDN) 227\n3 Elvish Mystic (CMM) 648\n55 Forest\n",
                   table="| Elvish Mystic | 3 | 1 | **2** | | | |\n| Llanowar Elves | 2 | 0 | **2** | | | |\n"
                         "| **Total** | | | **4** | | | |\n")
         result = self.record_web(self.prepare())
-        self.assertEqual({d["id"] for d in result["tables"]["written"]}, {"casual/test", "casual/short"})
+        self.assertEqual(set(result["readiness"]), {"casual/test", "casual/short"})
         readiness = result["readiness"]
         # Neither deck is built, so neither holds copies: both count the two Elves just received.
         self.assertEqual(readiness["casual/test"], {"missing": 0, "coming": 0})
@@ -285,7 +310,6 @@ class WebReceiptTests(FilesReceiptCase):
                   table="| Elvish Mystic | 3 | 1 | **2** | | | |\n| Llanowar Elves | 2 | 0 | **2** | | | |\n"
                         "| Pick Your Poison | 1 | 0 | **1** | | | |\n| **Total** | | | **5** | | | |\n")
         result = self.record_web(self.prepare())
-        self.assertIn("casual/short", {d["id"] for d in result["tables"]["written"]})
         found = pool.owned_vs_needed("casual/short", "target", prices=False)
         labelled = sum(qty for r in found["rows"] for _, qty in pool.row_labels(r)["on_the_way"])
         self.assertEqual(labelled, 1)
@@ -308,30 +332,12 @@ class WebReceiptTests(FilesReceiptCase):
         with mock.patch.object(guard, "deck_reader", return_value=lambda target: False):
             self.assertEqual(self.record_web(self.prepare())["readiness"], {})
         self.assertEqual(self.owned("Llanowar Elves"), 2)
-        tables = {"written": [{"id": "casual/test", "title": "Test"}, {"id": "product/kit"}, "bad"],
-                  "skipped": [], "error": None}
+        names = {"Llanowar Elves"}
         profile = {"id": "matt", "name": "Tester", "role": "admin"}
         with mock.patch.object(pool, "load_pool", side_effect=RuntimeError("fixture")), \
                 mock.patch.object(receipts.common, "_log"):
-            self.assertEqual(receipts._readiness(inventory.current(), tables, profile), {})
-        self.assertEqual(list(receipts._readiness(inventory.current(), tables, profile)), ["casual/test"])
-
-    def test_the_preview_names_the_deck_files_its_receipt_changes(self):
-        preview = self.prepare()
-        self.assertIn("Deck Test (casual/test)", preview["changes"])
-        self.assertEqual(preview["tables"], {"written": [{"id": "casual/test", "title": "Test"}], "skipped": [],
-                                             "error": None})
-
-    def test_the_preview_and_the_receipt_plan_the_tables_once_each_inside_the_change(self):
-        real, calls = refresh.plan_texts, []
-
-        def plan(only=None):
-            calls.append(inventory.current().revision)
-            return real(only)
-        with mock.patch.object(refresh, "plan_texts", plan):
-            self.record_web(self.prepare())
-        self.assertEqual(len(calls), 2)
-        self.assertTrue(all(revision.endswith(inventory.PREVIEW) for revision in calls))
+            self.assertEqual(receipts._readiness(inventory.current(), names, profile), {})
+        self.assertEqual(list(receipts._readiness(inventory.current(), names, profile)), ["casual/test"])
 
     def test_the_inventory_apply_holds_the_deck_save_lock_with_the_files_backend(self):
         from decklab.lib.api import saving
@@ -343,17 +349,6 @@ class WebReceiptTests(FilesReceiptCase):
         with mock.patch.object(inventory, "apply", apply):
             self.record_web(self.prepare())
         self.assertEqual(seen, [True])
-
-    def test_a_refresh_that_fails_at_apply_leaves_the_receipt_saved_and_the_decks_alone(self):
-        deck = (self.magic / "decks/casual/test.md").read_bytes()
-        preview = self.prepare()
-        with mock.patch.object(refresh, "plan_texts", side_effect=ValueError("Fixture plan failure")):
-            result = self.record_web(preview)
-        self.assertTrue(result["received"])
-        self.assertEqual(result["tables"], {"written": [], "skipped": [], "error": "Fixture plan failure"})
-        self.assertEqual((self.magic / "decks/casual/test.md").read_bytes(), deck)
-        self.assertEqual(self.owned("Llanowar Elves"), 2)
-        self.assertEqual([s["id"] for s in pool.stale_tables()], ["casual/test"])
 
     def test_a_stale_form_and_a_stale_preview_are_refused(self):
         data = self.request_data()
@@ -434,8 +429,7 @@ class WebReceiptTests(FilesReceiptCase):
         data = self.request_data()
         data["components"] = [{"id": "kit", "verified": False}, {"id": "two", "verified": False, "intact": "yes"}]
         self.assertFalse(self.prepare(data)["ready"])
-        # kit.csv has no deck lists, so kept intact it would hold nothing: the preview, which plans
-        # the deck tables from the inventory after the receipt, refuses that pool.
+        # kit.csv has no deck lists, so receive it as loose cards.
         data["components"][0]["intact"] = "no"
         self.record_web(self.prepare(data))
         rows = [r.as_dict() for r in inventory.current().status_rows]
@@ -460,26 +454,21 @@ class WebReceiptTests(FilesReceiptCase):
             self.prepare(self.request_data(components=[{"id": "nope", "verified": True}]))
         self.assertEqual(caught.exception.status, 400)
 
-    def test_while_deck_saves_are_paused_the_preview_goes_ahead_and_the_decks_stay(self):
-        deck = (self.magic / "decks/casual/test.md").read_bytes()
-        paused = {"written": [], "skipped": [], "error": inventory.DECK_SAVES_PAUSED}
-        with mock.patch.object(self.inventory, "saves_decks", lambda: False):
-            preview = self.prepare()
-            self.assertTrue(preview["ready"])
-            self.assertEqual(preview["tables"], paused)
-            self.assertNotIn("Deck Test (casual/test)", preview["changes"])
-            result = self.record_web(preview)
-        self.assertTrue(result["received"])
-        self.assertEqual(result["tables"], paused)
-        self.assertEqual((self.magic / "decks/casual/test.md").read_bytes(), deck)
-        self.assertEqual(self.owned("Llanowar Elves"), 2)
+    def test_partial_receipt_keeps_unrelated_deck_and_derives_availability_from_the_pool(self):
+        self.deck("old", "Old", "idea", "Deck\n1 Elvish Mystic\n")
+        deck_paths = [self.magic / "decks/casual" / name for name in ("old.md", "test.md")]
+        before = [path.read_bytes() for path in deck_paths]
+        data = self.request_data()
+        data["components"][0]["take"] = [{"row": 1, "quantity": 1}]
 
-    def test_a_tables_refresh_that_cant_be_planned_refuses_the_preview(self):
-        self.deck("unknown", "Unknown", "idea", "Deck\n4 Not A Real Card\n")
-        with self.assertRaises(ApiError) as caught:
-            self.prepare()
-        self.assertEqual(caught.exception.status, 400)
-        self.assertIn("unknown cards in target list", str(caught.exception))
+        preview = self.prepare(data)
+        self.assertEqual(preview["changes"], ["Home's collection", "Order test"])
+        result = self.record_web(preview)
+        self.assertTrue(result["received"])
+        self.assertIn({"id": "cards", "kind": "cards", "quantity": 1}, result["remaining"])
+        self.assertEqual(self.owned("Llanowar Elves"), 1)
+        self.assertEqual(result["readiness"], {"casual/test": {"missing": 0, "coming": 1}})
+        self.assertEqual([path.read_bytes() for path in deck_paths], before)
 
 
 class CommandLineReceiptTests(FilesReceiptCase):
@@ -509,29 +498,13 @@ class CommandLineReceiptTests(FilesReceiptCase):
         self.assertEqual(self.run_cli("--order", "test", "--verified", "nope")[0], 1)
         self.assertEqual(files.tree_files(self.root), before)
 
-    def test_apply_receives_and_refreshes_the_tables(self):
+    def test_apply_receives_the_selected_components(self):
         code, out, err = self.run_cli("--order", "test", "--component", "cards", "--component", "kit",
                                       "--verified", "cards", "--intact", "no", "--date", "2026-10-08", "--apply")
         self.assertEqual(code, 0, err)
         self.assertIn("Received.", out)
-        self.assertIn("Refreshed: casual/test", out)
-        self.assertIn("  Deck Test (casual/test)\n", out)        # the preview's list, from the same plan
         record = json.loads((self.magic / "orders/records/test.json").read_bytes())
         self.assertEqual([c["status"] for c in record["components"]], ["received", "pending", "received"])
-
-    def test_while_deck_saves_are_paused_the_preview_says_so_and_the_receipt_exits_3(self):
-        deck = (self.magic / "decks/casual/test.md").read_bytes()
-        with mock.patch.object(self.inventory, "saves_decks", lambda: False):
-            argv = ("--order", "test", "--component", "cards", "--verified", "cards")
-            code, out, err = self.run_cli(*argv)
-            self.assertEqual(code, 0, err)
-            self.assertIn("Preview only", out)
-            self.assertIn(f"Deck tables won't be refreshed: {inventory.DECK_SAVES_PAUSED}", err)
-            code, out, err = self.run_cli(*argv, "--date", "2026-10-08", "--apply")
-        self.assertEqual(code, 3)
-        self.assertIn("Received.", out)
-        self.assertIn(f"Deck tables not refreshed: {inventory.DECK_SAVES_PAUSED}", err)
-        self.assertEqual((self.magic / "decks/casual/test.md").read_bytes(), deck)
 
     def test_rows_from_a_file_replace_the_recorded_ones(self):
         fixed = self.root / "fixed.csv"
@@ -543,29 +516,15 @@ class CommandLineReceiptTests(FilesReceiptCase):
         code, _, err = self.run_cli("--order", "test", "--rows", "cards")
         self.assertEqual(code, 1)
 
-    def test_a_refresh_that_fails_after_the_receipt_exits_3(self):
-        real, calls = refresh.plan_texts, []
-
-        def plan(only=None):                     # the preview plans; the apply's plan fails
-            calls.append(None)
-            if len(calls) > 1:
-                raise ValueError("Fixture plan failure")
-            return real(only)
-        with mock.patch.object(refresh, "plan_texts", plan):
-            code, out, err = self.run_cli("--order", "test", "--component", "kit", "--intact", "no",
-                                          "--date", "2026-10-08", "--apply")
-        self.assertEqual(code, 3)
-        self.assertIn("Received.", out)
-        self.assertIn("Deck tables not refreshed: Fixture plan failure", err)
-
-    def test_a_tables_refresh_that_cant_be_planned_refuses_the_preview(self):
+    def test_receipt_succeeds_with_an_unrelated_deck_that_has_an_unknown_card(self):
         self.deck("unknown", "Unknown", "idea", "Deck\n4 Not A Real Card\n")
-        before = files.tree_files(self.root)
+        path = self.magic / "decks/casual/unknown.md"
+        before = path.read_bytes()
         code, _, err = self.run_cli("--order", "test", "--component", "cards", "--verified", "cards",
                                     "--date", "2026-10-08", "--apply")
-        self.assertEqual(code, 1)
-        self.assertIn("unknown cards in target list", err)
-        self.assertEqual(files.tree_files(self.root), before)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.owned_cli("Llanowar Elves"), 2)
+        self.assertEqual(path.read_bytes(), before)
 
     def owned_cli(self, name):
         return sum(int(r["quantity"]) for r in support.cards_in(self.magic / "collection.csv", existing=True)
@@ -574,11 +533,7 @@ class CommandLineReceiptTests(FilesReceiptCase):
 
 @unittest.skipIf(db_support.unavailable(), db_support.unavailable() or "")
 class DatabaseReceiptTests(db_support.DbTestCase):
-    """The Receipts page and `python -m decklab.db receive` with the database backend: the
-    fingerprint is the database revision's, nothing in magic/ is written, there is no inventory
-    commit, the deck-save lock isn't held while the database works, and the deck tables are
-    refreshed in the database in the same change (the decks are imported), as an order command's
-    are; a source naming a deck is looked for among the database's decks."""
+    """The database records receipt changes and keeps existing deck text and revisions."""
 
     @classmethod
     def setUpClass(cls):
@@ -613,9 +568,6 @@ class DatabaseReceiptTests(db_support.DbTestCase):
         return {rel: data for rel, data in files.tree_files(self.case.root).items()}
 
     def test_a_home_receipt_never_rewrites_a_persons_stale_deck(self):
-        # User2's deck has a stale table (his collection was edited, which refreshes nothing):
-        # the home receipt refreshes only home's decks, so his deck gets no row in its change set
-        # (nor so its History or his Activity), and his pool isn't even planned.
         import os
         temp = self.case.root / "fixture-config.json"
         temp.write_text(json.dumps({"profiles": self.contract.FIXTURE_PROFILES}), encoding="utf-8")
@@ -631,23 +583,17 @@ class DatabaseReceiptTests(db_support.DbTestCase):
             table="| Llanowar Elves | 4 | 0 | **4** | | | |\n| **Total** | | | **4** | | | |\n"))
         db_support.reset(self.dbname, db_support.INVENTORY_TABLES)
         self.import_tree()
-        with inventory.pinned():
-            self.assertIn("user2/casual/elves", [d for d, *_ in refresh.plan_texts()])     # stale
         theirs = self.db.load().deck("user2/casual/elves")
         preview = self.web.prepare()
-        self.assertEqual(preview["tables"]["written"], [{"id": "casual/test", "title": "Test"}])
-        self.assertFalse([words for words in preview["changes"] if "user2/" in words], preview["changes"])
-        with mock.patch.object(refresh, "_supply", wraps=refresh._supply) as supply:
-            result = self.web.record_web(preview)
-        self.assertEqual({call.args[0] for call in supply.call_args_list}, {"home"})
-        self.assertEqual(result["tables"]["written"], [{"id": "casual/test", "title": "Test"}])
+        self.assertEqual(preview["changes"], ["Home's collection", "Order test"])
+        result = self.web.record_web(preview)
+        self.assertNotIn("user2/casual/elves", result["readiness"])
         after = self.db.load().deck("user2/casual/elves")
         self.assertEqual((after.text, after.revision), (theirs.text, theirs.revision))
         with self.connect() as c:
             keys = c.execute("select row_key from audit.row_change where table_name = 'deck' and change_set_id = "
                              "(select max(id) from audit.change_set)").fetchall()
-        self.assertEqual([repr(k) for (k,) in keys if "user2" in repr(k)], [])
-        self.assertEqual(len(keys), 1)                      # home's Test only
+        self.assertEqual(keys, [])
 
     def test_preview_then_apply_through_the_page(self):
         view = receipts.receipt_view("test")
@@ -656,8 +602,6 @@ class DatabaseReceiptTests(db_support.DbTestCase):
         preview = self.web.prepare()
         self.assertTrue(preview["ready"])
         self.assertIn("Home's collection", preview["changes"])
-        self.assertIn("Deck Test (casual/test)", preview["changes"])
-        self.assertEqual(preview["tables"]["written"], [{"id": "casual/test", "title": "Test"}])
         deck_before = self.db.load().deck("casual/test")
         decks_revision = self.db.decks_revision()
         from decklab.lib.api import saving
@@ -671,16 +615,14 @@ class DatabaseReceiptTests(db_support.DbTestCase):
         self.assertEqual(seen, [False])
         self.assertTrue(result["received"])
         self.assertNotIn("commit", result)
-        self.assertEqual(result["tables"], {"written": [{"id": "casual/test", "title": "Test"}], "skipped": [],
-                                            "error": None})
+        self.assertNotIn("tables", result)
         self.assertEqual(self.magic_files(), before)
         deck = self.db.load().deck("casual/test")
-        self.assertNotEqual(deck.text, deck_before.text)
+        self.assertEqual(deck.text, deck_before.text)
         self.assertNotIn("on the way (order test)", deck.text)
         self.assertIn("keep hand note", deck.text)
-        self.assertEqual(deck.revision, deck_before.revision + 1)
-        self.assertNotEqual(self.db.decks_revision(), decks_revision)
-        self.assertEqual(inventory.deck_revisions("casual/test")[0].message, "receive test")
+        self.assertEqual(deck.revision, deck_before.revision)
+        self.assertEqual(self.db.decks_revision(), decks_revision)
         owned = sum(r.qty for r in self.db.load().collection().rows if r.name == "Llanowar Elves")
         self.assertEqual(owned, 2)
         record = next(o for o in self.db.load().orders if o.id == "test")
@@ -709,7 +651,6 @@ class DatabaseReceiptTests(db_support.DbTestCase):
                                      "--date", "2026-10-08", "--apply")
         self.assertEqual(code, 0, err)
         self.assertIn("Received.", out)
-        self.assertIn("Refreshed: casual/test", out)
         self.assertNotIn("Committed", out)
         self.assertEqual(self.magic_files(), before)
         self.assertNotIn("on the way (order test)", self.db.load().deck("casual/test").text)
@@ -735,19 +676,20 @@ class DatabaseReceiptTests(db_support.DbTestCase):
         with inventory.pinned():
             self.assertEqual([r["source"] for r in purchases.read_queue()], ["magic/decks/casual/test.md"])
 
-    def test_an_order_command_refreshes_the_tables_in_the_same_change(self):
+    def test_an_order_command_preserves_saved_deck_text_and_revision(self):
         from decklab.db import __main__ as cli
         before = self.magic_files()
-        self.assertNotIn("on the way (order test)", self.db.load().deck("casual/test").text)      # stale
+        deck_before = self.db.load().deck("casual/test")
         out, err = io.StringIO(), io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = cli.main(["order", "split", "test", "cards", "--new-id", "late", "--take", "1:1", "-m", "Late"])
         self.assertEqual(code, 0, err.getvalue())
-        self.assertIn("Deck tables refreshed: Test", out.getvalue())
         self.assertEqual(self.magic_files(), before)
-        self.assertIn("1 on the way (order test-late); 1 on the way (order test)",
-                      self.db.load().deck("casual/test").text)
+        deck = self.db.load().deck("casual/test")
+        self.assertEqual((deck.text, deck.revision), (deck_before.text, deck_before.revision))
+        with inventory.pinned():
+            self.assertCountEqual(pool.load_pool().on_the_way["Llanowar Elves"],
+                                  [("order test-late", 1), ("order test", 1)])
         with self.connect() as c:
             sets = c.execute("select message from audit.change_set order by id desc limit 1").fetchall()
         self.assertEqual(sets, [("Late",)])
-        self.assertEqual(inventory.deck_revisions("casual/test")[0].message, "Late")

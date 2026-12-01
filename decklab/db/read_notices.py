@@ -76,7 +76,7 @@ class Reporter:
     def decks(self, owners):
         for owner in sorted(set(owners)):
             self.space("decks", owner)
-        _say("the decks switch does not publish inventory-derived table status/errors or kit shown by a CLI read; "
+        _say("the decks switch does not publish private inventory details, errors or kit shown by a CLI read; "
              "keep those Private to their space or accessory owner.")
 
     def accessories(self, rows):

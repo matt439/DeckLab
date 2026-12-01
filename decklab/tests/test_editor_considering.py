@@ -2,7 +2,7 @@
 from unittest import mock
 
 from decklab.lib import api, decks
-from decklab.lib.api import guard, saving
+from decklab.lib.api import guard
 from decklab.tests import test_editor as support
 
 
@@ -47,13 +47,12 @@ class EditorConsideringTests(support.EditorTestCase):
         self.assertTrue(checked["changes"]["considering"])
         self.assertFalse(checked["changes"]["decklist"])
         before = self.parsed()
-        with mock.patch.object(saving, "_rewrite_table", side_effect=AssertionError("Considering does not refresh the table")):
-            saved = self.save(DECK_ID, {"considering": []})
+        saved = self.save(DECK_ID, {"considering": []})
         after = self.parsed()
         self.assertEqual(after.considering, [])
         self.assertIsNone(after.owned)
-        self.assertIsNone(saved["deck"]["lists"]["owned"])
-        self.assertEqual((saved["marked"], saved["table"]["rewritten"]), (None, False))
+        self.assertNotIn("owned", saved["deck"]["lists"])
+        self.assertIsNone(saved["marked"])
         self.assertEqual((after.target, after.rows, after.total, after.changed_on),
                          (before.target, before.rows, before.total, before.changed_on))
 
@@ -67,9 +66,9 @@ class EditorConsideringTests(support.EditorTestCase):
         self.assertEqual(checked["counts"], before["counts"])
         self.assertEqual(checked["availability"], before["availability"])
         self.assertEqual(checked["bracket"], before["bracket"])
-        self.assertEqual(set(checked["counts"]), {"target", "owned"})
-        self.assertEqual(set(checked["availability"]), {"target", "owned"})
-        self.assertIsNone(checked["lists"]["owned"])
+        self.assertEqual(set(checked["counts"]), {"target"})
+        self.assertEqual(set(checked["availability"]), {"target"})
+        self.assertNotIn("owned", checked["lists"])
         self.assertTrue(checked["changes"]["considering"])
         self.assertFalse(checked["changes"]["decklist"])
         original = self.parsed()
@@ -78,7 +77,7 @@ class EditorConsideringTests(support.EditorTestCase):
         self.assertEqual(len(after.considering), 1)
         self.assertEqual((after.target, after.owned, after.rows, after.changed_on),
                          (original.target, original.owned, original.rows, original.changed_on))
-        self.assertEqual((saved["marked"], saved["table"]["rewritten"]), (None, False))
+        self.assertIsNone(saved["marked"])
 
     def test_invalid_considering_marks_only_its_change_and_cannot_be_saved(self):
         payload = {"considering": [{"name": "Never Printed Card", "qty": 1}]}
@@ -131,7 +130,7 @@ class EditorConsideringTests(support.EditorTestCase):
             checked = self.check()
         self.assertEqual(len(checked["lists"]["considering"]), 2)
         self.assertIsNone(checked["owned"])
-        self.assertEqual(checked["availability"], {"target": None, "owned": None})
+        self.assertEqual(checked["availability"], {"target": None})
         self.assertFalse(any("free" in line or "on_the_way" in line or "have" in line
                              for line in checked["lists"]["considering"]))
 

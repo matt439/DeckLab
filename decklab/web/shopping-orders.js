@@ -419,10 +419,11 @@ function shopOrderSheet(view, seed = null) {
     } catch (failure) {invalidate(); problem(failure.message); return;}
     const token = preview; error.hidden = true; setBusy(true, "Saving…");
     try {
-      const answer = await apiWrite("/api/shopping/order/apply", {preview: token});
+      await apiWrite("/api/shopping/order/apply", {preview: token});
+      invalidateLibrary();
       if (!alive()) return;
       preview = null; sheet.close();
-      toast(answer.tables && answer.tables.error ? `Order recorded. Deck tables need attention: ${answer.tables.error}` : "Order recorded under On the way.");
+      toast("Order recorded under On the way.");
       if (parseHash().params.get("view") === "orders") route();
       else location.hash = "#/shopping?view=orders";
     } catch (failure) {
@@ -464,7 +465,7 @@ function shopOrderContentsPreview(title, component, rows, tokens = false) {
   return section;
 }
 
-/** All effects are reviewable before Save: delivery checks, queue reductions and deck refreshes. */
+/** All effects are reviewable before Save: delivery checks and queue reductions. */
 function shopOrderPreview(answer, body) {
   const box = el("div", {class: "shop-order-confirm"}, el("h3", {text: "Confirm this order"}), el("p", {text: answer.summary || "Record this order as on the way."}));
   box.append(el("p", {text: [body.record.id, body.record.seller,
@@ -481,11 +482,6 @@ function shopOrderPreview(answer, body) {
   if (answer.changes && answer.changes.length) box.append(el("ul", {}, answer.changes.map(change => el("li", {text: change}))));
   const checks = (answer.checks || []).flatMap(part => (part.checks || []).map(check => `${part.component}: ${check}`));
   if (checks.length) box.append(el("h4", {text: "Checks on arrival"}), el("ul", {}, checks.map(check => el("li", {text: check}))));
-  const tables = answer.tables || {}, written = tables.written || [], skipped = tables.skipped || [];
-  box.append(el("h4", {text: "Deck tables"}), written.length ? el("ul", {}, written.map(deck => el("li", {},
-    el("a", {href: deckHref(deck.id), text: deck.title || deck.id})))) : el("p", {text: "No deck's table needs updating."}));
-  if (skipped.length) box.append(el("p", {class: "note note-warn", text: `Not updated: ${skipped.map(deck => `${deck.title || deck.id}${deck.why ? ` (${deck.why})` : ""}`).join(", ")}.`}));
-  if (tables.error) box.append(el("p", {class: "note note-warn", text: tables.error}));
   box.append(el("p", {class: "field-hint", text: "Saving records the order and its queue reductions together. Its cards stay on the way until you receive the delivery."}));
   return box;
 }

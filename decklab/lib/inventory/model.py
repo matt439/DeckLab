@@ -61,7 +61,7 @@ row.as_dict(), order.record()).
 Phase 4's deck parts (the phase 4 design's R1 and R2) have a revision of their own,
 decks_revision: a deck save never moves the inventory's revision (which receipt previews and
 expected_revision fingerprint), and an inventory change moves decks_revision only when it
-changed a deck too (the deck-table refresh). A Deck holds its file's exact text (the bytes
+changed a deck too (adding a precon, for example). A Deck holds its file's exact text (the bytes
 decoded as UTF-8, line endings and a byte order mark kept), so its sha256 (the pages'
 concurrency token) is the sha256 of the bytes, as today; never a parse (readers call
 decks.parse_deck on the text: a DeckFile is mutable; the library keeps its own parse on the snapshot

@@ -152,15 +152,14 @@ def _considering_edits(deck, nl):
 
 
 def _read_rows(text):
-    """{row values: (line text, line ending)} for the table rows in text, so a
-    row that didn't change is written back exactly as it was read."""
-    found = {}
+    """Read original row values together with each line's spelling and ending, in order."""
+    found = []
     for n, line in enumerate(_lines(text), 1):
         try:
             row = _parse_row(line.text, n)
         except DeckFileError:
             continue
-        found.setdefault(astuple(row), (line.text, text[line.start + len(line.text):line.end]))
+        found.append((astuple(row), (line.text, text[line.start + len(line.text):line.end])))
     return found
 
 
@@ -276,19 +275,24 @@ def render_deck_file(deck):
     # New prices in another currency than the header names (E11-S53: the setting changed): the
     # header follows them. Unrepriced, the old stamp, cells and header all stay.
     if (deck.table_header_span and deck.prices is not None and deck.table_currency
-            and deck.prices.currency != deck.table_currency):
+            and deck.prices != _read_stamp(deck) and deck.prices.currency != deck.table_currency):
         edits.append((*deck.table_header_span, table_header(deck.prices.currency)))
 
     if "table" in spans:
         start, end = spans["table"]
-        kept = _read_rows(deck.text[start:end])
-        lines = [kept.get(astuple(r)) or (format_table_row(r), None) for r in deck.rows or []]
+        original = _read_rows(deck.text[start:end])
+        rows = list(deck.rows or [])
         if deck.total is not None:
-            lines.append(kept.get(astuple(deck.total)) or (format_total_row(deck.total), None))
-        text = _with_endings(lines, nl)
-        if text and start == end and not deck.text[:start].endswith("\n"):
-            text = nl + text        # the |---| line ends the file with no line break
-        edits.append((start, end, text))
+            rows.append(deck.total)
+        if [astuple(row) for row in rows] != [values for values, _ in original]:
+            kept = dict(original)
+            lines = [kept.get(astuple(row)) or (format_table_row(row), None) for row in deck.rows or []]
+            if deck.total is not None:
+                lines.append(kept.get(astuple(deck.total)) or (format_total_row(deck.total), None))
+            text = _with_endings(lines, nl)
+            if text and start == end and not deck.text[:start].endswith("\n"):
+                text = nl + text
+            edits.append((start, end, text))
     elif deck.rows or deck.total:
         raise DeckFileError("the file has no owned-vs-needed table to write rows into")
 
@@ -303,17 +307,14 @@ def render_deck_file(deck):
     return "".join(out)
 
 
-def new_deck_text(title, kind, fields, sections, rows=(), total=None, price_note="",
+def new_deck_text(title, kind, fields, sections, rows=None, total=None, price_note="",
                   newline="\n", notes="", currency="AUD"):
     """The text of a new deck file, in the same layout as the existing ones.
 
     fields is a list of (key, value) header fields, e.g.
     [("Format", "Casual 60-card, 1v1"), ("Played by", "either"), ("Status", "idea")].
-    rows/total fill the owned-vs-needed table (or fill it later with
-    set_table), and price_note is the paragraph above the table that states the
-    exchange rate and date. The Substitutes section starts empty, and so does
-    Notes unless notes (one paragraph) is given. currency names the table's
-    price columns (lib/currency's code; repricing in another rewrites them).
+    Current decks have a decklist and Notes. Callers constructing the historical
+    format can supply explicit rows, a total or price note and the table currency.
     """
     if kind not in KINDS:
         raise ValueError(f"kind must be one of {KINDS}, not {kind!r}")
@@ -325,13 +326,15 @@ def new_deck_text(title, kind, fields, sections, rows=(), total=None, price_note
         parts += [format_field(k, v) for k, v in fields] + [""]
     parts += ["## Decklist", "", "```"]
     text = nl.join(parts) + nl + format_decklist(sections, nl)
-    parts = ["```", "", "## Owned vs needed", ""]
-    if price_note:
-        parts += [price_note, ""]
-    parts += [table_header(currency), TABLE_RULE] + [format_table_row(r) for r in rows]
-    if total is not None:
-        parts.append(format_total_row(total))
-    parts += ["", "## Substitutes", "", "## Notes"]
+    parts = ["```"]
+    if rows is not None or price_note or total is not None:
+        parts += ["", "## Owned vs needed", ""]
+        if price_note:
+            parts += [price_note, ""]
+        parts += [table_header(currency), TABLE_RULE] + [format_table_row(r) for r in rows or ()]
+        if total is not None:
+            parts.append(format_total_row(total))
+    parts += ["", "## Notes"]
     if notes:
         _one_line(notes)
         parts += ["", notes]

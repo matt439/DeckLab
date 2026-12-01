@@ -140,7 +140,7 @@ class SmallSwapTests(SwapsTestCase):
         self.assertIn("copy limits", self.suggest()["reason"])
         self.write("small-test", deck_text(MAIN, rest=CONSIDERING +
             "\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n" + MAIN + "\n```\n"))
-        self.assertEqual(self.suggest(version="owned")["version"], "owned")
+        self.assertApiError(400, lambda: self.suggest(version="owned"))
 
     def test_invalid_inputs_do_not_get_heuristic_defaults(self):
         for change in ({"goal": None}, {"goal": "win more"}, {"version": "both"},

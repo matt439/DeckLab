@@ -129,7 +129,7 @@ class CliWritePreviewTests(_PreviewTree):
         code, out, err = self.run_cli("deck", "push", "casual/preview", source, "--expect", sha, "-m", "One more")
         self.assertEqual(code, 0, err)
         for text in ("--- casual/preview (current)", "+++ casual/preview (proposed)",
-                     "-2 Llanowar Elves", "+3 Llanowar Elves", "Card names:", "Owned-vs-needed table:",
+                     "-2 Llanowar Elves", "+3 Llanowar Elves", "Card names:",
                      "Tokens:", "Accessories:", "Nothing saved (--dry-run)"):
             self.assertIn(text, out)
         self.assertEqual(inventory.current().deck("casual/preview").text, TEXT)

@@ -47,7 +47,7 @@ class ActualExclusionTests(fixtures.FieldTestCase):
 
     def test_duplicate_wildcard_version_and_noop_removals_count_actual_choices(self):
         self.configure(remove=["casual/alpha@target", "casual/alpha", "casual/alpha@target",
-                               "casual/beta@target", "casual/missing", "casual/gamma@target"])
+                               "casual/beta@owned", "casual/missing", "casual/gamma@target"])
         (selected, _), number = self.assert_legacy()
         self.assertEqual(number, 2)
         self.assertEqual({entry["id"] for entry in selected}, {"product/aggro", "casual/beta"})
@@ -98,7 +98,7 @@ class ActualExclusionTests(fixtures.FieldTestCase):
             owned=fixtures.OWNED.format(card="Opt")))
         fixtures._write(self.root / "magic" / "decks" / "casual" / "same-other.md", fixtures.DECK.format(
             title="Same Other", status="building", extra="", cards="4 Opt\n4 Forest", owned=""))
-        self.assertEqual(self.entry("casual/same", "owned")["card_sha"],
+        self.assertEqual(self.entry("casual/same")["card_sha"],
                          self.entry("casual/same-other")["card_sha"])
         self.configure(remove=["casual/same@target", "casual/same@owned", "casual/same-other"])
         _, number = self.assert_legacy()

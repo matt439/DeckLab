@@ -55,11 +55,10 @@ class EditorForgeSummaryTests(unittest.TestCase):
           }
         ''')
 
-    def test_new_copy_quick_commander_unstarted_and_older_views_make_no_evidence_read(self):
+    def test_new_copy_quick_commander_and_older_views_make_no_evidence_read(self):
         self.run_js(r'''
           full();assert.equal(reads.length,0);
           full({...evidenceView(),kind:'commander'});assert.equal(reads.length,0);
-          full({...evidenceView(),lists:{target:structuredClone(list),owned:null}},{version:'owned'});assert.equal(reads.length,0);
           startEditor({mode:'new',kind:'casual',restoreDraft:false});assert.equal(reads.length,0);
           startEditor({mode:'new',from:'casual/source',view:view({...evidenceView(),new_deck:{kind:'casual',title:'Copy'}}),restoreDraft:false});
           assert.equal(reads.length,0);

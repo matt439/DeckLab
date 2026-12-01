@@ -104,11 +104,11 @@ class AnswerTests(CardDecksTestCase):
         self.assertIn(("casual/a-mystic-build", "built", 1), [(d["id"], d["why"], d["copies"]) for d in mystic["holds"]])
         self.assertNotIn("casual/a-mystic-build", [d["id"] for d in mystic["wants"]])
 
-    def test_the_play_now_list_counts_when_the_planned_list_lacks_the_card(self):
+    def test_an_archived_list_does_not_add_a_want(self):
         _write(self.box.magic / "decks" / "casual" / "a-stand-in.md",
                two_lists("A Stand-in", "building", "3 Elvish Mystic", "2 Llanowar Elves"))
         wants = {d["id"]: d["copies"] for d in self.ask("matt")["wants"]}
-        self.assertEqual(wants["casual/a-stand-in"], 2)
+        self.assertNotIn("casual/a-stand-in", wants)
         self.assertEqual({d["id"]: d["copies"] for d in self.ask("matt", "Elvish Mystic")["wants"]}["casual/a-stand-in"], 3)
 
     def test_an_unreadable_visible_summary_leaves_known_matches_and_free_copies(self):
@@ -120,7 +120,7 @@ class AnswerTests(CardDecksTestCase):
         self.assertEqual(answer["free"], 3)
         self.assertNotIn("broken-list", json.dumps(answer))
 
-    def test_a_failed_planned_list_keeps_a_readable_play_now_match(self):
+    def test_a_failed_planned_list_never_falls_back_to_archived_cards(self):
         _write(self.box.magic / "decks" / "casual" / "partial-list.md",
                two_lists("Partial List", "idea", "2 Aerie Mystics", "1 Aerie Mystics"))
         load = cd.decks.load_deck
@@ -133,8 +133,7 @@ class AnswerTests(CardDecksTestCase):
         with mock.patch.object(cd.decks, "load_deck", side_effect=load_partial):
             answer = self.ask("matt", "Aerie Mystics")
         self.assertFalse(answer["decks_complete"])
-        self.assertEqual(answer["wants"], [{"id": "casual/partial-list", "title": "Partial List",
-                                           "status": "idea", "copies": 1}])
+        self.assertEqual(answer["wants"], [])
 
     def test_a_card_with_no_matches_gets_a_definite_zero_only_after_a_complete_check(self):
         before = self.ask("matt", "Rhystic Study")

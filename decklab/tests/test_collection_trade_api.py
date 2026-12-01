@@ -1,11 +1,11 @@
 """The Collection page's Record a trade (E7-S22): POST /api/collection/trade/preview and
 /api/collection/trade (lib/api/collection_trade.py), in test_collection_edit's sandbox. A trade's
-preview writes nothing and names the built decks that would lose cards and the tables it would leave
-out of date; its save is one write naming both sides and the who-with note, with the reason
+preview writes nothing and names the built decks that would lose cards; its save is one write naming both sides and the who-with note, with the reason
 "Traded", refused while held copies aren't confirmed, and only by the space's own people.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_trade_api
 """
+from decklab.lib import inventory, pool
 from decklab.lib.api import collection_trade as ct
 from decklab.tests import test_collection_edit as tce
 from decklab.tests import test_collection_reduction_api as reduction
@@ -42,7 +42,6 @@ class TradeTests(TradeApiTestCase):
         self.assertEqual([(r["name"], r["set"], r["quantity"]) for r in answer["got"]], [("Black Lotus", "lea", "1")])
         self.assertEqual(answer["in_use"], [])
         self.assertIsNone(answer["confirm_in_use"])
-        self.assertEqual(answer["stale_tables"], [])
         self.assertEqual(answer["message"], "Swapped at the shop. Trade with User3: gave 1 Llanowar Elves (FDN 227); "
                                             "got 1 Black Lotus (LEA 232)")
         self.assertEqual(answer["reason"], "Traded with User3")
@@ -59,7 +58,6 @@ class TradeTests(TradeApiTestCase):
         rows = {(r["set"], r["collector_number"]): r["quantity"] for r in answer["rows"]}
         self.assertEqual(rows["fdn", "227"], "4")
         self.assertEqual(answer["rows"], self.rows()["rows"])
-        self.assertEqual(answer["stale_tables"], [])
         self.assertIn("prices", answer)
         self.assertEqual(set(answer["pictures"]), {"lea|232|nonfoil"})
 
@@ -124,18 +122,20 @@ class TradeTests(TradeApiTestCase):
         self.save(got=[LOTUS, forest])
         self.assertTrue(self.last_write()[0].endswith("got 1 Black Lotus (LEA 232)"))
 
-    def test_the_preview_names_the_tables_it_would_leave_out_of_date(self):
+    def test_trade_preserves_a_decks_saved_table_while_its_shortage_changes(self):
         table = ("\n## Owned vs needed\n\n| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |\n"
                  "|---|---|---|---|---|---|---|\n| Llanowar Elves | 4 | 2 | **2** | | | |\n"
                  "| **Total to buy** | | | **2** | | | |\n")
         _write(self.box.magic / "people" / "user2" / "decks" / "casual" / "r-table.md",
                "# R Table\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** idea\n\n## Decklist\n\n"
                "```\nDeck\n4 Llanowar Elves (FDN) 227\n```\n" + table)
+        before = inventory.current().decks
         with self.as_("user2"):
-            answer = self.trade(ct.preview_trade, "user2", "user2")
-            self.assertEqual(answer["stale_tables"], [{"id": "user2/casual/r-table", "title": "R Table"}])
-            saved = self.trade(ct.save_trade, "user2", "user2")
-        self.assertEqual([s["id"] for s in saved["stale_tables"]], ["user2/casual/r-table"])
+            self.trade(ct.preview_trade, "user2", "user2")
+            self.trade(ct.save_trade, "user2", "user2")
+        self.assertEqual(inventory.current().decks, before)
+        [row] = pool.owned_vs_needed("user2/casual/r-table", prices=False)["rows"]
+        self.assertEqual((row["owned"], row["missing"]), (1, 3))
 
 
 class TradeInUseTests(TradeApiTestCase):

@@ -36,11 +36,11 @@ class MembershipInventoryTests(fixtures.FieldTestCase):
         answer = self.view()
         rows = self.by_list(answer)
         included = {key for key, row in rows.items() if row["in_field"]}
-        self.assertEqual(included, {("casual/alpha", "target"), ("casual/beta", "owned"),
+        self.assertEqual(included, {("casual/alpha", "target"), ("casual/beta", "target"),
                                     ("casual/gamma", "target"), ("product/aggro", "target")})
         self.assertEqual(answer["counts"], {"included": 4, "opponents": 3, "manual_excluded": 0})
         self.assertFalse(rows[("casual/alpha", "target")]["opponent"])
-        self.assertEqual(rows[("casual/beta", "target")]["reason"], "other_version")
+        self.assertNotIn(("casual/beta", "owned"), rows)
         self.assertEqual(rows[("product/blank", "target")]["reason"], "product_not_intact")
         self.assertEqual(rows[("product/broken-up", "target")]["reason"], "product_not_intact")
         self.assertEqual(rows[("casual/broken", "target")]["reason"], "unreadable")
@@ -52,7 +52,7 @@ class MembershipInventoryTests(fixtures.FieldTestCase):
     def test_trace_preserves_legacy_entries_notes_and_actual_removals(self):
         fixtures._write(self.simulation, json.dumps({"field": {"Constructed": {
             "add": ["product/blank", "pairing/elves+cats", "commander/cmdr", "casual/missing"],
-            "remove": ["casual/alpha", "casual/alpha", "casual/beta@target", "casual/missing"]}}}))
+            "remove": ["casual/alpha", "casual/alpha", "casual/beta@owned", "casual/missing"]}}}))
         before = field._field("Constructed")
         trace = membership._Trace(None, True)
         traced = field._field("Constructed", trace=trace)
@@ -68,17 +68,15 @@ class MembershipInventoryTests(fixtures.FieldTestCase):
         self.assertNotIn("simulation.json", text)
         self.assertNotIn("isn't a Constructed", text)
 
-    def test_explicit_alternative_list_replaces_default_and_versions_are_not_hash_collapsed(self):
+    def test_explicit_current_list_does_not_reintroduce_archived_alternatives(self):
         fixtures._write(self.simulation, json.dumps({"field": {"Constructed": {
             "add": ["casual/beta@target"], "remove": []}}}))
         rows = self.by_list(self.view())
         self.assertTrue(rows[("casual/beta", "target")]["in_field"])
         self.assertEqual(rows[("casual/beta", "target")]["reason"], "configured_add")
-        self.assertFalse(rows[("casual/beta", "owned")]["in_field"])
-        # Gamma's two versions have identical simulation cards but remain exact lists.
+        self.assertNotIn(("casual/beta", "owned"), rows)
         self.assertIn(("casual/gamma", "target"), rows)
-        self.assertIn(("casual/gamma", "owned"), rows)
-        self.assertEqual(rows[("casual/gamma", "owned")]["reason"], "other_version")
+        self.assertNotIn(("casual/gamma", "owned"), rows)
 
     def test_one_inventory_snapshot_and_one_configuration_read_supply_the_whole_answer(self):
         entry = self.entry("casual/alpha")

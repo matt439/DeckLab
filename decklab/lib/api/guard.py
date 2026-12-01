@@ -2,7 +2,7 @@
 
     profile = guard.writer(data, "accessories.edit")        # settings._writer, then the check
     guard.require(profile, "deck.edit", deck)               # 403 with the reason, or nothing
-    guard.allowed(profile, "tables.update", deck)           # True or False
+    guard.allowed(profile, "deck.edit", deck)           # True or False
     guard.visitor()                                         # the remote visitor's profile, or None
     guard.viewer()                                          # the login's, or at home the chooser's (None: nobody)
     guard.local()                                           # not through the tunnel (the home listener, or no request)
@@ -67,7 +67,6 @@ The routes and what each checks:
                                                   GET /api/deck/edit says editable False, with why_not)
     POST /api/deck/swaps                          nothing to write: a dry run, with GET's reading rule (the
                                                   deck's 404, then its space's inventory: require_sees_inventory)
-    POST /api/tables/update                       tables.update on each deck (others are skipped)
     POST /api/receipt/preview|apply               receipts.apply, and the profile must see home's
                                                   inventory (require_sees_inventory, below)
     POST /api/shopping/check                      orders.edit, and the profile must see home's
@@ -167,9 +166,8 @@ The collection and tokens writes ask the read rule first
 (require_space_write), so a write to a space the writer can't see gets that
 same 403 with only {"error"}, before its sha256 is looked at. Inside the
 answers, a deck is named only when the viewer may see it (the sixth rule):
-the Collection page's holders, the Tokens page's uses and missing decks,
-and the held spaces' unknown cards on the Tables out of date list name
-another one as "one of the home decks"; the Tokens page's pending token
+the Collection page's holders and the Tokens page's uses and missing decks
+name another one as "one of the home decks"; the Tokens page's pending token
 orders, and home's pool warnings about its order and product files, go
 only to whoever sees home's records. These answer for what it may see
 instead: /api/collection's "spaces" lists only those spaces; the printing
@@ -180,12 +178,10 @@ never another space's; GET /api/deck/find counts its "id" (pool.self_ids)
 only for a deck the viewer may see. The Activity page's inventory and deck rows ask
 their own-space rule (activity_scope), independently from public readers. Since phase 4 (the design's R6d,
 the user's decision) the deck pages follow it too: anyone who may see a deck
-sees its list, guide, stats, practice hands and matchups, but GET /api/deck's
-"owned", "table" and "tokens", the library's missing and on-the-way counts
-and token chips, GET /api/deck/edit's "table", and the decks GET
-/api/tables/stale (and a save's "stale_tables") lists are left out for a
-space it may not see, and home's pool warnings go only to those who see
-home. "Try a change" (POST /api/deck/check) leaves out that space's pool,
+sees its list, guide, stats, practice hands and matchups. The deck's live availability,
+token chips and library counts follow the collection's inventory visibility. The raw
+archived table and unpublished substitution notes are restricted to the deck's space.
+Home's pool warnings go only to those who see home. "Try a change" (POST /api/deck/check) leaves out that space's pool,
 and its default printings don't follow that space's copies. Writes to a collection or tokens need collection.edit or
 tokens.edit, as above. GET /api/me's "may" carries "see_inventory" (the
 spaces, None for all), "see_home_records" for Shopping and Receipts, and
@@ -253,7 +249,7 @@ that's checked before anything of the deck is read and before any 403 or
   retirement previews and the variant tests;
 - every write route asks it first, then the permission (403), then the
   conflict (409): commits._stored and _conflict for a save, the cover, a
-  draft check and a table update, deck_aliases.reject_alias for the rename,
+  draft check, deck_aliases.reject_alias for the rename,
   retirement, restore and opponents writes;
 - the Forge answers keep to it coarsely (forge_runs._Seen): GET
   /api/matchups (and ?running=1), /api/matchup, /api/field, /api/variant

@@ -6,7 +6,6 @@ uses its mana, and when its first 4-drop comes down.
 
 Usage (from the repo root):
     python -m decklab.lib.goldfish casual/gruul-ramp       a summary of one deck
-        [--owned]          the deck file's owned-only list instead of the target list
         [--games N] [--turns N] [--seed N] [--workers N]
         [--json]           the whole result as JSON
         [--no-cache]       simulate again even when a saved result exists

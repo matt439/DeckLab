@@ -60,7 +60,7 @@ class DecksIndexTests(ApiTestCase):
             # No accessories are recorded in the sandbox.
             self.assertEqual(by_id[summary["id"]]["kit"], {"sleeves": None, "deck_box": None, "short": 0})
         expected = pool.owned_vs_needed("casual/gruul-test", prices=False)["totals"]["missing"]
-        self.assertEqual(by_id["casual/gruul-test"]["missing"], {"target": expected, "owned": 1})
+        self.assertEqual(by_id["casual/gruul-test"]["missing"], {"target": expected})
         self.assertGreater(expected, 1)
         self.assertEqual(by_id["product/fdn-beginner-box/elves"]["missing"], {"target": 0})
         self.assertEqual(by_id["product/fdn-beginner-box/cats"]["missing"], {"target": 1})   # Pick Your Poison
@@ -96,7 +96,7 @@ class DecksIndexTests(ApiTestCase):
         _write(self.box.magic / "collection.csv", COLLECTION + "Opt,fdn,512,nonfoil,lots,NM,en,\n")
         index = api.decks_index()
         self.assertEqual({d["id"]: d["missing"] for d in index["decks"]}["casual/gruul-test"],
-                         {"target": None, "owned": None})
+                         {"target": None})
         self.assertTrue(any("bad quantity 'lots'" in w for w in index["warnings"]))
 
     def test_a_locked_collection_file_leaks_no_path(self):
@@ -170,15 +170,13 @@ class DeckViewTests(ApiTestCase):
     def test_shape(self):
         view = api.deck_view("casual/gruul-test")
         self.assertEqual(set(view), {"summary", "version", "versions", "sections", "stats", "owned", "practice",
-                                     "matchups", "guide", "tokens", "table", "warnings", "info", "usual_opponents", "standins", "swaps",
+                                     "matchups", "guide", "tokens", "warnings", "info", "usual_opponents", "standins", "legacy_alternative",
                                      "box_checked_on", "considering"})
         self.assertIsNone(view["box_checked_on"])
         self.assertEqual(view["considering"]["lines"], [])        # E2-S23: none written in this deck
         self.assertEqual(view["usual_opponents"], [])
-        self.assertEqual((view["version"], view["versions"]), ("target", ["target", "owned"]))
-        # Gruul Test has no owned-vs-needed table; products and pairings have no file table at all.
-        self.assertEqual(view["table"]["has_table"], False)
-        self.assertIsNone(api.deck_view("pairing/cats+elves")["table"])
+        self.assertEqual((view["version"], view["versions"]), ("target", ["target"]))
+        self.assertNotIn("table", view)
         self.assertEqual(view["summary"]["id"], "casual/gruul-test")
         self.assertEqual(view["summary"]["title"], "Gruul Test")
         self.assertEqual(list(view["sections"]), ["Deck", "Sideboard"])     # only those present
@@ -348,11 +346,10 @@ class DeckViewTests(ApiTestCase):
         self.assertEqual(sorted(["280", "12a", "9", "1★", "ABC"], key=api._number_key),
                          ["1★", "9", "12a", "280", "ABC"])
 
-    def test_the_owned_only_version(self):
-        view = api.deck_view("casual/gruul-test", "owned")
-        self.assertEqual(view["version"], "owned")
-        self.assertEqual([(l["qty"], l["name"]) for l in self.lines(view)], [(4, "Llanowar Elves")])
-        self.assertEqual((view["owned"]["version"], view["owned"]["totals"]["missing"]), ("owned", 1))
+    def test_the_former_second_list_is_an_archive(self):
+        view = api.deck_view("casual/gruul-test")
+        self.assertEqual(view["legacy_alternative"]["list"], "Deck\n4 Llanowar Elves (FDN) 227\n")
+        self.assertApiError(404, api.deck_view, "casual/gruul-test", "owned")
 
     def test_pairings_in_either_order(self):
         view = api.deck_view("pairing/cats+elves")
@@ -435,7 +432,7 @@ class DeckKitTests(ApiTestCase):
         self.assertIsNone(by_id["product/fdc-test-precon"]["kit"]["sleeves"])
 
     def test_the_deck_page_counts_the_built_version(self):
-        view = api.deck_view("casual/gruul-test", "owned")
+        view = api.deck_view("casual/gruul-test")
         kit = view["summary"]["kit"]
         self.assertEqual((kit["holder"], kit["need"], kit["short"]), ("casual/gruul-test", 25, 5))
         self.assertIn("Not enough sleeves: this deck needs 25 (23 in the deck, 2 in the sideboard) and KMC Katana "
@@ -446,12 +443,12 @@ class DeckKitTests(ApiTestCase):
         self.assertEqual(view["summary"]["holder_sha256"], hashlib.sha256(self.gruul.read_bytes()).hexdigest())
         json.dumps(view, allow_nan=False)
 
-    def test_a_deck_idea_counts_the_shown_version_and_a_building_deck_its_planned_list(self):
+    def test_ideas_and_building_decks_count_their_current_list_for_kit(self):
         _write(self.gruul, GRUUL.replace("- **Status:** building", "- **Status:** idea"))
-        kit = api.deck_view("casual/gruul-test", "owned")["summary"]["kit"]
-        self.assertEqual((kit["need"], kit["sleeves"], kit["deck_box"], kit["warnings"]), (4, None, None, []))
+        kit = api.deck_view("casual/gruul-test")["summary"]["kit"]
+        self.assertEqual((kit["need"], kit["sleeves"], kit["deck_box"], kit["warnings"]), (25, None, None, []))
         _write(self.gruul, GRUUL)                   # building: its kit is for its Planned list, every section
-        kit = api.deck_view("casual/gruul-test", "owned")["summary"]["kit"]
+        kit = api.deck_view("casual/gruul-test")["summary"]["kit"]
         self.assertEqual((kit["need"], kit["sleeves"], kit["deck_box"], kit["warnings"]), (25, None, None, []))
 
     def test_a_product_kept_intact(self):
@@ -545,12 +542,11 @@ class DeckTokensTests(TokenTestCase):
         self.assertFalse([w for w in view["warnings"] if "token" in w.lower() or "Insect" in w], view["warnings"])
         json.dumps(view, allow_nan=False)
 
-    def test_it_counts_the_version_shown(self):
-        owned = api.deck_view("casual/hornets", "owned")["tokens"]
-        self.assertEqual([n["key"] for n in owned["needs"]], [RABBIT])
-        self.assertFalse(owned["needs"][0]["sideboard_only"])
-        # A built deck's page still shows the version asked for, not the built one.
-        target = api.deck_view("casual/rabbits", "target")["tokens"]
+    def test_token_requirements_use_the_current_list_when_the_box_holds_the_archive(self):
+        view = api.deck_view("casual/rabbits")
+        self.assertIn("1 Hare Apparent", view["legacy_alternative"]["list"])
+        self.assertEqual(view["assembled"]["version"], "owned")
+        target = view["tokens"]
         self.assertNotIn(RABBIT, [n["key"] for n in target["needs"]])
         self.assertIn(MONARCH, [n["key"] for n in target["needs"]])
 

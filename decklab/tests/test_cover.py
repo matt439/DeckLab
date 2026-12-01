@@ -136,7 +136,7 @@ class ShelfTests(ApiTestCase):
         self.assertEqual(by_id["product/fdc-test-precon"]["cover"]["name"], "Abaddon the Despoiler")
         self.assertEqual(by_id["product/fdn-beginner-box/elves"]["cover"]["name"], "Llanowar Elves")
         self.assertIsNone(by_id["casual/broken"]["cover"])
-        view = api.deck_view("casual/gruul-test", "owned")              # the Planned list's, on either list
+        view = api.deck_view("casual/gruul-test")
         self.assertEqual(view["summary"]["cover"]["name"], "Llanowar Elves")
         self.assertEqual(view["summary"]["revision"], 0)
 

@@ -9,11 +9,10 @@ Usage (from the repo root):
     python -m decklab.lib.forge status                  is Forge ready: its version, or what's wrong;
                                                         whether runs keep the card log, or why not;
                                                         and the running server's warm pool
-    python -m decklab.lib.forge audit casual/gruul-ramp [--owned]
+    python -m decklab.lib.forge audit casual/gruul-ramp
                                                         cards Forge's AI can't play, and whether Forge
                                                         pilots the list poorly, with each card's reason
     python -m decklab.lib.forge play casual/izzet-prowess casual/gruul-ramp
-        [--owned-a] [--owned-b]     the owned-only lists
         [--games N]                 200, 400, 800 (the default), 1600 or 3200
         [--until assess|ahead] [--max N]
                                     (wave 3, adaptive.py) instead of --games: play in stages until the
@@ -63,16 +62,16 @@ Usage (from the repo root):
                                     checkout: the slots in use, who holds each (process id, what,
                                     since, checkout) and the slots' folder
     Since simulation wave 3 (2026-10-03; below, "Wave 3"):
-    python -m decklab.lib.forge field casual/mono-white-angels [--owned]
+    python -m decklab.lib.forge field casual/mono-white-angels
         [--budget quick|standard|thorough|N | --fixed N] [--opponents a,b,...] [--show] [--dry-run]
         [--inflight N] [--seed-base S] [--local] [--results-dir DIR] [--json] [--by NAME]
                                     the list against the current decks of its format (field.py): a
                                     floor of 200 games an opponent, then APT up to the budget (standard:
                                     about 400 a deck); --show prints the view and plays nothing,
                                     --dry-run the plan and its time
-    python -m decklab.lib.forge variant casual/gruul-ramp [--owned]
+    python -m decklab.lib.forge variant casual/gruul-ramp
         (--remove "N Name")... (--add "N Name")... | --list FILE
-        (--against DECK [--owned-b] | --field [--opponents a,b,...])
+        (--against DECK | --field [--opponents a,b,...])
         [--until ahead | --games N | --quick] [--more TEST] [--local] [--results-dir DIR] [--json]
                                     a change of the same size, played on the list's own games and
                                     judged by paired differences (variants.py)
@@ -119,10 +118,10 @@ Usage (from the repo root):
 From code:
 
     from decklab.lib import decks, forge
-    a = forge.entry("casual/izzet-prowess", "owned", "Izzet Prowess", "constructed",
-                    decks.load_deck("casual/izzet-prowess", "owned"))
-    b = forge.entry("casual/gruul-ramp", "owned", "Gruul Ramp", "constructed",
-                    decks.load_deck("casual/gruul-ramp", "owned"))
+    a = forge.entry("casual/izzet-prowess", "target", "Izzet Prowess", "constructed",
+                    decks.load_deck("casual/izzet-prowess", "target"))
+    b = forge.entry("casual/gruul-ramp", "target", "Gruul Ramp", "constructed",
+                    decks.load_deck("casual/gruul-ramp", "target"))
     forge.matchup_key(a, b)            # the same for (b, a): today's engine's key (engine.py)
     result = forge.run(a, b, 800, by="Matt", progress=report)   # saved; report(done, total, detail)
     with forge.pool.session() as s:    # several runs in one place: the server's pool, or one of

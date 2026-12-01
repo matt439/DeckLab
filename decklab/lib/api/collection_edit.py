@@ -550,7 +550,7 @@ def _reduction_guard(op, profile, confirmation):
     with common.state_errors():
         before = inventory.current()
         try:
-            after, _ = inventory.preview(op, refresh=False)
+            after, _ = inventory.preview(op)
         except ops.Stale:
             raise _stale(space) from None
         except ops.Missing as exc:
@@ -645,9 +645,8 @@ def save_card(body):
     tracked) unless it's foil or its notes say full art.
 
     Returns {ok, sha256, rows (the whole new list), pictures (_pictures of
-    the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged,
-    stale_tables (_stale_tables)}. Only an add also returns added {rows, cards} and
-    informational filing advice for its actual added copies; 409 {error,
+    the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged}.
+    Only an add also returns added {rows, cards} and informational filing advice for its actual added copies; 409 {error,
     sha256, rows} when the file has changed since sha256."""
     data = _parse_body(body, MAX_SAVE_BODY)
     profile = _writer(data)
@@ -701,7 +700,7 @@ def save_card(body):
     changed = [r for r in shown if row is not None and _picture_key(r) == _picture_key(row)]
     with inventory.pinned(result) if filing else contextlib.nullcontext():
         answer = {"ok": True, "sha256": now, "rows": shown, "pictures": _pictures(changed), **_extras(space, shown),
-                  "merged": bool(summary.counts.get("merged")), "stale_tables": _stale_tables(space)}
+                  "merged": bool(summary.counts.get("merged"))}
         if filing:
             counts, facts = summary.counts, summary.extra.get("added_printings")
             answer["added"] = {"rows": counts["added_rows"], "cards": counts["cards"]}
@@ -711,21 +710,6 @@ def save_card(body):
                 answer["filing"] = collection_filing.unknown(space, profile, facts, counts["cards"])
                 answer["filing"]["message"] = collection_filing.ADD_UNKNOWN
     return answer
-
-
-def _stale_tables(space):
-    """The decks of space whose owned-vs-needed tables are out of date after a collection write
-    (commits._stale_list of that space's decks: {"id", "title", "sha256", "count", "changes",
-    "may_update"}; only for a visitor who may see the space's inventory, R6d). The collection's
-    writes don't refresh them (only receipts and order changes do). [] when they can't be
-    worked out: the save stands either way."""
-    from .commits import _stale_list          # when used: the editor's modules, which this
-    from .library import _load_pool           # page's reads never need
-    try:
-        return _stale_list(_load_pool([], space), only={space})
-    except Exception as e:      # noqa: BLE001 - only a note after a saved write
-        common._log(f"The out-of-date tables after a collection save can't be worked out: {type(e).__name__}: {e}")
-        return []
 
 
 # ---- many rows at once
@@ -759,7 +743,7 @@ def bulk_set(body):
 
     The changed rows are one collection.apply ("edit 91 rows in the home collection"), one change
     set. Returns {ok, sha256, rows (the whole list), prices and storage (_extras), changed (rows
-    changed), stale_tables (_stale_tables)}; with nothing to change, changed 0 and nothing is
+    changed)}; with nothing to change, changed 0 and nothing is
     written. 409 {error, sha256, rows} when the collection changed since sha256 or a key isn't
     listed (as save_card's)."""
     data = _parse_body(body, MAX_BULK_BODY)
@@ -797,14 +781,13 @@ def bulk_set(body):
             edits.append([list(key), new])
     if not edits:
         shown = _rows_json(rows)
-        return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": 0, "stale_tables": []}
+        return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": 0}
     op = inventory.Op("collection.apply", {"space": space, "sha256": sha, "whose": _whose(space),
                                            "edits": edits, "removals": []})
     sheet, _ = _apply(space, op, _web_actor(profile))
     rows, now = _view(sheet)
     shown = _rows_json(rows)
-    return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": len(edits),
-            "stale_tables": _stale_tables(space)}
+    return {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown), "changed": len(edits)}
 
 
 # ---- imports
@@ -956,7 +939,7 @@ def import_apply(body):
     valid ones included; excluded_groups reports those separately. The choices are mutually
     exclusive. Returns {ok, sha256,
     rows (the whole new list), prices and storage (_extras), added {"rows" (new rows), "cards"}, skipped
-    (problem rows left out), raw (the saved upload's repo path), stale_tables (_stale_tables)}; 409
+    (problem rows left out), raw (the saved upload's repo path)}; 409
     {error, sha256, rows} when the collection changed since sha256, 410 for
     an expired preview. If the matching earlier uploads changed, 409 with
     repreview_required:true asks for a fresh preview before anything is written."""
@@ -1011,7 +994,7 @@ def merge_upload(space, profile, sha, record, message=None, filing=False):
     with inventory.pinned(result) if filing else contextlib.nullcontext():
         answer = {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown),
                   "added": {"rows": counts["added_rows"], "cards": counts["cards"]}, "skipped": len(problems),
-                  "raw": summary.extra["raw"][0], "stale_tables": _stale_tables(space),
+                  "raw": summary.extra["raw"][0],
                   **({"excluded_groups": record["excluded_groups"]} if "excluded_groups" in record else {})}
         if filing:
             facts = summary.extra.get("added_printings")

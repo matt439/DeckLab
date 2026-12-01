@@ -67,17 +67,14 @@ class AssemblyKitTests(_KitFixtures, PreparationCase):
     def test_review_uses_chosen_list_count_and_current_values(self):
         self.make_deck("a", owned="Deck\n4 Elvish Mystic\n20 Forest\nSideboard\n1 Forest\n",
                        kit={"Sleeves": "old red", "Deck box": "old box"})
-        plan, _ = self.request(version="owned")
+        plan, _ = self.request()
         review = plan["completion"]
         self.assertTrue(review["review"])
-        self.assertEqual(review["decks"][0], {"id": "casual/a", "title": "A", "version": "owned",
-                         "versions": ["target", "owned"], "owner": "home", "kit_why_not": None,
-                         "build_scope": {"mode": "all", "label": "Main deck + whole sideboard",
-                                         "main_count": 24, "sideboard_count": 1,
-                                         "sideboard_intended": 1, "return_count": 0}, "returns": [],
-                         "kit": {"sleeves": "old red", "deck_box": "old box", "need": 25, "editable": True}})
+        self.assertEqual(review["decks"][0], {"id": "casual/a", "title": "A", "version": "target",
+                         "owner": "home", "kit_why_not": None,
+                         "kit": {"sleeves": "old red", "deck_box": "old box", "need": 22, "editable": True}})
 
-    def test_build_and_kit_and_tables_use_one_apply_preserving_lists_and_prose(self):
+    def test_build_and_kit_use_one_apply_preserving_lists_and_prose(self):
         before = self.parsed("a")
         _, body = self.request()
         with mock.patch.object(self.inventory, "apply", wraps=self.inventory.apply) as apply:
@@ -88,7 +85,7 @@ class AssemblyKitTests(_KitFixtures, PreparationCase):
         self.assertEqual(after.target, before.target)
         self.assertIn("Keep the game plan.", after.text)
         self.assertIsNone(after.changed_on)
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
         self.assertEqual(self.parsed("b").status, "building")
 
     def test_omitted_kit_preserves_legacy_values_and_explicit_null_clears(self):
@@ -292,9 +289,9 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
         self.inventory = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.addCleanup(inventory.use(self.inventory))
 
-    def test_build_version_kit_tables_one_audit_and_one_deck_revision(self):
+    def test_build_version_kit_one_audit_and_one_deck_revision(self):
         before = inventory.current()
-        _, body = self.request(version="owned")
+        _, body = self.request()
         with self.connect() as conn:
             count = conn.execute("select count(*) from audit.change_set").fetchone()[0]
         answer = self.mark({**body, "kit": {"casual/a": self.choices()}})
@@ -302,7 +299,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
         self.assertTrue(answer["saved"])
         self.assertEqual((self.parsed("a").status, self.parsed("a").sleeves, self.parsed("a").deck_box),
                          ("built", "mine", "box"))
-        self.assertEqual(self.parsed("a").built_version, "owned")
+        self.assertEqual(self.parsed("a").built_version, "target")
         self.assertEqual(after.deck("casual/a").revision, before.deck("casual/a").revision + 1)
         self.assertEqual(after.revision, before.revision)
         self.assertNotEqual(after.decks_revision, before.decks_revision)
@@ -313,7 +310,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
                              ("matt", "mark built: A"))
 
     def test_box_handoff_saves_one_final_revision_per_deck_and_one_audit(self):
-        _, first = self.request(version="owned")
+        _, first = self.request()
         self.mark({**first, "kit": {"casual/a": self.choices()}})
         before = inventory.current()
         with self.connect() as conn:
@@ -334,13 +331,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
             "sha256": accessories.view_sha256(accessories.read(), None), "owners": None}),
             CLAUDE, "Add fixture box")
         other = added.extra["id"]
-        for slug in ("a", "b"):
-            stored = inventory.current().deck(f"casual/{slug}")
-            text = stored.text.replace("4 Elvish Mystic", "2 Elvish Mystic") if slug == "a" else (
-                stored.text + "\n## Substitutes\n\n### Owned-only version\n\n```\nDeck\n2 Elvish Mystic\n20 Forest\n```\n")
-            inventory.apply(inventory.Op("deck.save", {"deck_id": stored.id, "text": text,
-                                                        "base_sha256": stored.sha256}), CLAUDE, "Prepare fixture list")
-        _, first = self.request("a", "b", version="owned")
+        _, first = self.request("a", "b")
         self.mark({**first, "kit": {"casual/a": self.choices("shared", "box"),
                                     "casual/b": self.choices("shared", other)}})
         before = inventory.current()
@@ -359,7 +350,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
     def test_failure_after_first_participant_changes_rolls_back_decks_and_audit(self):
         _, body = self.request("a", "b")
         plan = assembly._preview(body["decks"], profile=PROFILES[0])
-        items, _, _ = completion._texts(plan, PROFILES[0], {"casual/a": self.choices(),
+        items, _ = completion._texts(plan, PROFILES[0], {"casual/a": self.choices(),
                                                           "casual/b": self.choices("shared", None)})
         items[1]["kit_changes"] = [{"holder": "casual/b", "field": "deck_box", "value": "box"}]
         before = inventory.current()

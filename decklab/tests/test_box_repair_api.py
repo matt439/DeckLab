@@ -50,7 +50,6 @@ class BoxRepairApiTests(BoxRepairCase):
             self.assertEqual([(r["name"], r["owned"], r["short"]) for r in preview["held"]], [(POISON, 0, 1)])
             saved = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
             self.assertTrue(saved["saved"])
-            self.assertTrue(all(row["id"].startswith("user2/") for row in saved["stale_tables"]))
             self.assertEqual(self.record().sha256, home)
             self.assertEqual(next(h.cards[POISON] for h in pool.load_pool("user2").in_use if h.id == deck_id), 1)
 
@@ -132,16 +131,19 @@ class BoxRepairApiTests(BoxRepairCase):
         preview = self.repair(body)
         self.assertEqual([(row["name"], row["owned"], row["short"]) for row in preview["held"]], [(POISON, 3, 2)])
 
-    def test_other_decks_tables_go_out_of_date_and_are_returned(self):
+    def test_freeing_copies_preserves_the_other_decks_recorded_table(self):
         self.deck("b", "B", "building", f"Deck\n4 {MYSTIC}\n",
                   table=f"| {MYSTIC} | 4 | 0 | 4 |  |  | 2 in use in A |\n")
         self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 8),
                        (MYSTIC, "cmm", "648", "nonfoil", 2), (POISON, "mkm", "170", "nonfoil", 3))
-        self.assertNotIn("casual/b", [entry["id"] for entry in pool.stale_tables()])
+        other = inventory.current().deck("casual/b")
+        self.assertEqual(self.held()[MYSTIC], 2)
         body = self.found(self.payload(), "Sideboard", MYSTIC, 0)
         preview = self.repair(body)
         answer = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
-        self.assertIn("casual/b", [entry["id"] for entry in answer["stale_tables"]])
+        self.assertEqual(self.held()[MYSTIC], 0)
+        self.assertEqual(inventory.current().deck("casual/b"), other)
+        self.assertNotIn("stale_tables", answer)
 
     def test_matching_box_changed_preview_and_empty_main_refuse(self):
         before = self.record().text

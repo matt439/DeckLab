@@ -41,6 +41,52 @@ function listText(sections) {
     row.qty + ' ' + row.name + (row.set ? ' (' + row.set.toUpperCase() + ') ' + row.number : ''))].join('\n')).join('\n\n');
 }
 
+async function archives(review, page, owner, editBookmark = false) {
+  await open(review, page, '#/' + (editBookmark ? 'edit' : 'deck') + '?id=' + HOME + '&v=owned');
+  const old = page.locator('#sec-legacy[open]');
+  await old.waitFor();
+  assert.match(await old.innerText(), /1 Opt/);
+  assert.match(await old.innerText(), /98 Forest/);
+  assert((await old.innerText()).includes('Use Opt while looking for a spare Harmonize.'));
+  const privateNote = 'The spare is under the green divider.';
+  const table = page.locator('details').filter({has: page.getByText('Archived availability table', {exact: true})});
+  if (owner) {
+    assert((await old.innerText()).includes(privateNote));
+    await table.locator('summary').click();
+    const saved = await table.locator('pre').innerText();
+    for (const words of ['2000-01-15', '1.25', 'Check the green divider.']) assert(saved.includes(words));
+    return saved;
+  }
+  assert.equal(await table.count(), 0);
+  assert(!(await old.innerText()).includes(privateNote));
+  assert.equal(await page.locator('#sec-owned').count(), 0);
+}
+
+async function addPersonalCopy(review, page, context, before) {
+  const edit = () => review.readFixture(context, '/api/deck/edit?id=' + encodeURIComponent(PERSONAL));
+  const revision = (await edit()).sha256;
+  assert.match(revision, /^[0-9a-f]{64}$/);
+  const banner = page.locator('.deck-avail');
+  assert((await banner.innerText()).includes(before.owned.totals.missing + ' missing from recorded copies'));
+  await open(review, page, '#/collection?space=user2');
+  await page.getByRole('button', {name: 'Add cards', exact: true}).click();
+  await page.getByRole('button', {name: 'Enter one', exact: true}).click();
+  const sheet = page.locator('dialog[open]');
+  await sheet.getByLabel('Card name', {exact: true}).fill('Harmonize');
+  await sheet.getByRole('button', {name: 'Find its printings'}).click();
+  await post(page, '/api/collection/save', () => sheet.getByRole('button', {name: 'Add', exact: true}).click());
+  await open(review, page, '#/deck?id=' + PERSONAL);
+  const after = await readDeck(review, context, PERSONAL);
+  const card = after.owned.rows.find(row => row.name === 'Harmonize');
+  assert.equal(card.owned, 1);
+  assert.equal(card.missing, 0);
+  assert.equal(after.owned.totals.missing, before.owned.totals.missing - 1);
+  assert((await banner.innerText()).includes(after.owned.totals.missing + ' missing from recorded copies'));
+  assert.equal((await edit()).sha256, revision);
+  assert.equal(await page.getByRole('button', {name: /update.*table|refresh.*table/i}).count(), 0);
+  return after.owned.totals.missing;
+}
+
 async function personalImport(review, page, text) {
   await open(review, page, '#/new?space=user2&kind=commander');
   await page.locator('#f-title').fill('Woodland study');
@@ -153,6 +199,7 @@ run('deck-evaluation', async review => {
     assert(packed.held.some(([name, copies]) => name === 'Harmonize' && copies === 1));
     assert(packed.printings.some(row => row.name === 'Harmonize' && row.quantity === 1));
     const sourceList = listText(home.sections);
+    const table = await archives(review, page, true, true);
 
     await context.close();
     ({context, page} = await session('user2'));
@@ -162,6 +209,8 @@ run('deck-evaluation', async review => {
     assert.equal(imported.owned.rows.every(row => row.owned === 0), true);
     assert.equal(listText(imported.sections), sourceList);
     const emptyFindings = await analysis(review, page, 'personal');
+    report.personal_missing_after_add = await addPersonalCopy(review, page, context, imported);
+    await archives(review, page, false);
 
     await context.close();
     ({context, page} = await session('matt'));
@@ -170,6 +219,7 @@ run('deck-evaluation', async review => {
     assert.deepEqual(emptyFindings, homeFindings);
     report.identical_findings = homeFindings;
     await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
+    assert.equal(await page.getByRole('button', {name: /alternative list|owned-only version/i}).count(), 0);
     await page.getByRole('button', {name: 'Remove Harmonize', exact: true}).click();
     await page.getByRole('button', {name: 'One more Forest', exact: true}).click();
     report.proposed = await compare(page);
@@ -198,6 +248,7 @@ run('deck-evaluation', async review => {
     assert.equal(listText(idea.sections), listText(changed.sections));
     assert.equal(changed.assembled.changed, true);
     assert.deepEqual(box(changed), packed);
+    assert.equal(await archives(review, page, true), table);
     report.unchanged_box = packed;
     assert.deepEqual(report.page_errors, []);
     assert.deepEqual(report.http_errors, []);

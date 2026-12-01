@@ -1,5 +1,5 @@
 """Tests for the decks' and accessories' commands (decklab/db/inv_decks.py, inv_accessories.py; the
-phase 4 design's R7): deck list, show, pull, push, new, delete, history, revision and tables, and
+phase 4 design's R7): deck list, show, pull, push, new, delete, history and revision, and
 accessories list, show, check and their writes, through python -m decklab.db's main on the files
 backend (test_pool's tree), and the revision numbers, history and kit lines on the database
 backend (a throwaway database: those skip without one, db_support.py).
@@ -69,7 +69,7 @@ class _Tree(support.PoolTestCase):
 
 class DeckReadTests(_Tree):
 
-    def test_list_shows_status_staleness_and_the_marker(self):
+    def test_list_shows_status_and_the_marker(self):
         self.write("decks/commander/other.md", OTHER.replace(
             "\n## Decklist", "\n*Decklist changed in Deck Lab on 2026-10-05; prose sections may be out of date.*\n\n"
                              "## Decklist", 1))
@@ -78,7 +78,7 @@ class DeckReadTests(_Tree):
         self.assertIn("2 decks.", out)
         test_line = next(line for line in out.splitlines() if "casual/test" in line)
         self.assertIn("idea", test_line)
-        self.assertIn("table out of date", test_line)          # Owned 0, but 2 are owned
+        self.assertNotIn("table", test_line)
         other_line = next(line for line in out.splitlines() if "commander/other" in line)
         self.assertIn("decklist changed 2026-10-05", other_line)
         rows = inv_decks.deck_rows("home")
@@ -93,6 +93,13 @@ class DeckReadTests(_Tree):
         self.assertEqual(code, 1)
         self.assertIn("no substitute list", err)
         self.assertEqual(run("deck", "show", "casual/nothing")[0], 1)
+
+    def test_retired_table_command_cannot_reprice_saved_notes(self):
+        before = self.text()
+        with self.assertRaises(SystemExit) as refused:
+            run("deck", "tables", "--reprice", "--apply")
+        self.assertEqual(refused.exception.code, 2)
+        self.assertEqual(self.text(), before)
 
     def test_pull_writes_the_bytes_and_prints_the_tokens(self):
         target = self.temp / "out" / "test.md"
@@ -131,6 +138,53 @@ class DeckReadTests(_Tree):
 
 class DeckWriteTests(_Tree):
 
+    def test_raw_push_keeps_its_archive_and_new_writes_only_one_list(self):
+        legacy = ("\n## Substitutes\n\nTemporary elf swap.\n\n### Owned-only version\n\n"
+                  "```\nDeck\n1 Llanowar Elves (FDN) 227\n```\n")
+        initial = TEXT + legacy
+        self.write("decks/casual/test.md", initial)
+        changed = initial.replace("Keep this game plan.", "Keep this later plan.")
+        self.assertEqual(run("deck", "push", "casual/test", self.file("edited.md", changed),
+                             "--expect", self.sha(), "-m", "Change game plan")[0], 0)
+        for damaged in (changed.removesuffix(legacy), changed.replace("Temporary elf swap.", "Other note."),
+                        changed.replace("1 Llanowar Elves", "4 Llanowar Elves")):
+            code, _, error = run("deck", "push", "casual/test", self.file("edited.md", damaged),
+                                 "--expect", self.sha(), "-m", "Change archive")
+            self.assertEqual(code, 1)
+            self.assertIn("read-only", error)
+            self.assertEqual(self.text(), changed.encode("utf-8"))
+        code, _, error = run("deck", "new", "casual", "second", "--from", self.file("copy.md", initial),
+                             "-m", "Copy the two lists")
+        self.assertEqual(code, 1)
+        self.assertIn("read-only", error)
+        self.assertIsNone(inventory.current().deck("casual/second"))
+
+    def test_push_and_preview_preserve_the_original_table_notes_and_price_snapshot(self):
+        raw = TEXT.replace("## Owned vs needed", "## Owned vs needed\n\nPrices pulled 2026-09-21.")
+        raw = raw.replace(TABLE, TABLE + "\n### Older estimate\nHandwritten shelf note.\n")
+        prefix, archive = raw.split("## Owned vs needed")
+        archive, notes = ("## Owned vs needed" + archive).split("## Notes")
+        original = prefix + archive.replace("\n", "\r\n") + "## Notes" + notes
+        self.write("decks/casual/test.md", original)
+        saved = self.text()
+        changed = raw.replace("Keep this game plan.", "Updated game plan.")
+        for altered in (changed.replace("2026-09-21", "2026-10-30"), changed.replace("~$2.00", "~$3.00"),
+                        changed.replace("Handwritten shelf note.", ""), changed.replace(archive, "")):
+            for mode in ([], ["--dry-run"]):
+                with self.subTest(mode=mode, altered=altered):
+                    code, _, err = run("deck", "push", "casual/test", self.file("edit.md", altered),
+                                       "--expect", self.sha(), "-m", "Edit game plan", *mode)
+                    self.assertEqual(code, 1)
+                    self.assertIn("archived availability table is read-only", err)
+                    self.assertEqual(self.text(), saved)
+        edit = self.file("edit.md", changed.replace("## Notes", "\n## Notes"))
+        args = ("deck", "push", "casual/test", edit, "--expect", self.sha(), "-m", "Edit game plan")
+        self.assertEqual(run(*args, "--dry-run")[0], 0)
+        self.assertEqual(self.text(), saved)
+        self.assertEqual(run(*args)[0], 0)
+        self.assertIn(archive.rstrip().replace("\n", "\r\n").encode(), self.text())
+        self.assertIn(b"Updated game plan.", self.text())
+
     def test_push_normalises_and_saves(self):
         new = TEXT.replace("Keep this game plan.", "A better plan.")
         path = self.file("push.md", b"\xef\xbb\xbf" + new.replace("\n", "\r\n").encode("utf-8"))
@@ -138,7 +192,7 @@ class DeckWriteTests(_Tree):
         self.assertEqual(code, 0, err)
         self.assertIn("Saved Test", out)
         self.assertEqual(self.text(), new.encode("utf-8"))                   # LF, no BOM
-        self.assertIn("table is out of date", out)
+        self.assertNotIn("table", out)
 
     def test_push_of_the_same_text_writes_nothing(self):
         code, out, _ = run("deck", "push", "casual/test", self.file("same.md", TEXT), "--expect", self.sha(), "-m", "x")
@@ -235,41 +289,6 @@ class DeckWriteTests(_Tree):
         self.assertEqual(self.text(), TEXT.encode("utf-8"))
         self.assertTrue(err.strip())
 
-    def push_other(self):
-        """Push commander/other with a new notes section: (exit code, stdout, stderr)."""
-        return run("deck", "push", "commander/other", self.file("other.md", OTHER + "\n## Notes\n\nA plan.\n"),
-                   "--expect", self.sha("commander/other"), "-m", "A plan")
-
-    def test_push_names_the_other_decks_whose_tables_are_out_of_date(self):
-        code, out, err = self.push_other()
-        self.assertEqual(code, 0, err)
-        self.assertNotIn("Its owned-vs-needed table is out of date", out)          # its own is up to date
-        self.assertIn("1 other deck's owned-vs-needed table is now out of date: casual/test (Test).", out)
-        self.assertIn('Update it: python -m decklab.db deck tables --apply -m "..."', out)
-        # The pushed deck's own table is named once, by its own line, never as an "other" deck.
-        code, out, err = run("deck", "push", "casual/test", self.file("test.md", TEXT + "x\n"),
-                             "--expect", self.sha(), "-m", "x")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Its owned-vs-needed table is out of date", out)
-        self.assertNotIn("other deck", out)
-
-    def test_push_names_what_would_stop_deck_tables(self):
-        self.write("decks/casual/bad.md", support.deck_md("Bad", "idea", "Deck\n1 Not A Real Card Name (FDN) 999\n",
-                                                          table="| **Total** | | | **0** | | | |\n"))
-        code, out, err = self.push_other()
-        self.assertEqual(code, 0, err)
-        self.assertIn("casual/test (Test)", out)
-        self.assertIn("deck tables --apply would refuse until this is fixed:", out)
-        self.assertIn("casual/bad (Bad) has card names Scryfall doesn't know in its target list: "
-                      "Not A Real Card Name.", out)
-        self.assertNotIn("Update it:", out)
-
-    def test_a_failure_to_work_out_stale_tables_is_one_quiet_line(self):
-        with mock.patch("decklab.lib.pool.stale_tables", side_effect=RuntimeError("no card data")):
-            code, out, err = self.push_other()
-        self.assertEqual(code, 0, err)
-        self.assertIn("Whether other decks' tables are out of date couldn't be worked out (no card data).", out)
-
     def test_new_and_its_refusals(self):
         path = self.file("new.md", support.deck_md("Fresh", "idea", "Deck\n1 Pick Your Poison (MKM) 170\n"))
         code, out, err = run("deck", "new", "commander", "fresh", "--from", path, "-m", "A new deck")
@@ -292,56 +311,6 @@ class DeckWriteTests(_Tree):
         self.assertFalse((self.magic / "decks/commander/other.md").exists())
 
 
-class DeckTablesTests(_Tree):
-
-    def test_check_apply_and_check_again(self):
-        code, out, _ = run("deck", "tables", "--check")
-        self.assertEqual(code, 1)
-        self.assertIn("Out of date: casual/test", out)
-        before = self.text()
-        self.assertEqual(run("deck", "tables")[0], 0)                       # a preview
-        self.assertEqual(self.text(), before)
-        code, out, err = run("deck", "tables", "--apply")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Updated: casual/test (Test)", out)
-        after = decks.parse_deck(self.text(), "test", "casual")
-        self.assertEqual(after.rows[0].missing, 0)
-        self.assertIn("keep this hand note", after.text)
-        self.assertEqual(run("deck", "tables", "--check")[0], 0)
-
-    def test_named_decks_and_unknown_ones(self):
-        code, out, _ = run("deck", "tables", "casual/test", "--check")
-        self.assertEqual(code, 1)
-        self.assertNotIn("commander/other", out)
-        self.assertEqual(run("deck", "tables", "commander/other", "--apply")[0], 0)
-        self.assertEqual(run("deck", "tables", "commander/other", "--check")[0], 0)
-        self.assertEqual(run("deck", "tables", "casual/test", "--check")[0], 1)
-        code, _, err = run("deck", "tables", "casual/nothing")
-        self.assertEqual(code, 1)
-        self.assertIn("no deck casual/nothing", err)
-
-    def test_reprice_prices_the_table_again(self):
-        code, out, err = run("deck", "tables", "casual/test", "--reprice", "--apply")
-        self.assertEqual(code, 0, err)
-        after = decks.parse_deck(self.text(), "test", "casual")
-        self.assertIsNotNone(after.prices)
-        self.assertEqual(after.prices.rate, support.RATE[0])
-
-    def test_reprice_notes_unknown_cards_and_a_named_deck_without_a_table(self):
-        # (The refresh's own plan refuses a pool with unknown cards, as the old script did; the repricing
-        # itself notes them, as the Library does.)
-        deck = inventory.current().deck("casual/test")
-        text, note = inv_decks.repriced(deck.replace(text=TEXT.replace(
-            "58 Forest\n", "58 Forest\n1 Not A Real Card Name (FDN) 999\n")))
-        self.assertIn("cards the card data doesn't know aren't in its table: Not A Real Card Name", note)
-        self.assertIn("keep this hand note", text)
-        self.write("decks/commander/other.md", support.deck_md("Other", "building", "Deck\n1 Pick Your Poison (MKM) 170\n"))
-        from decklab.lib.inventory import refresh
-        with mock.patch.object(refresh, "plan_texts", lambda **kwargs: []):     # (its plan refuses a deck without a table)
-            code, out, err = run("deck", "tables", "commander/other", "--reprice")
-        self.assertEqual(code, 0, err)
-        self.assertIn("Not changed: commander/other (Other); it has no owned-vs-needed table", out)
-
     def test_accessories_problems_name_the_deck_as_a_whole_title(self):
         titles = {"Elves", "Elves II"}
         self.assertTrue(inv_decks.names_holder("Elves: its sleeves are User1's", "Elves", titles))
@@ -349,38 +318,6 @@ class DeckTablesTests(_Tree):
         self.assertTrue(inv_decks.names_holder("Elves II and Elves have red sleeves", "Elves", titles))
         self.assertFalse(inv_decks.names_holder("Elvesong needs 61 sleeves", "Elves", titles))
         self.assertFalse(inv_decks.names_holder("anything", "", titles))
-
-    def test_an_incomplete_pool_refuses(self):
-        self.cards_csv("orders/test.csv", ("Not a real card", "fdn", "227", "nonfoil", 2))
-        code, _, err = run("deck", "tables", "--apply")
-        self.assertEqual(code, 1)
-        self.assertIn("incomplete card pool", err)
-        self.assertEqual(self.text(), TEXT.encode("utf-8"))
-
-    def test_a_refusal_lists_every_problem(self):
-        self.write("decks/casual/bad.md", support.deck_md("Bad", "idea", "Deck\n1 Not A Real Card Name (FDN) 999\n",
-                                                          table="| **Total** | | | **0** | | | |\n"))
-        self.write("decks/casual/bare.md", support.deck_md("Bare", "idea", "Deck\n1 Pick Your Poison (MKM) 170\n"))
-        code, out, err = run("deck", "tables", "--apply")
-        self.assertEqual(code, 1, out)
-        self.assertIn("The tables can't be worked out until this is fixed:", err)
-        self.assertIn("  casual/bad (Bad) has card names Scryfall doesn't know in its target list: "
-                      "Not A Real Card Name.", err)
-        self.assertIn("  casual/bare (Bare) has no owned-vs-needed table", err)
-        self.assertEqual(self.text(), TEXT.encode("utf-8"))
-        # A deck that doesn't exist is said as before, not hidden behind the others' problems.
-        code, _, err = run("deck", "tables", "casual/nothing")
-        self.assertEqual(code, 1)
-        self.assertIn("The tables can't be worked out: there's no deck casual/nothing", err)
-
-    def test_a_deck_changed_meanwhile_refuses_the_lot(self):
-        planned = inv_decks.plan_tables()
-        self.write("decks/casual/test.md", TEXT + "\nMeanwhile.\n")
-        with inventory.pinned():
-            items = [{"id": i, "text": out, "base_sha256": decks.text_sha(raw)} for i, _, raw, out, _ in planned]
-            with self.assertRaises(ops_decks.DeckRefused):
-                inventory.apply(inventory.Op("deck.update_tables", {"items": items}), inv_decks._actor(), "x")
-        self.assertIn(b"Meanwhile.", self.text())
 
 
 class AccessoriesCliTests(_Tree):
@@ -591,7 +528,6 @@ class Fresh(support.PoolTestCase):
         new.write_text(support.deck_md("Fresh", "idea", "Deck\n2 Llanowar Elves (FDN) 227\n58 Forest\n",
                                        table="| **Total** | | | **0** | | | |\n"), encoding="utf-8")
         self.assertEqual(cli.main(["deck", "new", "casual", "fresh", "--from", str(new), "-m", "x"]), 0)
-        self.assertEqual(cli.main(["deck", "tables", "--apply"]), 0)
         self.assertEqual(cli.main(["accessories", "add", "--kind", "playmat", "--name", "Mat", "--expect", "none",
                                    "-m", "x"]), 0)                                  # no list yet
         picture = temp / "mat.png"

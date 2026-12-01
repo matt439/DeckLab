@@ -240,7 +240,8 @@ class Review {
         && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
           '/api/accessories/assign', '/api/deck/save'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
-        && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save'].includes(url.pathname);
+        && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
+          '/api/collection/save'].includes(url.pathname);
       if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),

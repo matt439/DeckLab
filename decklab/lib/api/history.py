@@ -34,8 +34,8 @@ import re
 from functools import cached_property
 
 from decklab.lib import decks, inventory, permissions, profiles, spaces
+from decklab.lib.decks import legacy_alternative
 from decklab.lib.decks.decklist import SECTIONS
-from decklab.lib.inventory import refresh
 from . import deck_aliases, guard
 from .activity import ACTOR_NAMES, SOMEONE
 from .card_lookup import _lines_json
@@ -46,6 +46,8 @@ from .library import _find_summary, check_deck_id
 
 MAX_REVISIONS = 100
 MAX_CHANGES = 60                # card changes listed per revision; the rest are counted in "more"
+_SUBSTITUTE_HEADING = re.compile(r"^#{1,6}[ \t]+(?:Owned-only version|Substitute version)[^\r\n]*", re.MULTILINE | re.IGNORECASE)
+_SUBSTITUTE_AVAILABILITY = re.compile(r"<!-- decklab:substitute-availability -->[^\r\n]*")
 _NUMBER = re.compile(r"[1-9][0-9]{0,8}")
 _COMMIT = re.compile(r"[0-9a-f]{40,64}")
 
@@ -167,7 +169,7 @@ def revision_json(rev, viewer_id, everything, people, *, space, table_refresh=Fa
 def _table_refresh(deck, older):
     """Whether the stored text changed a generated table or substitute availability note.
     Read the actual revisions, never their free-form messages: an order or receipt may have
-    any -m subject. These are the only parts inventory.refresh rewrites, and no order id or
+    any -m subject. These are the parts older Deck Lab releases refreshed, and no order id or
     table contents are included in the summary. Unreadable/missing predecessors fail closed
     to the ordinary save summary."""
     if not deck or not older:
@@ -175,8 +177,8 @@ def _table_refresh(deck, older):
 
     def generated(parsed):
         table = parsed.spans.get("table")
-        heading = refresh.HEADING_RE.search(parsed.text)
-        note = refresh.AVAILABILITY_RE.search(parsed.text)
+        heading = _SUBSTITUTE_HEADING.search(parsed.text)
+        note = _SUBSTITUTE_AVAILABILITY.search(parsed.text)
         return (parsed.text[slice(*table)] if table else None,
                 heading.group(0) if heading else None, note.group(0) if note else None)
 
@@ -229,7 +231,7 @@ def deck_history(deck_id=None):
     return deck_aliases.metadata({"id": deck_id, "title": parsed.title,
             "sha256": None if retired else deck.sha256, "revisions": rows,
             "truncated": len(found) > MAX_REVISIONS, "may_save": not retired and why is None,
-            "versions": ["target", *(["owned"] if parsed.owned is not None else [])],
+            "versions": ["target", *(["owned"] if retired and parsed.owned is not None else [])],
             "retired": retired, "may_restore": retired and _may_restore(parsed), "retired_revision": deleted},
             requested_id, deck_id)
 
@@ -443,17 +445,18 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
         if stats == "1":
             raise ApiError(500, "This revision's list couldn't be read safely.") from None
         raise
-    sections = old.target if version == "target" else old.owned
-    if not old.has_decklist or sections is None:
-        raise ApiError(404, "This revision has no selected list")
+    sections = (old.target if old.has_decklist else None) if version == "target" else old.owned
     if stats == "1":
+        if sections is None:
+            raise ApiError(404, "This revision has no selected list")
         from .comparison_lists import snapshot
         answer = snapshot(sections, {"id": deck_id, "title": old.title, "kind": kind,
                                     "format": old.format, "colors": None}, version,
                           {"kind": "revision", "revision": number,
                            "date": rev.at.astimezone().isoformat(timespec="seconds"),
                            "bracket_note": "Bracket judged using today's card data and Commander lists."})
-        answer["versions"] = ["target", *(["owned"] if old.owned is not None else [])]
+        answer["versions"] = [name for name, present in (("target", old.has_decklist), ("owned", old.owned is not None))
+                              if present]
         return deck_aliases.metadata(answer, requested_id, deck_id)
     warnings = []
     viewer_id, everything = _viewer()
@@ -466,10 +469,19 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
     older = inventory.deck_revision(deck_id, number - 1) if need_previous and number > 1 else None
     previous_deck = _revision_deck(older, kind, slug, space) if older else None
     table_refresh = _table_refresh(old, previous_deck)
-    return deck_aliases.metadata({"id": deck_id, "revision": number, "version": version, "title": old.title,
-            "sections": _lines_json(sections, warnings),
+    own_space = everything or own == space
+    alternative = legacy_alternative.archive(old, own_space=own_space)
+    archived_table = old.archived_table if own_space else None
+    if sections is None and (version != "target" or alternative is None and archived_table is None):
+        raise ApiError(404, "This revision has no selected list")
+    answer = {"id": deck_id, "revision": number, "version": version, "title": old.title,
+            "sections": _lines_json(sections or {}, warnings), "legacy_alternative": alternative,
             "fields": {key: None if key in hidden else old.get_field(key) for key in decks.OWNED_FIELDS},
             "history": revision_json(rev, viewer_id, everything, people, space=space, table_refresh=table_refresh,
                                     kit_subject=kit.subject(rev, old, older, previous_deck)),
-            "current": None if retired else edit_view(deck_id), "retired": retired, "warnings": warnings},
-            requested_id, deck_id)
+            "current": None if retired else edit_view(deck_id), "retired": retired, "warnings": warnings}
+    if sections is None:
+        answer["has_list"] = False
+    if archived_table is not None:
+        answer["archived_table"] = archived_table
+    return deck_aliases.metadata(answer, requested_id, deck_id)

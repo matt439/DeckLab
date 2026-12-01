@@ -11,7 +11,7 @@ from decklab.tests.test_web import NODE, WEB, _run_page, _text
 
 MOVED = ("reapplyList", "reapplyFields", "rebase", "draftKey", "queueDraft", "saveDraft", "draftStored",
          "readDraft", "removeDraft", "timeWords")
-ADDED = ("draftRecord",)        # E2-S16: saveDraft's draft object, shared with the drafts kept for later
+ADDED = ("draftRecord", "draftHasPrivateSubstitutionEdit", "recoverPrivateEditorDraft")
 
 
 def _defined(script):

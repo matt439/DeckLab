@@ -9,6 +9,8 @@ Design note, 2026-10-18. It sits beside [privacy-by-default.md](privacy-by-defau
 2. User5 uses only decklab.example.com, never the home network.
 3. **Everything in an account is private by default.** Its owner can set something to **public** so other people can see their decks and the rest. This applies to home's data too.
 
+See the [current privacy rule for deck archives](privacy-by-default.md#the-rule) for the raw sections preserved when Alternative lists and table refreshes retired.
+
 Decision 3 replaces "Visible to the family" with **Public**. The [current audience rule](privacy-by-default.md#the-rule) gives read-only access to signed-in profiles, including future members, and to visitors to the home listener without a chosen profile. Remote access requires Cloudflare Access sign-in. E10's rule excluding open-internet pages, share links and sign-up still holds.
 
 ---
@@ -59,7 +61,7 @@ Matt accepted every recommendation below on 2026-10-18.
 **Decided (Matt, 2026-10-18), as recommended:** a viewer gets their own profile, plus any profile whose space has something public. The one exception is the admin's display name, used in "ask Matt" wording. Fix it together with the 403 wording, so that no answer names a space the viewer can't see (`lib/api/guard.py:396-405`, `lib/api/collection.py:71-80`). Story E10-S38.
 
 **D. Relayed requests.** User5 will ask Matt to do things, and Matt will ask Claude (merge a scan into User5's collection, add a precon).
-**Decided (Matt, 2026-10-18), as recommended:** count Matt passing on User5's request as the owner asking, for upkeep only: merges, `add-precon` (E10-S36, built 2026-10-18) and table refreshes. Claude reports counts and "done" to Matt, never the contents. Claude never changes User5's switches on a relayed request: User5 does that on the page.
+**Decided (Matt, 2026-10-18), as recommended:** count Matt passing on User5's request as the owner asking, for upkeep only: merges and `add-precon` (E10-S36). Availability follows the current pool. Claude reports counts and "done" to Matt, never the contents. Claude never changes User5's switches on a relayed request: User5 does that on the page.
 
 **E. Visits.** Matt's Visits page shows each day User5 came in and which pages they opened (`ops.visit_day`, `ops.visit_page`).
 **Decided (Matt, 2026-10-18), as recommended:** keep it, and say so in the invite. Under E10-S30, Visits names a private deck only as "one of User5's decks".

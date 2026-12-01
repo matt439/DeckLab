@@ -266,7 +266,9 @@ class DatesTests(HistoryCase):
                 revision(GRUUL, 3, _text(9), at=_at(3)),
                 revision(GRUUL, 4, _text(9) + "\n| Table |\n", at=_at(4))]
         self.history({GRUUL: revs})
-        summary, entry = gauntlet_history.field_page._field_entry(self.forge, GRUUL, "owned")
+        summary, _, entry = gauntlet_history.field_page._field_list(self.forge, GRUUL, "owned", archived=True)
+        archived = self.timeline(version="owned")
+        self.assertFalse(archived["lists"][0]["current"])
         dates = {}
         found, _, _ = gauntlet_before._earlier(self.forge, summary, entry, dates)
         self.assertEqual(found, [])

@@ -1,7 +1,6 @@
 """Tests for E3-S39's exclusions: a trial deck (a precon the space doesn't own, decks/trial.py) is
 kept out of other decks' field, the Rankings, Shopping's missing cards, the nightly shop
-snapshot's names, arrival notices, Tables out of date (and the refresh and its blockers), the Game
-log's lists, Build decks, usual opponents, the card viewer's decks, the wishlist's short decks and
+snapshot's names, arrival notices, Build decks, usual opponents, the card viewer's decks, the wishlist's short decks and
 "Where these go", while an ordinary idea deck made from a precon stays in each as before.
 
 Runs in test_precon_trial's sandbox (test_precons' fixture MTGJSON lists, the sandbox's files as
@@ -15,7 +14,6 @@ from decklab.lib import arrivals, decks, inventory, pool, shop_needs
 from decklab.lib.api import (assembly, card_decks, collection_filing, opponents, precon_coverage,
                              shopping, wishlist_short)
 from decklab.lib.forge import engine, field, lists, rankings
-from decklab.lib.inventory import refresh
 from decklab.tests.test_precon_trial import TrialApiTestCase
 
 MATT = {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"}
@@ -103,45 +101,6 @@ class InventoryTests(ExclusionTestCase):
 
     def test_no_arrival_notices(self):
         self.assertOnlyIdea(arrivals._home_decks())
-
-    def test_no_tables_out_of_date_and_no_blockers(self):
-        # Every deck's table goes out of date once the pool changes.
-        with mock.patch.object(pool, "table_changes", return_value=["changed"]):
-            self.assertOnlyIdea(self.ids(pool.stale_tables(only={"home"})))
-        with mock.patch.object(refresh, "_list_problems", side_effect=lambda deck_id, deck: [
-                refresh._Problem("no_table", ValueError(deck_id))]):
-            self.assertOnlyIdea(self.ids(refresh.table_blockers(only={"home"})["decks"]))
-
-    def test_an_inventory_change_never_refreshes_it(self):
-        planned = []
-
-        def deck_table(deck, supply, prices=False):
-            planned.append(deck.slug)
-            raise refresh.decks.DeckFileError("stop here")
-        with mock.patch.object(refresh, "_supply", return_value=None), \
-                mock.patch.object(refresh, "_list_problems", return_value=[]), \
-                mock.patch.object(refresh.pool, "deck_table", deck_table), \
-                mock.patch.object(refresh.decks, "_space_files", return_value=[
-                    ("home", decks.deck_path("casual", slug)) for slug in ("big-elves", "elves-idea")]):
-            with self.assertRaises(refresh.decks.DeckFileError):
-                refresh.plan_texts(only={"home"})
-            self.assertEqual(planned, ["elves-idea"])
-            # ...but `deck tables <trial id>` (which push advises) works its table out.
-            with self.assertRaises(refresh.decks.DeckFileError):
-                refresh.plan_texts(only={"home"}, include={self.trial})
-        self.assertEqual(planned, ["elves-idea", "big-elves"])
-
-    def test_deck_tables_naming_a_trial_plans_it(self):
-        from decklab.db import inv_decks
-        seen = []
-
-        def plan_texts(only=None, include=()):
-            seen.append(set(include))
-            return []
-        with mock.patch.object(refresh, "plan_texts", plan_texts):
-            self.assertEqual(inv_decks.plan_tables((self.trial,)), [])
-            inv_decks.plan_tables()
-        self.assertEqual(seen, [{self.trial}, set()])
 
     def test_not_a_deck_the_card_viewer_says_wants_it(self):
         p = pool.load_pool()

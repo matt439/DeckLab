@@ -80,7 +80,7 @@ class CategoryProjectionPgTests(db_support.DbTestCase):
         saved = self.tag()
         self.assertTrue(saved["saved"])
         self.assertIsNone(saved["marked"])
-        self.assertFalse(saved["table"]["rewritten"])
+        self.assertNotIn("table", saved)
         after = self.persisted()
         self.assertEqual(len(after["audit.change_set"]), len(before["audit.change_set"]) + 1)
         self.assertEqual(after["collection_card"], before["collection_card"])

@@ -10,7 +10,7 @@ SETUP = r'''
     freed:[{name:'Recorded Elf',quantity:1}],held:[],pool_unknown:false,tokens:{recorded:true,cards:['1 Dog // Beast'],no_longer_made:[],newly_made:[]},
     missing:[],extra:[],expected_cards:29,found_cards:28,...extra});
   const repairAnswer=extra=>({saved:true,id:'casual/a',revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27',recipe_sha256:'d'.repeat(64),
-    result_sha256:'e'.repeat(64),freed:[],held:[],stale_tables:[{id:'casual/b'}],missing:[],extra:[],...extra});
+    result_sha256:'e'.repeat(64),freed:[],held:[],missing:[],extra:[],...extra});
   const missingOne=async()=>{const made=await openBox();allFound(made.sheet);found(made.sheet,2,'1');reviewButton(made.sheet).click();return made;};
   const previewButton=sheet=>sheet.body.querySelector('.box-repair-preview');
   const repairSave=sheet=>sheet.body.querySelector('.box-repair-save');
@@ -41,12 +41,12 @@ class BoxRepairUiTests(unittest.TestCase):
           assert(repairSave(sheet));assert(dateButton(sheet));
         ''')
 
-    def test_confirm_sends_the_previewed_result_then_offers_done_and_stale_tables(self):
+    def test_confirm_sends_the_previewed_result_then_offers_done(self):
         self.run_js(r'''
           const {sheet}=await missingOne();const calls=[];apiWrite=async(path,body)=>{calls.push(body);return body.confirm?repairAnswer():repairPreview();};
           previewButton(sheet).click();await settle();repairSave(sheet).click();await settle();
           assert.equal(calls.length,2);assert.equal(calls[1].confirm,true);assert.equal(calls[1].result_sha256,'e'.repeat(64));
-          assert(button(sheet.dialog,'Done'));assert(!dateButton(sheet));assert(sheet.body.textContent.includes('Availability needs updating'));
+          assert(button(sheet.dialog,'Done'));assert(!dateButton(sheet));assert(sheet.body.textContent.includes('The recorded box now matches this check'));
           assert(sheet.body.textContent.includes('The recorded box now matches this check'));
         ''')
 

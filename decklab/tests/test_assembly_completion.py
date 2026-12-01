@@ -45,11 +45,11 @@ class AssemblyCompletionTests(PreparationCase):
                                                 "- **Archetype:** Elves\n- **Sleeves:** green")
                         + "\n## Notes\n\nKeep this prose.\n", encoding="utf-8")
         before = self.parsed("a")
-        plan, body = self.request(("a", "owned"))
+        plan, body = self.request(("a", "target"))
         self.assertTrue(plan["completion"]["can_mark_built"])
         answer = self.mark(body)
         after = self.parsed("a")
-        self.assertEqual((after.status, after.built_version, after.sleeves), ("built", "owned", "green"))
+        self.assertEqual((after.status, after.built_version, after.sleeves), ("built", "target", "green"))
         self.assertEqual(after.target, before.target)
         self.assertEqual(after.owned, before.owned)
         self.assertIn("Keep this prose.", after.text)
@@ -57,9 +57,9 @@ class AssemblyCompletionTests(PreparationCase):
         self.assertIsNone(after.changed_on)
         self.assertTrue(answer["plan"]["decks"][0]["completion"]["already_built"])
         self.assertEqual(answer["plan"]["completion"]["decks"], [])
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
 
-    def test_mutual_transfers_are_one_operation_and_tables_use_final_pool(self):
+    def test_mutual_transfers_are_one_operation_and_preserve_archived_tables(self):
         self.deck("a", "A", "built", "Deck\n4 Llanowar Elves\n", owned="Deck\n4 Elvish Mystic\n",
                   built_version="owned-only", table=TABLE)
         self.deck("b", "B", "built", "Deck\n4 Elvish Mystic\n", owned="Deck\n4 Llanowar Elves\n",
@@ -75,9 +75,9 @@ class AssemblyCompletionTests(PreparationCase):
             answer = self.mark(body)
         self.assertEqual(apply.call_count, 1)
         self.assertEqual([self.parsed(s).built_version for s in ("a", "b")], ["target", "target"])
-        self.assertEqual({item["id"] for item in answer["tables"]["written"]}, {"casual/a", "casual/b"})
+        self.assertTrue(all(TABLE in self.parsed(slug).text for slug in ("a", "b")))
         self.assertFalse(pool.load_pool().warnings)
-        self.assertIsNone(answer["tables"]["error"])
+        self.assertNotIn("tables", answer)
 
     def test_single_list_has_no_unnecessary_built_version_and_repeat_does_not_write(self):
         self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n", table=TABLE)
@@ -155,7 +155,7 @@ class AssemblyCompletionTests(PreparationCase):
                         self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 3))
                 with self.assertRaises(ApiError) as caught:
                     self.mark(request)
-                self.assertEqual(caught.exception.status, 409)
+                self.assertEqual(caught.exception.status, 404 if change == "version" else 409)
         self.assertEqual(self.parsed("a").status, "building")
 
     def test_permissions_apply_to_every_changed_deck_and_inventory_reader(self):

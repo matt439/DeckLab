@@ -14,7 +14,7 @@ from datetime import date
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import cards, config, currency, decks, pool
+from decklab.lib import cards, config, currency, decks
 from decklab.lib.api import carddata
 from decklab.lib.decks import PriceStamp, TableRow, TotalRow
 
@@ -179,11 +179,10 @@ class DeckTableTests(unittest.TestCase):
                       "1 USD = 0.79 GBP (ECB rate of 2026-10-30), pulled 2026-10-31.", out)
         self.assertIn("~GBP each", out)
 
-    def test_new_deck_text_names_the_currency(self):
-        text = decks.new_deck_text("New", "casual", [("Status", "idea")], {}, currency="EUR")
-        self.assertIn("| ~EUR each | ~EUR missing |", text)
-        self.assertEqual(parse(text).table_currency, "EUR")
-        self.assertIn(decks.TABLE_HEADER, decks.new_deck_text("New", "casual", [("Status", "idea")], {}))
+    def test_a_new_deck_has_no_stored_availability_or_price_snapshot(self):
+        deck = parse(decks.new_deck_text("New", "casual", [("Status", "idea")], {}))
+        self.assertIsNone(deck.rows)
+        self.assertIsNone(deck.prices)
 
     def test_a_header_with_mixed_or_odd_currencies_isnt_the_table(self):
         for header in ("| Card | Need | Owned | Missing | ~EUR each | ~AUD missing | Notes |",
@@ -203,19 +202,6 @@ class DeckTableTests(unittest.TestCase):
         with self.assertRaisesRegex(decks.DeckFileError,
                                     r"reword it as '1 USD = \{rate\} EUR \(ECB rate of \{rate_date\}\), pulled"):
             decks.render_deck_file(deck)
-
-    def test_pool_table_rows_write_cells_and_stamp_in_the_result_currency(self):
-        result = {"rate": 0.9, "rate_date": "2026-10-30", "price_date": "2026-10-31", "currency": "EUR",
-                  "rows": [{"name": "Llanowar Elves", "need": 4, "missing": 2, "aud_each": 0.36, "aud_missing": 0.72,
-                            "priced_finish": "nonfoil", "on_the_way_from": [], "used_by": []}],
-                  "totals": {"missing": 2, "aud_missing": 0.72, "unpriced": []}}
-        with mock.patch.object(pool, "_labels", return_value=()):
-            rows, total, stamp = pool.table_rows(result)
-            self.assertEqual((rows[0].aud_each, rows[0].aud_missing, total.aud_missing), ("~€0.36", "~€0.72", "~€0.72"))
-            self.assertEqual(stamp, PriceStamp(0.9, "2026-10-30", "2026-10-31", "EUR"))
-            del result["currency"]                                    # AUD: as before
-            rows, total, stamp = pool.table_rows(result)
-            self.assertEqual((rows[0].aud_each, stamp.currency), ("~$0.36", "AUD"))
 
 
 class StatusTests(unittest.TestCase):

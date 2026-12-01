@@ -67,12 +67,11 @@ class SharedTests(ApiTestCase):
                          {"a": 6, "b": 1, "need": 7, "free": 3, "short": 4})
         self.assertNotIn("Forest", rows(answer))                                  # basic lands aren't counted
 
-    def test_one_decks_two_lists_need_the_larger_count(self):
-        answer = self.shared(b="casual/gruul-test", bv="owned")
+    def test_the_same_deck_compared_with_itself_counts_its_copies_once(self):
+        answer = self.shared(b="casual/gruul-test")
         self.assertFalse(answer["together"])
-        self.assertEqual(answer["b"], {"id": "casual/gruul-test", "version": "owned"})
-        self.assertEqual({k: rows(answer)["Llanowar Elves"][k] for k in ("a", "b", "need", "short")},
-                         {"a": 6, "b": 4, "need": 6, "short": 3})
+        self.assertEqual(rows(answer)["Llanowar Elves"]["need"], 6)
+        self.assertApiError(404, lambda: self.shared(b="casual/gruul-test", bv="owned"))
 
     def test_a_viewer_who_cant_see_the_collection_gets_names_only(self):
         with mock.patch("decklab.lib.api.guard.sees_inventory", return_value=False), \

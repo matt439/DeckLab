@@ -325,15 +325,15 @@ class ViewTests(GlobalSearchTestCase):
         self.kept.write_text("{damaged", encoding="utf-8")
         self.assertEqual(self.ask("matt"), {"change": None})
 
-    def test_a_built_deck_is_checked_in_its_built_version(self):
+    def test_a_built_deck_is_checked_in_its_saved_list_even_with_an_archived_box(self):
         built = STUDY.replace("- **Status:** building", "- **Status:** built\n- **Built version:** owned-only") \
             + "\n### Substitute version (owned and incoming cards)\n\n```\nCommander\n1 Ghalta, Primal Hunger\n\nDeck\n1 Sol Ring\n```\n"
         _write(self.box.magic / "decks" / "commander" / "study-hall.md", built)
         answer = self.ask("matt")
-        self.assertEqual(self.decks(answer, "Rhystic Study"), [])          # only its Planned list has it
+        self.assertEqual(self.decks(answer, "Rhystic Study"), ["commander/study-hall"])
         held = next(c for c in answer["cards"] if c["name"] == "Sol Ring")["decks"]
         study = next(d for d in held if d["id"] == "commander/study-hall")
-        self.assertEqual((study["version"], study["minimum"]), ("owned", 1))
+        self.assertEqual((study["version"], study["minimum"]), ("target", 3))
 
     def test_an_unreadable_deck_is_counted_not_named(self):
         with mock.patch.object(oc.decks, "load_deck", side_effect=oc.decks.DeckFileError("C:/secret/path")):

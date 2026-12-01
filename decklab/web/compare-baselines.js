@@ -13,22 +13,22 @@ function compareAddress(left, right) {
   const q = new URLSearchParams(), sides = [["a", left], ["b", right]];
   for (const [key, side] of sides) if (!side.precon) q.set(key, side.id);
   for (const [key, side] of sides) {
-    if (!side.precon && side.version === "owned") q.set(`${key}v`, "owned");
+    if (side.revision && side.version === "owned") q.set(`${key}v`, "owned");
     if (side.revision) q.set(`${key}r`, String(side.revision));
     if (side.precon) q.set(`${key}p`, side.precon);
   }
   return `#/compare?${q}`;
 }
-function compareRevisionHref(id, revision, version = "target", current = version) {
-  return compareAddress({ id, version: current }, { id, version, revision });
+function compareRevisionHref(id, revision, version = "target") {
+  return compareAddress({ id, version: "target" }, { id, version, revision });
 }
-function comparePreconHref(id, precon, version = "target") {
-  return compareAddress({ id, version }, { precon });
+function comparePreconHref(id, precon) {
+  return compareAddress({ id }, { precon });
 }
 function compareBaseline(data) { return ["revision", "precon"].includes(data.comparison?.kind); }
 function compareVersionLinks(sides, index) {
   const side = sides[index], versions = (side.versions || []).filter(version => ["target", "owned"].includes(version));
-  if (side.comparison?.kind === "precon" || versions.length < 2) return null;
+  if (side.comparison?.kind !== "revision" || versions.length < 2) return null;
   return el("div", { class: "segmented", role: "group", "aria-label": `${compareBaselineLabel(side) || side.summary.title}: list` },
     versions.map(version => {
       const chosen = sides.map(compareSideOf); chosen[index] = { ...chosen[index], version };
@@ -106,7 +106,7 @@ function comparePreconChooser(data) {
       if (!here() || own !== sequence || text !== query.value.trim()) return;
       const choices = (Array.isArray(answer.decks) ? answer.decks : []).filter(row => row && typeof row.file === "string" && typeof row.name === "string");
       clear(results).append(choices.length ? el("ul", { class: "compare-choices" }, choices.map(row => {
-        const href = comparePreconHref(data.summary.id, row.file, data.version);
+        const href = comparePreconHref(data.summary.id, row.file);
         const link = el("a", { class: "compare-choice", href }, el("span", { class: "compare-choice-title", text: row.name }));
         link.addEventListener("click", event => {
           if (!here() || !results.contains(link) || !link.isConnected || keyboardDialog() !== sheet.dialog) { event.preventDefault(); return; }

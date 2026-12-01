@@ -64,7 +64,7 @@ def _preview(data, actor):
     operation = inventory.Op("watchlist.reference_review", {"expect": expect, "requests": requests,
                               "kind": kind, "repo": str(config.REPO)})
     try:
-        _, summary = inventory.preview(operation, refresh=False)
+        _, summary = inventory.preview(operation)
     except inventory.Unavailable:
         raise ApiError(503, DATABASE_DOWN, reason="database") from None
     except inventory.Conflict as error:
@@ -109,7 +109,7 @@ def _apply(data, actor):
         from .saving import inventory_write_lock
         with inventory_write_lock():
             after, summary = inventory.apply(saved["operation"], actor, saved["message"],
-                                              expected_revision=saved["revision"], refresh=False)
+                                              expected_revision=saved["revision"])
     except inventory.Unavailable:
         raise ApiError(503, DATABASE_DOWN, reason="database") from None
     except inventory.Conflict as error:

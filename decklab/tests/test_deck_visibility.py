@@ -6,7 +6,6 @@ switches yet), with no admin override, and a hidden deck answers exactly as a mi
   aliases and decks_revision over the visible decks only.
 - PageTests: GET /api/deck, /api/deck/edit, /api/deck/cards, /api/deck/opponents and practice
   hands answer a hidden id with the missing deck's 404, word for word.
-- StaleTablesTests: the Tables out of date list and a save's stale_tables.
 - VisitsTests: Visits' beacon and panel.
 
 test_api_permissions' sandbox: Matt (admin) and User1 at home, User2 and User3 with their own
@@ -16,7 +15,7 @@ python scripts/test_fixtures.py decklab.tests.test_deck_visibility
 import json
 from unittest import mock
 
-from decklab.lib import access, api, decks, permissions, pool, visits
+from decklab.lib import access, api, decks, permissions, visits
 from decklab.lib.api import cover, guard, opponents, practice
 from decklab.lib.api import visits as visits_api
 from decklab.tests.test_api_permissions import PermissionTestCase
@@ -183,39 +182,6 @@ class PageTests(PermissionTestCase):
         with _as("matt"):
             view = api.deck_view(HOME_DECK)
         self.assertNotIn("user2/", json.dumps(view["usual_opponents"]))
-
-
-class StaleTablesTests(PermissionTestCase):
-    """GET /api/tables/stale and a save's stale_tables (commits._stale_list) list only the
-    decks the viewer sees, even where the admin sees that space's inventory."""
-
-    LISTED = [{"id": deck_id, "title": deck_id, "sha256": "0" * 64, "count": 1, "changes": []}
-              for deck_id in (HOME_DECK, R_DECK)]
-    BLOCKED = {"decks": [{"id": deck_id, "title": deck_id, "space": space, "reason": "no_table",
-                          "version": None, "cards": [], "why": "It has no table."}
-                         for deck_id, space in (("casual/other-test", "home"), ("user2/casual/r-other", "user2"))],
-               "spaces": []}
-
-    def view(self):
-        with mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in self.LISTED]),                 mock.patch.object(pool, "table_blockers", return_value=json.loads(json.dumps(self.BLOCKED))):
-            return api.stale_view()
-
-    def test_the_admin_isnt_shown_a_persons_stale_or_blocked_decks(self):
-        for who, stale, blocked in (("matt", [HOME_DECK], ["casual/other-test"]),
-                                    ("user2", [R_DECK], ["user2/casual/r-other"])):
-            with self.subTest(who=who), _as(who):
-                answer = self.view()
-                self.assertEqual([e["id"] for e in answer["stale"]], stale)
-                self.assertEqual([e["id"] for e in answer["blocked"]], blocked)
-                self.assertNotIn("r-elves" if who == "matt" else "gruul-test", json.dumps(answer))
-        with access.viewing(None):                                  # a script: every one
-            answer = self.view()
-        self.assertEqual([e["id"] for e in answer["stale"]], [HOME_DECK, R_DECK])
-        self.assertEqual(len(answer["blocked"]), 2)
-
-    def test_a_saves_stale_tables_follow_the_same_rule(self):
-        with _as("matt"), mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in self.LISTED]):
-            self.assertEqual([e["id"] for e in api.saving._stale_list(object())], [HOME_DECK])
 
 
 class VisitsTests(PermissionTestCase):

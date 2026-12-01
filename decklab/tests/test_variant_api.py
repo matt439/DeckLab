@@ -290,6 +290,19 @@ class ListAndEstimateTests(VariantApiCase):
         _write(self.box.magic / "decks" / "casual" / "green-test.md", deck_file("Green Test", SWAPPED))
         self.assertTrue(api.variant_tests(GREEN_ID, "target")["tests"][0]["saved"])
 
+    def test_current_deck_includes_a_saved_alternative_test(self):
+        test = self.start()["test"]["test"]
+        self.wait_done(test)
+        summary = real_forge.variants.load_summary(test)
+        summary["base"]["version"] = "owned"
+        real_forge.variants._write_summary(summary, None)
+        listed = api.variant_tests(GREEN_ID)["tests"]
+        self.assertEqual([(item["test"], item["version"], item["saved"]) for item in listed],
+                         [(test, "owned", False)])
+        view = api.variant_view(test)
+        self.assertFalse(view["may_edit"])
+        self.assertNotIn("buying", view)
+
     def test_a_running_test_is_listed(self):
         self.gate.clear()
         test = self.start()["test"]["test"]

@@ -56,7 +56,6 @@
 .pack-picklist li { border-bottom: 1px solid var(--border); }
 .pack-picklist li:last-child { border-bottom: 0; }
 .pack-picklist .choice span { min-width: 0; overflow-wrap: break-word; }
-.pack-version { margin: 0 0 var(--s-2) var(--s-6); }
 .pack-sideboard-choice { display: grid; gap: var(--s-2); margin: 0 0 var(--s-3) var(--s-6); min-width: 0; }
 .pack-sideboard-choice .field { margin: 0; min-width: 0; }
 .pack-sideboard-choice select { width: 100%; min-width: 0; }

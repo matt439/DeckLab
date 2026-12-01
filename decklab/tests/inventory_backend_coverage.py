@@ -22,7 +22,7 @@ GROUPS = {
     "test_collection_trade": ("collection.trade",),
     "test_loans_pg": ("collection.lend", "collection.return"),
     "test_inventory_accessories": ("accessory.add", "accessory.edit", "accessory.remove", "image.put", "image.remove", "kit.set"),
-    "test_deck_saving_db": ("deck.save", "deck.create", "deck.delete", "deck.update_tables", "precon.add"),
+    "test_deck_saving_db": ("deck.save", "deck.create", "deck.delete", "precon.add"),
     "test_inventory_rename": ("deck.rename",),
     "test_inventory_kit": ("product.set-kit",),
     "test_product_tokens_pg": ("product.set_tokens",),

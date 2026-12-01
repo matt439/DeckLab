@@ -14,9 +14,8 @@ SETUP = PAGE + """
   state.may={admin:true,products:true,accessories:true,see_accessories:true,see_inventory:['home']};
   const info=()=>({stem:'starter',name:'Starter',status:'owned',intact:'yes',has_decks:true,
     fingerprint:'first',can_change:true,why_not:null,kit:{sleeves:'PRIVATE UNUSED VALUE',deck_box:null}});
-  const tables=()=>({written:[{id:'casual/a',title:'Elves'}],skipped:[],error:null});
   const preview=(extra={})=>({ready:true,preview:'opaque-review',stem:'starter',name:'Starter',
-    before:{intact:'yes'},after:{intact:'no'},kit_cleared:true,changes:[],tables:tables(),warnings:[],...extra});
+    before:{intact:'yes'},after:{intact:'no'},kit_cleared:true,changes:[],warnings:[],...extra});
   const page=()=>{const data=makePage();Object.assign(data.summary,{id:'product/starter/green',
     title:'Green deck',read_only:true});return data;};
   const settle=async()=>{for(let i=0;i<32;i++)await null;};
@@ -45,7 +44,7 @@ class ProductStorageUiTests(unittest.TestCase):
           button(part,'Break up into storage').click();await settle();
           same(posts,[['/api/product/intact/preview',{stem:'starter',intact:'no',fingerprint:'first'}]]);
           assert(sheet().body.textContent.includes('sleeves and deck box records will be cleared'));
-          assert(sheet().body.textContent.includes('Elves'));assert(!sheet().body.textContent.includes('PRIVATE'));
+          assert(!sheet().body.textContent.includes('PRIVATE'));
           action('Cancel').click();await settle();assert.equal(posts.length,1);
           assert.equal(productStorageSheets.size,0);assert(!button(part,'Break up into storage').disabled);
         """)
@@ -60,27 +59,26 @@ class ProductStorageUiTests(unittest.TestCase):
           const apply=action('Break up');apply.click();apply.click();await settle();assert.equal(posts.length,2);
           same(posts[1],['/api/product/intact/apply',{preview:'opaque-review'}]);
           state.library={private:'cached'};
-          save({saved:true,name:'Starter',intact:'no',tables:tables(),warnings:[]});await settle();
+          save({saved:true,name:'Starter',intact:'no',warnings:[]});await settle();
           assert(sheet().body.textContent.includes('Starter is now broken up into storage'));
           assert.equal(state.library,null);assert.equal(routed,0);
           apply.click();await settle();assert.equal(posts.length,2,'old buttons cannot repeat a completed save');
           action('Done').click();flushTimers();await settle();assert.equal(routed,1);
         """)
 
-    def test_keep_intact_and_table_failure_notes_survive_until_done(self):
+    def test_keep_intact_and_warnings_survive_until_done(self):
         self.run_js("""
           api=async()=>({...info(),intact:'no'});const posts=[];
           apiWrite=async(path,body)=>{posts.push([path,body]);return path.endsWith('preview')?
-            preview({kit_cleared:false}):{saved:true,name:'Starter',intact:'yes',warnings:['Check token cards'],
-              tables:{written:[],skipped:[{id:'casual/b',title:'Burn',why:'No saved table'}],error:'Card data unavailable'}};};
+            preview({kit_cleared:false}):{saved:true,name:'Starter',intact:'yes',warnings:['Check token cards']};};
           const part=await mount();assert(part.textContent.includes('Broken up'));
           button(part,'Keep intact').click();await settle();assert.equal(posts[0][1].intact,'yes');
           assert(!sheet().body.textContent.includes('records will be cleared'));
           action('Keep intact').click();await settle();
           assert(sheet().body.textContent.includes('now kept intact'));
           assert(sheet().body.textContent.includes('Check token cards'));
-          assert(sheet().body.textContent.includes('Burn: No saved table'));
-          assert.equal(sheet().body.querySelector('a').getAttribute('href'),TABLES_HREF);
+          assert(!sheet().body.textContent.includes('Availability tables'));
+          assert.equal(sheet().body.querySelector('a'),null);
           action('Done').click();flushTimers();await settle();assert.equal(routed,1);
         """)
 
@@ -135,7 +133,7 @@ class ProductStorageUiTests(unittest.TestCase):
     def test_noop_or_blocked_preview_never_offers_an_apply_action(self):
         self.run_js("""
           const posts=[];apiWrite=async(path,body)=>{posts.push([path,body]);return preview({ready:false,
-            reason:'Already broken up.',preview:null,unchanged:true,tables:tables()});};
+            reason:'Already broken up.',preview:null,unchanged:true});};
           const part=await mount();button(part,'Break up into storage').click();await settle();
           assert(sheet().body.textContent.includes('Already broken up.'));
           assert(!action('Break up'));assert(action('Close'));action('Close').click();await settle();
@@ -172,7 +170,7 @@ class ProductStorageUiTests(unittest.TestCase):
           apiWrite=async path=>path.endsWith('preview')?preview():new Promise(resolve=>{respond=resolve;});
           button(next,'Break up into storage').click();await settle();action('Break up').click();await settle();
           state.profile={id:'user1',space:'home'};closeProductStorageSheets();
-          respond({saved:true,name:'PRIVATE SAVED',intact:'no',tables:tables(),warnings:[]});await settle();flushTimers();
+          respond({saved:true,name:'PRIVATE SAVED',intact:'no',warnings:[]});await settle();flushTimers();
           assert(!document.body.textContent.includes('PRIVATE SAVED'));assert.equal(routed,0);
         """)
 

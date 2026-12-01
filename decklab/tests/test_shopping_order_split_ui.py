@@ -65,12 +65,11 @@ class ShoppingOrderSplitInteractionTests(unittest.TestCase):
               {id: body.new_id, kind: source.kind, rows: moved, extra_copies: false}],
               checks: [{component: source.id, checks: source.checks.filter((_, i) => !body.move_checks.includes(i + 1))},
                 {component: body.new_id, checks: source.checks.filter((_, i) => !body.keep_checks.includes(i + 1))}],
-              tables: {written: [{id: "casual/elves", title: "Elves"}], skipped: [{id: "casual/old", title: "Old list"}], error: "Existing table needs attention"},
               warnings: ["Check the resulting parts before saving"]};
           };
         """ + scenario)
 
-    def test_cards_checks_both_resulting_parts_and_tables_preview_before_token_only_save(self):
+    def test_cards_checks_both_resulting_parts_preview_before_token_only_save(self):
         self.split_js("""
           const writes = []; let refreshes = 0; route = () => {refreshes++;};
           apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? splitAnswer(body) : {saved: true};};
@@ -94,7 +93,7 @@ class ShoppingOrderSplitInteractionTests(unittest.TestCase):
           assert(sections[0].textContent.includes("Original only check")); assert(!sections[0].textContent.includes("New only check"));
           assert(sections[1].textContent.includes("New only check")); assert(!sections[1].textContent.includes("Original only check"));
           for (const section of sections) assert(section.textContent.includes("Inspect the art"));
-          for (const text of [originalCard.notes, "Elves", "Old list", "Existing table needs attention", "Check the resulting parts"])
+          for (const text of [originalCard.notes, "Check the resulting parts"])
             assert(preview.textContent.includes(text), text);
           action(sheet, "Save change").click(); action(sheet, "Saving…").click(); await settle();
           same(writes[1], ["/api/shopping/order/change/apply", {preview: "signed-change"}]);

@@ -97,6 +97,21 @@ class OrderQueueUndoTests(fixture.CollectionEditTestCase):
         self.assertEqual(summary.extra["undo_reason"], REASON)
         self.assertEqual(after.collections, before.collections)
 
+    def test_older_order_with_table_audit_can_be_undone_without_touching_the_current_deck(self):
+        deck = model.Deck("home", "casual", "queue-fixture", pg_facts.TEXT)
+        old = {"id": deck.id, "space_id": "home", "revision": 1}
+        self.store.raw.append({"id": self.store.raw[-1]["id"] + 1, "table": "deck", "op": "UPDATE",
+                               "key": {"id": deck.id}, "before": old, "after": dict(old, revision=2)})
+        self.store.snapshot = self.store.snapshot.with_deck(deck)
+        plan = self.review()
+        edited = deck.replace(text=deck.text + "\nLater handwritten notes.\n")
+        self.store.snapshot = self.store.snapshot.with_deck(edited)
+        with inventory.use(self.store):
+            after, _ = inverse.apply(self.store.snapshot, change_id=CHANGE, space="home",
+                                     expect=plan["expect"], reason=REASON)
+        self.assertIsNone(after.order(OID))
+        self.assertEqual(after.deck(edited.id), edited)
+
     def test_cancellation_that_returned_copies_reopens_the_part_and_reduces_queue_together(self):
         cancelled, _ = orders.cancel_order(self.forward, order=OID, component="cards", reason="Not supplied", restore_queue=True)
         self.source(self.forward, cancelled)
@@ -169,9 +184,6 @@ class OrderQueueUndoTests(fixture.CollectionEditTestCase):
         authored = pg_facts.TEXT + "\n### Substitute version private tactical notes\n\nKeep this exact paragraph.\n"
         record = model.Deck("home", "casual", "queue-fixture", authored)
         changed = record.replace(text=authored.replace("private tactical notes", "ERASED authored heading"))
-        self.assertNotEqual(verify._authored(record), verify._authored(changed))
-        changed = record.replace(text=authored.replace("\n\nKeep this exact paragraph.", "\n\n\nKeep this exact paragraph."))
-        self.assertNotEqual(verify._authored(record), verify._authored(changed))
         before = self.store.snapshot.with_deck(record)
         self.store.snapshot = before
         plan = self.review()
@@ -179,14 +191,6 @@ class OrderQueueUndoTests(fixture.CollectionEditTestCase):
             after, summary = inverse.apply(before, change_id=CHANGE, space="home", expect=plan["expect"], reason=REASON)
         with self.assertRaises(undo.UndoConflict):
             verify.prepare(before, after.with_deck(changed), summary)
-
-    def test_only_the_actual_owned_heading_and_inserted_note_are_derived(self):
-        from decklab.lib.inventory import refresh
-        heading = "### Owned-only version for Friday"
-        text = pg_facts.TEXT + "\n## Substitutes\n\n" + heading + "\n\n```\nDeck\n1 Llanowar Elves (FDN) 227\n20 Forest\n```\n"
-        record = model.Deck("home", "casual", "queue-fixture", text)
-        generated = text.replace(heading, refresh.HEADING + "\n\n" + refresh.substitute_note())
-        self.assertEqual(verify._authored(record), verify._authored(record.replace(text=generated)))
 
     def test_composed_preview_ignores_member_and_private_kit_only_changes_but_keeps_fresh_data(self):
         home = model.Deck("home", "casual", "queue-fixture", pg_facts.TEXT)

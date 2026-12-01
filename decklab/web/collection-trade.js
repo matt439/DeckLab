@@ -1,10 +1,9 @@
 /* The Collection page's "Record a trade…" (E7-S22): pick the listed rows whose copies left, enter the cards
  * that came in (the add-card sheet's fields: name suggestions, printing strip, finish, copies, condition,
  * language and notes), an optional who-with note and message, then Preview: POST /api/collection/trade/preview
- * says what each row keeps, the built decks or intact products left short and the decks' tables it would
- * leave out of date. Held copies need "Save it anyway" ticked (the preview's review token). Save Trade
- * (POST /api/collection/trade) is one change set; the page then says so with the Tables out of date link
- * (colChanged). No prices anywhere. Shared with collection.js (openTradeSheet). */
+ * says what each row keeps and which built decks or intact products would be short.
+ * Held copies need "Save it anyway" ticked (the preview's review token).
+ * Save Trade (POST /api/collection/trade) records both sides in one change set. */
 "use strict";
 
 const COL_TRADE_FOUND = 8;          // rows the "cards that left" search lists at most
@@ -240,7 +239,6 @@ function drawTradeReview(ctx) {
   const held = (answer.in_use || []).length > 0;
   const anyway = held ? el("input", { type: "checkbox", id, onchange: () => drawTradeReviewFoot(ctx) }) : null;
   ctx.anyway = anyway;
-  const stale = answer.stale_tables;
   add(clear(ctx.reviewBox), [
     el("h3", { text: "Cards that left" }),
     el("ul", { class: "col-trade-list" }, answer.gave.map((g) => el("li", { text: `${g.quantity} × ${colTradeLabel(g)}: `
@@ -256,9 +254,6 @@ function drawTradeReview(ctx) {
           ...w.holders.flatMap((h, i) => [i ? ", " : "", el("a", { href: deckHref(h.id), text: h.title }), ` (${num(h.qty)})`])))),
       el("p", { text: "Take these cards out of the deck or break up the intact product first, or save anyway if the trade really happened." }),
       el("label", { class: "choice", for: id }, anyway, el("span", { text: "Save it anyway: those decks will be short" }))) : null,
-    stale == null ? el("p", { class: "sub", text: "Whether decks' tables would go out of date couldn't be worked out." })
-      : stale.length ? el("p", { class: "box box-info", text: `Saving leaves ${stale.length === 1 ? "1 deck's owned-vs-needed table"
-        : `${num(stale.length)} decks' owned-vs-needed tables`} out of date: ${stale.map((d) => d.title).join(", ")}. Update ${stale.length === 1 ? "it" : "them"} on Decks afterwards.` }) : null,
     el("p", { class: "sub col-trade-words" }, "The change history will say: ", el("q", { text: answer.message }))]);
   drawTradeReviewFoot(ctx);
   const heading = ctx.reviewBox.querySelector("h3");

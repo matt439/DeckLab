@@ -76,11 +76,11 @@ class BoxCheckUiTests(unittest.TestCase):
 
     def test_deck_link_opens_the_count_after_loading_the_checklist_and_only_for_that_arrival(self):
         self.run_js(r'''
-          const data=boxPlan(),address=boxCheckAddress('casual/a','owned');
+          const data=boxPlan(),address=boxCheckAddress('casual/a');
           location.hash=address;requestBoxCheck(address,'casual/a');
           let finish;
           load=(paths,token,draw)=>{
-            same(paths,['/api/assembly?deck=casual%2Fa&version=owned','/api/assembly/checklist']);
+            same(paths,['/api/assembly?deck=casual%2Fa&version=target','/api/assembly/checklist']);
             finish=()=>draw([data,{space:'home',revision:0,checklist:null}]);
           };
           showAssembly(parseHash().params,routeToken);assert.equal(assemblySheets.size,0);
@@ -98,7 +98,7 @@ class BoxCheckUiTests(unittest.TestCase):
           allFound(opened.sheet);found(opened.sheet,2,'1');extraCard(opened.sheet,'Opt','2','Sideboard');
           reviewButton(opened.sheet).click();button(opened.sheet.dialog,'Keep count for later').click();
           assert(opened.sheet.closed);assert.equal(opened.button.textContent,'Resume box check');
-          clear(main);routeToken++;location.hash=boxCheckAddress('casual/a','owned');
+          clear(main);routeToken++;location.hash=boxCheckAddress('casual/a');
           const newHash='e'.repeat(64);
           const fresh=boxPlan(contents({sha256:newHash}),boxMeta({resume_key:key,expect:newHash}));
           const view=drawAssembly(fresh,routeToken);await settle();

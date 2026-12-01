@@ -1,5 +1,4 @@
-"""Stand-ins for missing cards (E2-S07): GET and POST /api/deck/swaps (lib/api/swaps.py) and the
-deck page's "swaps".
+"""Substitutes for missing cards in the saved or proposed list (E2-S07).
 
 Runs in test_editor's EditorTestCase (test_api's Sandbox, with the files backend): home's
 collection has 5 Llanowar Elves, 1 Elvish Mystic and 1 Black Lotus; the Beginner Box is kept
@@ -10,7 +9,7 @@ import json
 from unittest import mock
 
 from decklab.lib import api, permissions
-from decklab.lib.api import guard, swaps
+from decklab.lib.api import guard
 from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import ROLES
 from decklab.tests.test_deck_privacy_readers import _as
@@ -101,7 +100,7 @@ class SuggestTests(SwapsTestCase):
         mystic = self.entry(api.swaps.suggest_swaps(SWAP_ID), "Elvish Mystic")
         self.assertEqual([(c["name"], c["free"]) for c in mystic["candidates"]], [("Llanowar Elves", 1)])
 
-    def test_the_four_copy_cap_and_the_play_now_list(self):
+    def test_four_copy_cap_uses_the_current_list_even_with_an_archived_alternative(self):
         _write(self.box.magic / "collection.csv", "name,set,collector_number,finish,quantity,condition,language,notes\n"
                "Llanowar Elves,fdn,227,nonfoil,10,NM,en,\nBlack Lotus,lea,232,nonfoil,1,NM,en,\n")
 
@@ -111,27 +110,14 @@ class SuggestTests(SwapsTestCase):
             self.write("swap-test", deck_text(rest=rest))
             return self.entry(api.swaps.suggest_swaps(SWAP_ID), "Elvish Mystic")
 
-        # Counted against the Play-now list: 4 Llanowar Elves there leave no room, 3 room for 1.
-        self.assertEqual(play_now(4)["candidates"], [])
-        mystic = play_now(3)
-        self.assertEqual((mystic["in_list"], [(c["name"], c["free"], c["max_qty"]) for c in mystic["candidates"]]),
-                         (2, [("Llanowar Elves", 5, 1)]))
-        owned = api.swaps.suggest_swaps(SWAP_ID, "owned")
-        self.assertEqual([c["name"] for c in owned["cards"]], ["Elvish Mystic"])
-
-    def test_whether_the_play_now_list_is_short_too(self):
-        # The Planned list is short of a Black Lotus; the Play-now list plays the one owned and a Sol Ring.
-        deck = "Deck\n2 Llanowar Elves (FDN) 227\n2 Elvish Mystic (CMM) 648\n2 Black Lotus (LEA) 232\n20 Forest"
-        rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
-                "Deck\n2 Llanowar Elves (FDN) 227\n2 Elvish Mystic (CMM) 648\n1 Black Lotus (LEA) 232\n"
-                "1 Sol Ring (ECC) 57\n20 Forest\n```\n")
-        self.write("swap-test", deck_text(deck, rest=rest))
-        lotus = self.entry(api.swaps.suggest_swaps(SWAP_ID), "Black Lotus")
-        self.assertEqual((lotus["missing"], lotus["in_list"], lotus["list_missing"]), (1, 1, 0))
-        # The Mystic: 1 owned and free (2 in the intact Beginner Box), so both lists are short of it.
-        mystic = self.entry(api.swaps.suggest_swaps(SWAP_ID), "Elvish Mystic")
-        self.assertEqual(mystic["list_missing"], self.entry(api.swaps.suggest_swaps(SWAP_ID, "owned"),
-                                                            "Elvish Mystic")["missing"])
+        # Both retired lists leave the same two slots for Elves in the current list.
+        for archived_copies in (4, 3):
+            with self.subTest(archived_copies=archived_copies):
+                mystic = play_now(archived_copies)
+                self.assertEqual((mystic["in_list"], [(c["name"], c["free"], c["max_qty"])
+                                                      for c in mystic["candidates"]]),
+                                 (2, [("Llanowar Elves", 6, 2)]))
+        self.assertApiError(400, api.swaps.suggest_swaps, SWAP_ID, "owned")
 
     def test_a_card_filter(self):
         answer = api.swaps.suggest_swaps(SWAP_ID, card="elvish mystic")
@@ -172,7 +158,7 @@ class SuggestTests(SwapsTestCase):
     def test_the_draft(self):
         sent = editor_list("Deck\n3 Llanowar Elves (FDN) 227\n2 Elvish Mystic (CMM) 648\n20 Forest")
         answer = api.swaps.suggest_draft_swaps(self.body(id=SWAP_ID, list=sent))
-        self.assertEqual(answer["version"], "owned")
+        self.assertEqual(answer["version"], "target")
         # Its own 3 Llanowar Elves leave none free.
         self.assertEqual(self.entry(answer, "Elvish Mystic")["candidates"], [])
         one = api.swaps.suggest_draft_swaps(self.body(id=SWAP_ID, list=editor_list(DECK), card="Black Lotus"))
@@ -197,7 +183,7 @@ class SuggestTests(SwapsTestCase):
         handler = mock.Mock(command="POST")
         handler._write_body.return_value = self.body(id=SWAP_ID, list=editor_list(DECK))
         self.assertTrue(feature_routes.dispatch(handler, ["deck", "swaps"], ""))
-        self.assertEqual(handler._send_json.call_args[0][1]["version"], "owned")
+        self.assertEqual(handler._send_json.call_args[0][1]["version"], "target")
 
 
 class SwapPrivacyTests(SwapsTestCase):
@@ -226,7 +212,7 @@ class SwapPrivacyTests(SwapsTestCase):
             self.assertEqual(error.message, guard.COLLECTION_HIDDEN)
             view = api.deck_view("user2/casual/r-elves")
             self.assertNotIn("owned", view)
-            self.assertIn("swaps", view)
+            self.assertNotIn("swaps", view)
 
     def test_a_members_space_uses_its_own_pool(self):
         with _as("user2"):
@@ -247,26 +233,3 @@ class SwapPrivacyTests(SwapsTestCase):
         text = json.dumps(answer)
         for hidden in ("Secret Holder", "casual/holder", "Beginner Box", "Test Precon", "User2"):
             self.assertNotIn(hidden, text)
-
-
-class DeckViewSwapsTests(SwapsTestCase):
-
-    def test_the_play_now_lists_swaps_with_their_notes(self):
-        rest = ("\n## Substitutes\n\n| Buy | Play now | What the swap costs |\n|---|---|---|\n"
-                "| 2 Elvish Mystic | 1 Llanowar Elves | Close to even. |\n\n"
-                "### Substitute version (owned and incoming cards)\n\n```\n"
-                "Deck\n3 Llanowar Elves (FDN) 227\n1 Black Lotus (LEA) 232\n1 Sol Ring (ECC) 57\n20 Forest\n```\n")
-        self.write("swap-test", deck_text(rest=rest))
-        found = api.deck_view(SWAP_ID)["swaps"]
-        self.assertEqual([(s["for"], s["out_qty"], [(u["name"], u["qty"]) for u in s["using"]], s["note"])
-                          for s in found["swaps"]],
-                         [("Elvish Mystic", 2, [("Llanowar Elves", 1)], "Close to even."),
-                          ("Black Lotus", 1, [], None)])
-        self.assertEqual([(u["name"], u["qty"]) for u in found["unpaired"]], [("Sol Ring", 1)])
-        self.assertEqual(found["swaps"][0]["card"]["name"], "Elvish Mystic")
-        self.assertEqual(found["unpaired"][0]["card"]["name"], "Sol Ring")
-
-    def test_none_without_a_play_now_list(self):
-        self.assertIsNone(api.deck_view(SWAP_ID)["swaps"])
-        self.assertIsNone(api.deck_view("product/fdc-test-precon")["swaps"])
-        self.assertIsNone(swaps.view_swaps(None))

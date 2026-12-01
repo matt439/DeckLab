@@ -10,8 +10,7 @@ const MU_SELECTED_SWAP_TTL_MS = 45000; // ordinary matchup results do not captur
 
 function muSelectedContext(view, library, data, deck) {
   const summary = library.decks.find((d) => d.id === deck.id);
-  const version = summary?.status === "built" && summary.built_version === "owned" && summary.versions?.includes("owned")
-    ? "owned" : "target";
+  const version = "target";
   const profile = state.profile?.id;
   const key = JSON.stringify([profile, deck.id, version, view.format, summary?.revision, library.decks_revision,
     (data.results || []).filter((r) => r.format === view.format)]);
@@ -105,8 +104,8 @@ function muDrawSelectedPanel(host, view, kind, panel) {
   const a = panel.answer;
   if (kind === "swap") {
     add(host, [a.tests[0] ? el("p", { class: "sub", text: "Recorded tests keep the cards they tested. Open the test for its exact cards." }) : null,
-      a.tests[0] ? el("ul", { class: "vt-test-list" }, vtTestItem(a.tests[0]))
-        : emptyBox("No tests of this list yet.", canEditDeckId(view.selectedSummary.id)
+      a.tests[0] ? el("ul", { class: "vt-test-list" }, vtTestItem(a.tests[0], a.tests[0].version))
+        : emptyBox("No tests of this list yet.", view.selectedSummary.version === "target" && canEditDeckId(view.selectedSummary.id)
           ? el("a", { class: "btn", href: editHref(view.selectedSummary.id, view.selectedSummary.version), text: "Try a change" }) : null)]);
   } else if (!(a.opponents || []).length) {
     host.append(emptyBox("No other decks in this field yet.",

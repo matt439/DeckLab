@@ -51,8 +51,9 @@ class VisibilityUiTests(unittest.TestCase):
           assert(main.textContent.includes('read-only access to everyone signed in to Deck Lab'));
           assert(main.textContent.includes('visitors on the home network, even without a chosen profile'));
           assert(main.textContent.includes('Away from home, sign-in is required'));
-          assert(main.textContent.includes('alternative list and notes can reveal cards you own or ordered'));
-          assert(main.textContent.includes('write-up as written'));
+          assert(main.textContent.includes('archived Alternative cards and any substitution notes previously shared'));
+          assert(main.textContent.includes('Only your collection can read the original archive text'));
+          assert(main.textContent.includes('Your write-up can mention cards you own or ordered'));
           assert(main.textContent.includes('Sleeves, deck boxes and playmats'));
           for(const node of main.querySelectorAll('[data-visibility-owner]')) {
             assert.equal(node.querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');

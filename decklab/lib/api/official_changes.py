@@ -9,7 +9,7 @@ the viewer's Commander decks that hold them (E9-S36), for the Decks page's read-
      "unread": N}           Commander decks the viewer may see whose lists couldn't be read
 
 cards update keeps the change (official_lists.record_changes, beside the card index). A deck holds a card when
-the list it's played from (a built deck's Built version, else its Planned list) has it in its Commander,
+its current saved list has it in its Commander,
 Companion or Deck section; "minimum" is that list's counted minimum bracket on today's card data
 (stats.deck_rules, as the editor's bracket box counts it), None when it can't be worked out. Only the
 library's Commander decks the viewer may see (guard.deck_reader, E10-S30) are read, a Commander product's
@@ -26,14 +26,6 @@ from .carddata import _require_cards
 
 HOLDING = ("Commander", "Companion", "Deck")
 CHANGES_FILE = None     # None: official_lists.changes_path(); the tests point it at a fixture
-
-
-def _version(summary):
-    """The list a deck is played from: a built deck's Built version, else its Planned list."""
-    if summary.get("status") == "built" and summary.get("built_version") == "owned" \
-            and "owned" in (summary.get("versions") or ()):
-        return "owned"
-    return "target"
 
 
 def _held(sections):
@@ -73,13 +65,12 @@ def _commander_decks(sees):
         if summary.get("error"):
             unread += 1
             continue
-        version = _version(summary)
         try:
-            sections = decks.load_deck(summary["id"], version)
+            sections = decks.load_deck(summary["id"], "target")
         except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError, csv.Error):
             unread += 1
             continue
-        found.append((summary, version, sections))
+        found.append((summary, "target", sections))
     found.sort(key=lambda item: ((item[0].get("title") or "").casefold(), item[0]["id"]))
     return found, unread
 

@@ -166,7 +166,6 @@ from decklab.tests import golden_dump as gate
 from decklab.tests import golden_shop_prices
 
 LOCAL = "(local)"                    # the viewer key of a request on the home network naming nobody
-RECEIVED_ON = "2026-12-31"           # the date a receipt preview receives every pending component on
 NO_GIT = ("uncommitted", "commit_pending", "commit", "committed")
 HIDDEN_PAGE = ("owned", "table", "tokens")
 HIDDEN_INDEX = ("missing", "on_the_way", "availability_confirmed", "tokens")
@@ -1091,49 +1090,6 @@ def normalise(dump):
 
 
 # ------------------------------------------------------------------ the extra items
-
-def receipt_refresh_plan(root):
-    """{received: [order ids], skipped: [[order id, why]], plan: {deck id: sha256}}: the refresh
-    plan after a pinned preview of receiving every pending component of every order (in name
-    order, each preview on the one before; products kept whole: no), as plan_refresh gives it."""
-    import hashlib
-
-    from decklab.lib import inventory
-    from decklab.lib.inventory import receive
-    snapshot = inventory.current()
-    received, skipped = [], []
-    for order in snapshot.orders:
-        if order.error is not None:
-            continue
-        pending = [c for c in order.components if c.status == "pending"]
-        if not pending:
-            continue
-        chosen = [{"id": c.id, "verified": True, **({"intact": "no"} if c.kind == "product" else {})}
-                  for c in pending]
-        try:
-            with inventory.pinned(snapshot):
-                snapshot = gate.reader("inventory.preview", root, receive.op(order.id, chosen, RECEIVED_ON))
-        except Exception as e:     # noqa: BLE001 - a refusal is part of what's compared
-            skipped.append([order.id, gate._plain(f"{type(e).__name__}: {e}", root)])
-            continue
-        received.append(order.id)
-    with inventory.pinned(snapshot):
-        planned = gate.reader("decks.refresh_plan", root)
-    ids = {rel: deck_id_of(rel) or rel for rel, _ in planned}
-    return {"received": received, "skipped": skipped,
-            "plan": {ids[rel]: hashlib.sha256(new).hexdigest() for rel, new in planned}}
-
-
-def preview_snapshot(op):
-    """inventory.preview(op)'s snapshot, without the in-op table refresh where preview has one
-    (so the plan after it is the refresh's, as before phase 4)."""
-    import inspect
-
-    from decklab.lib import inventory
-    if "refresh" in inspect.signature(inventory.preview).parameters:
-        return inventory.preview(op, refresh=False)[0]
-    return inventory.preview(op)[0]
-
 
 def image_answer(name):
     """What a viewer's GET /accessory-img/<name>?v=<version> gives: {type, size, sha256} of the

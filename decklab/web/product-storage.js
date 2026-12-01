@@ -75,19 +75,6 @@ function drawProductStorage(ctx) {
   if (!allowed && product.why_not) ctx.content.append(el("p", { class: "sub", text: product.why_not }));
 }
 
-function productStorageTables(tables, saved = false) {
-  if (!tables) return null;
-  const written = tables.written || [], skipped = tables.skipped || [];
-  if (!written.length && !skipped.length && !tables.error) return null;
-  return el("div", {}, written.length ? el("div", {},
-    el("h3", { text: saved ? "Availability tables updated" : "Availability tables to update" }),
-    el("ul", {}, written.map(deck => el("li", { text: deck.title || deck.id })))) : null,
-  skipped.length ? el("div", {}, el("h3", { text: "Tables needing attention" }),
-    el("ul", {}, skipped.map(deck => el("li", { text: `${deck.title || deck.id}: ${deck.why}` })))) : null,
-  tables.error ? el("p", { class: "form-error", text: tables.error }) : null,
-  skipped.length || tables.error ? el("a", { href: TABLES_HREF, text: TABLES_TITLE }) : null);
-}
-
 /** A preview never changes storage. The final explicit action applies its opaque review token. */
 function openProductStorage(ctx, intact) {
   if (!productStorageHere(ctx) || ctx.busy || !ctx.product?.can_change || !mayDo("products")) return null;
@@ -123,7 +110,7 @@ function openProductStorage(ctx, intact) {
       clear(sheet.body);
       add(sheet.body, [el("p", { text: `${answer.name || ctx.product.name} ${answer.intact === "yes"
         ? "is now kept intact." : "is now broken up into storage."}` }),
-      warningsBox(answer.warnings || [], "Saved, with notes"), productStorageTables(answer.tables, true)]);
+      warningsBox(answer.warnings || [], "Saved, with notes")]);
       sheetActions(sheet, [{ text: "Done", kind: "primary", onclick: () => sheet.close() }]);
     } catch (failure) {
       if (!here()) return;
@@ -148,7 +135,7 @@ function openProductStorage(ctx, intact) {
           : intact === "yes" ? "Keep this product's decks together. Its cards will count as in use for other decks."
             : "Return this product's cards to storage so they are free for other decks." }),
         preview.kit_cleared ? el("p", { text: "Its sleeves and deck box records will be cleared." }) : null,
-        warningsBox(preview.warnings || [], "Check this change"), productStorageTables(preview.tables), error]);
+        warningsBox(preview.warnings || [], "Check this change"), error]);
       actions();
     } catch (failure) {
       if (!here()) return;

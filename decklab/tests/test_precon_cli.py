@@ -10,7 +10,7 @@ import contextlib
 import io
 from unittest import mock
 
-from decklab.lib import inventory
+from decklab.lib import inventory, pool
 from decklab.lib.api import precons as api
 from decklab.tests.test_precons import PreconTestCase
 
@@ -64,14 +64,12 @@ class CommandLineTests(PreconTestCase):
         self.assertIn("- **Status:** built", text)
         self.assertNotIn("Played by", text)
         self.assertIn("Added in Deck Lab on 2026-10-10 by Matt from the Test Dinos precon", text)
-        # Worked out with the cards the same change adds.
-        self.assertIn("| Sol Ring | 1 | 1 | 0 |", text)
-        self.assertIn("| **Total to buy** | | | **0** |", text)
+        self.assertEqual(pool.owned_vs_needed("user2/commander/ghalta-test-dinos", prices=False)["totals"]["missing"], 0)
         self.assertTrue((self.box.magic / "people" / "user2" / "imports" / "2026-10-10-tst-test-dinos.csv").exists())
 
     def test_the_same_deck_as_the_page(self):
         # The page's add by User2 in his space, and the command's in User3's (named as User2):
-        # the same deck text, table included.
+        # the same deck text.
         with self.as_("user2"):
             self.add(profile="user2")
         code, _, _ = self.run_cli("add-precon", "TestDinos_TST", "--space", "user3", "-m", "User3's precon",

@@ -128,7 +128,8 @@ class CopiesTests(LibraryCacheTestCase):
             listed[0]["title"] = "Changed too"
             listed.clear()
             again = decks.find_summary("casual/gruul-test")
-            self.assertEqual((again["title"], again["versions"]), ("Gruul Test", ["target", "owned"]))
+            self.assertEqual((again["title"], again["versions"]), ("Gruul Test", ["target"]))
+            self.assertTrue(again["legacy_alternative"])
             self.assertEqual(decks.list_decks()[0]["title"], "Broken")
             self.assertTrue(decks.list_decks())
 

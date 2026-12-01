@@ -7,7 +7,7 @@ own audit rows (one more than reviewed, so an extra row refuses) and its recorde
 confirm() proves exactly one DELETE of each reviewed current row or exactly one INSERT of each
 recorded row (no storage location, as the ordinary Add saves it), the space's whole saved
 collection as reviewed, survivors' storage locations kept, no other space, inventory part or
-deck changed (deck tables are left out of date, as other collection changes leave them) and,
+deck changed and,
 for a removal, the reviewed reason recorded. Any difference rolls the whole change back.
 
 No space-level audit fence is needed here, unlike restored purchase-queue rows: a collection

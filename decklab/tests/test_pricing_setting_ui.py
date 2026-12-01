@@ -56,7 +56,7 @@ class PricingSettingUiTests(unittest.TestCase):
           assert(byId('pricing-shop-mtgmate').checked && byId('pricing-shop-mtgmate').disabled);
           assert(!byId('pricing-shop-gamesportal'));
           const text = panel.textContent;
-          for (const words of ['uses the new setting within a minute', 'Availability needs updating',
+          for (const words of ['uses the new setting within a minute', 'Archived price snapshots keep their original amounts and currency',
             'Shops list prices and postage in A$', 'Games Portal price checks are disabled.'])
             assert(text.includes(words), words);
           assert(byId('pricing-source').textContent.includes('estimates in AUD (the default)'));

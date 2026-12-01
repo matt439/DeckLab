@@ -111,7 +111,7 @@ class DeckFileTests(unittest.TestCase):
         for path in FIXTURE_FILES:
             with self.subTest(path.name):
                 deck = decks.read_deck_file(path)
-                self.assertEqual(sorted(deck.spans), ["header", "owned", "prices", "table", "target"])
+                self.assertEqual(sorted(deck.spans), ["archived_table", "header", "owned", "prices", "table", "target"])
                 self.assertEqual(deck.kind, path.parent.name)
                 self.assertEqual(deck.slug, path.stem)
                 self.assertEqual(deck.player, "either")
@@ -356,29 +356,13 @@ class NewDeckTests(unittest.TestCase):
             "- **Played by:** wife\n- **Status:** idea\n\n"
             "## Decklist\n\n```\nDeck\n4 Lightning Bolt (FDC) 163\n20 Mountain\n\n"
             "Sideboard\n2 Negate (FDN) 710 *F*\n```\n\n"
-            "## Owned vs needed\n\n"
-            "| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |\n"
-            "|---|---|---|---|---|---|---|\n\n"
-            "## Substitutes\n\n## Notes\n"))
+            "## Notes\n"))
         deck = decks.parse_deck(text.encode("utf-8"), "red-burn", "casual")
         self.assertEqual(deck.fields, self.FIELDS)
         self.assertEqual(deck.target, self.SECTIONS)
-        self.assertEqual((deck.rows, deck.total, deck.owned, deck.prices), ([], None, None, None))
+        self.assertIsNone(deck.archived_table)
+        self.assertEqual((deck.rows, deck.total, deck.owned, deck.prices), (None, None, None, None))
         self.assertEqual(decks.render_deck_file(deck), text)
-
-        # pool.py fills the table later; the owned-only list goes under Substitutes.
-        decks.set_table(deck, [TableRow("Lightning Bolt", 4, 1, 3, "~$1.20", "~$3.60"),
-                               TableRow("Negate", 2, 2, 0)], TotalRow(3, "~$3.60"))
-        deck.owned = {"Deck": [DeckLine(1, "Lightning Bolt", "fdc", "163"), DeckLine(23, "Mountain")]}
-        text2, again = rerender(deck)
-        self.assertIn("|---|---|---|---|---|---|---|\n"
-                      "| Lightning Bolt | 4 | 1 | **3** | ~$1.20 | ~$3.60 |  |\n"
-                      "| Negate | 2 | 2 | 0 | | |  |\n"
-                      "| **Total to buy** | | | **3** | | **~$3.60** | |\n\n## Substitutes\n\n"
-                      "### Substitute version (owned and incoming cards)\n\n```\nDeck\n1 Lightning Bolt (FDC) 163\n23 Mountain\n```\n\n"
-                      "## Notes\n", text2)
-        self.assertEqual(again.owned, deck.owned)
-        self.assertEqual(decks.render_deck_file(again), text2)
 
     def test_commander_template_with_table(self):
         sections = {"Commander": [DeckLine(1, "Ghoulcaller Gisa", "fdc", "6", "foil")],

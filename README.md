@@ -6,7 +6,7 @@ It runs on a Windows or Linux server PC and is used from phones, tablets and bro
 
 ## What's in it
 
-- **Decks.** Open **Cards** to edit a list or review its box. Open **Analysis** to see how the deck works, even with an empty collection. Compare a proposed edit with the saved list, keep it as a separate idea, or revisit an earlier revision.
+- **Decks.** Open **Cards** to edit the saved list, check current availability or review its physical box. Open **Analysis** to see how the deck works, even with an empty collection. Compare a proposed edit with the saved list, keep it as a separate idea, or revisit an earlier revision.
 - **Collection and buying:** owned vs needed for every deck (counting cards held in other built decks), a purchase queue, orders, and deliveries checked in part by part.
 - **Simulations.** Test a deck against outside opponents in Forge, compare a change in paired games, or set up a four-player Commander game. The opening-hand model estimates land drops and colour consistency from the selected decklist.
 - **Privacy and roles:** spaces, admin and member roles, and an audit trail of every change, checked on the server for every request.

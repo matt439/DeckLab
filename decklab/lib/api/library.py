@@ -210,7 +210,7 @@ def _half_title(summary):
     return summary["title"].removesuffix(f" ({product})")
 
 
-def _deck_sections(deck_id, version):
+def _deck_sections(deck_id, version, *, archived=False):
     """(library summary, decklist) for a deck id and version, as deck_view and
     goldfish both need them: ApiError 400 for a bad id or version, 404 for a
     deck or version that doesn't exist, 500 for a file that can't be read, 503
@@ -223,7 +223,7 @@ def _deck_sections(deck_id, version):
     summary = _scrub_summary(dict(_find_summary(deck_id)))
     if summary.get("error"):
         raise ApiError(500, f"{inventory_paths.place(summary['source'])} can't be read: {summary['error']}")
-    if version not in summary["versions"]:
+    if version not in summary["versions"] and not (archived and version == "owned" and summary.get("legacy_alternative")):
         raise ApiError(404, f"{summary['title']} has no {version} list")
     try:
         sections = decks.load_deck(summary["id"], version)

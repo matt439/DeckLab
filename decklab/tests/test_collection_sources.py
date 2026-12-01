@@ -306,8 +306,7 @@ class CollectionSourcePrivacyTests(ApiTestCase):
 
     def test_rows_save_and_stale_refresh_keep_source_metadata_outside_the_canonical_rows(self):
         fake = pool.Pool(Counter(), {}, [holder()])
-        with self.as_("matt"), mock.patch.object(pool, "load_pool", return_value=fake), \
-                mock.patch.object(ce, "_stale_tables", return_value=[]):
+        with self.as_("matt"), mock.patch.object(pool, "load_pool", return_value=fake):
             before = ce.rows_view("home")
             original = next(item for item in before["rows"] if ce._picture_key(item) == KEY)
             body = {"profile": "matt", "space": "home", "action": "edit", "sha256": before["sha256"],

@@ -90,7 +90,7 @@ def _deck_practice(summary, sections):
 
 
 def goldfish(deck_id, version="target", retry=None):
-    """GET /api/goldfish?id=<deck id>&version=target|owned[&retry=1]: the
+    """GET /api/goldfish?id=<deck id>&version=target[&retry=1]: the
     practice-hand simulation of one list of a deck (lib/goldfish/).
 
     - {"status": "done", "result": {...}}: a saved result (goldfish's result,

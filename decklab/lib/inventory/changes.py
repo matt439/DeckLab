@@ -147,7 +147,7 @@ def changed(before, after):
 def changed_paths(before, after):
     """The inventory paths touched, by rendered bytes and product display metadata
     (which the database holds outside the CSV), plus added raw imports. A source
-    rewritten the same isn't listed. Used by previews and the deck-table refresh."""
+    rewritten the same isn't listed. Used by inventory previews."""
     a, b = files.sources(before), files.sources(after)
     out = []
     for rel in a.keys() | b.keys():

@@ -262,7 +262,7 @@ def _default_take_along(plan):
                 or deck.get("version") not in ("target", "owned") or not _hash(physical.get("sha256"))
                 or physical.get("version") not in ("target", "owned")):
             return False
-    if value == {"available": False, "reason": assembly_takealong.PHYSICAL_REQUIRED}:
+    if value == {"available": False, "reason": "Choose each deck's built list to use its take-along list."}:
         return any(deck["version"] != deck["take_apart"]["version"] for deck in participants)
     expected = {"available": True, "decks": [], "counters": [], "counter_note": assembly_counters.NOTE,
                 "counter_error": None, "playmats": [], "playmats_error": None}

@@ -125,9 +125,7 @@ function availabilityBanner(data, screen) {
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
-  const boxMismatch = data.version === "owned"
-    ? assembled?.alternative_changed ? "Recorded box differs from the alternative list." : null
-    : assembledMismatch(assembled);
+  const boxMismatch = assembledMismatch(assembled);
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
   let kind, verdict, action = null;
@@ -172,15 +170,5 @@ function availabilityBanner(data, screen) {
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null,
       assembled ? el("p", { class: "sub deck-avail-assembled", text: `${assembledStateWords(assembled)} · ${listName(assembled.version)}.` }) : null),
-    data.versions.length > 1 ? el("p", { class: "sub", text: "The Alternative list can use incoming cards. Check availability before packing." }) : null,
-    buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null, staleTableBox(data));
-}
-
-/** The list links carry the current destination. */
-function versionPicker(data, screen) {
-  const links = data.versions.map((v) => el("a", { href: versionHref(data, v, screen.view), text: listName(v),
-    "aria-current": v === data.version ? "page" : null }));
-  screen.versionLinks = data.versions.map((v, i) => [v, links[i]]);
-  return el("div", { class: "deck-lists" },
-    el("nav", { class: "deck-lists-row", "aria-label": "Which list" }, el("div", { class: "segmented" }, links)));
+    buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
 }

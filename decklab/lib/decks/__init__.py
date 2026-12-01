@@ -44,11 +44,10 @@ the formatters.
 
 Usage:
 
-    from decklab.lib import decks, inventory, pool
+    from decklab.lib import decks, inventory
     path = decks.find_deck_file("casual", "gruul-ramp")   # a logical compatibility key
     deck = decks.read_deck_file(path)                     # parses the snapshot's stored text
     decks.set_status(deck, "building")
-    decks.set_table(deck, *pool.deck_table(deck))
     text = decks.render_deck_file(deck)
     inventory.apply(inventory.Op("deck.save", {"deck_id": deck.deck_id, "text": text,
                                                "base_sha256": deck.sha256}), actor, message)
@@ -70,9 +69,7 @@ metadata; library_cache.py keeps the library's reads on their inventory snapshot
 handing each caller a copy. This module retains the public library/read bindings and the logical
 path/slug compatibility adapters. Tests patch these bindings here.
 
-This module never computes table quantities or prices: pool.py supplies TableRows.
-The editor's apply_edit() handles reviewed list/header changes; table_changes()
-compares a saved table with the same snapshot's current pool.
+The editor applies reviewed list and header changes. Existing availability tables are archived text.
 """
 import errno
 import hashlib
@@ -503,8 +500,9 @@ def list_decks(only_space=None):
     or None; present once the file is read), cover_card (the Cover card field as written, or
     None; present once the file is read: see cover.py), source (what messages name it by:
     the deck's id; a product deck's is its products' file), read_only, card_count
-    (Commander + Deck), sideboard_count and versions ("target", plus "owned"
-    when the file has an owned-only list). A deck file or product file that can't be read is
+    (Commander + Deck), sideboard_count and versions ("target" for the current
+    saved list). legacy_alternative identifies an archived list in an older deck.
+    A deck file or product file that can't be read is
     still listed, with an "error" and no versions; so is a deck file with no
     fenced block under a "## Decklist" heading, whose target list can't be
     found. A deck file whose name isn't a valid slug (Gruul_Ramp.md) is
@@ -593,7 +591,9 @@ def _read_library(only_space):
                 summary.update(
                     card_count=card_count(deck.target),
                     sideboard_count=card_count(deck.target, ("Sideboard",)),
-                    versions=["target"] + (["owned"] if deck.owned else []))
+                    versions=["target"])
+                if deck.owned:
+                    summary["legacy_alternative"] = True
             else:
                 summary["error"] = NO_DECKLIST
         out.append(summary)

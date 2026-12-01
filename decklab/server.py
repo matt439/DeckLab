@@ -125,10 +125,9 @@ inventory writes answer 503 with "reason": "database":
                                          revision as "fingerprint" (lib/api/receipts.py; home's)
     POST /api/receipt/preview            body {"profile", "order", "fingerprint", "received_on",
                                          "components"}: what the receipt would change, run in memory
-                                         (409 when the inventory moved on; 400 when the deck tables
-                                         couldn't be refreshed after it); kept 30 minutes, used once
-    POST /api/receipt/apply              body {"profile", "preview"}: save it, with the deck tables it
-                                         refreshes ("tables"), as one change; an admin's, who sees home
+                                         (409 when the inventory moved on); kept 30 minutes, used once
+    POST /api/receipt/apply              body {"profile", "preview"}: record the arrival in one change.
+                                         Includes remaining deliveries and live readiness for matching decks.
     GET  /api/arrivals                   the viewer's arrival notices (E6-S19, lib/api/arrivals.py): the
                                          decks a receipt brought cards for, a home player's own only
     POST /api/arrivals/dismiss           body {"profile", "ids"}: dismiss the writer's own notices
@@ -171,10 +170,6 @@ inventory writes answer 503 with "reason": "database":
     GET  /api/tokens/plan[?space=]       every built deck's Token cards line as planned (lib/api/token_plan.py)
     POST /api/tokens/plan                body {"profile", "space", "sha256"}: save that plan, one change
     POST /api/decklist/parse             review pasted text or a public Moxfield/Archidekt deck link
-    GET  /api/tables/stale               decks whose owned-vs-needed table is out of date (of the
-                                         spaces the visitor may see)
-    POST /api/tables/update              rewrite those tables, in one change (only decks the profile
-                                         may change: the rest are "skipped_not_allowed")
     GET  /api/goldfish?id=<deck id>&version=target|owned[&retry=1]
                                          practice hands: a saved result (200), or the run
                                          started or joined (202: ask again in a second)
@@ -244,7 +239,7 @@ inventory writes answer 503 with "reason": "database":
                                          one card's photo on the PC and propose its printings (E7-S32); nothing is written
     POST /api/collection/trade/preview   body {"profile", "space", "sha256", "gave": [{"set", "collector_number",
                                          "finish", "quantity"}], "got": [rows], "with"?, "message"?}: what a
-                                         trade would do (E7-S22: held copies, tables left out of date)
+                                         trade would do (E7-S22: held copies and changes in quantity)
     POST /api/collection/trade           the same body and "confirm_in_use"?: the trade as one change set
     GET  /api/precons?q=<words>          paper precons MTGJSON lists, newest first (lib/api/precons.py)
     GET  /api/precons/preview?file=<f>&space=<id>   what adding one would do: its cards, list and tokens
@@ -437,9 +432,7 @@ raw imports, the orders, the products with their status (an intact product's
 sleeves and deck box too) and the watchlist; each write one change set in the
 audit trail, never a git commit), and through the same inventory the decks
 (home's and every person's), the accessories list and its pictures: each deck,
-accessory, picture or kit change is one change set too, and the deck-table
-refresh that follows an inventory write is part of that write's change
-(lib/inventory/refresh.py). With the files backend (the tests only: phase 4
+accessory, picture or kit change is one change set too. With the files backend (the tests only: phase 4
 deleted its git mode, so config.json's "files" is refused) the inventory is
 plain files in a test's magic/ folder, written without commits.
 Simulations run in a background thread, one at a time, with at most 20 waiting

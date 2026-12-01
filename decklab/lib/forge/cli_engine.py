@@ -89,12 +89,11 @@ def _words(value):
 
 
 def _pair_ref(ref):
-    """(deck id or .dck path, owned?) of a --pair value: "<deck id>", "<deck id>@target" or
-    "<deck id>@owned"."""
+    """Resolve a deck id, optionally marked @target, or a .dck path."""
     deck, at, version = ref.partition("@")
-    if at and version not in ("target", "owned"):
-        raise _Refused(f"{ref!r} isn't a list: a deck id, or a deck id with @target or @owned.")
-    return deck, version == "owned"
+    if at and version != "target":
+        raise _Refused(f"{ref!r} isn't a current deck list.")
+    return deck, False
 
 
 def _pairs(args, folder):
@@ -289,7 +288,7 @@ def _engine_check_args(sub):
     check.add_argument("--commander-games", type=_games, default=ENGINE_CHECK_COMMANDER_GAMES,
                        help=f"Commander games a pair (0 to {checks.CHECK_MAX_GAMES})")
     check.add_argument("--pair", nargs=2, action="append", metavar="DECK",
-                       help="two lists to play as well (deck ids, @owned allowed, or .dck files)")
+                       help="two lists to play as well (deck ids or .dck files)")
     check.add_argument("--switch", action="append", help="an AI switch on for both seats (repeat for more)")
     check.add_argument("--game-patches", choices=("on", "off"), default="on")
     check.add_argument("--seed", type=int, default=checks.CHECK_SEED, help="the seed base")

@@ -51,16 +51,6 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert.equal(scopeSelect().value,'custom');
         """)
 
-    def test_version_change_discards_counts_from_the_previous_sideboard(self):
-        self.run_js("""
-          drawAssembly(withSections(),routeToken); await settle(); scopeMode('custom');
-          main.querySelector('.pack-version').querySelectorAll('button').find(n => n.textContent==='Alternative list').click();
-          assert.equal(recipe().version,'owned'); assert(!('sideboard' in recipe()));
-          assert.equal(scopeSelect().value,'all');
-          assert(main.querySelector('.pack-sideboard-choice').textContent.includes('1 of 1 intended sideboard cards'));
-          assert(!main.querySelector('.pack-sideboard-quantities'));
-        """)
-
     def test_initial_normalized_selection_and_preview_preserve_exact_recipe(self):
         self.run_js("""
           const data=withSections(); data.selections=[{id:'casual/a',version:'target',sideboard:{Beta:1}}];
@@ -190,7 +180,7 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert(node.textContent.includes('packed cards differ from the planned list'));
           assert(node.textContent.includes('availability needs checking'));
           assert(!node.textContent.includes('0 to get'));
-          assert.equal(node.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=owned');
+          assert.equal(node.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=target');
           const withoutAlternative=deckAssemblySection({...data,versions:['target'],owned:{},assembled});
           assert(withoutAlternative.textContent.includes('Alternative list'));
           assert.equal(withoutAlternative.querySelector('a').getAttribute('href'),'#/assembly?deck=casual%2Fa&version=target');
@@ -206,13 +196,6 @@ class AssemblySectionsUiTests(unittest.TestCase):
           assert(node.textContent.includes('2 missing from recorded copies'));
           assert.equal(node.querySelector('.deck-box-mismatch').textContent, 'Recorded box differs from the planned list.');
           assert(node.querySelector('.deck-avail-assembled').textContent.includes('Packed in this box: 60 main-deck cards + 0 of 3 sideboard'));
-          data.version = 'owned';
-          data.assembled.alternative_changed = false;
-          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).querySelector('.deck-box-mismatch'), null);
-          data.assembled.alternative_changed = true;
-          assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).querySelector('.deck-box-mismatch').textContent,
-                       'Recorded box differs from the alternative list.');
-          data.version = 'target';
           delete data.owned;
           assert.equal(availabilityBanner(data,{view:{tab:'cards'}}).textContent,'Planned list');
         """)

@@ -37,7 +37,7 @@ class FileLoanTests(support.PoolTestCase):
         self.assertNotIn("PRIVATE", repr(supply))
         result = pool.compare({"Deck": [support.decks.parse_line("6 Llanowar Elves")]}, supply, prices=False)
         self.assertEqual((result["rows"][0]["available"], result["rows"][0]["missing"]), (4, 2))
-        self.assertIn("2 lent out", pool._labels(result["rows"][0]))
+        self.assertEqual(pool.row_labels(result["rows"][0])["lent_out"], 2)
         from decklab.lib import arrivals
         self.assertEqual(arrivals._here(result["rows"][0]), 4)
         after, _ = inventory.apply(ops_loans.op("return", space="home", loan_id="a" * 32, returned_on="2026-11-12"),
@@ -139,26 +139,21 @@ class FileLoanTests(support.PoolTestCase):
         self.assertNotIn("PRIVATE", str(spare))
         self.assertNotIn("User1", str(spare))
 
-    def test_table_labels_and_stale_deck_names_follow_lend_and_return_without_losing_hand_notes(self):
-        from decklab.lib import decks
+    def test_live_shortages_follow_lend_and_return_without_losing_hand_notes(self):
         self.deck("target", "Target", "idea", "Deck\n6 Llanowar Elves\n54 Forest\n",
                   table="| Llanowar Elves | 6 | 6 | 0 | | | keep hand note |\n| **Total** | | | 0 | | | |\n")
-        self.assertEqual(pool.stale_tables(), [])
-        self.lend(quantity="2")
-        self.assertIn("casual/target", {item["id"] for item in pool.stale_tables()})
         path = self.magic / "decks/casual/target.md"
-        parsed = decks.read_deck_file(path)
-        decks.set_table(parsed, *pool.deck_table(parsed, prices=False))
-        self.write("decks/casual/target.md", decks.render_deck_file(parsed))
-        self.assertIn("2 lent out", path.read_text())
-        self.assertIn("keep hand note", path.read_text())
+        original = path.read_bytes()
+        self.lend(quantity="2")
+        rows = pool.owned_vs_needed("casual/target", prices=False)["rows"]
+        elves = next(row for row in rows if row["name"] == "Llanowar Elves")
+        self.assertEqual((elves["missing"], elves["lent_out"]), (2, 2))
+        self.assertEqual(path.read_bytes(), original)
         inventory.apply(ops_loans.op("return", space="home", loan_id="a" * 32, returned_on="2026-11-12"), ACTOR, "Return fixture cards")
-        self.assertIn("casual/target", {item["id"] for item in pool.stale_tables()})
-        parsed = decks.read_deck_file(path)
-        decks.set_table(parsed, *pool.deck_table(parsed, prices=False))
-        rendered = decks.render_deck_file(parsed)
-        self.assertNotIn("lent out", rendered)
-        self.assertIn("keep hand note", rendered)
+        rows = pool.owned_vs_needed("casual/target", prices=False)["rows"]
+        elves = next(row for row in rows if row["name"] == "Llanowar Elves")
+        self.assertEqual((elves["missing"], elves.get("lent_out", 0)), (0, 0))
+        self.assertEqual(path.read_bytes(), original)
 
     def test_collection_decrease_keeps_enough_other_physical_copies_for_built_holders_while_lent(self):
         self.deck("held", "Held", "built", "Deck\n1 Llanowar Elves\n59 Forest\n")

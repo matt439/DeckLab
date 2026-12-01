@@ -96,7 +96,7 @@ class ShoppingBasketOrderTests(unittest.TestCase):
           const writes = [], messages = []; let routes = 0;
           toast = words => messages.push(words); route = () => {routes += 1;};
           apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith('/preview')
-            ? {preview: 'normal-order-review', tables: {written: [], skipped: []}} : {saved: true};};
+            ? {preview: 'normal-order-review'} : {saved: true};};
           view.data.to_buy.push(row('Later', {queue_row: 2, quantity: 3, state: 'long_term'}));
           const before = JSON.stringify(view.data), seed = shopBasketOrderSeed(view, basket, basket);
           const sheet = shopOrderSheet(view, seed), field = key => sheet.body.querySelector(`[data-order-field=${key}]`);
@@ -121,7 +121,7 @@ class ShoppingBasketOrderTests(unittest.TestCase):
 
     def test_seed_does_not_follow_a_new_queue_revision_and_manual_printing_edits_still_need_normal_preview(self):
         self.seed_js("""
-          const writes = []; apiWrite = async (path, body) => {writes.push([path, body]); return {preview: 'normal', tables: {}};};
+          const writes = []; apiWrite = async (path, body) => {writes.push([path, body]); return {preview: 'normal'};};
           const seed = shopBasketOrderSeed(view, basket, basket), sheet = shopOrderSheet(view, seed);
           const action = text => sheet.foot.querySelectorAll('button').find(item => item.textContent === text);
           const tick = async () => {for (let n = 0; n < 10; n++) await null;};
@@ -151,7 +151,7 @@ class ShoppingBasketOrderTests(unittest.TestCase):
           const writes = []; let previews = 0;
           apiWrite = async (path, body) => {
             writes.push([path, body]);
-            if (path.endsWith('/preview')) return {preview: 'review-' + ++previews, tables: {}};
+            if (path.endsWith('/preview')) return {preview: 'review-' + ++previews};
             if (body.preview === 'review-1') throw new ApiError(409, 'Queue changed');
             return {saved: true};
           };

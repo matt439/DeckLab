@@ -305,9 +305,11 @@ def _view(forge, test, seen=None):
                               total=sum(p.get("total") or 0 for p in shown.values()))
     if status in WAITING:
         out["words"] = None             # no verdict words while it plays (section 11.6)
-    base_id = (out["test"].get("base") or {}).get("id")
-    out["may_edit"] = _may_edit(base_id)
-    if status == "done" and isinstance(base_id, str) and base_id.startswith(("casual/", "commander/")) \
+    base = out["test"]["base"]
+    base_id = base.get("id")
+    current_list = base.get("version") == "target"
+    out["may_edit"] = current_list and _may_edit(base_id)
+    if status == "done" and current_list and isinstance(base_id, str) and base_id.startswith(("casual/", "commander/")) \
             and guard.sees_home_records():
         from . import variant_buying
         try:
@@ -428,11 +430,12 @@ def _tests_json(forge, deck_id, version, seen):
         run = job.fn
         if (getattr(run, "kind", None) == "variant" and
                 forge_runs._TodaysLists._id(run.deck_id) == forge_runs._TodaysLists._id(deck_id) and
-                run.version == version and seen.coordinator(job)):
+                (version == "target" or run.version == version) and seen.coordinator(job)):
             running[run.test] = (run, forge_runs.COORD_JOBS.snapshot(job))
     out = []
-    found = (forge.variants.tests_for(deck_id, version) +      # and E3-S30's, in the gauntlet's folder
-             forge.variants.tests_for(deck_id, version, _vg(forge).results_dir()))
+    requested = None if version == "target" else version
+    found = (forge.variants.tests_for(deck_id, requested) +      # and E3-S30's, in the gauntlet's folder
+             forge.variants.tests_for(deck_id, requested, _vg(forge).results_dir()))
     found.sort(key=lambda s: s.get("created") or "", reverse=True)
     for summary in found:
         live = running.pop(summary["test"], None)
@@ -450,7 +453,7 @@ def _test_item(forge, summary, today, live):
     if isinstance(against, dict):
         against = _current_reference(against)
     snap = live[1] if live else None
-    return {"test": summary["test"], "changes": (summary.get("variant") or {}).get("changes"),
+    return {"test": summary["test"], "version": summary["base"]["version"], "changes": (summary.get("variant") or {}).get("changes"),
             "against": (GAUNTLET if _vg(forge).is_gauntlet(against) else "field") if isinstance(against, str)
             else (against or {}).get("title")
             or (against or {}).get("id"),
@@ -459,7 +462,8 @@ def _test_item(forge, summary, today, live):
             "games_per_opponent": looks[-1]["games_per_opponent"] if looks else 0,
             "delta": looks[-1].get("delta") if looks else None,
             "low": looks[-1].get("low") if looks else None, "high": looks[-1].get("high") if looks else None,
-            "saved": today is not None and today == (summary.get("variant") or {}).get("card_sha"),
+            "saved": summary["base"]["version"] == "target" and today is not None
+                     and today == (summary.get("variant") or {}).get("card_sha"),
             "running": live is not None,
             "done": snap["progress"]["done"] if snap else None, "total": snap["progress"]["total"] if snap else None,
             "when": summary.get("updated") or summary.get("created")}

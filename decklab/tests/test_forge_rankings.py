@@ -179,14 +179,13 @@ class RankingsInventoryTests(fixtures.FieldTestCase):
         with lists.one_snapshot():
             return rankings._catalog(fmt, visible, ENGINE)
 
-    def test_real_catalog_follows_built_version_products_and_format_membership(self):
+    def test_real_catalog_uses_current_decks_and_intact_products_of_the_format(self):
         rows, notes = self.catalog()
         by_list = {(item["id"], item["version"]): item for item in rows}
         selected = {key for key, item in by_list.items() if item["in_field"]}
-        self.assertEqual(selected, {("casual/alpha", "target"), ("casual/beta", "owned"),
+        self.assertEqual(selected, {("casual/alpha", "target"), ("casual/beta", "target"),
                                     ("casual/gamma", "target"), ("product/aggro", "target")})
-        self.assertFalse(by_list[("casual/beta", "target")]["in_field"])
-        self.assertIn("Play now", by_list[("casual/beta", "target")]["exclusion"])
+        self.assertNotIn(("casual/beta", "owned"), by_list)
         self.assertIsNone(by_list[("casual/broken", "target")]["_entry"])
         self.assertTrue(by_list[("casual/broken", "target")]["exclusion"])
         self.assertTrue(notes)
@@ -203,7 +202,7 @@ class RankingsInventoryTests(fixtures.FieldTestCase):
         for hidden in ("casual/beta", "casual/broken", "Broken", "product/aggro"):
             self.assertNotIn(hidden, public)
 
-    def test_identical_planned_and_play_now_versions_collapse_into_one_catalog_row(self):
+    def test_historical_alternative_with_identical_cards_does_not_create_a_catalog_row(self):
         path = self.root / "magic" / "decks" / "casual" / "same.md"
         fixtures._write(path, fixtures.DECK.format(title="Same", status="built",
                         extra="- **Built version:** owned-only", cards="4 Opt\n4 Forest",
@@ -211,11 +210,11 @@ class RankingsInventoryTests(fixtures.FieldTestCase):
         rows, _ = self.catalog()
         same = [item for item in rows if item["id"] == "casual/same"]
         self.assertEqual(len(same), 1)
-        self.assertCountEqual(same[0]["versions"], ["target", "owned"])
+        self.assertCountEqual(same[0]["versions"], ["target"])
         self.assertTrue(same[0]["in_field"])
 
     def saved_pair(self):
-        a, b = self.entry("casual/alpha"), self.entry("casual/beta", "owned")
+        a, b = self.entry("casual/alpha"), self.entry("casual/beta")
         result = self.fake.add_games(a, b, 240, rate=0.75)
         result.update(engine={"kind": engine.KIND_DECKLAB}, run_version=2)
         for side in result["sides"]:
@@ -316,21 +315,22 @@ class RankingsInventoryTests(fixtures.FieldTestCase):
         self.assertIsNone(rows[0]["rating"])
         self.assertIn("different-pilot", " ".join(rows[0]["reasons"]))
 
-    def test_saved_owned_alias_matches_a_combined_planned_and_play_now_row(self):
+    def test_earlier_alternative_with_a_different_pilot_is_historical_on_current_row(self):
         fixtures._write(self.root / "magic" / "decks" / "casual" / "same.md", fixtures.DECK.format(
             title="Same", status="built", extra="- **Built version:** owned-only", cards="4 Opt\n4 Forest",
             owned=fixtures.OWNED.format(card="Opt")))
-        result = self.fake.add_games(self.entry("casual/same", "owned"), self.entry("casual/alpha"), 240)
+        result = self.fake.add_games(self.entry("casual/same"), self.entry("casual/alpha"), 240)
         result.update(engine={"kind": engine.KIND_DECKLAB}, run_version=2)
         for side in result["sides"]:
             side["engine_id"] = "side-" + side["card_sha"]
             if side["seen_as"][0]["id"] == "casual/same":
+                side["seen_as"][0]["version"] = "owned"
                 side["engine_id"] = "old-owned-list-pilot"
         with mock.patch.object(engine, "stored_key", return_value=result["key"]):
             answer = rankings.view(results_dir=self.results)
         same = next(item for item in answer["rows"] if item["id"] == "casual/same")
         self.assertEqual(same["version"], "target")
-        self.assertCountEqual(same["versions"], ["target", "owned"])
+        self.assertCountEqual(same["versions"], ["target"])
         self.assertIsNone(same["rating"])
         self.assertIn("different-pilot", " ".join(same["reasons"]))
 

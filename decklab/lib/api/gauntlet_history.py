@@ -149,7 +149,7 @@ def _timeline(forge, g, summary, sections, entry, standard, cat):
     if not int(now_view.get("played") or 0):
         now_older = gauntlet_before._older(g, entry, standard, cat, now_view, gauntlet_page._keep)
     now = {"entry": entry, "sections": sections, "view": now_view,
-           "row": _row(now_view, saved, current=True, older=now_older)}
+           "row": _row(now_view, saved, current=entry["version"] == "target", older=now_older)}
     chain = [now] + list(items)
     steps = [_step(g, standard, cat, chain[i], chain[i + 1]) for i in range(len(chain) - 1)]
     notes = ([note] if note else []) + ([] if complete else [NOT_EVERY])
@@ -168,7 +168,7 @@ def history_view(deck_id, version="target", profile=None):
     check_deck_id(deck_id)
     guard.require_sees_deck(deck_id)
     forge = forge_runs._forge_module()
-    summary, sections, entry = field_page._field_list(forge, deck_id, version or "target")
+    summary, sections, entry = field_page._field_list(forge, deck_id, version or "target", archived=True)
     g = gauntlet_page._gauntlet(forge)
     fmt = gauntlet_page._format(entry)
     out = {"deck": {"id": entry["id"], "version": entry["version"]}, "format": fmt, "state": "no_catalogue",

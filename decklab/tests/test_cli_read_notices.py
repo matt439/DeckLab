@@ -43,7 +43,7 @@ class ReadNoticeTests(unittest.TestCase):
                       "colour": "black", "quantity": 1, "capacity": 100, "image": "", "notes": "PRIVATE_SHARED_NOTE"}]
         self.accessory_inventory = SimpleNamespace(rows_by_id={row["id"]: row for row in self.rows}, sha256=SHA, problems=[])
         self.deck_rows = [{"id": "user2/casual/test", "title": "PRIVATE_DECK_TITLE", "kind": "casual", "space": "user2",
-                           "status": "idea", "player": None, "revision": 7, "sha256": SHA, "marker": None, "stale": True, "error": None}]
+                           "status": "idea", "player": None, "revision": 7, "sha256": SHA, "marker": None, "error": None}]
         self.enterContext(mock.patch.object(tokens, "read", return_value=self.token_inventory))
         self.enterContext(mock.patch.object(inv_accessories, "listed", return_value=self.accessory_inventory))
         self.enterContext(mock.patch.object(inv_decks, "deck_rows", side_effect=lambda space: copy.deepcopy(self.deck_rows)))
@@ -118,11 +118,11 @@ class ReadNoticeTests(unittest.TestCase):
         self.store.visibility.return_value = {("user2", "collection"): {}}
         self.check_private(self.capture(lambda: inv_decks._list(self.args()))[2])
 
-    def test_deck_human_output_revision_and_table_status_are_unchanged(self):
+    def test_deck_human_output_lists_the_revision(self):
         code, out, err = self.capture(lambda: inv_decks._list(self.args()))
-        self.assertEqual((code, out), (0, "1 deck in user2.\n  user2/casual/test  PRIVATE_DECK_TITLE  (casual, idea, revision 7, table out of date)\n"))
+        self.assertEqual((code, out), (0, "1 deck in user2.\n  user2/casual/test  PRIVATE_DECK_TITLE  (casual, idea, revision 7)\n"))
         self.check_private(err)
-        self.assertIn("does not publish inventory-derived table status/errors or kit", err)
+        self.assertIn("does not publish private inventory details, errors or kit", err)
         self.assertNotIn("PRIVATE_DECK_TITLE", err)
 
     def test_deck_json_remains_original_schema_with_scope_only_on_stderr(self):

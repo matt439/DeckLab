@@ -20,17 +20,15 @@ EDITED_UTC = "2026-10-25T05:04:03+00:00"
 
 class LastChangedTests(ApiTestCase):
 
-    def test_both_lists_match_the_librarys_utc_timestamp(self):
+    def test_saved_list_matches_the_librarys_utc_timestamp(self):
         with mock.patch.object(inventory, "deck_edited", return_value={DECK_ID: EDITED}) as read:
             index = {d["id"]: d for d in api.decks_index()["decks"]}
             self.assertEqual(index[DECK_ID]["edited"], EDITED_UTC)
             read.assert_called_once_with()       # one metadata read for the whole shelf
-            for version in ("target", "owned"):
-                with self.subTest(version=version):
-                    read.reset_mock()
-                    view = api.deck_view(DECK_ID, version, omit={"matchups"})
-                    self.assertEqual(view["summary"]["edited"], index[DECK_ID]["edited"])
-                    read.assert_called_once_with()
+            read.reset_mock()
+            view = api.deck_view(DECK_ID, omit={"matchups"})
+            self.assertEqual(view["summary"]["edited"], index[DECK_ID]["edited"])
+            read.assert_called_once_with()
 
     def test_unknown_dates_and_products_and_pairings_are_null(self):
         for deck_id in (DECK_ID, "product/fdc-test-precon", "pairing/cats+elves"):

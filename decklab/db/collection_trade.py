@@ -11,9 +11,7 @@ names, ordinary basic lands left out). No raw import is kept: the audit trail ho
 The change set's message is -m followed by both sides ("Trade with T: gave 2 Llanowar Elves (FDN
 227); got 1 Sol Ring (C21 263)"), and its reason "Traded" (or "Traded with T"); no prices. A
 given card that built decks or intact products hold is named in the preview and refused unless
---allow-in-use, as collection edit refuses it. As merge, it doesn't refresh the decks'
-owned-vs-needed tables: afterwards it names those now out of date (inv_decks.stale_notes), and
---dry-run names those it would leave. Exit codes: 0 done (or previewed), 1 refused, 2 the database
+--allow-in-use, as collection edit refuses it. Exit codes: 0 done (or previewed), 1 refused, 2 the database
 can't be reached.
 """
 import csv
@@ -125,7 +123,7 @@ def trade(args):
         "sha256": sha, "whose": whose, "expect_decks_revision": snapshot.decks_revision})
     try:
         with inventory.pinned(snapshot):
-            _, summary = inventory.preview(op, refresh=False)
+            _, summary = inventory.preview(op)
     except (inventory.Invalid, inventory.Conflict) as e:
         raise ValueError(f"The trade can't be saved: {e}") from None
     tracked = ops.trade_tracked(summary.extra["got"], rows)

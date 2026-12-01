@@ -3,7 +3,7 @@ import copy
 import json
 from unittest import mock
 
-from decklab.lib import config, inventory
+from decklab.lib import config, inventory, pool
 from decklab.lib.api import collection_edit as ce
 from decklab.lib.inventory import ops_collection
 from decklab.tests import db_support
@@ -205,15 +205,15 @@ class ReductionApiTests(collection_tests.CollectionEditTestCase):
             checker.assert_not_called()
         self.assertEqual(self.writes, [])
 
-    def test_confirmed_reduction_keeps_the_existing_manual_table_refresh_workflow(self):
+    def test_confirmed_reduction_keeps_the_box_record_and_updates_available_copies(self):
         payload = self.payload()
         warning = self.challenge(payload)
         original_text = (self.box.magic / "decks" / "casual" / "gruul-test.md").read_text(encoding="utf-8")
         answer = self.save(**payload, confirm_in_use=warning["confirm_in_use"])
         self.assertEqual((self.box.magic / "decks" / "casual" / "gruul-test.md").read_text(encoding="utf-8"), original_text)
-        [stale] = answer["stale_tables"]
-        self.assertEqual((stale["id"], stale["changes"][0]["now"]["owned"],
-                          stale["changes"][0]["now"]["missing"]), ("casual/gruul-test", 3, 1))
+        self.assertTrue(answer["ok"])
+        row = next(r for r in pool.owned_vs_needed("casual/gruul-test", prices=False)["rows"] if r["name"] == "Llanowar Elves")
+        self.assertEqual((row["need"] - row["missing"], row["missing"]), (3, 1))
 
     def test_unknown_demand_warns_and_can_still_be_acknowledged(self):
         payload = self.payload("remove", reason="Entered twice")

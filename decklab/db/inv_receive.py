@@ -1,6 +1,5 @@
 """`python -m decklab.db receive`: preview or record a recorded order's arrival (the Receipts
-page's operation, lib/inventory/receive.py), with the deck tables it makes stale refreshed in
-the same change.
+page's operation, lib/inventory/receive.py).
 
     python -m decklab.db receive --order 2026-10-07-shop-a
     python -m decklab.db receive --order ID --component cards --verified cards --date 2026-10-08 --apply
@@ -25,21 +24,15 @@ for cards, the same copies of each name, every printing and finish in the card d
 needs --intact yes (kept as its decks, in its own sleeves and box) or --intact no (broken up into
 the shared pool); its token checks stay open until its physical tokens are recorded.
 
-The receipt is one change (actor claude, or --actor PROFILE, from the command line), the deck tables it makes
-stale refreshed inside it (the receipt kind is registered with refresh=True:
-lib/inventory/refresh.py's in_op). The preview lists the parts of the inventory and the decks
-that change, in plain words (inventory.changed_labels), from the same previewed change, and
-refuses, as the Receipts page does, when the deck tables couldn't be refreshed from the pool
-after it. A refresh that fails at apply leaves the decks as they were
-and the receipt saved, the tables on the Decks page's Tables out of date list.
+The receipt is one inventory change (actor claude, or --actor PROFILE, from the command line).
+Its preview lists the inventory records that change. Decks read availability from the saved pool.
 
 After an apply, each home player whose decks the receipt brought missing cards for gets an
 arrival notice on their next visit to Deck Lab (E6-S19, lib/arrivals.py); the command says who,
 with the counts. Keeping a notice never fails the receipt.
 
 Exit codes: 0 done (or previewed); 1 refused, or --apply with something still required; 2 the
-database is unavailable; 3 received, but the deck tables couldn't be refreshed (stderr says
-why; the receipt itself is saved).
+database is unavailable.
 """
 import argparse
 import csv
@@ -51,10 +44,6 @@ import sys
 from decklab.db import cli_actor
 from decklab.lib import arrivals, inventory
 from decklab.lib.inventory import receive, rules
-
-FOLLOW_UP_FAILED = 3            # received, but the deck tables' refresh didn't finish
-NO_TABLES = {"written": [], "skipped": [], "error": None}
-
 
 def register(sub):
     sp = sub.add_parser("receive", help="Preview or record a recorded order's arrival.",
@@ -148,22 +137,16 @@ def run(args):
         print("  Required: " + blocker)
     if found:
         return 1 if args.apply else 0
-    if any("rows" in c for c in components):
-        from decklab.lib import cards
-        cards.info()                    # the card data the edited rows are checked against
+    from decklab.lib import cards
+    operation = receive.prepare_preview(before, operation, cards.info)
     after, summary = inventory.preview(operation)
     for kind, counts in summary.extra["totals"]:
         print(f"  {counts['cards']} {kind}; {counts['added_rows']} new rows; "
               f"{counts['bumped_rows']} existing rows increased")
         if counts.get("skipped_basics"):
             print(f"  {counts['skipped_basics']} ordinary basic lands omitted")
-    tables = _tables(summary)
-    if tables["error"] and tables["error"] != inventory.DECK_SAVES_PAUSED:
-        raise ValueError(tables["error"])       # an incomplete pool, refused as the page refuses it
     for words in inventory.changed_labels(before, after):
         print("  " + words)
-    if tables["error"]:                         # the backend can't save deck texts yet
-        print(f"  Deck tables won't be refreshed: {tables['error']}", file=sys.stderr)
     if not args.apply:
         if not args.date:
             print(f"  (previewed as arriving today, {date})")
@@ -171,12 +154,11 @@ def run(args):
         print("Preview only; nothing changed. Add --date YYYY-MM-DD --apply --expect TOKEN to receive this preview.")
         return 0
     message = f"receive {args.order}: " + ", ".join(c["id"] for c in components)
-    saved, summary = inventory.apply(operation, actor, message, expected_revision=before.revision)
+    saved, _ = inventory.apply(operation, actor, message, expected_revision=before.revision)
     print("Received.")
-    ok = _say_tables(_tables(summary))
     _say_arrivals(arrivals.record(before, saved, args.order, date, actor,
                                   log=lambda text: print(f"  {text}", file=sys.stderr)))
-    return 0 if ok else FOLLOW_UP_FAILED
+    return 0
 
 
 def _say_arrivals(told):
@@ -200,29 +182,3 @@ def _preview_token(revision, operation):
     payload = json.dumps({"version": 1, "revision": revision, "receipt": intent},
                          sort_keys=True, separators=(",", ":"), ensure_ascii=True)
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
-
-
-def _tables(summary):
-    """The deck tables' outcome of the receipt's change (refresh.in_op's Summary.extra["tables"])."""
-    found = (summary.extra or {}).get("tables")
-    return dict(found) if isinstance(found, dict) else dict(NO_TABLES)
-
-
-def _say_tables(result):
-    """Print the deck tables' outcome of the receipt's change; False when they couldn't be
-    refreshed (a deck skipped, because the receipt changed it itself or its Sleeves or Deck box
-    would change, is only a warning)."""
-    if result["error"]:
-        print(f"Deck tables not refreshed: {result['error']}", file=sys.stderr)
-        print("  Update them with Update all on the Decks page's Tables out of date list (or python -m "
-              "decklab.db deck tables --apply) once that's fixed.", file=sys.stderr)
-        return False
-    for item in result["written"]:
-        print(f"  Refreshed: {item['id']}")
-    for item in result["skipped"]:
-        why = {"changed": "the change rewrote it itself",
-               "kit": "its Sleeves or Deck box would change"}.get(item["why"], item["why"])
-        print(f"  Skipped: {item['id']} ({why}); its table stays stale", file=sys.stderr)
-    if not result["written"] and not result["skipped"]:
-        print("  No deck tables needed refreshing.")
-    return True

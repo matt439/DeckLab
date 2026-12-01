@@ -88,11 +88,11 @@ class DepartedTests(MixedDeckFixture, ApiTestCase):
                                  "is a Snow-Covered Forest now.\n", encoding="utf-8")
         self.assertEqual(self.departed(), {"names": ["Shock", "Forest"], "count": 2})
 
-    def test_a_card_still_in_the_play_now_list_hasn_t_left(self):
+    def test_a_card_only_in_an_archived_list_has_left_the_saved_deck(self):
         owned = "\n## Substitutes\n\n### Owned-only version\n\n```\nDeck\n2 Giant Growth\n58 Forest\n```\n"
         self.deckfile.write_text(DECK + owned + GUIDE, encoding="utf-8")
         self.revisions(revision(1, FORMER))
-        self.assertEqual(self.departed(), {"names": ["Opt", "Fire // Ice"], "count": 2})
+        self.assertEqual(self.departed(), {"names": ["Giant Growth", "Opt", "Fire // Ice"], "count": 3})
 
     def test_the_names_sent_are_capped_and_counted(self):
         self.revisions(revision(1, FORMER))

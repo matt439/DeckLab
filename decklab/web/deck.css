@@ -11,7 +11,7 @@
 .deck-head { padding: var(--s-1) 0 var(--s-2); }
 .deck-head h1 { margin-bottom: var(--s-1); }
 .deck-head .deck-format { color: var(--ink-2); margin-bottom: var(--s-3); }
-.version-pick { margin: var(--s-1) 0; }
+.legacy-alternative pre { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* The title row holds Edit, Build deck and More: the title and its pips on the left, the buttons on the right
    (on a phone or narrow tablet Build deck takes them under the title); the facts, the editor's sentence and a half's pairings go
@@ -425,10 +425,6 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .swap-row > .card-row { grid-column: 1; min-width: 0; }
 .swap-row > .swap-note { grid-column: 1; margin: 0; overflow-wrap: anywhere; }
 .swap-row > .swap-use { grid-column: 2; grid-row: 1 / span 2; min-height: 44px; }
-.play-now-row { padding-block: var(--s-2); border-top: 1px solid var(--border); overflow-wrap: anywhere; }
-.play-now-row > p { margin-block: 0 var(--s-2); }
-.play-now-row > label { display: inline-flex; align-items: center; min-height: var(--tap); gap: var(--s-2); }
-.play-now-row input { width: 18px; height: 18px; }
 @media (max-width: 599px) {
   /* A phone: "Use n" on its own line under the card and its note. */
   .swap-row { grid-template-columns: minmax(0, 1fr); }
@@ -490,3 +486,5 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .bracket-cut-check input { width: 18px; height: 18px; }
 /* Whether owned dice and counters cover a need (E7-S24). */
 .token-counter .dice-cover { margin-left: var(--s-1); }
+
+.archived-table { white-space: pre-wrap; overflow-wrap: anywhere; }

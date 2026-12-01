@@ -305,7 +305,7 @@ class VariantSavedSampleSheetTests(unittest.TestCase):
           state.library={decks:[]};state.simulations={may_start:true};syncRunsPill=()=>{};
           const drain=async()=>{for(let i=0;i<12;i++)await Promise.resolve();};
           const data={catalogue:{},sample:{id:sid,saved:true,decks:2},is_standard:false};
-          const context={id:'casual/sample',version:'owned',canTestChange:true};
+          const context={id:'casual/sample',version:'target',canTestChange:true};
           function openTest(useSaved=true) {
             const handoff=gtTrySampleChange(context,data);
             assert(handoff.textContent.includes('Try a change against this sample'));
@@ -378,8 +378,8 @@ class VariantSavedSampleSheetTests(unittest.TestCase):
           assert.equal(gtTrySampleChange({...context,canTestChange:false},data),null);
           const {ed,draft,dialog,start}=openTest();
           assert(start.disabled);assert.equal(writes.length,0);await drain();
-          assert.equal(ed.version,'owned');
-          same(requests,[['casual/sample','owned',custom]]);
+          assert.equal(ed.version,'target');
+          same(requests,[['casual/sample','target',custom]]);
           assert(dialog.querySelector('input[value="'+custom+'"]').getAttribute('checked')!==null);
           assert(dialog.textContent.includes('Saved popular-deck sample (1 deck)'));
           assert(!start.disabled);assert.equal(writes.length,0);
@@ -387,7 +387,7 @@ class VariantSavedSampleSheetTests(unittest.TestCase):
           assert.equal(writes.length,1);
           assert.equal(writes[0].path,'/api/variant/run');
           assert.equal(writes[0].body.id,ed.id);
-          assert.equal(writes[0].body.version,'owned');
+          assert.equal(writes[0].body.version,'target');
           assert.equal(writes[0].body.against,custom);
           assert.equal(JSON.stringify(draftBody()),draft);
           assert(dialog.textContent.includes('The test has started'));

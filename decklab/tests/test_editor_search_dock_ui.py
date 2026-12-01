@@ -53,7 +53,7 @@ SETUP = quick.SETUP + r'''
     const title=ed.fields.title||ed.title||'Saved fixture',calls=[];
     const savedView=view({id,title,fields:{...ed.fields},sha256:'b'.repeat(64),
       lists:{target:structuredClone(ed.lists),owned:ed.view?.lists?.owned||null}});
-    apiWrite=async(path,body)=>{calls.push({path,body});return {id,title,deck:savedView,changed:true,stale_tables:[]};};
+    apiWrite=async(path,body)=>{calls.push({path,body});return {id,title,deck:savedView,changed:true};};
     await doSave(sheet,ed.dom.barParts.save);return calls;
   }
 '''
@@ -288,8 +288,6 @@ class EditorSearchDockUiTests(unittest.TestCase):
           startEditor({mode:'new',kind:'casual',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copy fixture'}}),restoreDraft:false});
           ed=editor;openAddSheet();assert.equal(ed.from,'casual/source');assert(ed.dom.searchDock.open);
           assert.equal(ed.space,ownSpace());assert(!main.querySelector('[data-space="other"]'));
-          startEditor({mode:'edit',view:view({lists:{target:structuredClone(list),owned:null}}),version:'owned',restoreDraft:false});openAddSheet();
-          assert(noOwnedList());assert(!editor.dom.searchDock&&!editor.ac);
         ''')
 
     def test_bar_observer_is_scoped_disconnected_and_old_callback_cannot_size_replacement(self):

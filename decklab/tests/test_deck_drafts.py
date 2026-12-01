@@ -180,6 +180,11 @@ class DraftApiTests(PermissionTestCase):
 
     def test_bad_requests_write_nothing(self):
         with tunnel("matt"):
+            self.box.state.deck_draft_put("matt", DECK, "owned", draft(1), 0)
+            self.assertApiError(400, lambda: self.post("matt", version="owned", expect=1, content=draft(2)))
+            self.assertEqual(deck_drafts.draft_view(DECK, "owned")["draft"]["content"], draft(1))
+            self.assertIsNone(self.post("matt", version="owned", expect=1)["draft"])
+        with tunnel("matt"):
             for body in (b"[]", self.body("matt", id=DECK, version="target", expect=0),
                          self.body("matt", id=DECK, version="both", expect=0, draft=draft()),
                          self.body("matt", id=DECK, version="target", expect="0", draft=draft()),

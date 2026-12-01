@@ -9,11 +9,11 @@ import json
 import traceback
 
 from decklab.lib import accessories, spaces
-from . import common, guard
+from decklab.lib.tokens import counters
+from . import assembly_counters, common, guard
 
 FAILED = "The take-along list couldn't be checked; the rest of the plan still works."
 PLAYMATS_FAILED = "Some playmat details couldn't be checked."
-PHYSICAL_REQUIRED = "Choose each deck's built list to use its take-along list."
 
 
 def _key(value):
@@ -68,7 +68,19 @@ def _playmats(inv, profile, space):
     return [accessories.label(row) for row in shown], PLAYMATS_FAILED if inv is None else None
 
 
-def project(plan, inv, profile=False):
+def _box_counters(decks, dice):
+    """Count what the boxed cards play as, including a named card represented by a placeholder."""
+    participants = []
+    for deck in decks:
+        rows = deck["take_apart"]["sections"]
+        played = [(row["for"] or row["name"], row["quantity"], section)
+                  for section, cards in rows.items() for row in cards]
+        participants.append({"id": deck["id"], "title": deck["title"],
+                             "tokens": {"counters": counters.deck_counters(played)}})
+    return assembly_counters.summary(participants, dice)
+
+
+def project(plan, inv, profile=False, *, dice=None):
     """Only ordinary built decks from the packing collection may supply a take-along list."""
     decks = plan.get("decks") or []
     space = plan.get("space", spaces.HOME)
@@ -76,14 +88,14 @@ def project(plan, inv, profile=False):
                         or spaces.space_of(deck["id"]) != space
                         or deck["id"].startswith(("product/", "pairing/")) for deck in decks):
         return None
-    if any(not deck["completion"].get("already_built") for deck in decks):
-        return {"available": False, "reason": PHYSICAL_REQUIRED}
     if any(not (deck.get("take_apart") or {}).get("available") for deck in decks):
         return {"available": False, "reason": FAILED}
     try:
         deck_rows = [_deck_row(deck) for deck in decks]
         receipts = {deck["id"]: row.pop("receipt") for deck, row in zip(decks, deck_rows)}
         summary = plan.get("counters") or {}
+        if any(not deck["completion"].get("already_built") for deck in decks):
+            summary = _box_counters(decks, dice or assembly_counters.read_sources(space))
         counter_rows = []
         for need in summary.get("needs", []):
             lines = ["Used by " + ", ".join(source["title"] + (" (sideboard only)" if source.get("sideboard_only") else "")

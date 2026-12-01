@@ -67,14 +67,11 @@ def _save(args, operation):
     if operation.kind == "collection.lend":
         cards.info()
     if args.dry_run:
-        after, summary = inventory.preview(operation)
+        _, summary = inventory.preview(operation)
         print("Would: " + summary.text)
     else:
-        after, summary = inventory.apply(operation, actor, args.message.strip())
+        _, summary = inventory.apply(operation, actor, args.message.strip())
         print(summary.text + f"; loan {summary.extra['loan']['id']}")
-    from . import inv_decks
-    with inventory.pinned(after):
-        inv_decks.stale_notes(args.space)
     return 0
 
 

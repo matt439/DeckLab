@@ -182,19 +182,17 @@ class PodApiTests(PermissionTestCase):
         self.assertNotIn("dck", json.dumps(answer))
         json.dumps(answer, allow_nan=False)
 
-    def test_chooser_includes_existing_alternative_and_plan_uses_that_exact_list(self):
+    def test_retired_alternative_is_not_a_choice_for_new_pods(self):
         path = self.box.magic / "decks" / "commander" / "pod-a.md"
         _write(path, path.read_text(encoding="utf-8")
                + "\n## Substitutes\n\n### Owned-only version\n\n```\nCommander\n1 Llanowar Elves\nDeck\n40 Forest\n```\n")
         choices = self.call("matt", forge_pods.pods_view)["choices"]
-        self.assertEqual([choice["version"] for choice in choices if choice["id"] == IDS[0]], ["target", "owned"])
+        self.assertEqual([choice["version"] for choice in choices if choice["id"] == IDS[0]], ["target"])
         self.assertEqual([choice["version"] for choice in choices if choice["id"] == IDS[1]], ["target"])
-        planned = self.plan()
         chosen = seats()
         chosen[0]["version"] = "owned"
-        alternative = self.plan(selected=chosen)
-        self.assertEqual(alternative["plan"]["sides"][0]["version"], "owned")
-        self.assertNotEqual(alternative["key"], planned["key"])
+        error = self.error("matt", forge_pods.plan_pods, body(decks=chosen, games=16))
+        self.assertEqual(error.status, 404)
         self.assertEqual(self.pods.runs, [])
 
     def test_precon_review_uses_three_unchanged_catalogue_lists_with_sources(self):

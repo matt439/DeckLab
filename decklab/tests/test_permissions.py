@@ -31,17 +31,14 @@ class DeckTests(unittest.TestCase):
     def test_a_script_changes_every_deck_and_an_admin_only_his_own_spaces(self):
         for d in (HIS, HERS, EITHER, NOBODYS, USER2S, USER3S):
             self.assertTrue(permissions.can(None, "deck.edit", d, script=True))
-            self.assertTrue(permissions.can(None, "tables.update", d, script=True))
         # E10-S29: the admin role opens no other space, at home as through the tunnel.
         for script in (False, True):
             for d in (HIS, HERS, EITHER, NOBODYS):
-                for action in ("deck.edit", "tables.update"):
-                    self.assertTrue(permissions.can(MATT, action, d, script=script))
+                self.assertTrue(permissions.can(MATT, "deck.edit", d, script=script))
             for d in (USER2S, USER3S):
-                for action in ("deck.edit", "tables.update"):
-                    with self.subTest(deck=d, action=action, script=script):
-                        self.assertEqual(permissions.reason(MATT, action, d, script=script),
-                                         "That deck is in someone else's collection.")
+                with self.subTest(deck=d, script=script):
+                    self.assertEqual(permissions.reason(MATT, "deck.edit", d, script=script),
+                                     "That deck is in someone else's collection.")
         # An admin of a person's space changes that space's decks, and no home deck.
         user5 = {**USER2, "role": "admin"}
         self.assertTrue(permissions.can(user5, "deck.edit", USER2S))
@@ -52,10 +49,9 @@ class DeckTests(unittest.TestCase):
         # E10-S03: the home network no longer makes whoever is picked an admin.
         for who in (USER1, USER2):
             for d in (HIS, HERS, EITHER, NOBODYS, USER2S, USER3S):
-                for action in ("deck.edit", "tables.update"):
-                    with self.subTest(who=who["id"], deck=d, action=action):
-                        self.assertEqual(permissions.reason(who, action, d, script=True),
-                                         permissions.reason(who, action, d))
+                with self.subTest(who=who["id"], deck=d):
+                    self.assertEqual(permissions.reason(who, "deck.edit", d, script=True),
+                                     permissions.reason(who, "deck.edit", d))
         self.assertEqual(permissions.reason(USER1, "deck.edit", HIS, script=True),
                          "Only the collection account can change its decks.")
         self.assertFalse(permissions.can(USER1, "deck.edit", HERS, script=True))
@@ -65,11 +61,9 @@ class DeckTests(unittest.TestCase):
 
     def test_a_former_home_player_cannot_change_a_deck_even_if_its_old_header_named_them(self):
         self.assertFalse(permissions.can(USER1, "deck.edit", HERS))
-        self.assertFalse(permissions.can(USER1, "tables.update", HERS))
         for d in (HIS, EITHER, NOBODYS, USER2S):
             with self.subTest(deck=d):
                 self.assertFalse(permissions.can(USER1, "deck.edit", d))
-                self.assertFalse(permissions.can(USER1, "tables.update", d))
         self.assertEqual(permissions.reason(USER1, "deck.edit", EITHER), "Only the collection account can change its decks.")
 
     def test_a_person_changes_only_their_own_space(self):

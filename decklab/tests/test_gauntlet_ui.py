@@ -68,30 +68,31 @@ class GauntletUiTests(unittest.TestCase):
           assert.equal(parseHash().params.get('tab'), 'analysis');
         """)
 
-    def test_only_the_selected_list_shows_its_test_results_after_navigation(self):
+    def test_only_the_selected_deck_shows_its_test_results_after_navigation(self):
         self.run_js("""
           const pending = new Map();
           api = async path => {
             if (path.startsWith('/api/gauntlet?')) {
-              const version = new URLSearchParams(path.split('?')[1]).get('version');
-              return new Promise(resolve => pending.set(version, resolve));
+              const id = new URLSearchParams(path.split('?')[1]).get('id');
+              return new Promise(resolve => pending.set(id, resolve));
             }
             return path === '/api/decks' ? {decks: []} : {tests: []};
           };
-          const loadList = version => {
+          const loadDeck = id => {
             clear(main); routeToken++;
-            location.hash = deckHref('casual/test', version) + '&tab=analysis&part=gauntlet';
-            drawDeck({...makePage(), version}, deckViewOf(parseHash().params));
+            location.hash = deckHref(id, 'target') + '&tab=analysis&part=gauntlet';
+            const data = makePage(); data.summary.id = id;
+            drawDeck(data, deckViewOf(parseHash().params));
           };
-          loadList('target');
-          loadList('owned');
-          pending.get('owned')(base()); await settle();
+          loadDeck('casual/first');
+          loadDeck('casual/test');
+          pending.get('casual/test')(base()); await settle();
           const evidence = panel('analysis').querySelector('#sec-gauntlet');
-          assert(evidence.textContent.includes(listName('owned')));
+          assert(evidence.textContent.includes(listName('target')));
           assert(evidence.textContent.includes('Forge 1v1 against outside opponents'));
           assert(evidence.textContent.includes('No games against popular decks yet.'));
           const shown = evidence.textContent;
-          pending.get('target')(played()); await settle();
+          pending.get('casual/first')(played()); await settle();
           assert.equal(evidence.textContent, shown);
           assert.equal(writes.length, 0);
         """)

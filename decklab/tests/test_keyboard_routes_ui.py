@@ -198,8 +198,6 @@ class KeyboardRoutesUiTests(unittest.TestCase):
           const trialRow=trial.dom.lines.querySelector('.edit-row'),trialMore=trialRow.editorChange.more;
           assert(routeFrom(trialRow.querySelector('.step-plus'),'m').defaultPrevented);
           assert.equal(document.querySelector('[data-popover]').keyboardAnchor,trialMore);closeMenus();
-          closeEditor();const ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'}),missing=routeAnchor(ed.dom.page);
-          assert(noOwnedList());assert(!routeFrom(missing,'f').defaultPrevented);assert.equal(document.activeElement,missing);assert.equal(keyboardDialog(),null);
           closeEditor();const current=full(),target=routeAnchor(current.dom.page),savedRouteFrame=[current.id,current.version,current.space,current.mode];
           for(const [key,value] of [['id','casual/other'],['version','owned'],['space','other'],['mode','copy']]) {
             const prior=current[key];current[key]=value;assert(!routeFrom(target,'f').defaultPrevented,key);current[key]=prior;

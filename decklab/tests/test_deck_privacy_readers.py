@@ -6,11 +6,9 @@ missing one (404 "No deck <id>"), checked before any 403 or 409.
 - RuleTests: guard.sees_deck's targets and deck_reader (test_deck_visibility.py has the pure rule).
 - ReaderTests: history and revisions (a retired deck's too, by its former space), opponents, the
   rename and retirement previews and the variant tests of a hidden deck answer as a missing one.
-- WriteOracleTests: save, cover, check, tables/update, rename, retire, restore and the opponents
+- WriteOracleTests: save, cover, check, rename, retire, restore and the opponents
   save of a hidden deck, existing, retired or never there: the same 404 with nothing else, and
   without its revisions being read.
-- StaleTablesTests: the "Tables out of date" list and a save's stale_tables hold only decks the
-  viewer sees, so an admin's Update all never posts (and 404s on) another space's deck.
 - ForgeFilterTests: GET /api/matchups (and ?running=1) and /api/matchup only with results and runs
   whose every side the viewer sees, names from other spaces as "someone", an admin's anonymous
   items, only an admin stopping a run, and a field run or test of another space's deck with the
@@ -180,7 +178,6 @@ class WriteOracleTests(_Hidden):
             ("cover", lambda d: cover.save_cover(self.body(profile, id=d, expect=sha, cover={"name": "Forest"}))),
             ("check", lambda d: api.check_draft(self.body(profile, id=d))),
             ("check with a sha", lambda d: api.check_draft(self.body(profile, id=d, sha256=sha))),
-            ("tables", lambda d: api.update_tables(self.body(profile, decks=[{"id": d, "sha256": sha}]))),
             ("rename", lambda d: rename.preview_rename(self.body(profile, id=d, title="New Name", sha256=sha,
                                                                  revision=1))),
             ("retire", lambda d: retirement.retire_deck(self.body(profile, id=d, sha256=sha, revision=1,
@@ -231,7 +228,7 @@ class ForgeFilterTests(MatchupTestCase):
         self.addCleanup(state.use(box.state))
 
     def test_a_home_result_reaches_only_home(self):
-        key = self.play()["key"]
+        key = self.play(b="pairing/cats+elves", bv="target")["key"]
         self.finish()
         with _as("user1"):
             listed = api.matchups()
@@ -243,7 +240,7 @@ class ForgeFilterTests(MatchupTestCase):
                 self.assertEqual(api.matchups()["results"], [])
                 self.assertApiError(404, api.matchup, None, None, None, None, key,
                                     contains=forge_runs.MATCHUP_NO_KEY)
-                self.assertApiError(404, api.matchup, GRUUL_ID, "target", GRUUL_ID, "owned",
+                self.assertApiError(404, api.matchup, GRUUL_ID, "target", "pairing/cats+elves", "target",
                                     contains=f"No deck {GRUUL_ID!r}")
 
     def test_running_items_are_filtered_and_an_admin_s_are_anonymous(self):
@@ -428,42 +425,3 @@ class ForgeFilterTests(MatchupTestCase):
         self.assertEqual((hidden["done"], hidden["wins"], hidden["by"]), (2, [1, 1], "someone"))
         self.assertEqual(hidden["via"], {"kind": None, "job": None, "title": None, "link": None, "by": "someone"})
         self.assertNotIn("Gruul", json.dumps(hidden))
-
-
-class StaleTablesTests(_Hidden):
-    """User2's deck (R_DECK: no owned-vs-needed table, so deck tables can't update it) and the
-    same deck with a stale table, as Matt the admin and User2 see the Tables out of date list."""
-
-    STALE = R_DECK.rstrip() + """
-
-## Owned vs needed
-
-| Card | Need | Owned | Missing | ~AUD each | ~AUD missing | Notes |
-|---|---|---|---|---|---|---|
-| Llanowar Elves | 4 | 4 | 0 | | | |
-"""
-
-    def ids(self, who):
-        with _as(who):
-            out = api.stale_view()
-        return [e["id"] for e in out["stale"]], [e["id"] for e in out["blocked"]], out
-
-    def test_a_deck_matt_may_not_see_isnt_blocked_for_him(self):
-        _, blocked, out = self.ids("matt")
-        self.assertNotIn(R_DECK_ID, blocked)
-        self.assertNotIn("User2 Elves", json.dumps(out))
-        self.assertIn(R_DECK_ID, self.ids("user2")[1])
-
-    def test_matt_s_update_all_leaves_out_and_doesnt_fail_on_user2_s_stale_deck(self):
-        _write(self.box.magic / "people" / "user2" / "decks" / "casual" / "r-elves.md", self.STALE)
-        self.assertIn(R_DECK_ID, self.ids("user2")[0])
-        stale, _, out = self.ids("matt")
-        self.assertNotIn(R_DECK_ID, stale)
-        self.assertNotIn("User2 Elves", json.dumps(out))
-        with _as("matt"):
-            self.assertNotIn(R_DECK_ID, [e["id"] for e in commits._stale_list(api.library._load_pool([]))])
-            posted = [{"id": e["id"], "sha256": e["sha256"]} for e in api.stale_view()["stale"] if e["may_update"]]
-            if posted:              # Update all as the page posts it: no 404 for a deck he can't see
-                answer = api.update_tables(json.dumps({"profile": "matt", "decks": posted}).encode("utf-8"))
-                self.assertNotIn(R_DECK_ID, json.dumps(answer))
-

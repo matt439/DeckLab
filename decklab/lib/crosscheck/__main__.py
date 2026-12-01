@@ -15,8 +15,9 @@ def _parser():
         sub = subs.add_parser(name)
         sub.add_argument("deck")
         sub.add_argument("opponent")
-        sub.add_argument("--version", choices=("target", "owned"), default="target")
-        sub.add_argument("--opponent-version", choices=("target", "owned"), default="target")
+        # Existing commands may name the current list explicitly.
+        sub.add_argument("--version", choices=("target",), default="target", help=argparse.SUPPRESS)
+        sub.add_argument("--opponent-version", choices=("target",), default="target", help=argparse.SUPPRESS)
         sub.add_argument("--games", type=int, default=10, help="Games per list, separately in each simulator (1-200).")
         sub.add_argument("--seed", type=int, default=1)
         sub.add_argument("--timeout", type=int, default=120, help="Game time limit in seconds (5-600).")

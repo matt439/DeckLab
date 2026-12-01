@@ -104,17 +104,11 @@ class ReceiptTests(support.PoolTestCase):
         after, summary = inventory.preview(self.op())
         self.assertEqual(self.tree(), before)
         self.assertFalse(after.persisted)
-        # The receipt refreshes the deck tables in the same change (registered with refresh=True),
-        # so the preview names the deck file too.
         self.assertEqual(inventory.changed_paths(inventory.current(), after),
-                         ["magic/collection.csv", "magic/decks/casual/test.md", "magic/orders/received/test.csv",
+                         ["magic/collection.csv", "magic/orders/received/test.csv",
                           "magic/orders/records/test.json", "magic/orders/test.csv"])
-        self.assertEqual(summary.extra["tables"], {"written": [{"id": "casual/test", "title": "Test"}],
-                                                   "skipped": [], "error": None})
         self.assertEqual(summary.extra["totals"], [["playable cards", {"cards": 2, "added_rows": 1, "bumped_rows": 0,
                                                                          "skipped_basics": 0}]])
-        unrefreshed, _ = inventory.preview(self.op(), refresh=False)
-        self.assertNotIn("magic/decks/casual/test.md", inventory.changed_paths(inventory.current(), unrefreshed))
         self.receive()
         self.assertEqual(self.collection()[("Llanowar Elves", "fdn")]["quantity"], "2")
         self.assertFalse((self.magic / "orders/test.csv").exists())

@@ -33,7 +33,7 @@ class AssemblyTakeApartUiTests(unittest.TestCase):
           const openTake=async(info=contents())=>{const data=takePlan(info),view=drawAssembly(data,routeToken);await settle();
             takeButton(view).click();return {data,view,sheet:[...assemblySheets].at(-1)};};
           const capture=handler=>{const calls=[];mockApi((path,body)=>{calls.push([path,body]);return handler(path,body);});return calls;};
-          const accepted=()=>({saved:true,id:'casual/a',stale_tables:[]});
+          const accepted=()=>({saved:true,id:'casual/a'});
           const closeHeader=sheet=>sheet.dialog.querySelector('.sheet-close');
           const reset=()=>{closeAssemblySheets();clear(main);state.profile={id:'matt',name:'Matt',plays_as:'user',role:'admin',space:'home'};location.hash='#/assembly';};
         ''' + scenario)

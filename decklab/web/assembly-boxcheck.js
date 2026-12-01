@@ -5,8 +5,8 @@ const BOX_CHECK_SECTIONS = ["Commander", "Companion", "Deck", "Sideboard"];
 let requestedBoxCheck = null;
 let pausedBoxCheck = null;
 
-function boxCheckAddress(id, version) {
-  return `#/assembly?deck=${encodeURIComponent(id)}&version=${version === "owned" ? "owned" : "target"}`;
+function boxCheckAddress(id) {
+  return `#/assembly?deck=${encodeURIComponent(id)}&version=target`;
 }
 
 function requestBoxCheck(hash, id) {
@@ -224,7 +224,7 @@ function packReviewBoxCheck(view, deck) {
     leavingForRepair = true; lock();
     boxCollectionAfterSheet(ctx.sheet, () => owner() && leavingForRepair, () => {
       if (!repaired) keepCount();
-      go(boxCheckAddress(deck.id, evidence.physical.version));
+      go(boxCheckAddress(deck.id));
     });
   }
   function differences() {

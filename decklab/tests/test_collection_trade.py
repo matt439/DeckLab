@@ -2,7 +2,7 @@
 `python -m decklab.db collection trade` in test_collection_edit's sandbox (User2's collection:
 Elvish Mystic, 2 Llanowar Elves and Black Lotus). Both sides save as one change with a message
 naming them and the who-with note, and a "Traded" reason; copies built decks hold are named and
-refused without --allow-in-use; stale tables are named afterwards, as collection merge names them.
+refused without --allow-in-use.
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_collection_trade
 The fixture runner disables configured PostgreSQL and real Forge; named native
@@ -190,12 +190,9 @@ class TradeCliTests(tce.CollectionEditTestCase):
         path.write_text(CollectionEditCliTests.BUILT, encoding="utf-8")
         output = self.run_trade(self.GAVE, self.GOT, dry_run=True)
         self.assertIn("In use: Llanowar Elves: 2 -> 1 copies, but 2 are held (2 in R Elves)", output)
-        self.assertIn("Would leave 1 deck's owned-vs-needed table out of date: user2/casual/r-elves (R Elves).",
-                      output)
         self.assertIn("Not saved: fewer copies would be left", self.run_trade(self.GAVE, self.GOT, code=1))
         self.assertEqual(self.writes, [])
-        output = self.run_trade(self.GAVE, self.GOT, allow_in_use=True)
-        self.assertIn("1 deck's owned-vs-needed table is now out of date: user2/casual/r-elves (R Elves).", output)
+        self.run_trade(self.GAVE, self.GOT, allow_in_use=True)
         self.assertEqual(self.by_key()["fdn", "227"]["quantity"], "1")
 
     def test_refusals(self):

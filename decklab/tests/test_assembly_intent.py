@@ -127,9 +127,8 @@ class AssemblyIntentTests(PreparationCase):
                   owned="Deck\n4 Elvish Mystic\nSideboard\n2 Pick Your Poison\n", built_version="owned-only")
         result = self.project()
         self.assertEqual((result["version"], result["main_count"], result["sideboard_count"]), ("owned", 4, 2))
-        alternative = api.deck_view("casual/a", "owned", omit={"matchups"})
-        self.assertFalse(alternative["assembled"]["alternative_changed"])
-        self.assertTrue(alternative["assembled"]["changed"])
+        view = api.deck_view("casual/a", omit={"matchups"})
+        self.assertTrue(view["assembled"]["changed"])
         self.assertIsNone(assembled.get(self.parsed()))
         json.dumps(result, allow_nan=False)
 

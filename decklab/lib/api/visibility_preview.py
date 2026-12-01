@@ -10,6 +10,7 @@ write-ups mention orders or purchases. When the counts can't be worked out the a
 import re
 
 from decklab.lib import inventory, permissions, state, visibility
+from decklab.lib.decks import legacy_alternative
 from decklab.lib.state import visibility as values
 
 from . import guard
@@ -19,7 +20,6 @@ from .visibility import NOT_READY, OWNER_ONLY
 UNAVAILABLE = "Deck Lab couldn't work out what this would show just now. You can still make it Public."
 MENTION_LIMIT = 50
 _FENCE = re.compile(r"^```.*?^```[^\n]*$", re.M | re.S)
-_SECTION = re.compile(r"^(#{2,3})\s+(.*)$")
 # Words a write-up uses for cards on order or bought. Only play sequencing is left out ("in order
 # to", "order of", "turn order", ...): "the order arrives" and "in order 2026-..." are purchases.
 _MENTION = re.compile(r"\b(?:pre-?order\w*|orders?|ordered|purchas\w*|bought|buy(?:ing|s)?|on the way|shop(?:s|ping)?)\b",
@@ -35,26 +35,12 @@ def _owned(profile, owner, thing):
     return (owner, thing) in {(r["owner"], r["thing"]) for r in rows}
 
 
-def _prose(text):
-    """A deck text without its card lists (fenced blocks) and its owned-vs-needed table, which a
-    Public deck's readers don't get from the inventory unless the collection is Public too."""
-    kept, skipping = [], False
-    for line in _FENCE.sub("", text).splitlines():
-        heading = _SECTION.match(line)
-        if heading:
-            skipping = heading.group(2).strip().lower().startswith("owned vs needed")
-            if skipping:
-                continue
-        if not skipping:
-            kept.append(line)
-    return "\n".join(kept)
-
-
 def mentions_purchases(text):
     """True when a deck's write-up (outside its lists and table) mentions orders or purchases."""
     if not isinstance(text, str):
         return False
-    return bool(_MENTION.search(_NOT_ORDERS.sub(" ", _prose(text))))
+    prose = _FENCE.sub("", legacy_alternative.visible_prose(text))
+    return bool(_MENTION.search(_NOT_ORDERS.sub(" ", prose)))
 
 
 def _title(deck):

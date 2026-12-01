@@ -117,17 +117,14 @@ class AssemblySheetsUiTests(unittest.TestCase):
           action('Cancel').click(); await settle();
         """)
 
-    def test_changing_built_list_returns_to_the_plan_without_a_write(self):
+    def test_legacy_lists_cannot_be_chosen_in_the_final_physical_review(self):
         self.run_js("""
-          const data=kitReview(plan()); const posts=[];
-          mockApi(async(path,body)=>{posts.push([path,body]);return plan([item('casual/a','owned')]);});
-          drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
+          drawAssembly(kitReview(plan()),routeToken); await settle(); checkCards(); await settle();
           builtButton().click(); await settle();
-          const input=select('Elves: built list'); input.value='owned'; input.fire('change'); await settle();
-          assert.equal(assemblySheets.size,0); assert.equal(posts.length,0);
-          assert(builtBlocked()); flushTimers(); await settle();
-          same(posts,[['/api/assembly/preview',{decks:[{id:'casual/a',version:'owned'}]}]]);
-          same(checked(),['false']);
+          assert(sheet().dialog.isConnected);
+          assert(!select('Elves: built list'));
+          assert(select('Elves: sleeves'));
+          action('Cancel').click(); await settle();
         """)
 
     def test_a_selected_holder_can_release_its_box_for_another_selected_deck(self):

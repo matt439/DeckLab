@@ -1168,7 +1168,8 @@ def _deck_matchups(summary, version, sections):
                     results.append(seen.item(forge, item, lists, sha, prefer))
                     continue
                 older = next((side["card_sha"] for side in visible["sides"]
-                              if lists.same(side, summary["id"], version)), None)
+                              if lists.same(side, summary["id"], version) or
+                              (version == "target" and lists.same(side, summary["id"], "owned"))), None)
                 if older is not None:
                     earlier.append(seen.item(forge, item, lists, older))
         results += earlier

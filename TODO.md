@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Continue [deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck). **Cards** and **Analysis** now support checking a list with an empty collection and comparing a proposed edit while the physical box keeps its cards. Next, retire the editable Alternative list and manual availability-table refresh. Preserve old lists, substitution notes, handwritten table notes, dated price snapshots and the cards reserved by each box. Then finish retiring the standalone Simulate destination, household field rankings and custom opponent groups.
+**Current direction (2026-12-01).** Continue [deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck). The editor has one saved list and a recoverable draft. Cards shows current availability and preserves earlier lists, notes and dated prices. Next, move the remaining supported tests and historical results onto the deck and retire the standalone Simulate destination, household field rankings and exclusions, and custom opponent groups. Keep progress, stop and recovery available for supported runs.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 

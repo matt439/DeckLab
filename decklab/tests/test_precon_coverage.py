@@ -247,7 +247,8 @@ class DeckTests(CoverageTestCase):
         self.assertIn("Commander\n1 Ghalta, Primal Hunger (RIX) 130 *F*\n", text)
         self.assertIn("\n20 Forest\n", text)
         self.assertIn("Started in Deck Lab on 2026-10-28 by User2 from the Test Dinos precon's list", text)
-        self.assertIn("| Sol Ring | 1 | 0 | **1** |", text)
+        needed = pool.owned_vs_needed(answer["id"], prices=False)
+        self.assertEqual(next(row["missing"] for row in needed["rows"] if row["name"] == "Sol Ring"), 1)
         # The name is now taken: 409, naming the deck.
         with self.as_("user2"):
             error = self.assertApiError(409, self.call, api.start_deck, "user2", space="user2", file="TestDinos_TST",

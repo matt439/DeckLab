@@ -26,7 +26,7 @@ MAX_SUGGESTED = 20              # unknown names in a pasted list that get sugges
 
 class _Draft:
     """What the page sent for a check or a save, read and checked: lists
-    {"target": sections or None, "owned": ...} (None: not sent), fields, and
+    {"target": sections or None, "considering": lines or None}, fields, and
     the blocks and warnings found on the way. known holds the (name, set,
     number, finish) lines already in the file (or the deck a new one starts
     from): those are kept as written, even with a name the card data lacks.
@@ -42,8 +42,8 @@ class _Draft:
         self.known_considering = self.known | set(known_considering)
         self.known_setless = {name for name, set_code, _, _ in self.known if set_code is None}
         self.counts = _lazy(lambda: _visible_counts(space))
-        self.lists = {"target": None, "owned": None, "considering": None}   # considering: [DeckLine]
-        self.sent = {"target": 0, "owned": 0, "considering": 0}   # lines the page sent in each list
+        self.lists = {"target": None, "considering": None}   # considering: [DeckLine]
+        self.sent = {"target": 0, "considering": 0}   # lines the page sent in each list
         self.fields = {}
         self.blocks = []
         self.warnings = []
@@ -321,13 +321,15 @@ def _read_draft(data, kind, deck=None, source=None, space=None):
     whose own space counts) or a new deck (kind, starting from source's
     sections, in space: home by default)."""
     space = deck.space if deck is not None else (space or spaces.HOME)
-    draft = _Draft(kind, _known(deck.target, deck.owned) if deck is not None else _known(source), space,
+    draft = _Draft(kind, _known(deck.target) if deck is not None else _known(source), space,
                    _known({"Deck": deck.considering or []}) if deck is not None else ())
     raw = data.get("lists")
-    versions = ("target", "owned", "considering") if deck is not None else ("target",)
+    versions = ("target", "considering") if deck is not None else ("target",)
     if raw is not None:
         if not isinstance(raw, dict):
             raise ApiError(400, 'lists must be a JSON object like {"target": {"Deck": [...]}}')
+        if "owned" in raw:
+            raise ApiError(400, "The archived Alternative list is read-only. Edit the saved decklist instead.")
         for version in raw:
             if version not in versions:
                 raise ApiError(400, f"Unknown list {version!r}; send {', '.join(versions)}")
@@ -352,26 +354,19 @@ def _read_draft(data, kind, deck=None, source=None, space=None):
         sent = data["fields"].get("format") if isinstance(data.get("fields"), dict) else None
         if sent is not None and sent != deck.format:
             draft.block("The Format field can't be changed here", field="format")
-        if draft.lists["owned"] == {} and deck.owned:
-            draft.block("The play-now list can't be emptied or removed here", list="owned")
         if draft.lists["target"] == {} and draft.sent["target"] == 0 and deck.target:
-            # A page that sent its list before it had loaded would wipe the deck
-            # (and its table's hand notes) in one save: only on purpose.
             if data.get("confirm_empty") is True:
-                draft.warnings.append("The planned list is empty: this save takes every card out of the deck "
-                                      "and every row out of its owned-vs-needed table.")
+                draft.warnings.append("This save removes every card from the saved list.")
             else:
-                draft.block("The planned list is empty: saving it would take every card out of the deck (and every "
-                            "row out of its owned-vs-needed table, hand notes too). Add cards, or confirm that the "
-                            "deck should be emptied.", list="target", confirm="confirm_empty")
+                draft.block("The saved list would be empty. Add cards or confirm that every card should be removed.",
+                            list="target", confirm="confirm_empty")
         value = draft.fields.get("built_version")
         status = draft.fields.get("status") or deck.status
-        owned = draft.lists["owned"] if draft.lists["owned"] is not None else deck.owned
-        if "built_version" in draft.fields and value is not None and value != deck.built_version \
-                and not (status == "built" and owned):
-            draft.block("Built version says which list is put together, so it's only for a built deck with both a "
-                        "planned list and a play-now list", field="built_version")
-        elif deck.status == "built" and status == "built" and "built_version" in draft.fields and value != deck.built_version:
+        if status == "built" and deck.status != "built" and deck.owned and value != "owned":
+            draft.fields["built_version"] = "target"
+        elif "built_version" in draft.fields and value != deck.built_version and (
+            value is not None or deck.status == status == "built"
+        ):
             draft.block("Confirm a change to the box in Pack decks.", field="built_version")
         elif status != "built" and deck.built_version is not None and deck.status == "built" \
                 and draft.fields.get("built_version", deck.built_version) == deck.built_version:
@@ -422,10 +417,8 @@ def _new_fields(draft, kind):
 
 
 def _final(draft, deck):
-    """(target, owned or None): the lists as a save would leave them, for the rules and the preview."""
-    target = draft.lists["target"] if draft.lists["target"] is not None else (deck.target if deck else {})
-    owned = draft.lists["owned"] if draft.lists["owned"] is not None else (deck.owned if deck else None)
-    return target, owned or None
+    """The current decklist as this proposal would save it."""
+    return draft.lists["target"] if draft.lists["target"] is not None else (deck.target if deck else {})
 
 
 def built_sleeves(exclude=None, inv=None, usage=None, owners=None):
@@ -457,17 +450,10 @@ def _built_sections(draft, deck):
     """The list a built deck holds, as the draft would save it (pool._built_version's rule); a
     deck being built (or an idea) counts its Planned list, every section."""
     status = draft.fields.get("status") or (deck.status if deck is not None else None)
-    if status != "built":
-        return _final(draft, deck)[0]
-    if deck is not None and deck.status == "built":
+    if status == "built" and deck is not None and deck.status == "built":
         from decklab.lib.decks import assembled
         return assembled.sections(deck)
-    target, owned = _final(draft, deck)
-    version = draft.fields["built_version"] if "built_version" in draft.fields else (
-        deck.built_version if deck is not None else None)
-    if version is None:
-        version = "owned" if owned else "target"
-    return owned if version == "owned" and owned else target
+    return _final(draft, deck)
 
 
 def _sleeve_warnings(draft, deck):
@@ -496,21 +482,20 @@ def _sleeve_warnings(draft, deck):
 
 
 def _rule_warnings(draft, deck):
-    """stats.deck_rules for each list as the draft would save it, added to
-    draft.warnings ("Play-now list: ..." for that list) with the cards
+    """stats.deck_rules for the proposed list, added to draft.warnings with the cards
     each is about (draft.about), and a Commander deck's bracket (None
     otherwise): {"minimum", "label", "target", "game_changers", "reasons",
     "with_game_changer" (the minimum with one more Game Changer, E9-S30)}.
     They never block a save."""
-    target, owned = _final(draft, deck)
+    target = _final(draft, deck)
     bracket_target = (draft.fields["target_bracket"] if "target_bracket" in draft.fields
                       else (deck.target_bracket if deck is not None else None))
     status = draft.fields.get("status") or (deck.status if deck is not None else None)
     built = draft.fields["built_version"] if "built_version" in draft.fields else (
         deck.built_version if deck is not None else None)
     from decklab.lib.decks import assembled
-    if (status == "built" and target and owned and built is None
-            and (deck is None or assembled.get(deck) is None)):
+    if (deck is not None and guard.sees_inventory(deck.space) and status == "built" and target and deck.owned
+            and built is None and assembled.get(deck) is None):
         draft.warnings.append("This deck has no Built version. Its Alternative list counts as in use. "
                               "Confirm the box in Pack decks.")
     if status in decks.HOLDER_STATUSES and guard.sees_kit({"space": draft.space}):
@@ -518,26 +503,21 @@ def _rule_warnings(draft, deck):
     bracket = None
     try:
         module = importlib.import_module("decklab.lib.stats")
-        for version, sections in (("target", target), ("owned", owned)):
-            if sections is None:
-                continue
-            rules = module.deck_rules(sections, "commander" if draft.kind == "commander" else "constructed")
-            # The page's names for the lists (web/core.js LIST_NAME); editor-save.js OWNED_PREFIX.
-            prefix = "Play-now list: " if version == "owned" else ""
-            about = list(rules.get("problem_cards") or [])
-            for i, problem in enumerate(rules["problems"]):
-                draft.warn(prefix + problem, about[i] if i < len(about) else ())
-            if version == "target" and rules.get("commander"):
-                b = rules["commander"]["bracket"]
-                bracket = {"minimum": b["minimum"], "label": b["label"], "target": bracket_target,
-                           "game_changers": b["game_changers"], "reasons": b["reasons"],
-                           "with_game_changer": b.get("minimum_with_game_changer")}
-                if bracket_target and b["minimum"] > bracket_target:
-                    # About every card its reasons name: Game Changers, mass land denial, extra turns.
-                    named = [c["name"] for key in ("game_changers", "mass_land_denial", "extra_turns")
-                             for c in (b.get(key) or ())]
-                    draft.warn(f"The list needs at least Bracket {b['minimum']}, but the target bracket "
-                               f"is {bracket_target}: " + "; ".join(b["reasons"]), named)
+        rules = module.deck_rules(target, "commander" if draft.kind == "commander" else "constructed")
+        about = list(rules.get("problem_cards") or [])
+        for i, problem in enumerate(rules["problems"]):
+            draft.warn(problem, about[i] if i < len(about) else ())
+        if rules.get("commander"):
+            b = rules["commander"]["bracket"]
+            bracket = {"minimum": b["minimum"], "label": b["label"], "target": bracket_target,
+                       "game_changers": b["game_changers"], "reasons": b["reasons"],
+                       "with_game_changer": b.get("minimum_with_game_changer")}
+            if bracket_target and b["minimum"] > bracket_target:
+                # About every card its reasons name: Game Changers, mass land denial, extra turns.
+                named = [c["name"] for key in ("game_changers", "mass_land_denial", "extra_turns")
+                         for c in (b.get(key) or ())]
+                draft.warn(f"The list needs at least Bracket {b['minimum']}, but the target bracket "
+                           f"is {bracket_target}: " + "; ".join(b["reasons"]), named)
     except Exception:           # the page still checks and saves; the log has the details
         common._log("The deck rules couldn't be checked:\n" + traceback.format_exc())
         draft.warnings.append("The deck-building rules couldn't be checked (the server log says why)")
@@ -591,37 +571,26 @@ def _brackets():
 
 # ---- the write-up (the editor's Notes tab)
 
-# The prose sections a deck's text has that Deck Lab doesn't write: (key, heading). Substitutes ends where
-# its substitute list ("### Substitute version ...") starts, since that list is Deck Lab's.
-PROSE_SECTIONS = (("substitutes", "Substitutes"), ("notes", "Notes"))
 MAX_PROSE = 64 * 1024           # bytes of one prose section
 _OWNED_HEADINGS = ("owned-only version", "substitute version")
 _PROSE_HEADING_RE = re.compile(r"^#{1,2}(?:\s|$)")
 _PROSE_LIST_HEADING_RE = re.compile(r"^#{1,6}\s+(?:owned-only version|substitute version|owned vs|decklist)", re.I)
 
 
-def _prose_spans(text):
-    """{key: (start, stop, text) or None} of each PROSE_SECTIONS section in a deck's text: from just after
-    its "## " heading line to the next level-2 (or higher) heading, or for Substitutes to its substitute
-    list's heading when that comes first."""
+def _notes_span(text):
+    """Editable text after ## Notes, up to the next section or a nested legacy list."""
     from decklab.lib.decks import deckfile
     lines = deckfile._lines(text)
     headings = deckfile._headings(lines)
-    out = {}
-    for key, title in PROSE_SECTIONS:
-        found = next((i for i, level, words in headings if i > 0 and level == 2 and words.strip().lower() == title.lower()),
-                     None)
-        if found is None:
-            out[key] = None
-            continue
-        end = deckfile._section_end(lines, headings, found, 2)
-        if key == "substitutes":
-            end = next((i for i, _, words in headings if found < i < end and words.lower().startswith(_OWNED_HEADINGS)),
-                       end)
-        start = lines[found].end
-        stop = lines[end].start if end < len(lines) else len(text)
-        out[key] = (start, stop, text[start:stop])
-    return out
+    found = next((i for i, level, words in headings if i > 0 and level == 2 and words.strip().lower() == "notes"),
+                 None)
+    if found is None:
+        return None
+    end = deckfile._section_end(lines, headings, found, 2)
+    end = next((i for i, _, words in headings if found < i < end and words.lower().startswith(_OWNED_HEADINGS)), end)
+    start = lines[found].end
+    stop = lines[end].start if end < len(lines) else len(text)
+    return start, stop, text[start:stop]
 
 
 def _plain_prose(text):
@@ -630,8 +599,9 @@ def _plain_prose(text):
 
 
 def prose_of(text):
-    """{"substitutes": text or None, "notes": text or None}: a deck text's write-up, for the Notes tab."""
-    return {key: _plain_prose(span[2]) if span else None for key, span in _prose_spans(text).items()}
+    """The editable Notes section. Older substitution notes are in the deck's archive."""
+    span = _notes_span(text)
+    return {"notes": _plain_prose(span[2]) if span else None}
 
 
 def _read_prose(data, problems=None):
@@ -644,7 +614,9 @@ def _read_prose(data, problems=None):
     raw = data.get("prose")
     if raw is None:
         return {}
-    keys = [key for key, _ in PROSE_SECTIONS]
+    keys = ("notes",)
+    if isinstance(raw, dict) and "substitutes" in raw:
+        raise ApiError(400, "Archived substitution notes are read-only. Edit the deck notes instead.")
     if not isinstance(raw, dict) or any(key not in keys for key in raw):
         raise ApiError(400, f"prose must be a JSON object with any of {', '.join(keys)}")
     out = {}
@@ -685,31 +657,18 @@ def _prose_problem(lines):
 
 
 def with_prose(text, prose, newline="\n"):
-    """A deck's text with its write-up sections replaced by prose ({key: text}, as _read_prose gives it). A
-    section the text lacks is added (Substitutes before Notes, Notes at the end) unless the new text is empty;
-    one that reads the same is left exactly as it was."""
-    for key, title in reversed(PROSE_SECTIONS):         # Notes first: it comes later in the text
-        if key not in prose:
-            continue
-        new = prose[key]
-        span = _prose_spans(text)[key]
-        if span is not None:
-            start, stop, old = span
-            if _plain_prose(old) == new:
-                continue
-            body = newline + new.replace("\n", newline) + newline if new else newline
-            if stop < len(text):
-                body += newline             # a blank line before the heading that follows
-            text = text[:start] + body + text[stop:]
-            continue
+    """Replace only the editable notes, preserving the source of every other section."""
+    new = prose["notes"]
+    span = _notes_span(text)
+    if span is None:
         if not new:
-            continue
-        block = f"## {title}{newline}{newline}{new.replace(chr(10), newline)}{newline}"
-        notes = _prose_spans(text)["notes"] if key == "substitutes" else None
-        if notes is not None:
-            # Before the Notes heading: the start of the line holding it.
-            at = text.rfind("\n", 0, notes[0] - 1) + 1
-            text = text[:at] + block + newline + text[at:]
-        else:
-            text = text.rstrip("\r\n") + newline + newline + block
-    return text
+            return text
+        block = f"## Notes{newline}{newline}{new.replace(chr(10), newline)}{newline}"
+        return text.rstrip("\r\n") + newline + newline + block
+    start, stop, old = span
+    if _plain_prose(old) == new:
+        return text
+    body = newline + new.replace("\n", newline) + newline if new else newline
+    if stop < len(text):
+        body += newline
+    return text[:start] + body + text[stop:]

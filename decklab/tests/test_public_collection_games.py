@@ -2,7 +2,6 @@
 
 No visibility setting, inventory or game in the live database is touched.
 """
-import copy
 import json
 import subprocess
 import unittest
@@ -10,8 +9,8 @@ from collections import Counter
 from unittest import mock
 
 from decklab.lib import access, api, decks, permissions, pool, state
-from decklab.lib.api import activity, assembly, card_lookup, collection, collection_edit as ce, commits
-from decklab.lib.api import deck_page, drafts, editor, guard, inventory_views, play_records as play, precons, settings
+from decklab.lib.api import activity, assembly, card_lookup, collection, collection_edit as ce
+from decklab.lib.api import deck_page, drafts, editor, guard, play_records as play, precons, settings
 from decklab.lib.api import library
 from decklab.lib.api import tokens as api_tokens
 from decklab.lib.api import receipts
@@ -194,28 +193,6 @@ class PublicPoolProjectionTests(CollectionEditTestCase):
         self.assertIsNotNone(draft["owned"])
         for secret in ("Secret product", "hidden-id", "magic/orders"):
             self.assertNotIn(secret, json.dumps(draft["availability"]))
-
-    def test_saved_table_and_stale_table_labels_are_private(self):
-        changes = [{"card": "Llanowar Elves", "was": {"owned": 1, "labels": ["order hidden-id"]},
-                    "now": {"owned": 2, "labels": ["Secret product"]}}]
-        original = copy.deepcopy(changes)
-        with self.as_("user2"):
-            shown = inventory_views.table_changes(changes, "home")
-        self.assertEqual(shown[0]["was"], {"owned": 1, "labels": []})
-        self.assertEqual(shown[0]["now"], {"owned": 2, "labels": []})
-        self.assertEqual(changes, original)
-        publish(self.box.state, "home", "decks")
-        publish(self.box.state, "home", "collection")
-        path = self.box.magic / "decks/casual/private.md"
-        _write(path, R_BUILT.replace("User2's Elves", "Example deck"))
-        deck = decks.read_deck_file(path)
-        with self.as_("user2"), mock.patch.object(pool, "table_changes", return_value=changes), \
-                mock.patch.object(pool, "stale_tables", return_value=[{"id": "casual/private", "changes": changes}]):
-            self.assertEqual(commits._table_json(deck, self.pool())["changes"], shown)
-            stale = commits._stale_list(self.pool())
-            self.assertEqual(stale[0]["changes"], shown)
-            self.assertFalse(stale[0]["may_update"])
-
 
 class PublicGameTests(MixedFixture, ApiTestCase):
     def test_games_publication_is_independent_from_decks_and_sideboard_plans(self):

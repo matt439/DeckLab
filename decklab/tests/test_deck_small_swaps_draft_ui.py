@@ -50,7 +50,7 @@ class DeckSmallSwapsDraftUiTests(unittest.TestCase):
             calls.push([path,structuredClone(body)]);
             if(path==='/api/deck/check')return swapChecked(body);
             assert.equal(path,'/api/deck/save');
-            return {id:ed.id,sha256:'b'.repeat(64),changed:true,warnings:[],stale_tables:[],
+            return {id:ed.id,sha256:'b'.repeat(64),changed:true,warnings:[],
               deck:consideringView({sha256:'b'.repeat(64),lists:{target:structuredClone(ed.lists),owned:structuredClone(list)}},ed.considering)};
           };
           await saveNow();same(calls.map(([path])=>path),['/api/deck/check','/api/deck/save']);

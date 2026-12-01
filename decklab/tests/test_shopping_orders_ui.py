@@ -33,7 +33,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
             summary: "Order: 2 cards, 2 token cards, a product", counts: {cards: 2},
             checks: [{component: "cards", checks: ["Check the art"]}],
             watchlist_reduced: [{name: "Alpha", for: "Otters", quantity: 2, left: 1}],
-            changes: ["Record pending cards"], tables: {written: [{id: "casual/otters", title: "Otters"}], skipped: [], error: null}, warnings: []};
+            changes: ["Record pending cards"], warnings: []};
           toast = () => {};
         """ + scenario)
 
@@ -105,7 +105,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
         self.order_js("""
           const writes = [], messages = []; let refreshes = 0;
           route = () => {refreshes++;}; toast = words => messages.push(words);
-          apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? previewAnswer : {saved: true, tables: {error: null}};};
+          apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? previewAnswer : {saved: true};};
           const sheet = openOrder(); paste(sheet);
           type(sheet, "seller", "Shop"); type(sheet, "id", "2026-10-15-shop");
           const tokenCSV = "front,back,set,front_collector_number,back_collector_number,finish,quantity,front_details,back_details,notes\\nDog,Beast,,,,,2,,3/3,";

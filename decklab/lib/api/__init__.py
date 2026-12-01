@@ -29,15 +29,13 @@ Usage:
     api.check_draft(body)                 # POST /api/deck/check: blocks, warnings, preview
     api.find_cards("bolt", "all")         # GET /api/deck/find?q=bolt: the editor's Add panel (owned first, filters)
     api.swaps.suggest_swaps("casual/gruul-ramp")  # GET /api/deck/swaps?id=...: owned stand-ins per missing card
-    api.swaps.suggest_draft_swaps(body)   # POST /api/deck/swaps: the same for the editor's Play-now list
+    api.swaps.suggest_draft_swaps(body)   # POST /api/deck/swaps: the same for the proposed edit
     api.swaps.suggest_replacements("casual/gruul-ramp", card="Shock")  # GET /api/deck/replacements: free pool cards for a listed card
     api.swaps.suggest_dual_lands("casual/gruul-ramp")  # GET /api/deck/dual-lands: free dual lands for a short colour
     api.small_swaps.suggest_small_swaps(body)  # POST /api/deck/small-swaps: read-only Considering suggestions
     api.role_cards.role_cards("commander/giada-angels")  # GET /api/deck/role-cards: free pool cards for each Stats role
-    api.save_deck(body)                   # POST /api/deck/save: the new text and table, one change
+    api.save_deck(body)                   # POST /api/deck/save: the new text, one change
     api.create_deck(body)                 # POST /api/decks: a new deck, one change (201)
-    api.stale_view()                      # GET /api/tables/stale
-    api.update_tables(body)               # POST /api/tables/update: "Update their tables"
 
     # Forge matchups (Milestone 5).
     api.matchups()                        # GET /api/matchups: saved results, runs going, Forge's state
@@ -64,9 +62,7 @@ Saving (PLAN.md part 2 and phase 4; the full contract is in the Milestone 4
 notes): every write names a profile from config.json, who the change is
 saved as. A save works out the new text from the deck as the page loaded it
 (decks.apply_edit: only Deck Lab's parts change, and a decklist change adds
-the "Decklist changed" line; the owned-vs-needed table rewritten from the
-target list with the current pool, prices and rate, without repricing when
-the rate above the table is worded some other way), then saves it with one
+the "Decklist changed" line), then saves it with one
 inventory operation, which checks the deck's sha256 is still the one the
 page loaded (409 with who changed it and when, from the deck's saved
 revisions, when it differs). Deck-building rules (stats.deck_rules) are
@@ -90,7 +86,7 @@ it's missing or fails, the deck still shows, with "stats": null and a warning
 part when the card pool can't be read (a bad inventory row, or the
 database unreachable: lib/inventory/). For a visitor who may not
 see the deck's space's inventory (guard.sees_inventory; the phase 4 design's
-R6d) deck_view() leaves out "owned", "table" and "tokens" altogether, and
+R6d) deck_view() leaves out "owned" and "tokens" altogether, and
 decks_index() the library's counts and token chips; the list, guide,
 stats, practice and matchups stay.
 
@@ -151,15 +147,15 @@ called as before (from decklab.lib import api; api.<name>). Each part:
     variant_page.py  paired variant tests (wave 3): variant_view(), variant_estimate(),
                      variant_tests(), run_variant(), stop_variant(), more_variant()
     drafts.py        reading and checking an editor draft, the deck rules, brackets
-    commits.py       the decks that can be saved, 409 conflicts, owned-vs-needed tables
+    commits.py       the decks that can be saved and 409 conflicts
     editor.py        edit_view(), parse_list(), check_draft()
     swaps.py         stand-ins for missing cards (E2-S07): suggest_swaps(), suggest_draft_swaps(),
-                     view_swaps() (deck_view's "swaps"); free pool replacements for a listed card
+                     free pool replacements for a listed card
                      (E3-S25): suggest_replacements(), and free dual lands for a short colour:
                      suggest_dual_lands(); the rules in lib/decks/swaps.py and dual_lands.py
     role_cards.py    free pool cards in a Commander deck's colours for each Stats role (E9-S26):
                      role_cards(); the rules in lib/decks/role_pool.py
-    saving.py        save_deck(), create_deck(), stale_view(), update_tables(); _save_lock and
+    saving.py        save_deck(), create_deck(); _save_lock and
                      inventory_write_lock() (the lock order for inventory writes)
     history.py       a deck's saved revisions (read-only): deck_history(), deck_revision(), from
                      the inventory's deck_revision rows, numbered per deck
@@ -240,22 +236,21 @@ outside it reads or patches where they live, so that a patch can't land on
 a copy nobody reads: UPDATE (carddata),
 JOBS and GOLDFISH_SETTINGS (practice), FORGE_JOBS,
 COORD_JOBS and STOP_WAIT (forge_runs), _log (common), _read_draft (drafts), and _today
-and _stale_after (saving). Patch decklab.lib.api.<part>.<name>.
+(saving). Patch decklab.lib.api.<part>.<name>.
 """
 # As before, cards, config, decks, jobs and pool are reachable as api.<module>
 # (the tests use api.jobs).
 from decklab.lib import cards, config, decks, jobs, pool
 
 from . import (card_lookup, carddata, commits, common, deck_page, drafts, editor, field_page, forge_runs, library,
-               practice, saving, settings, variant_page, wishlists)
+               practice, saving, settings, swaps, variant_page, wishlists)
 from .card_lookup import (DID_YOU_MEAN, MAX_PRINTINGS, MAX_SEARCH, REGULAR_SET_TYPES, SEARCH_LIMIT, _PRICE_KEYS,
                           _card_json, _card_printings, _default_printing, _line_json, _lines_json, _newest_nonfoil,
                           _not_paper, _number_key, _owned_json, _pickable, _resolve, _showable, _shown_printing,
                           image_file, image_url, printings, search)
 from .carddata import (_INDEX_ERRORS, _cached_rate, _index_info, _last_index_error, _require_cards, _update_lock,
                        status, update_cards)
-from .commits import (_conflict, _deck_file, _parse_file, _rewrite_table, _source, _stale_list, _stored,
-                      _table_json, _title_of, _when, _without_own_built_warning)
+from .commits import _conflict, _deck_file, _parse_file, _source, _stored, _title_of, _when, _without_own_built_warning
 from .common import (LINE_FINISHES, MAX_BODY, MAX_EDIT_BODY, MAX_NAME, MAX_QTY, NUMBER_RE, SET_RE, _ABS_PATH_RE,
                      _CONTROL_RE, _POSIX_PATH_RE, _SHA_RE, ApiError, _flag, _jsonable, _keys, _lazy, _load_json,
                      _no_constants, _parse_body, _public, _scrub, _sha, _strip_paths, _unique, _unique_keys)
@@ -277,8 +272,7 @@ from .library import (DECK_KINDS, VERSIONS, _deck_sections, _find_summary, _half
                       _sort_halves, check_deck_id, is_half)
 from .practice import (RUN_FAILED, _deck_practice, _goldfish_json, _goldfish_module, _job_runner, _practice_saved,
                        _run_goldfish, goldfish)
-from .saving import (MAX_TABLE_DECKS, MAX_TITLE, _and, _save_lock, _tables_conflict, create_deck, save_deck,
-                     stale_view, update_tables)
+from .saving import MAX_TITLE, _save_lock, create_deck, save_deck
 from .settings import (DEFAULT_SETTINGS, SETTINGS, _config_profiles, _current_settings, _parse_settings,
                        _require_profile, _valid_profile_id, _writer, get_settings, profiles, put_settings)
 from .variant_page import more_variant, run_variant, stop_variant, variant_estimate, variant_tests, variant_view

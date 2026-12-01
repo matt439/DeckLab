@@ -1,6 +1,6 @@
 """The deck page's stand-ins for missing cards (E2-S07, deck-swaps.js) under Node: the Missing filter's
 inline substitute counts (only with the collection, asked for once), its sheet and the way into the editor
-for whoever may change the deck, and the Play-now list's swaps with their notes.
+for whoever may change the deck, and the proposed swap in the current list.
 
 Runs the real page scripts in tests/fixtures/workspace_ui_runner.js; nothing is sent to a server.
 """
@@ -58,15 +58,15 @@ class DeckSwapsUiTests(unittest.TestCase):
           main.querySelectorAll('button').find((b) => b.textContent.startsWith('Missing')).click();
           await settle();
           same(calls.length, 1);
-          // See them: the stand-ins, with the way into the editor's Play-now list.
+          // See them: the stand-ins, with the way into the editor's proposed change.
           substitutes().click();
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert(sheet.textContent.includes('Close to even: the same job.'));
           assert(sheet.textContent.includes('On the way'));
-          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Swap into the alternative list');
+          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Propose a substitute');
           const href = link.getAttribute('href'), params = new URLSearchParams(href.split('?')[1]);
           assert(href.startsWith('#/edit?')); same([...params.keys()], ['id', 'v', 'swap', 'swapSection', 'swapLine']);
-          same([...params.values()], ['casual/test', 'owned', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);
+          same([...params.values()], ['casual/test', 'target', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);
         """)
 
     def test_resolved_names_match_inventory_and_substitutes_across_listed_printings(self):
@@ -98,17 +98,6 @@ class DeckSwapsUiTests(unittest.TestCase):
           const held = conflictsBox(page.owned, page.sections).querySelector('.card-row');
           assert.equal(held.querySelector('.thumb').tag, 'img');
           assert.equal(held.tag, 'button');
-        """)
-
-    def test_no_swap_when_the_play_now_list_covers_it(self):
-        self.run_js("""
-          // The Planned list is short of Bolt, but the Play-now list plays the copies owned and something else.
-          swapsAnswer.cards[0].in_list = 2; swapsAnswer.cards[0].list_missing = 0;
-          showMissing(makePage()); await settle();
-          substitutes().click();
-          const sheet = document.body.querySelectorAll('dialog').pop();
-          assert.equal(sheet.querySelectorAll('a').length, 0);
-          assert(sheet.textContent.includes("isn't short of it"));
         """)
 
     def test_selecting_a_stand_in_prefills_the_deck_checklist_without_saving(self):
@@ -191,35 +180,8 @@ class DeckSwapsUiTests(unittest.TestCase):
           const hidden = makePage(); delete hidden.owned;
           showMissing(hidden); await settle();
           assert.equal(finder(), null); same(calls, []);
-          // A product has no Play-now list.
+          // A product cannot be edited in place.
           const product = makePage(); product.summary.id = 'product/fdc-test';
           showMissing(product); await settle();
           assert.equal(finder(), null);
-        """)
-
-    def test_the_play_now_lists_swaps(self):
-        self.run_js("""
-          const page = makePage(); page.version = 'owned';
-          page.swaps = {swaps: [
-            {for: 'Bolt', out_qty: 3, using: [{name: 'Shock', qty: 2, card: shock}], note: 'Close to even.', note_line: '', card: bolt},
-            {for: 'Ghost', out_qty: 1, using: [], note: null, note_line: null, card: null}],
-            unpaired: [{name: 'Elf', qty: 1, card: elf}]};
-          page.owned.rows.push(row('Shock', 2, 0, [['order x', 2]])); page.owned.rows.at(-1).on_the_way = 2;
-          clear(main); drawDeck(page, {tab: 'cards', filter: 'all'});
-          const section = main.querySelector('.deck-swaps');
-          assert(section && section.parentNode.querySelector('#h-improve'), 'Improve deck groups list changes');
-          const text = section.textContent;
-          assert(text.includes('Substitute cards from the planned list'));
-          assert(text.includes('2 Shock for 3 Bolt'));
-          assert(text.includes('Close to even.'));
-          assert(text.includes('1 Ghost out'));
-          assert(text.includes('No note yet in Substitutes'));
-          assert(text.includes('Also in the alternative list: 1 Elf.'));
-          assert(text.includes('On the way'));
-          assert.equal(section.querySelector('a').getAttribute('href'), '#/edit?id=casual%2Ftest&v=owned&tab=notes');
-          // The Planned list doesn't show them; a read-only visitor gets no Edit notes.
-          assert.equal(deckSwapsSection({...page, version: 'target'}), null);
-          page.summary.read_only = true;
-          assert.equal(deckSwapsSection(page).querySelectorAll('a').length, 0);
-          assert.equal(deckSwapsSection({...page, swaps: null}), null);
         """)

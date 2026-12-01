@@ -1,11 +1,8 @@
-"""Swaps: owned cards that could stand in for a card missing from a deck's list, and the swaps
-its Play-now list already makes (E2-S07). The same rules rank free pool cards that could replace a
+"""Find free pool cards to substitute for a missing card (E2-S07) or replace a
 card the list does hold (E3-S25: a card Forge says was drawn and never cast), so "missing" below
 is the card whose slot a candidate would fill, whether it's short or in the list.
 
-These are strategic substitutes, picked into the Play-now list in place of the missing card.
-The Packing plan's physical stand-ins (E4-S21, standins.py) are a different thing: any spare
-card sleeved to represent a card, which never changes a list.
+The editor can try a candidate in a proposed edit. Packing handles physical placeholders.
 
 A card can stand in for a missing card (Matt, 2026-10-19: "the same card type, shares a colour,
 mana value within 1"; the rest decided 2026-10-20) when:
@@ -36,20 +33,8 @@ make the deck what it is, and never a basic land). A stand-in goes into the miss
 section.
 
 Candidates are ranked by rank_key (ranked picks and orders them for one slot), and swap_note says in plain words what a swap costs the deck
-(severity 0 "Close to even", 1-2 "A little weaker", 3 or more "Clearly weaker"). The note is a
-starting point: the editor writes it into the Substitutes prose once, when a stand-in is picked,
-and Deck Lab never writes that prose again.
-
-A swap is never stored: derive_swaps works the swaps out from the two lists (what the Play-now
-list has fewer of than the Planned list, and what it has instead), each paired with the first
-line of the Substitutes prose naming the missing card as a whole word (find_note; "Anger"
-isn't named by "Anger of the Gods" when that's a card of either list), so a hand-written table
-pairs as well as Deck Lab's own rows. A stand-in's surplus copies are shared out among the swaps
-whose lines name it (_share), never counted twice.
+(severity 0 "Close to even", 1-2 "A little weaker", 3 or more "Clearly weaker").
 """
-import re
-from collections import Counter
-
 from .decklist import is_basic_land
 
 # A card's primary type: the first of these its front face's type line names.
@@ -272,130 +257,3 @@ def basic_note(missing, basic, colours=None):
         return {"severity": 0, "words": severity_words(0), "text": f"{severity_words(0)}: a basic of the same colour."}
     return {"severity": 1, "words": severity_words(1),
             "text": f"{severity_words(1)}: makes no {_colour_words(lost)} mana."}
-
-
-# ----------------------------------------------------------------- the swaps a list makes
-
-def _pattern(name):
-    """The whole-word pattern for a card name (and a double-faced card's front face) in prose:
-    not part of a longer word ("Bolt" isn't in "Boltwing Marauder"). The page's noteNaming is
-    the same rule."""
-    names = {name.casefold(), name.split(" // ")[0].casefold()}
-    alternatives = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    return re.compile(rf"(?:^|[^\w'])(?:{alternatives})(?=$|[^\w'])", re.ASCII)
-
-
-def _without_longer(line, name, others):
-    """line case-folded, with every name among others that names the card inside it ("Anger of the
-    Gods" for "Anger") taken out, longest first."""
-    text, pattern = line.casefold(), _pattern(name)
-    for other in sorted(others, key=len, reverse=True):
-        folded = other.casefold()
-        if len(folded) > len(name) and folded != name.casefold() and pattern.search(folded):
-            text = text.replace(folded, " ~ ")
-    return text
-
-
-def names_card(line, name, others=()):
-    """Whether a line of prose names the card (find_note's rule). others are the other card names
-    in play (both lists'): a longer one naming this one inside it is taken out of the line first, so
-    "Anger of the Gods"'s line doesn't name Anger."""
-    return bool(_pattern(name).search(_without_longer(line, name, others)))
-
-
-def _is_rule(line):
-    return bool(re.fullmatch(r"\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)*\|?\s*", line))
-
-
-def find_note(prose, name, others=()):
-    """The first line of prose (the Substitutes section) that names the card (names_card, with the
-    other card names others), or None. A table's "|---|" line never counts."""
-    for line in (prose or "").split("\n"):
-        if line.strip() and not _is_rule(line) and names_card(line, name, others):
-            return line
-    return None
-
-
-def note_of(line):
-    """A Substitutes line's note: a table row's last cell, the text after a bullet's bold lead
-    ("- **2 A → 2 B:** note"), else the text after the first ": ", else the whole line."""
-    text = line.strip()
-    if text.startswith("|"):
-        cells = [c.strip() for c in text.strip("|").split("|")]
-        return cells[-1] if cells else ""
-    bold = re.match(r"^[-*+]\s+\*\*(.+?)\*\*\s*:?\s*(.*)$", text)
-    if bold:
-        return bold.group(2).strip() or bold.group(1).strip()
-    text = re.sub(r"^[-*+]\s+", "", text)
-    return text.split(": ", 1)[1].strip() if ": " in text else text
-
-
-def _counts(sections, exact):
-    out = Counter()
-    for lines in (sections or {}).values():
-        for line in lines:
-            out[exact(line.name)] += line.quantity
-    return out
-
-
-def derive_swaps(target, owned, prose, exact=None):
-    """The swaps a Play-now list makes against the Planned list: {"swaps": [{"for", "out_qty",
-    "using": [{"name", "qty"}], "note", "note_line"}], "unpaired": [{"name", "qty"}]}.
-
-    out is what the Play-now list has fewer of (all sections together, so moving a card between
-    the deck and the sideboard isn't a swap), in is what it has more of. Each out card is paired
-    with the first Substitutes line naming it (find_note): its note is note_of that line (None with
-    no line) and its using the in cards that line names. In cards no paired line names are
-    unpaired. Both lists in the Planned list's order of first appearance, then by name. exact(name)
-    gives a name as written its exact card name (cards.resolve; as written by default)."""
-    exact = exact or (lambda name: name)
-    have, want = _counts(owned, exact), _counts(target, exact)
-    order = {}
-    for sections in (target, owned):
-        for lines in (sections or {}).values():
-            for line in lines:
-                order.setdefault(exact(line.name), len(order))
-    gone = sorted((n for n in want if want[n] > have.get(n, 0)), key=lambda n: (order[n], n))
-    added = sorted((n for n in have if have[n] > want.get(n, 0)), key=lambda n: (order[n], n))
-    names = list(order)
-    swaps, named = [], []
-    for name in gone:
-        line = find_note(prose, name, names)
-        named.append([n for n in added if line and names_card(line, n, names)])
-        swaps.append({"for": name, "out_qty": want[name] - have.get(name, 0), "using": [],
-                      "note": note_of(line) if line else None, "note_line": line})
-    left = {n: have[n] - want.get(n, 0) for n in added}
-    for swap, using in zip(swaps, _share(swaps, named, left, names)):
-        swap["using"] = using
-    unpaired = [{"name": n, "qty": left[n]} for n in added if left[n] > 0]
-    return {"swaps": swaps, "unpaired": unpaired}
-
-
-def _stated(line, name, others):
-    """The copies a Substitutes line gives a card ("2 Shock", "2x Shock", "Shock x2"), or None."""
-    text = _without_longer(line, name, others)
-    alternatives = "|".join(re.escape(n) for n in sorted({name.casefold(), name.split(" // ")[0].casefold()},
-                                                         key=len, reverse=True))
-    found = re.search(rf"(?:^|[^\w'])(\d{{1,3}})\s*[x×]?\s+(?:{alternatives})(?=$|[^\w'])", text, re.ASCII) \
-        or re.search(rf"(?:^|[^\w'])(?:{alternatives})\s*[x×]\s*(\d{{1,3}})\b", text, re.ASCII)
-    return int(found.group(1)) if found else None
-
-
-def _share(swaps, named, left, names):
-    """Each swap's using ([{"name", "qty"}]), sharing out the surplus copies left (taken from as
-    they're given): first the copies each line states for a card, then, in the swaps' order, what's
-    still there up to the copies the swap takes out. A card with nothing left for a line drops out
-    of its using; what no line takes stays in left (unpaired)."""
-    given = [{} for _ in swaps]
-    for i, (swap, cards) in enumerate(zip(swaps, named)):
-        for n in cards:
-            stated = _stated(swap["note_line"], n, names)
-            if stated is not None:
-                given[i][n] = min(stated, left[n])
-                left[n] -= given[i][n]
-    for i, (swap, cards) in enumerate(zip(swaps, named)):
-        for n in cards:
-            if n not in given[i]:
-                given[i][n] = min(left[n], swap["out_qty"])
-                left[n] -= given[i][n]
-    return [[{"name": n, "qty": given[i][n]} for n in cards if given[i][n] > 0] for i, cards in enumerate(named)]

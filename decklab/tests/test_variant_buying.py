@@ -138,7 +138,7 @@ class VariantBuyingTests(support.VariantApiCase):
         self.assertEqual((self.one(result)["ready_added"], self.one(result)["missing_added"]), (1, 0))
         self.assertEqual(test["base"]["id"], support.GREEN_ID)
 
-    def test_play_now_uses_its_own_recipe_and_preserves_its_sideboard(self):
+    def test_archived_test_is_not_a_current_purchase_need(self):
         path = self.box.magic / "decks" / f"{support.GREEN_ID}.md"
         parsed = decks.parse_deck(path.read_bytes(), "green-test", "casual")
         owned = decks.parse_decklist(support.test_forge.GREEN.replace("2 Lightning Bolt", "2 Giant Growth"))
@@ -146,9 +146,9 @@ class VariantBuyingTests(support.VariantApiCase):
         support._write(path, decks.render_deck_file(parsed))
         test = self.summary(version="owned")
         result = variant_buying.build(test)
-        self.assertTrue(result["availability_ready"])
-        self.assertEqual(self.one(result)["need"], 5)
-        self.assertEqual(self.one(result)["added"], 1)
+        self.assertFalse(result["availability_ready"])
+        self.assertIsNone(self.one(result)["need"])
+        self.assertIsNone(self.one(result)["missing_added"])
 
     def test_double_faced_forge_names_resolve_to_one_full_card_name(self):
         variant = support.test_forge.RED.replace("4 Lightning Bolt", "3 Lightning Bolt").replace("2 Fire // Ice", "3 Fire // Ice")

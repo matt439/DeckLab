@@ -85,18 +85,14 @@ class EditorForgePanelTests(unittest.TestCase):
           assert.equal(presentationRequests.length,0);
         ''')
 
-    def test_trial_versions_new_copy_quick_and_unstarted_modes_keep_the_original_scope(self):
+    def test_trial_new_copy_and_quick_modes_keep_the_original_scope(self):
         self.run_js(r'''
-          for(const version of ['target','owned']) {
-            const ed=full({may_save:false},{version});assert(ed.readOnly);swapDraft(ed);
-            assert(ed.dom.forge.isConnected&&!ed.dom.forge.hidden&&!ed.dom.forgeTest.vt.button.disabled);
-            assert(!ed.dom.barParts.save);assert.equal(main.querySelectorAll('.vt-test-btn').length,1);
-          }
+          const ed=full({may_save:false});assert(ed.readOnly);swapDraft(ed);
+          assert(ed.dom.forge.isConnected&&!ed.dom.forge.hidden&&!ed.dom.forgeTest.vt.button.disabled);
+          assert(!ed.dom.barParts.save);assert.equal(main.querySelectorAll('.vt-test-btn').length,1);
           startEditor({mode:'new',kind:'casual',restoreDraft:false});assert(editor.dom.forge.hidden&&editor.dom.forgeTest.hidden);
           startEditor({mode:'new',kind:'casual',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copied fixture'}}),restoreDraft:false});
           assert(editor.dom.forge.hidden&&editor.dom.forgeTest.hidden);
-          const ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          assert(noOwnedList());assert(!ed.dom.forge&&!ed.dom.forgeTest&&!ed.dom.barParts.test);
           window.matchMedia('(min-width: 600px)').matches=false;begin({}, {restoreDraft:false});
           assert(editor.quick&&!editor.dom.forge&&!editor.dom.forgeTest&&!editor.dom.barParts.test);
           assert.equal(presentationRequests.length,0);

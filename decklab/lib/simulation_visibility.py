@@ -8,7 +8,7 @@ write behavior; callers provide the deck-read rule and list-hash reader.
 from decklab.lib import decks, spaces
 
 class VisibleLists:
-    """One answer's visible aliases and current-list hashes, read lazily."""
+    """One answer's visible aliases and saved-list hashes, read lazily."""
 
     def __init__(self, visible, card_sha, historical=None, own_space=None):
         self.visible = visible
@@ -23,7 +23,10 @@ class VisibleLists:
             for summary in [*decks.list_decks(), *decks.beginner_box_pairings()]:
                 if summary.get("error") or not self.visible(summary["id"]):
                     continue
-                for version in summary.get("versions") or []:
+                versions = list(summary.get("versions") or [])
+                if summary.get("legacy_alternative"):
+                    versions.append("owned")
+                for version in versions:
                     try:
                         sha = self.card_sha(decks.load_deck(summary["id"], version), decks.engine_kind(summary))
                     except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError, RuntimeError):

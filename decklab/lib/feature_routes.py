@@ -172,7 +172,6 @@ ACCESS = MappingProxyType({
     ('POST', 'deck/cuts'): 'deck',
     ('POST', 'deck/bracket-replacements'): 'deck-edit',
     ('POST', 'deck/swaps'): 'deck',
-    ('POST', 'deck/play-now/preview'): 'deck',
     ('POST', 'deck/small-swaps'): 'deck',
     ('POST', 'deck/precon-upgrades'): 'deck',
     ('POST', 'deck/retire'): 'deck-edit',
@@ -226,8 +225,6 @@ LEGACY_ACCESS = MappingProxyType({
     ('POST', '/api/deck/check'): 'deck-edit',
     ('POST', '/api/deck/save'): 'deck-edit',
     ('POST', '/api/decklist/parse'): 'profile',
-    ('POST', '/api/tables/update'): 'deck-edit',
-    ('GET', '/api/tables/stale'): 'viewer-filtered',
     ('GET', '/api/goldfish'): 'deck',
     ('GET', '/api/matchups'): 'viewer-filtered',
     ('GET', '/api/matchup'): 'deck',
@@ -425,7 +422,6 @@ def _status(key, answer):
 
 def route_tables():
     """Fresh handler bindings, so request-time patches and lazy imports retain one owner."""
-    from decklab.lib.api import play_now
     from decklab.lib.api import role_ranges
     from decklab.lib.api import space_download
     from decklab.lib.api import precon_upgrades, small_swaps
@@ -599,7 +595,6 @@ def route_tables():
         ("deck", "cuts"): (deck_cuts.preview_cuts, deck_cuts.MAX_BODY),
         ("deck", "bracket-replacements"): (bracket_fixes.replacements, bracket_fixes.MAX_BODY),
         ("deck", "swaps"): swaps.suggest_draft_swaps,      # a dry run: nothing is written
-        ("deck", "play-now", "preview"): (play_now.preview, play_now.MAX_BODY),
         ("deck", "small-swaps"): small_swaps.suggest_small_swaps,  # read-only recommendations
         ("deck", "precon-upgrades"): precon_upgrades.suggest_upgrades,  # read-only recommendations
         ("deck", "retire"): retirement.retire_deck,

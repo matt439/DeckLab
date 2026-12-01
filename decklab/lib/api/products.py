@@ -3,7 +3,7 @@
 GET /api/product?stem=... exposes home inventory state without needing card data.
 POST /api/product/intact/preview takes {profile,stem,intact,fingerprint}; apply
 takes {profile,preview}. Opaque previews bind the writer/listener and both inventory
-and deck revisions. Product cards, kit removal and deck tables save atomically.
+and deck revisions. The storage state and any cleared kit save together.
 """
 from contextlib import contextmanager
 import hashlib
@@ -12,14 +12,13 @@ import threading
 import time
 import uuid
 
-from decklab.lib import accessories, decks, inventory, spaces
-from decklab.lib.inventory import orders, refresh, rules
+from decklab.lib import accessories, inventory
+from decklab.lib.inventory import orders, rules
 
 from . import common, guard
 from .carddata import _require_cards
 from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .settings import _web_actor, _writer
-from .shopping_orders import _tables
 
 CHANGED = "The product, collection or decks changed. Reload the product and preview again."
 KIT_PRIVATE = "Only the owner of this product's sleeves and deck box can clear them."
@@ -163,21 +162,6 @@ class _StorageChange:
         return inventory.Op(self.kind, self.params).run(snapshot)
 
 
-def _prepare(before, operation):
-    """Use the CLI's policy: refuse new refresh failures, report pre-existing ones."""
-    after, summary = inventory.preview(operation)
-    error = _tables(summary).get("error")
-    if error and error != inventory.DECK_SAVES_PAUSED:
-        try:
-            with inventory.pinned(before):
-                refresh.plan_refresh({spaces.HOME})
-        except (OSError, ValueError, RuntimeError, decks.DeckFileError, inventory.StateError):
-            pass
-        else:
-            raise ApiError(400, "After this product change the deck tables could not be refreshed: " + _public(error))
-    return after, summary
-
-
 def _result(before, after, summary, operation):
     stem, intact = operation.params["stem"], operation.params["intact"]
     product, was = _product(before, stem)
@@ -186,7 +170,7 @@ def _result(before, after, summary, operation):
             "before": {"intact": _intact(was)}, "after": {"intact": _intact(now)},
             "kit_cleared": intact == "no" and any(was.text(field) and not now.text(field)
                                                      for field in accessories.HOLDER_FIELDS),
-            "changes": inventory.changed_labels(before, after), "tables": _tables(summary),
+            "changes": inventory.changed_labels(before, after),
             "warnings": common._scrub((summary.extra or {}).get("warnings", []))}
 
 
@@ -212,8 +196,9 @@ def preview_storage(body):
             return {"ready": False, "unchanged": True, "reason": "This product already has that storage state.",
                     **result}
         operation.check(before)
-        _require_cards()
-        after, summary = _prepare(before, operation)
+        if data["intact"] == "yes":
+            _require_cards()
+        after, summary = inventory.preview(operation)
         result = _result(before, after, summary, operation)
     token, now = uuid.uuid4().hex, time.monotonic()
     with _preview_lock:

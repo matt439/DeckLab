@@ -538,7 +538,8 @@ function vtVerdictPanel(page, data) {
   const numbers = field || one;
   // Play more: to the next check, from a stopped test too, until the last check a test makes.
   const planned = Math.max(0, ...looks.filter((l) => !l.stopped).map((l) => l.games_per_opponent));
-  const canMore = !data.error && t.outcome !== "error" && (t.needs_recheck || t.outcome === "stopped" || looks.length > 0)
+  const canMore = t.base?.version !== "owned" && t.against?.version !== "owned" && !data.error && t.outcome !== "error"
+    && (t.needs_recheck || t.outcome === "stopped" || looks.length > 0)
     && planned < (typeof t.against === "string" ? 1600 : 3200);
   return el("section", { class: `vt-panel vt-verdict vt-${kind}` },
     el("h2", { class: "vt-words", text: data.words || (data.status === "none" ? "This test hasn't played yet" : "No verdict yet") }),
@@ -643,7 +644,7 @@ function vtDeckKind(id) {
   return ["casual", "commander"].includes(kind) ? kind : null;
 }
 
-function vtMayEdit(data) { return data.may_edit === true && !!vtDeckKind(data.test?.base?.id); }
+function vtMayEdit(data) { return data.may_edit === true && data.test?.base?.version !== "owned" && !!vtDeckKind(data.test?.base?.id); }
 
 /** "Save this change" prepares a local editor draft; it never saves the deck. */
 async function vtSaveChange(page, data, trigger) { return vtEditorHandoff(page, data, trigger, true); }
@@ -658,7 +659,7 @@ async function vtEditorHandoff(page, data, trigger, apply = false) {
     && token === routeToken && page.token === token && location.hash === hash && page.data === data
     && !!page.host?.isConnected && !!trigger?.isConnected && page.host.contains(trigger);
   if (!current() || !vtMayEdit(data) || page.handoffBusy) return;
-  const version = base.version === "owned" ? "owned" : "target";
+  const version = "target";
   const kind = vtDeckKind(base.id);
   const key = `draft.${profile}.${base.id}.${version}`;
   const read = () => api(`/api/deck/edit?id=${encodeURIComponent(base.id)}`);
@@ -773,7 +774,7 @@ function variantTestsSection(data) {
       body.append(emptyBox("No tests of changes yet."));
       return;
     }
-    body.append(el("ul", { class: "vt-test-list" }, tests.map(test => vtTestItem(test, version))));
+    body.append(el("ul", { class: "vt-test-list" }, tests.map(test => vtTestItem(test, test.version || version))));
   }).catch((e) => {
     if (e.status === 501) section.remove();
     else clear(body).append(loadFailed("The tests", e, () => {

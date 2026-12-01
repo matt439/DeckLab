@@ -1,10 +1,4 @@
-"""The editor's stand-ins for a missing card (E2-S07, editor-swaps.js) under Node: when a line offers them,
-the sheet and "Use n", the swap into the Play-now list with its Substitutes note (once), one Undo for both,
-a late answer dropped, and the deck page's swap= and tab=notes links.
-
-Runs the real page scripts in tests/fixtures/workspace_ui_runner.js (a small DOM double); nothing is sent
-to a server and nothing is saved.
-"""
+"""Find substitutes for missing cards and propose them in the current list. UI fixture under Node."""
 import json
 import subprocess
 import unittest
@@ -16,20 +10,19 @@ SETUP = EDITOR + """
   const note = (text) => ({severity: 0, words: "Close to even", text});
   const shockOption = {name: "Shock", card: shock, default: {set: "m21", number: "159", finish: "nonfoil"},
     free: 3, here: 2, max_qty: 2, note: note("Close to even: the same job at the same cost."), basic: false, aud: 0.2};
-  const answer = {deck_id: "casual/gruul", version: "owned", kind: "casual", colours: ["G", "R"],
+  const answer = {deck_id: "casual/gruul", version: "target", kind: "casual", colours: ["G", "R"],
     rate: 1.5, rate_date: "2026-10-19", price_date: "2026-10-19", warnings: [],
     cards: [{name: "Lightning Bolt", section: "Deck", missing: 2, aud_each: 1.5, card: bolt, type: "instant",
       colours: ["R"], mv: 1, in_list: 2, candidates: [shockOption], more: 0}]};
   const drawSwapFrame = drawEditor; // Mount real ownership before the existing redraw stubs.
-  function playNow(substitutes = "") {
+  function proposal(substitutes = "") {
     edit();
-    editor.version = "owned";
     editor.lists = copyList({Deck: [{qty: 2, name: "Lightning Bolt", card: bolt}, {qty: 9, name: "Forest", card: forest}],
       Sideboard: [{qty: 1, name: "Ravenous Giant", card: giant}]});
     editor.prose = {notes: "", substitutes};
     editor.snap = snapshot(editor);
     drawSwapFrame();
-    editor.check = {availability: {owned: {rows: [{name: "Lightning Bolt", missing: 2}, {name: "Ravenous Giant", missing: 1},
+    editor.check = {availability: {target: {rows: [{name: "Lightning Bolt", missing: 2}, {name: "Ravenous Giant", missing: 1},
       {name: "Llanowar Elves", missing: 0}]}}};
     editor.checkError = null;
     return editor;
@@ -55,9 +48,9 @@ class EditorSwapsUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_only_short_deck_and_sideboard_lines_of_the_play_now_list(self):
+    def test_only_short_current_deck_and_sideboard_lines(self):
         self.run_js("""
-          playNow();
+          proposal();
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), true);
           assert.equal(swapsAvailableFor(line("Ravenous Giant")), true);
           assert.equal(swapsAvailableFor(line("Forest")), false);
@@ -69,19 +62,19 @@ class EditorSwapsUiTests(unittest.TestCase):
           assert(items.some((i) => i && i.text === "Find substitute cards"));
           rowMenuButton(line("Forest")).click();
           assert(!items.some((i) => i && i.text === "Find substitute cards"));
-          // Not on the Planned list, nor while the check hasn't answered, nor without the collection.
-          editor.version = "target";
+          // Not on a retired list, nor while the check hasn't answered, nor without the collection.
+          editor.version = "owned";
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), false);
-          playNow(); editor.check = null;
+          proposal(); editor.check = null;
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), false);
-          playNow(); state.may = {see_inventory: ["user2"]};
+          proposal(); state.may = {see_inventory: ["user2"]};
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), false);
           state.may = null;
         """)
 
     def test_the_sheet_and_use(self):
         self.run_js("""
-          playNow();
+          proposal();
           await openSwapSheet(line("Lightning Bolt").uid);
           assert.equal(posts.length, 1);
           assert.equal(posts[0][0], "/api/deck/swaps");
@@ -99,10 +92,9 @@ class EditorSwapsUiTests(unittest.TestCase):
           assert.equal(line("Lightning Bolt"), undefined);
           same([line("Shock").qty, line("Shock").set, line("Shock").number], [2, "m21", "159"]);
           assert(editor.lists.Deck.includes(line("Shock")));
-          assert.equal(editor.prose.substitutes, "| Buy (Planned list) | Play now | What the swap costs |\\n|---|---|---|\\n" +
-            "| 2 Lightning Bolt | 2 Shock | Close to even: the same job at the same cost. |");
-          assert.equal(toasts.pop(), "Shock is in for 2 Lightning Bolt. Note added to Substitutes.");
-          // One step: the toast's Undo takes back the list and the note together.
+          assert.equal(editor.prose.substitutes, "");
+          assert.equal(toasts.pop(), "2 Shock proposed for 2 Lightning Bolt.");
+          // One step takes back the proposed change.
           toastUndo();
           assert.equal(line("Lightning Bolt").qty, 2);
           assert.equal(line("Shock"), undefined);
@@ -111,16 +103,14 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_fewer_copies_and_a_line_already_there(self):
         self.run_js("""
-          playNow("Some words first.");
+          proposal("Some words first.");
           editor.lists.Deck.push(newLine({qty: 1, name: "Shock", set: "m21", number: "159", card: shock}));
           applySwap(line("Lightning Bolt").uid, answer.cards[0], shockOption, 1);
           same([line("Lightning Bolt").qty, line("Shock").qty], [1, 2]);
-          assert.equal(editor.prose.substitutes, "Some words first.\\n\\n- **1 Lightning Bolt → 1 Shock:** Close to even: the same job at the same cost.");
-          // The second pick for the same card adds no second note, and says so.
+          assert.equal(editor.prose.substitutes, "Some words first.");
           applySwap(line("Lightning Bolt").uid, answer.cards[0], {...shockOption, name: "Spark", card: shock, default: null}, 1);
           assert.equal(line("Lightning Bolt"), undefined);
-          assert.equal(editor.prose.substitutes.split("Lightning Bolt").length, 2);
-          assert(toasts.pop().endsWith("already has a note in Substitutes; check it still fits (it doesn't name Spark)."));
+          assert.equal(editor.prose.substitutes, "Some words first.");
           // After another change, the toast's Undo leaves things as they are (Ctrl+Z steps back).
           editor.fields.status = "building"; changed({list: false});
           toastUndo();
@@ -129,11 +119,11 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_sideboard_link_keeps_its_section_resolved_name_and_quantity(self):
         self.run_js("""
-          playNow();
+          proposal();
           const side = newLine({qty: 1, name: "lightning bolt", card: bolt});
           editor.lists.Sideboard.push(side);
           assert(swapsAvailableFor(side));
-          const params = new URLSearchParams({v: "owned", swap: "Lightning Bolt", swapSection: "Sideboard"});
+          const params = new URLSearchParams({v: "target", swap: "Lightning Bolt", swapSection: "Sideboard"});
           openSwapsFromRoute(params, editor.id); await settle();
           same(posts[0][1].card, "Lightning Bolt");
           const [sheet] = dialogs();
@@ -149,9 +139,9 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_a_full_basic_land_line_keeps_all_copies_after_a_swap(self):
         self.run_js("""
-          playNow();
+          proposal();
           line("Forest").qty = MAX_COPIES;
-          applySwap(line("Lightning Bolt").uid, answer.cards[0], {name: "Forest", card: forest, basic: true,
+          applySwap(line("Lightning Bolt").uid, answer.cards[0], {name: "Forest", card: forest, basic: true, max_qty: 2,
             note: note("A basic land.")}, 2);
           same(editor.lists.Deck.filter(l => l.name === "Forest").map(l => l.qty), [MAX_COPIES, 2]);
           assert(!line("Lightning Bolt"));
@@ -159,7 +149,7 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_link_requires_the_selected_printing_finish_and_category(self):
         self.run_js("""
-          playNow();
+          proposal();
           const base = line("Lightning Bolt");
           const extra = values => { const item = newLine({...base, ...values}); editor.lists.Deck.push(item); return item; };
           Object.assign(base, {set: 'tst', number: '1', finish: 'nonfoil', category: 'Burn'});
@@ -179,7 +169,7 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_identical_printings_let_the_player_choose_the_draft_line(self):
         self.run_js("""
-          playNow();
+          proposal();
           history.replaceState = (_state, _title, hash) => { if (hash) location.hash = hash; };
           const first = line("Lightning Bolt"), second = newLine({...first, qty: 1});
           editor.lists.Deck.push(second);
@@ -197,38 +187,28 @@ class EditorSwapsUiTests(unittest.TestCase):
           same(opened, [second.uid]);
         """)
 
-    def test_the_note_goes_in_the_sections_own_style(self):
+    def test_stale_substitute_and_different_printing_or_category(self):
         self.run_js("""
-          const swap = {outQty: 2, outName: "Glorybringer", inQty: 2, inName: "Savage Ventmaw", note: "Weaker."};
-          const table = "| Buy | Play | Note |\\n|---|---|---|\\n| 2 A | 2 B | ok |\\n\\nMore text.";
-          assert.equal(withSwapNote(table, swap),
-            "| Buy | Play | Note |\\n|---|---|---|\\n| 2 A | 2 B | ok |\\n| 2 Glorybringer | 2 Savage Ventmaw | Weaker. |\\n\\nMore text.");
-          // A table's headings say where each part goes (Gandalf and the Valley's four columns).
-          const four = "| Buy (target list) | ~A$ est. | Stand-in | What the swap costs |\\n|---|---|---|---|";
-          assert.equal(withSwapNote(four, swap), four + "\\n| 2 Glorybringer |   | 2 Savage Ventmaw | Weaker. |");
-          // No heading says where the stand-in goes: a bullet, never cells under the wrong headings.
-          const unknown = "| A | B | C | D |\\n|---|---|---|---|";
-          assert.equal(withSwapNote(unknown, swap), unknown + "\\n\\n- **2 Glorybringer → 2 Savage Ventmaw:** Weaker.");
-          assert.equal(withSwapNote("- **1 X → 1 Y:** fine.", swap),
-            "- **1 X → 1 Y:** fine.\\n- **2 Glorybringer → 2 Savage Ventmaw:** Weaker.");
-          assert.equal(withSwapNote("  \\n", swap).split("\\n")[0], "| Buy (Planned list) | Play now | What the swap costs |");
-          // The same whole-word rule as the server's find_note.
-          assert.equal(noteNaming("Boltwing Marauder is not it.", "Bolt"), null);
-          assert.equal(noteNaming("|---|---|\\n| 2 Bolt | 2 Shock | x |", "Bolt"), "| 2 Bolt | 2 Shock | x |");
-          assert.equal(noteNaming("Fire is fine.", "Fire // Ice"), "Fire is fine.");
-          // A longer card name of the lists that names it ("Anger of the Gods" for Anger) doesn't count.
-          const prose = "- **2 Anger of the Gods → 2 Pyroclasm:** old\\n- **2 Anger → 2 Slagstorm:** x";
-          assert.equal(noteNaming(prose, "Anger", ["Anger", "Anger of the Gods"]), "- **2 Anger → 2 Slagstorm:** x");
-          assert.equal(noteNaming(prose, "Anger"), "- **2 Anger of the Gods → 2 Pyroclasm:** old");
+          proposal();
+          const source = line("Lightning Bolt");
+          await openSwapSheet(source.uid);
+          source.category = "Burn";
+          dialogs()[0].querySelector(".swap-use").click();
+          assert.equal(source.qty, 2);
+          const other = newLine({qty: 1, name: "Shock", set: "abc", number: "2", category: "Removal", card: shock});
+          editor.lists.Deck.push(other);
+          applySwap(source.uid, answer.cards[0], shockOption, 1);
+          same(editor.lists.Deck.filter(l => l.name === "Shock").map(l => [l.qty, l.set, l.category]).sort(),
+            [[1, "abc", "Removal"], [1, "m21", "Burn"]]);
         """)
 
     def test_a_late_answer_is_dropped(self):
         self.run_js("""
-          playNow();
+          proposal();
           let reply; apiWrite = () => new Promise((resolve) => { reply = resolve; });
           const opening = openSwapSheet(line("Lightning Bolt").uid);
           const [sheet] = dialogs();
-          playNow();                                  // another editor (a reload, another person)
+          proposal();                                  // another editor (a reload, another person)
           reply(answer); await opening;
           assert(!sheet.textContent.includes("Use 2"));
           assert(sheet.textContent.includes("Looking through your cards"));
@@ -236,7 +216,7 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_no_stand_in_offers_my_collection(self):
         self.run_js("""
-          playNow();
+          proposal();
           apiWrite = async () => ({...answer, cards: [{...answer.cards[0], candidates: []}]});
           let searched = 0; focusSearch = () => { searched += 1; editor.ac = {colors: new Set(), mode: "search"}; };
           refilter = (ac) => { ac.refiltered = true; }; drawAddTo = () => {};
@@ -249,16 +229,14 @@ class EditorSwapsUiTests(unittest.TestCase):
 
     def test_the_deck_pages_links(self):
         self.run_js("""
-          playNow(); editor.hasFileList = false; editor.starting = false;
-          editor.view.lists.target = {Deck: [{qty: 2, name: "Lightning Bolt", card: bolt}]};
+          proposal();
           let opened = []; openSwapSheet = (uid) => opened.push(uid);
-          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=owned&swap=Lightning Bolt"), "casual/gruul");
-          assert.equal(editor.starting, true);                  // the Play-now list started from the Planned list
+          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=target&swap=Lightning Bolt"), "casual/gruul");
           same(opened, [line("Lightning Bolt").uid]);
-          playNow();
-          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=owned&tab=notes"), "casual/gruul");
+          proposal();
+          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=target&tab=notes"), "casual/gruul");
           same([editor.tab, opened.length], ["notes", 1]);
-          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=owned&swap=Nothing"), "casual/gruul");
+          openSwapsFromRoute(new URLSearchParams("id=casual/gruul&v=target&swap=Nothing"), "casual/gruul");
           assert(toasts.pop().startsWith("Nothing isn't in the"));
           openSwapsFromRoute(new URLSearchParams("id=casual/other&swap=Lightning Bolt"), "casual/other");
           same(opened.length, 1);

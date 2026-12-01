@@ -136,16 +136,14 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           assert(!builtButton() || builtBlocked());
         """)
 
-    def test_saved_decks_stay_built_when_table_refresh_reports_a_problem(self):
+    def test_success_shows_build_warnings_alongside_the_completed_deck(self):
         self.run_js("""
           const data = plan();
           mockApi(async () => ({saved:true,built:data.completion.decks,plan:completed(data),
-            warnings:[],tables:{error:'Another deck has no availability table.'}}));
+            warnings:['Check the physical kit assignment.']}));
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle(); builtButton().click(); await settle();
           assert(main.textContent.includes('Elves is now marked built.'));
-          assert(main.textContent.includes('availability tables could not be updated'));
-          assert(main.textContent.includes('Another deck has no availability table.'));
-          assert.equal(main.querySelectorAll('a').find(link=>link.textContent==='Availability needs updating').getAttribute('href'),TABLES_HREF);
+          assert(main.textContent.includes('Check the physical kit assignment.'));
           assert(!builtButton());
           same(checked(),['true']);
         """)
@@ -198,26 +196,6 @@ class AssemblyCompletionUiTests(unittest.TestCase):
           same(checked(),['true']);
           assert.equal(builtBlocked(),false);
           assert.equal(location.hash,'#/assembly');
-        """)
-
-    def test_changing_the_selected_list_disables_completion_before_preview_returns(self):
-        self.run_js("""
-          const data = plan(); const posts = []; let resolvePreview;
-          mockApi((path,body) => {
-            posts.push([path,body]);
-            return new Promise(resolve => { resolvePreview = resolve; });
-          });
-          drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
-          assert.equal(builtBlocked(),false);
-          const owned = main.querySelectorAll('button').find(b => b.textContent === 'Alternative list');
-          owned.click();
-          assert.equal(builtBlocked(),true);
-          builtButton().click(); assert.equal(posts.length,0);
-          flushTimers(); await settle();
-          assert.equal(builtBlocked(),true);
-          same(posts,[['/api/assembly/preview',{decks:[{id:'casual/a',version:'owned'}]}]]);
-          resolvePreview(plan([item('casual/a','owned')],'owned-plan')); await settle();
-          same(checked(),['false']); assert.equal(builtBlocked(),true);
         """)
 
     def test_unavailable_or_read_only_plans_cannot_complete_even_with_checked_cards(self):

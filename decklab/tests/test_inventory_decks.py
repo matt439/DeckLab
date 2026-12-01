@@ -1,8 +1,7 @@
 """Tests for phase 4's foundation (decklab/PLAN.md phase 4; the phase 4 design's R1-R4): the deck
 files, accessories.csv and its pictures as parts of the inventory's snapshot (paths, model,
 files.py's reading, rendering and writing, changes.prepare), the decks package reading them from
-the snapshot, the deck operations (inventory/ops_decks.py), and the deck-table refresh inside an
-operation (register(kind, refresh=True), refresh.in_op).
+the snapshot and the deck operations (inventory/ops_decks.py).
 
 The round trip reads the deck parts of the phase 4 golden commit (gate.GOLDEN_REV_P4) from git's
 blobs; it skips in a clone without that commit.
@@ -18,7 +17,7 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.lib import config, decks, inventory
-from decklab.lib.inventory import Op, Summary, changes, files, ops_decks, paths, refresh, register
+from decklab.lib.inventory import Op, Summary, changes, files, ops_decks, paths, register
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import Deck, ImageMeta
 from decklab.lib.state import Actor, Conflict, Invalid
@@ -214,16 +213,16 @@ class DeckOpTests(_Tree):
         with self.assertRaises(ops_decks.DeckRefused):
             self.apply("deck.create", space="nobody", kind="casual", slug="x", text=DECK)
 
-    def test_update_tables_is_all_or_nothing(self):
+    def test_token_packing_is_all_or_nothing(self):
         items = [{"id": "casual/test", "text": DECK + "\nMore.\n", "base_sha256": self.sha("casual/test")},
                  {"id": "commander/crlf", "text": "# Crlf\r\n\r\n## Decklist\r\n\r\n```\r\n1 Opt\r\n```\r\n",
                   "base_sha256": "0" * 64}]
         with self.assertRaises(ops_decks.DeckRefused) as refused:
-            self.apply("deck.update_tables", items=items)
+            self.apply("deck.token_cards", items=items)
         self.assertEqual(refused.exception.ids, ["commander/crlf"])
         self.assertEqual((self.magic / "decks/casual/test.md").read_bytes(), DECK.encode())
         items[1]["base_sha256"] = self.sha("commander/crlf")
-        after, summary = self.apply("deck.update_tables", items=items)
+        after, summary = self.apply("deck.token_cards", items=items)
         self.assertEqual(summary.counts, {"decks": 2})
         self.assertEqual(after.deck("casual/test").text, DECK + "\nMore.\n")
 
@@ -300,7 +299,7 @@ class DeckOpTests(_Tree):
             self.apply("deck.delete", deck_id="casual/test", base_sha256=None)
         item = {"id": "casual/test", "text": DECK + "\n", "base_sha256": self.sha("casual/test")}
         with self.assertRaisesRegex(Invalid, "more than once"):
-            self.apply("deck.update_tables", items=[item, dict(item)])
+            self.apply("deck.token_cards", items=[item, dict(item)])
 
     def test_only_kit_set_changes_the_sleeves_and_deck_box(self):
         built = support.deck_md("Kit", "built", "Deck\n1 Opt\n").replace(
@@ -314,7 +313,7 @@ class DeckOpTests(_Tree):
                 self.apply("deck.save", deck_id="casual/kit", text=text, base_sha256=self.sha("casual/kit"))
             self.assertEqual((refused.exception.code, refused.exception.reason), (409, "kit"))
         with self.assertRaises(ops_decks.DeckRefused) as refused:
-            self.apply("deck.update_tables", items=[{"id": "casual/kit", "text": built.replace("a-sleeves", "x"),
+            self.apply("deck.token_cards", items=[{"id": "casual/kit", "text": built.replace("a-sleeves", "x"),
                                                      "base_sha256": self.sha("casual/kit")}])
         self.assertEqual(refused.exception.reason, "kit")
         after, _ = self.apply("deck.save", deck_id="casual/kit", text=built + "\nProse.\n",
@@ -442,7 +441,7 @@ class BackendReadTests(_Tree):
         items = [{"id": "casual/test", "text": DECK + "\nMore.\n", "base_sha256": self.sha256("casual/test")},
                  {"id": "commander/crlf", "text": "# Crlf\n\n## Decklist\n\n```\n1 Opt\n```\n",
                   "base_sha256": self.sha256("commander/crlf")}]
-        self.apply("deck.update_tables", items=items)
+        self.apply("deck.token_cards", items=items)
         self.assertEqual((self.magic / "decks/casual/test.md").read_bytes(), (DECK + "\nMore.\n").encode())
         self.assertIn(b"# Crlf", (self.magic / "decks/commander/crlf.md").read_bytes())
         self.assertFalse((self.root / "decklab/data/receipts").exists())       # no journal, no lock
@@ -526,107 +525,6 @@ class PgDeckPartsTests(db_support.DbTestCase):
         with inventory.use(backend), self.assertRaisesRegex(Unavailable, "the database holds no decks"):
             inventory.apply(Op("deck.create", {"space": "home", "kind": "casual", "slug": "test", "text": DECK}),
                             TESTER, "create")
-
-
-class RefreshInOpFailureTests(_Tree):
-    """The in-op refresh never stops the change it follows (R3, the foundation review's M1, M2)."""
-
-    def setUp(self):
-        super().setUp()
-
-        def note(inv):
-            deck = inv.deck("casual/test")
-            return inv.with_deck(deck.replace(text=deck.text + "\nNoted.\n")), Summary("note")
-        register("test.note", refresh=True)(note)
-        self.addCleanup(inventory.unregister, "test.note")
-
-    def test_any_error_from_the_plan_is_reported(self):
-        for error in (KeyError("x"), TypeError("y"), AttributeError("z")):
-            with self.subTest(error=error), mock.patch.object(refresh, "plan_texts", side_effect=error):
-                after, summary = inventory.apply(Op("test.note"), TESTER, "note")
-                self.assertTrue(summary.extra["tables"]["error"])
-                self.assertTrue(after.deck("casual/test").text.endswith("Noted.\n"))
-
-    def test_a_backend_that_cant_save_decks_leaves_them_alone(self):
-        with mock.patch.object(self.backend, "saves_decks", return_value=False), \
-                mock.patch.object(refresh, "plan_texts") as plan:
-            _, summary = inventory.preview(Op("test.note"))
-        plan.assert_not_called()
-        self.assertEqual(summary.extra["tables"]["error"], inventory.DECK_SAVES_PAUSED)
-
-    def test_a_planned_text_changing_the_kit_is_skipped(self):
-        deck = inventory.current().deck("casual/test")
-        kitted = deck.text.replace("- **Status:**", "- **Sleeves:** a-sleeves\n- **Status:**")
-        with mock.patch.object(refresh, "plan_texts", return_value=[("casual/test", "Test", deck.text, kitted)]):
-            inv = inventory.current()
-            # A change to refresh after (an operation that changed nothing refreshes nothing).
-            changed = inv.with_collection("home", [{"name": "Llanowar Elves", "set": "fdn", "collector_number": "227",
-                                                    "finish": "nonfoil", "quantity": "1"}])
-            after, summary = refresh.in_op(inv, changed, Summary("x"))
-        self.assertEqual(summary.extra["tables"]["skipped"], [{"id": "casual/test", "title": "Test", "why": "kit"}])
-        self.assertEqual(after.deck("casual/test").text, deck.text)
-
-
-class RefreshInOpTests(support.PoolTestCase):
-    """A kind registered with refresh=True gets its deck tables refreshed in the same change."""
-
-    def setUp(self):
-        super().setUp()
-        self.text = support.deck_md(
-            "Test", "idea", "Deck\n2 Llanowar Elves (FDN) 227\n58 Forest\n",
-            table="| Llanowar Elves | 2 | 0 | **2** | ~$1.00 | ~$2.00 | keep this hand note |\n"
-                  "| **Total** | | | **2** | | **~$2.00** | |\n")
-        self.write("decks/casual/test.md", self.text)
-
-        def add(inv, name="Llanowar Elves"):
-            row = {"name": name, "set": "fdn", "collector_number": "227", "finish": "nonfoil", "quantity": "2"}
-            return inv.with_collection("home", [row]), Summary(f"add {name}")
-
-        register("test.add", refresh=True)(add)
-        self.addCleanup(inventory.unregister, "test.add")
-
-    def deck_text(self):
-        return (self.magic / "decks/casual/test.md").read_text(encoding="utf-8")
-
-    def test_the_tables_are_saved_with_the_change(self):
-        self.assertTrue(inventory.refreshes("test.add"))
-        preview, summary = inventory.preview(Op("test.add"))
-        self.assertEqual(summary.extra["tables"]["written"], [{"id": "casual/test", "title": "Test"}])
-        self.assertIn("magic/decks/casual/test.md", changes.changed_paths(inventory.current(), preview))
-        self.assertEqual(self.deck_text(), self.text)                  # a preview writes nothing
-        after, summary = inventory.apply(Op("test.add"), TESTER, "add")
-        self.assertEqual(summary.extra["tables"], {"written": [{"id": "casual/test", "title": "Test"}],
-                                                   "skipped": [], "error": None})
-        self.assertIn("| Llanowar Elves | 2 | 2 | 0 |", self.deck_text())
-        self.assertIn("keep this hand note", self.deck_text())
-        self.assertEqual(after.deck("casual/test").text, self.deck_text())
-
-    def test_refresh_false_skips_it(self):
-        _, summary = inventory.apply(Op("test.add"), TESTER, "add", refresh=False)
-        self.assertNotIn("tables", summary.extra)
-        self.assertEqual(self.deck_text(), self.text)
-
-    def test_a_plan_that_fails_leaves_the_decks_and_saves_the_change(self):
-        after, summary = inventory.apply(Op("test.add", {"name": "Not a real card"}), TESTER, "add")
-        self.assertIn("incomplete card pool", summary.extra["tables"]["error"])
-        self.assertEqual(summary.extra["tables"]["written"], [])
-        self.assertEqual(self.deck_text(), self.text)
-        self.assertEqual([r.text("name") for r in after.collection().rows], ["Not a real card"])
-
-    def test_a_deck_the_operation_changed_itself_is_skipped(self):
-        def both(inv):
-            deck = inv.deck("casual/test")
-            inv = inv.with_deck(deck.replace(text=deck.text + "\nMine.\n"))
-            row = {"name": "Llanowar Elves", "set": "fdn", "collector_number": "227", "finish": "nonfoil",
-                   "quantity": "2"}
-            return inv.with_collection("home", [row]), Summary("both")
-        register("test.both", refresh=True)(both)
-        self.addCleanup(inventory.unregister, "test.both")
-        with mock.patch.object(refresh, "plan_texts",
-                               return_value=[("casual/test", "Test", self.text, self.text + "x")]):
-            _, summary = inventory.apply(Op("test.both"), TESTER, "both")
-        self.assertEqual(summary.extra["tables"]["skipped"], [{"id": "casual/test", "title": "Test", "why": "changed"}])
-        self.assertTrue(self.deck_text().endswith("\nMine.\n"))
 
 
 if __name__ == "__main__":

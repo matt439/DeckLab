@@ -161,7 +161,7 @@ class ReceiptDestinationTests(unittest.TestCase):
           comp.rows[2].ticked=true;comp.decks=[[{id:'casual/later',title:'Later deck mutation',status:'built',waiting:99}]];
           v.comps[1].selected=true;v.comps[1].rows[0].ticked=true;
           finish({received:true,assignments:partial.assignments,remaining:[{id:'cards',kind:'cards',quantity:3}],
-            totals:partial.totals,tables:{written:[],skipped:[],error:null}});await saving;
+            totals:partial.totals});await saving;
           same(calls[1],['/api/receipt/apply',{profile:'matt',preview:token}]);assert(v.done);
           const text=main.textContent;assert(text.includes('1 \u00d7 Alpha'));assert(/not known|unavailable/i.test(text));
           assert(!text.includes('To storage'));assert(!text.includes('Later board mutation'));assert(!text.includes('Later deck mutation'));
@@ -207,13 +207,13 @@ class ReceiptDestinationTests(unittest.TestCase):
           apiWrite=async()=>ready;await previewDelivery(view);let finish;
           apiWrite=()=>new Promise(resolve=>finish=resolve);const saving=applyDelivery(view);
           state.profile={id:'user2',name:'User2'};routeToken++;clear(main).append(el('p',{text:'Another profile'}));
-          state.library={cached:true};closeReceiptSheets();finish({received:true,totals:ready.totals,tables:{written:[],skipped:[],error:null}});
+          state.library={cached:true};closeReceiptSheets();finish({received:true,totals:ready.totals});
           await saving;assert.equal(main.textContent,'Another profile');assert.equal(state.library,null);
           assert(!main.querySelector('.rcpt-where'));assert(!body().includes('Arrival recorded'));assert(!document.body.querySelector('dialog'));
         """)
 
     def test_each_deck_says_ready_to_build_or_still_to_get_from_apply_readiness(self):
-        # E6-S26: apply's readiness, the refreshed tables' Planned counts after the receipt.
+        # E6-S26: apply's readiness, the saved lists' live counts after the receipt.
         self.run_js("""
           const d=delivery(),c=d.components[0];c.checks=[];c.rows=c.rows.slice(0,1);c.rows[0].quantity='4';
           const decks=[{id:'casual/a',title:'Alpha Deck',status:'building',waiting:1},{id:'casual/b',title:'Beta Deck',status:'idea',waiting:1},
@@ -240,7 +240,7 @@ class ReceiptDestinationTests(unittest.TestCase):
     def test_the_recorded_page_draws_readiness_from_the_apply_answer(self):
         self.run_js("""
           tickAll(view);apiWrite=async()=>ready;await previewDelivery(view);
-          apiWrite=async()=>({received:true,totals:ready.totals,tables:{written:[{id:'casual/a',title:'Alpha Deck'}],skipped:[],error:null},
+          apiWrite=async()=>({received:true,totals:ready.totals,
             readiness:{'casual/a':{missing:2,coming:0}}});
           await applyDelivery(view);
           assert(main.textContent.includes('Still 2 to get'),main.textContent);

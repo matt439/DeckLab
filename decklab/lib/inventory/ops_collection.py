@@ -318,7 +318,7 @@ def _rows_word(n):
     return f"{n} row{'' if n == 1 else 's'}"
 
 
-@register("collection.locations", refresh=False)
+@register("collection.locations")
 def bulk_locations(inv, space, keys, sha256, locations_sha256, location, whose=None):
     """Set only exact rows' locations after both reviewed receipts are checked under the lock.
 

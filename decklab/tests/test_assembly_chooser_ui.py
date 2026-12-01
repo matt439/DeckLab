@@ -225,8 +225,8 @@ class AssemblyChooserTests(unittest.TestCase):
           const qty=control(v,'casual/a','quantity:Beta');qty.focus();qty.value='1';qty.fire('change');
           const fresh=control(v,'casual/a','quantity:Beta');assert(fresh!==qty);assert(document.activeElement===fresh);same(v.selected[0].sideboard,{Beta:1});
           fresh.value='4';fresh.fire('change');assert.equal(fresh.value,'1');assert(v.chooser.textContent.includes('whole number from 0 to 3'));
-          const play=control(v,'casual/a','version:owned');play.focus();play.click();assert.equal(v.selected[0].version,'owned');
-          assert(!('sideboard'in v.selected[0]));assert(document.activeElement===control(v,'casual/a','version:owned'));
+          assert(!control(v,'casual/a','version:owned'));
+          const reset=control(v,'casual/a','scope');reset.value='all';reset.fire('change');
           qty.value='0';qty.fire('change');assert(!('sideboard'in v.selected[0]));
           assert.equal(control(v,'casual/a','scope').value,'all');
         """)
@@ -326,20 +326,6 @@ class AssemblyChooserTests(unittest.TestCase):
             assert(!empty.chooserEmpty.hidden);assert(empty.chooserEmpty.isConnected);
             assert.equal(empty.chooserEmpty.querySelector('a').getAttribute('href'),'#/library');
           }
-        """)
-
-    def test_finish_review_list_change_reveals_phone_chooser_after_review_flag_clears(self):
-        self.run_js("""
-          width(true);const data=chooserData();data.completion.review=true;
-          data.completion.decks.forEach(d=>Object.assign(d,{versions:['target','owned'],kit:{editable:false}}));
-          drawAssembly(data,routeToken);await settle();checkCards();await settle();const v=current();
-          const calls=[];mockApi(async(p,b)=>{calls.push([p,b]);return {...data,selections:b.decks};});
-          const pending=packMarkBuilt(v);await settle();assert(v.reviewing);assert.equal(assemblySheets.size,1);
-          const review=[...assemblySheets][0];const list=review.body.querySelectorAll('select').find(n=>n.getAttribute('aria-label')==='Elves: built list');
-          assert(list);list.value='owned';list.fire('change');await pending;await settle();
-          assert(!v.reviewing);assert.equal(assemblySheets.size,0);assert(v.chooserState.sheet);assert(!review.dialog.isConnected);
-          assert.equal(v.selected[0].version,'owned');assert(!control(v,'casual/a','scope').disabled);
-          flushTimers();await settle();same(calls,[['/api/assembly/preview',{decks:[{id:'casual/a',version:'owned'}]}]]);
         """)
 
 

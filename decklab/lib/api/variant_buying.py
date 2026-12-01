@@ -85,7 +85,9 @@ def _recipe(test, added):
     base, variant = test["base"], test["variant"]
     deck_id, version = base["id"], base["version"]
     match = HOME_DECK.fullmatch(deck_id) if isinstance(deck_id, str) else None
-    if match is None or version not in ("target", "owned"):
+    if version == "owned":
+        raise _AvailabilityUnknown("This test used an archived Alternative list.")
+    if match is None or version != "target":
         raise ValueError("Not a saved home deck")
     kind = "commander" if match[1] == "commander" else "constructed"
     if base.get("kind") not in (kind, "casual" if kind == "constructed" else kind):

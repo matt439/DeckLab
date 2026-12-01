@@ -112,15 +112,15 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert.equal(issue.querySelector('a').getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=analysis');
           const partial = readinessPage({unknown_cards:['Mystery Card']});
           assert(showReadiness(partial).children[1].textContent.startsWith('Deck rules are only partly checked'));
-          const missing = readinessPage(); missing.stats = null; missing.version = 'owned';
-          clear(main); location.hash = versionHref(missing, 'owned', {tab: 'analysis'});
+          const missing = readinessPage(); missing.stats = null;
+          clear(main); location.hash = versionHref(missing, 'target', {tab: 'analysis'});
           drawDeck(missing, deckViewOf(parseHash().params));
           const unavailable = panel('analysis').querySelector('.commander-readiness');
           assert(unavailable.children[1].textContent.startsWith('Commander checks are unavailable'));
           assert(summaryText(unavailable).includes('Declared bracket aimBracket 2Detected minimumUnknown'));
           const check = unavailable.querySelector('a');
           assert.equal(check.textContent, 'Review rules');
-          assert.equal(check.getAttribute('href'), '#/deck?id=commander%2Ftest&v=owned&tab=analysis');
+          assert.equal(check.getAttribute('href'), '#/deck?id=commander%2Ftest&v=target&tab=analysis');
           check.click();
           assert.equal(tab('analysis').getAttribute('aria-selected'), 'true');
           assert.equal(document.activeElement, panel('analysis').querySelector('#sec-stats'));
@@ -360,7 +360,7 @@ class CommanderReadinessUiTests(unittest.TestCase):
           const planned = readinessPage({minimum:3,game_changers:[{name:'Bolt',qty:1}]});
           planned.owned = null;  // the list's checks remain visible without inventory permission
           assert(showReadiness(planned).querySelector('details').textContent.includes('Game Changers: Bolt'));
-          const now = readinessPage(); now.version = 'owned';
+          const now = readinessPage();
           assert(showReadiness(now).querySelector('details').textContent.includes('Game Changers: none found'));
           assert.equal(commanderReadiness(makePage()),null);
           assert.equal(showReadiness(makePage()),null);

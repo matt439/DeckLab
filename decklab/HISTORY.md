@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## One editable decklist and live availability (2026-12-01)
+
+Edit the saved list or compare a proposed change in the editor. On **Cards**, an older deck’s **Archived Alternative list** preserves the cards and substitution notes for its own collection. Public deck readers can see the archived cards and the substitution notes previously shared in the current write-up. History keeps the archive for each saved revision, with raw comments and earlier notes restricted to the deck’s collection. **Help → Your deck drafts** recovers a profile’s earlier unsaved Alternative changes. An older box inferred from the Alternative list keeps its reserved cards and its provisional status until the collector checks or repacks it.
+
+Cards and the library read availability from the current pool. Imports, loans, orders and deliveries can change what a deck needs without changing its saved revision. A partial receipt can proceed even when an unrelated deck has no availability table. Members of the deck’s own collection can read the original handwritten notes and dated prices in **Cards → Archived availability table** or in a saved revision in History. [Deck evaluation](design/product-simplification.md#3-put-deck-evaluation-on-the-deck)
+
 ## Evaluate a deck and compare a proposed edit (2026-12-01)
 
 Open **Cards** for the saved list, notes, availability and **Build deck / Review box**. Open **Analysis** to check the list’s rules, mana, draw and interaction, or to test it against opponents. An empty collection can run the same deck-quality checks as a stocked one. Analysis keeps the opening-hand and land-drop estimates. The manual mulligan, category-timing and one-basic-land drills have been retired.

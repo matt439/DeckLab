@@ -17,13 +17,13 @@ class DeckExportUiTests(unittest.TestCase):
           const dialog=document.querySelector('dialog[open]');assert(dialog);assert.equal(dialog.querySelector('textarea').value,expected);
         ''')
 
-    def test_export_groups_name_the_list_and_a_stale_dialog_cannot_copy(self):
+    def test_export_groups_and_a_stale_dialog_cannot_copy(self):
         self.run_js(r'''
-          const data=makePage();data.version='owned';location.hash='#/deck?id=casual%2Ftest&v=owned';drawDeck(data);
+          const data=makePage();location.hash=deckHref(data.summary.id);drawDeck(data);
           const item=deckMoreItems(data).find(item=>item?.label==='Export & print');assert(item);item.onclick();
           const dialog=document.querySelector('dialog[open]');
           same(dialog.querySelectorAll('h3').map(h=>h.textContent),
-            ['Decklist · Alternative list','Play sheet · Alternative list','Missing cards · Planned list']);
+            ['Decklist','Play sheet','Missing cards']);
           const chosen=buttonText(dialog,'Copy with categories'), copies=buttonText(dialog,'Copy decklist');
           const calls=[];copyDeck=(...args)=>calls.push(args);chosen.click();assert.equal(calls.length,1);same(calls[0][1],{categories:true});
           state.profile={id:'user2',space:'user2'};chosen.click();assert.equal(calls.length,1);

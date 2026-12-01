@@ -22,7 +22,7 @@ function showAssembly(params, token) {
   if (returning && (returning.hash !== hash || returning.profile !== profile)) packProductReviewReturn = null;
   const query = new URLSearchParams();
   const id = params.get("deck") || params.get("id");
-  if (id) { query.set("deck", id); query.set("version", params.get("version") || "target"); }
+  if (id) { query.set("deck", id); query.set("version", "target"); }
   const selectedIds = !id && params.get("decks") ? params.get("decks").split(",", PACK_MAX) : [];
   return load([`/api/assembly?${query}`, "/api/assembly/checklist"], token, ([data, record]) => {
     if (token !== routeToken || profile !== state.profile?.id || hash !== location.hash) return;
@@ -93,7 +93,7 @@ function drawAssembly(data, token, initialRecipe = null, returningFromProduct = 
   view.chooserSlot = el("div", { class: "pack-chooser-slot" }, view.chooserRail);
   view.planMain = el("div", { class: "pack-main" }, view.chooserEntry, view.chooserEmpty, view.messageSlot, view.progressNote, view.sortControl, view.results);
   add(view.root, [
-    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id, parseHash().params.get("version")), fromDeck.title || "The deck"] : ["#/collection", "Collection"],
+    pageHead({ crumb: fromDeck ? [deckHref(fromDeck.id), fromDeck.title || "The deck"] : ["#/collection", "Collection"],
       title: fromDeck ? (data.decks[0]?.completion?.status === "built" ? "Review box" : "Build deck") : routeH1("assembly"),
       badge: fromDeck ? null : accessoryThumb({ kind: "deck_box", name: "Deck box" }, 40),
       description: fromDeck ? null : "Each physical copy goes into one deck." }),
@@ -120,7 +120,7 @@ function assemblyActive(view) {
   return view.token === routeToken && view.profile === state.profile?.id && view.root.isConnected;
 }
 
-/** The checklist of decks, grouped by status, each with its list (planned or play-now) once it's chosen. */
+/** The checklist of decks, grouped by status, each with any sideboard choices. */
 function drawPackPicks(view) {
   const presentation = packChooserBeforeDraw(view);
   clear(view.picks);
@@ -147,12 +147,7 @@ function drawPackPicks(view) {
           }
           packChanged(view);
         } });
-      const versions = picked && (choice.versions || []).length > 1
-        ? el("div", { class: "segmented pack-version", role: "group", "aria-label": `${choice.title}: which list` },
-          choice.versions.map(v => el("button", { type: "button", "aria-pressed": String(picked.version === v), text: listName(v),
-            "data-pack-id": choice.id, "data-pack-control": `version:${v}`,
-            onclick: event => packChooseVersion(view, picked, v, event.currentTarget) }))) : null;
-      return el("li", {}, el("label", { class: "choice" }, box, el("span", { text: choice.title })), versions,
+      return el("li", {}, el("label", { class: "choice" }, box, el("span", { text: choice.title })),
         packSideboardChoice(view, choice, picked));
     }));
     // Ideas and products are folded until one of them is chosen.
@@ -768,15 +763,14 @@ function packCompletion(view, data) {
     "aria-describedby": message.id, onclick: event => packFinishClick(view, event.currentTarget) }) : null;
   view.finish = { message, error, button, label, data };
   packFinishError(view);
-  if (!count && !view.finishError && !data.buildWarnings?.length && !data.tableRefreshError) return null;
+  if (!count && !view.finishError && !data.buildWarnings?.length) return null;
   return el("section", { class: "panel pack-completion" }, el("h2", { text: "Finish building" }),
     count ? el("p", { class: "sub", text: "Marking built records the cards now in each box and reserves them for these decks: "
       + completion.decks.map(d => {
         const scope = data.decks.find(deck => deck.id === d.id)?.build_scope;
         return `${d.title} (${listName(d.version)}${scope ? `; ${scope.label}` : ""})`;
       }).join(", ") + "." }) : null,
-    warningsBox(data.buildWarnings || [], "Built, with notes"),
-    data.tableRefreshError ? tablesLaterNote("Some availability tables could not be updated.") : null, error);
+    warningsBox(data.buildWarnings || [], "Built, with notes"), error);
 }
 
 function packFinishError(view) {
@@ -837,9 +831,7 @@ async function packMarkBuilt(view) {
     packSaving(view, false);
     const updated = answer.plan;
     // Keep the checked checklist in sight; a fresh allocation would make those completed pulls disappear.
-    const buildWarnings = [...(answer.warnings || [])];
-    if (answer.tables?.error) buildWarnings.push(`The decks were marked built, but their availability tables could not be updated: ${answer.tables.error}`);
-    const kept = { ...data, completion: updated.completion, buildWarnings, tableRefreshError: !!answer.tables?.error,
+    const kept = { ...data, completion: updated.completion, buildWarnings: answer.warnings || [],
       box_check_cards: updated.box_check_cards, take_along: updated.take_along,
       decks: data.decks.map(deck => {
         const saved = updated.decks.find(d => d.id === deck.id);

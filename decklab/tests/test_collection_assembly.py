@@ -278,7 +278,7 @@ class AssemblyTests(PreparationCase):
     def test_duplicate_lists_cannot_release_allocations_twice(self):
         self.deck("a", "A", "building", "Deck\n1 Llanowar Elves\n", owned="Deck\n1 Elvish Mystic\n")
         with self.assertRaises(ApiError) as caught:
-            self.preview(("a", "target"), ("a", "owned"))
+            self.preview(("a", "target"), ("a", "target"))
         self.assertEqual(caught.exception.status, 400)
 
     def test_unknown_card_never_means_ready(self):
@@ -359,13 +359,9 @@ class AccessoryKitTests(PreparationCase):
     def test_a_linked_deck_counts_the_selected_version(self):
         self.sleeved("a", "katana-black", target="Deck\n24 Forest\n", owned="Deck\n12 Forest\n",
                      built_version="target")
-        deck = self.preview(("a", "owned"))["decks"][0]
-        self.assertEqual(deck["sleeves"], "KMC Katana (Black)")
-        self.assertEqual(deck["sleeves_need"], 12)
-        self.assertEqual((deck["kit"]["need"], deck["kit"]["short"], deck["kit"]["spare"]), (12, 0, 8))
-        self.assertEqual(deck["kit"]["deck_box"]["label"], "Ultimate Guard Boulder 100+ (black)")
-        self.assertNotIn("need", deck)          # card counts stay internal, as before
         deck = self.preview(("a", "target"))["decks"][0]
+        self.assertEqual(deck["sleeves"], "KMC Katana (Black)")
+        self.assertEqual(deck["kit"]["deck_box"]["label"], "Ultimate Guard Boulder 100+ (black)")
         self.assertEqual((deck["sleeves_need"], deck["kit"]["short"]), (24, 4))
         self.assertTrue(deck["kit"]["warnings"][0].startswith("Not enough sleeves: this deck needs 24"))
 
@@ -469,7 +465,7 @@ class AssemblyTokenTests(PreparationCase):
 
     def test_each_deck_has_its_tokens_for_the_selected_version(self):
         self.order()
-        result = self.preview(("a", "target"), ("c", "owned"))
+        result = self.preview(("a", "target"), ("c", "target"))
         inv, (inc, _) = tokens.read(), tokens.incoming()
         first, second = result["decks"]
         pictures = ("img", "back_img", "example_art")       # the tiles', assembly_tokens.with_pictures
@@ -482,7 +478,9 @@ class AssemblyTokenTests(PreparationCase):
         # E4-S29 retains counter/dice estimates alongside the selected list's token metadata.
         self.assertEqual(undecorated, expected)
         self.assertTrue(all(len(need["packing_key"]) == 64 for need in first["tokens"]["needs"]))
-        self.assertEqual([n["name"] for n in second["tokens"]["needs"]], ["Rabbit"])     # the owned-only list
+        needs = {n["name"] for n in second["tokens"]["needs"]}
+        self.assertIn("Fish", needs)     # Fountainport on the current list
+        self.assertNotIn("Rabbit", needs)     # Hare Apparent appears only in the archive
         insect = next(n for n in first["tokens"]["needs"] if n["key"] == INSECT)
         self.assertEqual(insect["state"], "differs")
         json.dumps(result, allow_nan=False)

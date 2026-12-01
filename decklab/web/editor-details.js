@@ -90,16 +90,11 @@ function drawDetails() {
     oninput: (e) => { f.archetype = e.target.value; changed({ list: false }); } });
   rest.append(el("label", { class: "field field-wide", for: "f-archetype" }, el("span", { text: "Archetype" }), archetype));
   if (fieldOffered("built_version")) {
-    if (strayBuiltVersion()) {
-      // Written by hand on a deck that isn't built: it can only go.
-      const was = ed.base.fields.built_version;
-      rest.append(choiceField("built_version", "Built version",
-        [[was, `Keep “${fieldValueWords("built_version", was)}”`], [null, "Remove it"]],
-        "Only a built deck has a Built version."));
-    } else {
-      rest.append(choiceField("built_version", "Built version",
-        [["target", listName("target")], ["owned", listName("owned")]]));
-    }
+    // Written by hand on a deck that isn't built: it can only go.
+    const was = ed.base.fields.built_version;
+    rest.append(choiceField("built_version", "Built version",
+      [[was, `Keep “${fieldValueWords("built_version", was)}”`], [null, "Remove it"]],
+      "Only a built deck has a Built version."));
   }
   if (!ed.readOnly && ed.playerKitRows === null) {
     rest.append(el("div", {class: "field field-wide"},

@@ -555,9 +555,7 @@ function scrollBehaviour() {
   return typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 }
 
-/* The two lists a deck can have, in all of the page's wording (decision 2 of the review). The deck text's own
-headings ("## Decklist", "### Substitute version (owned and incoming cards)") and the version keys (target,
-owned) don't change. */
+/* Current deck plans and older recorded lists share these names in history, boxes and simulation evidence. */
 const LIST_NAME = { target: "Planned list", owned: "Alternative list" };
 
 /** The name for a saved list version; lower: "planned list", inside a sentence. */

@@ -156,6 +156,17 @@ Deck
         self.assertEqual(self.core.runs, [])
         self.assertNotIn("private", json.dumps(answer))
 
+    def test_current_deck_keeps_a_receipt_from_the_retired_list(self):
+        saved = self.saved()
+        saved["view"]["decks"]["baseline"]["version"] = "owned"
+        with self.as_():
+            listed = page.check_view(BASE)
+            opened = page.check_view(BASE, opponent=OTHER, test=saved["id"])
+        for answer in (listed, opened):
+            self.assertEqual(answer["result"]["decks"]["baseline"]["version"], "owned")
+            self.assertFalse(answer["result"]["current"])
+            self.assertTrue(all(row["version"] == "target" for row in answer["choices"]))
+
     def test_hidden_decks_are_missing_before_readiness_and_simulation_permissions(self):
         self.core.ready = False
         for fn, args in ((page.check_view, (BASE, "target", MEMBER)),

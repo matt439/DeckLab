@@ -75,10 +75,10 @@ class DeckReplacementsUiTests(unittest.TestCase):
           // Asked once per list on screen: drawing the tab again uses the same answer.
           draw(page); await settle();
           same(asked().length, 1);
-          // The Play-now list asks for its own.
+          // Historical alternatives cannot open a new proposed edit.
           const owned = makePage(); owned.version = 'owned';
           draw(owned); await settle();
-          same(asked().at(-1), '/api/deck/replacements?id=casual%2Ftest&version=owned&card=Bolt');
+          same(asked().length, 1); same(boxes().length, 0);
           // A card on the way says so; none fitting says what it looked for.
           replacements.candidates[0].here = 0; replacements.more = 0;
           draw(makePage()); await settle();

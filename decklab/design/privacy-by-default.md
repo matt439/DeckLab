@@ -14,6 +14,7 @@ Nobody sees another space's data unless that space has made it public.
 
 - **Spaces.** Home is one space, shared by Matt and User1. Each member (User5, User2, User3 and User4) has their own, on the same template (MT §1).
 - **Equipment.** Each collection owns its sleeves, boxes, playmats and pictures. The home collector’s kit starts private after conversion. Publishing the former individual or shared kit does not publish the collection’s kit. [One-collector conversion](product-simplification.md#start-with-one-collector)
+- **Archived deck records.** A public deck includes its archived Alternative cards and any substitution prose the current write-up previously displayed. Raw list comments, additional notes after the Alternative heading and archived availability tables stay with the deck’s own collection, even when inventory is public. Older revisions expose only the parsed Alternative cards. A profile’s unsaved changes are available only in its own draft recovery. [Deck evaluation](product-simplification.md#3-put-deck-evaluation-on-the-deck)
 - **What "public" means.** Public items give **read-only** access to every signed-in profile, including future members, and to visitors on the home listener without a chosen profile. Remote readers sign in through Cloudflare Access. Only the owner can change a switch. The home collector controls publication for the household collection. The open-internet, share link and sign-up exclusions still apply.
 - **The admin role doesn't open anything.**
   - Matt reads User2's collection only if User2 made it public.
@@ -317,7 +318,7 @@ The command line can still do all of it.
 
 - **Read another space.** User5's, User2's, User3's or User4's collection, tokens, decks, games, Activity rows, Forge results and runs are hidden until that person makes them public. Matt can still stop their runs, but sees them only as "a run of one of User2's decks". Visits names their decks as "one of User2's decks".
 - **Write to another space, even a public one.** That means fixing their collection or tokens, importing for them, using **Add a precon** in their space (`journeys.md:233`'s onboarding step), making, editing or deleting their decks, updating their tables, and recording a game for them.
-  - Claude still can: `collection merge --space`, `tokens add --space`, `deck new --space`, `deck push` and `deck tables`.
+  - Claude still can: `collection merge --space`, `tokens add --space`, `deck new --space` and `deck push`.
   - A precon needs a new command, `python -m decklab.db collection add-precon CODE --space S` (E10-S36). Without it, adding a precon for a space member means MTGJSON, then `collection merge`, then `deck new` by hand.
 - **Pick a member on the home network's "Who are you?".** Members sign in through decklab.example.com, from home too.
 - **Use the API from another LAN device, or from his own browser before picking a profile.** Both see only what is public. Scripts on the PC send `X-Deck-Lab-Script: 1`.
@@ -347,7 +348,7 @@ MT sets out eleven more, A to K. Matt accepted all of them as recommended. In sh
 - **A. Fine-grained:** one switch per list (collection, decks, games, each owner's accessories); per-deck public is a later `could` (E10-S41).
 - **B. Wording:** Public and Private everywhere, never "visible to the family".
 - **C. The profile roster:** a viewer sees only their own profile and profiles whose space has something public (the admin's display name excepted). No answer names a space the viewer can't see (E10-S38).
-- **D. Relayed requests:** Matt passing on User5's request counts as the owner asking, for upkeep only (merges, `add-precon`, table refreshes). Claude reports counts and "done", never contents, and never flips a member's switches. This narrows decision 3.
+- **D. Relayed requests:** Matt passing on User5's request counts as the owner asking, for upkeep only (merges and `add-precon`). Claude reports counts and "done", never contents, and never flips a member's switches. This narrows decision 3.
 - **E. Visits:** kept; User5's invite says so.
 - **F. Simulations wording:** members see only the mode and a reason without names (E10-S34).
 - **G. Mixed Game-log records:** each side edits only its own side; the result and notes stay with the recording space; a sideboard plan belongs only to its deck's space; naming an opponent deck needs it public or the viewer's own (E10-S32).

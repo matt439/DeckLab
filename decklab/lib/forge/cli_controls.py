@@ -22,7 +22,7 @@ def variant_control(args):
         raise shared._CliError("--opponents limits --field only.")
     if args.results_dir is not None and not shared.Path(args.results_dir).is_dir():
         raise shared._CliError(f"There's no folder called {args.results_dir}.")
-    base = shared._cli_entry(args.deck, args.owned)
+    base = shared._cli_entry(args.deck, False)
     cards = base["cards"] if placebo else cli_evaluate._variant_cards(base, args)
     if size and shared.lists._list_text(cards, base["kind"])[2] == base["card_count"]:
         args.size_change = False
@@ -31,7 +31,7 @@ def variant_control(args):
     if sample:
         against, field_options = cli_evaluate._gauntlet_against(base, sample, args.deck)
     else:
-        against = "field" if args.field else shared._cli_entry(args.against, args.owned_b)
+        against = "field" if args.field else shared._cli_entry(args.against, False)
     opponents = [value.strip() for value in args.opponents.split(",") if value.strip()] if args.opponents else None
     mode = "quick" if args.quick else args.games
     options = {"by": args.by, "results_dir": args.results_dir, "local": args.local,

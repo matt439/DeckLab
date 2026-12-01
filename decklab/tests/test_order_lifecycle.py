@@ -50,7 +50,7 @@ class _Lifecycle:
         self.assertEqual(after.product("precon"), before.product("precon"))
         self.assertFalse(summary.extra["queue"]["known"])
         self.assertTrue(summary.extra["queue"]["warnings"])
-        self.assertIsNone(summary.extra["tables"]["error"])
+        self.assertNotIn("tables", summary.extra)
         with inventory.pinned(after):
             supply = pool.load_pool()
             self.assertEqual(sum(qty for _, qty in supply.on_the_way["Elvish Mystic"]), incoming - 1)
@@ -97,8 +97,8 @@ class _Lifecycle:
         self.assertEqual(after.collection("home"), before.collection("home"))
         self.assertEqual(after.token_set("home"), before.token_set("home"))
         self.assertIsNotNone(after.order("2026-10-01-shop"))
-        self.assertIn("casual/queue", [row["id"] for row in summary.extra["tables"]["written"]])
-        self.assertIsNone(summary.extra["tables"]["error"])
+        self.assertEqual(after.decks, before.decks)
+        self.assertNotIn("tables", summary.extra)
         with inventory.pinned(after):
             with mock.patch.object(purchases.config, "REPO", self.root):
                 self.assertFalse(purchases.overview()["warnings"])
@@ -180,7 +180,7 @@ class PgLifecycleTests(_Lifecycle, db_support.DbTestCase):
         self.backend = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.start(case)
 
-    def test_persisted_ledger_removal_is_one_audit_with_tables_and_queue_and_rolls_back_together(self):
+    def test_persisted_ledger_removal_and_queue_restore_roll_back_together(self):
         from decklab.lib.inventory import pg
         self.add()
         before = self.load()
@@ -199,14 +199,14 @@ class PgLifecycleTests(_Lifecycle, db_support.DbTestCase):
         self.assertEqual(files.render(self.load(), decks=True), files.render(before, decks=True))
         after, summary = self.op("order.remove", order=OID, reason="Duplicate")
         self.assertIsNone(after.order(OID))
-        self.assertEqual(after.decks["casual/queue"].revision, before.decks["casual/queue"].revision + 1)
+        self.assertEqual(after.decks["casual/queue"].revision, before.decks["casual/queue"].revision)
         with self.connect() as connection:
             self.assertEqual(connection.execute("select count(*) from audit.change_set").fetchone()[0], count + 1)
             changed = {row[0] for row in connection.execute(
                 "select table_name from audit.row_change where change_set_id = (select max(id) from audit.change_set)")}
-        self.assertTrue({"purchase_order", "order_component", "order_card_item", "watchlist_item", "deck"} <= changed,
+        self.assertTrue({"purchase_order", "order_component", "order_card_item", "watchlist_item"} <= changed,
                         changed)
-        self.assertIsNone(summary.extra["tables"]["error"])
+        self.assertNotIn("tables", summary.extra)
 
 
 if __name__ == "__main__":

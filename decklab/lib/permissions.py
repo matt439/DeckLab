@@ -7,7 +7,7 @@ Trusted local scripts have the operator access described in api/guard.py.
 """
 HOME = "home"
 
-DECK_ACTIONS = ("deck.edit", "tables.update")
+DECK_ACTIONS = ("deck.edit",)
 SPACE_ACTIONS = ("collection.edit", "tokens.edit", "storage.edit")
 OWN_ACTIONS = ("wishlist.edit", "settings.edit")
 ADMIN_ACTIONS = ("receipts.apply", "products.edit", "orders.edit", "postage.edit", "pricing.edit")

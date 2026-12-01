@@ -805,7 +805,7 @@ function muRankingContent(host, entry, format) {
   if (!rows.length && !answer.error && !entry.error) host.append(emptyBox("There are no current lists of this format to rank.",
     host.openPlay && runsAllowed() ? el("button", { type: "button", class: "btn", "data-run": true, text: "Simulate a 1v1 matchup", onclick: () => host.openPlay() }) : null));
   host.append(el("details", { class: "more" }, el("summary", { text: "How rankings are worked out" }),
-    el("p", { text: "The field uses the selected planned or alternative list for each deck, with its saved additions and exclusions. " +
+    el("p", { text: "The field uses the current list for each deck, with its saved additions and exclusions. " +
       "A rating estimates its win rate against an average current field list in the same group, balanced for who starts. " +
       "Rank ranges show how uncertain the order is. Forge's AI is not a promise about a real game." }),
     answer.notes?.length ? el("ul", {}, answer.notes.map(text => el("li", { text }))) : null));
@@ -820,16 +820,12 @@ function deckPicker(n, library, onChange) {
   const decks = playableDecks(library);
   const halves = library.halves || [];
   const select = el("select", { id: `pick-${n}`, onchange: () => { syncParts(); onChange(); } });
-  const versionButtons = ["target", "owned"].map((v) => el("button", { type: "button", text: listName(v),
-    onclick: () => { version = v; syncParts(); onChange(); } }));
-  const versionRow = el("div", { class: "segmented", role: "group", "aria-label": `Deck ${n}: which list` }, versionButtons);
   const half = (which, i) => el("select", { id: `pick-${n}-${which}`, onchange: () => onChange() },
     halves.map((h, k) => el("option", { value: h.id, text: h.title, selected: k === i })));
   const halfA = half("a", 0), halfB = half("b", 1);
   const pair = el("div", { class: "mu-pair" },
     el("label", { class: "field", for: halfA.id }, el("span", { text: "First half" }), halfA),
     el("label", { class: "field", for: halfB.id }, el("span", { text: "Second half" }), halfB));
-  let version = "target";
   let only = null;          // true: Commander decks only; false: no Commander decks; null: any
   let preferred = new Set();
 
@@ -869,18 +865,12 @@ function deckPicker(n, library, onChange) {
     syncParts();
     return kept;
   }
-  function current() { return decks.find((d) => d.id === select.value) || null; }
   function syncParts() {
-    const d = current();
-    const both = !!d && (d.versions || []).length > 1;
-    if (!both) version = "target";
-    versionRow.hidden = !both;
-    versionButtons.forEach((b, i) => b.setAttribute("aria-pressed", String(["target", "owned"][i] === version)));
     pair.hidden = select.value !== "pairing";
   }
   const node = el("fieldset", { class: "mu-pick" },
     el("legend", { text: `Deck ${n}` }),
-    el("label", { class: "sr-only", for: select.id, text: `Deck ${n}` }), select, versionRow, pair);
+    el("label", { class: "sr-only", for: select.id, text: `Deck ${n}` }), select, pair);
   fill();
   return {
     node,
@@ -891,7 +881,7 @@ function deckPicker(n, library, onChange) {
       preferred = new Set(usual.filter(id => id !== avoid));
       if (!fill()) this.other(avoid);
     },
-    set(id, v) {
+    set(id) {
       id = decks.find(deck => deck.id === id || deck.aliases?.includes(id))?.id || id;
       const parts = pairingChoice(id) && pairingHalves(id);
       if (id && [...select.options].some(o => o.value === id)) {
@@ -905,7 +895,6 @@ function deckPicker(n, library, onChange) {
           halfB.value = find(y).id;
         }
       }
-      version = v === "owned" ? "owned" : "target";
       syncParts();
     },
     /** Pick the first deck that isn't this one (deck 2's starting choice). */
@@ -923,9 +912,9 @@ function deckPicker(n, library, onChange) {
         return { id: pairingId(halfA.value, halfB.value), version: "target",
           title: `${title(halfA.value)} + ${title(halfB.value)}`, commander: false };
       }
-      const d = current();
+      const d = decks.find(deck => deck.id === select.value);
       if (!d) return { problem: `Pick deck ${n}.` };
-      return { id: d.id, version, title: d.title, commander: isCommanderDeck(d) };
+      return { id: d.id, version: "target", title: d.title, commander: isCommanderDeck(d) };
     },
   };
 }

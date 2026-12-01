@@ -117,7 +117,8 @@ async function deckCards(review, page, result) {
   await sheet.getByRole('heading', {name: 'Substitute cards for Harmonize'}).waitFor();
   assert.match(await sheet.innerText(), /1 free/);
   assert.match(await sheet.innerText(), /1 on the way/);
-  assert.match(await sheet.locator('a[href*="swap="]').getAttribute('href'), /v=owned/);
+  const propose = sheet.getByRole('link', {name: 'Propose a substitute'});
+  assert.equal(new URLSearchParams((await propose.getAttribute('href')).split('?')[1]).get('v'), 'target');
   await capture(review, page, result, 'substitute-choice');
   await page.keyboard.press('Escape');
   await rows.filter({hasText: 'SFT 99'}).getByRole('button', {name: '2 substitutes for Harmonize'}).click();

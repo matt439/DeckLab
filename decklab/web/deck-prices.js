@@ -4,7 +4,7 @@
 
 
 /** The price table (the owned-vs-needed numbers): folded behind one line, "Price table: 32 missing, about
- * A$40.26 at the cheapest printings", or the on-the-way copies; just "Nothing to buy" when all are here. Then the table being out of date,
+ * A$40.26 at the cheapest printings", or the on-the-way copies; just "Nothing to buy" when all are here. Below it,
  * the cards other decks hold, names that aren't Scryfall's and the collection's warnings. null when the
  * answer has no "owned" at all: the server leaves it out for a visitor who may not see the collection. */
 function ownedSection(data) {

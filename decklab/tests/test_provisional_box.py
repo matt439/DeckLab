@@ -3,6 +3,7 @@ import json
 
 from decklab.lib import access, decks, inventory, pool
 from decklab.lib.api import deck_page, editor, saving
+from decklab.lib.api.common import ApiError
 from decklab.lib.decks import assembled, printings, standins
 from decklab.lib.state import Actor
 from decklab.tests.test_assembly_completion import TABLE
@@ -73,15 +74,16 @@ class ProvisionalBoxTests(BoxCheckCase):
         self.assertFalse(owned.get("provisional_box"))
         self.assertTrue(owned["availability_confirmed"])
 
-    def test_checking_and_saving_a_new_alternative_preserves_the_original_planned_box(self):
+    def test_refusing_a_new_alternative_preserves_the_original_planned_box(self):
         self.deck("a", "A", "built", PLANNED, table=TABLE)
         record = self.record()
         draft = json.dumps({"id": record.id, "sha256": record.sha256, "profile": "matt",
                             "lists": {"owned": {"Deck": [{"name": MYSTIC, "qty": 2}]}}})
-        self.assertTrue(editor.check_draft(draft)["ok"])
+        for action in (editor.check_draft, saving.save_deck):
+            with self.assertRaisesRegex(ApiError, "read-only"):
+                action(draft)
         self.assertEqual(self.record().sha256, record.sha256)
-        self.assertTrue(saving.save_deck(draft)["changed"])
-        self.assertEqual(self.parsed().owned["Deck"][0].name, MYSTIC)
+        self.assertIsNone(self.parsed().owned)
         self.assertEqual(assembled.sections(self.parsed()), decks.parse_decklist(PLANNED))
         self.assertEqual(self.holdings(), {"casual/a": {ELF: 4}})
         self.assertFalse(self.availability().get("provisional_box"))

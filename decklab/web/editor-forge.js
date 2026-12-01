@@ -5,7 +5,7 @@
 
 function editorSavedForgeFingerprint(ed) {
   const sha = ed?.view?.forge_lists?.[ed.version];
-  return ed?.mode === "edit" && !ed.quick && ed.hasFileList && !ed.starting
+  return ed?.mode === "edit" && !ed.quick && ed.hasFileList
     && ed.view?.lists?.[ed.version] != null && typeof ed.view.sha256 === "string"
     && /^[a-f0-9]{64}$/.test(ed.view.sha256) && typeof sha === "string" && /^[a-f0-9]{64}$/.test(sha) ? sha : null;
 }

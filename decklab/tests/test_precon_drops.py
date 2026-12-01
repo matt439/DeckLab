@@ -59,7 +59,7 @@ class DropTests(test_precons.PreconTestCase):
         self.assertTrue(answer["cards_only"])
         self.assertIsNone(answer["deck"])
         self.assertEqual(answer["collection"]["added"], {"cards": 4, "rows": 2})
-        self.assertIn("stale_tables", answer)
+        self.assertNotIn("stale_tables", answer)
         self.assertEqual(answer["trials"], [])
         self.assertEqual(self.writes_made(), 1)
         self.assertEqual(inventory.current().decks, before_decks)
@@ -170,7 +170,7 @@ class DropUiTests(unittest.TestCase):
             deck:{file:'Drop_SLD',name:'Fixture drop',code:'sld',type:'Secret Lair Drop'},
             bonus_import:{source_sha256:'d'.repeat(64),rows:[{source_row:1,qty:1,words:'Fixture bonus (SLD 1, foil)',
               owned:0,selected:true,problem:null}]},...extra});
-          const dropAnswer=extra=>({cards_only:true,deck:null,collection:{added:{rows:1,cards:4}},stale_tables:[],trials:[],...extra});
+          const dropAnswer=extra=>({cards_only:true,deck:null,collection:{added:{rows:1,cards:4}},trials:[],...extra});
         ''' + scenario)
 
     def test_cards_only_preview_and_success_never_navigate_to_or_construct_a_deck(self):

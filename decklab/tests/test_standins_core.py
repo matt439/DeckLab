@@ -60,15 +60,14 @@ class StandInCase(PreparationCase):
 
 
 class StandInHeaderTests(StandInCase):
-    def test_generic_header_and_table_edits_preserve_recipe_and_logical_lists(self):
+    def test_generic_header_edits_preserve_recipe_archived_table_and_lists(self):
         self.deck("a", "A", "building", "Deck\n2 Llanowar Elves (FDN) 227\n20 Forest\n\n"
                   "Sideboard\n1 Pick Your Poison\n", owned="Deck\n1 Llanowar Elves\n20 Forest\n",
                   table="| Llanowar Elves | 2 | 0 | **2** | | | keep this note |\n"
                         "| Pick Your Poison | 1 | 0 | **1** | | | |\n"
                         "| **Total to buy** | | | **3** | | | |\n")
         recipe = {"target": [mapping()], "owned": [mapping(marker=None)], "built": None}
-        # Unknown headers keep their formatting through the ordinary editor and
-        # table refresh, even if the JSON was not written by set_stand_ins.
+        # Unknown headers keep their formatting even if set_stand_ins did not write the JSON.
         header = "- **Stand-ins:** " + json.dumps(recipe, separators=(", ", ": "))
         path = self.magic / "decks/casual/a.md"
         self.write("decks/casual/a.md", path.read_text(encoding="utf-8").replace(
@@ -77,7 +76,6 @@ class StandInHeaderTests(StandInCase):
         lists = copy.deepcopy((before.target, before.owned))
 
         decks.set_player(before, "user")
-        decks.set_table(before, *pool.deck_table(before, prices=False))
         rendered = decks.render_deck_file(before)
         after = decks.parse_deck(rendered.encode("utf-8"), "a", "casual")
 

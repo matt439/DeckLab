@@ -300,8 +300,7 @@ SANDBOX = "the test sandbox"
 PORTED = {
     # A: the pool, the product decks, Shopping, the Forge field, the collection and other pages.
     "pools", "printing_counts", "read_status", "list_decks", "beginner_box_pairings", "load_deck",
-    "owned_vs_needed", "owned_vs_needed_priced", "deck_table", "deck_table_priced", "stale_tables",
-    "plan_refresh", "purchases", "field", "collection", "decks_index", "printings",
+    "owned_vs_needed", "owned_vs_needed_priced", "purchases", "field", "collection", "decks_index", "printings",
     "wishlist_view",
     # B: the token cards and the decks' token needs.
     "tokens",
@@ -323,7 +322,12 @@ def load_golden(name, adapted=False):
     from decklab.tests import golden_packing
     expected = expected_p4(json.loads(golden_path(name, adapted).read_text(encoding="utf-8")))
     golden_packing.collection_ownership(expected)
+    # These outputs from the former maintenance commands have no reader now.
+    for field in ("deck_table", "deck_table_priced", "stale_tables", "plan_refresh", "refresh_plan", "receipt_refresh_plan"):
+        expected.pop(field, None)
     for view in [expected, *(expected.get("by_viewer") or {}).values()]:
+        if name == SANDBOX:
+            _sandbox_alternative_archive(view)
         # The old home pools hold intact products and just one ordinary box, Elves,
         # whose only list is Planned. None relies on an inferred Alternative list.
         for holder in view.get("pools", {}).get("home", {}).get("in_use", []):
@@ -331,8 +335,10 @@ def load_golden(name, adapted=False):
                     and holder["id"] == "casual/elves" and holder["why"] == "built"):
                 holder.setdefault("provisional", False)
         for page in (view.get("deck_view") or {}).values():
-            if not isinstance(page, dict):
+            if not isinstance(page, dict) or "summary" not in page:
                 continue
+            page.pop("table", None)
+            page.setdefault("legacy_alternative", None)
             owned = page.get("owned")
             if isinstance(owned, dict):
                 owned.setdefault("availability_confirmed", not owned.get("warnings") and not owned.get("unresolved"))
@@ -353,6 +359,29 @@ def load_golden(name, adapted=False):
         page.setdefault("scan_audit", {"scan": {"available": True},
                                       "rows": [{"name": row["name"], "quantity": row["qty"]} for row in rows]})
     return expected
+
+
+def _sandbox_alternative_archive(view):
+    """The one fixture with a second list now exposes its cards on the saved list's page."""
+    deck_id = "casual/gruul-test"
+    for key in ("owned_vs_needed", "owned_vs_needed_priced", "deck_view"):
+        view.get(key, {}).pop(f"{deck_id}@owned", None)
+    page = view.get("deck_view", {}).get(f"{deck_id}@target")
+    if page and "summary" in page:
+        page["versions"] = ["target"]
+        page["legacy_alternative"] = {"list": "Deck\n4 Llanowar Elves (FDN) 227\n", "substitutes": None}
+        page["summary"].update(versions=["target"], legacy_alternative=True)
+    index = (view.get("decks_index") or {}).get("decks", [])
+    for deck in [*index, *view.get("list_decks", [])]:
+        if deck["id"] == deck_id:
+            deck.update(versions=["target"], legacy_alternative=True)
+            for field in ("missing", "on_the_way", "availability_confirmed"):
+                if field in deck:
+                    deck[field].pop("owned", None)
+    for answer in view.get("assembly", {}).values():
+        for choice in answer.get("choices", []):
+            if choice["id"] == deck_id:
+                choice["versions"] = ["target"]
 
 
 def expected_p4(dump):

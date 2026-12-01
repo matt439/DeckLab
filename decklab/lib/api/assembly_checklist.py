@@ -48,7 +48,14 @@ def checklist_view():
         except packing_checklist.MissingSchema:
             raise ApiError(503, packing_checklist.MIGRATE) from None
         content = saved["checklist"]
-        if content and (content["ticks"] or content.get("kit") or content.get("printings")):
+        if content and any(deck["version"] == "owned" for deck in content["decks"]):
+            # Sideboard quantities and priorities belonged to the old list.
+            # Recover the deck selection and require a fresh physical review.
+            selected = [{"id": deck["id"], "version": "target"} if deck["version"] == "owned" else deck
+                        for deck in content["decks"]]
+            saved = {**saved, "review_required": True,
+                     "checklist": {"decks": selected, "plan_key": content["plan_key"], "ticks": []}}
+        elif content and (content["ticks"] or content.get("kit") or content.get("printings")):
             # Tick identities can include a kit label. Its owner can withdraw access to that kit.
             # Keep the recipe recoverable, and send only still-permitted progress to the browser.
             try:

@@ -106,6 +106,17 @@ class HistoryApiTests(ApiTestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(len(history.deck_revision(self.deck_id, "1", "owned")["sections"]["Deck"]), 1)
 
+    def test_archive_only_revision_opens_without_a_target_to_restore_or_test(self):
+        text = self.old.replace("## Decklist", "## Earlier plan")
+        inventory.backend().revisions[self.deck_id].append(revision(self.deck_id, 3, text))
+        saved = history.deck_revision(self.deck_id, 3)
+        self.assertFalse(saved["has_list"])
+        self.assertEqual(saved["sections"], {})
+        self.assertIn("Llanowar Elves", saved["legacy_alternative"]["list"])
+        self.assertApiError(404, history.deck_revision, self.deck_id, 3, "target", "1")
+        old = history.deck_revision(self.deck_id, 3, "owned")
+        self.assertEqual(old["sections"]["Deck"][0]["name"], "Llanowar Elves")
+
     def test_bad_revisions_and_decks(self):
         for bad, status in (("HEAD", 400), ("--all", 400), ("../magic", 400), ("0", 400), ("-1", 400), (0, 400),
                             (True, 400), ("abc", 400), ("1.5", 400), ("0" * 40, 404), (SHA_B, 404), ("3", 404)):

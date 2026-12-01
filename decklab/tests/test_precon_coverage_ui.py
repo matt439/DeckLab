@@ -56,7 +56,7 @@ class PreconCoverageUiTests(unittest.TestCase):
           assert(words.includes('Sol Ring'), words);
           const calls = [];
           apiWrite = async (path, body) => { calls.push([path, body]);
-            return {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: [], stale_tables: []}; };
+            return {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: []}; };
           ctx.sheet.foot.querySelector('[data-action="start"]').click(); await flush();
           same(calls, [['/api/precons/start', {space: 'home', file: 'Dinos_TST', title: 'Ghalta: Test Dinos'}]]);
           assert(ctx.sheet.closed);

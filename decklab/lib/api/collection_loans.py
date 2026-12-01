@@ -74,9 +74,8 @@ def _save(body, returning=False):
     except inventory.Invalid as error:
         raise ApiError(400, _public(error)) from None
     with inventory.pinned(after):
-        stale = ce._stale_tables(space)
         rows = ce.rows_view(space)
-    return {**rows, "ok": True, "loan": summary.extra["loan"], "stale_tables": stale}
+    return {**rows, "ok": True, "loan": summary.extra["loan"]}
 
 
 def lend(body):

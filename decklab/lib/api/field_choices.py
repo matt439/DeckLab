@@ -34,12 +34,11 @@ from .settings import _web_actor
 
 MAX_BODY = 8192             # a proof, a format and a reason of at most 1000 characters fit
 MODES = ("include", "exclude", "rules")
-VERSIONS = ("target", "owned")
+VERSIONS = ("target",)
 FORMATS = {"casual": "Constructed", "commander": "Commander"}
 MIGRATE = "Field choices need the database migration: python -m decklab.db migrate"
-HOME_ONLY = "Only a home deck's Planned or Play-now list can have a saved field choice."
+HOME_ONLY = "Only the current list of a home deck can have a saved field choice."
 _REVISION = re.compile(r"0|[1-9][0-9]{0,18}")
-_LABELS = {"target": "Planned", "owned": "Play-now"}
 
 
 def _missing_schema(error):
@@ -150,9 +149,9 @@ def _revision(value):
     return int(value)
 
 
-def _message(fmt, deck_id, mode, version):
+def _message(fmt, deck_id, mode):
     if mode == "include":
-        return f"Include {deck_id}'s {_LABELS[version]} list in the {fmt} field"
+        return f"Include {deck_id}'s Planned list in the {fmt} field"
     if mode == "exclude":
         return f"Leave {deck_id} out of the {fmt} field"
     return f"Let the field rules choose {deck_id}'s list in the {fmt} field"
@@ -178,7 +177,7 @@ def save(body):
     store = _store()
     with _errors():
         result = store.field_policy_apply(fmt, revision, proof, _rule(proof, mode), _web_actor(profile),
-                                          _message(fmt, deck_id, mode, proof["version"]), reason)
+                                          _message(fmt, deck_id, mode), reason)
     return {"changed": result["changed"], "format": fmt, "revision": str(result["snapshot"]["revision"])}
 
 

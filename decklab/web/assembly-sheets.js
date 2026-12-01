@@ -161,7 +161,6 @@ function packReviewTakeApart(view, deck) {
       if (!currentSheet()) { finish(); return; }
       const confirmation = el("p", { role: "status", tabindex: "-1", text: `${deck.title} is marked as taken apart. Its recorded cards, tokens, sleeves and box are free again. Its intended lists are kept.` });
       clear(ctx.sheet.body).append(confirmation);
-      if (answer.stale_tables?.length) ctx.sheet.body.append(tablesLaterNote("Some availability tables need updating."));
       actions();
       if (here() && focusOwned()) confirmation.focus();
     } catch (failure) {
@@ -257,28 +256,6 @@ function packReviewBuilt(view) {
       clear(fields); forms.length = 0;
       for (const deck of decks) {
         const part = el("section", { class: "panel" }, el("h3", { text: deck.title }));
-        const versions = deck.versions || [deck.version];
-        if (versions.length > 1) {
-          const list = el("select", { "aria-label": `${deck.title}: built list` }, versions.map(version =>
-            el("option", { value: version, selected: version === deck.version, text: listName(version) })));
-          list.value = deck.version;
-          list.addEventListener("change", () => {
-            if (!assemblySheetHere(ctx) || list.value === deck.version) return;
-            sync(); ctx.sheet.close();
-            const picked = view.selected.find(item => item.id === deck.id);
-            if (picked) {
-              picked.version = list.value;
-              delete picked.sideboard;
-              delete picked.prefer;
-              view.sideboardChoosing?.delete(picked.id);
-            }
-            packChanged(view);
-            // The review's awaiting caller clears reviewing before the chooser can become editable.
-            Promise.resolve().then(() => packRevealChooser(view));
-          });
-          part.append(el("label", { class: "field" }, el("span", { text: "Built list" }), list,
-            el("small", { class: "field-hint", text: "Changing the list returns to the plan so you can check its cards." })));
-        } else part.append(el("p", { text: listName(deck.version) }));
         const packed = ctx.data.decks.find(item => item.id === deck.id), scope = packed?.build_scope;
         const moves = packed ? packTransferRows(ctx.data, packed) : [];
         if (moves.length) part.append(el("h4", { text: "Transfers into this box" }),

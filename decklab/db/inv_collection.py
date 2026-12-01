@@ -26,9 +26,7 @@ Recorded orders and products aren't merged this way: they arrive through a recei
 under magic/orders or magic/products is refused.
 
 The change is one audited change set by "claude" (or --actor PROFILE) from the command line, as the pages' are one
-by their profile. A merge doesn't refresh the decks' owned-vs-needed tables: afterwards it names
-the space's decks whose tables are now out of date and the deck tables command that updates them
-(or what would stop that command; inv_decks.stale_notes).
+by their profile.
 
 apply (E7-S26) is edit for many rows at once: FILE, an edited copy of collection list's output,
 becomes the space's collection in one change (collection.apply), each changed row checked as edit
@@ -47,7 +45,7 @@ add-precon (E10-S36) is the Collection page's Add a precon from the command line
 space whose owner asked (since E10-S29 the page lets nobody write in another's space): the
 same code (lib/api/precons.py's plan_add), so the same cards (plain basics left out), the same built deck
 (the page's title unless --title),
-saved as one change (precon.add) with the deck's table worked out with the cards added. The
+saved as one change (precon.add). The
 command line may write every space, so no profile's rights are asked; --actor only names who made
 it. --dry-run prints the cards and the deck it would make and saves nothing. A title whose deck name
 is taken in that space is refused, naming the deck that has it. Its last line gives the counts added
@@ -316,9 +314,7 @@ def _merge(args):
         print(f"{counts['skipped_basics']} ordinary basic lands omitted.")
     for rel in summary.extra.get("raw", ()):
         print(f"Kept {rel}.")
-    from decklab.db import inv_decks
     with inventory.pinned(after):
-        inv_decks.stale_notes(args.space)
         try:
             guide = collection_filing.after_cli_merge(after, args.space, summary.extra.get("added_printings"), counts["cards"])
             advice = _merge_filing_lines(guide)
@@ -495,21 +491,6 @@ def _in_use(before, after, space):
             + ", ".join(f"{h['qty']} in {h['title']}" for h in w["holders"]) + ")" for w in found]
 
 
-def _tables_left_stale(before, after, space):
-    """The space's decks whose tables after's collection would leave out of date that before's
-    didn't, as "id (title)"; None when that can't be worked out."""
-    from decklab.lib import pool
-    try:
-        stale = []
-        for snapshot in (before, after):
-            with inventory.pinned(snapshot):
-                stale.append({entry["id"]: entry["title"] for entry in
-                              pool.stale_tables(pool.for_space(space), only={space})})
-    except Exception:                   # noqa: BLE001 - a preview's note only
-        return None
-    return [f"{deck_id} ({title})" for deck_id, title in stale[1].items() if deck_id not in stale[0]]
-
-
 def _expected(args):
     """--expect in lower case, refused unless it looks like (the start of) collection list's sha."""
     expect = args.expect.strip().lower()
@@ -547,11 +528,11 @@ def _matched(new):
 
 def _save(args, op, snapshot, title, actor, reason, would, did, message=None):
     """edit's, apply's and trade's shared end: op previewed against snapshot, then for --dry-run
-    the lines would, the in-use warnings and the tables it would leave out of date, else op saved
+    the lines would and the in-use warnings, else op saved
     (with message, -m when not given) and the lines did. A reduction below what built decks or
     intact products hold is refused (exit 1) unless --allow-in-use."""
     with inventory.pinned(snapshot):
-        after, _ = inventory.preview(op, refresh=False)
+        after, _ = inventory.preview(op)
     in_use = _in_use(snapshot, after, args.space)
     if args.dry_run:
         for line in would:
@@ -560,12 +541,6 @@ def _save(args, op, snapshot, title, actor, reason, would, did, message=None):
             print(f"  In use: {line}")
         if in_use:
             print("  Saving it needs --allow-in-use.")
-        stale = _tables_left_stale(snapshot, after, args.space)
-        if stale is None:
-            print("Whether decks' tables would go out of date couldn't be worked out.")
-        elif stale:
-            tables = "1 deck's owned-vs-needed table" if len(stale) == 1 else f"{len(stale)} decks' owned-vs-needed tables"
-            print(f"Would leave {tables} out of date: {', '.join(stale)}.")
         print("Nothing saved (--dry-run).")
         return 0
     if in_use and not args.allow_in_use:
@@ -583,8 +558,6 @@ def _save(args, op, snapshot, title, actor, reason, would, did, message=None):
         raise inventory.Conflict(f"The inventory changed meanwhile ({e}); list the collection again and retry.") from None
     for line in did:
         print(line)
-    from decklab.db import inv_decks
-    inv_decks.stale_notes(args.space)
     return 0
 
 
@@ -593,8 +566,7 @@ def _edit(args):
     card sheet changes it (collection.edit, the same row checks), or removed with --quantity 0
     (collection.remove, with --reason). --expect is the sha collection list printed, checked here
     and again by the operation under the write lock; a reduction the page would warn about (copies
-    built decks or intact products hold) needs --allow-in-use. It doesn't refresh the decks'
-    tables: as merge, it names those now out of date."""
+    built decks or intact products hold) needs --allow-in-use."""
     if not args.message.strip():
         raise ValueError("-m needs a message saying what this change does")
     changes = _edit_fields(args)
@@ -742,8 +714,7 @@ def _apply(args):
     --remove-missing makes it a removal too: a cut-off, filtered or header-only copy of the listing
     would otherwise remove every row it lacks. --expect, the in-use refusal,
     --allow-in-use and --dry-run are collection edit's (_listed, _save). It only changes and
-    removes rows: new cards come through collection merge, a receipt or add-precon. As edit, it
-    doesn't refresh the decks' tables but names those now out of date."""
+    removes rows: new cards come through collection merge, a receipt or add-precon."""
     if not args.message.strip():
         raise ValueError("-m needs a message saying what this change does")
     expect = _expected(args)
@@ -877,9 +848,8 @@ def _precon_token_offer(candidate):
 def _add_precon(args):
     """collection add-precon (E10-S36): the page's Add a precon (lib/api/precons.py's plan_add, the
     same checks, cards and deck), made by the command line, which may write every space. The cards
-    and the built deck save as one change (precon.add), the deck's table worked out with the cards
-    added. The last line gives the counts and the deck's id, so Claude can say it's done without
-    passing on the list (AGENTS.md, "Spaces")."""
+    and the built deck save as one change (precon.add). The last line gives the counts and the
+    deck's id, so Claude can say it's done without passing on the list (AGENTS.md, "Spaces")."""
     from decklab.lib.api import common
     from decklab.lib.api import precons as page
     from decklab.lib.inventory import ops_decks  # noqa: F401  (registers precon.add)
@@ -923,8 +893,6 @@ def _add_precon(args):
             print("To save, choose --bonus-cards include or --bonus-cards skip after checking the box's contents.")
         for note in built["notes"]:
             print(note)
-        if made["table"].get("note"):
-            print(made["table"]["note"])
         candidate = built["token_candidates"]
         if args.add_tokens:
             quantities = "confirmed physical quantities" if args.token_rows else "quantities as declared by MTGJSON"
@@ -945,12 +913,8 @@ def _add_precon(args):
             raise
         return _api_refusal(mapped)
     counts = summary.counts
-    if made["table"].get("note"):
-        print(made["table"]["note"])
     for rel in (summary.extra or {}).get("raw", ()):
         print(f"Kept {rel}.")
-    from decklab.db import inv_decks
-    inv_decks.stale_notes(args.space, exclude=(made["deck_id"],) if made["deck_id"] else (), other=True)
     added = counts.get("cards", 0) if good else 0
     if args.add_tokens:
         print(f"Added {_plural(counts['token_cards'], 'token card')} in {_plural(counts['token_rows'], 'separate row')}; "

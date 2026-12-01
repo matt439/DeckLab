@@ -129,7 +129,7 @@ function gtSavedSampleId(a) {
 
 function gtTrySampleChange(ctx, a) {
   const id = gtSavedSampleId(a);
-  if (!id || !ctx.canTestChange || !canBuildDecks()) return null;
+  if (!id || ctx.version !== "target" || !ctx.canTestChange || !canBuildDecks()) return null;
   return el("p", { class: "gt-small" }, el("a", { class: "btn btn-quiet btn-inline",
     href: `${editHref(ctx.id, ctx.version)}&gsample=${encodeURIComponent(id)}`,
     text: "Try a change against this sample" }));

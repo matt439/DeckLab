@@ -189,7 +189,6 @@ class ConsideringApiTests(EditorTestCase):
                                             DeckLine(1, "Elvish Mystic", "cmm", "648")])
         self.assertIn(DeckLine(2, "Elvish Mystic", "cmm", "648"), deck.target["Deck"])
         self.assertEqual(answer["marked"], "2026-10-05")        # a Planned list change, as any
-        self.assertTrue(answer["table"]["rewritten"])
         # The rest of it, to the sideboard: the line leaves Considering.
         self.change(action="move", index=1, section="Sideboard")
         deck = decks.parse_deck(self.text("casual/table-test").encode(), "table-test", "casual")
@@ -199,7 +198,7 @@ class ConsideringApiTests(EditorTestCase):
     def test_adding_and_removing_dont_touch_the_lists_or_table(self):
         before = decks.parse_deck(self.text("casual/table-test").encode(), "table-test", "casual")
         answer = self.change(action="add", line={"name": "llanowar elves", "qty": 2})
-        self.assertEqual((answer["marked"], answer["table"]["rewritten"]), (None, False))
+        self.assertIsNone(answer["marked"])
         deck = decks.parse_deck(self.text("casual/table-test").encode(), "table-test", "casual")
         self.assertEqual(deck.considering[-1].name, "Llanowar Elves")
         self.assertEqual(deck.considering[-1].quantity, 2)

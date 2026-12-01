@@ -1,40 +1,20 @@
-"""The editor's endpoints that write: POST /api/deck/save (save_deck), POST
-/api/decks (create_deck), GET /api/tables/stale (stale_view) and POST
-/api/tables/update (update_tables).
-
-Each save is one inventory operation (decklab/lib/inventory/ops_decks.py;
-the phase 4 design's R4), saved in Deck Lab's storage with who made it, as
-every inventory change is: deck.save, deck.create, deck.update_tables, and
-kit.set for a change to a deck's Sleeves or Deck box. The page's work (the
-lists and fields applied, the owned-vs-needed table priced, the text
-rendered) happens first, against the request's snapshot; the operation then
-checks the deck still has the sha256 the page read (else 409, naming who
-saved it since: commits._conflict) and stores the text. Nothing is
-committed to git.
-
-_today and _stale_after live here only, beside the endpoints that read
-them (tests patch both here).
-"""
+"""Validate and save an editor draft in one guarded inventory change."""
 import contextlib
 import threading
 from datetime import date
 
-from decklab.lib import decks, inventory, pool, spaces
+from decklab.lib import decks, inventory, spaces
 from decklab.lib.inventory import ops_decks
 
 from . import drafts, guard
 from .carddata import _require_cards
-from .commits import (_conflict, _deck_file, _parse_file, _rewrite_table, _stale_list, _stored,
-                      _without_own_built_warning)
-from .common import (_CONTROL_RE, DATABASE_DOWN, ApiError, _flag, _keys, _parse_body, _public, _scrub, _sha,
-                     _strip_paths, _unique)
+from .commits import _conflict, _deck_file, _parse_file, _stored
+from .common import _CONTROL_RE, DATABASE_DOWN, ApiError, _flag, _keys, _parse_body, _public, _sha
 from .drafts import _blocks_error, _bracket_names, _new_fields, _rule_warnings, _warnings_json
 from .editor import _new_source, edit_view
-from .library import _load_pool, visible_unresolved
 from .settings import _web_actor, _writer
 
 MAX_TITLE = 100                 # characters in a new deck's title
-MAX_TABLE_DECKS = 200           # decks in one update_tables() request (the Decks page's Update all: one change)
 # Held around every inventory write with the files backend (inventory_write_lock: deck
 # saves, accessory and kit saves, collection and token saves, receipts).
 _save_lock = threading.Lock()
@@ -44,8 +24,7 @@ def inventory_write_lock():
     """What an inventory write holds around inventory.apply (the lock order: _save_lock first,
     then apply's own lock). With the files backend,
     _save_lock: a second writer in this server waits here instead of finding the inventory lock
-    taken (BUSY), and the decks a refreshing write (a receipt, an order or product change:
-    refresh.in_op) rewrites inside its change are written under it as a deck save's are. With
+    taken (BUSY). With
     the database, nothing: its advisory lock queues the writers (phase 3 design, P6). Every deck
     write (deck.*, precon.add) and every accessory write (accessory.*, image.*, and kit.set: any
     sleeve or deck-box move between decks and products is one operation, api/accessories.py)
@@ -56,17 +35,6 @@ def inventory_write_lock():
 def _today():
     """Today's date for the "Decklist changed" line (the tests fix it)."""
     return date.today().isoformat()
-
-
-def _stale_after(exclude, warnings):
-    """Other deck files whose tables no longer match the pool, after a write
-    (_stale_list); the pool's warnings, as it is after the write, go in warnings
-    when this visitor may see home's inventory (R6d)."""
-    seen = []
-    stale = _stale_list(_load_pool(seen), exclude)
-    if guard.sees_inventory(spaces.HOME):
-        warnings.extend(seen)
-    return stale
 
 
 # ---- running a deck operation
@@ -239,23 +207,15 @@ def save_deck(body):
     The deck must still have sha256 (else ApiError 409 with "conflict", see
     commits._conflict); a draft with blocks is refused (400 with "blocks");
     the lists and fields are applied (decks.apply_edit, which adds the
-    "Decklist changed" line when a list changed); if anything changed, the
-    owned-vs-needed table is rewritten (_rewrite_table) and the text saved
-    in Deck Lab (deck.save, "save <Title>"; a change of Sleeves or Deck box
-    goes through kit.set in the same change). A save that changes nothing
-    saves nothing.
+    "Decklist changed" line when a list changed). A change of kit is saved with the deck.
 
-    prose ({"substitutes"?, "notes"?}: the write-up, the editor's Notes tab;
-    drafts._read_prose) replaces those sections' text, and mark_current
+    prose ({"notes"?: text}) replaces the editable notes, and mark_current
     true takes the "Decklist changed" line off (it isn't added either, when
     the list changes in the same save). Neither changes the table.
 
     Returns saved, id, title, sha256 (the deck's new hash), changed, marked
     (the "Decklist changed" date, when a list changed and the line wasn't
-    taken off), unmarked (the line was there and is gone), table
-    (_rewrite_table's answer), bracket, warnings and warning_cards (as
-    check_draft's), stale_tables (other decks whose tables are now out of
-    date, _stale_list) and deck (edit_view of the saved deck).
+    taken off), unmarked, bracket, warnings, warning_cards and the saved editor view.
 
     An empty target list for a deck that has cards needs "confirm_empty":
     true (a block otherwise). Taking a built deck apart (status built ->
@@ -267,7 +227,6 @@ def save_deck(body):
     _keys(data, ("profile", "id", "sha256"), ("lists", "fields", "confirm_empty", "prose", "mark_current", "kit_rows"))
     _flag(data, "confirm_empty")
     mark_current = _flag(data, "mark_current")
-    prose = drafts._read_prose(data)
     kind, slug, path = _deck_file(data["id"])
     sha = _sha(data["sha256"])
     deck_id = data["id"]
@@ -280,6 +239,7 @@ def save_deck(body):
         raise _conflict(deck_id, deck.title, viewer=profile)
     if not deck.has_decklist:
         raise ApiError(500, f"{deck_id} can't be saved: it has {decks.NO_DECKLIST}")
+    prose = drafts._read_prose(data)
     draft = drafts._read_draft(data, kind, deck)
     reviewed_rows = reviewed_kit_rows(data, deck, draft.fields, profile)
     choosing = guard.accessories_changed(deck, draft.fields)
@@ -288,9 +248,8 @@ def save_deck(body):
     bracket = _rule_warnings(draft, deck)
     if draft.blocks:
         raise _blocks_error(draft.blocks)
-    warnings = []
     try:
-        changes = decks.apply_edit(deck, draft.lists["target"], draft.lists["owned"], draft.fields,
+        changes = decks.apply_edit(deck, draft.lists["target"], None, draft.fields,
                                    _today(), _bracket_names(), considering=draft.lists["considering"])
     except ValueError as e:
         raise ApiError(400, f"The deck can't be saved: {e}") from None
@@ -298,11 +257,6 @@ def save_deck(body):
         # The write-up is current (the editor's "Mark write-up as current"): the line goes, even when this
         # save changes the list too.
         deck.changed_on = None
-    table = {"rewritten": False, "repriced": False, "note": None}
-    if changes["decklist"] or changes["fields"]:
-        # The pool as it is before the save: this deck's own changes don't
-        # count in its table (pool.self_ids). Its warnings come from after.
-        table = _rewrite_table(deck, _load_pool([], deck.space))
     try:
         out = decks.render_deck_file(deck)
     except (decks.DeckFileError, ValueError) as e:
@@ -323,25 +277,26 @@ def save_deck(body):
         after, _ = apply_op(op, profile, f"save {deck.title}", _deck_refused(deck_id, deck.title, profile))
         # As stored: kit.set may place a kit line elsewhere than the page's text did.
         new_sha = _held_sha(after, deck_id, decks.text_sha(out))
-    stale = _stale_after({deck_id}, warnings)
-    shown, about = _warnings_json(draft.warnings + _without_own_built_warning(warnings, deck_id), draft.about)
+    shown, about = _warnings_json(draft.warnings, draft.about)
     return {"saved": True, "id": deck_id, "title": deck.title, "sha256": new_sha, "changed": out != stored.text,
-            "marked": deck.changed_on if changes["decklist"] else None, "table": table,
+            "marked": deck.changed_on if changes["decklist"] else None,
             "unmarked": bool(mark_current and before.changed_on),
-            "bracket": bracket, "stale_tables": stale, "warnings": shown, "warning_cards": about,
+            "bracket": bracket, "warnings": shown, "warning_cards": about,
             "deck": edit_view(deck_id)}
 
 
 def _with_prose(out, prose, deck, slug, kind, path):
     """out (a deck's rendered text) with its write-up replaced (drafts.with_prose); ApiError 400 when the new
     text would read differently anywhere but the write-up (its lists, table, header or marker)."""
+    from decklab.lib.decks import legacy_alternative
     text = drafts.with_prose(out, prose, deck.newline)
     if text == out:
         return out
     try:
         was = decks.parse_deck(out.encode("utf-8"), slug, kind, path, deck.space)
         now = decks.parse_deck(text.encode("utf-8"), slug, kind, path, deck.space)
-    except decks.DeckFileError as e:
+        legacy_alternative.require_unchanged(was, now)
+    except (decks.DeckFileError, ValueError) as e:
         raise ApiError(400, f"The write-up can't be saved: {_public(e)}") from None
     same = lambda d: (d.title, d.fields, d.target, d.owned, d.considering, d.rows, d.total, d.changed_on,  # noqa: E731
                       d.prices)
@@ -364,14 +319,11 @@ def create_deck(body):
     person's space (ApiError 404 for one config.json doesn't list); by
     default the profile's own (drafts._new_space). A member may create only
     in the collection they manage. Its sleeves and box come from that collection,
-    its table is worked out from their pool, and its id is
+    and its id is
     "<space>/<kind>/<slug>". The slug comes from the title
     (decks.title_slug); one taken by a deck of either kind in the space is
-    ApiError 409 with "conflict". The text is decks.new_deck_text with the
-    table worked out from the pool and the rate line in AGENTS.md's wording,
-    saved in Deck Lab as "new deck <Title>" (deck.create). Returns (sent
-    with 201) created, id, title, sha256, table, bracket, warnings,
-    warning_cards (as check_draft's), stale_tables and deck (edit_view)."""
+    ApiError 409 with "conflict". The text is saved as "new deck <Title>" (deck.create).
+    Returns created, id, title, sha256, bracket, warnings, warning_cards and the editor view."""
     data = _parse_body(body)
     profile = _writer(data)
     _keys(data, ("profile", "title"), ("kind", "from", "from_version", "space", "fields", "lists"))
@@ -462,15 +414,13 @@ def check_free(plan):
 
 
 def new_deck_text(plan):
-    """(deck id, the table's answer, the text) of the deck plan_new_deck() planned: its table
-    worked out from the pool as it is (ApiError 400 when it can't be rendered)."""
+    """The new deck id and text, ready for its atomic write."""
     space, kind, slug, deck = (plan[k] for k in ("space", "kind", "slug", "deck"))
     try:
-        table = _rewrite_table(deck, _load_pool([], space))     # the pool's warnings come from after the save
         text = decks.render_deck_file(deck)
     except (decks.DeckFileError, ValueError) as e:
         raise ApiError(400, f"The deck can't be created: {_public(e)}") from None
-    return spaces.join_deck_id(space, kind, slug), table, text
+    return spaces.join_deck_id(space, kind, slug), text
 
 
 def new_deck_refused(plan):
@@ -483,14 +433,13 @@ def new_deck_refused(plan):
     return refused
 
 
-def created_answer(plan, deck_id, table, text, warnings=None):
+def created_answer(plan, deck_id, text, warnings=None):
     """create_deck's answer for the deck just saved."""
     warnings = list(warnings or [])
     draft = plan["draft"]
-    stale = _stale_after({deck_id}, warnings)
     shown, about = _warnings_json(draft.warnings + warnings, draft.about)
-    return {"created": True, "id": deck_id, "title": plan["title"], "sha256": decks.text_sha(text), "table": table,
-            "bracket": plan["bracket"], "stale_tables": stale, "warnings": shown, "warning_cards": about,
+    return {"created": True, "id": deck_id, "title": plan["title"], "sha256": decks.text_sha(text),
+            "bracket": plan["bracket"], "warnings": shown, "warning_cards": about,
             "deck": edit_view(deck_id)}
 
 
@@ -498,202 +447,8 @@ def write_new_deck(plan):
     """Save the deck plan_new_deck() planned (deck.create, "new deck <Title>"): create_deck's
     answer."""
     check_free(plan)
-    deck_id, table, text = new_deck_text(plan)
+    deck_id, text = new_deck_text(plan)
     apply_op(inventory.Op("deck.create", {"space": plan["space"], "kind": plan["kind"], "slug": plan["slug"],
                                           "text": text, "owners": guard.accessory_owners(plan["profile"])}),
              plan["profile"], f"new deck {plan['title']}", new_deck_refused(plan))
-    return created_answer(plan, deck_id, table, text)
-
-
-def stale_view():
-    """GET /api/tables/stale: the Decks page's "Tables out of date" list.
-
-        {"stale": [_stale_list entries, with may_update], "blocked": [deck blockers],
-         "held": [space blockers], "warnings"}
-
-    stale: the decks whose owned-vs-needed tables are out of date and can be updated, each with
-    may_update (whether this visitor may: Update all posts only those). blocked: the decks
-    deck tables can't update, and why (pool.table_blockers' "decks": {"id", "title", "space",
-    "reason", "version", "cards", "why"}); a deck in it is left out of stale. held: the spaces
-    whose pools are incomplete, so receipts and order changes can't refresh their tables
-    (table_blockers' "spaces": {"space", "warnings", "unknown": [{"name", "where"}], "why"}).
-    Each list holds only what's of a space whose inventory this visitor may see (R6d, as
-    _stale_list), and stale and blocked only the decks it may see (guard.sees_deck, E10-S30),
-    with no paths in its words. A held space's warnings and unknown cards ("where") name no
-    deck it may not see, and none of home's order or product files unless it sees home's
-    records (E10-S29: _seen_warning, library.visible_unresolved)."""
-    _require_cards()
-    warnings = []
-    p = _load_pool(warnings)
-    if not guard.sees_inventory(spaces.HOME):     # home's pool warnings are its inventory's (R6d)
-        warnings = []
-    found = pool.table_blockers(p)
-    sees = guard.deck_reader()
-    blocked = [_scrubbed(entry, ("title", "why")) for entry in found["decks"]
-               if sees(entry["id"]) and guard.sees_inventory(entry["space"])]
-    held = [_scrubbed(entry, ("why",)) for entry in found["spaces"] if guard.sees_inventory(entry["space"])]
-    records = guard.sees_home_records()
-    for entry in held:
-        # No deck or card of a deck this viewer can't see, and none of home's order or product
-        # files unless it sees home's records (E10-S29): its pool's warnings as library's
-        # visible_warnings would leave them, and each unknown name only with the places it may
-        # be told (visible_place), the name itself only when one is left.
-        entry["warnings"] = _scrub([text for text in entry["warnings"]
-                                    if _seen_warning(text, entry["space"], sees, records)])
-        unknown = visible_unresolved({u["name"]: u["where"] for u in entry["unknown"]}, sees, records)
-        entry["unknown"] = [{"name": u["name"], "where": _scrub(unknown[u["name"]])}
-                            for u in entry["unknown"] if u["name"] in unknown]
-    stuck = {entry["id"] for entry in found["decks"]}
-    return {"stale": [entry for entry in _stale_list(p) if entry["id"] not in stuck], "blocked": blocked,
-            "held": held, "warnings": _unique(_scrub(warnings))}
-
-
-def _seen_warning(text, space, sees, records):
-    """Whether a held space's pool warning may be shown (as library.visible_warnings decides for
-    a pool): one that starts with a deck id (a deck's own problem) only when this viewer may see
-    that deck (sees); any other of home's (its orders, products and status lines) only when it
-    sees home's records."""
-    first = str(text).split(" ", 1)[0].rstrip(":")
-    try:
-        spaces.split_deck_id(first)
-    except ValueError:
-        return space != spaces.HOME or records
-    return sees(first)
-
-
-def _scrubbed(entry, keys):
-    """A copy of a blocker entry with no paths in its words (keys)."""
-    out = dict(entry)
-    for key in keys:
-        out[key] = _strip_paths(out[key])
-    return out
-
-
-def update_tables(body):
-    """POST /api/tables/update {"profile", "decks": [{"id", "sha256"}]}: "Update their tables".
-
-    Rewrites only the owned-vs-needed tables (and the rate line above each)
-    of those decks, from each target list and the pool as it is now,
-    keeping hand notes; no "Decklist changed" line. Every deck's sha256 is
-    checked first: if any changed, ApiError 409 with conflict {"reason":
-    "changed", "decks": [...]} and nothing is saved. The tables are saved in
-    one change (deck.update_tables, all or nothing: "update the owned-vs-
-    needed tables of <titles>"). Returns updated [{"id", "title", "sha256",
-    "repriced", "note"}], unchanged [id], skipped_not_allowed [{"id",
-    "title"}] (decks the profile may not change, lib/api/guard.py: left as
-    they are; 403 when that's every one of them), stale_tables (what's still
-    out of date) and warnings."""
-    data = _parse_body(body)
-    profile = _writer(data)
-    _keys(data, ("profile", "decks"))
-    items = data["decks"]
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_TABLE_DECKS:
-        raise ApiError(400, f"decks must be a list of 1-{MAX_TABLE_DECKS} {{\"id\", \"sha256\"}} objects")
-    wanted = []
-    for item in items:
-        if not isinstance(item, dict) or set(item) != {"id", "sha256"}:
-            raise ApiError(400, 'Each deck must be {"id": ..., "sha256": ...}')
-        kind, slug, path = _deck_file(item["id"])
-        if any(w[0] == item["id"] for w in wanted):
-            raise ApiError(400, f"{item['id']} is listed twice")
-        wanted.append((item["id"], kind, slug, path, _sha(item["sha256"])))
-    _require_cards()
-    warnings = []
-    loaded, conflicts = [], []
-    for deck_id, kind, slug, path, sha in wanted:
-        try:
-            stored = _stored(deck_id, viewer=profile)
-        except ApiError as e:
-            if e.status != 409:         # 404: a deck with no revision at all (as save_deck's)
-                raise
-            conflicts.append((deck_id, getattr(e, "title", slug), e))
-            continue
-        loaded.append((deck_id, stored, _parse_file(stored.data, kind, slug, path, deck_id), sha))
-    # Only the decks this profile may change (guard.py); the rest are left as they are, and
-    # whether they changed (and who changed them) isn't checked or told.
-    denied = [(deck_id, deck) for deck_id, _, deck, _ in loaded if not guard.allowed(profile, "tables.update", deck)]
-    if denied and len(denied) == len(loaded) and not conflicts:
-        guard.require(profile, "tables.update", denied[0][1])
-    denied_ids = {deck_id for deck_id, _ in denied}
-    loaded = [item for item in loaded if item[0] not in denied_ids]
-    for deck_id, stored, deck, sha in loaded:
-        if stored.sha256 != sha:
-            conflicts.append((deck_id, deck.title, _conflict(deck_id, deck.title, viewer=profile)))
-    if conflicts:
-        order = [w[0] for w in wanted]
-        raise _tables_conflict(sorted(conflicts, key=lambda c: order.index(c[0])))
-    loaded = [(deck_id, stored, deck) for deck_id, stored, deck, _ in loaded]
-    seen = []
-    p = _load_pool(seen)
-    if guard.sees_inventory(spaces.HOME):      # home's pool warnings name its orders and products (R6d)
-        warnings.extend(seen)
-    if p is None:
-        raise ApiError(500, "The card pool can't be read, so the tables can't be worked out (see the warnings "
-                            "on the deck pages).")
-    planned = []
-    for deck_id, stored, deck in loaded:
-        table = _rewrite_table(deck, p)
-        try:
-            out = decks.render_deck_file(deck)
-        except (decks.DeckFileError, ValueError) as e:
-            raise ApiError(500, f"{deck_id} can't be saved: {_public(e)}") from None
-        planned.append((deck_id, stored, out, deck, table))
-    written = [(deck_id, stored, out, deck, table) for deck_id, stored, out, deck, table in planned
-               if out != stored.text]
-    if written:
-        titles = {deck_id: deck.title for deck_id, _, _, deck, _ in written}
-        op = inventory.Op("deck.update_tables", {"items": [{"id": deck_id, "text": out, "base_sha256": stored.sha256}
-                                                           for deck_id, stored, out, _, _ in written]})
-        apply_op(op, profile, f"update the owned-vs-needed tables of {_and(titles.values())}",
-                 lambda e: _tables_refused(e, titles, profile))
-    updated = [{"id": deck_id, "title": deck.title, "sha256": decks.text_sha(out), "repriced": table["repriced"],
-                "note": table["note"]} for deck_id, _, out, deck, table in written]
-    written_ids = {w[0] for w in written}
-    return {"updated": updated, "unchanged": [deck_id for deck_id, *_ in planned if deck_id not in written_ids],
-            "skipped_not_allowed": [{"id": deck_id, "title": deck.title} for deck_id, deck in denied],
-            "stale_tables": _stale_after(set(), warnings), "warnings": _unique(_scrub(warnings))}
-
-
-def _and(names):
-    """"A", "A and B", "A, B and C" ("" for none)."""
-    names = list(names)
-    if not names:
-        return ""
-    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
-
-
-def _tables_refused(e, titles, profile):
-    """apply_op's refused for deck.update_tables: the decks it names as changed since (or gone)
-    get _tables_conflict's 409."""
-    if not (isinstance(e, ops_decks.DeckRefused) and e.reason == "changed"):
-        return None
-    try:            # the inventory as it is now: the request's snapshot still has every deck
-        now = inventory.backend().load()
-    except Exception:          # noqa: BLE001 - every one is then "changed"
-        now = None
-    conflicts = []
-    for deck_id in e.ids:
-        title = titles.get(deck_id, deck_id)
-        error = _conflict(deck_id, title, viewer=profile, deleted=now is not None and now.deck(deck_id) is None)
-        conflicts.append((deck_id, title, _gone(deck_id, title) if error.status == 404 else error))
-    return _tables_conflict(conflicts)
-
-
-def _gone(deck_id, title):
-    """The 409 for a deck that's gone with no revision to say who deleted it or when (the files
-    backend keeps none, where _conflict answers 404): _conflict's keys, by and when unknown."""
-    error = ApiError(409, f"{title} was deleted after you opened it. Your changes weren't saved.",
-                     conflict={"reason": "deleted", "by": None, "deck_lab": False, "when": None,
-                               "subject": None})
-    error.title = title
-    return error
-
-
-def _tables_conflict(conflicts):
-    """The 409 for "Update their tables" when decks changed: [(deck id, title, the deck's _conflict error)]."""
-    first = conflicts[0][2].message.removesuffix(" Your changes weren't saved.").rstrip(".")
-    more = f" ({len(conflicts) - 1} more changed too)" if len(conflicts) > 1 else ""
-    return ApiError(409, f"{first}{more}. No tables were updated: look at the list again.",
-                    conflict={"reason": "changed", "decks": [dict(error.extra.get("conflict") or {}, id=deck_id,
-                                                                  title=title)
-                                                             for deck_id, title, error in conflicts]})
+    return created_answer(plan, deck_id, text)

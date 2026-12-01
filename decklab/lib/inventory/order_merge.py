@@ -7,9 +7,7 @@ component keeps its status, checks and payload (its file name too), and only its
 asked (a second `cards`, say, as `additions`). The fulfilment ledgers are combined with the
 components' new ids, so cancelling or removing a merged component still restores what it fulfilled;
 an extra-copies acknowledgement follows its component; anything else in a merged order's
-audit_notes is kept after a sentence naming that order. The deck tables aren't refreshed: their
-"on the way (order ...)" labels name a payload's file, which a merge keeps (as a split part's label
-names its own file).
+audit_notes is kept after a sentence naming that order.
 """
 from decklab.lib.state import Invalid
 

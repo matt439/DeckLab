@@ -200,7 +200,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
                 if evaluation and self.command == "POST" and path in {
-                    "/api/decklist/parse", "/api/decks", "/api/deck/draft", "/api/deck/save",
+                    "/api/decklist/parse", "/api/decks", "/api/deck/draft", "/api/deck/save", "/api/collection/save",
                 }:
                     return super()._route()
                 if packing and self.command == "POST" and path in {

@@ -11,8 +11,8 @@ database", phase 3; the phase 3 design and its amendments).
 
 Every reader works from current(): it takes no snapshot argument (except pure helpers already
 given a pool). pinned(snapshot) makes current() return that snapshot in the current context
-(contextvars: this thread or task, never a thread it starts), so a receipt preview runs the pool,
-Shopping and the deck-table refresh against the snapshot after the receipt with no globals
+(contextvars: this thread or task, never a thread it starts), so a receipt preview runs the pool and
+Shopping against the snapshot after the receipt with no globals
 patched; pinned() with no snapshot loads one on first use and keeps it for the block, as the
 server does once per request and the command lines once per command. An apply inside a pinned
 block re-pins the snapshot it made.
@@ -37,9 +37,8 @@ own copy of the records (changes.detach), settles and checks the result the same
 backends (changes.prepare: one place normalises, a collection or tokens file with no rows is no
 file, and both refuse what the database can't hold) and writes what changed. A Summary's
 extra["imports"] ([(space, file name, bytes)]) is written with it: the raw file an import keeps.
-changed_paths(before, after) names the files a change touches (a Summary's changed, and what
-the deck tables' refresh looks at), and changed_labels(before, after) the same in plain words
-(a receipt preview's "changes", the order commands' dry runs).
+changed_paths(before, after) names the files a change touches. changed_labels(before, after)
+describes the same changes for receipt previews and order dry runs.
 
 preview(op) gives what apply would make, settled the same way, with the revision
 "<revision>~preview" (Inventory.persisted is False): nothing may cache by a preview's revision
@@ -56,17 +55,7 @@ Each area registers its own operations (collection, tokens, receipts, orders, pr
 watchlist; phase 4's decks, kits, precons, accessories and pictures: ops_decks.py), in its own
 module, with kinds named "<area>.<verb>" ("collection.add", "receipt.receive", ...).
 
-The deck tables (phase 4; the phase 4 design's R3): a kind registered with refresh=True (the
-writes that can change the tables' labels: receipt.receive, order.add/edit/split/cancel,
-product.add/set_intact) has its deck tables refreshed inside the same change: apply() and
-preview() run the operation, then refresh.in_op() plans the tables from its settled result and
-puts the new deck texts in the same snapshot (nothing when the operation changed nothing), so a
-preview's changed_paths names the deck files too; a plan that fails (whatever it raises), or a
-backend that can't save deck texts (backend().saves_decks() False: a database that holds no
-decks; "error" is DECK_SAVES_PAUSED), leaves the decks as they were and the change goes ahead, with
-Summary.extra["tables"] saying what happened ({written, skipped, commit, error}).
-apply(..., refresh=False) (a command line's --force) skips it. The card index is loaded before
-the backend's lock.
+Inventory changes leave deck texts and historical availability snapshots intact.
 
 The decks part's other reads, the same on both backends (the foundation review's M3):
 image(name, sha256=None) gives a picture's bytes (None when there's none, or when sha256 is
@@ -93,9 +82,7 @@ from .model import PREVIEW, DeckRevision, Inventory  # noqa: F401
 from .aliases import deck_lineage, resolve_deck_id, same_deck_id  # noqa: F401
 
 EXPLICIT_ENV = "DECKLAB_STATE_EXPLICIT"         # state.EXPLICIT_ENV
-# What an operation that would change a deck, accessories.csv or a picture is refused with (and
-# what the in-op table refresh reports) while the backend can't save them: a database that holds
-# no decks (a fresh one, or a bad restore).
+# Refusal for deck and accessory writes when a new or restored database lacks its deck library.
 DECK_SAVES_PAUSED = ("Deck, accessory and picture saves can't be made: the database holds no decks. On a new "
                      "install, run python -m decklab.db setup, which starts an empty deck library; otherwise "
                      "restore the newest backup (a decklab-*.dump from the backup folder or decklab/data/backups/, "
@@ -117,23 +104,17 @@ class Summary:
 
 
 _OPS = {}
-_REFRESH = set()                    # the kinds whose deck tables are refreshed in the same change
 _ops_lock = threading.Lock()
 
 
-def register(kind, refresh=False):
+def register(kind):
     """Decorator registering fn(inv, **params) -> (Inventory, Summary) as the operation kind.
-    A kind is registered once. refresh: its deck tables are refreshed in the same change (see
-    the module docstring)."""
+    A kind is registered once."""
     def add(fn):
         with _ops_lock:
             if kind in _OPS and _OPS[kind] is not fn:
                 raise ValueError(f"inventory operation {kind!r} is already registered")
             _OPS[kind] = fn
-            if refresh:
-                _REFRESH.add(kind)
-            else:
-                _REFRESH.discard(kind)
         return fn
     return add
 
@@ -142,13 +123,6 @@ def unregister(kind):
     """Forget an operation kind (for tests that register their own)."""
     with _ops_lock:
         _OPS.pop(kind, None)
-        _REFRESH.discard(kind)
-
-
-def refreshes(kind):
-    """Whether kind was registered with refresh=True."""
-    with _ops_lock:
-        return kind in _REFRESH
 
 
 def kinds():
@@ -175,36 +149,6 @@ class Op:
                 and isinstance(result[1], Summary)):
             raise TypeError(f"inventory operation {self.kind!r} must return (Inventory, Summary)")
         return result
-
-
-@dataclass(frozen=True)
-class _Refreshing:
-    """op, with its deck tables refreshed from its result in the same run (refresh.in_op): what
-    apply() and preview() hand the backend for a kind registered with refresh=True."""
-    op: Op
-
-    @property
-    def kind(self):
-        return self.op.kind
-
-    @property
-    def params(self):
-        return self.op.params
-
-    def run(self, inv):
-        from . import refresh as tables
-        after, summary = self.op.run(inv)
-        return tables.in_op(inv, after, summary)
-
-
-def _with_refresh(op, refresh):
-    """op as apply() and preview() run it: wrapped in _Refreshing when its kind refreshes the
-    deck tables and refresh is on (the card index loaded first, before any lock)."""
-    if not refresh or not refreshes(op.kind):
-        return op
-    from . import refresh as tables
-    tables.preload()
-    return _Refreshing(op)
 
 
 # ------------------------------------------------------------------ backends
@@ -428,9 +372,9 @@ def last_revision(deck_id):
 
 def deck_edited():
     """{deck id: datetime} of when each deck that exists was last edited: its newest revision
-    that changed it alone (a change set that also rewrote other decks, such as a receipt's or
-    `deck tables --apply`'s table refresh, doesn't count) and changed more than the parts Deck Lab
-    writes itself (a table's rows, its price stamp, the substitute list's availability note, the
+    that changed it alone. Older receipts and table refreshes could write several decks at once.
+    The sort excludes those changes and purely generated edits (archived tables and price
+    stamps, substitute availability notes, the
     Cover card, Sleeves and Deck box lines: pg_decks.NOT_EDITS_RE). The library's "Recently changed"
     sort. {} from the files backend, which keeps no history, and from a backend without it."""
     edited = getattr(backend(), "deck_edited", None)
@@ -439,30 +383,27 @@ def deck_edited():
 
 # ------------------------------------------------------------------ writing
 
-def preview(op, refresh=True):
+def preview(op):
     """(the Inventory op would make from current(), settled as apply would save it, with the
     revision "<current revision>~preview"; its Summary). Nothing is written. Raises what apply
     would raise for the op. Run the readers on the result inside pinned(result) to see what
-    they'd say afterwards. refresh: as apply's."""
+    they'd say afterwards."""
     from . import changes
     before = current()
-    after, summary = _with_refresh(op, refresh).run(changes.detach(before))
+    after, summary = op.run(changes.detach(before))
     return changes.prepare(before, after, revision=before.revision + PREVIEW), summary
 
 
-def apply(op, actor, message, reason=None, expected_revision=None, refresh=True):
+def apply(op, actor, message, reason=None, expected_revision=None):
     """Run op on the inventory as it is now and write what it changed, as one change (see the
     module docstring). Returns (the Inventory after, Summary). Raises state.Conflict when
     expected_revision is given and the inventory has moved on, state.Invalid / state.Conflict
-    from the op itself, state.Unavailable when the backend can't be used. refresh: refresh the
-    deck tables in the same change when op's kind was registered with refresh=True (False:
-    skip it, a command line's --force)."""
+    from the op itself, state.Unavailable when the backend can't be used."""
     if not isinstance(actor, Actor):
         raise TypeError("apply needs a state.Actor")
     if not isinstance(message, str) or not message.strip():
         raise ValueError("apply needs a message saying what the change does")
-    after, summary = backend().apply(_with_refresh(op, refresh), actor, message, reason=reason,
-                                     expected_revision=expected_revision)
+    after, summary = backend().apply(op, actor, message, reason=reason, expected_revision=expected_revision)
     pin = _pinned.get()
     if pin is not None:
         pin.snapshot = after

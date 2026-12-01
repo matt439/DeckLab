@@ -41,12 +41,11 @@ def _release_advice(found):
 def _audit_args(sub):
     audit = sub.add_parser("audit", help="cards Forge's AI can't play in one list")
     audit.add_argument("deck_id")
-    audit.add_argument("--owned", action="store_true")
     audit.add_argument("--json", action="store_true")
 
 
 def _cmd_audit(args):
-    summary, version, kind, sections = shared._cli_list(args.deck_id, args.owned)
+    summary, version, kind, sections = shared._cli_list(args.deck_id, False)
     limits = shared.ai_limits(sections, kind)
     if args.json:
         print(shared.json.dumps(limits, indent=1, ensure_ascii=False))
@@ -59,8 +58,6 @@ def _play_args(sub):
     play = sub.add_parser("play", help="play a matchup")
     play.add_argument("a", help="deck id or .dck file")
     play.add_argument("b", help="deck id or .dck file")
-    play.add_argument("--owned-a", action="store_true", help="deck A plays its Play-now (owned-only) list")
-    play.add_argument("--owned-b", action="store_true", help="deck B plays its Play-now (owned-only) list")
     play.add_argument("--games", type=int,
                       help=f"a set number of games: {', '.join(map(str, shared.GAME_CHOICES))} (default "
                            f"{shared.DEFAULT_GAMES}), or with --batch any whole number of batches")
@@ -101,7 +98,7 @@ def _cmd_play(args):
         raise shared._CliError(problem)
     if args.seed_base is not None and args.seed_base < 0:
         raise shared._CliError("The seed base must be 0 or more (--seed-base).")
-    a, b = shared._cli_entry(args.a, args.owned_a), shared._cli_entry(args.b, args.owned_b)
+    a, b = shared._cli_entry(args.a, False), shared._cli_entry(args.b, False)
     shown = [0.0, None, None]   # when the last line was printed, its numbers, the fallback said
 
     def report(done, total, detail):
@@ -152,7 +149,7 @@ def _cmd_play_until(args):
         raise shared._CliError(f"--max must be from {seqstats.ASSESS_PILOT:,} to {seqstats.CAP:,} games.")
     if args.until == "ahead":
         most = max(look for look in seqstats.HP_LOOKS if look <= most)
-    a, b = shared._cli_entry(args.a, args.owned_a), shared._cli_entry(args.b, args.owned_b)
+    a, b = shared._cli_entry(args.a, False), shared._cli_entry(args.b, False)
     first = 0 if a["card_sha"] <= b["card_sha"] else 1          # a's stored side (card_sha order)
     shown = {"at": 0.0, "numbers": None, "stage": None, "looks": 0, "played": False}
 
@@ -232,7 +229,7 @@ def _cmd_list(args):
 def _cards_args(sub):
     card_table = sub.add_parser("cards", help="how a list's cards played in its saved matchups")
     card_table.add_argument("deck_id")
-    card_table.add_argument("--owned", action="store_true")
+    card_table.add_argument("--owned", action="store_true", help="read historical card results for the archived Alternative list")
     card_table.add_argument("--results-dir")
     card_table.add_argument("--json", action="store_true")
 

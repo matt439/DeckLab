@@ -28,7 +28,7 @@ function showTerminology() {
     ["Building", "A deck you are assembling. You can choose its kit, but it reserves no cards yet."],
     ["Built", "A physical deck whose copies are held for it."],
     ["Planned list", "The list you want, including cards you may still need to get."],
-    ["Alternative list", "Another version of the deck. Check which copies are free now and which are on the way before bringing it to play."],
+    ["Archived Alternative list", "On Cards, read the second list from an older deck. Public readers see the cards and any substitution notes previously shared in the write-up. The deck’s own collection can also read the original text."],
     ["Packed in this box", "The recorded list in a physical deck box. Its copies are held for that deck until its build changes."],
     ["Substitute card", "A card you choose instead of another in a deck list."],
     ["Physical placeholder", "A marker you pack instead of the actual card."],
@@ -40,8 +40,7 @@ function showTerminology() {
       el("a", { href: "#/library?status=built", text: "built decks" }), " and open Packed in this box on the Cards tab."]],
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
     ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
-    ["Availability needs updating", ["A saved count is out of date. Open ", el("a", { href: "#/library?tables=1", text: "Availability needs updating in Decks" }),
-      " to recalculate it from the recorded collection."]],
+    ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
     ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list, see how often it draws enough lands and test it against simulated opponents. You can analyse a deck before you own its cards."]],
     ["Simulate", ["Open ", el("a", { href: "#/matchups", text: "Simulate" }), " to compare decks or follow games in progress."]]
   ];

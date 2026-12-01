@@ -2,7 +2,6 @@
 
 The product keeps its stem and order component. Only supplied metadata changes;
 an optional replacement list retains its own column order and per-row metadata.
-Inventory apply/preview refresh deck tables in the same snapshot and transaction.
 """
 import csv
 import dataclasses
@@ -58,7 +57,7 @@ def _list(product, columns, rows, check_cards):
     return made, warnings
 
 
-@register("product.edit", refresh=True)
+@register("product.edit")
 def edit_product(inv, *, stem, values=None, columns=None, rows=None, check_cards=True):
     """Correct supplied pending-product fields and/or replace its complete card list.
 

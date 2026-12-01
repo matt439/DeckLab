@@ -96,7 +96,7 @@ class PartialReceiptTests(unittest.TestCase):
           // A late model mutation cannot alter the projection that was reviewed.
           comp.rows[0].values.name='Changed after submission';comp.rows[0].values.quantity='99';
           finish({received:true,assignments,remaining:[{id:'cards',kind:'cards',quantity:2}],fingerprint:'c'.repeat(64),
-            totals:[['playable cards',{cards:1,added_rows:1,bumped_rows:0}]],tables:{written:[],skipped:[],error:null}});
+            totals:[['playable cards',{cards:1,added_rows:1,bumped_rows:0}]]});
           state.library={cached:true};await saving;assert.equal(state.library,null);
           assert(main.textContent.includes('1 × Alpha'));assert(!main.textContent.includes('Changed after submission'));
           assert(!main.textContent.includes('Beta'));assert(main.textContent.includes('Unticked cards are still pending'));
@@ -133,7 +133,7 @@ class PartialReceiptTests(unittest.TestCase):
           await applyDelivery(view);assert.equal(view.preview.token,token);assert(!view.done);
           assert(window.localStorage.getItem('decklab.receipt:matt:test:'+'a'.repeat(64)));
           assert(body().includes('Retry recording arrival'));
-          let sent;apiWrite=async(p,b)=>{sent=b;return {received:true,totals:ready.totals,tables:{written:[],skipped:[],error:null}};};
+          let sent;apiWrite=async(p,b)=>{sent=b;return {received:true,totals:ready.totals};};
           await applyDelivery(view);same(sent,{profile:'matt',preview:token});assert(view.done);
         """)
 

@@ -60,8 +60,6 @@ class BulkLocationsTests(CollectionEditTestCase):
         for field in ("collections", "tokens", "orders", "products", "watchlist", "decks", "accessories"):
             self.assertEqual(getattr(after, field), getattr(before, field), field)
         self.assertEqual(after.decks_revision, before.decks_revision)
-        self.assertFalse(inventory.refreshes("collection.locations"))
-        self.assertEqual(answer["stale_tables"], [])
         self.assertEqual(self.last_write(), ("set storage locations in the home collection", "Matt"))
         self.assertIn("Row 1 -> Row 2, B", "\n".join(self.extra()))
         self.assertIn("[nonfoil]", "\n".join(self.extra()))

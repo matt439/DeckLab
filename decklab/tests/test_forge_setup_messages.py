@@ -31,7 +31,7 @@ class PlayHelpTests(unittest.TestCase):
 
     def test_games_help_lists_the_counts_and_batch(self):
         text = self.parser().format_help()
-        for words in ("200, 400, 800, 1600, 3200", "--batch", "Play-now", "saved result"):
+        for words in ("200, 400, 800, 1600, 3200", "--batch", "saved result"):
             self.assertIn(words, " ".join(text.split()))
 
     def test_refusal_says_batch_allows_smaller_counts(self):

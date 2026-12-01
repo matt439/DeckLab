@@ -149,17 +149,12 @@ class EditorActionBarTests(unittest.TestCase):
           assert.equal(asks,0);assert.equal(JSON.stringify(draftBody()),before);assert.equal(ed.history.length,history);
         ''')
 
-    def test_new_copy_unstarted_and_trial_editors_do_not_claim_a_saved_list_count_or_discard(self):
+    def test_new_copy_and_trial_editors_do_not_claim_a_saved_list_count_or_discard(self):
         self.run_js(r'''
           startEditor({mode:'new',kind:'casual',restoreDraft:false});let ed=editor;ed.fields.title='New';changed({list:false});
           assert.equal(editorBarChangeSummary(ed),null);assert.equal(ed.dom.barParts.changeCount.textContent,'Unsaved deck');assert(ed.dom.barParts.discard.hidden);
           startEditor({mode:'new',from:'casual/source',view:view({new_deck:{kind:'casual',title:'Copy'}}),restoreDraft:false});
           ed=editor;setQty(ed.lists.Deck[0].uid,5);assert.equal(editorBarChangeSummary(ed),null);assert(ed.dom.barParts.discard.hidden);
-          ed=full({lists:{target:structuredClone(list),owned:null}},{version:'owned'});
-          assert(noOwnedList());assert(ed.dom.barParts.changes.hidden);
-          ed.prose.notes+='\n\nOnly shared notes changed.';changed({list:false});
-          assert.equal(ed.dom.barParts.changeCount.textContent,'Unsaved changes');startOwned();
-          assert.equal(editorBarChangeSummary(ed),null);assert.equal(ed.dom.barParts.changeCount.textContent,'Unsaved alternative list');assert(ed.dom.barParts.changeCopies.hidden);
           ed=full({may_save:false});setQty(ed.lists.Deck[0].uid,5);assert.equal(ed.dom.barParts.changeCount.textContent,'Trial changes');
           assert(ed.dom.barParts.discard.hidden);assert(!ed.dom.barParts.undo.disabled);assert(!ed.dom.barParts.save);
         ''')

@@ -123,7 +123,7 @@ class DeckShopPricesTests(PermissionTestCase):
         self.assertTrue(all("shop_snapshot" not in row for row in answer["owned"]["rows"]))
         self.load.assert_not_called()
 
-    def test_failed_owned_and_fully_covered_version_skip_capture(self):
+    def test_failed_pool_and_fully_covered_list_skip_capture(self):
         with mock.patch.object(deck_page, "_load_pool", return_value=None):
             self.assertIsNone(self.view()["owned"])
         self.load.assert_not_called()
@@ -135,7 +135,7 @@ class DeckShopPricesTests(PermissionTestCase):
             result["totals"]["missing"] = 0
             return result
         with mock.patch.object(deck_page.pool, "owned_vs_needed", side_effect=covered) as compare:
-            self.view(version="owned")
+            self.view()
         self.assertTrue(compare.called)
         self.load.assert_not_called()
 

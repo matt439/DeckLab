@@ -17,14 +17,13 @@ class ProseTests(EditorTestCase):
 
     def test_the_edit_view_has_the_write_up(self):
         view = api.edit_view("casual/table-test")
-        self.assertEqual(view["prose"], {"substitutes": "", "notes": "Keep this prose."})
+        self.assertEqual(view["prose"], {"notes": "Keep this prose."})
 
     def test_saving_the_notes_changes_only_them(self):
         before = self.text("casual/table-test")
         answer = api.save_deck(self.body(id="casual/table-test", sha256=self.sha("casual/table-test"),
                                          prose={"notes": "### Plan\n\nAttack with elves.\n"}))
         self.assertEqual((answer["changed"], answer["marked"], answer["unmarked"]), (True, None, False))
-        self.assertEqual(answer["table"]["rewritten"], False)        # the write-up alone doesn't touch the table
         text = self.text("casual/table-test")
         self.assertTrue(text.endswith("## Notes\n\n### Plan\n\nAttack with elves.\n"), text[-80:])
         self.assertEqual(text.split("## Notes")[0], before.split("## Notes")[0])
@@ -34,19 +33,14 @@ class ProseTests(EditorTestCase):
                                         prose={"notes": "### Plan\n\nAttack with elves."}))
         self.assertEqual(again["changed"], False)
 
-    def test_substitutes_keep_the_play_now_list(self):
-        view = api.edit_view("casual/table-test")
-        target = view["lists"]["target"]
-        started = api.save_deck(self.body(id="casual/table-test", sha256=view["sha256"],
-                                          lists={"target": target, "owned": target}))
-        saved = api.save_deck(self.body(id="casual/table-test", sha256=started["sha256"],
-                                        prose={"substitutes": "Swap the Lotus for a Forest."}))
-        text = self.text("casual/table-test")
-        self.assertIn("## Substitutes\n\nSwap the Lotus for a Forest.\n\n### Substitute version", text)
-        deck = decks.parse_deck(text.encode("utf-8"), "table-test", "casual")
-        self.assertEqual(api.edit_view("casual/table-test")["lists"]["owned"], started["deck"]["lists"]["owned"])
-        self.assertTrue(deck.owned)
-        self.assertEqual(saved["deck"]["prose"]["substitutes"], "Swap the Lotus for a Forest.")
+    def test_substitute_notes_are_read_only(self):
+        deck_id = "casual/gruul-test"
+        before = self.text(deck_id)
+        for value in ("", "New swap note"):
+            body = self.body(id=deck_id, sha256=self.sha(deck_id), prose={"substitutes": value})
+            self.assertApiError(400, api.save_deck, body, contains="read-only")
+            self.assertApiError(400, api.check_draft, body, contains="read-only")
+        self.assertEqual(self.text(deck_id), before)
 
     def test_mark_write_up_as_current(self):
         view = api.edit_view("casual/table-test")
@@ -73,8 +67,8 @@ class ProseTests(EditorTestCase):
     def test_the_check_reports_write_up_changes(self):
         sha = self.sha("casual/table-test")
         answer = api.check_draft(self.body(id="casual/table-test", sha256=sha,
-                                           prose={"notes": "Keep this prose.", "substitutes": "New."}))
-        self.assertEqual((answer["changes"]["prose"], answer["changes"]["marker"]), (["substitutes"], False))
+                                           prose={"notes": "New."}))
+        self.assertEqual((answer["changes"]["prose"], answer["changes"]["marker"]), (["notes"], False))
         self.assertApiError(400, api.check_draft, self.body(kind="casual", prose={"notes": "x"}))
 
     def test_write_up_that_would_move_the_decks_parts_is_refused(self):
@@ -92,9 +86,9 @@ class ProseTests(EditorTestCase):
 
     def test_a_deck_without_the_sections_gets_them(self):
         text = drafts.with_prose("# T\n- **Format:** x\n\n## Decklist\n\n```\nDeck\n1 Forest\n```\n",
-                                 {"substitutes": "S", "notes": "N"})
-        self.assertTrue(text.endswith("```\n\n## Substitutes\n\nS\n\n## Notes\n\nN\n"), text)
-        self.assertEqual(drafts.prose_of(text), {"substitutes": "S", "notes": "N"})
+                                 {"notes": "N"})
+        self.assertTrue(text.endswith("```\n\n## Notes\n\nN\n"), text)
+        self.assertEqual(drafts.prose_of(text), {"notes": "N"})
         crlf = drafts.with_prose("# T\r\n\r\n## Notes\r\n\r\nOld\r\n", {"notes": "New\nlines"}, "\r\n")
         self.assertEqual(crlf, "# T\r\n\r\n## Notes\r\n\r\nNew\r\nlines\r\n")
 

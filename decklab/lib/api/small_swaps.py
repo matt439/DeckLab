@@ -8,7 +8,7 @@ from . import drafts, guard
 from .card_lookup import _line_json, _pickable, _resolve
 from .common import ApiError, _keys, _parse_body
 from .settings import _writer
-from .swaps import VERSIONS, _deck, _space_pool
+from .swaps import _deck, _space_pool
 
 INCOMPLETE = ("Free copies could not be checked completely. Resolve the collection or built-deck "
               "warnings, then ask again.")
@@ -71,11 +71,11 @@ def suggest_small_swaps(body):
     summary, deck = _deck(data["id"])       # hidden deck's 404 before semantic request validation
     _own_inventory(deck.space)
     version = data.get("version", "target")
-    if version not in VERSIONS:
-        raise ApiError(400, "version must be target or owned")
+    if version != "target":
+        raise ApiError(400, "Choose the current deck list")
     if deck.kind != "casual":
         raise ApiError(400, "Small swaps are for saved casual 60-card decks")
-    source = deck.target if version == "target" else deck.owned
+    source = deck.target
     if not source:
         raise ApiError(404, "This deck has no selected list")
     if source.get("Commander") or sum(l.quantity for l in source.get("Deck", ())) != 60:

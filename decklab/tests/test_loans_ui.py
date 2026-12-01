@@ -30,7 +30,7 @@ class LoanUiTests(unittest.TestCase):
         self.run_js("""
           const ctx = await lendForm();
           assert.equal(ctx.printing.value, ''); assert.equal(ctx.borrower.value, '');
-          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan, rows, sha256: 's1', stale_tables: []}; };
+          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan, rows, sha256: 's1'}; };
           button(ctx.sheet.dialog, 'Lend copies').click(); await flush(); assert.equal(calls.length, 0);
           fill(ctx); ctx.notes.value = 'Observed note';
           button(ctx.sheet.dialog, 'Lend copies').click(); await flush();
@@ -46,7 +46,7 @@ class LoanUiTests(unittest.TestCase):
           button(ctx.sheet.dialog, 'Record return…').click();
           assert(ctx.content.textContent.includes('all 2 copies'));
           ctx.date.value = '2026-11-12';
-          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan: {...loan, returned_on: '2026-11-12'}, rows, sha256: 's1', stale_tables: []}; };
+          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan: {...loan, returned_on: '2026-11-12'}, rows, sha256: 's1'}; };
           button(ctx.sheet.dialog, 'Record return').click(); await flush();
           same(calls, [['/api/collection/return', {space: 'home', loan_id: 'a'.repeat(32), returned_on: '2026-11-12'}]]);
           assert(ctx.sheet.closed); assert(main.textContent.includes('Return recorded.'));
@@ -63,7 +63,7 @@ class LoanUiTests(unittest.TestCase):
           button(ctx.sheet.dialog, 'Refresh collection and review').click(); await flush();
           assert.equal(calls.length, 1); assert.equal(ctx.reviewSha, 's2'); assert.equal(ctx.borrower.value, 'User1');
           assert.equal(ctx.notes.value, 'Keep my note'); assert.equal(ctx.printing.value, colKey(rows[0]));
-          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan, rows, sha256: 's2', stale_tables: []}; };
+          apiWrite = async (path, body) => { calls.push([path, body]); return {ok: true, loan, rows, sha256: 's2'}; };
           button(ctx.sheet.dialog, 'Lend copies').click(); await flush(); assert.equal(calls[1][1].sha256, 's2');
         """)
 

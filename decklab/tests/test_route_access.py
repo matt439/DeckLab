@@ -254,8 +254,6 @@ class RouteAccessTests(PermissionTestCase):
                 body = {"expect": 0, "title": "Upgrade", "rows": [{"name": "Forest", "choice": "check"}]}
         if legacy_path in ("/api/deck/check", "/api/deck/save"):
             body.pop("space")
-        if legacy_path == "/api/tables/update":
-            body["decks"] = [{"id": DECK, "sha256": "b" * 64}]
         for _ in range(20):
             prior = sys.getprofile()
             try:

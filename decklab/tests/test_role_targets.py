@@ -128,17 +128,18 @@ class RoleTargetsApiTests(base.SwapsTestCase):
             for key in ("minimum", "game_changers", "combos"):
                 self.assertEqual(result["bracket"][key], expected["bracket"][key], key)
 
-    def test_the_play_now_list_is_counted_on_its_own(self):
+    def test_archived_list_remains_recoverable_without_changing_current_role_counts(self):
         owned = "Commander\n1 Ghalta, Primal Hunger (RIX) 130\n\nDeck\n1 Llanowar Elves (FDN) 227\n98 Forest"
         text = commander_text(TARGETS_DECK, "Two Lists").replace(
             "## Owned vs needed", f"### Substitute version (owned and incoming cards)\n\n```\n{owned}\n```\n\n"
                                   "## Owned vs needed", 1)
         self.write("two-lists", text, kind="commander")
-        view = api.deck_view("commander/two-lists", "owned")
-        if view["version"] != "owned":
-            self.skipTest("the fixture deck text has no Play-now list")
+        view = api.deck_view("commander/two-lists")
+        self.assertEqual(view["versions"], ["target"])
+        self.assertIn("98 Forest", view["legacy_alternative"]["list"])
+        self.assertApiError(404, api.deck_view, "commander/two-lists", "owned")
         ramp = next(c for c in view["stats"]["role_targets"]["categories"] if c["category"] == "ramp")
-        self.assertEqual(ramp["count"], 1)
+        self.assertEqual(ramp["count"], 3)
 
     def test_a_hidden_deck_is_still_missing(self):
         _write(self.box.root / "config.json", json.dumps(ROLES))      # user2 a member with a space of their own

@@ -88,7 +88,7 @@ class PackingCollectionBuildTests(PreparationCase):
                         assembly_completion.mark_built(json.dumps(dict(body, profile="user3")))
                     self.assertEqual(refused.exception.status, 403)
                 saved = assembly_completion.mark_built(json.dumps(dict(body, profile=profile)))
-                self.assertIsNone(saved["tables"]["error"])
+                self.assertNotIn("tables", saved)
                 self.assertEqual(foreign, {d.id: d.sha256 for d in inventory.current().decks.values() if d.space != space})
                 built = ops_decks.parsed_deck(inventory.current().deck(first["id"]))
                 self.assertEqual((built.status, built.deck_box), ("built", box))

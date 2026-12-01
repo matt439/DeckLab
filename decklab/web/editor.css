@@ -11,36 +11,11 @@
 .saved-head h2 { font-size: var(--fs-lg); margin: var(--s-3) 0 var(--s-2); }
 .saved-box .sub { color: var(--ink-2); font-size: var(--fs-sm); }
 .saved-box .box-warn { margin: var(--s-2) 0; }
-.stale-part { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--border-strong); }
-.stale-part h3 { color: var(--ink); font-size: var(--fs-md); }
-.stale-part > h3:not(:first-child) { margin-top: var(--s-4); }       /* after a result or an error above it */
-.stale-part .sub { color: var(--ink-2); font-size: var(--fs-sm); }
-.stale-part .sources-list a { font-weight: var(--fw-semibold); }
-.stale-own { margin-top: var(--s-3); }
-.saved-stale { position: relative; }
-.saved-stale > .sheet-close { position: absolute; top: var(--s-1); right: var(--s-1); }
-.saved-stale > .stale-part { margin-top: 0; padding-top: 0; border-top: 0; }
 
 /* ------------------------------------------------------------ the head */
 
 .edit-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
 .edit-title-row h1 { margin: 0; }
-.edit-head .version-pick { margin-top: var(--s-2); }
-/* The editor's version switch stays one row: on a narrow phone "(none yet)" goes under its label, inside
-   its button. It's a flex item, whose leading space doesn't show (it stays in the link's name for screen
-   readers), so the gap is the button's. */
-.edit-head .version-pick .segmented { flex-wrap: nowrap; }
-/* Its words wrap only when the row can't hold them (200 % text), rather than pushing the page wider (E11-S55). */
-.edit-head .version-pick .segmented > * { flex-wrap: wrap; column-gap: 0.3em; min-width: 0; white-space: normal; line-height: 1.2; text-align: center; }
-.edit-head .none-yet { font-weight: var(--fw-regular); color: var(--ink-3); }
-@media (max-width: 599px) { .edit-head .version-pick .segmented > * { padding: var(--s-2) var(--s-3); } }
-/* From a tablet up, the list switch sits on the title's row: one row fewer above the list. */
-@media (min-width: 600px) {
-  .edit-head:has(> .version-pick) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); }
-  .edit-head > .edit-title-row { flex: 1 1 auto; min-width: 0; }
-  .edit-head > .version-pick { margin: 0; }
-  .edit-head > .edit-read-only { flex-basis: 100%; }
-}
 .edit-read-only { color: var(--ink-2); font-size: var(--fs-sm); margin: var(--s-2) 0 0; }
 .edit-banners .banner { margin-top: var(--s-2); }
 .edit-banners .banner h2 { font-size: var(--fs-md); }
@@ -513,7 +488,6 @@ button.edit-card:hover { background: var(--hover); }
 .bar-of { color: var(--ink-2); font-weight: var(--fw-semibold); }
 .bar-sub { font-size: var(--fs-sm); color: var(--good-ink); font-weight: var(--fw-semibold); white-space: nowrap; }
 .bar-sub.bar-short { color: var(--warn-text); }
-.bar-none { font-size: var(--fs-sm); font-weight: var(--fw-semibold); color: var(--ink-2); }
 .bar-warn { padding: var(--s-1) var(--s-2); }
 .bar-checking { display: inline-flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); color: var(--ink-2); }
 .bar-changes { position: relative; display: grid; flex: 1 1 10em; min-width: 0; gap: var(--s-1); line-height: var(--lh-tight); }
@@ -752,9 +726,7 @@ body.has-editor-search-dock.is-searching.keyboard-up .edit-bar { display: flex; 
 .editor-considering-row.is-blocked { border-left: 3px solid var(--crit); padding-left: var(--s-2); }
 .editor-considering-add { margin-top: var(--s-2); }
 .editor-considering-moves { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--s-2); }
-.editor-planned-draft, .editor-promotion-error { margin-top: var(--s-3); }
-.editor-planned-row { margin: var(--s-1) 0; }
-.editor-planned-row .edit-block { display: block; }
+.editor-promotion-error { margin-top: var(--s-3); }
 @media (max-width: 599px) {
   .editor-considering-row { grid-template-columns: minmax(0, 1fr); }
   .editor-considering-actions { justify-content: flex-end; flex-wrap: wrap; }

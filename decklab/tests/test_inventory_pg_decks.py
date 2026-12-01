@@ -67,9 +67,9 @@ def _drop(inv, deck_id="casual/test"):
     return inv.without_deck(deck_id), Summary("drop the deck")
 
 
-def _cards_refreshing(inv):
+def _six_cards(inv):
     row = {"name": "Opt", "set": "dom", "collector_number": "60", "finish": "nonfoil", "quantity": "6"}
-    return inv.with_collection("home", [row]), Summary("cards, refreshing the tables")
+    return inv.with_collection("home", [row]), Summary("add six cards")
 
 
 TEST_OPS = {"test.mat": _mat, "test.unmat": _unmat, "test.collection": _collection,
@@ -94,8 +94,8 @@ class _Db(db_support.DbTestCase):
         for kind, fn in TEST_OPS.items():
             register(kind)(fn)
             self.addCleanup(inventory.unregister, kind)
-        register("test.cards_refreshing", refresh=True)(_cards_refreshing)
-        self.addCleanup(inventory.unregister, "test.cards_refreshing")
+        register("test.six_cards")(_six_cards)
+        self.addCleanup(inventory.unregister, "test.six_cards")
 
     def tree(self):
         """A test_pool tree (seed_tree's inventory) with two decks, accessories.csv and a picture;
@@ -392,8 +392,8 @@ class DeckImportTests(_Db):
         self.assertEqual(backend.deck_revisions("casual/test"), [])
         self.assertIsNone(backend.last_revision("casual/test"))
         with inventory.use(backend):
-            after, summary = inventory.apply(Op("test.cards_refreshing"), MATT, "cards")
-        self.assertEqual(summary.extra["tables"]["error"], inventory.DECK_SAVES_PAUSED)
+            after, summary = inventory.apply(Op("test.six_cards"), MATT, "cards")
+        self.assertNotIn("tables", summary.extra)
         self.assertEqual([r.text("quantity") for r in after.collection().rows], ["6"])
         self.assertEqual(dict(after.decks), {})
         self.pg.write_decks(self.deck_parts(), CLAUDE, "Import the decks", dbname=self.dbname)

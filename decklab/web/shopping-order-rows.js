@@ -108,7 +108,7 @@ function shopOrderExtraSheet(order, component, view) {
   form.append(el("p", {text: `${shopOrderTitle(order)} · ${shopComponentWords(component)}`}),
     el("p", {text: undo ? "Remove the confirmation that this delivery contains additional physical copies. Deck Lab will again check whether these cards may already have been added to the collection."
       : "Confirm that this delivery contains additional physical copies, beyond copies already in the collection. Only confirm this when these are more cards, rather than the same cards already added to the collection."}),
-    el("p", {class: "field-hint", text: "This changes how pending cards count as on the way. It does not receive the delivery or add cards to the collection. Review the affected deck tables before saving."}));
+    el("p", {class: "field-hint", text: "This changes how pending cards count as on the way. It does not receive the delivery or add cards to the collection."}));
   edit.bind();
   return edit.sheet;
 }
@@ -155,7 +155,7 @@ function shopOrderProductSheet(order, component, view) {
   field(form, "notes", "Product notes", "textarea", product.notes || "", {rows: 2, maxlength: 2000});
   field(form, "csv", "Product's complete card list (CSV)", "textarea", shopProductCSV(product), {rows: 8, maxlength: 1000000});
   form.append(el("p", {class: "field-hint", text: "Correct the whole published list, including basic lands. Keep section and deck columns for a product played as decks. Token cards are recorded after inspection on arrival."}),
-    el("p", {class: "field-hint", text: "This changes the pending product. Review its resulting list and affected deck tables before saving."}));
+    el("p", {class: "field-hint", text: "This changes the pending product. Review its resulting list before saving."}));
   edit.bind();
   return edit.sheet;
 }

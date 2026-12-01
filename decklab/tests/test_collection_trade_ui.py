@@ -34,7 +34,7 @@ FIXTURE = SETUP + """
   const PREVIEW = {ok: true, sha256: 's1', gave: [{name: 'Llanowar Elves', set: 'fdn', collector_number: '227', finish: 'nonfoil',
     quantity: 2, before: 4, after: 2}], got: [{name: 'Arcane Signet', set: 'm3c', collector_number: '283', finish: 'nonfoil',
     quantity: '1', condition: '', language: '', notes: ''}], skipped_basics: 0, in_use: [], confirm_in_use: null,
-    stale_tables: [], message: 'Trade with User3: gave 2 Llanowar Elves (FDN 227); got 1 Arcane Signet (M3C 283)', reason: 'Traded with User3'};
+    message: 'Trade with User3: gave 2 Llanowar Elves (FDN 227); got 1 Arcane Signet (M3C 283)', reason: 'Traded with User3'};
 """
 
 
@@ -59,8 +59,8 @@ class CollectionTradeUiTests(unittest.TestCase):
           assert(ctx.sheet.body.querySelector('.col-trade-got').textContent.includes('1 × Arcane Signet (M3C 283)'));
           const calls = [];
           apiWrite = async (path, body) => { calls.push([path, body]);
-            if (path.endsWith('/preview')) return {...PREVIEW, stale_tables: [{id: 'casual/elves', title: 'Elves'}]};
-            return {ok: true, sha256: 's2', rows, gave: 2, got: 1, stale_tables: [{id: 'casual/elves', title: 'Elves'}]}; };
+            if (path.endsWith('/preview')) return PREVIEW;
+            return {ok: true, sha256: 's2', rows, gave: 2, got: 1}; };
           foot(ctx, 'preview').click(); await flush();
           const body = {space: 'home', sha256: 's1', gave: [{set: 'fdn', collector_number: '227', finish: 'nonfoil', quantity: 2}],
             got: [{name: 'Arcane Signet', set: 'm3c', collector_number: '283', finish: 'nonfoil', quantity: 1, condition: '',
@@ -68,7 +68,6 @@ class CollectionTradeUiTests(unittest.TestCase):
           same(calls, [['/api/collection/trade/preview', body]]);
           const review = ctx.sheet.body.querySelector('.col-trade-review').textContent;
           assert(review.includes('2 × Llanowar Elves (FDN 227): 4 listed, 2 left'), review);
-          assert(review.includes("Saving leaves 1 deck's owned-vs-needed table out of date: Elves."), review);
           assert(review.includes('Trade with User3: gave 2 Llanowar Elves'), review);
           assert(!/A\\$|AUD|price/i.test(review), review);
           foot(ctx, 'save').click(); await flush();
@@ -77,7 +76,7 @@ class CollectionTradeUiTests(unittest.TestCase):
           assert.equal(cv.sha256, 's2');
           const said = main.querySelector('.col-message').textContent;
           assert(said.includes('Trade saved: gave 2 cards, got 1 card.'), said);
-          assert(said.includes('Review on Decks'), said);
+          assert(!said.includes('Review on Decks'), said);
         """)
 
     def test_held_copies_need_save_it_anyway(self):
@@ -89,7 +88,7 @@ class CollectionTradeUiTests(unittest.TestCase):
             holders: [{id: 'casual/elves', title: 'Elves', qty: 4}]}];
           apiWrite = async (path, body) => { calls.push(body);
             if (path.endsWith('/preview')) return {...PREVIEW, in_use: held, confirm_in_use: 'a'.repeat(64)};
-            return {ok: true, sha256: 's2', rows, gave: 2, got: 1, stale_tables: []}; };
+            return {ok: true, sha256: 's2', rows, gave: 2, got: 1}; };
           foot(ctx, 'preview').click(); await flush();
           const box = ctx.sheet.body.querySelector('.col-trade-held');
           assert(box.textContent.includes('Llanowar Elves: 2 owned after the trade; 4 in use (2 short) in Elves (4)'), box.textContent);

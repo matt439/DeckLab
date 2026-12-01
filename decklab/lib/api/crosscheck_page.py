@@ -79,9 +79,8 @@ def _choices(base, seen):
                 or is_half(summary) or decks.engine_kind(summary) != base["kind"]):
             continue
         versions = summary.get("versions") or []
-        version = "target" if "target" in versions else "owned" if "owned" in versions else None
-        if version:
-            choices.append({"id": summary["id"], "version": version, "title": summary["title"]})
+        if "target" in versions:
+            choices.append({"id": summary["id"], "version": "target", "title": summary["title"]})
     return sorted(choices, key=lambda row: (row["title"].casefold(), row["id"]))
 
 
@@ -149,7 +148,7 @@ def _result(raw, baseline):
 def _current(side, known=None):
     try:
         current = known if known is not None else _entry(side["id"], _version(side.get("version")))
-        return side.get("card_sha") == current.get("card_sha")
+        return _same_reference(side, current) and side.get("card_sha") == current.get("card_sha")
     except (ApiError, OSError, ValueError):
         return False
 
@@ -168,8 +167,8 @@ def _history(baseline, seen, opponent=None):
     except (OSError, ValueError):
         raise ApiError(503, "Saved simulator checks cannot be read on the server PC right now.") from None
     return [row for row in rows if _participants(row, seen)
-            and _same_reference(row["decks"]["baseline"], baseline)
-            and (opponent is None or _same_reference(row["decks"]["opponent"], opponent))]
+            and row["decks"]["baseline"].get("id") == baseline["id"]
+            and (opponent is None or row["decks"]["opponent"].get("id") == opponent["id"])]
 
 
 class _CheckRun:
@@ -212,9 +211,9 @@ def _answer(baseline, opponent, seen, test=None, job=None):
         if result_id:
             raw = _load_view(result_id)
     if raw is not None:
-        if not _participants(raw, seen) or not _same_reference(raw["decks"]["baseline"], baseline):
+        if not _participants(raw, seen) or raw["decks"]["baseline"].get("id") != baseline["id"]:
             raise ApiError(404, MISSING)
-        if opponent is not None and not _same_reference(raw["decks"]["opponent"], opponent):
+        if opponent is not None and raw["decks"]["opponent"].get("id") != opponent["id"]:
             raise ApiError(404, MISSING)
     history = _history(baseline, seen, opponent)
     if raw is None and history:
