@@ -261,7 +261,6 @@ class PageTests(unittest.TestCase):
           assert.equal(aud(1.5), '€1.50');
           // A shop's own listing is its AUD, never relabelled (review of 2026-11-05).
           assert.equal(listedAud(1.5), 'A$1.50');
-          assert.equal(shopBasketAud('12.00'), 'A$12.00');
           assert(shopPrice({listed_aud: '0.50', listed_at: 'Ronin Games'}).startsWith('A$0.50'));
           const words = pricingWords(state.status.pricing);
           for (const text of ['estimates in EUR', 'Price-check shops: Games Portal', 'config.json'])

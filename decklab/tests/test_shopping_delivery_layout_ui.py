@@ -2,14 +2,13 @@
 import re
 import unittest
 
-from decklab.tests import test_shopping_ui, test_shopping_queue_manage_ui
+from decklab.tests import test_shopping_ui
 from decklab.tests.test_workspace_ui import NODE, WEB
 
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
     run_js = test_shopping_ui.ShoppingInteractionTests.run_orders_js
-    run_queue_js = test_shopping_queue_manage_ui.ShoppingQueueManagementInteractionTests.run_queue_js
 
     def test_native_disclosure_summary_contains_only_the_order_identity_state_and_pending_count(self):
         self.run_js(r"""
@@ -138,14 +137,20 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           const inputs = [
             [{admin: false, orders: false, receipts: false, see_inventory: ['home']}, false, false],
             [{admin: false, orders: true, receipts: false, see_inventory: ['home']}, false, true],
-            [{admin: true, orders: true, receipts: true, see_inventory: ['user2']}, true, false]
+            [{admin: true, orders: true, receipts: true, see_home_records: false}, false, false]
           ];
           state.profile = {id: 'matt', role: 'admin', space: 'home'};
           for (const [may, receives, edits] of inputs) {
             clear(main); state.may = may;
             drawShopping({...empty, queue_revision: 'q1', orders: [order({seller: '<script>shop</script>', sources: ['magic/private.md'],
               notes: 'Plain <b>note</b>', components: [component({path: 'magic/orders/private.csv'})]})]});
-            const delivery = main.querySelector('.shop-delivery'), summary = delivery.querySelector('summary'), body = delivery.querySelector('.shop-delivery-body');
+            const delivery = main.querySelector('.shop-delivery');
+            if (may.see_home_records === false) {
+              assert.equal(delivery, null);
+              assert.equal(main.querySelector('.shop-order-add'), null);
+              continue;
+            }
+            const summary = delivery.querySelector('summary'), body = delivery.querySelector('.shop-delivery-body');
             assert.equal(summary.querySelector('a'), null); assert.equal(summary.querySelector('button'), null);
             const link = body.querySelector('.actions').querySelector('a');
             assert.equal(link.textContent, receives ? 'Receive delivery' : 'Delivery details');
@@ -157,26 +162,6 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           }
           clear(main); state.may = {admin: true, orders: true, receipts: true, see_inventory: ['home']};
           drawShopping({...empty, orders: [order()]}); assert.equal(main.querySelector('.shop-order-edit'), null, 'missing revision remains guarded');
-        """)
-
-    def test_actual_queue_save_retains_the_open_delivery_body_checks_and_viewer_nodes(self):
-        self.run_queue_js(r"""
-          const queued = queueRow(1), writes = [];
-          apiWrite = async (path, body) => { writes.push(path); return saved(body, {...queued, ...body.values}); };
-          const deliveryCard = {name: 'On the way', type_line: 'Creature', img_small: null};
-          const view = drawShopping({...queueData([queued]), orders: [order({components: [component({items: [
-            {name: 'On the way', quantity: 3, card: deliveryCard}]})]})],
-            checks: [{order_id: '2026-10-08-order', status: 'pending', text: 'Check delivery'}]});
-          const delivery = main.querySelector('.shop-delivery'), summary = delivery.querySelector('summary');
-          const body = delivery.querySelector('.shop-delivery-body'), checks = body.querySelector('.shop-checks'), thumb = body.querySelector('.shop-thumb');
-          delivery.setAttribute('open', ''); checks.removeAttribute('open');
-          const sheet = openDetails(1); type(sheet, 'quantity', '2'); action(sheet, 'Save').click(); await settle();
-          assert.equal(main.querySelector('.shop-delivery'), delivery); assert.equal(delivery.querySelector('summary'), summary);
-          assert.equal(delivery.getAttribute('open'), ''); assert.equal(delivery.querySelector('.shop-delivery-body'), body);
-          assert.equal(body.querySelector('.shop-checks'), checks); assert.equal(checks.getAttribute('open'), null);
-          assert.equal(body.querySelector('.shop-thumb'), thumb); assert(thumb.isConnected);
-          thumb.click(); assert.equal(inspections.at(-1).trigger, thumb); assert.equal(inspections.at(-1).card, deliveryCard);
-          same(writes, ['/api/shopping/queue']); assert.equal(view.data.queue_revision, 'queue-v2');
         """)
 
 

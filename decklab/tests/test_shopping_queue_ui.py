@@ -191,7 +191,7 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           same(messages, []);
         """)
 
-    def test_moves_preserve_expanded_long_term_groups_and_pending_followup_undo(self):
+    def test_moves_preserve_expanded_long_term_groups(self):
         self.run_queue_js("""
           const writes = [];
           apiWrite = async (path, body) => {
@@ -200,33 +200,15 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
           };
           const deck = {id: "commander/alela", title: "Alela"};
           const planned = Array.from({length: 14}, (_, i) => queueRow(i + 1, {state: "long_term", deck}));
-          drawShopping({...queueData([...planned, queueRow(15, {deck})]),
-            orders: [order({id: "old", status: "received", components: [component({status: "received"})]})],
-            checks: [{order_id: "old", component_id: "cards", status: "received", text: "Check the token"}],
-            decks_missing: [{...deck, kind: "commander", player: "user", status: "idea", missing: 20, on_the_way: 0}]});
-          const followup = main.querySelector(".shop-followup"), history = main.querySelector(".shop-history");
-          history.setAttribute("open", "");
-          followup.querySelector("button").click();
-          assert.equal(followup.hidden, true);
-          const undo = document.getElementById("toast-undo").querySelector("button");
+          drawShopping(queueData([...planned, queueRow(15, {deck})]));
           const group = main.querySelector(".shop-group");
           assert.equal(group.querySelectorAll(".card-row").length, 12);
           group.querySelectorAll("button").find(button => button.textContent === "Show all 14").click();
           assert.equal(group.querySelectorAll(".card-row").length, 14);
           await moveTo(15, "Long-term plan");
           assert.equal(main.querySelector(".shop-group").querySelectorAll(".card-row").length, 15);
-          assert(main.querySelector(".shop-deck").textContent.includes("15 in the long-term plan"));
-          assert.equal(main.querySelector(".shop-followup"), followup);
-          assert.equal(followup.hidden, true);
-          assert.equal(main.querySelector(".shop-history"), history);
-          assert.equal(history.getAttribute("open"), "");
-          assert.equal(document.getElementById("toast-undo").querySelector("button"), undo);
-          undo.click();
-          assert.equal(followup.hidden, false);
-          assert.equal(document.activeElement, followup.querySelector("button"));
           await moveTo(1, "Ready to buy");
           assert.equal(main.querySelector(".shop-group").querySelectorAll(".card-row").length, 14);
-          assert(main.querySelector(".shop-deck").textContent.includes("14 in the long-term plan"));
           flushTimers(); await null; await null;
           assert.equal(writes.length, 2);
           assert(writes.every(([path]) => path === "/api/shopping/queue"));

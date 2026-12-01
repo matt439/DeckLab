@@ -177,14 +177,12 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           assert.equal(view.data.to_buy[0].name,'Private');
         """)
 
-    def test_reprint_control_and_open_queue_sheet_keep_their_context_and_live_trigger_after_resize(self):
+    def test_open_queue_sheet_keeps_its_context_and_live_trigger_after_resize(self):
         self.run_queue_js("""
-          const view=drawShopping(data([qrow('Alpha',1,{state:'waiting_for_reprint',notes:'Do not lose me',
-            reprints:{ready:true,upcoming:[],source_url:'',price_check:{offered:true,reason:'unknown'}}})]));
-          const reprint=entry(1).querySelector('.reprint-check'), button=edit(1);
+          const view=drawShopping(data([qrow('Alpha',1,{notes:'Do not lose me'})]));
+          const button=edit(1);
           button.focus(); button.click(); const sheet=[...shopQueueSheets][0]; assert(sheet);
-          density(true); assert(edit(1)===button); assert(reprint.isConnected);
-          assert.equal(main.querySelectorAll('.reprint-check').length,1);
+          density(true); assert(edit(1)===button);
           assert.equal(main.querySelector('.shop-q-extra').hidden,true);
           sheet.close(); assert(button.isConnected);
           entry(1).querySelector('.shop-q-more').click(); assert(!main.querySelector('.shop-q-extra').hidden);
@@ -218,15 +216,9 @@ class ShoppingQueueTableInteractionTests(unittest.TestCase):
           assert(document.activeElement===move(1)); assert(move(1).scrolled>0);
         """)
 
-    def test_used_reprint_control_and_matching_chip_keep_a_visible_focus_target_on_resize(self):
+    def test_matching_chip_keeps_visible_focus_target_on_resize(self):
         self.run_queue_js("""
-          const view=drawShopping(data([qrow('Alpha',1,{listed_at:'Shop',state:'waiting_for_reprint',
-            reprints:{ready:true,upcoming:[],price_check:{offered:true,reason:'unknown'}}})]));
-          const reprint=entry(1).querySelector('.reprint-check'); reprint.click();
-          const sheet=[...reprintSheets][0]; assert(sheet); density(true);
-          assert.equal(main.querySelector('.shop-q-extra').hidden,false);
-          assert(reprint.isConnected); assert.equal(main.querySelectorAll('.reprint-check').length,1);
-          sheet.close(); reprint.focus(); density(false); assert(document.activeElement===reprint);
+          drawShopping(data([qrow('Alpha',1,{listed_at:'Shop'})]));
           choose('shop:Shop'); main.querySelector('.shop-clear-match').focus(); density(true);
           assert(document.activeElement===main.querySelector('.shop-clear-match'));
         """)

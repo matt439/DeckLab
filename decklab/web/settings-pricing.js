@@ -61,7 +61,7 @@ function drawPricingSettings(host, data, token, profile) {
   const notes = [
     el("p", {class: "sub", id: "pricing-source", text: pricingSourceLine(data)}),
     ...(data.shops.unavailable || []).map(text => el("p", {class: "field-hint", text})),
-    el("p", {class: "sub", text: "Deck Lab uses the new setting within a minute. Current deck estimates use the selected currency. Archived price snapshots keep their original amounts and currency. Shops list prices and postage in A$."})];
+    el("p", {class: "sub", text: "Deck Lab uses the new setting within a minute. Current deck estimates use the selected currency. Archived price snapshots keep their original amounts and currency. Shop listings use A$."})];
   if (!data.can_edit) {
     clear(host).append(...notes);
     return null;
@@ -93,7 +93,7 @@ function drawPricingSettings(host, data, token, profile) {
     preferenceFields = el("fieldset", {class: "pricing-listing-preferences"}, el("legend", {text: "Listings to compare"}),
       el("label", {class: "field", for: ctx.minimum.id}, el("span", {text: "Minimum condition"}), ctx.minimum),
       el("label", {class: "choice", for: ctx.english.id}, ctx.english, el("span", {text: "English only"})),
-      el("p", {class: "field-hint", text: "Applies to shop lines, Baskets, the Fewest shops plan and price history. Unknown facts don't meet an active restriction. Any condition and any language keep every listing."}));
+      el("p", {class: "field-hint", text: "Applies to current shop listings. Unknown facts don't meet an active restriction. Any condition and any language keep every listing."}));
   }
   ctx.off = el("p", {class: "field-hint", id: "pricing-shops-off"});
   const sync = () => {

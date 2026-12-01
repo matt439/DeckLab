@@ -190,6 +190,8 @@ class RouteAccessTests(PermissionTestCase):
                   "av": "target", "b": "user2/casual/r-elves", "bv": "target", "q": "ROUTE_PRIVATE",
                   "name": "Llanowar Elves", "file": "TestDinos_TST", "order": "fixture-order", "stem": "fixture-product",
                   "revision": "1", "sha256": "b" * 64, "format": "commander", "row": "1"}
+        if route == ("shopping", "combined"):
+            params["decks"] = DECK
         if route[:1] == ("activity",):
             params["id"] = "1"
         if route in (("deck", "edhrec"), ("deck", "wishlist")):

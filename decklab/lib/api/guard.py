@@ -104,7 +104,6 @@ The operator command line handles requested upkeep in another space.
     POST /api/matchup|variant|gauntlet/stop       run.stop on the selected run
     PUT  /api/simulations                         simulations.edit (an admin, by role)
     PUT  /api/commander-night                     commander_night.edit (a home admin)
-    PUT  /api/shop-postage                        postage.edit (a home admin; GET: home's record readers)
     PUT  /api/pricing-setting                     pricing.edit (a home admin; GET: home's record readers)
     PUT  /api/storage                             storage.edit on the space (its own people, as
                                                   collection.edit; GET: the space's inventory readers)
@@ -139,12 +138,13 @@ accessories; any other request naming nobody (the page before anyone is
 chosen) and a login that isn't set up nothing. On the home network the
 reads, like the writes, follow the profile the chooser names (home profiles
 only). Each route answers 403 for a space it may not see, naming no space
-or person (E10-S38): home's records INVENTORY_HIDDEN ("The shopping list
+or person (E10-S38): home's records INVENTORY_HIDDEN ("The purchase queue
 and deliveries are private."), and any space's collection and
 tokens, one that doesn't exist included (collection.space_param),
 COLLECTION_HIDDEN, "That collection isn't public.":
 
     GET  /api/shopping                            home's records
+    GET  /api/shopping/combined                   deck choices and purchase needs within the viewer's own collection
     GET  /api/receipt                             home's records
     POST /api/receipt/preview|apply               home's records, for the body's profile (after receipts.apply)
     GET  /api/collection, /api/collection/rows, /api/collection/download    the ?space= (home by default)
@@ -612,7 +612,7 @@ def inventory_hidden(space):
 
 # The 403 for home's records (the shopping list and deliveries), to anyone outside
 # the home: it names no space (E10-S38).
-INVENTORY_HIDDEN = "The shopping list and deliveries are private."
+INVENTORY_HIDDEN = "The purchase queue and deliveries are private."
 # The 403 for any space's collection and tokens (or a space that doesn't exist), to anyone outside it.
 COLLECTION_HIDDEN = "That collection isn't public."
 # The 403 for a new deck in a space whose decks its maker can't see, or one that doesn't exist.

@@ -469,7 +469,7 @@ const ROUTES = [
   { path: "library", label: "Decks", h1: "Decks", title: "Decks", icon: "decks", nav: "main" },
   { path: "collection", label: "Collection", h1: "Collection", title: "Collection", icon: "collection", nav: "main" },
   { path: "shopping", label: "Shopping", h1: "Shopping", title: "Shopping", icon: "shopping", nav: "main",
-    visible: (profile, may) => seesHomeInventory(may) },
+    visible: profile => Boolean(profile) },
   { path: "wishlist", label: "Wishlist", h1: "Wishlist", title: "Wishlist", icon: "wishlist", nav: "more", task: "Manage cards and kit" },
   { path: "activity", label: "Changes & undo", h1: "Changes & undo", title: "Changes & undo", icon: "activity", nav: "more", task: "Help and settings" },
   { path: "help", label: "Help", h1: "Help", title: "Help", icon: "help", nav: "more", task: "Help and settings" },
@@ -519,11 +519,12 @@ function navRoutes(group, profile = state.profile, may = state.may) {
 /** A route's heading ("Build decks"), for the pages' h1. */
 function routeH1(path) { return routeFor(path).h1; }
 
-/** Whether a "may" lets its visitor see home's records: the shopping list and receipts
+/** Whether a "may" lets its visitor see home's records: the shared queue, orders and receipts
  * ("may".see_home_records, the home profiles only, E10-S29; an older server's answer by see_inventory). */
 function seesHomeInventory(may) {
   if (may && typeof may.see_home_records === "boolean") return may.see_home_records;
-  const seen = may ? may.see_inventory : null;
+  if (!state.profile || ownSpace() !== HOME_SPACE) return false;
+  const seen = may?.see_inventory;
   return !Array.isArray(seen) || seen.includes(HOME_SPACE);
 }
 

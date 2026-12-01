@@ -74,6 +74,20 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!buttonText(deckAssemblySection(data), 'Scan for differences'));
         """)
 
+    def test_buying_link_selects_only_a_saved_deck_from_this_collection(self):
+        self.run_js("""
+          state.profile = {id: 'user2', space: 'user2'};
+          state.may = {see_inventory: ['home', 'user2']};
+          const data = makePage();
+          assert.equal(findAndBuyLink(data), null, 'Publishing a home deck cannot select it for the member');
+          data.summary = {...data.summary, id: 'user2/casual/test', space: 'user2'};
+          assert.equal(findAndBuyLink(data).getAttribute('href'), '#/shopping?deck=user2%2Fcasual%2Ftest');
+          data.summary.trial = {file: 'Sample'};
+          assert.equal(findAndBuyLink(data), null);
+          state.profile = null;
+          assert.equal(findAndBuyLink(), null);
+        """)
+
     def test_saved_deck_checklist_selects_copies_and_reopens_to_set_purchases_aside(self):
         self.run_js(r"""
           const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
@@ -98,12 +112,14 @@ class DeckPageUiTests(unittest.TestCase):
             saved = {revision: saved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
             return structuredClone(saved);
           };
-          const launch = buttonText(main.querySelector('.deck-avail'), 'Find and buy cards');
+          const banner = main.querySelector('.deck-avail');
+          const link = banner.querySelectorAll('a').find(node => node.textContent === 'Find and buy cards');
+          assert.equal(link.getAttribute('href'), '#/shopping?deck=casual%2Ftest');
+          const launch = buttonText(banner, 'Check copies at home');
           assert(launch, 'Checklist should work without inventory data');
           assert.equal(reads.length, 0, 'Loading a deck must not read its private checklist');
           const openChecklist = async () => {
-            launch.click();
-            buttonText(openDialog(), 'Check copies at home').click(); await flush();
+            launch.click(); await flush();
             return openDialog();
           };
           let sheet = await openChecklist();

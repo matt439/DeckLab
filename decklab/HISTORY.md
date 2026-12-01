@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## One shopping list for the decks being built (2026-12-01)
+
+Open **Find and buy cards** on a deck, or choose up to twelve decks in **Shopping → Cards to buy**. Each loose copy counts once across the selection. Home and personal collectors can adjust quantities, see dated cheapest-printing estimates, copy a list and check uncertain copies against their private checklist.
+
+At home, queue the reviewed cards or enter the printings actually ordered. An incoming copy reduces what is left to buy. It becomes available to pack when its delivery is recorded. A partial receipt adds the delivered printing and keeps the outstanding copies on the order. **Orders & deliveries** keeps order history and follow-ups. Shopping retains dated shop references and retires the summed shortage report, comparison of buying plans, alternative baskets, postage optimization, price histories, buy-under targets and reprint monitoring. [Buying and ordering](design/product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
+
 ## Test a deck and follow its results in Analysis (2026-12-01)
 
 Open **Analysis → Deck tests** to benchmark a saved list against standard outside opponents. Even a collector’s first deck has a field to play against. An eligible same-size edit can be tested against its saved list with the same opponents and paired games. Commander duels are labelled 1v1. Four-player Forge pods and the optional independent XMage check have their own results.

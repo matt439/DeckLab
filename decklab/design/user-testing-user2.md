@@ -70,7 +70,7 @@ Success: he gives the right count and names a card that really is missing (check
 > **For Matt (don't read out):** the banner under the title says "N missing, about A$X" (plus "· N held by other decks" when other decks hold copies; those count as missing), with **Show missing**; or "Ready to build: you have every card" (not built), "Every card is here" (built), "Ready once N cards arrive", or "Whether you have every card couldn't be worked out". If he opened the deck from its library tile, the Cards tab may already be filtered to Missing (see T2), so he may have seen the answer already. The Cards tab has All / Missing / On the way / In other decks chips, and missing cards are greyed out. "On the way" never applies to his space. There may be a "Planned list | Play-now list" switch, with an **i** button.
 
 **T4b. Prepare for a shop visit.** "You want to take a list of the cards you still need for all your decks to the shop. Where would you start? Show me how you'd take the list with you."
-Observe the first place he looks, whether he finds **Cards to get** unaided, and whether he expects the quantities to cover one deck or all his saved Planned decks. Let him read his list privately.
+Observe the first place he looks, whether he finds **Shopping** unaided, which decks he selects, and whether he can explain how one loose copy affects the quantities when two decks need it. Let him read his list privately.
 
 **T5. Change a deck and check it stuck.** *(adapt)* "In [the test deck / the deck you chose], swap one card for another, save it, and then show me that Deck Lab kept the change."
 Success: a "Saved …" message, and the change is still there after he leaves the deck and comes back, or in its History.
@@ -94,7 +94,7 @@ Success: he gets a grid of his creatures with vigilance in his chosen colour, th
 
 **T10. His own job.** *(adapt)* "Is there something you'd want Deck Lab for that we haven't done? Have a go at it."
 Success: whatever he says it is. Write it down before he starts.
-> **For Matt (don't read out):** if it's a Forge matchup, he'll see "Only Matt can start simulations right now. Saved results still show." That's expected while **Who can start them** is admins only (checked in section 2); record whether the wording makes sense to him. Shopping, Sleeves & boxes, Build decks and Settings are hidden from him.
+> **For Matt (don't read out):** if it's a Forge matchup, he'll see "Only Matt can start simulations right now. Saved results still show." That's expected while **Who can start them** is admins only (checked in section 2); record whether the wording makes sense to him. Shopping, packing and kit use his own collection. Home’s queue and orders are private. Settings requires an admin.
 
 **T11. Come back later.** "Close Deck Lab completely, then get back into it the way you would tomorrow." (Use the Home Screen icon if he added one.)
 Success: he's back in, on Decks with the "User2's decks" button, with or without a new code. Afterwards, tap the avatar to confirm "Signed in as User2".

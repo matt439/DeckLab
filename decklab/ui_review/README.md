@@ -65,25 +65,23 @@ python scripts/ui_review.py --suite task-layout
 python scripts/ui_review.py --suite receipt-layout
 python scripts/ui_review.py --suite families
 python scripts/ui_review.py --suite shopping-navigation
-python scripts/ui_review.py --suite shopping-card-links
 python scripts/ui_review.py --suite shopping-queue-cards
-python scripts/ui_review.py --suite shopping-baskets-layout
 python scripts/ui_review.py --suite zoom
 python scripts/ui_review.py --suite crosscheck
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
 python scripts/ui_review.py --suite packing-checklist --strict-console
+python scripts/ui_review.py --suite buying-list --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
 python scripts/ui_review.py --suite deck-evaluation --strict-console
 python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
-python scripts/ui_review.py --suite member-tools --smoke --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
 python scripts/ui_review.py --suite small-swaps --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
-python scripts/ui_review.py --suite hierarchy-shopping-sim --strict-console
+python scripts/ui_review.py --suite hierarchy-simulation --strict-console
 python scripts/ui_review.py --suite hierarchy-forms-cards --strict-console
 python scripts/ui_review.py --suite hierarchy-secondary --strict-console
 python scripts/ui_review.py --smoke --suite capture --strict-console
@@ -93,6 +91,13 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+
+The `buying-list` walkthrough starts on a deck and compares two planned decks
+with one loose copy in each of two collections. Both collectors copy the missing
+card. At home it goes onto the queue, then into an order with the actual printing.
+The packing preview counts the copy when it arrives. A second order arrives in
+part with a different printing. The walkthrough checks the exact inventory rows,
+the pending copy and the saved revision of an unrelated older deck.
 
 The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
 Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
@@ -120,9 +125,8 @@ The download walkthrough opens an old game bookmark and Help, then reads the JSO
 file from both participating accounts and checks their access to the mixed duel.
 It opens the household venue notes from a Commander deck and checks the same
 public deck as a member of another collection.
-Use `shopping-card-links` for the corresponding shortage/offer walkthrough.
 
-The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-shopping-sim` exercises a paired Forge result, Combined shortages and a partly priced basket. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, four-player results, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
+The three `hierarchy-` suites use the same phone, tablet and desktop widths in both themes, including a 320px viewport with doubled root text. `hierarchy-simulation` exercises the verdict and explanation for a paired Forge result. `hierarchy-forms-cards` follows Quick Edit, Receive delivery, Commander Analysis and Find cards. `hierarchy-secondary` mounts the production library, four-player results, kit and maintenance components with invented records and captures their reading order. Each suite writes screenshots and measurements to its output directory. [Review questions and results](../design/information-hierarchy-2026-11-30.md#implementation-and-verification)
 
 The opt-in `small-swaps` suite exercises 12 synthetic Considering suggestion
 cases across 320, 393, 820 and 1280px in both themes, including empty/retry states.
@@ -139,46 +143,22 @@ cases across the same widths/themes: ready/failed/unmigrated reminders and
 ready/failed take-along lists. Optional checks use intercepted in-memory replies;
 the guarded print action uses a stubbed system dialog and actual print CSS.
 
-The opt-in `shopping-navigation` suite uses invented deliveries, queue rows and
-shortfalls to check the grouped section controls at 320, 393, 430, 600, 820, 1280 and
-1440px in both themes, plus 200% CSS root-font stress at 320 and 600px. It checks
-native More sections disclosure keys, label/count containment and heading focus
-without a route change or write. The 393px top/expanded and enlarged-text captures
-are retained for visual inspection. Enlarged-text checks require navigation
-containment and retain broader page overflow as a diagnostic; ordinary cases
-also require no document overflow. This does not qualify Safari or physical touch.
-
-The opt-in `shopping-card-links` suite checks that three shortage names fit together
-at 393 × 852 and that a saved offer shows its shop, unit price and date. Opening
-**Decks and shop checks** reveals the exact printing, stock, condition and language.
-It checks grouped deck-link/count targets and contained source links at 320, 393, 430, 600,
-820, 1280 and 1440px in both themes, plus CSS root-font stress at 320 and 600px.
-Native Choose decks controls load an intercepted read-only combined answer to
-check the same deck-link treatment there. Keyboard/pointer activations are
-intercepted before navigation while preserving original destinations and external
-target/rel attributes. No external page or app write is allowed. Phone and
-enlarged-text captures require visual inspection; Safari remains separate.
+The `shopping-navigation` suite checks the shortcuts for the purchase list, queue
+and shop references. It exercises keyboard and pointer heading jumps, opens
+Orders & deliveries, changes a purchase quantity, and expands the deck links and
+incoming copies for a card. It checks control bounds in both themes, on narrow
+screens and with doubled text.
 
 The opt-in `shopping-queue-cards` suite renders four invented queue rows with
 unchecked, priced, exact, deferred, unknown, partial and back-in-stock facts. It
 checks the casual cards and reference/shop/action bounds at 320, 393, 430, 600,
 820 and 999px, 200% CSS root-font stress at 320 and 600px, and the existing lab
-tables at 1000 and 1440px, in both themes. Native Move/Escape, cancelled Details,
-intercepted read-only Price history and card-viewer controls keep their original
+tables at 1000 and 1440px, in both themes. Native Move/Escape, cancelled Details
+and card-viewer controls keep their original
 focus targets. By state/By shop and density round trips must retain the same
-viewer, reference, shop snapshots, history and write-control nodes. Lab columns
+viewer, reference, shop snapshots and write-control nodes. Lab columns
 retain local horizontal scrolling. No app write or retailer fetch is allowed;
 phone and enlarged-text captures still require visual inspection.
-
-The opt-in `shopping-baskets-layout` suite checks invented Baskets/Fewest shops
-at 320, 393, 430, 600, 820, 1280 and 1440px in both themes, with CSS root-font
-stress at 320/600px and read-only/stale 393px states. It covers partial stock,
-alternate printings, zero and unknown prices, unknown postage, add-ons, unread
-shops and a recommendation differing from the cheapest-card split. Native
-Other ways controls, intercepted exact clipboard contents and a cancelled order
-preview retain their existing guards and price-free hand-off. Preview replies
-are synthetic; no final order, queue change or retailer fetch is allowed. Phone
-and enlarged-text screenshots require visual inspection.
 
 `--check` does not start any application processes. `--smoke` captures a desktop
 paired result in light, a narrow coarse-pointer receipt in dark and the ten Wishlist/guide

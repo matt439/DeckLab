@@ -856,7 +856,7 @@ After the invite, User5 opens decklab.example.com and signs in with his email co
 ### User2, User3 and User4
 
 **space-members-1. Bringing his own deck to a game** (assumption-based)
-Before a game against home's decks, User2 signs in on his phone and opens his Commander deck in his space. He checks its Stats tab for the bracket and card count, then browses the household's decklists to see what he might face (under the privacy decision, only once home makes its decks public, E10-S30). Shopping, the household's counts and the household's games don't appear for him (the games since 2026-10-13, E10-S24).
+Before a game against home's decks, User2 signs in on his phone and opens his Commander deck in his space. He checks its Stats tab for the bracket and card count, then browses the household's decklists to see what he might face (under the privacy decision, only once home makes its decks public, E10-S30). His Shopping list uses his own decks and physical copies. Home’s orders, purchase queue and private records stay in home.
 
 **space-members-2. Entering older cards** (assumption-based)
 User2 exports part of an older collection from a scanner app and imports the file on his Collection page. The preview lists rows it couldn't match to a Scryfall printing, grouped by set, which he fixes or leaves out before applying.

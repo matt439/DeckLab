@@ -659,8 +659,6 @@ def deck_view(deck_id, version="target", omit=()):
                 confirmed = not result["unresolved"] and not result["warnings"] and not result.get("provisional_box")
                 owned = _owned_json(result, p)
                 owned["availability_confirmed"] = confirmed
-                from .reprints import enrich
-                enrich(owned["rows"])
                 _saved_shop_prices(owned, space, requested_id)
             except (decks.DeckNotFound, decks.DeckFileError, OSError) as e:
                 warnings.append(f"Owned vs needed can't be worked out: {_public(e)}")

@@ -35,7 +35,7 @@ GROUPS = {
     "test_order_lifecycle": ("order.remove",),
     "test_order_merge": ("order.merge",),
     "test_pending_products": ("product.edit",),
-    "test_shop_reference_pg": ("watchlist.reference_review", "watchlist.target_edit"),
+    "test_shop_reference_pg": ("watchlist.reference_review",),
     "test_inventory_undo_pg": ("inventory.undo",),
     "test_inventory_undo_mixed_pg": ("inventory.undo_mixed",),
     "test_undo_collection_changes_pg": ("collection.locations",),

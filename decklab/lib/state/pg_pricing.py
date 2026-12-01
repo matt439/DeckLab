@@ -1,5 +1,5 @@
 """PgStore's price settings (E11-S53, migration 0022): one household record, saved whole with a
-revision, as the shops' postage is (pg.py's shop_postage), but read through the store's
+revision. It is read through the store's
 CACHE_SECONDS cache, since every price estimate asks for the currency (lib/pricing_setting.py).
 
 Before the migration is applied the read raises Unavailable(pricing.MIGRATE) without tripping the

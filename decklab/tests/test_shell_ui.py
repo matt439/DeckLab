@@ -202,10 +202,11 @@ class ShellUiTests(unittest.TestCase):
           const reads = [], read = api;
           api = (path) => { reads.push(path); return read(path); };
           drawShell(); await flush();
-          same(labels(nav), ["Decks", "Collection", ...destinations]);
+          same(labels(nav), ["Decks", "Collection", "Shopping", ...destinations]);
           same(sheetGroups(), [["Manage cards and kit", ["Wishlist"]],
             ["Help and settings", ["Changes & undo", "Help"]]]);
-          same(labels(bar), ["Decks", "Collection"]);
+          same(labels(bar), ["Decks", "Collection", "Shopping"]);
+          assert.equal(nav.querySelector("[data-deliveries]"), null);
           assert(!reads.includes("/api/shopping"), "Public collection access does not open home deliveries");
           assert.equal(document.getElementById("my-device").hidden, true);       // over the tunnel: the login is him
           hideShell();
@@ -381,7 +382,7 @@ class ShellUiTests(unittest.TestCase):
           same(shown().map(button => button.textContent), ["Buying"]);
           same(sections.map(button => button.getAttribute("aria-expanded")), ["false", "true", "false", "false"]);
           showSettings(new URLSearchParams("part=postage"), routeToken);
-          assert.equal(document.activeElement.id, "settings-postage");
+          assert.equal(document.activeElement.id, "settings-buying");
           assert(!byId("settings-buying").hidden);
           for (const id of ["sim-mode", "sim-workers", "build-version", "build-check", "build-checked"]) {
             assert(main.querySelector("#" + id), id);

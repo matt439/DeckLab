@@ -288,7 +288,7 @@ class VariantBuyingTests(support.VariantApiCase):
     def test_positive_token_classification_excludes_a_same_name_queue_row(self):
         self.queue_read.return_value = [{"name": GROWTH, "quantity": 5, "state": "ready", "printing": "exact",
                                          "set": "ttsr", "collector_number": "12", "finish": "nonfoil"}]
-        with mock.patch.object(variant_buying.shopping_missing, "is_token", return_value=True) as classifier:
+        with mock.patch.object(variant_buying, "is_token", return_value=True) as classifier:
             row = self.one(variant_buying.build(self.summary()))
         classifier.assert_called_once()
         self.assertEqual((row["queued"], row["references"]), ([], []))

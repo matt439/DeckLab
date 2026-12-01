@@ -120,7 +120,8 @@ function deckNeedsMainCards(data) {
 function availabilityBanner(data, screen) {
   const sees = "owned" in data;
   const current = listName(data.version);
-  const buying = screen?.data === data ? deckFindAndBuyButton(screen) : null;
+  const buying = screen?.data === data
+    ? [findAndBuyLink(data), checklistButton(() => deckScreen === screen, data)] : [];
   if (!sees) return el("div", { class: "deck-avail deck-avail-plain" }, el("p", { class: "sub", text: current }), buying);
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);

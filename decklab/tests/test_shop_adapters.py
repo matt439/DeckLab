@@ -10,7 +10,6 @@ import io
 import json
 import os
 import re
-import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -346,20 +345,6 @@ class DisabledGamesPortalTests(unittest.TestCase):
             said = []
             self.assertEqual(shops.refresh(adapter=adapter, say=said.append, force=True), 1)
             self.assertEqual(said, [adapter.disabled_reason])
-        fetch.assert_not_called()
-
-    def test_explicit_history_remains_readable(self):
-        adapter = gamesportal.ADAPTER
-        with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.object(shops, "SNAPSHOT", Path(folder) / "mtgmate.json"), \
-                mock.patch.object(shops, "_fetch", side_effect=AssertionError("no network")) as fetch, \
-                contextlib.redirect_stdout(io.StringIO()) as output:
-            history = {"Sol Ring": [{"on": "2026-11-19", "at": "2026-11-19T03:32:00+10:00", "listings": []}]}
-            shops._write_history(history, adapter)
-            self.assertEqual(shops.main(["history", "Sol Ring", "--shop", adapter.key, "--json"]), 0)
-            answer = json.loads(output.getvalue())
-        self.assertEqual([result["shop"] for result in answer["shops"]], [adapter.name])
-        self.assertEqual(answer["shops"][0]["days"][0]["on"], "2026-11-19")
         fetch.assert_not_called()
 
 

@@ -24,9 +24,9 @@ ROOT = Path(__file__).resolve().parents[2]
 TOOL = Path(__file__).resolve().parent
 FIXTURE_TYPE = "decklab-ui-review-v1"
 SUITES = ("capture", "editor", "composition", "variant-layout", "shell-layout", "task-layout",
-          "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "member-tools", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-navigation", "shopping-card-links", "shopping-queue-cards", "shopping-baskets-layout", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities", "small-swaps",
-          "phone-workflows", "hierarchy-shopping-sim", "hierarchy-forms-cards", "hierarchy-secondary",
-          "packing-checklist", "draft-recovery", "deck-evaluation")
+          "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-queue-cards", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities", "small-swaps",
+          "phone-workflows", "hierarchy-simulation", "hierarchy-forms-cards", "hierarchy-secondary",
+          "packing-checklist", "draft-recovery", "deck-evaluation", "buying-list", "shopping-navigation")
 
 
 class ReviewError(RuntimeError):
@@ -356,6 +356,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--packing")
         if suite == "deck-evaluation":
             command.append("--evaluation")
+        if suite == "buying-list":
+            command.append("--buying")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

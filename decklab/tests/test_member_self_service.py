@@ -2,7 +2,6 @@
 import contextlib
 import json
 import tempfile
-import unittest
 import zipfile
 from unittest import mock
 
@@ -111,6 +110,21 @@ class MemberSelfServiceTests(PermissionTestCase):
         self.assertEqual(answer["rows"], [])
         self.assertIn("recognized", answer["reason"])
         self.assertEqual([deck["id"] for deck in answer["check_decks"]], ["user2/casual/second"])
+
+    def test_all_decks_list_covers_more_than_twelve_and_checks_an_unreadable_list(self):
+        for number in range(12):
+            _write(self.box.magic / f"people/user2/decks/casual/plan-{number}.md",
+                   R_DECK.replace("User2 Elves", f"Plan {number}"))
+        with viewer("user2"):
+            full = member.needed_view()
+            self.assertTrue(full["ready"], full)
+            self.assertEqual(len(full["decks"]), 13)
+            self.assertEqual(len(full["rows"][0]["decks"]), 13)
+            _write(self.box.magic / "people/user2/decks/casual/unreadable.md", "# Broken list\n")
+            broken = member.needed_view()
+        self.assertFalse(broken["ready"])
+        self.assertEqual(broken["rows"], [])
+        self.assertEqual([d["id"] for d in broken["check_decks"]], ["user2/casual/unreadable"])
 
 
 class MemberDownloadHttpTests(ServerTestCase):

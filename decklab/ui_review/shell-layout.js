@@ -168,7 +168,7 @@ async function navigationChecks(page, result) {
   const primary = await nav.locator(mobile ? ':scope > a' : 'a.nav-item')
     .evaluateAll(links => links.map(link => link.dataset.route));
   const isHome = result.spec.profile === 'matt';
-  assert.deepEqual(primary, isHome ? ['library','collection','shopping'] : ['library','collection']);
+  assert.deepEqual(primary, ['library','collection','shopping']);
   await nav.getByRole('button',{name:/^More destinations/}).click();
   const more = page.locator(mobile ? '#more-sheet' : '#nav-more-menu');
   await more.waitFor();

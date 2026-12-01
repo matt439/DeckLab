@@ -13,40 +13,18 @@ async function checkListShortages(review, page, context, spec) {
   const current = {...base, owned:{...base.owned,
     rows:base.owned.rows.map(row => ({...row, missing:missing[row.name] || 0})),
     totals:{...base.owned.totals, missing:5}}};
-  const rows = [['Elvish Mystic',4],['Llanowar Elves',1]].map(([name,copies]) =>
-    ({name,missing:copies,copies,queued:0,joins:null}));
   await page.route('**/api/deck?*', route => route.fulfill({json:current}));
   await page.route('**/api/deck/swaps?*', route => route.fulfill({json:{cards:[]}}));
-  await page.route('**/api/shopping/queue/missing', route => route.fulfill({json:{
-    ready:true, deck:{id,title:base.summary.title}, revision:'fixture', rows, totals:{copies:5,cards:2}}}));
   await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(id)+'&tab=cards&filter=missing',spec.theme));
-  const buy = page.getByRole('button',{name:'Find and buy cards',exact:true});
+  const buy = page.getByRole('link', {name:'Find and buy cards', exact:true});
   await buy.waitFor();
+  const target = '#/shopping?deck=' + encodeURIComponent(id);
+  assert.equal(await buy.getAttribute('href'), target);
   const widths = await page.evaluate(() => [innerWidth, document.documentElement.scrollWidth]);
-  assert.deepEqual(widths, [spec.width, spec.width], 'Cards must fit its viewport before opening the buying sheet');
+  assert.deepEqual(widths, [spec.width, spec.width], 'Deck Cards must fit the viewport');
   await buy.click();
-  await page.getByRole('button',{name:'Use recorded collection',exact:true}).click();
-  const copy = page.getByRole('button',{name:'Copy missing for this list',exact:true});
-  await copy.waitFor();
-  await page.evaluate(() => Object.defineProperty(navigator,'clipboard',{value:{writeText:async text => { window.copiedMissing = text; }}}));
-  await copy.click();
-  assert.deepEqual((await page.evaluate(() => window.copiedMissing)).trim().split('\n').sort(),
-    ['1 Llanowar Elves', '4 Elvish Mystic']);
-  await page.getByRole('button',{name:/Review .*shared queue/i}).click();
-  const dialog = page.getByRole('dialog');
-  await dialog.getByRole('checkbox',{name:'Queue Elvish Mystic'}).uncheck();
-  assert.equal(await dialog.getByRole('checkbox',{name:'Queue Llanowar Elves'}).isChecked(), true);
-  assert(await dialog.getByRole('button',{name:'Queue 1 copy (Ready to buy)',exact:true}).isEnabled());
-  const cancel = dialog.getByRole('button',{name:'Cancel',exact:true});
-  if (spec.coarse) {
-    const point = await cancel.evaluate(button => {
-      const box = button.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;
-      return { x, y, reachable:button.contains(document.elementFromPoint(x, y)) };
-    });
-    assert(point.reachable, 'Queue footer is obscured');
-    await page.touchscreen.tap(point.x, point.y);
-  } else await cancel.click();
-  await dialog.waitFor({state:'hidden'});
+  await page.waitForURL(url => url.hash === target);
+  await page.getByRole('heading', {name:'Shopping', exact:true}).waitFor();
 }
 
 async function measure(page) {

@@ -91,8 +91,7 @@ function shopQueueTableRecord(card, casual, showFor, view) {
   if (trigger?.matches("div")) trigger.setAttribute("tabindex", "-1");
   const deck = casual.querySelector(".shop-queue-deck"), actions = casual.querySelector(".shop-queue-actions");
   if (deck) deck.setAttribute("title", card.deck.title);
-  const reprints = casual.querySelector(".reprint-info"), words = casual.querySelector(".shop-match-words");
-  const need = casual.querySelector(".shop-queue-need");
+  const words = casual.querySelector(".shop-match-words");
   const snapshot = casual.querySelector(".shop-snapshot-list") || casual.querySelector(".shop-snapshot");
   const nameCell = el("td", {class: "shop-q-name"});
   const price = shopPrice(card), value = price ? thousands(card.listed_aud,
@@ -115,9 +114,9 @@ function shopQueueTableRecord(card, casual, showFor, view) {
     el("td", {class: "shop-q-checked"}, shopChecked(card.checked, {compact: true})),
     el("td", {class: "shop-q-actions"}));
   let extra = null, extraBody = null, more = null;
-  if (card.notes || reprints || snapshot) {
+  if (card.notes || snapshot) {
     const id = `shop-queue-extra-${++shopQueueExtraId}`;
-    const shown = [snapshot ? "shop snapshot" : null, card.notes ? "notes" : null, reprints ? "reprint research" : null].filter(Boolean);
+    const shown = [snapshot ? "shop snapshot" : null, card.notes ? "notes" : null].filter(Boolean);
     extraBody = el("div", {class: "shop-q-extra-body"}, card.notes ? el("p", {text: card.notes}) : null);
     extra = el("tr", {class: "shop-q-extra", hidden: true, id}, el("td", {colspan: showFor ? 9 : 8}, extraBody));
     more = el("button", {type: "button", class: "btn btn-quiet shop-q-more", text: "\u2026",
@@ -128,23 +127,17 @@ function shopQueueTableRecord(card, casual, showFor, view) {
         event.currentTarget.setAttribute("aria-expanded", String(!extra.hidden));
       }});
     nameCell.append(more);
-    // Keep a research sheet's original focus-return target visible after a density change.
-    const reveal = () => { extra.hidden = false; more.setAttribute("aria-expanded", "true"); };
-    reprints?.addEventListener("focusin", reveal);
-    for (const target of reprints ? [...reprints.querySelectorAll("button"), ...reprints.querySelectorAll("a")] : [])
-      target.addEventListener("click", reveal);
   }
   const label = trigger?.getAttribute("aria-label");
   return {casual, tr, extra, trigger, project(lab) {
     const menu = actions?.querySelector(".menu");
     if (menu) { menu.style.left = ""; menu.style.top = ""; menu.style.translate = ""; }
     if (lab) {
-      shopQueuePut(nameCell, trigger, need, words);
+      shopQueuePut(nameCell, trigger, words);
       if (deck) shopQueuePut(forCell, deck);
       // The price cell keeps one marker; the full snapshot (fetch time, stock, link) is in the extra row.
       if (snapshot) shopQueuePut(extraBody, snapshot);
       if (actions) shopQueuePut(tr.querySelector(".shop-q-actions"), actions);
-      if (reprints) shopQueuePut(extraBody, reprints);
       if (trigger?.matches("button")) trigger.setAttribute("aria-label", `${card.name}, ${plural(card.quantity, "copy", "copies")}`);
     } else {
       for (const child of children) shopQueuePut(casual, child);
@@ -324,39 +317,4 @@ function shopWatchQueueDensity(view) {
   };
   shopQueueDensityStop = stop;
   query.addEventListener("change", changed);
-}
-
-/** E5-S37: a queued card the counted home decks no longer miss, or miss fewer copies of than are queued.
- * Read-only words from the server's queue_need; the queue changes only through Edit or Remove here. */
-function shopQueueNeedWords(need) {
-  if (!need || !["covered", "fewer"].includes(need.state)) return null;
-  const across = need.rows > 1 ? ` (${num(need.queued)} queued across ${num(need.rows)} rows)` : "";
-  if (need.state === "covered") return `No deck is missing this now${across}`;
-  return `Decks now miss ${num(need.fewer)} fewer than queued: ${plural(need.missing, "copy", "copies")} of ${num(need.queued)}`
-    + (need.rows > 1 ? ` across ${num(need.rows)} rows` : "");
-}
-
-function shopQueueNeedNote(card, view) {
-  const words = shopQueueNeedWords(card.queue_need);
-  if (!words) return null;
-  const writes = view && mayDo("orders") && view.data.queue_revision && card.queue_row;
-  const button = (text, label, open) => {
-    const node = el("button", {type: "button", class: "btn btn-quiet shop-queue-write shop-queue-need-action", text,
-      "aria-label": `${label} ${card.name}`, "data-queue-row": card.queue_row, onclick: () => open()});
-    node.disabled = Boolean(view.busy || view.stale);
-    return node;
-  };
-  return el("div", {class: "shop-queue-need"}, status("plain", words),
-    writes ? el("div", {class: "actions"}, button("Edit…", "Change", () => shopQueueSheet(view, card)),
-      button("Remove…", "Remove", () => shopRemoveQueueSheet(view, card, null))) : null);
-}
-
-/** After a queue write the marks of that card are out of date until the next read: drop them, never guess. */
-function shopQueueNeedForget(queue, changed) {
-  if (!changed) return;
-  const name = String(changed.name || "").toLowerCase(), card = changed.queue_need?.card;
-  for (const item of queue) {
-    if (!item.queue_need) continue;
-    if (String(item.name || "").toLowerCase() === name || (card && item.queue_need.card === card)) delete item.queue_need;
-  }
 }

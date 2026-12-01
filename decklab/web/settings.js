@@ -1,8 +1,7 @@
 /* Deck Lab's page: Settings (#/settings, decklab/UI-REVIEW.md 2.2), an admin's page. Who may start Forge
 simulations and how many Forge workers the PC uses (GET/PUT /api/simulations, lib/api/simulations.py), Visits
 (GET /api/visits, lib/api/visits.py: who has used Deck Lab, when, and the pages they opened), database-maintenance
-history (GET /api/settings/maintenance, lib/api/maintenance.py; reading runs no jobs), the shops' postage
-(settings-postage.js, E5-S27), the currency and price-check shops (settings-pricing.js, E11-S53), and About Deck Lab:
+history (GET /api/settings/maintenance, lib/api/maintenance.py; reading runs no jobs), the currency and price-check shops (settings-pricing.js, E11-S53), and About Deck Lab:
 the running server's version, Check for updates, the card data, price provenance and Restart Deck Lab (settings-restart.js).
 About also gets one "Reference facts to review" line when a
 hand-maintained fact group (bracket rules, Karsten's figures, EDHREC's page layout...) is due a review
@@ -39,7 +38,10 @@ function showTerminology() {
       " shows current storage use and flags containers over capacity. To check or label a deck box, choose one of your ",
       el("a", { href: "#/library?status=built", text: "built decks" }), " and open Packed in this box on the Cards tab."]],
     ["Check copies at home", "A private checklist for ticking off physical copies, setting them aside and selecting copies to buy."],
-    ["Use recorded collection", "Calculate shortages for the chosen list from the recorded collection. Copies you have yet to enter may need a manual check."],
+    ["Purchase list", ["In ", el("a", { href: "#/shopping", text: "Shopping" }),
+      ", choose one or more of your decks. Each available copy counts once. Review the quantities and copy the list. From a deck, Find and buy cards opens Shopping with that deck selected."]],
+    ...(seesHomeInventory(state.may) ? [["Orders and deliveries", ["Queueing a card records what you want to buy. Record an order when you place it. Incoming cards cover purchase needs and become available to pack when you receive them in ",
+      el("a", { href: "#/shopping?view=orders", text: "Orders & deliveries" }), "."]]] : []),
     ["Availability", "Open Cards to see what the current collection can supply. An older deck may have an Archived availability table on Cards or in History. Its collection can read the quantities, handwritten notes and prices saved at the time."],
     ["Analysis", ["Open a deck in ", el("a", { href: "#/library", text: "Decks" }), " and choose Analysis to check the list and see how often it draws enough lands. You can analyse a deck before you own its cards."]],
     ["Test this deck", "In Analysis, test the saved list against Forge’s standard outside opponents in 1v1 games. Choose the four-player option for a Commander pod, or cross-check a compatible saved opponent with XMage."],
@@ -191,7 +193,6 @@ function showSettings(params, token) {
         el("div", { id: "sim-loading" }, loadingBox("Loading the simulations setting…", { small: true }))),
       commanderNightSettings()]],
     ["buying", "Buying", [
-      typeof settingsPostagePanel === "function" ? settingsPostagePanel() : null,
       typeof settingsPricingPanel === "function" ? settingsPricingPanel() : null]],
     ["people", "Members & visits", [
       settingsMembersPanel(),
@@ -247,12 +248,12 @@ function showSettings(params, token) {
   add(main, [pageHead({ title: routeH1("settings") }), nav, ...sections.map(section => section.group)]);
   byId("sim-settings").hidden = true;
   afterRender();
-  nav.openPart(params?.get("part"));
+  const part = params?.get("part");
+  nav.openPart(part === "postage" ? "buying" : part);
   if (state.simulations) renderSimulations(state.simulations);
   if (state.status) renderVersionStatus(state.status);
   settingsSimulations(token);
   loadCommanderNightSettings(token);
-  if (typeof loadPostageSettings === "function") loadPostageSettings(token);
   if (typeof loadPricingSettings === "function") loadPricingSettings(token);
   loadSettingsMembers(token);
   loadSettingsMaintenance(token);

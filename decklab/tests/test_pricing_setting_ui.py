@@ -27,7 +27,7 @@ SETUP = SHELL + r'''
       shops: {...answer().shops, saved: body.shops, effective: body.shops || ['mtgmate'],
         source: body.shops ? 'saved' : 'default'}}); };
   showFooter = () => { footers++; }; loadSimulations = () => {}; settingsSimulations = () => {};
-  loadCommanderNightSettings = () => {}; loadPostageSettings = () => {}; loadVisits = () => {}; loadReferenceFacts = () => {};
+  loadCommanderNightSettings = () => {}; loadVisits = () => {}; loadReferenceFacts = () => {};
   loadSettingsMaintenance = () => {}; loadSettingsMembers = () => {}; loadServerRestart = () => {};
   const openSettings = async (id = 'matt') => { as(id, false); location.hash = '#/settings'; routeToken++;
     showSettings(new URLSearchParams(), routeToken); await flush(); return byId('settings-prices'); };
@@ -57,7 +57,7 @@ class PricingSettingUiTests(unittest.TestCase):
           assert(!byId('pricing-shop-gamesportal'));
           const text = panel.textContent;
           for (const words of ['uses the new setting within a minute', 'Archived price snapshots keep their original amounts and currency',
-            'Shops list prices and postage in A$', 'Games Portal price checks are disabled.'])
+            'Shop listings use A$', 'Games Portal price checks are disabled.'])
             assert(text.includes(words), words);
           assert(byId('pricing-source').textContent.includes('estimates in AUD (the default)'));
         ''')
@@ -112,17 +112,6 @@ class PricingSettingUiTests(unittest.TestCase):
           panel = await openSettings();
           assert(panel.hidden);
           assert.equal(writes.length, 0);
-        ''')
-
-    def test_postage_stays_in_aud_under_another_currency(self):
-        self.run_js(r'''
-          as('matt', false);
-          state.status = null;
-          assert(!settingsPostagePanel().textContent.includes('Australian dollars'));
-          state.status = {pricing: {currency: 'EUR', symbol: '€', currency_default: false, shops: []}};
-          const text = settingsPostagePanel().textContent;
-          assert(text.includes('in A$') && text.includes('The shops charge in Australian dollars, so these stay in A$.'), text);
-          state.status = null;
         ''')
 
     def test_members_and_other_spaces_get_no_panel(self):

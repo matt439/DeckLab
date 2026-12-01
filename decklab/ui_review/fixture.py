@@ -180,7 +180,7 @@ def _seed_kept_draft(fixture):
     }
 
 
-def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False):
+def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -195,6 +195,12 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if buying and self.command == "POST" and path in {
+                    "/api/shopping/queue/combined", "/api/shopping/queue", "/api/shopping/order/preview",
+                    "/api/shopping/order/apply", "/api/receipt/preview", "/api/receipt/apply",
+                    "/api/assembly/preview", "/api/assembly/checklist", "/api/profiles/matt/deck-checklist",
+                }:
+                    return super()._route()
                 if evaluation and self.command == "POST" and path in {
                     "/api/decklist/parse", "/api/decks", "/api/deck/draft", "/api/deck/save", "/api/collection/save",
                 }:
@@ -263,7 +269,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 
 @contextlib.contextmanager
-def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False):
+def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False, buying=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -291,9 +297,17 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         if evaluation:
             composition_data.seed_role_tags(root)
 
+    def card_rows():
+        rows = composition_data.card_rows(original_rows, evaluation=evaluation)
+        if buying:
+            original = next(row for row in rows if row["name"] == "Synthetic spare Elf")
+            original["prices"] = {"usd": "3.00"}
+            rows.append(dict(original, id="review-printing-12", collector_number="12", prices={"usd": "1.00"}))
+        return rows
+
     with mock.patch.object(fixture_data, "CONFIG", config), \
             mock.patch.object(fixture_data, "seed", seed_cards), \
-            mock.patch.object(fixture_data, "card_rows", lambda: composition_data.card_rows(original_rows, evaluation=evaluation)), \
+            mock.patch.object(fixture_data, "card_rows", card_rows), \
             mock.patch("tempfile.tempdir", str(runtime)), FixtureServer() as fixture:
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
@@ -345,14 +359,21 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         family_data.seed(fixture)
         from . import receipt_data
         receipt_data.seed(fixture)
-        if packing:
+        if packing or buying:
             from .packing_data import seed
             seed(fixture)
+        if buying:
+            from shutil import copyfile
+            from decklab.lib import cards
+            cards.load(cards.INDEX_FILE)["bulk"]["default_cards"] = "2000-01-01"
+            cards.FX_FILE.write_text(json.dumps({"to": "AUD", "rate": 1.0, "date": "2000-01-01"}), encoding="utf-8")
+            for source in (fixture.root / "decklab/data/images").glob("*/sft/11.jpg"):
+                copyfile(source, source.with_name("12.jpg"))
         (runtime / "profile.txt").write_text("matt\n", encoding="utf-8")
         (runtime / "case.txt").write_text("complete\n", encoding="utf-8")
         if evaluation:
             composition_data.seed_evaluation(fixture)
-        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation)
+        _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation, buying=buying)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -383,6 +404,7 @@ def main(argv=None):
     parser.add_argument("--run-id", required=True)
     parser.add_argument("--packing", action="store_true", help="Seed writable disposable packing checklists")
     parser.add_argument("--evaluation", action="store_true", help="Seed a full box and an empty personal collection")
+    parser.add_argument("--buying", action="store_true", help="Seed competing decks and allow disposable shopping changes")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -394,7 +416,7 @@ def main(argv=None):
                "temporary_root_removed": False}
     try:
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
-                            packing=args.packing, evaluation=args.evaluation) as fixture:
+                            packing=args.packing, evaluation=args.evaluation, buying=args.buying) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

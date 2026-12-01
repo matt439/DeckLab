@@ -10,7 +10,7 @@ HOME = "home"
 DECK_ACTIONS = ("deck.edit",)
 SPACE_ACTIONS = ("collection.edit", "tokens.edit", "storage.edit")
 OWN_ACTIONS = ("wishlist.edit", "settings.edit")
-ADMIN_ACTIONS = ("receipts.apply", "products.edit", "orders.edit", "postage.edit", "pricing.edit")
+ADMIN_ACTIONS = ("receipts.apply", "products.edit", "orders.edit", "pricing.edit")
 ACTIONS = (DECK_ACTIONS + SPACE_ACTIONS + OWN_ACTIONS + ADMIN_ACTIONS
            + ("accessories.edit", "deck.create", "run", "run.start", "run.stop",
               "simulations.edit", "commander_night.edit", "members.edit", "server.restart"))
@@ -24,7 +24,7 @@ ACCESSORIES_PRIVATE = "The sleeves, deck boxes and playmats are private."
 COMMANDER_NIGHT_PRIVATE = "Commander-night notes are private."
 
 _ADMIN_WORDS = {"receipts.apply": "receipts", "products.edit": "products", "orders.edit": "orders",
-                "postage.edit": "shops' postage", "pricing.edit": "price settings"}
+                "pricing.edit": "price settings"}
 
 
 def _get(target, key, default=None):

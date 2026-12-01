@@ -25,7 +25,7 @@ Decision 3 replaces "Visible to the family" with **Public**. The [current audien
 - their profile settings;
 - their deck’s outside-opponent benchmarks and change tests. Results involving other saved decks require visibility of every participant, including four-player Forge pods and XMage cross-checks. A member’s first deck can use the standard outside benchmark.
 
-Members have their own accessories (E8-S26). In **Collection → Pack decks**, a member can pack several decks from their own pool, resume their checklist and confirm a physical build or take a deck apart. Orders, products, the purchase queue and Commander-night notes are home-only. The [simplification plan](product-simplification.md#start-with-one-collector) also calls for a common shopping-list workflow. Extending order tracking to personal spaces is a separate decision.
+Members have their own accessories (E8-S26). In **Collection → Pack decks**, a member can pack several decks from their own pool, resume their checklist and confirm a physical build or take a deck apart. Orders, products, the purchase queue and Commander-night notes are home-only. In **Shopping**, members select one or more of their decks, review the missing quantities and copy the list. The calculation uses their own available copies. Their wishlist and physical checklist follow the signed-in profile. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
 **What a member sees of others.** Nothing, unless the owner made that thing public. A hidden thing gets exactly the answer a missing thing gets: no id, title, count, existence, "who" or "when", no Forge side and no other profile's details (PBD §1, "Hidden looks the same as missing").
 
@@ -123,7 +123,7 @@ The audit traced every route in the server's route table (2026-10-18, 46 checks)
 | The page's JavaScript has two real home deck names with a real win rate, and household names in comments (`web/matchups-results.js:60-61`, `web/accessories.js:186-187`, `web/core.js:322-326`) | Neutral examples, plus a test that greps `web/` for profile names and deck titles | E10-S39 |
 | Image-cache timing (`GET /img/...`) tells one bit per probe: whether a card image was fetched before | Accept as a known risk, recorded in PBD | none |
 
-**Already sound:** the collection, tokens, raw imports, wishlists, accessories and their pictures, Shopping, receipts, products, the Packing plan, Commander-night notes, `/api/me`, Visits and Settings all refuse User5 or hide another space's data.
+**Already sound:** the collection, tokens, raw imports, wishlists, accessories and their pictures, home’s purchase queue, receipts and products, other spaces’ buying and packing lists, Commander-night notes, `/api/me`, Visits and Settings all refuse User5 or hide another space's data.
 
 ### Found along the way (home, not User5)
 

@@ -242,7 +242,11 @@ class Review {
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation)) {
+      const buying = this.suite === 'buying-list' && same && method === 'POST'
+        && ['/api/shopping/queue/combined', '/api/shopping/queue', '/api/shopping/order/preview',
+          '/api/shopping/order/apply', '/api/receipt/preview', '/api/receipt/apply',
+          '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -252,6 +256,7 @@ class Review {
         return route.abort('blockedbyclient');
       }
       if (packing) this.report.network.packing_requests = (this.report.network.packing_requests || 0) + 1;
+      else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
@@ -288,7 +293,8 @@ class Review {
     assert(typeof pathname === 'string' && pathname.startsWith('/') && !pathname.startsWith('//'), 'Expected a local API path');
     const url = new URL(pathname, this.origin);
     assert.equal(url.origin, this.origin);
-    assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt'].includes(url.pathname),
+    assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
+      '/api/collection/rows'].includes(url.pathname),
       'Unapproved fixture proof read');
     this.checkCancelled();
     const response = await context.request.get(url.href, { timeout: 15000, maxRedirects: 0 });

@@ -101,9 +101,7 @@ ACCESS = MappingProxyType({
     ('GET', 'gauntlet/summary'): 'deck',
     ('GET', 'gauntlet/history'): 'deck',
     ('GET', 'gauntlet/catalogue'): 'open',
-    ('GET', 'shopping/compare'): 'home-records',
-    ('GET', 'shopping/combined'): 'home-records',
-    ('GET', 'shopping/price-history'): 'home-records',
+    ('GET', 'shopping/combined'): 'inventory',
     ('POST', 'activity/undo'): 'activity',
     ('POST', 'activity/wishlist-undo'): 'activity',
     ('POST', 'activity/accessory-undo'): 'activity',
@@ -189,8 +187,6 @@ LEGACY_ACCESS = MappingProxyType({
     ('GET', '/api/visibility/preview'): 'profile',
     ('GET', '/api/simulations'): 'viewer-filtered',
     ('PUT', '/api/simulations'): 'admin',
-    ('GET', '/api/shop-postage'): 'home-records',
-    ('PUT', '/api/shop-postage'): 'home-admin',
     ('GET', '/api/storage'): 'inventory',
     ('PUT', '/api/storage'): 'inventory-edit',
     ('POST', '/api/storage/preview'): 'inventory-edit',
@@ -253,12 +249,6 @@ def declared_access(method, route):
 GAUNTLET_WAITING = ("queued", "running")       # a gauntlet answer's statuses sent with 202
 
 
-def _price_history(**params):
-    """A queued card's daily shop readings (api/shop_history.py, E5-S29); writes nothing."""
-    from decklab.lib.api.shop_history import price_history_view
-    return price_history_view(**params)
-
-
 def _global_search(**params):
     """The top bar's global search (api/global_search.py, E11-S31): visible decks, the viewer's own
     collection and every Scryfall card; writes nothing."""
@@ -288,11 +278,6 @@ def _trial_start(body):
 
 def _trial_keep(body):
     return _precon_trial("keep_trial")(body)
-
-
-def _shopping_compare(**params):
-    from decklab.lib.api.shopping_compare import compare_view
-    return compare_view(**params)
 
 
 def _shopping_combined(**params):
@@ -468,9 +453,7 @@ def route_tables():
         ("gauntlet", "summary"): (_gauntlet_summary, ("id", "version", "profile")),
         ("gauntlet", "history"): (_gauntlet_history, ("id", "version", "profile", "archive", "list_sha")),
         ("gauntlet", "catalogue"): (_gauntlet_catalogue, ("format",)),
-        ("shopping", "compare"): (_shopping_compare, ("left", "right")),
         ("shopping", "combined"): (_shopping_combined, ("decks",)),
-        ("shopping", "price-history"): (_price_history, ("name", "row")),
     }
     posts = {
         ("commanders", "draft"): (commander_draft.preview, MAX_BODY),

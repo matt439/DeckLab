@@ -51,17 +51,19 @@ function shopOrderToday() {
 }
 
 /** The existing sheet lifecycle closes this form and its pickers on profile or route changes. */
-function shopOrderSheet(view, seed = null) {
+function shopOrderSheet(view, reviewed = []) {
   if (!isAdminProfile() || !mayDo("orders") || !seesHomeInventory(state.may)
       || !shopQueueActive(view) || view.busy || view.stale || !view.data.queue_revision) return null;
-  if (seed && seed.expect !== view.data.queue_revision) return null;
   const originalView = view;
   const sheet = shopTrackQueueSheet(openSheet({title: "Record an order", wide: true, onClose: () => {
     if (view.stale) {
       setTimeout(() => { if (shopQueueActive(view) && !document.querySelector("dialog[open]")) route(); }, 0);
     } else if (view !== originalView && shopQueueActive(view)) view.root.querySelector(".shop-order-add")?.focus();
   }}), view);
-  const form = el("form", {class: "shop-order-form"}), inputs = {}, cards = [], selections = [];
+  const form = el("form", {class: "shop-order-form"}), inputs = {}, selections = [];
+  const cards = reviewed.map(({name, quantity}) => ({
+    name, quantity, set: "", collector_number: "", finish: "", condition: "", language: "", notes: "",
+  }));
   const cardList = el("div", {class: "shop-order-cards"});
   const error = el("div", {class: "form-error", role: "alert", hidden: true});
   const previewBox = el("div", {class: "shop-order-preview", hidden: true, "aria-live": "polite"});
@@ -107,6 +109,8 @@ function shopOrderSheet(view, seed = null) {
   field(form, "notes", "Delivery notes (optional)", "input", {type: "text", maxlength: 2000});
 
   const singles = el("section", {class: "shop-order-section"}, el("h3", {text: "Cards"}));
+  if (cards.length) singles.append(el("p", {class: "field-hint",
+    text: "Choose the printing you ordered for each card. Adjust the copies or remove cards you left out."}));
   const finder = el("div", {class: "shop-order-search"});
   const names = el("datalist", {id: `order-names-${sheet.heading.id}`});
   const name = field(finder, "card_name", "Find a card", "input", {type: "text", maxlength: 150, autocomplete: "off",
@@ -153,8 +157,6 @@ function shopOrderSheet(view, seed = null) {
   const extraCards = field(singles, "cards_extra", "These are additional copies of printings already owned", "input", {type: "checkbox"});
   singles.append(el("p", {class: "field-hint", text: "Only tick this when these are more physical copies, rather than cards already added to the collection."}));
   form.append(singles);
-  if (seed) singles.insertBefore(el("p", {class: "note note-warn shop-order-seed", text:
-    "These printings came from the saved shop snapshot and need checking against what you ordered. Condition and language are unconfirmed. Add-ons are not included."}), finder);
 
   function drawCards() {
     clear(cardList);
@@ -298,15 +300,7 @@ function shopOrderSheet(view, seed = null) {
     return changes;
   }
   drawQueue(view.data.to_buy || []);
-  if (seed) {
-    inputs.seller.value = seed.seller; inputs.ordered_on.value = seed.ordered_on; suggestReference();
-    cards.push(...seed.cards.map(card => ({...card})));
-    for (const selection of selections) {
-      const fulfilled = seed.fulfils.find(item => item.row === selection.card.queue_row);
-      if (fulfilled) { selection.checked.checked = true; selection.quantity.value = String(fulfilled.quantity); }
-    }
-    drawCards();
-  }
+  drawCards();
   sheet.body.append(form, previewBox, error);
   form.addEventListener("submit", event => {event.preventDefault(); review();});
   sheet.dialog.addEventListener("close", () => {clearTimeout(nameTimer); sequence++;});
@@ -418,20 +412,31 @@ function shopOrderSheet(view, seed = null) {
       if (previewBody !== JSON.stringify(payload())) {invalidate(); problem("The order changed. Preview it again before saving."); return;}
     } catch (failure) {invalidate(); problem(failure.message); return;}
     const token = preview; error.hidden = true; setBusy(true, "Saving…");
+    sheet.beforeDismiss = () => false;
+    sheet.dialog.querySelector(".sheet-close").disabled = true;
     try {
       await apiWrite("/api/shopping/order/apply", {preview: token});
       invalidateLibrary();
       if (!alive()) return;
+      const onOrders = parseHash().params.get("view") === "orders";
+      // When moving from the purchase list, reuse the form's temporary history entry.
+      const replaceForm = !onOrders && sheet.entry && history.state?.sheet === sheet.entry.token;
+      if (replaceForm) sheet.entry.fromHistory = true;
       preview = null; sheet.close();
       toast("Order recorded under On the way.");
-      if (parseHash().params.get("view") === "orders") route();
+      if (onOrders) route();
+      else if (replaceForm) location.replace("#/shopping?view=orders");
       else location.hash = "#/shopping?view=orders";
     } catch (failure) {
       if (alive()) {
         invalidate(); if (failure.status === 409) view.stale = true;
         problem(`The order couldn't be saved: ${failure.message}. ${view.stale ? "Refresh Shopping to review the current queue." : "Preview it again before saving."}`);
       }
-    } finally {if (alive()) setBusy(false); else shopQueueBusy(view, false);}
+    } finally {
+      sheet.beforeDismiss = null;
+      sheet.dialog.querySelector(".sheet-close").disabled = false;
+      if (alive()) setBusy(false); else shopQueueBusy(view, false);
+    }
   }
   actions(); sheet.heading.focus();
   return sheet;

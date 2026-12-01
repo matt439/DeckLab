@@ -81,7 +81,7 @@ async function settingsLayout(page) {
 
 async function settingsSections(page, width) {
   const sections = [
-    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['.postage-shop', '#pricing-minimum-condition']],
+    ['deck-settings', ['#sim-workers', '#night-target']], ['buying', ['#pricing-minimum-condition']],
     ['people', ['#settings-member-id']], ['service', ['#settings-maintenance-refresh']],
   ];
   const layouts = {};

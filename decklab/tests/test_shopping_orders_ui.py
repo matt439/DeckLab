@@ -84,6 +84,30 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert(action(sheet, "Save order"));
         """)
 
+    def test_reviewed_shopping_list_records_only_the_copies_and_printings_actually_ordered(self):
+        self.order_js("""
+          const requested = [{name: "Alpha", quantity: 2}, {name: "Beta", quantity: 1}];
+          const view = drawShopping(data), writes = [];
+          apiWrite = async (path, body) => {writes.push([path, body]); return previewAnswer;};
+          const sheet = shopOrderSheet(view, requested);
+          assert(sheet.body.textContent.includes("Choose the printing you ordered"));
+          assert.equal(field(sheet, "seller").value, "");
+          button(sheet.body.querySelectorAll(".shop-order-card")[1], "Remove").click();
+          action(sheet, "Preview order").click(); await settle();
+          assert.equal(writes.length, 0);
+          assert(sheet.body.textContent.includes("Choose the ordered printing of Alpha"));
+          pickPrinting = async () => ({set: "tst", number: "3", finish: "foil"});
+          button(sheet.body, "Printing…").click(); await settle();
+          const copies = sheet.body.querySelector("[data-order-card-quantity=0]");
+          copies.value = "1"; copies.fire("input");
+          action(sheet, "Preview order").click(); await settle();
+          assert.equal(writes.length, 1);
+          same(writes[0][1].cards.rows, [{name: "Alpha", quantity: 1, set: "tst", collector_number: "3",
+            finish: "foil", condition: "", language: "", notes: ""}]);
+          same(writes[0][1].fulfils, []);
+          same(requested, [{name: "Alpha", quantity: 2}, {name: "Beta", quantity: 1}]);
+        """)
+
     def test_paste_without_printing_needs_choice_and_invalid_quantities_keep_input(self):
         self.order_js("""
           const writes = []; apiWrite = async (path, body) => {writes.push(body); return previewAnswer;};
@@ -192,6 +216,31 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".shop-order-add").disabled, false);
           assert.equal(document.body.querySelector(".shop-order-preview"), null);
           main.querySelector(".shop-order-add").click(); assert(!latest().closed);
+        """)
+
+    def test_dismiss_during_confirmed_save_waits_for_the_delivery_and_queue_reload(self):
+        self.order_js("""
+          let finish; const writes = [];
+          apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview")
+            ? previewAnswer : new Promise(resolve => {finish = resolve;});};
+          location.hash = "#/shopping?deck=casual/elves";
+          history.pushState = state => {history.state = state;};
+          let replaced;
+          location.replace = hash => {replaced = hash; location.hash = hash;};
+          const sheet = shopOrderSheet(drawShopping(data), [{name: "Alpha", quantity: 2}]);
+          pickPrinting = async () => ({set: "fdn", number: "2", finish: "nonfoil"});
+          button(sheet.body, "Printing…").click(); await settle();
+          sheet.body.querySelector("[data-order-fulfils=1]").checked = true;
+          sheet.body.querySelector("[data-order-fulfils-quantity=1]").value = "2";
+          action(sheet, "Preview order").click(); await settle();
+          same(writes[0][1].fulfils, [{row: 1, quantity: 2}]);
+          action(sheet, "Save order").click();
+          assert(sheet.dialog.querySelector(".sheet-close").disabled);
+          sheet.dismiss(); assert(!sheet.closed);
+          finish({saved: true}); await settle();
+          assert(sheet.closed);
+          assert.equal(replaced, "#/shopping?view=orders");
+          assert.equal(writes.length, 2);
         """)
 
     def test_pasted_order_refresh_keeps_fields_and_only_rebinds_unchanged_allocations(self):

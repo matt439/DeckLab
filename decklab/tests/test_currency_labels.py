@@ -13,7 +13,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import cards, combos, config, currency, edhrec, pool, pricing_setting
-from decklab.lib.api import collection_edit, variant_buying
+from decklab.lib.api import carddata, collection_edit
 
 
 def setting(value=None):
@@ -149,17 +149,15 @@ class ApiTagTests(unittest.TestCase):
         self.assertEqual(currency.tag_of({"rate": 1}), {})
         self.assertEqual(currency.tag_of({"currency": "EUR"}), {"currency": "EUR"})
 
-    def test_variant_estimate_is_tagged_and_references_keep_aud(self):
+    def test_buying_estimate_uses_the_configured_currency(self):
         for code, expected in ((None, None), ("EUR", "EUR")):
-            rows = [{"name": "Alpha", "references": []}, {"name": "Beta", "references": [{"aud": 0.5}]}]
+            rows = [{"name": "Alpha"}]
             with setting(code), \
-                    mock.patch.object(variant_buying.carddata, "_cached_rate", return_value={"rate": 0.9, "date": "2026-10-30"}), \
+                    mock.patch.object(carddata, "_cached_rate", return_value={"rate": 0.9, "date": "2026-10-30"}), \
                     mock.patch.object(cards, "price_date", return_value="2026-10-31"), \
                     mock.patch.object(cards, "cheapest_usd", return_value=(1.0, "fdn", "1", "nonfoil")):
-                variant_buying._estimates(rows)
+                carddata.add_buying_estimates(rows)
             self.assertEqual(rows[0]["estimate"].get("currency"), expected)
-            self.assertNotIn("estimate", rows[1])
-            self.assertEqual(rows[1]["references"], [{"aud": 0.5}])
 
 
 try:
@@ -279,7 +277,6 @@ class PageTests(unittest.TestCase):
         self.run_js(r"""
           state.status = {pricing: {currency: 'EUR', symbol: '€', currency_default: false, shops: []}};
           assert.equal(ACTIVITY_UNDO_WATCHLIST_WORDS.listed_aud, 'Reference price (AUD)');
-          assert.equal(shopBasketAud('12.00'), 'A$12.00');
           state.status = null;
         """)
 

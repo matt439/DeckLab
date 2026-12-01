@@ -265,8 +265,7 @@ def _review_add(change_id, snapshot, store, raw, items, stock, label, why):
     except Exception:
         raise UndoConflict(UNSAFE, label) from None
     digest = _receipt(change_id, raw, files.rendered_sha256(snapshot.watchlist), stock, layout,
-                      ADD, max(item["row_change_id"] for item in items),
-                      queue_schema.market_receipt([(None, item["row"]) for item in items]))
+                      ADD, max(item["row_change_id"] for item in items))
     proof = {"deleted_ids": [item["watch_row_id"] for item in items], "stock": stock, "layout": layout,
              "order": order, "positions": positions}
     plan_rows = [{"row_change_id": item["row_change_id"], "label": item["label"], "restore": item["row"]} for item in items]

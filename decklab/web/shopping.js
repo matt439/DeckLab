@@ -1,4 +1,4 @@
-/* What to buy groups ready and waiting queue copies, calculated shortages and shop research.
+/* Shopping allocates a collector's available copies across the decks they choose.
  * Orders & deliveries owns orders already placed, their receipts, follow-ups and history.
  * Card pictures open the viewer over their own delivery or queue list. */
 "use strict";
@@ -33,8 +33,16 @@ function shopCloseQueueSheets(view = null) {
   }
 }
 
-function showShopping(token) {
-  return load("/api/shopping", token, drawShopping, { title: "Shopping couldn't be loaded" });
+async function showShopping(token) {
+  const home = ownSpace() === HOME_SPACE && seesHomeInventory(state.may);
+  const current = () => token === routeToken && parseHash().path === "shopping";
+  const manual = () => el("button", {type: "button", class: "btn", text: "Check copies at home…",
+    onclick: () => { if (current()) openUpgradeChecklist(current); }});
+  await load(home ? "/api/shopping" : "/api/shopping/combined", token,
+    data => drawShopping(home ? data : {shopping_decks: data.choices}, home),
+    {title: "Shopping couldn't be loaded", cardWaitAction: manual});
+  const failure = current() && $("#main").querySelector(".box-crit");
+  if (failure && !$("#main").querySelector(".shop-page")) failure.append(manual());
 }
 
 /** "5 Oct" ("5 Oct 2025" in another year) for a YYYY-MM-DD date; the text as it is otherwise. */
@@ -220,7 +228,7 @@ function shopChecks(checks) {
 function shopJumps(parts) {
   const shown = parts.filter((p) => p.count);
   if (shown.length < 2) return null;
-  const mainIds = new Set(["shop-on-the-way", "shop-to-buy", "shop-waiting", "shop-decks", "shop-missing-cards"]);
+  const mainIds = new Set(["shop-on-the-way", "shop-to-buy", "shop-waiting", "shop-combined"]);
   const primary = shown.filter((p) => mainIds.has(p.id));
   const secondary = shown.filter((p) => !mainIds.has(p.id));
   const list = (items, className) => el("ul", { class: className }, items.map((p) => el("li", {},
@@ -366,15 +374,13 @@ function shopQueueRow(card, group, showFor = true, view = null, showLongTerm = f
   if (row.matches("button")) row.setAttribute("aria-label", `${card.name}, ${plural(card.quantity, "copy", "copies")}`);
   const move = view && mayDo("orders") && view.data.queue_revision && card.queue_row
     ? shopQueueMove(card, view) : null;
-  const reprints = reprintInfo(card), snapshot = shopSnapshotLine(card, view), need = shopQueueNeedNote(card, view);
-  const history = snapshot ? shopHistoryButton(card, view) : null;   // E5-S29, shopping-history.js
-  if (history) snapshot.append(history);
-  return view || deck || move || price || reprints || snapshot || need ? el("div", { class: `shop-queue-row${shopSnapshotBack(card) ? " shop-queue-back" : ""}`,
+  const snapshot = shopSnapshotLine(card, view);
+  return view || deck || move || price || snapshot ? el("div", { class: `shop-queue-row${shopSnapshotBack(card) ? " shop-queue-back" : ""}`,
     "data-shop-queue": view ? String(card.queue_row || "") : null, "data-shop-name": view ? shopQueueShop(card) : null,
     "data-shop-match": view && shopMatches(view, card) ? "true" : null }, row,
-    need, view ? shopQueueResearch(card) : price ? shopReference(card) : null, snapshot,
+    view ? shopQueueResearch(card) : price ? shopReference(card) : null, snapshot,
     view ? el("span", { class: "sr-only shop-match-words", text: shopMatches(view, card) ? "Matches selected shop." : "" }) : null,
-    deck ? el("a", { class: "shop-queue-deck", href: deckHref(deck.id) }, shopDeckSwatch(deck), deck.title) : null, reprints, move) : row;
+    deck ? el("a", { class: "shop-queue-deck", href: deckHref(deck.id) }, shopDeckSwatch(deck), deck.title) : null, move) : row;
 }
 
 /** Move controls stay outside the card viewer. Only the existing purchase state changes. */
@@ -391,13 +397,14 @@ function shopQueueMove(card, view) {
     onclick: () => shopQueueSheet(view, card) });
   button.disabled = details.disabled = Boolean(view.busy || view.stale);
   button.setAttribute("class", `${button.getAttribute("class")} shop-queue-write`);
-  return el("div", { class: "shop-queue-actions" }, el("div", { class: "actions" }, menu, details, shopMarketTargetButton(card, view)), error);
+  return el("div", { class: "shop-queue-actions" }, el("div", { class: "actions" }, menu, details), error);
 }
 
 /** All queue writes share one revision and one pending request, including Move. */
 function shopQueueBusy(view, busy) {
   view.busy = busy;
   view.root.querySelectorAll(".shop-queue-write").forEach((button) => { button.disabled = busy || view.stale; });
+  view.syncPurchaseReview?.();
   for (const sheet of shopQueueSheets) {
     if (sheet.queueView !== view) continue;
     if (sheet.queueBusy) { sheet.queueBusy(); continue; }
@@ -573,7 +580,6 @@ async function shopSaveQueue(view, sheet, error, body, card) {
     const answer = await apiWrite("/api/shopping/queue", { ...body, expect });
     if (!shopQueueActive(view)) { shopCloseQueueSheets(view); return false; }
     const queue = view.data.to_buy;
-    shopQueueNeedForget(queue, card);              // E5-S37: a changed card's marks wait for the next read
     if (body.action === "remove") queue.splice(row - 1, 1);
     else if (body.action === "edit") {
       // A corrected identity may change token/playable classification. Metadata-only
@@ -581,16 +587,12 @@ async function shopSaveQueue(view, sheet, error, body, card) {
       if (["name", "set", "collector_number", "finish"].some(key => (card[key] || "") !== (answer.item[key] || "")))
         delete card.is_token;
       Object.assign(card, answer.item);
-      shopQueueNeedForget(queue, card);
-      if (Object.hasOwn(answer, "reprints")) card.reprints = answer.reprints;
       if (Object.hasOwn(answer, "shop_snapshot")) card.shop_snapshot = answer.shop_snapshot;
       if (Object.hasOwn(answer, "shop_snapshots")) card.shop_snapshots = answer.shop_snapshots;
     }
     else {
       const item = { ...answer.item, card: answer.item.card || null, deck: (view.data.queue_decks || []).find((deck) =>
         answer.item.source === `magic/decks/${deck.id}.md`) || null };
-      if (Object.hasOwn(answer, "reprints")) item.reprints = answer.reprints;
-      shopQueueNeedForget(queue, item);
       queue.push(item);
       if (item.state === "long_term") view.expanded.add(item.deck ? item.deck.id : item.for || "");
     }
@@ -642,7 +644,6 @@ async function shopMoveQueue(card, next, view, error) {
     const answer = await apiWrite("/api/shopping/queue", { row: card.queue_row, state: next, expect: view.data.queue_revision });
     if (!shopQueueActive(view)) return;
     card.state = next;
-    if (Object.hasOwn(answer, "reprints")) card.reprints = answer.reprints;
     if (Object.hasOwn(answer, "shop_snapshot")) card.shop_snapshot = answer.shop_snapshot;
     if (Object.hasOwn(answer, "shop_snapshots")) card.shop_snapshots = answer.shop_snapshots;
     view.data.queue_revision = answer.revision;
@@ -668,31 +669,6 @@ async function shopMoveQueue(card, next, view, error) {
   }
 }
 
-
-/** A deck still missing cards: a link to its Cards tab filtered to the missing ones. How many are missing is
- * plain words (an idea deck missing cards is normal, not an error); chips only for what's worth noticing,
- * always under the name: copies on the way, copies in the long-term plan. */
-function shopDeckMissing(deck, planned, identity) {
-  const meta = deck.kind === "commander" ? "Commander" : "60-card";
-  const chips = [deck.on_the_way ? status("info", `${deck.on_the_way} on the way`) : null,
-    planned ? status("good", `${planned} in the long-term plan`) : null].filter(Boolean);
-  return el("li", {}, el("a", { class: "shop-deck", href: `${deckHref(deck.id)}&tab=cards&filter=missing` },
-    el("span", { class: "shop-deck-cover", "aria-hidden": "true" }, shellIcon("decks"), shopDeckSwatch(identity)),
-    el("span", { class: "shop-deck-body" }, el("strong", { class: "shop-deck-title", text: deck.title }),
-      el("small", { text: meta }), chips.length ? el("span", { class: "chips" }, chips) : null),
-    el("span", { class: "shop-deck-shortage", text: `${deck.missing} missing` })));
-}
-
-/** The decks still missing cards in two groups: the ones built or being built, then the ideas. */
-function shopDecksMissing(decks, planned, choices) {
-  const identities = new Map(choices.map(d => [d.id, d]));
-  const groups = [["Built and being built", decks.filter((d) => d.status !== "idea")],
-    ["Ideas", decks.filter((d) => d.status === "idea")]].filter(([, list]) => list.length);
-  return groups.map(([words, list]) => el("div", { class: "shop-deck-group" },
-    el("h3", { text: words }),
-    el("ul", { class: "shop-decks" }, list.map(deck =>
-      shopDeckMissing(deck, planned.get(deck.id), identities.get(deck.id))))));
-}
 
 /** The long-term plan as groups by deck, each its cards as rows (12 at first, then "Show all"). */
 function shopLongTerm(rows, view = null) {
@@ -797,128 +773,95 @@ function shopTaskLinks(task, waiting) {
     "Orders & deliveries", waiting ? el("span", { class: "shop-task-count", "aria-hidden": "true", text: String(waiting) }) : null));
 }
 
-function drawShopping(data) {
-  if (typeof noteDeliveries === "function") noteDeliveries(data);     // the top bar's badge (shell.js)
+function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventory(state.may)) {
+  if (home && typeof noteDeliveries === "function") noteDeliveries(data);
   if (!data.to_buy) data.to_buy = [];
-  const task = parseHash().params.get("view") === "orders" ? "orders" : "buy";
-  const view = { data, expanded: new Set(), queuePresentations: [], queueOrder: "state", busy: false, stale: false, root: null, redraw: null,
-    token: routeToken, profile: state.profile && state.profile.id };
-  view.addButton = mayDo("orders") && data.queue_revision ? el("button", { type: "button",
-    class: "btn btn-primary shop-queue-add shop-queue-write",
-    "aria-label": "Add card to the purchase queue", onclick: () => shopQueueSheet(view) },
-    el("span", {class: "shop-queue-add-label", text: "Add card"})) : null;
-  view.addHome = view.addButton ? el("span", {class: "shop-add-home"}, view.addButton) : null;
-  const queue = data.to_buy || [], orders = data.orders || [], checks = data.checks || [];
-  const waiting = orders.filter((order) => (order.components || []).some((c) => c.status === "pending"));
-  const history = orders.filter((order) => !waiting.includes(order));
-  const followUps = checks.filter((check) => check.status === "received");
-  const onArrival = (order) => checks.filter((check) => check.order_id === order.id && check.status === "pending");
-  const decks = data.decks_missing || [];
-  const emptyCombined = el("div", { class: "shop-empty-combined" });
-  const pageEmpty = el("div", { class: "empty shop-empty" }, el("p", { text: "Nothing is ready to buy." }),
-    el("a", { class: "btn", href: "#/wishlist", text: "Open your wishlist" }), emptyCombined);
-  const buySlot = el("div", { class: "shop-queue-slot" });
-  const deckSlot = el("div", { class: "shop-queue-slot" });
-  const longSlot = el("div", { class: "shop-long-slot" });
-  const missingSlot = el("div", { class: "shop-buying-slot shop-missing-slot" });
-  const storeSlot = el("details", { class: "shop-research" });
-  const matchSlot = el("div", { class: "shop-match-slot", role: "status", "aria-live": "polite" });
-  view.matchSlot = matchSlot;
-  const jumpSlot = el("div");
+  const params = parseHash().params;
+  const task = home && params.get("view") === "orders" ? "orders" : "buy";
+  const view = {data, home, expanded: new Set(), queuePresentations: [], queueOrder: "state", busy: false,
+    stale: false, root: null, token: routeToken, profile: state.profile?.id};
+  const queue = home ? data.to_buy : [], orders = home ? data.orders || [] : [], checks = home ? data.checks || [] : [];
+  const waiting = orders.filter(order => order.components?.some(c => c.status === "pending"));
+  const history = orders.filter(order => !waiting.includes(order));
+  const followUps = checks.filter(check => check.status === "received");
+  const onArrival = order => checks.filter(check => check.order_id === order.id && check.status === "pending");
 
-  // Keep delivery, Undo and history nodes across queue redraws.
-  const main = [
-    shopSection("shop-on-the-way", "On the way", waiting.length, null,
-      waiting.length ? el("div", { class: "shop-deliveries" }, waiting.map((order) => shopDelivery(order, onArrival(order), view)))
-        : emptyBox("Nothing is on the way.")),
-    followUps.length ? shopSection("shop-follow-ups", "Follow-ups", followUps.length,
-      "Checks left open on deliveries that have arrived.",
-      el("ul", { class: "shop-followups" }, followUps.map((check) => shopFollowUp(check, orders.find((o) => o.id === check.order_id))))) : null,
-    history.length ? shopOrderHistory(history, view) : null,
-  ];
-  const sideNode = el("div", { class: "shop-side shop-detail-pane" }, matchSlot, buySlot, longSlot, missingSlot, deckSlot, storeSlot);
-  // Redraw only buying controls and their counts. Deliveries and pending follow-up Undo keep their nodes.
+  view.addButton = home && mayDo("orders") && data.queue_revision ? el("button", {type: "button",
+    class: "btn shop-queue-add shop-queue-write", "aria-label": "Add card to the purchase queue",
+    onclick: () => shopQueueSheet(view)}, el("span", {class: "shop-queue-add-label", text: "Add card"})) : null;
+  view.addHome = view.addButton ? el("span", {class: "shop-add-home"}, view.addButton) : null;
+  const jumps = el("div");
+  const buying = el("div", {class: "shop-side shop-detail-pane"});
+  view.matchSlot = el("div", {class: "shop-match-slot", role: "status", "aria-live": "polite"});
   view.redraw = () => {
+    if (task !== "buy") return;
     shopReturnQueueAdd(view);
     view.queueControls = view.queueAddSlot = null;
     view.queuePresentations = [];
-    shopNormalizeChoice(view);
-    const ready = queue.filter((card) => card.state === "ready");
-    const waitingIntent = queue.filter((card) => !["ready", "long_term"].includes(card.state));
-    const later = queue.filter((card) => card.state === "long_term");
-    const planned = new Map();
-    for (const row of later) if (row.deck) planned.set(row.deck.id, (planned.get(row.deck.id) || 0) + (row.quantity || 0));
-    clear(buySlot);
-    if (ready.length) buySlot.append(shopSection("shop-to-buy", "Ready to buy", ready.length,
-      "Shared purchase queue copies ready to order.",
-      shopQueueControls(view), shopQueueGroups(ready, view)));
-    clear(deckSlot);
-    if (decks.length) deckSlot.append(shopSection("shop-decks", "Decks still missing cards", decks.length,
-      "Open a deck to review its shortages and decide what to buy.", shopDecksMissing(decks, planned, data.queue_decks || [])));
-    clear(longSlot);
-    if (waitingIntent.length || later.length) longSlot.append(shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length,
-      "Shared queue copies waiting for stock, a reprint or a later purchase.",
-      !ready.length && waitingIntent.length ? shopQueueControls(view) : null,
-      waitingIntent.length ? shopQueueGroups(waitingIntent, view) : null,
-      later.length ? el("div", { class: "shop-later" }, el("h3", { id: "shop-long-term", text: "Long-term plan" }),
-        shopLongTerm(later, view)) : null));
-    const combined = typeof shopCombinedSection === "function" ? shopCombinedSection(view) : null;   // shopping-combined.js
-    clear(missingSlot); add(missingSlot, [shopMissingCards(view), combined]);
-    const research = task === "buy" ? [shopByShop(view), shopBaskets(view)].filter(Boolean) : [];
-    clear(storeSlot); storeSlot.hidden = !research.length;
-    if (research.length) add(storeSlot, [el("summary", { text: "Shop research and baskets" }), research]);
-    clear(jumpSlot);
-    const missing = data.missing_cards;
-    const missingShown = missing && (!missing.ready || (missing.rows || []).length || (missing.errors || []).length || (missing.warnings || []).length);
-    // A combined calculation counts as content after a choice; until then the empty state offers the entry.
-    const chosen = combined && shopCombinedChosen(view);
-    const hasBuying = Boolean(queue.length || decks.length || missingShown || chosen || research.length);
-    sideNode.hidden = task !== "buy" || !hasBuying;
-    pageEmpty.hidden = task !== "buy" || hasBuying;
-    clear(emptyCombined); if (combined && !pageEmpty.hidden) add(emptyCombined, [shopCombinedStart(view)]);
-    const jumps = shopJumps(task === "orders" ? [
-      { id: "shop-on-the-way", label: "On the way", count: waiting.length, number: waiting.length },
-      { id: "shop-follow-ups", label: "Follow-ups", count: followUps.length, number: followUps.length },
-    ] : [
-      { id: "shop-to-buy", label: "Ready to buy", count: ready.length, number: ready.length },
-      { id: "shop-waiting", label: "Waiting / later", count: waitingIntent.length + later.length, number: 0 },
-      { id: "shop-decks", label: "Decks missing cards", count: decks.length, number: decks.length },
-      { id: "shop-missing-cards", label: "Missing cards", count: missingShown, number: (missing?.rows || []).length },
-      { id: "shop-combined", label: "Combined shortages", count: combined && hasBuying ? 1 : 0, number: 0 },
-      { id: "shop-by-shop", label: "By shop", count: queue.length, number: 0 },
-      { id: "shop-baskets", label: "Baskets", count: Boolean(data.baskets) && seesHomeInventory(state.may), number: 0 },
-    ]);
-    if (jumps) jumpSlot.append(jumps);
-    shopApplyMatches(view);
+    const disclosures = buying.querySelector(".shop-research")?.open;
+    const ready = queue.filter(card => card.state === "ready");
+    const later = queue.filter(card => card.state === "long_term");
+    const waitingIntent = queue.filter(card => !["ready", "long_term"].includes(card.state));
+    const combined = shopCombinedSection(view);
+    const references = home ? shopByShop(view) : null;
+    clear(buying);
+    add(buying, [combined, view.matchSlot,
+      ready.length ? shopSection("shop-to-buy", "Ready to buy", ready.length, null,
+        shopQueueControls(view), shopQueueGroups(ready, view)) : null,
+      waitingIntent.length || later.length ? shopSection("shop-waiting", "Waiting / later", waitingIntent.length + later.length, null,
+        !ready.length && waitingIntent.length ? shopQueueControls(view) : null,
+        waitingIntent.length ? shopQueueGroups(waitingIntent, view) : null,
+        later.length ? el("div", {class: "shop-later"}, el("h3", {id: "shop-long-term", text: "Long-term plan"}),
+          shopLongTerm(later, view)) : null) : null,
+      references ? el("details", {class: "shop-research", open: disclosures || null},
+        el("summary", {text: "Shop references"}), references) : null]);
+    add(clear(jumps), [shopJumps([
+      {id: "shop-combined", label: "Cards to buy", count: 1},
+      {id: "shop-to-buy", label: "Ready to buy", count: ready.length, number: ready.length},
+      {id: "shop-waiting", label: "Waiting / later", count: waitingIntent.length + later.length},
+      {id: "shop-by-shop", label: "By shop", count: references ? 1 : 0}
+    ])]);
+    if (home && view.root) {
+      shopApplyMatches(view);
+      shopSyncQueueControls(view);
+    }
   };
-  view.redraw();
-  const layout = el("div", { class: "shop-layout" },
-    el("div", { class: "shop-main shop-list-pane", hidden: task !== "orders" }, main), sideNode);
-  const layoutSlot = el("div");
-  if (pageEmpty.hidden) layoutSlot.append(layout);
-  const root = el("div", { class: "shop-page" },
-    pageHead({ title: routeH1("shopping"),
-      primary: task === "buy" ? view.addHome : isAdminProfile() && mayDo("orders") && data.queue_revision
-        ? el("button", { type: "button", class: "btn btn-primary shop-order-add shop-queue-write",
-          text: "Record an order", onclick: () => shopOrderSheet(view) }) : null,
-      more: [{ label: routeFor("wishlist").label, href: "#/wishlist" }, { label: "Refresh", onclick: () => route() }] }),
-    shopTaskLinks(task, waiting.length),
-    warningsBox(data.warnings, "Some shopping records need attention"),
-    jumpSlot,
-    pageEmpty,
-    layoutSlot);
-  view.root = root;
-  $("#main").append(root);
-  const redraw = view.redraw;
-  view.redraw = () => {
-    redraw();
-    if (!pageEmpty.hidden) layout.remove();
-    else if (!layout.parentNode) layoutSlot.append(layout);
-    shopSyncQueueControls(view);
-    if (task === "orders") registerShoppingKeyboardHelp(view);
-  };
+
+  let pane;
+  if (task === "orders") {
+    pane = el("div", {class: "shop-main shop-list-pane"},
+      shopSection("shop-on-the-way", "On the way", waiting.length, null,
+        waiting.length ? el("div", {class: "shop-deliveries"}, waiting.map(order => shopDelivery(order, onArrival(order), view)))
+          : emptyBox("Nothing is on the way.")),
+      followUps.length ? shopSection("shop-follow-ups", "Follow-ups", followUps.length,
+        "Checks left open on deliveries that have arrived.",
+        el("ul", {class: "shop-followups"}, followUps.map(check => shopFollowUp(check, orders.find(o => o.id === check.order_id))))) : null,
+      history.length ? shopOrderHistory(history, view) : null);
+    add(jumps, [shopJumps([
+      {id: "shop-on-the-way", label: "On the way", count: waiting.length, number: waiting.length},
+      {id: "shop-follow-ups", label: "Follow-ups", count: followUps.length, number: followUps.length}
+    ])]);
+  } else {
+    pane = buying;
+    view.redraw();
+  }
+  const record = home && isAdminProfile() && mayDo("orders") && data.queue_revision
+    ? el("button", {type: "button", class: "btn btn-primary shop-order-add shop-queue-write",
+      text: "Record an order", onclick: () => shopOrderSheet(view)}) : null;
+  view.root = el("div", {class: "shop-page"},
+    pageHead({title: routeH1("shopping"), primary: task === "orders" ? record : view.addHome,
+      more: [{label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
+    home ? shopTaskLinks(task, waiting.length) : null, warningsBox(data.warnings, "Some shopping records need attention"),
+    jumps, el("div", {class: "shop-layout"}, pane));
+  $("#main").append(view.root);
   if (task === "orders") registerShoppingKeyboardHelp(view);
-  shopSyncQueueControls(view);
-  shopWatchQueueDensity(view);
+  if (task === "buy") {
+    if (home) {
+      shopSyncQueueControls(view);
+      shopWatchQueueDensity(view);
+    }
+    const requested = params.get("deck") || params.get("decks");
+    if (requested) shopCombinedLoad(view, [...new Set(requested.split(","))], false);
+  }
   return view;
 }

@@ -11,7 +11,7 @@ call into them.
 Routes (hash routing, so the server only ever serves index.html):
     #/library[?all=1&format=casual|commander|product&status=idea|building|built]
     #/wishlist                            the active person's saved card wishlist
-    #/shopping                            shared purchases and deliveries
+    #/shopping[?deck=<deck id>]           the collection’s purchase list and home’s orders and deliveries
     #/accessories                         sleeves, deck boxes and playmats (accessories.js)
     #/tokens                              physical token and reminder cards (tokens.js)
     #/collection, #/assembly              the collection and its packing plan
@@ -102,7 +102,6 @@ function homeProfiles() {
 /** Every global sheet family closes before leaving its page or profile, in the existing order. */
 function closeAllSheets() {
   shopCloseQueueSheets();
-  closeReprintSheets();
   colCloseSheets();
   closeDeckOpponentSheets();
   closeVariantTestSheets();
@@ -333,7 +332,7 @@ function route() {
   syncShell(path);
   if (path === "wishlist") return showWishlist(token);
   if (path === "help") return showTerminology();
-  if (path === "shopping") return seesHomeInventory(state.may) ? showShopping(token) : showNoInventory(routeH1("shopping"));
+  if (path === "shopping") return showShopping(token);
   if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : showNoAccessories();
   if (path === "tokens") return showTokens(token, params);
   if (path === "collection") return showCollection(params, token);
@@ -597,14 +596,10 @@ function showNoAccessories() {
   afterRender();
 }
 
-/** The shopping list and deliveries are home's (the server answers 403 too). */
+/** A direct receipt link requires home-record access, including when the inventory is Public. */
 function showNoInventory(title) {
-  // A child page's way back (a receipt's is Shopping) would lead to another page they can't see: Decks instead.
-  const back = routeFor(parseHash().path).parent ? ["#/library", routeFor("library").label] : null;
-  // The page's usual head, then the shared empty state: one line and the one way on (their own collection).
-  clear($("#main")).append(...pageHead({ crumb: back, title }).filter(Boolean), el("div", { class: "empty" },
-    el("p", { text: "The shopping list and deliveries are private." }),
-    el("a", { class: "btn btn-secondary", href: "#/collection", text: "Your collection" })));
+  clear($("#main")).append(...pageHead({ crumb: ["#/shopping", routeH1("shopping")], title }).filter(Boolean),
+    el("p", { class: "empty", text: "This delivery is private." }));
   afterRender();
 }
 

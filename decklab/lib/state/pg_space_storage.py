@@ -1,5 +1,5 @@
 """PgStore's storage settings (E8-S25, migration 0028): one record per space, saved whole with a
-revision, as the shops' postage is (pg.py's shop_postage). Not cached: the Collection page reads
+revision. Not cached: the Collection page reads
 it with the rows, and writes check the revision again under the space's lock.
 
 Before the migration is applied a read answers "nothing saved" with ready False (so home keeps its

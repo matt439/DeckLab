@@ -8,8 +8,7 @@ choice. core.js's routes table (ROUTES) says what each page is called, where it 
   turning ring while a run plays), the global search (#global-search, global-search.js: E11-S31), then the avatar.
   Under 1000 px (casual: the phone, and the iPad in portrait; design/visual-design.md section 6 decision 5):
   a 56 px header (the way back, or the logo; the page's title once its heading has scrolled away; the run
-  activity; the avatar) and a tab bar fixed to the bottom (Decks, Collection, Shopping, More; a
-  member's has no Shopping) above the safe-area inset, under every page's own bar. More opens a sheet with the rest.
+  activity; the avatar) and a tab bar fixed to the bottom (Decks, Collection, Shopping, More) above the safe-area inset, under every page's own bar. More opens a sheet with the rest.
   The avatar menu: Theme (Auto, Light, Dark), Switch person and "This is my device" (on the home network
   only: over the tunnel the login is the person), and Administration for an admin.
 
@@ -227,7 +226,7 @@ function navLink(route, cls, icon = false) {
   return el("a", { class: cls, href: `#/${route.path}`, "data-route": route.path },
     icon ? shellIcon(route.icon) : null,
     el("span", { class: icon ? "tab-label" : null, text: route.label }),
-    route.path === "shopping" ? el("span", { class: "nav-badge", "data-deliveries": "", "aria-hidden": "true", hidden: true }) : null);
+    route.path === "shopping" && seesHomeInventory(state.may) ? el("span", { class: "nav-badge", "data-deliveries": "", "aria-hidden": "true", hidden: true }) : null);
 }
 
 /** The "Who are you?" screen: no navigation, no avatar. */
@@ -342,7 +341,7 @@ function openMoreSheet() {
 // ----------------------------------------------------------- deliveries
 
 /** The count of deliveries waiting (orders with a part still on the way), on the Shopping link: asked when a
- * profile is chosen (at most once a minute), and only for a visitor who may see home's shopping; the Shopping
+ * profile is chosen (at most once a minute), and only for a visitor who may see home's orders; the Shopping
  * page brings it up to date from its own answer (noteDeliveries). */
 async function loadDeliveries(force = false) {
   if (!state.profile || !seesHomeInventory(state.may)) return showDeliveries(0);

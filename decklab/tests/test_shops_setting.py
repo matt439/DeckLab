@@ -9,8 +9,8 @@ import unittest
 from unittest import mock
 
 from decklab.lib import config, shops
-from decklab.lib.api import shop_baskets, shop_missing_prices, shop_prices
-from decklab.tests.test_shop_baskets import entry, games_portal, listing, mtgmate, row
+from decklab.lib.api import shop_missing_prices, shop_prices
+from decklab.tests.shop_snapshots import entry, games_portal, listing, mtgmate, row
 
 
 def setting(value=None, present=True):
@@ -123,11 +123,6 @@ class PageTests(unittest.TestCase):
             answer = shop_prices.enrich({"to_buy": [row("Sol Ring", 1)]}, data=self.captured())
         self.assertNotIn("shops_off", answer)
         self.assertEqual([item["shop"] for item in answer["shop_snapshots"]], ["MTGMate"])
-
-    def test_baskets_only_for_enabled_shops(self):
-        with setting(["gamesportal", "mtgmate"]):
-            built = shop_baskets.build([row("Sol Ring", 1)], self.captured(), "rev-1")
-        self.assertEqual([basket["key"] for basket in built["shops"]], ["mtgmate"])
 
     def test_missing_cards_get_no_shop_lines_when_off(self):
         rows = [{"name": "Sol Ring", "missing": 1}]

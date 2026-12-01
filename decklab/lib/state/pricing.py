@@ -1,6 +1,5 @@
 """The household's price settings (E11-S53): the currency estimates are in and the price-check shops,
-a home admin's choice on Settings' Prices panel. One record, saved whole with a revision, as the
-shops' postage is (migration 0022):
+a home admin's choice on Settings' Prices panel. Migration 0022 stores one versioned record:
 
     {"v": 1, "currency": "EUR" | None, "shops": ["mtgmate", ...] | None}
 

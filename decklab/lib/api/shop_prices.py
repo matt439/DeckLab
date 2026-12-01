@@ -105,17 +105,6 @@ def enrich(answer, *, data=_NOT_CAPTURED):
     return answer
 
 
-def enrich_missing(answer, *, data):
-    """Generic nonfoil facts from the same capture, with no implicit reload."""
-    from . import shop_missing_prices
-    # Missing-card gathering already uses the index. Optional shop evidence must
-    # never trigger its load/update on another path or when it is unavailable.
-    resolve = _loaded_resolver()
-    shop_missing_prices.enrich_shops(answer.get("missing_cards", {}).get("rows", []), by_shop(data), resolve,
-                                     preference=preference(data))
-    return answer
-
-
 def _loaded_resolver():
     """Capture prepared identity maps; invalidating the global index cannot load a file."""
     from decklab.lib import cards

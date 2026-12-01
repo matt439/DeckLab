@@ -109,7 +109,7 @@ from decklab.lib.inventory.model import QUEUE_FIELDS
 QUEUE_FLAGS = {"name": "name", "set": "set_code", "collector_number": "number", "finish": "finish",
                "quantity": "quantity", "for": "for_deck", "printing": "printing", "listed_aud": "listed_aud",
                "listed_at": "listed_at", "in_stock": "in_stock", "checked": "checked", "notes": "notes",
-               "state": "state", "source": "source", "buy_under_aud": "buy_under_aud"}
+               "state": "state", "source": "source"}
 
 
 def register(sub):
@@ -302,7 +302,6 @@ def register(sub):
     sp.add_argument("--for", dest="for_deck", metavar="FOR")
     sp.add_argument("--printing", choices=("any", "exact"))
     sp.add_argument("--listed-aud")
-    sp.add_argument("--buy-under-aud", help="optional AUD unit-price market target; blank clears it (never spending)")
     sp.add_argument("--listed-at")
     sp.add_argument("--in-stock", choices=("", "yes", "no"))
     sp.add_argument("--checked", metavar="YYYY-MM-DD")
@@ -313,7 +312,8 @@ def register(sub):
     sp.add_argument("select", help="NAME, NAME@FOR or #N")
     sp = _write(actions, "apply", "Make the queue what a CSV (in the watchlist's columns) says, in one change.",
                 watchlist_apply)
-    sp.add_argument("--csv", required=True, metavar="FILE")
+    sp.add_argument("--csv", required=True, metavar="FILE",
+                    help="queue CSV; any historical buy_under_aud column is read-only")
 
 
 def _write(actions, name, help_text, func, reason=False):
@@ -396,7 +396,11 @@ def read_queue_csv(path):
         text = _read_text(path)
         head = next(csv.reader(io.StringIO(text)), [])
         columns = list(QUEUE_FIELDS[:-1]) if head == list(QUEUE_FIELDS[:-1]) else list(QUEUE_FIELDS)
-        return rules.parse_csv(io.StringIO(text, newline=""), columns, path)
+        rows = rules.parse_csv(io.StringIO(text, newline=""), columns, path)
+        # Omitting this retired field lets watchlist.replace preserve the saved value by row identity.
+        for row in rows:
+            row.pop("buy_under_aud", None)
+        return rows
     except csv.Error as e:
         raise ValueError(f"{path}: {e}") from None
 
@@ -916,11 +920,7 @@ def watchlist_set(args):
         params = {"select": args.select, "values": values, "repo": _repo()}
     if not values:
         raise ValueError("Say what to set (--quantity, --state, --listed-aud, ...)")
-    operation = _ops().Op("watchlist.set", params)
-    if "buy_under_aud" in values:
-        from decklab.lib.inventory import ops_shop_references
-        operation = ops_shop_references.guard_cli(operation, _ops().current())
-    return _run(args, operation)
+    return _run(args, _ops().Op("watchlist.set", params))
 
 
 def watchlist_remove(args):
@@ -928,7 +928,4 @@ def watchlist_remove(args):
 
 
 def watchlist_apply(args):
-    operation = _ops().Op("watchlist.replace", {"rows": read_queue_csv(args.csv), "repo": _repo()})
-    from decklab.lib.inventory import ops_shop_references
-    operation = ops_shop_references.guard_cli(operation, _ops().current())
-    return _run(args, operation)
+    return _run(args, _ops().Op("watchlist.replace", {"rows": read_queue_csv(args.csv), "repo": _repo()}))

@@ -163,7 +163,6 @@ function ownedRow(r, usable, priceError = false, o = null) {
   if (listed) labels.push(status(r.listed_material ? "warn" : "plain", listed));
   const ownPrinting = ownPrintingWords(r);       // deck-availability.js: which printing the space has (E2-S30)
   if (ownPrinting) labels.push(status("plain", ownPrinting));
-  const reprints = r.missing > 0 ? reprintInfo(r) : null;
   const savedShop = Number.isSafeInteger(r.missing) && r.missing > 0 && Object.hasOwn(r, "shop_snapshot") && typeof shopMissingSnapshotLine === "function"
     ? shopMissingSnapshotLine(r) : null;
   // One <tbody> per card: its numbers, then its labels across the whole width.
@@ -177,7 +176,6 @@ function ownedRow(r, usable, priceError = false, o = null) {
       el("td", { class: "num", text: ownedMissingPrice(r, priceError) === null ? "-" : ownedMissingPrice(r, priceError).toFixed(2) })),
     labels.length ? el("tr", { class: "label-row" },
       el("td", { colspan: 5 }, el("div", { class: "row-labels" }, labels))) : null,
-    reprints ? el("tr", {class: "label-row reprint-row"}, el("td", {colspan: 5}, reprints)) : null,
     savedShop ? el("tr", {class: "label-row deck-shop-row"}, el("td", {colspan: 5},
       el("p", {class: "sub", text: "Saved shop checks: any nonfoil printing, maybe not yours. Price per card." }),
       savedShop)) : null);

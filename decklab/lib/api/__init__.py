@@ -206,8 +206,8 @@ called as before (from decklab.lib import api; api.<name>). Each part:
                      between the existing purchase categories, with an expected inventory revision
     shopping_queue_missing.py POST /api/shopping/queue/missing: review_missing(), a home deck's
                      missing Planned cards to queue; save_queue_state's add_many saves them (E5-S25)
-    shopping_combined.py GET /api/shopping/combined?decks=ID,ID: combined_view(), what two or more
-                     chosen home decks miss when built together, each free copy counted once (E5-S28)
+    shopping_combined.py GET /api/shopping/combined: list the viewer's deck choices. With ?decks=ID[,ID],
+                     count the copies still needed to build those decks together in their collection.
     shopping_queue_combined.py POST /api/shopping/queue/combined: review_combined(), that shortfall
                      less what's queued for the decks; save_queue_state's add_combined saves it (E5-S28)
     receipts.py      the Receipts page: receipt_view(), preview_receipt(), apply_receipt(), on

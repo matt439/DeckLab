@@ -4,21 +4,21 @@
 
 This inventory describes the starting point for the [product simplification plan](product-simplification.md). The counters, game recording and related features documented here were retired on 1 December. For access to historical records, see [Download game history](../README.md#download-game-history).
 
-The household starts with **Decks**, **Collection** and **Shopping**. Opening a saved deck now shows **Cards** and **Analysis**. Cards holds the list, availability, notes and physical box. Analysis checks the list and offers tests against simulated opponents. Many more features live a level deeper. For example, lending a card starts in **Collection → Manage collection**, while recording part of a parcel starts in **Shopping → Orders & deliveries**. [Navigation](../web/core.js) · [Deck tabs](../web/deck.js)
+Each collector starts with **Decks**, **Collection** and **Shopping**. Opening a saved deck now shows **Cards** and **Analysis**. Cards holds the list, availability, notes and physical box. Analysis checks the list and offers tests against simulated opponents. Many more features live a level deeper. For example, lending a card starts in **Collection → Manage collection**, while recording part of a parcel starts in **Shopping → Orders & deliveries**. [Navigation](../web/core.js) · [Deck tabs](../web/deck.js)
 
 ## Find a feature
 
-**282 catalogue entries across eight areas.** Each entry groups related actions. The totals include player features, administration and operator tools. For a shorter read focused on confusion, start with the [five overlapping workflows](#choices-that-can-look-like-the-same-feature) and the [menu map](#where-the-web-features-live).
+**269 catalogue entries across eight areas.** Each entry groups related actions. The totals include player features, administration and operator tools. For a shorter read focused on confusion, start with the [five overlapping workflows](#choices-that-can-look-like-the-same-feature) and the [menu map](#where-the-web-features-live).
 
 | Feature area | Entries | Jump to a task |
 |---|---:|---|
 | [Decks and the editor](#deck-library-deck-pages-and-editor) | 44 | [Browse saved decks](#deck-library-and-saved-decks) · [Create and edit](#creating-and-editing-decks) · [Check, compare and export](#checking-comparing-and-exporting-lists) |
 | [Collection](#collection-scanning-and-tokens) | 33 | [Find and manage copies](#collection) · [Add, import and scan](#adding-cards-importing-and-scanning) · [Tokens, reminders and dice](#tokens-reminders-dice-and-counters) |
-| [Buying and deliveries](#buying-wishlists-orders-and-deliveries) | 36 | [Wishlist and shortages](#deciding-what-to-buy) · [Check copies at home](#check-copies-at-home) · [Shop prices and baskets](#shop-research-and-baskets) · [Orders and receipts](#orders-products-and-deliveries) |
+| [Buying and deliveries](#buying-wishlists-orders-and-deliveries) | 24 | [Wishlist and shortages](#deciding-what-to-buy) · [Check copies at home](#check-copies-at-home) · [Shop references](#shop-references) · [Orders and receipts](#orders-products-and-deliveries) |
 | [Physical storage and packing](#storage-sleeves-and-packing) | 31 | [Sleeves and boxes](#sleeves--boxes) · [Storage setup and audits](#storage-setup-filing-and-counts) · [Pack or check a deck box](#build-decks-and-check-the-physical-box) |
 | [Commander, practice and real games](#commander-practice-and-games-at-the-table) | 40 | [Practice hands and mana](#practice-and-learn-a-deck) · [Counters and game records](#play-and-record-real-games) · [Prepare for Commander night](#build-for-a-commander-night) |
 | [Simulations](#simulations-and-deck-experiments) | 24 | [Outside opponents and saved results](#outside-opponents-and-saved-results) · [Test changes, precons and pods](#changes-precons-and-other-simulators) · [Run controls and commands](#run-controls-and-operator-tools) |
-| [Shared features, accounts and administration](#navigation-card-reference-accounts-and-administration) | 37 | [Profiles and navigation](#getting-around-profiles-and-help) · [Search and card viewer](#find-and-inspect-a-card-from-anywhere) · [Sharing and undo](#sharing-personal-spaces-and-changes) · [Administration](#administration-in-the-browser) |
+| [Shared features, accounts and administration](#navigation-card-reference-accounts-and-administration) | 36 | [Profiles and navigation](#getting-around-profiles-and-help) · [Search and card viewer](#find-and-inspect-a-card-from-anywhere) · [Sharing and undo](#sharing-personal-spaces-and-changes) · [Administration](#administration-in-the-browser) |
 | [Self-hosting and operator tools](#self-hosting-and-operator-tools) | 37 | [Run the server](#running-and-maintaining-a-deck-lab-server) · [Backups and maintenance](#database-care-and-account-maintenance) · [Collection commands](#working-with-the-collection-from-the-command-line) · [Restricted and development tools](#restricted-and-development-only-facilities) |
 
 ### Choices that can look like the same feature
@@ -26,7 +26,7 @@ The household starts with **Decks**, **Collection** and **Shopping**. Opening a 
 | When you ask… | The choices Deck Lab gives you |
 |---|---|
 | **Can I play this deck tonight?** | The saved list describes the build you want. **Cards** shows its current availability. Use the editor to compare a proposed change, or **Build from cards free tonight** to start a Commander draft. **Packed in this box** records the cards assigned to the box. A box check compares that record with the cards in hand. [Deck and physical-play guide](../README.md#collection-and-physical-play) |
-| **Do I need to buy this card?** | A private **checklist** records what you checked by hand. **Missing cards** calculates gaps from recorded inventory. **Combined shortages** accounts for copies several decks need simultaneously. A **Wishlist** saves a personal interest. The household purchase queue records a buying decision, and an **order** records cards already ordered. [Shopping guide](../README.md#shopping-and-deliveries) |
+| **Do I need to buy this card?** | In **Shopping**, choose one or more decks and copy the quantities still needed to build them together. A private **checklist** records what you checked by hand. A **Wishlist** saves a personal interest. The household purchase queue records a buying decision, and an **order** records cards already ordered. [Shopping guide](../README.md#shopping-and-deliveries) |
 | **Where do these copies go?** | A **storage location** says where to find loose copies. **Where these go** offers advice after an addition. **Pack decks** works out pulls and transfers for selected builds. Confirming a change to **Packed in this box** changes what other decks can use. [Storage and physical play](../README.md#collection-and-physical-play) |
 | **How does this deck play?** | Open the deck’s **Analysis** tab for format checks, mana curve and roles. Expand **Opening hands and land drops** to see the expected draws and access to mana. **Deck tests** compares the list or an edit against computer opponents. [Deck page](../README.md#a-decks-page) |
 | **How do I get this precon into Deck Lab?** | You can look up its published list, compare it with cards in your collection, or try a stock list against simulated opponents. Adding an **owned** precon reviews actual cards and creates a deck. Receiving an ordered product also records its delivery and whether the product stays intact. [Precon entry](../web/precon-add.js) · [Precon trials](../web/precon-trial.js) · [Receiving](../web/receipts.js) |
@@ -35,13 +35,13 @@ The household starts with **Decks**, **Collection** and **Shopping**. Opening a 
 
 | Entry point | Destinations and addresses |
 |---|---|
-| Main navigation | **Decks** `#/library` (default), **Collection** `#/collection`, **Shopping** `#/shopping` (home only). |
+| Main navigation | **Decks** `#/library` (default), **Collection** `#/collection`, **Shopping** `#/shopping` for your collection. |
 | Collection | **Pack decks** `#/assembly`, **Storage map** `#/collection?view=map`, **Tokens** `#/tokens`, **Sleeves & boxes** `#/accessories`. |
 | More → Manage cards and kit | **Wishlist** `#/wishlist`. |
 | More → Help and settings | **Changes & undo** `#/activity`, **Help** `#/help`. |
 | Account menu, also in More on smaller screens | **Who sees what** `#/visibility` for people with sharing controls, **Administration** `#/settings` for admins. |
 | From Decks or an individual deck | **Deck** `#/deck`, **New deck** `#/new`, **Edit deck** `#/edit`, **History** `#/history`, **Compare decks** `#/compare`, **Compare lists** in the editor. |
-| From Shopping | **Receive delivery** `#/receipt`. |
+| From home’s Shopping | **Receive delivery** `#/receipt`. |
 | From a deck’s Analysis | **Matchup** `#/matchup`, **Test of a change** `#/variant` and **Simulate a four-player pod** `#/forge-pods`. Older Simulate bookmarks open the named deck or the library. Saved result links still open the result. |
 
 The router also handles direct card links. Permissions determine which destinations appear and which details they show. [Route table](../web/core.js) · [Router](../web/app.js) · [Navigation menus](../web/shell.js)
@@ -179,52 +179,40 @@ Sources include the [Tokens page](../web/tokens.js), [token editing](../web/toke
 |---|---|
 | Private wishlist | In **Wishlist**, search for a card, inspect its art, add it, choose a favourite printing, keep notes and a source or deck link, remove it and undo removal. Each signed-in person has their own list, including in a shared space. |
 | Wishlist in deck building | See which of your decks are short of a wished-for card and whether copies are available. The editor's **My wishlist** shows suitable cards for the deck, including Commander restrictions, and carries the wished-for printing into the list. |
-| Manual and calculated shop lists | **Find and buy cards** on Decks or a saved deck offers a private per-copy checklist for a partial collection. The recorded-collection option on a deck can copy that list's missing cards. A personal-space member can also choose **Use recorded collection → Copy combined shortages** across their own saved Planned lists, allocating each available copy once and excluding trials and lent-out copies. |
-| Cost to finish a deck | In **Buying estimates**, see shortages, deliveries, loans and cards held elsewhere. Sort by missing quantity, name or estimated cost. Compare the cheapest nonfoil paper printings with those specified in the list. Estimates identify unpriced cards, the price date and exchange rate. Home record readers can also see saved retailer checks. |
-| Shared purchase queue | Under **Shopping → What to buy**, home profiles see intended quantities, purposes/decks, notes, printing choices and dated shop references. Home admins can add a card, choose any or an exact printing and finish, change copies or notes, move it between Ready to buy, Waiting for stock, Waiting for reprint, Deferred and Long-term, or remove it with a reason. Long-term plans group by deck. |
-| Shortages across home decks | **Decks still missing cards** links to individual decks' missing cards. **Missing cards across decks** groups the same card across those lists, shows who wants it and matching queue rows, and sums the shortages from checking each list separately. Eligible queue rows flag when the decks now need fewer or no copies. |
-| Combined shortages | Select 2–12 home decks to finish at once. See what each wants, what is held, what the common pool covers and the remaining copies when each copy is allocated once. Follow **Pack these decks** to physical packing. |
-| Compare two buying plans | Compare two groups of home decks, optionally copying the first selection to the second. See the cards on hand, deliveries each choice depends on, remaining demand, shop listings, postage and estimated delivered cost or unknowns. A chosen group can go to queue review. |
-| Queue missing cards in bulk | A home admin can review one deck's Planned shortages or the combined selection, see quantities already queued, select cards and save the remainder as Ready to buy or Long-term in one change. |
+| Shopping list | Open **Shopping** and select up to twelve saved decks in your collection. From a deck, start with that deck selected. Available copies count once across the selection. See which decks need each card, copies available now, copies already on the way at home and how many more to buy. |
+| Review and copy | Adjust quantities or leave a card off the purchase list. Copy the selected quantities and names for the shop. Use a private checklist for uncertain copies. A personal collector can finish here. |
+| Cost to finish a deck | See the cheapest paper estimate, using nonfoil first and falling back to foil or etched when there is no nonfoil price. The deck’s **Buying estimates** also compares the list’s specified printings, shows missing prices and identifies the estimate currency and exchange rate. |
+| Shared purchase queue | At home, review what is already queued before adding selected quantities. The queue records what the household intends to buy. A queued copy still counts as missing until ordered or acquired. Home’s collector can change its quantity, notes, printing or state, or remove it with a reason. |
 | Buy a tested change | On an eligible saved home variant, see added cards still needed, queued copies, dated references and estimates. A home admin can review and queue one missing addition, choosing any nonfoil or a particular printing and finish. Availability depends on the saved test still matching the deck. |
 
-[Wishlist](../web/wishlist.js) · [Deck editor wishlist](../web/editor-wishlist.js) · [Considering](../web/deck-considering.js) · [Find and buy cards](../web/upgrade-checklist.js) · [Personal shortages](../web/member-tools.js) · [Deck estimates](../web/deck-prices.js) · [Shopping](../web/shopping.js) · [Combined shortages](../web/shopping-combined.js) · [Compare groups](../web/shopping-compare.js) · [Queue review](../web/deck-queue-missing.js) · [Buying stories](stories.md#e5-decide-what-to-buy)
+[Wishlist](../web/wishlist.js) · [Private checklists](../web/upgrade-checklist.js) · [Deck estimates](../web/deck-prices.js) · [Shopping](../web/shopping.js) · [Buying stories](stories.md#e5-decide-what-to-buy)
 
 ### Check copies at home
 
 | Feature | What you can do and where |
 |---|---|
-| Private checklist without a complete collection | In the Library, open **Find and buy cards → Check copies at home**. Enter an optional deck name and one card name per physical copy, up to 200 copies. Save and resume the checklist on another device as the same profile. |
+| Private checklist without a complete collection | Use **Check copies at home** in the Library or Shopping. Enter an optional deck name and one card name per physical copy, up to 200 copies. Save and resume the checklist on another device as the same profile. |
 | Checklist for a saved deck | In an ordinary casual or Commander deck in your space, keep a separate private checklist shared across its list versions. Add names by hand, pick a card and quantity from the displayed list, or start from a proposed stand-in. Works with an empty recorded collection. |
 | Decide what to look for or buy | Mark each copy **Check at home**, **Set aside** or **Buy**. See the totals, remove copies and copy a shop list grouped by card name from the Buy rows. Mark a purchased copy Set aside when you have it. These decisions are separate from collection counts, deck reservations and the shared queue. |
 
 The deck-linked checklist is implemented. A household trial during a physical deck change is open. Registering already-sleeved cards while leaving loose stock unchecked and transferring a copy between two partially recorded decks are follow-on proposals. [Checklist implementation](../web/upgrade-checklist.js) · [Story E5-S44](stories.md#e5-s44)
 
-### Shop research and baskets
+### Shop references
 
 | Feature | What you can do and where |
 |---|---|
-| Buying research behind a decision | Orders and queue entries can cite a dated buylist, report or deck source. A self-hoster can keep research in a separate private records checkout. Shopping identifies missing research files alongside the affected records so people can still use the queue and deliveries. |
-| By shop | Mark all queue rows last checked at a particular shop, including long-term purchases, or show which lack a shop check. Copy the shop's list for use elsewhere. |
-| Dated prices and stock | The household can enable nightly MTGMate checks for queued cards and confirmed shortages in saved home decks. See the selected listing, AUD price, printing, condition, language, stock, retailer link and fetch time. Distinguish unmatched printings and partial, old or missing checks. Token and reminder cards require a manual shop check. Games Portal only has saved history. |
-| Stock and price signals | See **Back in stock** or **Newly in stock** on eligible queue rows. **Price history** shows the chosen printing/finish across dated readings for up to 90 days while queued, including the lowest in-stock days. These signals appear in Shopping. |
-| Recorded references and buy-under targets | A home admin can choose **Use this as the reference** or review readings for selected ready rows. Preview old and new price, shop, stock and check date. Set or clear an optional per-copy AUD target and see when an in-stock reading meets it. |
-| Reprint and bonus-card checks | On eligible shortage/queue rows, inspect upcoming paper printings, source dates and coverage. **Check prices again** preserves the desired finish, links sources and copies the name for manual checking after a reprint. Queue and order reviews warn about exact printings expected as a pending product's bonus. |
-| Per-shop baskets | See which ready copies each shop can supply, actual listing tiers and quantities, uncovered copies, known item subtotals and postage. See waiting and long-term add-ons that could reach free postage, and copy a shop's list. |
-| Recommended basket and alternatives | Compare the recommended plan with buying each copy where cheapest and other shop combinations. The planner allocates each available copy once across requests, can split a card across listings or shops, and shows unmet quantities, unpriced copies and unknown postage. |
-| Token add-ons | A basket can list and copy the token and reminder names that home built decks and intact products need, with how many decks want them. These are suggestions for manual lookup and stay outside the order until explicitly added. |
-| Record a purchased basket | **Record this order…** carries allocated playable-card quantities, printings and queue fulfilment into the ordinary order form. Review what was actually purchased before saving. |
+| Dated shop reference | A household queue row can record a shop, price and date checked. Read the reference alongside the card. Group queue rows **By shop** to copy the relevant names and quantities. Current retailer availability still needs checking before placing an order. Orders and queue entries can also cite private buying research. |
 
-[Research sources](../lib/purchases.py) · [By shop](../web/shopping-buying.js) · [Snapshots](../web/shopping-snapshot.js) · [History](../web/shopping-history.js) · [Price references](../web/shopping-references.js) · [Reprints](../web/shopping-reprints.js) · [Baskets](../web/shopping-baskets.js) · [Plans](../web/shopping-plan.js) · [Basket to order](../web/shopping-basket-order.js) · [Settings](../web/settings-pricing.js) · [Shop commands and current retailer coverage](../README.md#shopping-and-deliveries)
+[Buying and deliveries](../README.md#shopping-and-deliveries) · [Research sources](../lib/purchases.py)
 
 ### Orders, products and deliveries
 
-Home profiles can read the shared orders and receipt board. A home admin records and corrects orders, checks in deliveries and resolves follow-ups. Personal spaces have their own collection and wishlist.
+Home profiles can read the shared orders and receipt board. The home collector with admin access records and corrects orders, checks in deliveries and resolves follow-ups. Personal spaces have their own collection and wishlist.
 
 | Feature | What you can do and where |
 |---|---|
 | Incoming deliveries | **Shopping → Orders & deliveries** lists pending and partly received orders, seller, components, quantities, picture strips, all contents and arrival checks. Relevant decks show which missing copies these orders cover. |
-| Record an order | Enter seller, order date and notes for a purchase already placed. Search cards and pick printings, paste lists or enter CSV for cards, tokens with face pairings, or a sealed product. Set arrival checks and select the queue rows/quantities fulfilled. Preview and save incoming copies, queue deductions and deck availability together. |
+| Record an order | Start with the reviewed purchase list using **Record ordered cards…**, or open **Record an order**. Enter seller, order date and notes for a purchase already placed. Search cards and pick printings, paste lists or enter CSV for cards, tokens with face pairings, or a sealed product. Set arrival checks and select the queue rows/quantities fulfilled. Preview and save incoming copies, queue deductions and deck availability together. |
 | Published product contents | Fill a product from a published MTGJSON list, review guaranteed-list extras and expected bonus cards, and add confirmation checks. Random contents and unverified physical tokens stay separate. A manual product list can also include deck sections or several named decks. |
 | Order and check corrections | **Edit order…** corrects seller, date, notes and sources. Add or withdraw arrival checks for a pending part, optionally tying one to a specific original card/token row. Correct card printing, finish or other details, token face pairings, and pending product contents, name, format or preorder status. |
 | Split, cancel and remove | Split selected physical quantities into a later shipment and choose which part(s) retain each check. Mark or unmark additional copies of already owned printings. Cancel a pending part with optional restoration of its recorded queue demand, or remove a mistaken unreceived order and restore its recorded demand. Review affected quantities and any queue restoration first. |
@@ -448,7 +436,7 @@ Open a saved deck and choose **Analysis → Deck tests**. A first deck can play 
 
 | Feature | What you can do and where |
 |---|---|
-| Home and personal spaces | One account manages the household’s physical pool, decks and kit. A member with a separate space uses their own decks, cards, tokens, games, accessories and wishlist. Each collector edits the physical records in their own space. Every collector packs from their own pool. Household shopping and receipts stay in home. |
+| Home and personal spaces | One account manages the household’s physical pool, decks and kit. A member with a separate space uses their own decks, cards, tokens, games, accessories and wishlist. Each collector edits the physical records in their own space. Every collector packs and makes a shopping list from their own pool. Household orders, receipts and the purchase queue stay in home. |
 | Public or Private by category | **Who sees what** has separate switches for a space's collection and tokens, decks and write-ups, game log, and each collection’s accessory records and pictures. The collector controls their collection’s switches. Owners can revoke access. Public allows reading by signed-in profiles and trusted home-network visitors, including before profile selection. |
 | Preview sharing | Before **Make public**, see the audience and the number of records or pictures involved. The decks preview also flags write-ups mentioning purchases. If counts are unavailable, the choice to proceed without the preview is explicit. |
 | Visibility within a shared record | Public decklists, write-ups and eligible history can be read independently of inventory counts. Hidden decks in games, holdings and accessory assignments are anonymized. The roster filters people by visibility. Settings and wishlists remain personal, and admin status grants no right to open another space's private items. |
@@ -464,7 +452,6 @@ Open a saved deck and choose **Analysis → Deck tests**. A first deck can play 
 | Simulation policy and workers | In **Administration → Decks & simulations**, an admin chooses **Only admins**, **Anyone** or **Paused** and sets how many Forge workers may run at once. Saved results remain readable according to deck visibility. |
 | Commander night | A home admin records the usual night, venue, bracket aim and published range, house rules and last-checked date. Home Commander deck pages compare their declared target with those notes. |
 | Pricing settings | In **Buying**, a home admin chooses the estimate currency, enabled price-check shops and listing restrictions for minimum condition and English-only comparisons. The page shows where the active settings come from. |
-| Shop postage | A home admin records each shop's flat postage and free-postage threshold for purchase planning. Unknown values may be left blank. |
 | Set up members | In **Members & visits**, a home admin can review and add a personal-space member or replace a member email. The operator separately updates the Cloudflare Access policy and checks sign-in. |
 | Visit history | Admins see first/last use, home or remote access, active days, recently opened pages and most-opened pages with counts. |
 | Version and update status | In **Service & data**, inspect the running build, check for updates, see release information when available and tell when the page or server needs reloading or restarting. The page also reports card data and price provenance. |
@@ -474,7 +461,7 @@ Open a saved deck and choose **Analysis → Deck tests**. A first deck can play 
 | Downloaded source health | Inspect the last successful fetch and last failure for card data, exchange rates, rulings, Commander Spellbook, MTGJSON, EDHREC and the simulation catalogue. |
 | Page-error references | A home admin can look up reported browser failures by reference, time, page kind and error type. |
 
-[Administration panels](../web/settings.js) · [Reference facts](../lib/api/reference_facts.py) · [Member setup](../web/settings-members.js) · [Pricing](../web/settings-pricing.js) · [Postage](../web/settings-postage.js) · [Commander night](../web/commander-night.js) · [Restart and releases](../web/settings-restart.js) · [Operational records](../web/settings-observability.js)
+[Administration panels](../web/settings.js) · [Reference facts](../lib/api/reference_facts.py) · [Member setup](../web/settings-members.js) · [Pricing](../web/settings-pricing.js) · [Commander night](../web/commander-night.js) · [Restart and releases](../web/settings-restart.js) · [Operational records](../web/settings-observability.js)
 
 ## Self-hosting and operator tools
 
@@ -532,7 +519,7 @@ The `db` commands below run as `python -m decklab.db`. The companion modules liv
 | Orders, products and delivery | `db order` lists, inspects, adds, corrects, splits, cancels, removes or merges orders/components, manages arrival checks and marks extra copies. `db product` adds or corrects a product, keeps it intact or breaks it up, and reads/sets its kit and packed tokens. `db receive` previews and records deliveries. |
 | Card data and photographs | `cards update/show/search` refreshes and searches the Scryfall index or describes a card. Updates also refresh related rulings, combos, official-list checks and exchange-rate information. `scan` reads images or OCR text, ranks printing matches and checks recognition-engine availability. |
 | Deck, pool and kit reports | `stats`, `pool` and `tokens` report deck composition, available/needed copies, and physical tokens to bring. `edhrec`, `combos near` and `precons coverage` give Commander ideas, one-card-away combinations and published lists covered by a space's free cards. `purchases`, `accessories` and `tokens` can independently check their records. |
-| Shop checks | `shops lookup` checks one card at a shop. `snapshot` refreshes saved quotes for queued names, `show` puts the queue beside the saved quotes and `history` reads dated price/stock observations. |
+| Shop checks | `shops lookup` checks one card at a shop. `snapshot` refreshes saved quotes for queued names. The `show` command puts the queue beside the saved quotes. |
 | Practice, Forge and engine diagnostics | `goldfish` runs practice simulations. `forge` covers matchups, variants, outside opponents, stored results, card-level figures, one-game transcripts, seeded replay and worker capacity. Its operator commands also handle pilots, overrides, experiments, logs, staged results and engine/upgrade/soak checks. `crosscheck` prepares, plans, plays and reads independent simulator results. `decklab.xmage` builds or describes the optional bridge. |
 
 Sources include the [inventory command modules](../db/), [command-line reference](../README.md#command-line-helpers), [shop commands](../lib/shops/__init__.py), [Forge command registry](../lib/forge/cli.py) and [cross-check commands](../lib/crosscheck/__main__.py).
@@ -551,6 +538,6 @@ Sources include the [conditional receipt contract](collection-batch-receipt-runt
 
 The unit here is a task or decision someone can recognise. For example, **lend a printing and record its return** is one workflow even though it has multiple buttons, API calls and commands. A feature available from several pages can have several entry points. Details about home, personal spaces, admin access, local devices, optional data and engines appear alongside the affected feature. This is an inventory of the checked-out public code. Household usage frequency, ease of use on a real phone, and the configuration of a particular installation require different evidence. [Household walkthrough](feature-focus-review-2026-11-22.md#household-acceptance) · [Outstanding checks](../../TODO.md#now)
 
-The design register covers **418 stories across 11 areas**. It records 372 built, 23 partial, six missing and 17 deliberately excluded. A story can describe a safeguard, a verification task, or several controls. Some implemented stories remain partial while a device or live-engine check is outstanding. [Story register and definitions](stories.md#summary)
+The design register tracks built, partial, missing and declined stories across 11 areas. A story can describe a safeguard, a verification task, or several controls. Some implemented stories remain partial while a device or live-engine check is outstanding. [Story register and definitions](stories.md#summary)
 
 The six missing stories cover a household purchase-request and approval flow, making a single deck public independently, a Windows installer, an updater for installations made from release archives, a browser-based first-run setup form, and an all-in-one Linux installer. The private Pokémon full-art inventory and wishlist are maintained separately from the Magic app. Developer fixtures, screenshot suites and experimental builds are additional repository work and have no ordinary product menu. [Open work](../../TODO.md) · [Design scope](README.md#out-of-scope) · [Developer checks](../README.md#tests)

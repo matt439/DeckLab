@@ -1,6 +1,6 @@
 # Deck Lab simplification plan
 
-**1 December 2026 · Implementation in progress**
+**1 December 2026 · Four numbered workflows implemented**
 
 Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
 
@@ -18,7 +18,7 @@ One account manages a physical collection. Any number of people can play its dec
 |---|---|---|
 | Find cards, manage storage and kit, build and evaluate lists | Each collector manages the cards, decks, tokens, storage and accessories in their own collection. A deck records its sleeves and box. | Bring the list and its evaluation together on the deck in section 3. |
 | Pack and check a deck box | Home and personal collectors can pack their own decks together, resume one checklist under the same account, confirm what is in a box and take a deck apart. | Keep the link to **Build / Review box** on the deck. |
-| Decide what to buy | Personal spaces can copy shortages across their own decks and keep private checklists. The full Shopping page and purchase queue are home-only. | Give every collector a direct route to select decks, count competing copies once and copy the resulting list. The account's wants and checklists are private to that account. |
+| Decide what to buy | Each collector can open Shopping from a deck or select several lists in their own space. They can review quantities, copy the result and check uncertain copies at home. | Keep wants and checklists private to the account. |
 | Record orders and deliveries | Orders, product records and receipts belong to home. Personal spaces have no incoming orders. | All collectors can finish and copy a shopping list. Home keeps its purchase queue, orders and receipts. Extending those to personal spaces would reopen E6-S22 in a separate change. [Order stories](stories.md#e6-record-orders-and-receive-cards) |
 
 **Implemented on 1 December.** Migration `0033_home_collection` moves home kit to the household collection in one transaction. It keeps each item's ID, quantity, picture and links to decks and intact products. It removes the player field from current home deck headers and preserves earlier revisions. Private kit labels in pre-conversion deck history stay restricted to their original readers. Ambiguous ownership stops the migration before any change is saved. The consolidated kit starts private. [Upgrade fixtures](../tests/test_home_collection_migration.py)
@@ -90,6 +90,12 @@ Start from one deck’s missing cards, or choose several decks to build at once 
 Cut the summed report of independently calculated shortages, comparisons between two buying plans, alternative shop baskets, postage optimization, price histories, buy-under targets and reprint monitoring. Keep a usable purchase list and order history. A straightforward shop reference can accompany a card.
 
 **Completion check.** Run the same two-deck shortage in a personal space and at home. With one loose copy and two planned decks that each need one, either deck can use it and building both calls for one more. Queueing the missing copy adds no supply. Ordering it at home covers the purchase need there, but packing still waits for delivery. In a separate partial-receipt case, include an unrelated old deck with no availability table. Receive one of two ordered copies. One enters inventory, one stays incoming, and the old deck needs no edit. Home’s incoming copies cannot cover a personal-space shortage.
+
+**Shopping list and deliveries (1 December).** On a deck, **Find and buy cards** opens its list. In **Shopping → Cards to buy**, choose up to twelve saved decks from the same collection. Their lists share the available supply, including incoming copies at home. Review the quantities to copy and their dated cheapest-printing estimates. **Check copies at home** opens the current profile’s private checklist.
+
+Home can review those quantities against the purchase queue, or use **Record ordered cards** to enter the printings actually purchased. **Orders & deliveries** keeps the incoming orders, receipts, follow-ups and history. The summed shortage report, buying-plan comparison, alternative shop baskets, postage optimization, price history, buy-under targets and reprint monitoring have retired. A queue row can retain a dated shop reference.
+
+The [buying walkthrough](../ui_review/buying-list.js) follows the one-copy case through the home and personal shopping lists, the home queue, order and packing preview. It also records one corrected printing from a two-copy delivery and checks the outstanding printing and the unrelated deck’s revision. The [allocation fixtures](../tests/test_shopping_combined.py) cover foreign deck IDs, loans and unavailable collection data.
 
 ### Further candidates
 

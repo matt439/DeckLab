@@ -1,11 +1,6 @@
-"""Shopping's decks built together (E5-S28): the combined shortfall over real fixture pool reads,
-the read guard and the HTTP route. Run with python scripts/test_fixtures.py decklab.tests.test_shopping_combined.
-
-The fixture (test_shopping_missing.missing_tree): 3 Llanowar Elves owned and 1 on the way, of which
-the intact Beginner Box holds 2 and the built Holding deck 1; 1 Elvish Mystic owned and 1 on the way;
-1 Murderous Rider. Alpha (building) wants 5 Elves, 3 Mystic and 3 Rider; Beta (idea) 3 Elves,
-1 Mystic and 1 Rider; Holding (built) 1 Elves."""
+"""The selected shopping list against the home and personal fixture collections."""
 import contextlib
+from dataclasses import replace
 import http.client
 import json
 import threading
@@ -14,7 +9,8 @@ import urllib.parse
 from unittest import mock
 
 from decklab.lib import access, inventory, pool, server_http
-from decklab.lib.api import shopping_combined
+from decklab.lib.api import carddata, shopping_combined
+from decklab.tests.test_pool import deck_md
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files
 from decklab.tests.test_shopping_missing import RIDER, _Fixture
@@ -23,7 +19,7 @@ from decklab.tests.test_shopping_missing import RIDER, _Fixture
 class _Combined(_Fixture):
     def combined(self, *ids, profile="matt"):
         with access.using({"profile": profile, "email": "", "remote": True}):
-            return shopping_combined.combined_view(",".join(ids))
+            return shopping_combined.combined_view(",".join(ids) if ids else None)
 
     def refused(self, *ids, profile="matt", value=None):
         with self.assertRaises(ApiError) as caught, access.using({"profile": profile, "email": "", "remote": True}):
@@ -36,23 +32,46 @@ def by_name(answer):
 
 
 class CombinedShortfallTests(_Combined, unittest.TestCase):
-    def test_competing_decks_count_each_free_copy_once_and_exceed_the_single_deck_sum(self):
+    def test_shared_pool_counts_selected_lists_once_and_never_uses_queued_copies_as_supply(self):
         before = self.backend.load()
-        with mock.patch.object(inventory, "apply", side_effect=AssertionError("read only")):
+        with mock.patch.object(inventory, "apply", side_effect=AssertionError("read only")), \
+                mock.patch.object(pool, "compare", wraps=pool.compare) as compare:
             answer = self.combined("casual/alpha", "casual/beta")
+        compare.assert_called_once()
         self.assertTrue(answer["ready"], answer)
         rows = by_name(answer)
-        self.assertEqual({name: (row["need"], row["available"], row["missing"], row["missing_alone"])
-                          for name, row in rows.items()},
-                         {"Llanowar Elves": (8, 1, 7, 6), "Elvish Mystic": (4, 2, 2, 1), RIDER: (4, 1, 3, 2)})
-        self.assertEqual(answer["totals"], {"cards": 3, "copies": 12, "copies_alone": 9, "on_the_way": 2})
-        self.assertEqual([(deck["id"], deck["missing_alone"]) for deck in answer["decks"]],
-                         [("casual/alpha", 7), ("casual/beta", 2)])
-        # Each card names the chosen decks that share it, with each deck's need and own shortfall.
-        self.assertEqual([(deck["id"], deck["need"], deck["missing_alone"]) for deck in rows[RIDER]["decks"]],
-                         [("casual/alpha", 3, 2), ("casual/beta", 1, 0)])
+        self.assertEqual({name: (r["need"], r["available"], r["missing"]) for name, r in rows.items()},
+                         {"Llanowar Elves": (8, 1, 7), "Elvish Mystic": (4, 2, 2), RIDER: (4, 1, 3)})
+        self.assertEqual(answer["totals"], {"cards": 3, "copies": 12, "on_the_way": 2})
+        self.assertEqual([(d["id"], d["need"]) for d in rows[RIDER]["decks"]],
+                         [("casual/alpha", 3), ("casual/beta", 1)])
         self.assertEqual(rows["Llanowar Elves"]["card"]["name"], "Llanowar Elves")
         self.assertEqual(files.render(self.backend.load(), decks=True), files.render(before, decks=True))
+
+    def test_one_copy_shared_by_two_decks_in_each_space_then_only_home_gets_incoming(self):
+        card = "Elvish Mystic"
+        self.case.cards_csv("collection.csv", (card, "cmm", "648", "nonfoil", 1))
+        self.case.cards_csv("people/user2/collection.csv", (card, "cmm", "648", "nonfoil", 1))
+        self.case.cards_csv("orders/incoming.csv")
+        for slug in ("one", "two"):
+            saved = deck_md(slug, "building", f"Deck\n1 {card}\n")
+            self.case.write(f"decks/casual/{slug}.md", saved)
+            self.case.write(f"people/user2/decks/casual/{slug}.md", saved)
+        # A queued copy for home is still intent, so it does not fill either shortage.
+        for profile, prefix in (("matt", ""), ("user2", "user2/")):
+            ids = [prefix + "casual/" + slug for slug in ("one", "two")]
+            for deck_id in ids:
+                self.assertEqual(self.combined(deck_id, profile=profile)["totals"]["copies"], 0)
+            both = self.combined(*ids, profile=profile)
+            self.assertEqual(both["totals"], {"cards": 1, "copies": 1, "on_the_way": 0})
+            self.assertEqual(by_name(both)[card]["available"], 1)
+        self.case.cards_csv("orders/incoming.csv", (card, "cmm", "648", "nonfoil", 1))
+        home = self.combined("casual/one", "casual/two")
+        self.assertEqual(home["totals"], {"cards": 0, "copies": 0, "on_the_way": 1})
+        self.assertEqual(by_name(home)[card]["on_the_way"], [{"source": "order incoming", "copies": 1}])
+        personal = self.combined("user2/casual/one", "user2/casual/two", profile="user2")
+        self.assertEqual(personal["totals"], {"cards": 1, "copies": 1, "on_the_way": 0})
+        self.assertNotIn("order incoming", json.dumps(personal))
 
     def test_copies_on_the_way_count_as_available_and_are_labelled(self):
         rows = by_name(self.combined("casual/alpha", "casual/beta"))
@@ -77,30 +96,20 @@ class CombinedShortfallTests(_Combined, unittest.TestCase):
     def test_a_chosen_built_deck_counts_its_own_copies(self):
         answer = self.combined("casual/alpha", "casual/holding")
         rows = by_name(answer)
-        # Holding's one Elves is its own: 4 owned less the product's 2 leaves 2 for 6 wanted. Alone,
-        # each deck is counted against that same pool, so Alpha alone misses 3 and Holding none:
-        # together it's one more, the copy Holding keeps.
         elves = rows["Llanowar Elves"]
-        self.assertEqual((elves["need"], elves["available"], elves["missing"], elves["missing_alone"]), (6, 2, 4, 3))
-        self.assertEqual([(deck["id"], deck["missing_alone"]) for deck in elves["decks"]],
-                         [("casual/alpha", 3), ("casual/holding", 0)])
+        self.assertEqual((elves["need"], elves["available"], elves["missing"]), (6, 2, 4))
         self.assertNotIn("Holding", [held["title"] for held in elves["held_elsewhere"]])
-        self.assertEqual((answer["totals"]["copies"], answer["totals"]["copies_alone"]), (7, 6))
+        self.assertEqual(answer["totals"]["copies"], 7)
 
-    def test_the_combined_total_is_never_below_the_single_deck_sum(self):
-        # Built Owned-only, its Play-now list holds the only Rider, which its Planned list doesn't
-        # want; together with Beta, which wants a Rider, that copy is free for Beta. Both want Mystic.
+    def test_selected_box_contributes_only_once_even_when_its_packed_list_differs(self):
         self.case.deck("owned-only", "Owned Only", "built", "Deck\n2 Elvish Mystic\n",
                        owned=f"Deck\n1 {RIDER}\n", built_version="owned-only")
         answer = self.combined("casual/owned-only", "casual/beta")
         self.assertTrue(answer["ready"], answer)
-        rows = by_name(answer)
-        self.assertNotIn(RIDER, rows)
-        self.assertEqual({name: (row["missing"], row["missing_alone"]) for name, row in rows.items()},
-                         {"Llanowar Elves": (2, 2), "Elvish Mystic": (1, 0)})
-        self.assertEqual([(deck["id"], deck["missing_alone"]) for deck in answer["decks"]],
-                         [("casual/owned-only", 0), ("casual/beta", 2)])
-        self.assertEqual((answer["totals"]["copies"], answer["totals"]["copies_alone"]), (3, 2))
+        self.assertNotIn(RIDER, by_name(answer))
+        self.assertTrue(answer["warnings"])
+        self.assertEqual({r["name"]: r["missing"] for r in answer["rows"]},
+                         {"Llanowar Elves": 2, "Elvish Mystic": 1})
 
     def test_basic_lands_are_left_out_and_the_pool_is_read_once_without_prices(self):
         with mock.patch.object(pool, "load_pool", wraps=pool.load_pool) as load, \
@@ -111,22 +120,14 @@ class CombinedShortfallTests(_Combined, unittest.TestCase):
         self.assertEqual(by_name(answer)["Pick Your Poison"]["decks"][0]["id"], "commander/gamma")
 
     def test_an_unknown_card_makes_the_whole_answer_unready(self):
-        real = pool.compare
-
-        def unknown(sections, supply, exclude=(), prices=True, listed=False):
-            result = real(sections, supply, exclude, prices, listed)
-            alone = not any(isinstance(key, tuple) for key in sections)
-            if alone and any(getattr(line, "name", None) == RIDER for lines in sections.values() for line in lines):
-                result["unresolved"] = [("Not A Card", "decklist")]
-            return result
-        with mock.patch.object(pool, "compare", side_effect=unknown):
-            answer = self.combined("casual/alpha", "casual/beta")
+        self.case.deck("unknown", "Unknown", "idea", "Deck\n1 Not A Card\n")
+        answer = self.combined("casual/alpha", "casual/unknown")
         self.assertFalse(answer["ready"])
         self.assertEqual(answer["rows"], [])
         self.assertIn("Not A Card", json.dumps(answer["errors"]))
 
     def test_choice_validation(self):
-        for value in ("", "casual/alpha", "casual/alpha,", ",".join(["casual/alpha"] * 13)):
+        for value in ("", "casual/alpha,", ",".join(["casual/alpha"] * 13)):
             with self.subTest(value=value):
                 self.assertEqual(self.refused(value=value).status, 400)
         self.assertEqual(self.refused("casual/alpha", "casual/alpha").status, 400)
@@ -136,19 +137,46 @@ class CombinedShortfallTests(_Combined, unittest.TestCase):
 
 
 class CombinedPermissionTests(_Combined, unittest.TestCase):
+    def test_stale_snapshot_cannot_be_used_to_plan_a_purchase(self):
+        stale = replace(self.backend.load(), stale="disconnected")
+        with inventory.pinned(stale), mock.patch.object(pool, "load_pool", side_effect=AssertionError("stale")):
+            self.assertEqual(self.refused("casual/alpha").status, 503)
+
     def test_both_home_profiles_read_the_same_answer(self):
         self.assertEqual(self.combined("casual/alpha", "casual/beta", profile="matt"),
                          self.combined("casual/alpha", "casual/beta", profile="user1"))
 
-    def test_a_person_space_viewer_is_refused_before_any_deck_or_inventory_read(self):
-        for profile in ("user2", "user3", "user4"):
-            with self.subTest(profile=profile), \
-                    mock.patch.object(inventory, "current", side_effect=AssertionError("guard first")), \
-                    mock.patch.object(shopping_combined, "_combined", side_effect=AssertionError("guard first")):
-                self.assertEqual(self.refused("casual/alpha", "casual/beta", profile=profile).status, 403)
-            with self.subTest(profile=profile, own=True), \
-                    mock.patch.object(shopping_combined, "_combined", side_effect=AssertionError("guard first")):
-                self.assertEqual(self.refused("casual/alpha", "user2/casual/private", profile=profile).status, 403)
+    def test_cross_space_selection_and_missing_foreign_ids_get_identical_refusals_before_counting(self):
+        with mock.patch.object(pool, "load_pool", side_effect=AssertionError("scope first")):
+            for profile in ("user2", "user3", "user4"):
+                for deck_id in ("casual/alpha", "casual/nonexistent"):
+                    with self.subTest(profile=profile, deck_id=deck_id):
+                        refused = self.refused(deck_id, profile=profile)
+                        self.assertEqual((refused.status, str(refused)), (404, f"No deck '{deck_id}'"))
+
+    def test_choices_only_include_saved_lists_in_the_viewers_own_space(self):
+        home = self.combined()
+        personal = self.combined(profile="user2")
+        self.assertEqual(personal["space"], "user2")
+        self.assertEqual([d["id"] for d in personal["choices"]], ["user2/casual/private"])
+        self.assertEqual(home["space"], "home")
+        self.assertTrue(home["choices"])
+        self.assertTrue(all(d["id"].startswith(("casual/", "commander/")) for d in home["choices"]))
+
+    def test_cheapest_estimate_has_a_printing_and_both_dates_and_an_unpriced_list_still_works(self):
+        with mock.patch.object(carddata, "_cached_rate", return_value={"rate": 2.0, "date": "2026-11-28"}), \
+                mock.patch.object(pool.cards, "price_date", return_value="2026-11-29"):
+            row = by_name(self.combined("casual/alpha"))["Elvish Mystic"]
+        self.assertIsNotNone(row["estimate"])
+        cheapest = pool.cards.cheapest_usd(row["name"])
+        self.assertEqual((row["estimate"]["aud"], row["estimate"]["set"], row["estimate"]["collector_number"]),
+                         (round(cheapest[0] * 2.0, 2), cheapest[1], cheapest[2]))
+        self.assertEqual((row["estimate"]["price_date"], row["estimate"]["rate_date"]), ("2026-11-29", "2026-11-28"))
+        with mock.patch.object(carddata, "_cached_rate", return_value=None):
+            answer = self.combined("casual/alpha")
+        self.assertTrue(answer["ready"])
+        self.assertGreater(answer["totals"]["copies"], 0)
+        self.assertTrue(all(r["estimate"] is None for r in answer["rows"]))
 
     def test_a_deck_the_viewer_cannot_see_answers_as_a_missing_deck(self):
         refused = self.refused("casual/alpha", "user2/casual/private")
@@ -181,13 +209,16 @@ class CombinedHttpTests(_Combined, unittest.TestCase):
         finally:
             connection.close()
 
-    def test_get_answers_home_profiles_and_refuses_others_and_bad_queries(self):
+    def test_home_listener_answers_home_profiles_and_refuses_remote_profiles_and_bad_queries(self):
         query = urllib.parse.urlencode({"decks": "casual/alpha,casual/beta"})
         for profile in ("matt", "user1"):
             with self.subTest(profile=profile):
                 status, body = self.request(profile, query)
                 self.assertEqual(status, 200, body)
                 self.assertEqual(json.loads(body)["totals"]["copies"], 12)
+        status, body = self.request("matt", "")
+        self.assertEqual(status, 200, body)
+        self.assertTrue(json.loads(body)["choices"])
         status, body = self.request("user2", query)
         self.assertEqual(status, 403, body)
         status, body = self.request("matt", query + "&other=1")

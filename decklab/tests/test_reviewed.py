@@ -199,7 +199,7 @@ class ViewTests(unittest.TestCase):
 
 SETUP = SHELL + r'''
   showFooter=()=>{};loadServerRestart=()=>{};settingsSimulations=()=>{};loadCommanderNightSettings=()=>{};
-  loadPostageSettings=()=>{};loadPricingSettings=()=>{};loadSettingsMembers=()=>{};loadVisits=()=>{};
+  loadPricingSettings=()=>{};loadSettingsMembers=()=>{};loadVisits=()=>{};
   loadSettingsMaintenance=()=>{};
   state.status=null;state.simulations=null;
   let reads=[],writes=0,answer={today:'2026-11-10',groups:6,announcement:null,due:[],line:''},failure=null,hold=null;

@@ -113,9 +113,9 @@ inventory writes answer 503 with "reason": "database":
     POST /api/shopping/check             body {"profile", "order", "component", "check"}: a received
                                          delivery's open check marked done (order.checks resolve, one
                                          change); an admin's, who sees home (lib/api/shopping.py)
-    GET  /api/shopping/combined?decks=a,b two or more home decks' missing cards built together, each free
-                                         copy counted once (read-only, Shopping's readers only;
-                                         lib/api/shopping_combined.py)
+    GET  /api/shopping/combined          deck choices in the viewer's own collection. With ?decks=a,b,
+                                         calculate the purchases for 1–12 selected decks, sharing free
+                                         and incoming copies across them (lib/api/shopping_combined.py).
     POST /api/shopping/queue/combined    body {"profile", "decks": [ID, ...]}: Queue these' review of
                                          that shortfall less what's queued for the decks (nothing
                                          written; a home admin's; POST /api/shopping/queue's
@@ -316,7 +316,7 @@ named is 403). Sleeves, deck boxes, playmats and their pictures follow the colle
 kit visibility. The original home login can recover its former individual accessory
 notes from GET /api/accessories/original-notes.
 Private kit stays out of deck and packing projections. The inventory is read by space (permissions.sees_inventory): home's
-collection and tokens, and the shopping list, orders, checks and receipts that
+collection and tokens, and the purchase queue, orders, checks and receipts that
 are home's alone, only by the home profiles, and a person's own collection and
 tokens only by that space's people, with no admin override, so /api/shopping, /api/receipt (and
 its preview and apply), and /api/collection,

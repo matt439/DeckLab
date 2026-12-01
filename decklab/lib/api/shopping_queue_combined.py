@@ -1,37 +1,41 @@
-"""Queue these (E5-S28): put the combined shortfall of decks built together on the purchase queue
-in one reviewed change.
+"""Review selected buying quantities and add them to the home queue in one audited change.
 
-POST /api/shopping/queue/combined (review_combined) writes nothing: for 2 to 12 chosen home decks it
-works out what to buy to build them all at once (shopping_combined's count: each free copy counted
-once), then, for each card, takes off the copies already queued for any chosen deck in any state (a
-row whose source is one of them, under any of its ids, whose "for" is one's title, or whose "for" is
-a decks-together label naming one), with the inventory revision it read.
-POST /api/shopping/queue with action "add_combined" (shopping_queue.save_queue_state, which checks
-the revision first) saves the reviewed cards as one audited watchlist.add_many change: any nonfoil
-printing, the chosen state (To buy or Long-term), "for" naming the decks (their titles, sorted, joined
-by " + ") and no source, since a row names one source and these copies are for several decks; the
-notes name the deck ids. A card whose identical request is already queued (any nonfoil printing,
-the same "for") raises that row instead, which keeps its own state: the review names it as "joins".
-The cards are worked out again inside the change; when anything differs from the review nothing is
-saved and a new review is asked for.
-
-Only a home admin (orders.edit, and home's records) may do either, as for one deck's Queue missing
-cards… (shopping_queue_missing.py). Token and reminder cards are never queued here.
+The complete shortage and existing queue are rechecked against the reviewed inventory revision.
+An identical request raises the existing row, preserving its state. A single deck keeps its source
+link. Requests for several decks name the decks together in their purpose and record their IDs.
 """
 import contextlib
 
-from decklab.lib import config, inventory
+from decklab.lib import cards, config, inventory
 from decklab.lib.inventory import paths
+from decklab.lib.inventory.queue_many import MAX_ROWS
+from decklab.lib.shops.rows import is_token
 
-from . import shopping_combined
+from . import guard, shopping_combined
 from .carddata import _require_cards
-from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
+from .common import DATABASE_DOWN, MAX_NAME, ApiError, _keys, _parse_body, _public
 from .saving import inventory_write_lock
-from .settings import _web_actor
-from .shopping_missing import is_token
-from .shopping_queue_missing import SEPARATOR, STATES, _authorized, _canonical, names_title, reviewed_selection, selected_rows
+from .settings import _web_actor, _writer
 
+STATES = ("ready", "long_term")
+SEPARATOR = " + "
 CHANGED = "The decks, the collection or the purchase queue changed since this review. Review what to buy again."
+
+
+def names_title(value, title):
+    """True when a row's "for" is the deck's title or a decks-together label naming it."""
+    title = title.strip().casefold()
+    if not title or not value.strip():
+        return False
+    return value.strip().casefold() == title or any(
+        part.strip().casefold() == title for part in value.split(SEPARATOR))
+
+
+def _authorized(data):
+    profile = _writer(data)
+    guard.require(profile, "orders.edit")
+    guard.require_sees_home_records(profile)
+    return profile
 
 
 def label(titles):
@@ -61,7 +65,7 @@ def _queued_for(inv, chosen):
             source_id = f"{kind}/{slug}" if space == paths.HOME else f"{space}/{kind}/{slug}"
             mine = inventory.resolve_deck_id(source_id, inv) in ids
         if mine:
-            key = _canonical(item["name"]).casefold()
+            key = (cards.resolve(item["name"]) or item["name"]).casefold()
             queued[key] = queued.get(key, 0) + int(row.text("quantity") or 0)
     return queued
 
@@ -96,7 +100,7 @@ def _proposal(ids):
     joins = _joins(inv, for_label)
     rows = []
     for card in answer["rows"]:
-        if is_token({"name": card["name"]}):
+        if card["missing"] <= 0 or is_token({"name": card["name"]}):
             continue
         already = queued.get(card["name"].casefold(), 0)
         copies = max(card["missing"] - already, 0)
@@ -106,14 +110,17 @@ def _proposal(ids):
     rows.sort(key=lambda row: (row["copies"] == 0, row["name"].casefold()))
     adding = [row for row in rows if row["copies"]]
     return {"ready": True, "decks": chosen, "for": for_label, "rows": rows, "revision": inv.revision,
+            "warnings": answer.get("warnings", []),
             "totals": {"cards": len(adding), "copies": sum(row["copies"] for row in adding)}}
 
 
 def _values(row, review, state):
     ids = ", ".join(deck["id"] for deck in review["decks"])
-    return {"name": row["name"], "quantity": str(row["copies"]), "state": state, "for": review["for"],
-            "source": "", "printing": "any", "set": "", "collector_number": "", "finish": "nonfoil",
-            "notes": f"Decks built together: {ids}"}
+    values = {"name": row["name"], "quantity": str(row["copies"]), "state": state, "for": review["for"],
+              "printing": "any", "set": "", "collector_number": "", "finish": "nonfoil"}
+    if len(review["decks"]) == 1:
+        return {**values, "source": f"magic/decks/{ids}.md"}
+    return {**values, "source": "", "notes": f"Decks built together: {ids}"}
 
 
 def review_combined(body):
@@ -121,7 +128,11 @@ def review_combined(body):
     data = _parse_body(body)
     _keys(data, ("profile", "decks"))
     _authorized(data)
-    ids = _ids(data["decks"])
+    return review_decks(data["decks"])
+
+
+def review_decks(decks):
+    ids = _ids(decks)
     _require_cards()
     try:
         with contextlib.nullcontext() if inventory.is_pinned() else inventory.pinned():
@@ -138,7 +149,59 @@ def review_combined(body):
         for row in review["rows"]:
             row["card"] = _card_for(row["name"], cache=cache)
         review["states"] = list(STATES)
+        review["max_rows"] = MAX_ROWS
     return review
+
+
+def _reviewed(value):
+    """The [(name, copies, joins)] the viewer reviewed, each card once."""
+    if not isinstance(value, list) or not value:
+        raise ApiError(400, "Supply the cards from the queue review")
+    seen, result = set(), []
+    for item in value:
+        if not isinstance(item, dict) or set(item) != {"name", "copies", "joins"}:
+            raise ApiError(400, "Each reviewed card needs exactly its name, copies and joins")
+        name, copies, joins = item["name"], item["copies"], item["joins"]
+        if not isinstance(name, str) or not name or len(name) > MAX_NAME:
+            raise ApiError(400, f"Give each card's name, of at most {MAX_NAME} characters")
+        if type(copies) is not int or copies < 1:
+            raise ApiError(400, "Each card's copies must be a positive whole number")
+        if joins is not None and (not isinstance(joins, str) or not joins or len(joins) > 40):
+            raise ApiError(400, "Each card's joins must be the review's state of the row it raises, or null")
+        if name.casefold() in seen:
+            raise ApiError(400, f"{name} is listed twice")
+        seen.add(name.casefold())
+        result.append((name, copies, joins))
+    return sorted(result, key=lambda pair: pair[0].casefold())
+
+
+def reviewed_selection(data):
+    """Keep the complete reviewed list for conflict detection and the buyer's subset for the write."""
+    reviewed = _reviewed(data["cards"])
+    limits = {name: copies for name, copies, _ in reviewed}
+    selected = data.get("selected", limits)
+    if isinstance(selected, list):
+        if not all(isinstance(name, str) and name in limits for name in selected) or len(set(selected)) != len(selected):
+            raise ApiError(400, "Select different cards from the review")
+        selected = {name: limits[name] for name in selected}
+    if not isinstance(selected, dict) or not selected:
+        raise ApiError(400, "Select one or more different cards from the review")
+    if len(selected) > MAX_ROWS:
+        raise ApiError(400, f"Select up to {MAX_ROWS} different cards per queue change")
+    for name, copies in selected.items():
+        if name not in limits or type(copies) is not int or not 1 <= copies <= limits[name]:
+            raise ApiError(400, "Select a whole number up to the reviewed copies for each card")
+    return reviewed, selected
+
+
+def selected_rows(review, reviewed, selected, changed):
+    if not review["ready"]:
+        raise inventory.Conflict(changed)
+    adding = [row for row in review["rows"] if row["copies"]]
+    found = sorted(((row["name"], row["copies"], row["joins"]) for row in adding), key=lambda card: card[0].casefold())
+    if found != reviewed:
+        raise inventory.Conflict(changed)
+    return [{**row, "copies": selected[row["name"]]} for row in adding if row["name"] in selected]
 
 
 class _CombinedQueue:
@@ -148,7 +211,8 @@ class _CombinedQueue:
     def __init__(self, ids, state, reviewed, selected):
         self.ids, self.state, self.reviewed = ids, state, reviewed
         self.selected = selected
-        self.params = {"decks": list(ids), "state": state, "cards": [list(card) for card in reviewed if card[0] in selected]}
+        self.params = {"decks": list(ids), "state": state, "cards": [[name, selected[name], joins]
+                       for name, _, joins in reviewed if name in selected]}
         self.rows = self.review = None
 
     def run(self, inv):
@@ -157,7 +221,9 @@ class _CombinedQueue:
         with inventory.pinned(inv):
             try:
                 review = _proposal(self.ids)
-            except ApiError:
+            except ApiError as error:
+                if error.status != 404:
+                    raise
                 raise inventory.Conflict(CHANGED) from None
         self.rows, self.review = selected_rows(review, self.reviewed, self.selected, CHANGED), review
         values = [_values(row, review, self.state) for row in self.rows]
@@ -178,7 +244,7 @@ def add_combined(profile, data, expect):
         if inv.revision != expect:
             raise ApiError(409, CHANGED)
         with inventory_write_lock():
-            after, _ = inventory.apply(operation, _web_actor(profile), "Queue what to buy to build decks together",
+            after, _ = inventory.apply(operation, _web_actor(profile), "Queue selected cards from the buying list",
                                        expected_revision=expect)
     except ApiError:
         raise

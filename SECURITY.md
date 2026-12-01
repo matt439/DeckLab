@@ -37,8 +37,9 @@ operator interface. Never place the secret in a URL, web storage or browser code
 - Collections, token cards, decks and games are private to their space. An admin has
   no override for another space's private records. Refusals do not identify hidden
   people or content; a hidden deck answers like a missing deck.
-- Home orders, receipts, products and shopping records stay within home. A collector
-  manages their space’s physical cards, packing, decks and kit. Home orders, receipts
+- A collector's buying list uses only their own space’s decks and available copies.
+  Home orders, receipts, products, purchase queue and retailer records stay within home.
+  A collector manages their space’s physical cards, packing, decks and kit. Home orders, receipts
   and products also require their administrative permissions. Historical home profiles
   retain access to their own private records. Each packing checklist belongs to the
   profile and space that saved it.

@@ -538,12 +538,11 @@ class ReceiptBoardTests(unittest.TestCase):
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class NoInventoryCrumbTests(unittest.TestCase):
-    def test_a_receipt_refused_to_someone_outside_the_home_points_back_to_the_decks(self):
+    def test_a_private_receipt_links_back_to_the_viewers_shopping_page(self):
         scenario = """
           location.hash='#/receipt?order=x';state.profile={id:'user2',name:'User2'};
           showNoInventory(routeH1('receipt'));
-          assert.equal(state.crumb.href,'#/library');assert(!main.textContent.includes('Shopping'));
-          location.hash='#/shopping';state.crumb=null;showNoInventory(routeH1('shopping'));assert.equal(state.crumb,null);
+          assert.equal(state.crumb.href,'#/shopping');assert(main.textContent.includes('This delivery is private.'));
         """
         result = subprocess.run([NODE, str(RUNNER)], input=json.dumps([str(WEB), scenario, True]),
                                 capture_output=True, text=True, encoding="utf-8", timeout=20)

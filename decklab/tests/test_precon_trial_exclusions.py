@@ -48,17 +48,12 @@ class ForgeTests(ExclusionTestCase):
 
 class InventoryTests(ExclusionTestCase):
 
-    def test_no_shopping_missing_cards(self):
-        given = []
-
-        def gather(summaries, *args, **kwargs):
-            given.extend(s["id"] for s in summaries)
-            return {"rows": []}, []
+    def test_purchase_list_excludes_trials_but_manual_queue_can_name_them(self):
         records = {"to_buy": [], "orders": [], "warnings": []}
-        with self.as_("matt"), mock.patch.object(shopping.shopping_missing, "gather", gather),                 mock.patch.object(shopping.purchases, "overview", return_value=records):
+        with self.as_("matt"), mock.patch.object(shopping.purchases, "overview", return_value=records):
             answer = shopping._overview()
-        self.assertOnlyIdea(given)
-        self.assertIn(self.trial, self.ids(answer["queue_decks"]))      # still a deck the queue can name
+        self.assertOnlyIdea(self.ids(answer["shopping_decks"]))
+        self.assertIn(self.trial, self.ids(answer["queue_decks"]))
 
     def test_no_shop_snapshot_names(self):
         found, _ = shop_needs._summaries(inventory.current())

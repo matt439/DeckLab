@@ -4,8 +4,8 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
-const PRIMARY = ['shop-to-buy', 'shop-waiting', 'shop-decks', 'shop-missing-cards'];
-const SECONDARY = ['shop-combined', 'shop-by-shop', 'shop-baskets'];
+const PRIMARY = ['shop-combined', 'shop-to-buy', 'shop-waiting'];
+const SECONDARY = ['shop-by-shop'];
 
 function payload() {
   const decks = Array.from({length: 7}, (_, i) => ({id: `casual/synthetic-${i + 1}`,
@@ -21,10 +21,7 @@ function payload() {
     orders: [order(1), order(2), order(3, true)],
     checks: [1, 2].map(i => ({order_id: '2026-11-01-synthetic-3', component_id: 'cards',
       status: 'received', text: `Synthetic follow-up ${i}`})),
-    decks_missing: decks, queue_decks: decks, warnings: [],
-    missing_cards: {ready: true, warnings: [], errors: [], rows: Array.from({length: 36}, (_, i) =>
-      ({name: `Synthetic missing ${i + 1}`, missing: 1, decks: [], queue: [], card: null}))},
-    baskets: {queue_revision: 'synthetic-q1', shops: [], unavailable: []}};
+    shopping_decks: decks, queue_decks: decks, warnings: []};
 }
 
 async function measure(page) {
@@ -70,6 +67,48 @@ function checkGeometry(metrics) {
   }
 }
 
+async function checkSelectedList(page, review, spec) {
+  const decks = payload().shopping_decks.slice(0, 2);
+  const card = 'Synthetic Woodland Enchanter';
+  const rows = [{name: card, need: 5, missing: 2, on_the_way: [{copies: 1, source: 'Fixture parcel'}],
+    decks: decks.map((deck, index) => ({...deck, need: 3 - index})),
+    estimate: {aud: 1.25, currency: 'AUD', set: 'sft', collector_number: '4', finish: 'nonfoil',
+      price_date: '2026-12-01'}}];
+  await page.route('**/api/shopping/combined?*', route => route.fulfill({json: {
+    ready: true, decks, rows, totals: {copies: 2, on_the_way: 1}
+  }}));
+  const ids = decks.map(deck => deck.id).join(',');
+  await page.goto(review.pageUrl('/#/shopping?decks=' + encodeURIComponent(ids), spec.theme));
+  if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
+  const row = page.locator('[data-combined-card]').filter({hasText: card});
+  const quantity = row.getByRole('spinbutton', {name: 'Copies to buy of ' + card});
+  await quantity.waitFor();
+  assert.equal(await quantity.inputValue(), '2');
+  const copy = page.getByRole('button', {name: 'Copy list', exact: true});
+  await quantity.fill('0');
+  assert(await copy.isDisabled());
+  await quantity.fill('1');
+  assert(await copy.isEnabled());
+  await row.locator('summary').focus();
+  await page.keyboard.press('Enter');
+  await row.getByText('1 on the way (Fixture parcel)', {exact: true}).waitFor();
+  const links = row.locator('details a');
+  assert.deepEqual(await links.allTextContents(), decks.map((deck, index) => deck.title + ' ×' + (3 - index)));
+  const bounds = await row.evaluate(node => {
+    const width = document.documentElement.clientWidth;
+    return {page: document.documentElement.scrollWidth, width, outside: [...node.querySelectorAll('input, a, summary')]
+      .filter(control => control.checkVisibility()).some(control => {
+        const box = control.getBoundingClientRect(); return box.left < -1 || box.right > width + 1;
+      })};
+  });
+  assert(bounds.page <= bounds.width + 1 && !bounds.outside, 'Expanded purchase list leaves the viewport: ' + JSON.stringify(bounds));
+  if (spec.width === 393 || spec.root200) {
+    await row.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(review.out, `purchase-list-${spec.width}-${spec.theme}${spec.root200 ? '-root200' : ''}.png`), animations: 'disabled'});
+  }
+  return bounds;
+}
+
 run('shopping-navigation', async review => {
   review.report.results = [];
   review.report.scope = 'Invented Shopping sections only: grouped links, retained native disclosure and keyboard focus-to-section. All navigation is read-only. Root200 is CSS text stress, not browser zoom.';
@@ -110,9 +149,7 @@ run('shopping-navigation', async review => {
       await page.waitForTimeout(100);
       result.initial = await measure(page);
       result.document_overflow = result.initial.scrollWidth > result.initial.clientWidth;
-      // The existing deck-shortfall rows may overflow under enlarged text. Keep
-      // that broader diagnostic while strictly qualifying this nav's own bounds.
-      if (!spec.root200) assert.equal(result.document_overflow, false, 'Shopping caused document overflow');
+      assert.equal(result.document_overflow, false, 'Shopping caused document overflow');
       if (spec.width >= 1281) {
         assert.equal(await nav.isVisible(), false, 'Wide Shopping hides section shortcuts');
       } else {
@@ -169,6 +206,7 @@ run('shopping-navigation', async review => {
       assert.equal(new URL(page.url()).hash, '#/shopping?view=orders');
       assert.equal(await page.locator('.shop-detail-pane').isVisible(), false);
       assert.equal(await page.getByRole('button', {name: 'Record an order', exact: true}).isVisible(), true);
+      result.selected_list = await checkSelectedList(page, review, spec);
       assert.equal(result.page_errors.length, 0, 'Uncaught page error');
       assert(!result.http_errors.some(error => error.category === 'unexpected_http_error'), 'Unexpected fixture HTTP failure');
       assert.equal(result.mutations.length, 0, 'Section navigation attempted a write');

@@ -459,7 +459,11 @@ class WebReceiptTests(FilesReceiptCase):
         deck_paths = [self.magic / "decks/casual" / name for name in ("old.md", "test.md")]
         before = [path.read_bytes() for path in deck_paths]
         data = self.request_data()
-        data["components"][0]["take"] = [{"row": 1, "quantity": 1}]
+        cards_part = data["components"][0]
+        ordered = cards_part["rows"][0]
+        cards_part["rows"] = [dict(ordered, quantity="1"),
+                              dict(ordered, quantity="1", set="m19", collector_number="314", condition="LP")]
+        cards_part["take"] = [{"row": 2}]
 
         preview = self.prepare(data)
         self.assertEqual(preview["changes"], ["Home's collection", "Order test"])
@@ -467,6 +471,11 @@ class WebReceiptTests(FilesReceiptCase):
         self.assertTrue(result["received"])
         self.assertIn({"id": "cards", "kind": "cards", "quantity": 1}, result["remaining"])
         self.assertEqual(self.owned("Llanowar Elves"), 1)
+        snapshot = inventory.current()
+        arrived = [r for r in snapshot.collection().rows if r.name == "Llanowar Elves"]
+        self.assertEqual([(r.set, r.collector_number, r.condition, r.qty) for r in arrived], [("m19", "314", "LP", 1)])
+        pending = next(part for part in snapshot.order("test").components if part.id == "cards")
+        self.assertEqual(receive.payload_rows(snapshot, pending), [dict(ordered, quantity="1")])
         self.assertEqual(result["readiness"], {"casual/test": {"missing": 0, "coming": 1}})
         self.assertEqual([path.read_bytes() for path in deck_paths], before)
 

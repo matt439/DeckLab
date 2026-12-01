@@ -151,7 +151,7 @@ function showLibrary(params, token) {
     }
     drawLibrary(data, libraryFilters(params));
     openLinkedPreconTrial(params, token);
-  }, { cardWaitAction: () => findAndBuyButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
+  }, { cardWaitAction: () => checklistButton(() => state.profile === profile && routeToken === token && parseHash().path === "library") });
 }
 
 /** A labelled select for the filter row (its words hidden: each option says what it is) or, with shown,
@@ -286,7 +286,8 @@ function drawLibrary(data, filters) {
     const first = results.querySelector(".lib-pick");
     if (first) first.focus();
   } }] : [];
-  const buying = findAndBuyButton(view.current);
+  const buying = findAndBuyLink();
+  if (state.profile) more.push({ label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
   // Compare two decks (compare.js, E1-S13): choose the two from the decks shown here.
   if (data.decks.filter((d) => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
   // New deck is the page's one primary action for whoever may make a deck (on a phone it opens in the Quick

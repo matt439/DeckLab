@@ -39,14 +39,14 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E2: Build and edit a deck](#e2-build-and-edit-a-deck) | 29 | 24 | 2 | 0 | 3 |
 | [E3: Test a deck](#e3-test-a-deck) | 46 | 35 | 3 | 0 | 8 |
 | [E4: Get ready, play and learn](#e4-get-ready-play-and-learn) | 31 | 13 | 0 | 0 | 18 |
-| [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
-| [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
+| [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 28 | 1 | 1 | 12 |
+| [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 23 | 0 | 0 | 3 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 36 | 1 | 0 | 1 |
 | [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
 | [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
 | [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 69 | 10 | 4 | 5 |
-| **Total** | **418** | **339** | **20** | **6** | **53** |
+| **Total** | **418** | **328** | **20** | **6** | **64** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -1856,15 +1856,15 @@ As a player whose Commander table is staying together, I want to start another g
 
 ## E5: Decide what to buy
 
-How Matt, with User1's wishes and Claude's research, goes from "this deck is short" to a decided purchase. On the page: each deck's sortable Prices table of converted Scryfall estimates, and Shopping's Decks still missing cards, Missing cards across decks, To buy, By shop and Long-term plan, with queue add, edit, move and remove for admins and reprint notices from cached Scryfall data. Live Australian shop checks, dated buylists and `watchlist apply` stay with Claude on the PC; recording an order, which reduces the queue rows it fulfils (Shopping's New order or `order add --fulfils`), belongs to E6. By design there are no spending totals and no collection value.
+A collector can start with one deck or select several in **Shopping → Cards to buy**. The selected lists draw on the same physical pool. The collector reviews quantities, checks uncertain copies at home and copies the list. Home also has a purchase queue, dated shop references, orders and receipts. Wishlists and checklists belong to individual profiles. [Buying and ordering](product-simplification.md#4-shorten-the-buying-and-ordering-workflow)
 
-Open: E5-S15.
+Open: E5-S15 and physical use of the deck-linked checklist in E5-S44.
 
 **E5-S01** · Matt · must · M · built
 
-As a deck builder, I want to see what a deck is short of and roughly what those cards would cost in AUD, so that I can tell whether finishing it is worth spending on before any research.
+As a deck builder, I want to see what a deck is short of and roughly what those cards would cost, so that I can tell whether finishing it is worth spending on before any research.
 
-- Given a home deck with missing cards, when I open its Cards tab, then the Prices section's price table lists each short card with need, can use, missing and an estimated A$ for one copy, plus a total.
+- Given a deck with missing cards, its Cards tab lists each short card with the quantities needed, available and missing, and the price estimate in the configured currency.
 - Given the estimates, when I read the table, then it says they are the cheapest non-foil printing's Scryfall US price with its price date, converted at the stated ECB rate and date, and suggests checking a shop before buying.
 - Given nothing is missing, when I open the tab, then it says "Nothing to buy".
 - Given I may not see that deck's space's inventory, when I open the deck, then no counts or prices are shown.
@@ -1877,34 +1877,15 @@ Evidence:
 
 **E5-S03** · Matt · must · S · built
 
-As a buyer, I want one view of which home decks are still missing cards, so that I can choose which deck to shop for next.
+As a collector, I want to choose which decks to shop for, so I can decide what to build next.
 
-- Given home decks whose Planned list misses cards, when I open #/shopping, then "Decks still missing cards" lists them, built and being built before ideas, fewest missing first.
-- Given a deck has cards on the way or long-term rows, when it is listed, then chips show those counts.
-- Given I tap a deck, then its Cards tab opens filtered to Missing.
+Open Shopping and choose from the decks in your own collection, or start on one deck with its selection already filled in. Change the selection to check which cards you would need for a different build. E5-S28 owns the allocation rules.
 
-Evidence:
-- `decklab/lib/api/shopping_missing.py`: gather
-- `decklab/lib/api/shopping.py`: _overview
-- `decklab/web/shopping.js`: shopDecksMissing, shopDeckMissing
-- `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
-
-**E5-S04** · Matt · should · M · built
+**E5-S04** · Matt · wont · M · not_wanted
 
 As a buyer, I want the missing cards of all home decks in one list without duplicates, each naming the decks that want it and whether it's already queued, so that I can spot cards that serve several decks (and later Commander) and buy them first.
 
-- Given two home decks both miss a card, when I open Missing cards across decks on #/shopping, then the card appears once, naming both decks with each one's shortfall and the total.
-- Given a card already has a queue row, then the list shows that row's purpose, copies, state and dated reference price instead of suggesting it again.
-- Given a token or reminder card shares a playable card's name, then it is never counted as that card's purchase.
-- Given the card data isn't ready or a deck can't be read, then the list says so (naming the deck) rather than showing an empty or falsely complete list.
-
-Now: Built 2026-10-15 ([HISTORY.md, Combined buying views and sortable missing-card prices](../HISTORY.md#combined-buying-views-and-sortable-missing-card-prices-2026-10-15)). The totals add each deck's separate shortfall, so shared collection copies may count for more than one deck.
-
-Evidence:
-- `decklab/lib/api/shopping_missing.py`: gather, is_token, unavailable
-- `decklab/web/shopping-buying.js`: shopMissingCards, shopMissingCard, shopMissingQueue
-- `decklab/tests/test_shopping_missing.py`: test_canonical_aliases_share_one_row_and_every_matching_queue_purpose_and_state_is_preserved, test_missing_card_data_is_explicitly_unavailable_while_orders_and_queue_still_show
-- `decklab/tests/test_shopping_buying_ui.py`: test_same_name_token_never_annotates_a_playable_shortfall_even_after_redraw
+**Retired (2026-12-01).** E5-S28 covers a shared list for the decks the collector selects, including competition for copies that either deck could use.
 
 **E5-S05** · Matt · must · M · built
 
@@ -1930,7 +1911,7 @@ As a buyer, I want to change the purchase queue myself on the page, including fr
 - Given a queued card in To buy or Long-term plan, when I use Move, then I can choose any other purchase category; the card moves once saved, keeping its quantity, printing, purpose and research details.
 - Given I remove a row, then I'm asked for a reason, which goes into the audit trail.
 - Given I add a card on #/shopping, when I give its name, state, copies and deck (any non-foil printing by default, or an exact one), then one row is added as one audited change by me.
-- Given I'm User1, then the queue is read-only for me; a profile outside home can't open Shopping at all.
+- Given I'm User1, then the queue is read-only for me; a personal collector can use Shopping for their own decks and cannot read or edit the household queue.
 
 Decided (Matt, 2026-10-13): Matt changes the queue on the pages himself, not only through Claude at the PC, so this is a should rather than a could.
 
@@ -1963,44 +1944,7 @@ Evidence:
 
 As a buyer, I want current Australian shop prices and stock for the cards I'm considering, without asking Claude to check by hand, so that I know what a deck will really cost here today.
 
-- Given a missing or queued card, when I view it, then I see prices from named Australian shops with stock and the time they were fetched.
-- Given a shop can't be reached, then its price is marked unknown rather than replaced by a converted US price.
-- Given no Australian price is known, then any converted figure is labelled an estimate with its rate date.
-
-Now (2026-10-28): the first slice is built ([HISTORY.md](../HISTORY.md#mtgmate-daily-prices-for-the-purchase-queue-2026-10-28-e5-s08-e5-s19)): a daily MTGMate snapshot of the purchase queue's card names, shown on Shopping under each queued row's recorded reference price with its fetch time; a shop that couldn't be read shows "price unknown" (criterion 2). Criterion 3 was already met by the deck price table's labelled estimates.
-
-Now (2026-10-29): `lib/shops.py` is a package of per-shop adapters ([HISTORY.md](../HISTORY.md#shop-adapters-2026-10-29-e5-s08-slice)): `lib/shops/base.py` is the common interface (who a shop is, its name page's address and how to read it, never a fetch), `lib/shops/mtgmate.py` MTGMate's adapter, and the package keeps the session, snapshot file, matching and command unchanged. MTGMate's parsing is tested on saved synthetic pages. Remaining: research a second Australian shop (its robots.txt and page format, which needs a live check) and add its adapter; the snapshot still reads one shop.
-
-Now (2026-10-31): a second shop's adapter is built ([HISTORY.md](../HISTORY.md#a-second-shops-adapter-games-portal-2026-10-31-e5-s08-slice)): of the Australian shops checked, Games Portal's robots.txt allows its search and its search page is readable from plain HTML, so `lib/shops/gamesportal.py` reads it (set, number, finish, condition, AUD price as listed and whether it's available), tested on saved synthetic pages. It's asked only by hand (`python -m decklab.lib.shops lookup NAME --shop gamesportal`); no scheduled task contacts it, and the snapshot still reads MTGMate. Remaining: Matt decides whether the nightly snapshot reads both shops, then Shopping and deck Prices show more than one shop.
-
-Evidence:
-- `decklab/lib/shops/base.py`: Adapter (the per-shop interface: key, name, site, robots_url, name_url, parse_name_page), robots_rules/allowed (robots.txt read first, every `*` group merged, its Crawl-delay kept), fetch_page; `decklab/lib/shops/mtgmate.py`: parse_name_page (MTGMate's name page's card table); `decklab/lib/shops/gamesportal.py`: name_url (the shop's `/search?q=..&type=product`), parse_name_page (the products' `data-product-variants` JSON: the SKU's set, number, language and finish, the public title's condition and finish checked against it, `unknown` when neither says, SKU-less variants left out, AUD cents, `available` as stock 1/0), ADAPTER registered in ADAPTERS; `decklab/lib/shops/__init__.py`: ADAPTERS, Session (one adapter's requests, one a name, spaced), take/refresh (the snapshot in `decklab/data/shops/mtgmate.json`, at most once in 20 hours), pick/match (a row's printing and finish, cheapest nonfoil in stock for an any-printing row), nightly; `python -m decklab.lib.shops snapshot|show|lookup` (`lookup NAME --shop gamesportal`, by hand only)
-- `decklab/db/nightly.py`: `_shop_prices`, the nightly task's last step (never a failed night; at most 45 minutes of requests a night, the names least recently read first, the rest keeping their last result)
-- `decklab/lib/api/shop_prices.py`: enrich/for_row (GET /api/shopping's `shop_snapshot` and each queued row's; the queue write's answer again), home records viewers only through `shopping.py`'s guard
-- `decklab/lib/buying_needs.py`: shared saved-target counting, explicit no-target/unavailable/counted phases and partial proof status; Shopping retains queue annotation, pictures, ordering and early returns in its adapter. Root's 113 protected foundation tests pass without skips (2026-10-28); nightly input behavior is unchanged in this structural slice.
-- `decklab/web/shopping-snapshot.js`: shopSnapshotLine (the shop's price, stock, printing link and fetch time, or unknown/not listed)
-- `decklab/lib/cards.py`: cheapest_usd (Scryfall USD only); `decklab/web/deck-prices.js`: ownedSection (the converted-estimate note)
-- `decklab/tests/test_shops.py`, `decklab/tests/test_shop_adapters.py` (the interface, MTGMate over `decklab/tests/fixtures/shops/mtgmate/` and Games Portal over `decklab/tests/fixtures/shops/gamesportal/`), `decklab/tests/test_shopping_snapshot_ui.py`, `decklab/tests/test_db_ops.py` (NightlyTests)
-
-Further slice (2026-10-28): Shopping's combined missing rows now show saved MTGMate nonfoil evidence from the same capture as the queue. Generic needs choose the cheapest stocked nonfoil independently of exact queue requests, with no foil fallback or Back/New-in-stock chips. Unit price, selected-printing stock and original per-entry fetch time stay separate from shortfall/queue counts; carried records retain their date. Canonical/front-name aliases use captured prepared card-index maps without loading a file; ambiguous aliases, malformed facts and bounds produce fixed unknowns. No nonfoil listing and no saved check remain distinct. The display starts no request, write or refresh and creates no basket total. Existing queue matching and nested copied queue facts are unchanged.
-
-Qualification: root's protected ten-target integration passed 147 tests without skips, including 22 new backend/API and 14 new Node UI cases. Disposable HTTP/queue fixtures, one-capture/absent-cache checks, privacy-before-reader sentinels, malformed Unicode/URL/date facts and unchanged queue quantities are covered. Independent review, Node syntax, Ruff, source lengths and whitespace pass. No real shop cache, retailer request, inventory or running server was accessed for qualification; browser/device acceptance remains unrun.
-
-Further slice (2026-10-28): missing rows in home deck Prices show the same strict cached nonfoil unit-price facts, separately from their named printing/finish and converted estimates. Original-selector visibility, home inventory and home-record checks run before the single capture; Public collections/decks and member spaces never grant home cache coverage. Whole per-card bodies retain their facts through sorting, with original-profile-object and table/frame/control guards. Root's 169 protected integration tests pass without skips, including 33 new API/UI cases ([HISTORY.md](../HISTORY.md#saved-shop-checks-in-deck-prices-2026-10-28-e5-s08-slice)). No shop request, observation write, price multiplication or total change was added.
-
-Further slice (2026-10-28): nightly lookup includes proven saved-home missing names from the shared counting kernel, within its existing 45-minute global budget. One fresh persisted inventory revision supplies queue and home-only counting; member decks are excluded before parsing while home's built/intact reservations remain. Queue spellings and carried dates are preserved; canonical identity deduplicates only additional missing names. Pool uncertainty, invalid home holders/aliases, stale/preview data and limits keep the exact queue fallback, with fixed notices; proven partial targets remain explicit. Early and locked age checks use the latest saved cache. Root's 181 protected integration tests pass without skips, including 46 new helper/refresh cases ([HISTORY.md](../HISTORY.md#nightly-shop-checks-for-saved-home-shortfalls-2026-10-28-e5-s08-slice)). No live job or retailer was invoked for qualification.
-
-Decided (Matt, 2026-10-31): the nightly snapshot reads Games Portal as well as MTGMate, at the same polite pace within each shop's robots.txt, and Shopping and deck Prices show both shops.
-
-Now (2026-10-31, built): both shops are read ([HISTORY.md](../HISTORY.md#two-shops-in-the-nightly-snapshot-2026-10-31-e5-s08)). Criterion 1's "named Australian shops" is MTGMate and Games Portal: each queued row, combined missing card and home deck Prices missing card shows one line a shop with its price, stock (Games Portal's pages say only available or not, so its line never gives a count) and its own fetch time. Each shop is its own run, cache file (`decklab/data/shops/<key>.json`) and lock, so one shop that can't be read is "price unknown" on its own line beside the other's price (criterion 2). The shops are read side by side, one thread a shop on its own host at its own robots.txt pace, each within the existing 45-minute budget, so the night's shop step stays at about 45 minutes rather than doubling. The answers keep MTGMate's `shop_snapshot` and add `shop_snapshots`, every shop's in order. Tested on fixture shops only; no real snapshot of either shop was run for this.
-
-Evidence (2026-10-31): `decklab/lib/shops/__init__.py`: SNAPSHOT_ADAPTERS, snapshot_path/load/_lock per adapter, refresh(adapter=), refresh_shops (side by side, failures per shop), nightly, `snapshot [--shop KEY]`, `show`; `decklab/lib/api/shop_prices.py`: capture (every shop's file), by_shop, for_row_shops, enrich (`shop_snapshots`); `decklab/lib/api/shop_missing_prices.py`: Projection per adapter, each shop's own link pages, enrich_shops; `decklab/web/shopping-snapshot.js`: SHOP_SNAPSHOT_SHOPS, shopSnapshotList, shopSnapshotMarker (every shop's gist), shopMissingSnapshotLine (a line a shop); `decklab/tests/test_shops_two_shops.py`, `decklab/tests/test_shops_two_shops_ui.py`.
-
-Gap (not a criterion): other Australian shops have no source. Cached-name provenance is not a new Scryfall per-printing identity check. Budgeted coverage can take several nights at each shop, with original carried dates kept explicit. The first real nightly run of Games Portal hasn't been watched yet.
-
-Implementation boundary for the nightly slice: reuse the shared saved-target counting kernel, with the queue and optional needs captured from one fresh persisted inventory revision. Count under a home-only read view so member decks, Public ones included, are not parsed or sent; retain home's products and other physical reservations. Resolve raw and canonical deck identities before counting, and freeze the names before any shop request. Preserve existing queue spellings so their saved matches and carried dates still work; canonical identity prevents adding duplicate missing names. Missing-data failure leaves queue snapshots working; incomplete pools prove no missing names, while individually proven decks may supply a clearly partial scan. Keep the existing 45-minute global request budget, oldest-first ordering, crawl delay, locking, age gate and original carried timestamps. A 5,000-name union limit falls back to the complete queue rather than silently truncating. Manual snapshot/dry-run stay queue-only. No wishlist, editor draft, live job activation or real retailer request is needed for development.
-
-Review note: XL and dependent on retailers with no public API; split per shop (MTGMate first) and into fetching vs showing, and a daily snapshot may do.
+A home buyer can read the latest cached shop observation with the shop, printing, stock and check date. Unchecked, unreadable and partial listings remain identifiable. The check uses the household's configured shops and listing preferences. Opening Shopping uses the saved snapshot. A dated queue reference can be kept separately (E5-S35). [Retailer snapshots](../lib/shops/__init__.py)
 
 **E5-S09** · Matt · should · M · built
 
@@ -2029,24 +1973,11 @@ Evidence:
 - `decklab/web/shopping.js`: shopLongTerm, SHOP_LONG_TERM_SHOWN, drawShopping
 - `decklab/tests/test_shopping_ui.py`: test_decks_still_missing_cards_and_the_long_term_plan
 
-**E5-S11** · Matt · should · M · built
+**E5-S11** · Matt · wont · M · not_wanted
 
 As a buyer, I want to know before buying whether a card is about to be reprinted, so that I can check whether waiting changes the buying decision.
 
-- Given a missing or queued playable card with an earlier released paper printing and an upcoming paper printing in the cached Scryfall data, when I view its buying row, then it names the upcoming set and ISO release date, with the snapshot date and coverage limits beside it.
-- Given a card is waiting for a reprint, when it is queued, then its state is waiting_for_reprint and To buy shows "Waiting for reprint"; the state changes only by an explicit queue edit.
-- Given a waiting row has a usable past price-check date and a later paper reprint's release date has passed, then the row offers "Check prices again" for a manual review.
-- Given the check date is missing, invalid or in the future, or the reprint data is unavailable, then a waiting row explains the uncertainty and offers a manual check without claiming an old printing is newly released.
-- Given I open the manual review, then it keeps my exact-printing and finish preference and dated reference price, shows dated printing sources and Scryfall's USD price, and lets me copy the exact card name; opening or closing it changes nothing saved.
-
-Now: Built 2026-10-16 ([HISTORY.md, Dated reprint details and manual price-review offers](../HISTORY.md#dated-reprint-details-and-manual-price-review-offers-2026-10-16)). It sees only paper printings already in the local Scryfall snapshot, not every announced set, and a passed release date proves neither stock nor a lower price.
-
-Evidence:
-- `decklab/lib/reprints.py`: for_card
-- `decklab/lib/api/reprints.py`: evidence, enrich
-- `decklab/web/shopping-reprints.js`: reprintInfo, openReprintPriceCheck
-- `decklab/tests/test_reprints.py`: test_waiting_row_with_unknown_or_future_check_gets_manual_review_not_old_release_claim
-- `decklab/tests/test_shopping_reprints_ui.py`: test_due_offer_opens_manual_sources_and_preserves_category_prices_and_exact_specification
+**Retired (2026-12-01).** The buyer decides when to check a fresh shop reference. Shopping no longer monitors upcoming reprints or prompts for checks after release.
 
 **E5-S12** · Claude Code · must · S · built
 
@@ -2104,18 +2035,10 @@ Review note: The second criterion bundles accept, decline and the answer back to
 
 As a themed-deck player, I want to see what is queued and on the way for my decks, so that I know which cards are coming without asking.
 
-- Given I'm User1, when I open #/shopping, then I see On the way, To buy, Decks still missing cards and the Long-term plan read-only, with delivery details but no edit, Receive or Done controls.
-- Given a queued card's purpose or source names a home deck, then the row links to that deck's title.
-- Given any profile outside home (a member such as User2 or User5), then Shopping isn't in their navigation and /api/shopping answers 403.
+- Given User1 opens Shopping, she can review the household's purchase needs, queue and deliveries.
+- Given a personal collector opens Shopping, the cards come from their own decks and collection. Household purchases, deliveries and follow-ups are private to home.
 
-Now: Built 2026-10-14 ([HISTORY.md, Milestones](../HISTORY.md#milestones), "Cards on the way and links from Shopping"); home-only since E10-S29 (2026-10-18).
-
-Evidence:
-- `decklab/lib/api/shopping.py`: shopping_overview, _link_decks
-- `decklab/lib/api/guard.py`: require_sees_home_records
-- `decklab/web/core.js`: seesHomeInventory
-- `decklab/web/shopping.js`: shopQueueRow, shopLongTerm
-- `decklab/tests/test_shopping_ui.py`: test_a_member_sees_delivery_details_not_receive_or_done, test_queue_links_deck_titles_without_interfering_with_the_card_viewer
+[Home-record access](../lib/permissions.py)
 
 **E5-S17** · Matt · could · M · built
 
@@ -2227,7 +2150,7 @@ As Matt, ordering singles from several shops, I want to copy one shop's list fro
 
 - Given By shop lists a shop's cards, when I choose Copy this shop's list, then the clipboard holds one line per card as `<quantity> <exact Scryfall name>`, the format shops' bulk search and deck import accept, and a toast says how many cards were copied.
 - Given a row whose printing is `exact`, then its line also names the set, collector number and finish, so the requested printing is preserved.
-- Given a viewer who can't see home's records, then there is no By shop and nothing to copy.
+- Given a personal collector, the home queue and its By shop list are private. They can copy the cards they need from their own Shopping list.
 
 Now (2026-10-28): every named shop in By shop has one Copy list action for its current queued rows, including all states and long-term plans. Quantities and exact printing/finish requests remain in the copied text; clipboard failure opens the same selectable text. Home viewers with read access can copy without order-edit rights.
 
@@ -2242,16 +2165,11 @@ The base format is quantity plus canonical name; explicit requests retain human-
 
 As a buyer who has decided to build a deck, I want to put its missing cards on the purchase queue (To buy or Long-term) in one reviewed action, so that planning a deck's buys doesn't mean adding rows one at a time or asking Claude at the PC.
 
-- Given a home deck with missing Planned cards and an admin viewer, when 'Queue missing cards…' is opened, then it lists each card with copies = missing minus copies already queued for that deck, any nonfoil printing, and a state choice.
-- Given Save, when the queue revision is current, then one audited watchlist change adds the rows with the deck as source.
-- Given the queue changed since the review, then nothing is saved and a new review is asked for.
-- Given User1, then the action is not offered.
+- Given a home collector has reviewed a deck or group of decks, they can select the cards and quantities to queue. The queue review accounts for requests already recorded for those decks.
+- Given the records have changed since review, the collector must review again. Saving a current review writes one audited change.
+- Given a queued copy, its purchase need and its physical shortage stay visible until supply is recorded. A personal collector can copy the list and has no home queue controls.
 
-Evidence of the gap (TODO audit, 2026-10-29): shopping_queue.py accepts only state/add/edit/remove for one row; E9-S12's long-term plan relies on Claude running watchlist set --add per row.
-
-Built (2026-10-29): a home admin's **Queue missing cards…** under the Cards tab's Missing filter (`web/deck-queue-missing.js`) reviews (`POST /api/shopping/queue/missing`, writing nothing) each missing Planned card's copies less those already queued for the deck in any state (by source, alias or `for`), any nonfoil printing, To buy or Long-term, and names any existing identical request whose state the copies would join. Save (`save_queue_state` action `add_many`, `lib/api/shopping_queue_missing.py`, inventory operation `watchlist.add_many` in `lib/inventory/queue_many.py`) works the cards out again inside the change and saves one audited watchlist change with the deck as source; a stale revision or a changed review saves nothing and asks for a new review. User1, members, products and pairings are neither offered it nor allowed; token cards are excluded. Tests: `decklab/tests/test_shopping_queue_missing.py`, `test_deck_queue_missing_ui.py`. Live audit row and phone-width checks not done. See [HISTORY.md](../HISTORY.md#queue-a-decks-missing-cards-2026-10-29-e5-s25).
-
-First slice (TODO audit, 2026-10-29): Add action 'add_many' to lib/api/shopping_queue.py save_queue_state with the existing expected-revision check, deduping against rows already queued for the deck; a review sheet on the deck's Cards tab Missing filter. Fixture tests: dedupe, conflict refusal, read-only member/User1, tokens excluded.
+[Queue review](../lib/api/shopping_queue_combined.py)
 
 **E5-S26** · Matt · should · S · built
 
@@ -2265,50 +2183,28 @@ Evidence of the gap (Matt, 2026-10-29): `decklab/web/shopping-queue.js` puts the
 
 Built (2026-10-29): in the lab layout Ref AUD holds the price and one marker (a stock dot, or a Back pill), labelled with the snapshot's gist; the full snapshot moves into the row's … extra row, offered for every row with a snapshot; unknown Ref AUD, Shop, Stock, For and Checked cells are one labelled dash; the column stays on one line. The casual layout is unchanged. Tests: `decklab/tests/test_shopping_queue_compact_ui.py`, `test_shopping_queue_table_ui.py`. See [HISTORY.md](../HISTORY.md#compact-to-buy-table-2026-10-29-e5-s26).
 
-**E5-S27** · Matt · should · M · built
+**E5-S27** · Matt · wont · M · not_wanted
 
 As a buyer ordering from several Australian shops, I want Shopping to propose the fewest-shops basket from the daily snapshot and each shop's postage rules, so that sharing postage stops being hand work in Claude's buylists.
 
-- Given the purchase queue and the latest shop snapshot (E5-S08), when I open Shopping's Baskets, then for each shop it lists the ready rows the snapshot found in stock there with their price and the basket's total, the ready rows no checked shop has, and the long-term and waiting rows in stock there that would lift the basket over the shop's free-postage threshold, each marked as an add-on.
-- Given postage rules (a flat postage and a free-postage threshold per shop, set in Settings by a home admin; blank means unknown), then each basket says its postage or that it's unknown, and the plan prefers fewer shops when the postage saved outweighs the price difference, showing both ways.
-- Given an exact-printing row, then only a listing of that printing counts; an `any` row takes the cheapest in-stock listing.
-- Given a shop the snapshot couldn't read, or a row it didn't check, then the basket says so and claims no stock.
-- Given a basket, then Copy this shop's list (E5-S24) copies exactly its rows, and nothing here changes the queue, records an order or stores a price paid.
-
-Built (2026-11-02): the first slice. GET `/api/shopping` gains a `baskets` field (`lib/api/shop_baskets.py`, home-record readers only, while some shop has a saved snapshot; no shop is contacted), drawn as Shopping's Baskets after By shop (`web/shopping-baskets.js`). Each shop (MTGMate, then Games Portal) lists its ready rows in stock with the listing found, price, stock and fetch time, MTGMate's short stock counted as only the copies it has, a total over the priced rows naming how many have no price, the rows it can't vouch for (printing not confirmed, couldn't be read, not checked) claiming no stock, and long-term and waiting rows in stock marked Add-on with their own total (deferred rows left out). A shop whose snapshot couldn't be read says so; the ready rows no checked shop has are listed with each shop's reason. An exact row counts only its printing; an `any` row takes the matcher's choice. Copy this shop's list (E5-S24) copies the basket's ready rows at the copies it counts, and is disabled after a local queue change until a refresh. Nothing is written. Tests: `decklab/tests/test_shop_baskets.py`, `test_shopping_baskets_ui.py`. See [HISTORY.md](../HISTORY.md#shoppings-baskets-from-the-daily-snapshot-2026-11-02-e5-s27-first-slice).
-
-Built (2026-11-04): the second slice. Each price-check shop's flat postage and free-postage threshold are one audited household record (migration `0021_shop_postage.sql`, `lib/state/shop_postage.py`), set in Settings' Shops' postage by a home admin (GET/PUT `/api/shop-postage`, `lib/api/shop_postage.py`, `web/settings-postage.js`; blank is unknown). Each basket says its postage, free over the threshold, or unknown (`lib/api/shop_plan.py`'s `postage`), and marks the add-ons that reach free postage at the smallest total (`reach`). The fewest-shops plan (`plan`, `web/shopping-plan.js`) tries every combination of read shops, buys each ready row at the cheapest of them, adds each shop's postage, never recommends one that covers fewer cards, prefers the lowest total then fewer shops, and shows buying each card where it's cheapest beside it; with a used shop's postage unknown it takes the fewest shops and says postage wasn't weighed. Copy this shop's list works on the plan's shops too. Tests: `test_shop_plan.py`, `test_shopping_plan_ui.py`, `test_shop_postage_db.py`. See [HISTORY.md](../HISTORY.md#shop-postage-and-the-fewest-shops-plan-2026-11-04-e5-s27).
+**Retired (2026-12-01).** The collector can copy a reviewed purchase list and choose their shop. Shopping no longer builds baskets or calculates postage.
 
 **E5-S28** · Matt · should · M · built
 
 As a buyer with several unbuilt decks drawing on one pool, I want to pick decks on Shopping and see what to buy so that all of them can be built at the same time, so that I don't buy for one deck a card another chosen deck will take.
 
-Current entry (2026-12-01): the **Combined shortages** workspace compares what the chosen Planned lists need together. It shows physical copies and incoming copies separately and opens **Pack decks** with the same lists.
+- Given two planned decks that each need one copy, and one loose copy in their collection, selecting either alone covers its need. Selecting both leaves one copy to buy. Cards reserved for other decks and intact products remain with their holders.
+- Given a home order for that copy, the list shows it as incoming. The shortage for packing lasts until it arrives. A personal collection uses only its own supply.
+- Given the result, the collector can review how many copies to buy, check uncertain cards at home and copy the selected quantities and names. At home they can queue the reviewed cards or record the cards actually ordered.
+- Given a private wishlist or checklist, another profile sharing the physical collection cannot read it.
 
-- Given two or more decks of the viewer's space, when I choose them under Missing cards across decks, then the list shows each card's shortfall with the chosen decks built together: each free copy counted once, copies held by other built decks and intact products not counted, and cards on the way counted as E5-S04 counts them.
-- Given the chosen set, then each card names which chosen decks share the shortage, and the total rises above the sum of the single-deck shortfalls where they compete.
-- Given the result, then Queue these (E5-S25's write) puts the combined shortfall on the queue in one reviewed change, each row's `for` naming the decks.
-- Given a viewer who may not see home's inventory, then the control is absent, as the rest of Shopping is.
+[Combined allocation](../lib/api/shopping_combined.py) · [Order and receipt stories](#e6-record-orders-and-receive-cards)
 
-Built (2026-11-02): the first slice. GET `/api/shopping/combined?decks=ID,ID[,...]` (`lib/api/shopping_combined.py`; the readers of GET `/api/shopping`, anyone else 403 before any read; a hidden or missing deck the usual 404; 2 to 12 home decks, no products, pairings or member decks) adds the chosen decks' Planned lists and compares them once with home's pool: each free copy counted once, other built decks' and intact products' copies not free, a chosen built deck keeping its own, cards on the way counted and labelled, plain basics left out, no prices. Each card gives the combined want, free and missing, the single-deck shortfalls' sum, the chosen decks that want it and the other holders (a hidden deck as "one of the home decks"); an incomplete pool or an unreadable deck makes the answer not ready rather than too low. Shopping's Build decks together (`web/shopping-combined.js`), under Missing cards across decks, chooses the decks in a sheet and draws the list. Tests: `decklab/tests/test_shopping_combined.py`, `test_shopping_combined_ui.py`. See [HISTORY.md](../HISTORY.md#build-decks-together-on-shopping-2026-11-02-e5-s28-first-slice).
-
-Built (2026-11-04): Queue these and each card's queue rows. Each card of the combined list shows its matching purchase queue rows (any purpose or state, from Shopping's current queue, as Missing cards shows them). A home admin's **Queue these…** opens the reviewed sheet of a deck's Queue missing cards… (`web/deck-queue-missing.js`, `openQueueCombinedSheet`): POST `/api/shopping/queue/combined` (`lib/api/shopping_queue_combined.py`, writing nothing) gives each card's combined shortfall less the copies already queued for any chosen deck (by source, alias, title or a decks-together label naming it), any nonfoil printing, To buy or Long-term; Save (`save_queue_state` action `add_combined`, one audited `watchlist.add_many` change) works it out again and refuses a stale or changed review. Each row's `for` names the decks (their titles, sorted, joined by ` + `), with no source (a row names one source) and the deck ids in its notes; a single deck's Queue missing cards… counts such a row for each deck it names. After a save Shopping reloads with the same decks chosen. Tests: `test_shopping_queue_combined.py`, `test_shopping_combined_ui.py`. See [HISTORY.md](../HISTORY.md#queue-these-for-decks-built-together-2026-11-04-e5-s28).
-
-**E5-S29** · Matt · could · S · built
+**E5-S29** · Matt · wont · S · not_wanted
 
 As a buyer reading a shop's price, I want to see what a queued card's price and stock were on earlier days, so that I can tell whether its price is trending up or down, and a usual price from a dear one, before ordering.
 
-- Given a queued card the nightly snapshot has checked more than once, when I open its row on Shopping, then it shows the dated prices and stock seen at each shop over the kept period (each day's reading kept 90 days), lowest first.
-- Given the card leaves the queue (bought or removed), then its history goes with the next prune; nothing is ever kept for cards in the collection.
-- Given no history, then the row says only today's reading, as now.
-
-Decided (Matt, 2026-11-03): wanted, to see whether a queued card's price is trending up or down. It stays inside E5-S21, which rules out tracking owned cards' prices: only cards still to buy have history, and it goes when they leave the queue.
-
-First slice: the nightly snapshot keeps each day's reading per shop and card name for 90 days (pruned with the queue), and `python -m decklab.lib.shops history NAME` prints it; Shopping's row comes next.
-
-Built (2026-11-03): the first slice. Each nightly snapshot also keeps the day's reading of every queued name in a compact history file beside that shop's snapshot (`mtgmate.history.json`, `gamesportal.history.json`; `lib/shops/history.py`), one reading a day (a second run that day replaces it), 90 days, and only while the name is on the queue: a name that leaves it, and everything once the queue is empty, goes at the next run. The snapshot readers (Shopping, deck Prices, Baskets) never load it. `python -m decklab.lib.shops history NAME [--shop KEY] [--json]` prints each day's price and stock at each shop, the lowest in-stock price marked. Left: Shopping's row showing the history. Tests: `decklab/tests/test_shops_history.py`. See [HISTORY.md](../HISTORY.md#a-queued-cards-price-history-2026-11-03-e5-s29-first-slice).
-
-Built (2026-11-04): Shopping's row. GET `/api/shopping/price-history?name=` (`lib/api/shop_history.py`) answers Shopping's readers only (home's record readers, checked first) with `shops history NAME --json`'s report for a name on the purchase queue (one not queued has no days); it reads the history files only when asked, so Shopping's overview still never loads them. A queued row with a snapshot has **Price history** beside its snapshot line (`web/shopping-history.js`; in the wide table it moves with the snapshot into the row's details), opening a sheet with each shop's lowest in-stock price and day(s) first, then each day kept, newest first, with price, stock (Games Portal's without a count) and printing; a shop with no readings says the row shows today's. Tests: `decklab/tests/test_shop_price_history.py`, `test_shopping_snapshot_ui.py`. See [HISTORY.md](../HISTORY.md#price-history-on-shoppings-queued-rows-2026-11-04-e5-s29).
+**Retired (2026-12-01).** Shopping and its nightly shop check have retired the dated price-history series. The current observation and its check date remain available.
 
 **E5-S30** · User1 · could · S · built
 
@@ -2351,43 +2247,28 @@ First slice: give `overview()` in `decklab/lib/purchases.py` a `strict` keyword 
 
 As Matt, reading the shops' snapshot before ordering, I want a wrong or cut-short match to say so, so that I don't trust "not listed" or a price trend when the shop was only partly read or my printing wasn't the one compared.
 
-- Given a queue row whose `printing` is `exact`, or whose finish is foil or etched, when I open its Price history, then each day's reading and the lowest in-stock day are for that row's own printing and finish.
-- Given a Games Portal search whose first page was full, when its result shows on Shopping or in Baskets, then the line says "first page only, more results not read".
-- Given an exact row where the shop lists the card but in no matching set, when its shop line shows, then it says "listed, but not matched to your printing" and names the shop's sets.
-- Given a queue row for a token card, when its shop line shows, then it says token cards aren't checked at this shop.
+- Given a partly read search, the shop line discloses the coverage.
+- Given an exact printing or finish, the observed listing identifies what was matched. A shop result for another printing cannot confirm the requested one.
+- Given a token row, the page identifies it as outside the playable-card shop check.
 
-Gap: the snapshot, both adapters and the 90-day history are built (E5-S08, E5-S19, E5-S29), but `history.day_summary` always picks as an any-printing row, `gamesportal.py` reads one page with no flag for more, `pick()` compares set codes with no tolerance, and `queue_names()` has no token test. From the product review of 2026-11-10, compared with Cardmarket's Shopping Wizard and TCGplayer's optimiser.
-
-Built 2026-11-10 (status: built). All four criteria: Price history is read for the queue row's own printing and finish (history.py's day_summary/report take the row; GET /api/shopping/price-history takes row=<queue_row>, 409 when the row is no longer that card's; shopping-history.js sends it and names the scope; `shops history NAME --row N`); Games Portal entries read from a full page or one linking a further page are marked partial and say "first page only, more results not read" on Shopping, in Baskets, missing cards, deck Prices and the history; an exact row matches with tolerance (case, spaces, leading zeros, lib/shops/rows.py) and otherwise says "listed, but not matched to your printing" with the shop's sets (status not_matched); a token row is never looked up and its line says token cards aren't checked at this shop (status token). Left as it was, outside the criteria: on Shopping's snapshot line and in Baskets an any-printing row with a foil or etched finish is still answered with the cheapest nonfoil (pick()'s existing rule); only its Price history follows the finish. Tolerance is deliberately narrow: no set-code alias table between Scryfall's and the shops' codes (a mismatch shows as not_matched with the shop's sets). Not checked against the live shops or a real browser; an existing snapshot gains the partial flag at its next nightly run.
-
-First slice: `day_summary` and `report` in `decklab/lib/shops/history.py` take the queue row, `decklab/lib/api/shop_history.py` accepts a row selector and `decklab/web/shopping-history.js` sends it.
+[Retailer listing matching](../lib/shops/rows.py)
 
 **E5-S34** · Matt · should · M · built
 
 As Matt, comparing shops for cards to play with, I want each shop line to say the condition and language of the listing it chose, and to follow one household preference, so that the cheapest price isn't a damaged or non-English copy.
 
-- Given a snapshot listing that isn't near mint or isn't English, when its shop line shows on Shopping or a deck's Prices, then the line names the condition and language ("Lightly Played, Japanese"); an unknown one reads as unknown, never as near mint or English.
-- Given Games Portal's listings, when the snapshot is taken, then language is its own field, and older entries in the "Lightly Played, JA" form still read correctly.
-- Given a home admin's setting for a minimum condition and for English only or any language, when listings are matched, then shop lines, Baskets, the Fewest shops plan and price history's lowest day follow it, and a line says when a cheaper copy was skipped.
-- Given no setting chosen, when listings are matched, then every listing counts as now.
+- Given a dated listing, the shop line reports the condition and language when known.
+- Given household preferences for minimum condition and language, current shop observations respect the selected preferences. Unknown values remain identifiable.
 
-Gap: `pick()` and `_cheapest()` in `decklab/lib/shops/__init__.py` never read condition, `match()` returns none, and `gamesportal.py` folds language into the condition text, so every consumer (E5-S08, E5-S19, E5-S27, E5-S29) inherits the choice unseen. From the product review of 2026-11-10, compared with TCGplayer's optimiser, Mana Pool and Cardsphere.
-
-First slice: display only: add `language` to `LISTING_FIELDS` in `decklab/lib/shops/base.py`, emit it from `gamesportal.py`, return condition and language from `match()`, and show them in `decklab/web/shopping-snapshot.js`.
-
-Built (2026-11-11): saved listings separate condition/language, including older Games Portal comma-language evidence; unknowns stay explicit. Home admins can choose minimum condition and/or English-only in Prices; neutral defaults preserve every existing pick. Revision-checked pricing v2 (migration0025) preserves v1/currency/shops and protects preferences from older clients. One frozen preference drives shop lines, deck/missing Prices, eligible exact-printing basket variants, Fewest shops totals and history lows; cheaper rejected/no-eligible choices are explained. Unknown facts fail only the named restriction. Last verified settings hold during outages; without them no qualifying price is claimed. Generic unit facts expose only an applied flag, not the private setting.291 broad checks pass (two guarded DB skips),80 latest focused and61 CLI/default-store review checks pass;33 strict version/rules checks cover explicitnull/bool/string rejection and unversioned compatibility. Guarded PG v2/readiness/rollback cases await CI. No actual setting, vendor request, purchase or migration was made.
+[Listing preferences](../lib/shops/listing_preferences.py)
 
 **E5-S35** · Matt · could · M · built
 
 As Matt, keeping the purchase queue's reference prices, I want to record a shop's snapshot reading as a row's reference from Shopping, so that the references and the snapshot stop being two price worlds I reconcile on the PC.
 
-- Given a queue row with a shop's snapshot line that was really read, when a home admin chooses "Use this as the reference", then a preview shows the old and new `listed_aud`, `listed_at`, `in_stock` and `checked`, and confirming saves them as one audited watchlist change.
-- Given a queue changed since the page loaded, a carried or unread shop, or an unconfirmed printing, when it is confirmed, then nothing is saved; User1 and members are never offered it.
-- Given a row whose price today is its lowest in-stock price in the kept 90 days, when Shopping shows it, then its snapshot line says so.
+A home buyer can review a current shop observation for one queued card and save its price, shop, stock and check date as that card's reference. The preview identifies the printing and the values being changed. A stale review requires a fresh check. Per-copy buy-under targets and lowest-price history have retired.
 
-Gap: Back in stock and the price history sheet are built (E5-S19, E5-S29), but `decklab/lib/api/shopping_queue.py` deliberately keeps the four reference fields out of the page's edits. A reviewed bulk version follows the single row; an optional buy-under target per row (never a price paid) needs a column and a migration and comes last. From the product review of 2026-11-10, compared with MTGGoldfish's and Deck Lotus's price alerts. Needs Matt's decision: letting the page overwrite recorded retailer observations, and what `listed_aud` then means.
-
-First slice: a previewed `reference` action in `decklab/lib/api/shopping_queue.py` that re-reads the shop's saved snapshot on the server, with its button in `decklab/web/shopping-snapshot.js`.
+[Reference operations](../lib/inventory/ops_shop_references.py)
 
 **E5-S36** · Matt · could · S · built
 
@@ -2402,74 +2283,49 @@ Built 2026-11-11: one snapshot-derived helper matches exact set/collector-number
 
 Evidence: `inventory/bonus_warnings.py`, orders/queue and Shopping/variant adapters, pool guard; 53 focused and 358 broad pool/shopping/queue/variant/sealed checks pass (groups overlap, 61 expected DB/platform skips in the broad run). Coverage includes exact printing/finish, status consistency, same-order content, CLI preview/save, variant apply, optional-null UI and home/member privacy. From the bonus-card investigation of 2026-11-10; uses E6-S29's existing extras rows without fetching a source or modifying orders.
 
-Built (2026-11-11; Matt approved OPEN feature defaults): Shopping can explicitly preview and save one or selected ready-row retailer observations as one audited queue change, with all four old/new values and confirmed printing/source evidence. References are selected dated retailer observations, not automatically maintained historical minima; a higher overwrite needs the same review. Optional AUD per-copy market targets (migration0026) and lowest-kept90-day marks share exact printing/finish and the fresh household listing preference. Actor-bound expiring previews recheck queue/source/preference receipts within the existing atomic operation. Unknown saves offer refresh rather than retry; filters and group expansion survive successful refresh. Legacy CSV/schema reads stay blank, nonblank old-schema writes refuse, and CLI/export/check parity preserve price-free intent.353 broad checks pass (46 guarded DB/platform skips),17 latest API/UI and27 owned checks pass (overlap); four disposable-PG cases await CI. No real records, vendor request, schema activation, purchase or order was performed.
-
-**E5-S37** · Matt · should · M · built
+**E5-S37** · Matt · wont · M · not_wanted
 
 As Matt, the buyer, I want To buy to mark queued cards that no home deck is missing any more (or that are queued for more copies than the decks now miss), so that I don't order a card a gift, trade, precon or decklist change already made unnecessary.
 
-- Given a queued card with printing `any`, when no home deck misses it any more, then its row says "No deck is missing this now", with Edit and Remove; when the decks miss fewer copies than are queued, it says how many fewer.
-- Given an exact-printing row, a token card, a row whose deck can't be found or a pool that can't be worked out, then the row says nothing rather than "covered".
-- Given the mark, then nothing is written: the queue changes only through Edit or Remove.
+**Retired (2026-12-01).** The queue no longer estimates excess from independent deck counts. Select the decks in Cards to buy to check current demand, then edit or remove the queued request.
 
-Built (2026-11-12): `decklab/lib/api/shopping_queue_need.py` `annotate` runs after `shopping_missing.gather` from the same snapshot, inside Shopping's optional-annotation boundary (a failure leaves every row unmarked). It compares all of a card's eligible rows together (printing `any`, not a token, linked to a counted, non-trial home deck), long-term rows included, and marks a card only when at most one counted deck's Planned list needs it (`buying_needs` records which decks need each card); with two or more decks each count sees the same free pool, so the row stays silent. To buy says "No deck is missing this now", or "Decks now miss N fewer than queued", with Edit… and Remove… beside it. Nothing is written, and a queue write drops that card's marks until the next read. Matt may still change the wording or whether long-term rows show it.
-
-**E5-S38** · Matt · should · S · built
+**E5-S38** · Matt · wont · S · not_wanted
 
 As Matt, choosing a shop basket, I want Shopping to list the token cards my built decks make but have no card for, as optional add-ons to look for at that shop, so that a big order doesn't go out without the tokens the decks need.
 
-- Given Shopping's baskets, when home's built decks make tokens with no card that fits, then each basket has a collapsed note "Token cards your decks make but you don't have (not checked at this shop)" listing them, with how many decks want each and a Copy names action.
-- Given a token already on order, or one only the opponent gets (E7-S23), then it isn't listed.
-- Given the list, then nothing is queued or added to Record this order, and no price or stock is claimed.
-- Given a viewer who can't see home's records, then the list isn't sent; given the token reader fails, the baskets still answer without it.
-
-Built (2026-11-12): `GET /api/shopping` has a `token_addons` field (`decklab/lib/api/shopping_token_addons.py`), built from the tokens' existing gaps reader and sent only to home-record readers. Each basket that was read gets the collapsed note "Token cards your decks make but you don't have (not checked at this shop)", listing each token with how many decks want it and a Copy names action (`web/shopping-baskets.js`). A token already on order, one only the opponent gets, and one with only a differing stand-in owned (as the Tokens page's gaps reader) are left out. Nothing is queued or added to Record this order, no price or stock is claimed, and a failed token reader leaves the baskets answering without the note. Tests: `test_shopping_token_addons`, `test_shopping_token_addons_ui`.
+**Retired (2026-12-01).** The token add-on panel retired with per-shop baskets. Collectors can still check physical token gaps in Collection.
 
 <a id="e5-s39"></a>
 
-**E5-S39** · Matt · should · M · built
+**E5-S39** · Matt · wont · M · not_wanted
 
 As the buyer, I want a shop's last copy allocated to only one queue row, so the list I take to the shop can actually be filled.
 
-- Given an exact-printing row and an any-printing row competing for one counted listing, then the basket covers at most one copy. If another printing can fill the flexible row, the exact request keeps its eligible copy and both rows can be filled.
-- Given optional add-ons, copied shop lists or an order prefill, then their offered quantities respect the same allocation. A shop that reports only “in stock” keeps its existing qualification about unknown quantities.
-
-Built (2026-11-20): the basket and plan share each counted listing's stock across the eligible queue rows. When both rows can be filled, a flexible row can take another printing to leave the sought printing for an exact request. Copy and order review use the actual allocation, and optional add-ons use the stock left by the ready rows. Fixtures cover counted stock, unknown quantities and split-plan order review.
+**Retired (2026-12-01).** The retailer stock-allocation planner retired with per-shop baskets. E5-S28 governs how the selected decks share copies in the physical collection.
 
 <a id="e5-s40"></a>
 
-**E5-S40** · Matt · should · M · built
+**E5-S40** · Matt · wont · M · not_wanted
 
 As the buyer, I want Shopping to compare the price of each remaining copy, so I can see when splitting one card across two shops costs less.
 
-- Given two requested copies, one shop with eligible copies at A$1 and A$20, another with two at A$5 each, and zero postage, then By price and the recommended plan both show A$6 with one copy from each shop.
-- Given a postage charge, a stock limit or an unknown price, then each displayed plan shows the quantities and known charges it actually used. The recommendation still gives priority to covering the most requested copies.
-- Given a costlier eligible listing that unlocks free postage, then the recommended basket can use that listing and the item-price comparison keeps its own allocation. The plan shows the selected printings and flags any search limit or unresolved postage.
-
-Built (2026-11-20): the planner compares the cost of the allocated cards and their delivery. It can split a row or choose a different eligible printing to reach free postage. At zero postage, the A$1 and A$5 copies form the A$6 split in the fixture. When an unpriced copy could change a shop's charge, postage stays unknown. A bounded search keeps a feasible allocation and the page says when another allocation could cost less. Small synthetic baskets are checked against exhaustive enumeration.
+**Retired (2026-12-01).** Deck Lab no longer splits purchases across shops or compares the postage of alternative baskets.
 
 <a id="e5-s41"></a>
 
-**E5-S41** · Matt · should · S · built
+**E5-S41** · Matt · wont · S · not_wanted
 
 As the buyer, I want the shop plan to count every ready copy I asked for, so I can see what I still need after following it.
 
-- Given one ready copy in stock and two ready copies unavailable at every checked shop, then coverage reads “1 of 3” and the two missing copies are identifiable. A failed shop check remains distinguishable from a confirmed lack of stock.
-- Given optional long-term add-ons, then they are outside that denominator. With no ready copies in stock, Shopping still gives the unmet count and the available reasons.
-
-Built (2026-11-20): coverage counts every ready copy. The plan lists unmet quantities and distinguishes confirmed lack of stock from incomplete checks, including when zero copies are covered. Long-term add-ons stay outside coverage. Synthetic API and UI tests cover mixed, empty and all-unavailable plans.
+**Retired (2026-12-01).** Per-shop basket coverage has retired. The purchase list shows the selected decks' outstanding demand.
 
 <a id="e5-s42"></a>
 
-**E5-S42** · Matt · should · M · built
+**E5-S42** · Matt · wont · M · not_wanted
 
 As a player deciding which decks to finish first, I want to compare two groups against the same collection, deliveries and saved shop listings before adding anything to the purchase queue.
 
-- Each alternative counts its selected Planned lists together. It shows the copies already here, the shortages a confirmed delivery covers and what remains to buy. A copy can count once in each alternative.
-- If the group needing fewer singles costs more delivered, the comparison shows why. A full quote includes stock, item prices and postage. Missing information leaves the completion cost unknown, and a limited search is identified.
-- Comparing changes no records. I can choose one alternative and open the usual queue review.
-
-Built (2026-11-20): **Compare deck groups** under Shopping's **Build decks together** compares two choices of 2–12 home decks. The card breakdown names the deliveries each group depends on. The estimates reuse the basket planner, show selected listings and postage, and flag incomplete checks or unconfirmed copies. See [comparison endpoint](../lib/api/shopping_compare.py) and [fixture tests](../tests/test_shopping_compare.py).
+**Retired (2026-12-01).** Shopping now works with one selection at a time. Changing the selection recalculates the cards needed from the same collection.
 
 <a id="e5-s43"></a>
 
@@ -2572,7 +2428,7 @@ As Matt, the buyer, I want one shared view of every delivery still on the way, w
 - Given pending orders, when Matt or User1 opens #/shopping, then On the way lists each as 'seller · topic' with a picture strip, notes and arrival checks.
 - Given a part already received or a preordered product, when its card shows, then it carries a Part received or Preordered chip.
 - Given deliveries waiting, when a home profile has any page open, then the top bar's Shopping shows their count.
-- Given anyone outside home (User2 or another member), when they request /api/shopping, then they get 403 ("The shopping list and deliveries are private."), naming no one, and Shopping isn't in their navigation.
+- Given a personal collector opens Shopping, their own purchase list is available. Requests for a household delivery are refused before its contents are read.
 
 Evidence:
 - `decklab/web/shopping.js`: shopOrderTitle, shopOrderChip, shopStrip, shopDelivery
@@ -2603,7 +2459,8 @@ As Matt, the buyer, I want to receive only the cards that came when a shop sends
 
 - Given an order with several components, when I tick 'This arrived' on some on #/receipt, then only those are received.
 - Given part of one cards or tokens component arrived, when I tick just those rows (or use Split copies for part of a quantity), then only they are received, in one change, and the rest stays a pending component with its open checks and its share of the fulfilled queue intent.
-- Given nothing ticked in a component, when I preview, then no unticked card is received; a product always arrives whole.
+- Given nothing ticked in a component, when I preview, then no unticked card is received. A product always arrives whole.
+- Given two ordered copies and an unrelated older deck without a saved availability table, receiving one puts its delivered printing into the collection and leaves one incoming. The old deck needs no edit.
 
 Now: Built 2026-10-15 ([HISTORY.md, Receive only the checked copies](../HISTORY.md#receive-only-the-checked-copies-2026-10-15)).
 
@@ -2869,19 +2726,11 @@ Evidence of the gap (Matt, 2026-10-29): `decklab/web/receipt-workflow.js` rcptCl
 
 Built (2026-10-29): `web/receipt-bulk.js` adds **Everything arrived as ordered**, a token part's **Backs as recorded or blank** (writing `single-sided verified` only on the rows left ticked; unconfirmed pairings still ask one by one) and **All checks done** for a part with two or more checks, each behind one confirmation; blockers are grouped per part. The mixed fixture delivery reaches Preview in 3 actions instead of 13, with the same request body as by hand; the server is unchanged. Tests: `decklab/tests/test_receipt_bulk_ui.py`. See [HISTORY.md](../HISTORY.md#fewer-steps-for-a-delivery-that-came-as-ordered-2026-10-29-e6-s27).
 
-**E6-S28** · Matt · could · S · built
+**E6-S28** · Matt · wont · S · not_wanted
 
 As Matt, having just bought a shop's basket, I want to open Record an order already filled in from it, so that I don't retype the cards, pick each printing and tick each queue row again.
 
-- Given a basket or a plan shop on Shopping, when a home admin with order rights chooses "Record this order…", then the Record an order sheet opens with the shop as seller, today's date, and the basket's ready rows as cards at the copies it counts, each with the snapshot listing's set, number and finish; no price is carried.
-- Given the seeded sheet, when it opens, then the matching queue rows are ticked as fulfilled at no more than the basket's copies, add-ons start out of the order, and it says the printings came from the snapshot and need checking; its preview and audited save are unchanged.
-- Given User1, a member, or baskets older than the current queue, when Baskets shows, then the button doesn't.
-
-Gap: Baskets and the plan (E5-S27) offer only Copy this shop's list (E5-S24), and the order sheet (E6-S02) opens empty; nothing passes a basket to it. From the product review of 2026-11-10, compared with TCGplayer's Cart Optimizer and Deck Lotus's cart hand-off. Needs Matt's decision: E5-S27 says nothing in Baskets records an order, so he must agree to a hand-off to the reviewed sheet.
-
-First slice: client only: an optional seed for `shopOrderSheet` in `decklab/web/shopping-orders.js`, and a seed builder with the button in `decklab/web/shopping-baskets.js` and `decklab/web/shopping-plan.js`.
-
-Built (2026-11-11; Matt approved OPEN feature defaults): current Baskets and recommended plan shops open Record this order with seller/today and exact counted snapshot printings, using each shop's cheapest-first stock prefix and merged physical printing counts. The sheet explicitly asks to check those printings against the actual order; condition/language/notes stay blank, no prices or market targets transfer, and add-ons start excluded. Matching queue fulfilment counts are ticked; normal printing edits, preview and token-bound save remain unchanged. Current source membership, person, route, connected control and original queue revision are rechecked; uncertain/private/stale handoffs refuse locally.157 broad checks pass (16 guarded DB skips), seven new interaction checks pass, and38 latest order/UI checks pass (16 skips; overlap). No actual order, purchase or vendor request was made.
+**Retired (2026-12-01).** The hand-off from a retailer basket has retired. The home collector opens the order form from Shopping and reviews what they actually purchased (E6-S02).
 
 **E6-S29** · Matt · should · M · built
 
@@ -4673,7 +4522,7 @@ As a member with my own space, I want to read the household's decklists, guides,
 
 - Given User3 opens a home deck, when the page loads, then he sees the list, How to play and Analysis, with no availability banner, card marks, token lines or price table.
 - Given he opens the library, then home decks show without readiness chips or token lines, and no sleeves or deck boxes appear anywhere.
-- Given he looks for Shopping, the Packing plan or Sleeves & boxes, then they aren't in his navigation, and their APIs answer 403.
+- Given he opens Shopping or Pack decks, they use his own collection. Home's queue, orders and receipts stay private to home.
 
 Decided (Matt, 2026-10-13): reversed by private by default: home's decklists are seen only by home unless home makes its decks public (E10-S30). Not wanted since E10-S30 shipped on 2026-10-18.
 
@@ -4686,7 +4535,7 @@ Evidence:
 
 As User1, a home member, I want to see Shopping, deliveries and the packing plan, even though I can't change orders or receipts, so that I know what's coming for my decks and can pack for a game, while Matt keeps receipts and orders.
 
-- Given User1 opens `#/shopping`, then she sees deliveries, the queue, decks still missing cards and the long-term plan, with no Done buttons on follow-ups.
+- Given User1 opens Shopping, she can choose home decks, copy what they need and read the household queue and deliveries. Follow-up edits require home order rights.
 - Given she opens Receive delivery, then it is read-only, and POST `/api/receipt/apply` answers 403 'Only an admin can change the receipts.'
 - Given she opens **Collection → Pack decks**, she can tick cards to pack and resume her private checklist with the same profile on another device. A tick does not change the inventory.
 
@@ -4766,7 +4615,7 @@ As a space member visiting Deck Lab for the first time, I want to land on my own
 - Given User3 signs in for the first time, when the library opens, then it shows 'Mine' (his decks) by default.
 - Given he has one deck, then the page leads him to it, with a short note on what he can and can't see.
 - Given he has no Activity of his own, then Activity says what will appear there once his cards change.
-- Given Shopping, the Build decks page and Sleeves & boxes, then they are hidden from him.
+- Given he opens Shopping, Pack decks or Sleeves & boxes, he uses the decks, cards and kit of his own collection.
 
 Decided (Matt, 2026-10-13): the space members will use Deck Lab rarely, mostly on phones. User5's first visit follows this story too.
 
@@ -4781,7 +4630,7 @@ Gap: no first-visit note, no landing on a sole deck, and Activity's empty state 
 
 As User1, a home member, I want home's inventory to stay visible only to Matt and me, even if someone in another space were made an admin, so that giving someone extra rights over their own space doesn't open the household's cards to them.
 
-- Given a profile with role admin and a person space, when it opens `#/shopping`, then it is refused like any other person.
+- Given a personal profile with the admin role, Shopping selects decks from that personal collection. Requests for household orders or receipts are refused.
 - Given that profile, when it opens a home deck, then it answers as a missing deck (E10-S30), so no home count reaches it.
 - Given Matt (home admin), then he sees home's inventory and no other space's (E10-S29).
 
@@ -4866,14 +4715,14 @@ As User2 or User5, with my own space, I want my collection and tokens seen only 
 - Given User2's collection is private, when Matt opens `#/collection?space=user2`, then the answer is 403 'That collection isn't public.', naming no one.
 - Given it is public, when Matt opens it, then he sees it read-only; and POST `/api/collection/save`, `/collection/import/preview`, `/collection/import/apply`, `/api/tokens/save` and `/api/precons/add` for space user2 each answer 403 with only `{"error"}`, even with a stale sha256.
 - Given Matt asks for GET `/api/precons/preview?space=user2`, then the answer is 403, so no deck id is probed.
-- Given home’s collection is public, a separate collector still cannot open home’s Shopping or receipts, or select a home deck for packing. **Pack decks** opens for their own collection.
+- Given home’s collection is public, a separate collector still cannot open home’s purchase queue or receipts, or select a home deck for packing. **Pack decks** opens for their own collection.
 - Given home's collection is public, when User2 opens Collection or Tokens, then he sees no order ids, no pending token orders and no warnings about orders or products; rows on the way show only a count.
 - Given home's collection is public but its decks private, when User2 opens Collection or Tokens, then decks are named only as 'one of the home decks'.
 - Given User3 edits his own deck while home's collection is public, when he opens the printing picker or pastes a list, then the counts and default printings are User3's, not home's.
 - Given Matt opens User5's Collection, Tokens or decks on the page before anything is public, then each answers as for a missing space, and User5's Activity rows don't reach him.
 - Given the PC's command line, when `collection merge --space user2` runs, then it still works.
 
-Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Shopping and receipts stay home-only. From 1 December, **Pack decks** uses the collector’s own space. Public visibility grants read access only.
+Decided (Matt, 2026-10-13): admin writes in other spaces are removed from the page; Matt asks Claude, who uses the command line (E10-S36). Home keeps its purchase queue, orders and receipts. From 1 December, **Shopping** and **Pack decks** use the collector’s own space. Public visibility grants read access only.
 
 Now: built 2026-10-18 with E10-S43, live with E10-S28's switches since 2026-10-19 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)). Supersedes E10-S19.
 
@@ -5113,16 +4962,11 @@ As a second home player, I used to record cards and tokens under my separate hom
 
 As User5, a member with my own space, I want one download of my whole space and one list of the cards my decks still need, so that I keep a safety copy and a shopping list without anyone else handling my data.
 
-- Given User5 on his Collection page, when he picks Download my space (zip) in More, then he gets one zip from a single snapshot: his collection, token cards, dice, storage locations, raw imports and each deck's Markdown text, marked as a personal copy, never a departure export.
-- Given anyone else, an admin included, when they ask for that download, then the answer is the same 403 as for a collection that isn't public.
-- Given User5 on his Decks page, when he opens Cards to get, then it lists the missing cards across his own decks, each with the decks wanting it, and Copy list gives quantity and name.
-- Given either view, then nothing is stored: no queue, orders or shop prices (E6-S22 stands).
+- Given the member opens **Download my space** on their Collection page, the personal ZIP includes their collection, token cards, storage, raw imports and deck lists from one read. It excludes the household's records. The owner’s sign-in is required.
+- Given the member selects one or more of their decks in Shopping, they can copy the remaining quantities and names after allocating their own copies once. Household orders cannot cover any shortage in that list (E5-S28).
+- Personal shopping lists create no order or purchase queue (E6-S22).
 
-Gap: the whole-space export is a command on the PC only (E10-S40), and the missing-cards view across decks is home's Shopping only; a member has the collection CSV (E7-S30) and per-deck decklists. Needs Matt's decision: whether Cards to get is wanted beside E6-S22, and whether home gets the download. From the product review of 2026-11-10, compared with ManaBox and Deckbox.
-
-First slice: a new `decklab/lib/api/space_download.py` streams the files `snapshot` in `decklab/db/space_export.py` builds, with a More item in `decklab/web/collection.js`.
-
-Built (2026-11-11): named members can Download my space from their own Collection and open a stateless Cards to get sheet from Decks. Home and other-space/admin/script/public-reader requests receive the same collection403 before reads. The zip uses one read-only repeatable-read personal projection, excluding departure-only profile/email/settings/wishlist/mixed-game/draft/visit queries; files carry a personal-only manifest, never a departure receipt. Streaming temp artifacts retain two-download admission through send/HEAD/disconnect cleanup and bounded files/bytes. Needs sum all own ordinary non-trial Planned decks against one pool, without prices/orders/queue or a saved plan, and withhold partial counts when unproven. Stale profile/page replies and copy/download controls cannot cross visits.46 focused backend/UI/route/web/export checks passed (one guarded DB class),11 latest focused passed; four strict native member captures passed and were inspected. Disposable PG projection/invariance cases are included for CI. No actual member records or personal download was used.
+[Personal download](../lib/api/space_download.py) · [Shopping](../web/shopping.js)
 
 **E10-S45** · Matt · could · M · built
 
@@ -6101,18 +5945,11 @@ Gap: profiles come only from a hand-edited `config.json`; Settings' Members pane
 
 As a self-hoster outside Australia, I want my currency and price-check shops to be settings, so that prices are in my money and the nightly check doesn't query shops I can't buy from.
 
-- Given no setting, then prices stay in AUD and the nightly shop check uses MTGMate and Games Portal, as now.
-- Given another currency, Prices, Shopping and the purchase queue convert Scryfall’s USD prices using that currency’s rate and show the currency. An archived table retains its original rate and price date.
-- Given shops turned off, then the nightly task skips the shop check and Shopping says no shop snapshot is configured.
-- Given an existing household, then nothing changes.
+- Given the default settings, estimates use AUD and the nightly price check uses the configured Australian shops.
+- Given a different currency, each Scryfall estimate identifies its currency. An archived table retains its recorded price and exchange-rate dates. Australian shop observations and queue references stay in AUD.
+- Given the home admin disables all price-check shops, the nightly task skips the checks. Changing the setting takes effect without a restart.
 
-Decided (Matt, 2026-10-31): currency and shops become settings, defaulting to AUD.
-
-Built (2026-11-04): the first slice, the shops. `config.json`'s `"shops"` (shop keys; unset means both, `[]` off) is read by `lib/shops.enabled_adapters()`; the nightly step, `shops snapshot`/`show`, Shopping (`shops_off`), Baskets and missing cards' shop lines honour it. Tests: `decklab/tests/test_shops_setting.py`. See [HISTORY.md](../HISTORY.md#price-check-shops-as-a-setting-2026-11-04-e11-s53-first-slice).
-
-Built (2026-11-05): the second slice, the currency. `config.json`'s `"currency"` (an ECB code, or `"USD"` at a rate of 1; unset means AUD) is read by `lib/currency.py`; `cards.usd_to_aud()` fetches and caches that currency's rate in its own `fx-<code>.json`; a table repriced in it names it in its header (`| ~EUR each | ~EUR missing |`) and rate statement, and an AUD table reads and renders byte for byte as before. The deck page's Prices, the footer and the page's estimates (`aud()`) follow it, while shops' AUD listings stay A$ (`listedAud()`). Settings' About part says the currency and price-check shops, read-only. Tests: `decklab/tests/test_currency_setting.py`. See [HISTORY.md](../HISTORY.md#currency-as-a-setting-2026-11-05-e11-s53-second-slice).
-
-Built (2026-11-05): the third slice, the labels and the control. Every Scryfall estimate on the page (Collection, the Stats tab, the variant buying summary, the editor, EDHREC and wishlist ideas, precon coverage) and on the command line (`pool`, `edhrec`, `combos`, `cards`) follows the currency; each price answer carries its own `currency` (added only when it isn't AUD, so AUD answers and output are byte for byte as before) and the page labels amounts from the answer, not the status. Shops' own listings, postage, the queue's reference prices and Activity's queue undo stay A$, as the shops charge in AUD. Settings' **Prices** part (home admins, `GET`/`PUT /api/pricing-setting`, `pricing.edit`) chooses the currency and the price-check shops, saved as one audited household record (`pricing_setting`, migration `0022_pricing_setting.sql`), not in `config.json`, whose `"currency"` and `"shops"` stay the fallback; no restart needed. Tests: `test_currency_labels.py`, `test_pricing_setting.py`, `test_pricing_setting_ui.py`, `test_pricing_setting_db.py`. See [HISTORY.md](../HISTORY.md#prices-in-settings-and-every-currency-label-2026-11-05-e11-s53-third-slice).
+[Currency](../lib/currency.py) · [Price settings](../web/settings-pricing.js)
 
 **E11-S54** · Matt · wont · L · not_wanted
 

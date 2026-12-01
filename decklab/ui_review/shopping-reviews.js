@@ -35,8 +35,8 @@ async function checkOrderPasteWidths(page) {
 
 run('shopping-reviews',async review=>{
   review.report.results=[];
-  review.report.scope='Synthetic saved shop lines only: native reference checkbox/review and price-free basket order handoff. All POSTs are intercepted invented replies; no app write or vendor request.';
-  for(const mode of ['reference','basket'])for(const theme of ['light','dark'])for(const width of (review.options.smoke?[393]:[393,820,1440])){
+  review.report.scope='Synthetic saved shop lines only: reviewing one card’s shop reference and price-free order review. All POSTs are intercepted invented replies; no app write or vendor request.';
+  for(const mode of ['reference','order'])for(const theme of ['light','dark'])for(const width of (review.options.smoke?[393]:[393,820,1440])){
     const spec={mode,theme,width,height:1000,coarse:width<1000};
     const result={spec,status:'failed',page_errors:[],http_errors:[],requests:[],route_errors:[]};let context;
     try{
@@ -44,16 +44,11 @@ run('shopping-reviews',async review=>{
       review.observe(page,result.page_errors,result.http_errors);
       let revision='q1';
       const quote={shop:'MTGMate',shop_key:'mtgmate',status:'in_stock',price_aud:'3.00',stock:2,set:'sft',collector_number:'1',finish:'nonfoil',
-        condition:'Near Mint',language:'English',fetched_at:'2026-11-11T12:00:00Z',carried:false,reference_receipt:'a'.repeat(64),
-        lowest_kept:{days:90,readings:3},target_comparison:{amount_aud:'3.00',at_or_below:true}};
+        condition:'Near Mint',language:'English',fetched_at:'2026-11-11T12:00:00Z',carried:false,reference_receipt:'a'.repeat(64)};
       const card={name:'Llanowar Elves',quantity:3,queue_row:1,state:'ready',for:'Synthetic deck',printing:'exact',set:'sft',collector_number:'1',
-        finish:'nonfoil',listed_aud:'0.50',listed_at:'Old fixture shop',in_stock:'no',checked:'2026-11-01',buy_under_aud:'3.00',notes:'',card:null,deck:null,
+        finish:'nonfoil',listed_aud:'0.50',listed_at:'Old fixture shop',in_stock:'no',checked:'2026-11-01',notes:'',card:null,deck:null,
         shop_snapshot:quote,shop_snapshots:[quote]};
       const later={...card,name:'Synthetic add-on',queue_row:2,state:'long_term',quantity:1,shop_snapshots:[],shop_snapshot:null};
-      const item={...card,status:'in_stock',copies:2,stock:2,short:true,fetched_at:quote.fetched_at,carried:false,is_token:false,add_on:false,line_aud:'6.00',
-        listing:{set:'sft',collector_number:'1',finish:'nonfoil',price_aud:'3.00',stock:2,copies:2,condition:'Near Mint',language:'English'},more:[]};
-      const basket={key:'mtgmate',shop:'MTGMate',read:true,counts_stock:true,fetched_at:quote.fetched_at,rows:[item],add_ons:[],unconfirmed:[],unknown:[],not_checked:[],
-        total_aud:'6.00',priced:1,unpriced:0,cards:2};
       const tokenRow={front:'Spirit',back:'Construct',set:'sft',front_collector_number:'4',back_collector_number:'11',
         finish:'foil',quantity:'2',front_details:'flying',back_details:'1/1',notes:''};
       const productRow={name:'Llanowar Elves',set:'sft',collector_number:'1',finish:'nonfoil',quantity:'3',deck:'Fixture deck',section:'Main'};
@@ -63,8 +58,7 @@ run('shopping-reviews',async review=>{
       const reply=(route,body)=>route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(body)});
       const intercepted=async(route,work)=>{try{return await work();}catch(error){result.route_errors.push(review.safeText(error.message));
         return reply(route,{error:'Synthetic fixture assertion failed'});}};
-      await page.route('**/api/shopping',route=>reply(route,{to_buy:[card,later],orders:[],checks:[],warnings:[],queue_revision:revision,
-        baskets:{queue_revision:revision,shops:[basket],unavailable:[]}}));
+      await page.route('**/api/shopping',route=>reply(route,{to_buy:[card,later],orders:[],checks:[],warnings:[],queue_revision:revision}));
       await page.route('**/api/shopping/queue',route=>intercepted(route,()=>{
         assert.equal(route.request().method(),'POST');const body=route.request().postDataJSON();result.requests.push(body);
         if(body.action==='reference_preview'){
@@ -90,31 +84,31 @@ run('shopping-reviews',async review=>{
         const reveal=page.getByRole('button',{name:'Show shop snapshot for Llanowar Elves',exact:true});
         if(await reveal.isVisible())await reveal.click();
         await page.getByRole('button',{name:'Use this as the reference',exact:true}).click();
-        const dialog=page.locator('dialog[open]').last(),check=dialog.getByRole('checkbox');
-        assert.equal(await check.isChecked(),true);await check.uncheck();
+        const dialog=page.getByRole('dialog',{name:'Review shop reference'});
+        assert((await dialog.innerText()).includes('MTGMate'));
+        assert.equal(result.requests.length,0);
         await dialog.getByRole('button',{name:'Preview',exact:true}).click();
-        await dialog.getByRole('alert').filter({hasText:'Select 1 to 100'}).waitFor();assert.equal(result.requests.length,0);
-        await check.check();await dialog.getByRole('button',{name:'Preview',exact:true}).click();
-        const save=dialog.getByRole('button',{name:'Save references',exact:true});await save.waitFor({state:'visible'});
-        await page.waitForFunction(()=>![...document.querySelectorAll('dialog[open] button')].find(node=>node.textContent==='Save references')?.disabled);
+        const save=dialog.getByRole('button',{name:'Save reference',exact:true});await save.waitFor({state:'visible'});
+        await page.waitForFunction(()=>![...document.querySelectorAll('dialog[open] button')].find(node=>node.textContent==='Save reference')?.disabled);
         assert.equal(result.requests.length,1);assert((await dialog.innerText()).includes('Old fixture shop'));
         const heading=await dialog.locator('thead').boundingBox(),firstRow=await dialog.locator('tbody tr').first().boundingBox();
         assert(firstRow.y>=heading.y+heading.height-1,'Reference values must not be covered by the table heading');
         result.png=`${mode}-${width}-${theme}.png`;await page.screenshot({path:path.join(review.out,result.png),animations:'disabled'});
         await save.click();await page.waitForFunction(()=>!document.querySelector('dialog[open]'));
         assert.equal(result.requests.length,2);
-        if(await reveal.isVisible())await reveal.click();
-        assert((await page.locator('#main').innerText()).includes('Lowest in kept 90 days'));
+        assert((await page.locator('#main').innerText()).includes('MTGMate'));
       }else{
-        await page.getByText('Shop research and baskets',{exact:true}).click();
-        await page.getByRole('button',{name:'Record this order from MTGMate',exact:true}).click();
+        await page.getByRole('link',{name:/^Orders & deliveries/}).click();
+        await page.getByRole('button',{name:'Record an order',exact:true}).click();
         const dialog=page.locator('dialog[open]').last();
-        assert.equal(await dialog.locator('[data-order-field=seller]').inputValue(),'MTGMate');
-        assert(/^\d{4}-\d{2}-\d{2}$/.test(await dialog.locator('[data-order-field=ordered_on]').inputValue()));
-        assert.equal(await dialog.locator('[data-order-fulfils="1"]').isChecked(),true);
-        assert.equal(await dialog.locator('[data-order-fulfils-quantity="1"]').inputValue(),'2');
+        await dialog.locator('[data-order-field=seller]').fill('MTGMate');
+        await dialog.getByText('Paste a card list',{exact:true}).click();
+        await dialog.getByLabel('Cards to add').fill('2 Llanowar Elves (SFT) 1 nonfoil');
+        await dialog.getByRole('button',{name:'Add pasted cards',exact:true}).click();
+        await dialog.locator('[data-order-fulfils="1"]').check();
+        await dialog.locator('[data-order-fulfils-quantity="1"]').fill('2');
         assert.equal(await dialog.locator('[data-order-fulfils="2"]').isChecked(),false);
-        assert.equal(result.requests.length,0);assert((await dialog.innerText()).includes('need checking'));
+        assert.equal(result.requests.length,0);
         await dialog.getByText('Token or reminder singles',{exact:true}).click();
         await dialog.locator('[data-order-field=tokens_csv]').fill(csv(tokenRow));
         await dialog.getByText('A sealed product',{exact:true}).click();

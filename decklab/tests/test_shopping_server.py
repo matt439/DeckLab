@@ -13,16 +13,13 @@ class ShoppingServerTests(ServerTestCase):
     def test_get_head_and_offline(self):
         answer = {"to_buy": [], "orders": [], "checks": [], "warnings": []}
         with mock.patch.object(shopping.purchases, "overview", return_value=dict(answer)), self.box.no_index():
-            # Records still show; the buying view explicitly explains unavailable counts.
             result = self.get_json("/api/shopping")
             self.assertEqual(result.pop("queue_decks"), [
                 {"id": "casual/gruul-test", "title": "Gruul Test"},
                 {"id": "commander/elf-commander", "title": "Elf Commander"}])
-            missing = result.pop("missing_cards")
-            self.assertFalse(missing["ready"])
-            self.assertEqual(missing["rows"], [])
-            self.assertTrue(any("card data" in item["message"] for item in missing["errors"]))
-            self.assertEqual(result, {**answer, "decks_missing": [], "queue_revision": inventory.current().revision})
+            self.assertEqual({item["id"] for item in result.pop("shopping_decks")},
+                             {"casual/gruul-test", "commander/elf-commander"})
+            self.assertEqual(result, {**answer, "queue_revision": inventory.current().revision})
             self.assertEqual(self.request("HEAD", "/api/shopping")[2], b"")
 
     def test_query_and_mutation_methods_are_refused(self):
@@ -51,7 +48,7 @@ class ShoppingServerTests(ServerTestCase):
 
 
 class ShoppingAnswerTests(unittest.TestCase):
-    """What the overview adds to purchases.overview(): deck links, pictures, decks still missing cards."""
+    """What the overview adds to purchases.overview(): deck links and pictures."""
 
     DECKS = [{"id": "commander/alela-faeries", "title": "Alela Faeries", "status": "idea", "versions": ["target"]},
              {"id": "casual/otters", "title": "Izzet Otters", "status": "building", "versions": ["target", "owned"]},
@@ -94,22 +91,3 @@ class ShoppingAnswerTests(unittest.TestCase):
         self.assertEqual(tokens["items"][0]["card"], {"name": "Rabbit"})
         self.assertNotIn("card", answer["orders"][1]["components"][0]["items"][0])
         self.assertEqual(answer["to_buy"][0]["card"], {"name": "Q", "at": ("fdn", "1")})
-
-    def test_current_gather_retains_legacy_deck_order_and_omits_complete_decks(self):
-        missing = {"commander/alela-faeries": 62, "casual/otters": 4, "casual/gruul": 0, "casual/ideas": 8}
-
-        def owned(deck_id, version, pool=None, prices=True):
-            self.assertEqual((version, prices), ("target", False))
-            quantity = missing[deck_id]
-            return {"rows": [{"name": "Shared card", "missing": quantity, "need": quantity,
-                              "owned": 0, "on_the_way": 0, "on_the_way_from": [], "in_use_elsewhere": []}]}
-        supply = mock.Mock(warnings=[], unresolved={})
-        with mock.patch.object(shopping.shopping_missing.pool, "load_pool", return_value=supply), \
-                mock.patch.object(shopping.shopping_missing.pool, "owned_vs_needed", owned), \
-                mock.patch.object(shopping.shopping_missing, "_canonical", side_effect=lambda name: name):
-            gathered, found = shopping.shopping_missing.gather(self.DECKS, [], lambda name: None)
-        self.assertEqual([(d["id"], d["missing"]) for d in found],
-                         [("casual/otters", 4), ("casual/ideas", 8), ("commander/alela-faeries", 62)])
-        self.assertTrue(gathered["ready"])
-        self.assertEqual(gathered["totals"], {"cards": 1, "copies": 74})
-        self.assertNotIn("casual/gruul", [deck["id"] for deck in gathered["rows"][0]["decks"]])

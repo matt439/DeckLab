@@ -116,12 +116,42 @@ class DeckShopPricesUiTests(unittest.TestCase):
           assert(!facts(table).textContent.includes('PRIVATE'));noEffects();
         """)
 
-    def test_unsafe_link_loses_only_link_while_validated_unit_evidence_remains(self):
-        self.run_js(r"""
-          for(const url of ['javascript:secret','https://example.com/cards/Alpha','https://user:secret@www.mtgmate.com.au/cards/Alpha',
-              'https://www.mtgmate.com.au/cards/Alpha?secret=1','https://www.mtgmate.com.au/cards/%FF']){
-            const table=showPrices(withShop(savedShop({url})));assert(facts(table).textContent.includes('A$9.75 each'));
-            assert.equal(facts(table).querySelector('a'),null);assert(!facts(table).textContent.includes('secret'));}
+    def test_impossible_or_timezone_free_timestamps_do_not_date_any_price_claim(self):
+        self.run_js("""
+          for(const fetched_at of [null,123,'','not a date','2026-10-28','2026-10-28T03:05:00',
+              '2026-02-30T03:05:00Z','2025-02-29T03:05:00Z','2026-13-01T03:05:00Z',
+              '2026-10-28T24:05:00Z','2026-10-28T03:60:00Z','2026-10-28T03:05:60Z',
+              '2026-10-28T03:05:00+24:00','2026-10-28T03:05:00+11:60']){
+            const line=facts(showPrices(withShop(savedShop({fetched_at}))));
+            assert.equal(line.getAttribute('data-shop-missing-snapshot'),'unknown');
+            assert(!line.textContent.includes('A$'));assert.equal(line.querySelector('time'),null);
+          }
+          const date='2024-02-29T03:05:00.123456+11:00';
+          const line=facts(showPrices(withShop(savedShop({fetched_at:date}))));
+          assert.equal(line.querySelector('time').getAttribute('datetime'),date);noEffects();
+        """)
+
+    def test_only_safe_mtgmate_card_links_are_exposed_and_unsafe_links_do_not_echo(self):
+        self.run_js("""
+          for(const url of ['https://www.mtgmate.com.au:443/cards/Alpha/FDN/100',
+              'HTTPS://WWW.MTGMATE.COM.AU/cards/Alpha/FDN/100']){
+            const line=facts(showPrices(withShop(savedShop({url}))));
+            assert.equal(line.querySelector('a').getAttribute('href'),new URL(url).href);
+          }
+          for(const url of ['javascript:alert(1)','http://www.mtgmate.com.au/cards/Alpha',
+              'https://example.com/cards/Alpha','https://www.mtgmate.com.au.evil.example/cards/Alpha',
+              'https://user:SECRET@www.mtgmate.com.au/cards/Alpha','https://www.mtgmate.com.au:8443/cards/Alpha',
+              'https://www.mtgmate.com.au:444/cards/Alpha',
+              'https://www.mtgmate.com.au/cards/Alpha?SECRET=1','https://www.mtgmate.com.au/cards/Alpha#SECRET',
+              'https://www.mtgmate.com.au/not-cards/Alpha','https://www.mtgmate.com.au/cards/',
+              'https://www.mtgmate.com.au/cards/Alpha\\nSECRET','https://www.mtgmate.com.au/cards/Alpha\\\\SECRET',
+              'https://www.mtgmate.com.au/cards/\\ud800','https://www.mtgmate.com.au/cards/\\udfff',
+              'https://www.mtgmate.com.au/cards/%ED%A0%80','https://www.mtgmate.com.au/cards/%FF',
+              'https://www.mtgmate.com.au/cards/%00SECRET']){
+            const line=facts(showPrices(withShop(savedShop({url}))));
+            assert.equal(line.querySelector('a'),null);assert(!line.textContent.includes('SECRET'));
+            assert(line.textContent.includes('A$9.75 each'));
+          }
           noEffects();
         """)
 
