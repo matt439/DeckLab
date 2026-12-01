@@ -178,8 +178,11 @@ class MixedUndoPgTests(db_support.DbTestCase):
                 change = self.trade(rows)
                 self.assertEqual(self.backend.undo_change_words(change),
                                  ("Traded with User3", "Fixture trade. Trade with User3: gave cards; got cards"))
-                with self.assertRaises((undo.UndoMissing, undo.UndoUnsupported, undo.UndoConflict)):
-                    inventory.undo_review(change, "home")
+                # The ordinary mixed collection review also covers both sides of this trade.
+                ordinary = inventory.undo_review(change, "home")
+                self.assertEqual(ordinary["action"], "collection_change_restore")
+                self.assertCountEqual([row["row_change_id"] for row in ordinary["rows"]],
+                                      [row["id"] for row in self.backend.undo_audit_rows(change)])
                 with self.assertRaises(undo.UndoMissing):
                     inventory.undo_mixed_review(change, "user2")
                 preview, answer = self.api(change)

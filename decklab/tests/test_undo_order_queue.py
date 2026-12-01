@@ -163,7 +163,15 @@ class OrderQueueUndoTests(fixture.CollectionEditTestCase):
         summary = verify.prepare(before, after, summary)
         actual, positions = recorded(before, after, self.store.positions, first_audit=max(row["id"] for row in self.store.raw) + 1)
         layout = [{"id": row.id, "position": positions[row.id]} for row in after.watchlist.rows]
-        confirmed = verify.confirm(before, after, summary, actual, layout, REASON)
+        audit_rows = [tuple(row[key] for key in ("id", "table", "op", "key", "before", "after")) for row in actual]
+        cursor = mock.Mock()
+        cursor.execute.side_effect = [
+            mock.Mock(**{"fetchall.return_value": audit_rows}),
+            mock.Mock(**{"fetchall.return_value": list(positions.items())}),
+            mock.Mock(**{"fetchone.return_value": (REASON,)}),
+        ]
+        confirmed = verify.confirm_in_transaction(cursor, CHANGE, before, after, summary)
+        self.assertEqual(cursor.execute.call_args_list[0].args[1], (CHANGE, len(actual) + 1))
         self.assertEqual(confirmed.extra["order_queue_receipt"]["order_id"], OID)
         self.assertNotIn("order_queue", confirmed.extra)
         with self.assertRaises(undo.UndoConflict):

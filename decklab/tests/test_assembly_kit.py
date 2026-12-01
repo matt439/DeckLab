@@ -289,6 +289,14 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
         self.inventory = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         self.addCleanup(inventory.use(self.inventory))
 
+    def change_list_for_repack(self, slug):
+        # Editing the intended list leaves the first build's Llanowar Elves in the box.
+        deck = self.parsed(slug)
+        deck.target = decks.parse_decklist("Deck\n2 Elvish Mystic\n20 Forest\n")
+        inventory.apply(inventory.Op("deck.save", {"deck_id": deck.deck_id, "base_sha256": deck.sha256,
+                                                   "text": decks.render_deck_file(deck)}),
+                        CLAUDE, "Edit the fixture list before repacking")
+
     def test_build_version_kit_one_audit_and_one_deck_revision(self):
         before = inventory.current()
         _, body = self.request()
@@ -312,6 +320,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
     def test_box_handoff_saves_one_final_revision_per_deck_and_one_audit(self):
         _, first = self.request()
         self.mark({**first, "kit": {"casual/a": self.choices()}})
+        self.change_list_for_repack("a")
         before = inventory.current()
         with self.connect() as conn:
             audit_count = conn.execute("select count(*) from audit.change_set").fetchone()[0]
@@ -334,6 +343,8 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
         _, first = self.request("a", "b")
         self.mark({**first, "kit": {"casual/a": self.choices("shared", "box"),
                                     "casual/b": self.choices("shared", other)}})
+        for slug in ("a", "b"):
+            self.change_list_for_repack(slug)
         before = inventory.current()
         with self.connect() as conn:
             audit_count = conn.execute("select count(*) from audit.change_set").fetchone()[0]

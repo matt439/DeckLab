@@ -51,7 +51,7 @@ def _order_audit(actual):
 
 
 def confirm(before, saved, summary, actual, layout, reason):
-    """Actual order/item/queue/deck trigger effects must match the frozen candidate."""
+    """Actual order, item and queue trigger effects must match the frozen candidate."""
     extra = dict(summary.extra)
     proof = extra.pop("order_queue")
     plan = proof["plan"]
@@ -87,7 +87,7 @@ def confirm(before, saved, summary, actual, layout, reason):
 
 def confirm_in_transaction(cur, change_set, before, saved, summary):
     proof = summary.extra["order_queue"]
-    expected = len(proof["expected_order_audit"]) + proof["plan"]["queue_count"] + len(proof["changed_decks"])
+    expected = len(proof["expected_order_audit"]) + proof["plan"]["queue_count"]
     actual = [{"id": identity, "table": table, "op": operation, "key": key, "before": old, "after": new}
               for identity, table, operation, key, old, new in cur.execute(
                   "select id,table_name,op,row_key,before,after from audit.row_change where change_set_id=%s order by id limit %s",
