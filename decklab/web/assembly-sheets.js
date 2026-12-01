@@ -300,7 +300,7 @@ function packReviewBuilt(view) {
           const form = { id: deck.id, title: deck.title, inputs: {}, current: deck.kit };
           forms.push(form);
           for (const field of ["sleeves", "deck_box"]) {
-            const available = items.filter(item => item.kind === field && accessoryUsable(item, deck.owner));
+            const available = items.filter(item => item.kind === field && item.editable === true);
             const current = deck.kit[field] || "", proposed = draft[deck.id]?.[field];
             const value = proposed !== undefined && (!proposed || available.some(item => item.id === proposed) || proposed === current)
               ? proposed || "" : current;

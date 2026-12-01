@@ -346,7 +346,7 @@ function openEditorCollectionStarter(ed) {
   return sheet;
 }
 
-/** Choose in the current editor so a title, player or other draft details stay in place. */
+/** Choose in the current editor so a title or other draft details stay in place. */
 function openEditorCommanderCandidates(ed) {
   if (!editorKeyboardCurrent(ed) || ed.mode !== "new" || ed.fields.kind !== "commander" || ed.from
       || Object.values(ed.lists).some(lines => lines.length) || !seesInventory(ed.space)

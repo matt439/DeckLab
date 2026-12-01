@@ -25,9 +25,9 @@ REASON = "The shop confirmed that this shipment will not be sent."
 def retire_tree(case):
     changes_tree(case)
     case.write("accessories.csv", ",".join(accessories.FIELDS) + "\n"
-               "black-sleeves,sleeves,shared,DS,Matte,black,100,,,,,,\n"
-               "private-sleeves,sleeves,user1,Private,Secret,pink,100,,,,,,\n"
-               "shared-box,deck_box,shared,UG,Boulder,black,1,100,,,,,\n")
+               "black-sleeves,sleeves,home,DS,Matte,black,100,,,,,,\n"
+               "private-sleeves,sleeves,user2,Private,Secret,pink,100,,,,,,\n"
+               "shared-box,deck_box,home,UG,Boulder,black,1,100,,,,,\n")
     case.product("private-precon.csv", ("deck", "Pick Your Poison", 1), column="section")
     path = case.magic / "products/status.csv"
     case.write("products/status.csv", path.read_text(encoding="utf-8")
@@ -244,11 +244,11 @@ class OrderRetireApiTests:
 
     def test_preview_token_is_writer_listener_bound_expiring_busy_and_single_use(self):
         token = self.preview()["preview"]
-        for identity, viewer, writer in (({"profile": "user1", "remote": True}, None, "user1"),
-                                         (None, "matt", "matt")):
+        for identity, viewer, writer, status in (({"profile": "user1", "remote": True}, None, "user1", 403),
+                                                 (None, "matt", "matt", 409)):
             with access.using(identity), access.viewing(viewer), self.assertRaises(ApiError) as caught:
                 self.save(token, profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         cached = api._previews[token]
         cached["busy"] = True
         with self.assertRaises(ApiError) as caught:

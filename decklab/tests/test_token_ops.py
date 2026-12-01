@@ -163,8 +163,7 @@ class Tree:
                 (decks, "REPO", self.root), (pool, "REPO", self.root),
                 (decks, "DECKS_DIR", self.magic / "decks"),
                 (cards, "INDEX_FILE", self.root / "no-index.json.gz"), (cards, "_index", None),
-                (common, "_log", self.logs.append),
-                (api_tok, "_writer", lambda data: {"id": data.get("profile"), "name": "Matt", "role": "admin"})):
+                (common, "_log", self.logs.append)):
             patcher = mock.patch.object(target, name, value)
             patcher.start()
             self.addCleanup(patcher.stop)

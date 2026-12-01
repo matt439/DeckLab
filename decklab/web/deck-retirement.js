@@ -141,7 +141,7 @@ function openRestoreDeck(data) {
   if (ctx.data) return ctx;
   ctx.data = data;
   ctx.error = el("p", { class: "form-error", role: "alert" });
-  add(ctx.sheet.body, [el("p", { text: "Restore the whole deck exactly as it was just before retirement, including its lists and notes? This adds a new saved revision; the earlier history stays." }), ctx.error]);
+  add(ctx.sheet.body, [el("p", { text: "Restore the whole deck from its last saved revision, including its lists and notes? Older player assignments stay in History." }), ctx.error]);
   sheetActions(ctx.sheet, [{ text: "Restore deck", kind: "primary", value: "restore", onclick: () => sendRestoreDeck(ctx) },
     { text: "Cancel", onclick: () => ctx.sheet.close() }]);
   ctx.button = ctx.sheet.foot.querySelector("[data-action=restore]");

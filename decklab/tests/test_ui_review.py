@@ -550,7 +550,7 @@ class ReviewFixtureTests(unittest.TestCase):
                 self.assertEqual(len(tokens["rows"]), 2)
                 kit = self.request(fixture, "/api/accessories")
                 self.assertEqual(len(kit["items"]), 3)
-                self.assertTrue(all(row["owner"] in {"matt", "shared"} for row in kit["items"]))
+                self.assertEqual({row["owner"] for row in kit["items"]}, {"home"})
                 activity = self.request(fixture, "/api/activity")
                 self.assertEqual(len(activity["changes"]), 4)
                 self.assertTrue(self.request(fixture, "/api/settings/maintenance")["available"])

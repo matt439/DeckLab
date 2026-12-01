@@ -55,7 +55,7 @@ class DeckLabelUiTests(unittest.TestCase):
           const label = sheet().querySelector('.box-label');
           assert.equal(label.parentNode.getAttribute('class'), 'card-page');
           assert.equal(label.querySelector('.box-label-title').textContent, 'Test Deck');
-          assert.equal(label.querySelector('.box-label-player').textContent, 'Played by Matt');
+          assert.equal(label.querySelector('.box-label-player'), null);
           same(label.querySelector('.box-label-colours').querySelectorAll('img').map(i => i.getAttribute('src')),
                ['/sym/R.svg', '/sym/G.svg']);
           assert.equal(label.querySelector('svg'), null);

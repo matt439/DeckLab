@@ -181,11 +181,11 @@ class OrderSplitApiTests:
     def test_exact_revision_and_preview_identity_protect_row_and_check_numbers(self):
         preview = self.preview(move_checks=[1])
         self.refused(409, self.request(expect=preview["revision"] + "stale", order="missing"))
-        for identity, viewer, writer in (({"profile": "user1", "remote": True}, None, "user1"),
-                                         (None, "matt", "matt")):
+        for identity, viewer, writer, status in (({"profile": "user1", "remote": True}, None, "user1", 403),
+                                                 (None, "matt", "matt", 409)):
             with access.using(identity), access.viewing(viewer), self.assertRaises(ApiError) as caught:
                 self.save(preview["preview"], profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         inventory.apply(inventory.Op("order.checks", {"order": ORDER, "component": "cards", "withdraw": 1}),
                         CLAUDE, "Change numbered fixture checks")
         before = self.backend.load()

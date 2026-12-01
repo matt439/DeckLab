@@ -10,9 +10,9 @@ from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 
 
-PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user"},
-            {"id": "user1", "name": "User1", "role": "member", "space": "home", "plays_as": "wife"},
-            {"id": "user2", "name": "User2", "role": "member", "space": "user2"}]
+PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user", "collector": True},
+            {"id": "user1", "name": "User1", "role": "member", "space": "home", "plays_as": "wife", "collector": False},
+            {"id": "user2", "name": "User2", "role": "member", "space": "user2", "collector": True}]
 TABLE = "| Llanowar Elves | 1 | 0 | 1 | | | Keep this note |\n"
 
 
@@ -166,9 +166,9 @@ class AssemblyCompletionTests(PreparationCase):
                 with self.assertRaises(ApiError) as caught:
                     self.mark({**request, "profile": who})
                 self.assertEqual(caught.exception.status, 403)
-        plan, _ = self.request(("a", "target"), profile="user1")
-        self.assertFalse(plan["completion"]["can_mark_built"])
-        self.assertFalse(plan["decks"][0]["completion"]["editable"])
+        with self.assertRaises(ApiError) as caught:
+            self.request(("a", "target"), profile="user1")
+        self.assertEqual(caught.exception.status, 403)
 
     def test_lock_checks_inventory_and_separate_database_deck_revisions(self):
         snapshot = inventory.current()

@@ -26,14 +26,12 @@ function boxLabelDecks(decks) {
 function boxLabelPiece(data) {
   const s = data.summary, product = productBoxLabel(data);
   const identity = deckColourPieces(product ? product.colors : deckPageColours(data));
-  const home = !product && deckSpaceOf(s.id) === HOME_SPACE;
   const title = product ? product.name : s.title;
   const namedDecks = product && (product.decks.length > 1 || product.decks[0].title !== title);
   return el("div", { class: "box-label" },
     identity ? el("p", { class: "box-label-colours", "aria-label": identity.label },
       identity.colours.map(c => symbolImg(c, { alt: "" }))) : null,
     el("h1", { class: "box-label-title", text: title }),
-    home ? el("p", { class: "box-label-player", text: `Played by ${playerWords(s.player)}` }) : null,
     namedDecks ? boxLabelDecks(product.decks) : null);
 }
 

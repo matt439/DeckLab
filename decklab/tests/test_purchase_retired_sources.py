@@ -166,7 +166,8 @@ class RetiredPurchaseSourceDatabaseTests(db_support.DbTestCase):
             self.assertTrue(purchases.source_exists(root, "magic/decks/commander/gone.md"))
             self.assertFalse(purchases.source_exists(root, "magic/decks/casual/never-existed.md"))
             inventory.apply(inventory.Op("deck.create", {"space": "home", "kind": "casual", "slug": "alpha",
-                                                          "text": before.text}), actor, "Recreate isolated idea", refresh=False)
+                                                          "text": TEXT.replace("# Elves", "# Alpha")}),
+                            actor, "Recreate isolated idea", refresh=False)
             self.assertEqual(inventory.last_revision(deck_id).op, "A")
             with mock.patch.object(backend, "last_revision", side_effect=AssertionError("Current deck needs no history")):
                 self.assertTrue(purchases.source_exists(root, path))

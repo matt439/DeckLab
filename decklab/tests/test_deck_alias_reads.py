@@ -9,7 +9,7 @@ import json
 from datetime import timedelta
 from unittest import mock
 
-from decklab.lib import access, accessories, api, config, decks, inventory, purchases
+from decklab.lib import access, accessories, api, config, decks, inventory, profiles, purchases
 from decklab.lib.api import accessories as accessory_api
 from decklab.lib.api import (assembly_standins, commits, deck_aliases, guard, history, opponents, retirement,
                              saving, shopping, wishlists)
@@ -209,9 +209,9 @@ class DeckAliasReadTests(AliasReadFixture):
         text = self.text.replace("- **Status:** building", "- **Status:** built\n- **Built version:** target\n"
                                  "- **Sleeves:** fixture-sleeves\n- **Deck box:** fixture-box")
         snapshot = self.snapshot.with_deck(self.snapshot.deck(NEW).replace(text=text)).with_accessories([
-            {"id": "fixture-sleeves", "kind": "sleeves", "owner": "shared", "name": "Fixture sleeves",
+            {"id": "fixture-sleeves", "kind": "sleeves", "owner": "home", "name": "Fixture sleeves",
              "quantity": "100"},
-            {"id": "fixture-box", "kind": "deck_box", "owner": "shared", "name": "Fixture box",
+            {"id": "fixture-box", "kind": "deck_box", "owner": "home", "name": "Fixture box",
              "quantity": "1", "capacity": "100"}])
         with inventory.pinned(snapshot):
             old, current = accessories.kit(OLD), accessories.kit(NEW)
@@ -251,7 +251,7 @@ class DeckAliasRaceTests(AliasReadFixture):
     def setUp(self):
         super().setUp()
         self.before = self.box.inventory.load()
-        self.profile = ROLES["profiles"][0]
+        self.profile = profiles.find("matt", profiles.read(ROLES))
         self.refusal = ops_decks.DeckRefused("The old deck is gone", code=404, ids=[OLD])
 
     def test_failed_save_reloads_fresh_alias_without_replacing_the_requests_old_pin(self):
@@ -411,21 +411,18 @@ class DeckAliasStaleWriteTests(AliasReadFixture):
         self.assertEqual(error.extra["canonical_id"], NEW)
         apply.assert_not_called()
 
-    def test_private_kit_owner_is_checked_before_current_identity_is_disclosed(self):
-        private = self.snapshot.with_deck(self.snapshot.deck(NEW).replace(
-            text=self.text.replace("- **Played by:** either", "- **Played by:** wife")))
-        self.backend.snapshot = private
+    def test_former_home_player_cannot_use_a_kit_write_to_discover_the_current_id(self):
         (self.box.root / "config.json").write_text(json.dumps(ROLES), encoding="utf-8")
-        payload = {"profile": "matt", "holder": OLD, "field": "sleeves", "id": None,
-                   "holder_sha256": private.deck(NEW).sha256}
-        with inventory.pinned(private), access.using({"profile": "matt", "email": "", "remote": True}), \
+        payload = {"profile": "user1", "holder": OLD, "field": "sleeves", "id": None,
+                   "holder_sha256": self.snapshot.deck(NEW).sha256}
+        with inventory.pinned(self.snapshot), access.using({"profile": "user1", "email": "", "remote": True}), \
                 mock.patch.object(inventory, "apply") as apply:
             error = self.assertApiError(403, accessory_api.assign_accessory, encoded(payload))
-        self.assertEqual(error.extra, {"reason": "kit_ownership"})
+        self.assertEqual(error.extra, {})
         self.assertNotIn(NEW, error.message)
         apply.assert_not_called()
 
-    def test_restoration_uses_current_id_and_exact_last_text_preserving_old_alias(self):
+    def test_restoration_uses_current_id_and_removes_only_the_retired_header(self):
         snapshot = self.snapshot.without_deck(NEW)
         self.backend.snapshot = snapshot
         self.revisions.append(revision(NEW, 3, None, op="D", at=WHEN + timedelta(days=2)))
@@ -447,7 +444,7 @@ class DeckAliasStaleWriteTests(AliasReadFixture):
         self.assertEqual(value["id"], NEW)
         self.assertTrue(value["restored"])
         self.assertEqual(len(applied), 1)
-        self.assertEqual(applied[0].deck(NEW).text, self.text)
+        self.assertEqual(applied[0].deck(NEW).text, self.text.replace("- **Played by:** either\n", ""))
         self.assertIsNone(applied[0].deck(OLD))
         self.assertEqual(dict(applied[0].deck_aliases), {OLD: NEW})
 

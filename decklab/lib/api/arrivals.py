@@ -1,5 +1,5 @@
 """Arrival notices (E6-S19, lib/arrivals.py): the decks a recorded delivery brought cards for,
-shown to their home player on the next visit until dismissed.
+shown to the household collector on the next visit until dismissed.
 
     GET  /api/arrivals              {"notices": [{id, order, received_on, cards, more,
                                     decks: [{id, title, cards}]}]}: the viewer's own, newest first
@@ -7,8 +7,8 @@ shown to their home player on the next visit until dismissed.
                                     ([] and "unshown": true when the decks can't be read just then:
                                     the dismissal is saved all the same)
 
-Only the viewer's own notices, and only for a home profile (the notices are kept with a home
-player's settings; anyone else, a request naming nobody and a script get none). A deck the
+Only the viewer's own notices, and only for a home profile (older notices stay in their original
+profile's settings; anyone else, a request naming nobody and a script get none). A deck the
 viewer may not see (guard.deck_reader), or one deleted since, is left out, and a notice left
 with no deck at all (and nothing left out for length) isn't shown; a renamed deck is found by
 its alias. Dismissing is the viewer's own settings.edit; ids no longer there change nothing.

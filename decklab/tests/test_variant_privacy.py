@@ -34,12 +34,14 @@ class VariantPrivacyTests(VariantApiCase):
             self.assertFalse(answer["may_edit"])
             self.assertEqual(answer["test"]["base"]["id"], GREEN_ID)
             self.assertFalse(api.edit_view(GREEN_ID)["may_save"])
-        # Home membership alone does not allow an either-player deck edit.
+        # Historical player labels cannot grant the secondary home login a collection edit.
         with _as("user1"):
             self.assertFalse(api.variant_view(test)["may_edit"])
         path = self.box.magic / "decks" / "casual" / "green-test.md"
         _write(path, path.read_text(encoding="utf-8").replace("Played by:** either", "Played by:** wife"))
         with _as("user1"):
+            self.assertFalse(api.variant_view(test)["may_edit"])
+        with _as("matt"):
             self.assertTrue(api.variant_view(test)["may_edit"])
         with _as("user2"):
             self.assertApiError(404, api.variant_view, test)

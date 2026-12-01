@@ -16,13 +16,9 @@ The database rows and their export use FIELDS, one row per accessory:
   colour by new_id() and never changed. Saved deck text's "Sleeves" and "Deck box"
   lines and product status's sleeves and deck_box columns hold it;
 - kind: sleeves, deck_box or playmat;
-- owner: whose it is: a profile's id (matt, user1, or a member such as user5,
-  E8-S25) or "shared". Deck Lab shows a row only to its owner, and a shared
-  one to every home profile (permissions.accessory_owners). A home holder
-  belongs to the home profile whose plays_as is its Played by, or is shared
-  ("either" decks and intact products: holder_owner), and uses only its
-  owner's accessories or shared ones; a member's deck belongs to that member
-  and uses only their own (shared kit is home's: usable);
+- owner: the collection id. Home decks and intact products use home kit. A
+  personal deck uses its own collection's kit. Public kit is read-only to
+  other collections and never becomes theirs to assign;
 - brand, name (required), colour (the back colour or design, which tells a
   stray card's deck by its back), notes: one line each;
 - quantity: 0-9999. For sleeves it counts individual sleeves of the design,
@@ -38,7 +34,7 @@ The database rows and their export use FIELDS, one row per accessory:
   was downloaded from): blank or http(s) URLs.
 
 The older headers without owner, crop or capacity are still read (those
-columns blank, and owner "shared"), and the next save writes FIELDS.
+columns blank, and owner "home"), and the next save writes FIELDS.
 
 A holder is a building or built deck (its Sleeves and Deck box header lines;
 a building deck's need is its Planned list) or an owned product kept intact
@@ -82,7 +78,7 @@ ROW_KEYS = ("kind", "owner", "brand", "name", "colour", "quantity", "capacity", 
 # Older headers, still read: before owner, before crop too, and before capacity too.
 LEGACY_HEADERS = tuple([f for f in FIELDS if f not in gone]
                        for gone in (("owner",), ("owner", "crop"), ("owner", "crop", "capacity")))
-SHARED = "shared"               # the owner of what both home profiles use
+HOME = "home"                   # collection id for home decks and intact products
 KINDS = inventory_rules.ACCESSORY_KINDS             # also the sort order
 HOLDER_FIELDS = ("sleeves", "deck_box")             # the kinds a deck or product holds
 ID_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$")
@@ -192,8 +188,8 @@ def validate_row(row):
     if kind not in KINDS:
         raise ValueError(f"kind {kind!r} must be one of {', '.join(KINDS)}")
     owner = str(row.get("owner") or "").strip()
-    if not (owner == SHARED or ID_RE.match(owner)):
-        raise ValueError(f"owner {owner!r} must be a home profile's id or {SHARED}")
+    if not ID_RE.fullmatch(owner):
+        raise ValueError(f"owner {owner!r} must be a collection id")
     quantity = _whole(row.get("quantity"))
     if quantity is None or not 0 <= quantity <= MAX_QUANTITY:
         raise ValueError(f"quantity {row.get('quantity')!r} must be a whole number from 0 to {MAX_QUANTITY}")
@@ -226,14 +222,11 @@ def validate_row(row):
 def new_id(row, taken):
     """A new row's id, from its brand, name and colour (decks.title_slug, cut
     to 40 characters), with -2, -3... added while it's in taken (ids of any
-    kind) or a name Windows reserves. A row with its own owner (not shared)
-    starts with that owner's id ("user2-kmc-hyper-matte-green"), so the -2 an
-    owner sees comes only from rows of their own (or shared ones): ids are
-    unique across every owner, and a clash with a row another owner keeps
-    private would hint that someone owns that product."""
+    kind) or a name Windows reserves. Personal kit uses the collection id
+    as a prefix, so the same product can be recorded independently."""
     owner = str(row.get("owner") or "").strip().lower()
     words = " ".join(str(row.get(k) or "") for k in ("brand", "name", "colour"))
-    base = decks.title_slug(f"{owner} {words}" if owner and owner != SHARED else words)
+    base = decks.title_slug(f"{owner} {words}" if owner and owner != HOME else words)
     base = base[:MAX_ID].rstrip("-") or "accessory"
     taken = {str(t).lower() for t in taken}
     candidate, n = base, 1
@@ -308,7 +301,7 @@ def _sheet_rows(sheet):
         if not any(str(v).strip() for v in values.values()):
             continue
         if "owner" not in header:
-            values["owner"] = SHARED
+            values["owner"] = HOME
         try:
             found = validate_row(values)
         except ValueError:
@@ -371,7 +364,7 @@ def parse(data, strict=False):
                 continue
             values = dict(zip(header, values))
             if "owner" not in header:
-                values["owner"] = SHARED        # written before owners: everyone's until someone claims it
+                values["owner"] = HOME        # an old household list
             try:
                 found = validate_row(values)
             except ValueError as e:
@@ -459,55 +452,25 @@ def _profiles(listed=None):
     return list(listed)
 
 
-def _home_profiles(listed=None):
-    """The home profiles (lib/profiles.py); [] when config.json can't be read."""
-    from decklab.lib import profiles
-    return [p for p in _profiles(listed) if p.get("space", profiles.HOME) == profiles.HOME]
-
-
 def member_owners(listed=None):
-    """The ids of the profiles with a space of their own (E8-S25): each owns its own kit, which
-    only that space's decks use, never a shared row (SHARED is home's)."""
-    from decklab.lib import profiles
-    return frozenset(p["id"] for p in _profiles(listed) if p.get("space", profiles.HOME) != profiles.HOME)
+    """Personal collections have the same id as their profile."""
+    return frozenset(p["id"] for p in _profiles(listed) if p.get("space", HOME) != HOME)
 
 
 def owner_ids(listed=None):
-    """Every owner a row may have: the home profiles' ids, the members' ids (E8-S25), then SHARED."""
-    listed = _profiles(listed)
-    home = [p["id"] for p in _home_profiles(listed)]
-    return home + sorted(member_owners(listed)) + [SHARED]
+    """Collection ids accepted for new accessory records."""
+    return [HOME, *sorted(member_owners(listed))]
 
 
-def player_owner(player, listed=None):
-    """The owner of a home deck Played by player: the home profile whose
-    plays_as it is, or SHARED ("either", the house's, or nobody's)."""
-    if player and player != "either":
-        for p in _home_profiles(listed):
-            if p.get("plays_as") == player:
-                return p["id"]
-    return SHARED
-
-
-def space_owner(space, listed=None):
-    """The owner of the kit a person's space's decks use (E8-S25): the profile whose space it is
-    (a member's space is their profile id), else the space id itself."""
-    found = [p["id"] for p in _profiles(listed) if p.get("space") == space]
-    return space if space in found or not found else found[0]
-
-
-def deck_owner(space, player, listed=None):
-    """Whose accessories a deck uses: a home deck's player_owner, a person's deck its space's owner."""
-    from decklab.lib import spaces
-    if (space or spaces.HOME) == spaces.HOME:
-        return player_owner(player, listed)
-    return space_owner(space, listed)
+def deck_owner(space):
+    """A deck always takes its own collection's kit."""
+    return space or HOME
 
 
 def owner_name(owner, listed=None):
-    """"User1" for an owner's id (the id itself when it's no profile's); "shared" for SHARED."""
-    if owner == SHARED:
-        return "shared"
+    """The collection name shown beside published kit."""
+    if owner == HOME:
+        return "Home collection"
     return next((p["name"] for p in _profiles(listed) if p["id"] == owner), owner)
 
 
@@ -517,29 +480,20 @@ def visible(owner, owners):
     return owners is None or owner in owners
 
 
-def usable(row_owner, holder_owner, members=None):
-    """True when a holder of holder_owner may use a row of row_owner: its own, or a shared one
-    for a home holder. A member's deck (E8-S25) uses only that member's own: SHARED is home's.
-    members (member_owners()) saves reading the profiles again."""
-    if row_owner == holder_owner:
-        return True
-    if row_owner != SHARED:
-        return False
-    return holder_owner not in (member_owners() if members is None else members)
+def usable(row_owner, holder_owner):
+    """A deck or intact product may use only kit in its collection."""
+    return row_owner == holder_owner
 
 
-def uses_words(holder_owner, members=None):
-    """"only User1's or shared ones": what a holder of holder_owner may use, in words."""
-    if holder_owner == SHARED:
-        return "only shared ones"
-    if holder_owner in (member_owners() if members is None else members):
-        return f"only {owner_name(holder_owner)}'s own"
-    return f"only {owner_name(holder_owner)}'s or shared ones"
+def uses_words(holder_owner):
+    return "only accessories from its own collection"
 
 
-def hidden_title(owner, kind="deck", listed=None):
-    """How a holder the viewer can't see is named: "one of User1's decks"."""
-    return f"one of {owner_name(owner, listed)}'s {'products' if kind == 'product' else 'decks'}"
+def hidden_title(owner, kind="deck"):
+    """A private holder's label, without the name of its deck or collector."""
+    if owner == HOME:
+        return "one of the home products" if kind == "product" else "one of the home decks"
+    return "a private deck"
 
 
 # ------------------------------------------------------------------ holders
@@ -615,8 +569,7 @@ def status_sha256():
 
 def _scan(warnings):
     """(holders, strays): every holder as {holder, title, kind: "deck" |
-    "product", status (a deck's: "building" or "built"), owner (player_owner;
-    SHARED for a product), sleeves, deck_box, sections}, and the accessory
+    "product", status (a deck's: "building" or "built"), owner (collection id), sleeves, deck_box, sections}, and the accessory
     values written where nothing holds them, as (where, field, value). A
     built deck's sections are its built version (or Assembled snapshot), a
     building deck's its Planned list, every section; every building deck is
@@ -630,7 +583,6 @@ def _scan(warnings):
         with inventory.pinned():
             return _scan(warnings)
     found, strays = [], []
-    listed = _profiles()
     for summary in decks.list_decks():
         # Every space's decks hold kit: home's and, since E8-S25, each member's own.
         if summary["id"].startswith(("product/", "pairing/")):
@@ -666,7 +618,7 @@ def _scan(warnings):
                 warnings.append(f"{inventory_paths.place(summary['source'])} can't be read: {e}")
             continue
         found.append({"holder": summary["id"], "title": summary["title"], "kind": "deck", "status": status,
-                      "owner": deck_owner(summary.get("space"), summary.get("player"), listed), **values,
+                      "owner": deck_owner(summary.get("space")), **values,
                       "sections": sections})
     inv = inventory.current()
     statuses = _statuses(inv, warnings)
@@ -682,7 +634,7 @@ def _scan(warnings):
         if product_decks is None:
             product_decks = decks._product_decks()
         found.append({"holder": f"product/{stem}", "title": _product_title(inv, name), "kind": "product",
-                      "owner": SHARED, **values, "sections": _product_sections(stem, product_decks)})
+                      "owner": HOME, **values, "sections": _product_sections(stem, product_decks)})
     return found, strays
 
 
@@ -747,9 +699,9 @@ def _holder_id(deck_id):
 def _own(holder_id, warnings):
     """(title, kind, owner, values, sections, can_hold) for one holder id,
     read from its file; None is a deck not saved yet (an editor draft, owned
-    by SHARED unless kit() is told)."""
+    by HOME unless kit() is told)."""
     if holder_id is None:
-        return "This deck", "deck", SHARED, {"sleeves": "", "deck_box": ""}, {}, True
+        return "This deck", "deck", HOME, {"sleeves": "", "deck_box": ""}, {}, True
     if holder_id.startswith("product/"):
         stem = holder_id.split("/", 1)[1]
         name = f"{stem}.csv"
@@ -760,11 +712,11 @@ def _own(holder_id, warnings):
         can_hold = bool(status and status.status == "owned" and status.intact)
         if status is not None:
             values = {f: getattr(status, f, "") or "" for f in HOLDER_FIELDS}
-        return _product_title(inv, name), "product", SHARED, values, sections, can_hold
+        return _product_title(inv, name), "product", HOME, values, sections, can_hold
     if holder_id.startswith("pairing/"):
         summary = decks.find_summary(holder_id)
         title = summary["title"] if summary else holder_id
-        return title, "deck", SHARED, {"sleeves": "", "deck_box": ""}, decks.load_deck(holder_id), False
+        return title, "deck", HOME, {"sleeves": "", "deck_box": ""}, decks.load_deck(holder_id), False
     summary = decks.find_summary(holder_id)
     if summary is None:
         raise decks.DeckNotFound(f"no deck {holder_id!r}")
@@ -782,7 +734,7 @@ def _own(holder_id, warnings):
     if sections is None:
         version = pool._built_version(summary, warnings) if built else "target"
         sections = decks.load_deck(holder_id, version)
-    return (summary["title"], "deck", deck_owner(summary.get("space"), summary.get("player")), values,
+    return (summary["title"], "deck", deck_owner(summary.get("space")), values,
             sections, can_hold)
 
 
@@ -802,7 +754,7 @@ def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=No
     ({"sleeves", "deck_box"}, keyword only) stands in for the values in the
     holder's file, as for an editor draft. inv and usage (from holders())
     save reading them again. owner (keyword only) stands in for the
-    holder's owner (player_owner of an editor draft's Played by). owners
+    holder's collection for an editor draft. owners
     (permissions.accessory_owners; None: everything) names the other
     holders the viewer can't see only as "one of User1's decks". Page readers also
     pass holder_reader(h) and hidden(h), so a public kit cannot publish a private deck.
@@ -832,7 +784,7 @@ def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=No
     refs = {f: resolve(own_values.get(f), f, inv, owners=owners) for f in HOLDER_FIELDS}
     out = {"holder": holder_id, "title": title, "owner": own_owner, **refs, "need": need, "short": 0, "spare": 0,
            "shared_with": [], "warnings": warnings, "info": info}
-    others = [h if visible(h.get("owner", SHARED), owners) and (holder_reader is None or holder_reader(h))
+    others = [h if visible(h.get("owner", HOME), owners) and (holder_reader is None or holder_reader(h))
               else {**h, "title": hidden(h) if hidden else hidden_title(h["owner"], h["kind"])}
               for entries in usage.values() for h in entries if h["holder"] != holder_id]
     for f in HOLDER_FIELDS:
@@ -840,7 +792,7 @@ def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=No
         if ref is not None and ref["state"] == "linked":
             row_owner = inv.rows_by_id[ref["id"]]["owner"]
             if not usable(row_owner, own_owner):
-                warnings.append(_not_theirs(f, ref, row_owner, own_owner, kind))
+                warnings.append(_not_theirs(f, kind))
 
     sleeves = refs["sleeves"]
     if sleeves is None:
@@ -884,13 +836,10 @@ def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=No
     return out
 
 
-def _not_theirs(f, ref, row_owner, holder_owner, kind):
-    """"Sleeves X are User1's: ...": a holder uses an accessory that isn't its owner's or shared."""
-    whose = ("a product" if kind == "product" else "this deck") if holder_owner == SHARED else         f"{owner_name(holder_owner)}'s deck"
-    uses = uses_words(holder_owner)
-    belongs = "shared" if row_owner == SHARED else f"{owner_name(row_owner)}'s"
-    return (f"{_FIELD_WORDS[f]} {ref['label']} {'are' if f == 'sleeves' else 'is'} {belongs}: "
-            f"{whose} uses {uses}.")
+def _not_theirs(f, kind):
+    verb = "belong" if f == "sleeves" else "belongs"
+    return f"The {_FIELD_WORDS[f].lower()} on this {kind} {verb} to a different collection."
+
 
 
 def _mismatch(f, ref):
@@ -909,7 +858,7 @@ def _id_shaped(value):
 
 def check(root=None):
     """Every broken invariant (HISTORY.md's Accessories entry, I2 and I4-I8;
-    owners that aren't a home profile or shared, and holders using another
+    unknown collection ids and holders using another
     owner's accessories) and accessories.csv's own problems, as text; [] when all is well, from
     one inventory snapshot (the pinned one, else one pinned for the call). root is accepted
     and unused (the gate calls the older check(root), which shortened deck files' paths: a deck
@@ -923,17 +872,17 @@ def check(root=None):
     found, strays = _scan(warnings)
     usage = _usage(found, inv)
 
-    owners = owner_ids()
-    if len(owners) > 1:         # without config.json's profiles, owners can't be checked
+    listed = _profiles()
+    owners = owner_ids(listed)
+    if listed:                  # without a roster, personal collection ids cannot be checked
         for row in inv.rows_by_id.values():
             if row["owner"] not in owners:
-                problems.append(f"{row['id']}: its owner {row['owner']!r} isn't a profile or {SHARED}")
-    members = member_owners()
+                problems.append(f"{row['id']}: its owner {row['owner']!r} isn't a collection")
     for h in found:
         for f in HOLDER_FIELDS:
             row = inv.rows_by_id.get(" ".join(h[f].split()))
-            if row is not None and row["kind"] == f and not usable(row["owner"], h["owner"], members):
-                problems.append(f"{h['title']}: {_not_theirs(f, resolve(row['id'], f, inv), row['owner'], h['owner'], h['kind'])}")
+            if row is not None and row["kind"] == f and not usable(row["owner"], h["owner"]):
+                problems.append(f"{h['title']}: {_not_theirs(f, h['kind'])}")
 
     pictures = inventory.current().accessory_images
     named = set()

@@ -94,13 +94,13 @@ class AccessoryCropUndoApiTests(ApiTestCase):
             elif action == "kind":
                 source["before"]["kind"] = "playmat"
             elif action == "record":
-                source["before"].update(owner="shared", quantity="99")
+                source["before"].update(kind="playmat", quantity="99")
             else:
                 source["op"] = action
                 source["before" if action == "INSERT" else "after"] = None
             for value in (True, False, None):
                 with self.subTest(action=action, value=value):
-                    self.refused(400, self.apply, expect="a" * 64, confirm_photo=value)
+                    self.refused(404 if action == "owner" else 400, self.apply, expect="a" * 64, confirm_photo=value)
                     self.assertEqual(self.store.writes, [])
             self.assertEqual(self.store.photo_calls, [])
 
@@ -113,9 +113,9 @@ class AccessoryCropUndoApiTests(ApiTestCase):
             elif mode == "mixed":
                 self.store.audit[support.CHANGE_ID].append({"table": "accessory_image", "op": "UPDATE"})
             else:
-                source["before"].update(owner="user1", name="Private fixture label")
+                source["before"].update(owner="user3", name="Private fixture label")
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user3"
             with self.subTest(mode=mode), mock.patch.object(self.store, "accessory_undo_photo", side_effect=AssertionError("No private photo read")):
                 error = self.refused(404, self.apply, expect="bad", confirm_photo="invalid")
                 self.assertEqual((error.message, error.extra), (api.NO_CHANGE, {}))
@@ -185,13 +185,13 @@ class AccessoryCropUndoApiTests(ApiTestCase):
                 self.refused(503, self.apply, expect=plan["expect"], confirm_photo=True)
         self.assertEqual(self.store.writes, [])
 
-    def test_scoped_shared_writes_private_photo_changes_and_script_named_receipts_follow_existing_permissions(self):
-        crop.seed_crop(self.store, owner="shared", held=True)
-        with self.identity("user1"):
+    def test_personal_writes_private_photo_changes_and_script_named_receipts_follow_existing_permissions(self):
+        crop.seed_crop(self.store, owner="user3", held=True)
+        with self.identity("user3"):
             preview = self.view()
             crop.replace_photo(self.store, pictures.jpeg(width=303), "c-hidden.jpg")
             self.assertEqual(self.view()["expect"], preview["expect"])
-            self.apply(profile="user1", expect=preview["expect"], confirm_photo=True)
+            self.apply(profile="user3", expect=preview["expect"], confirm_photo=True)
         crop.seed_crop(self.store)
         with access.using(None), access.viewing(None), access.answering(True):
             anonymous = self.view()

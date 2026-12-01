@@ -33,7 +33,7 @@ def wanted(listed):
     rows = {}
     for position, p in enumerate(listed):
         spaces.add(p["space"])
-        rows[p["id"]] = (p["name"], p["role"], p["space"], p["plays_as"], position,
+        rows[p["id"]] = (p["name"], p["role"], p["space"], p.get("plays_as"), position,
                          tuple(sorted(set(p["emails"]))))
     return spaces, rows
 
@@ -122,6 +122,11 @@ def _sync(listed, dbname=None, timeout=None, options=None):
 
 
 def _write(cur, rows, todo):
+    # A former home profile may have a dormant accessories switch. A newly created
+    # space cannot inherit that choice, even when it reuses exactly the same id.
+    reset = (set(todo["add_spaces"]) | set(todo["remove"]) | set(todo["drop_spaces"])) - {"home"}
+    if reset and cur.execute("select to_regclass('public.visibility') is not null").fetchone()[0]:
+        cur.execute("delete from visibility where owner = any(%s)", (sorted(reset),))
     for space in todo["add_spaces"]:
         cur.execute("insert into space (id) values (%s)", (space,))
     for pid in todo["add"]:
@@ -139,16 +144,7 @@ def _write(cur, rows, todo):
         _emails(cur, pid, emails, {r[0] for r in cur.fetchall()})
     for pid in todo["remove"]:
         cur.execute("delete from profile where id = %s", (pid,))
-    # A kit switch belongs to a home profile (E11-S48: any id, not only matt and user1): one whose
-    # profile went, or left home, goes too, so a later profile reusing the id starts Private.
-    if cur.execute("select to_regclass('public.visibility') is not null").fetchone()[0]:
-        cur.execute("delete from visibility where thing = 'accessories' and owner <> 'shared' and owner not in "
-                    "(select id from profile where space_id = 'home')")
     for space in todo["drop_spaces"]:
-        # Visibility is opt-in without foreign keys. A reused space id must never
-        # inherit its predecessor's Public switches; delete inside this same change.
-        if cur.execute("select to_regclass('public.visibility') is not null").fetchone()[0]:
-            cur.execute("delete from visibility where owner = %s and thing <> 'accessories'", (space,))
         cur.execute("delete from space where id = %s", (space,))
 
 

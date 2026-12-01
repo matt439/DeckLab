@@ -122,11 +122,11 @@ class PublicCollectionTests(CollectionEditTestCase):
 
     def test_roster_uses_collection_games_and_accessories_switches(self):
         for thing, owner, profile_id in (("collection", "user2", "user2"), ("games", "user2", "user2"),
-                                         ("accessories", "user1", "user1")):
+                                         ("accessories", "home", "matt")):
             publish(self.box.state, owner, thing)
             with self.as_("user3"):
                 answer = settings.profiles()["profiles"]
-                self.assertIn({"id": profile_id, "name": "User1" if profile_id == "user1" else "User2"}, answer)
+                self.assertIn({"id": profile_id, "name": "Matt" if profile_id == "matt" else "User2"}, answer)
                 self.assertTrue(all(set(p) == {"id", "name"} for p in answer if p["id"] != "user3"))
             self.box.state.visibility_set(owner, thing, False, ACTOR, "Make fixture private")
 

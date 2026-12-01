@@ -42,8 +42,7 @@ deck holding them apart (its Status leaving "built") or makes a building deck ho
 DeckRefused, code 409, reason "kit"; kit.set clears them first. deck.create (and precon.add) may
 give a new building or built deck kit lines (an idea's are refused, code 400), checked as kit.set
 checks a choice (each value an accessory id the owners see and the deck's owner may use, or older
-free text: guard.require_kit_choice's rule; refused with code 400 or 403, reason "kit"). A deck in
-a person's own space has no Played by line: adding or changing one is refused (Invalid).
+free text: guard.require_kit_choice's rule; refused with code 400 or 403, reason "kit"). A deck belongs to its collection. Adding or changing a Played by line is refused (Invalid).
 A value already in the file may stay.
 Its Sleeves and Deck box (E8-S25) are its member's own accessories, checked as home's are.
 
@@ -64,9 +63,6 @@ from . import Summary, files, register, rules
 from .model import Deck
 
 MAX_TEXT = 1024 * 1024                  # a deck text's most bytes (the history's 1 MiB limit)
-# The header fields a deck in a person's own space doesn't have (drafts._HOME_ONLY's). Its Sleeves
-# and Deck box are its member's own accessories (E8-S25).
-HOME_ONLY = {"Played by": "a deck in a person's own space has no Played by: it's theirs by where it's kept"}
 KIT_FIELDS = ("sleeves", "deck_box")    # kit.set's fields, the header lines Sleeves and Deck box
 HOLDER_STATUSES = ("building", "built")  # the statuses that may hold them (decks.HOLDER_STATUSES)
 NOT_A_HOLDER = "only a deck being built or built has sleeves or a deck box, not a deck idea."
@@ -114,9 +110,9 @@ def parsed_deck(deck):
 
 def _parse(deck_id, text, space, kind, slug, before=None):
     """The DeckFile text holds; Invalid with DeckFileError's words when it can't be read, or for a
-    home-only header field a person's deck gains or changes (before: the DeckFile the deck has
+    retired player assignment that a deck gains or changes (before: the DeckFile the deck has
     now, whose values may stay)."""
-    from decklab.lib import decks, spaces
+    from decklab.lib import decks
     if not isinstance(text, str):
         raise Invalid(f"{deck_id}: the deck's text must be text")
     if "\0" in text:
@@ -135,11 +131,10 @@ def _parse(deck_id, text, space, kind, slug, before=None):
                 raise assembled.AssembledError("Built version and Assembled must describe the same physical list")
     except decks.DeckFileError as e:
         raise Invalid(f"{deck_id}: {e}") from None
-    if space != spaces.HOME:
-        for key, words in HOME_ONLY.items():
-            value = _field(parsed, key)
-            if value and value != _field(before, key):
-                raise Invalid(f"{deck_id}: {words}")
+    player_lines = [value for key, value in parsed.fields if key.casefold() == "played by"]
+    if player_lines and (before is None or
+                         player_lines != [value for key, value in before.fields if key.casefold() == "played by"]):
+        raise Invalid(f"{deck_id}: decks belong to their collection. Remove the Played by line.")
     return parsed
 
 
@@ -156,16 +151,13 @@ def same_kit(deck_id, before, after):
 
 
 def check_kit(inv, deck_id, parsed, owners):
-    """Sleeves and Deck box values a deck is given, checked as a choice is (guard.require_kit_choice's
-    rule): each value that's an accessory id in inv's accessories.csv must be one owners
-    (permissions.accessory_owners; None: all) see that the deck's owner may use (its own or
-    shared; a member's deck only its member's own, E8-S25); older free text isn't checked. DeckRefused (reason "kit", code 403 when the deck's
-    kit isn't the owners' to choose, else 400) otherwise."""
+    """Each recognized accessory must belong to this deck's collection and be writable
+    by the caller. Older free text remains usable. None for owners means operator access."""
     from decklab.lib import accessories, spaces
     chosen = [(key, value) for key, value in zip(KIT_FIELDS, kit_of(parsed)) if value]
     if not chosen:
         return
-    owner = accessories.deck_owner(parsed.space or spaces.HOME, parsed.player)
+    owner = parsed.space or spaces.HOME
     if not accessories.visible(owner, owners):
         raise DeckRefused(f"{deck_id}: this deck's sleeves and deck box are {accessories.owner_name(owner)}'s "
                           "to choose.", 403, "kit", [deck_id])

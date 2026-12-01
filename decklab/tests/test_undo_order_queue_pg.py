@@ -18,7 +18,6 @@ DECK_ID = "casual/queue-fixture"
 TEXT = """# Queue fixture
 
 - **Format:** Casual 60-card, 1v1
-- **Played by:** wife
 - **Status:** building
 - **Sleeves:** private-legacy-sleeves
 - **Deck box:** private-legacy-box

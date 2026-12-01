@@ -206,10 +206,11 @@ class OrderApiTests:
 
     def test_preview_is_bound_to_writer_and_listener_and_cannot_be_reused(self):
         preview = self.preview()["preview"]
-        for identity, writer in (({"profile": "user1", "remote": True}, "user1"), (None, "matt")):
+        for identity, writer, status in (({"profile": "user1", "remote": True}, "user1", 403),
+                                         (None, "matt", 409)):
             with access.using(identity), self.assertRaises(ApiError) as caught:
                 self.save(preview, profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         self.save(preview)
         with self.assertRaises(ApiError) as caught:
             self.save(preview)

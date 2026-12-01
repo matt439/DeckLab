@@ -54,7 +54,8 @@ class BulkPackingSafeguardsTests(PreparationCase):
     def test_one_bulk_patch_only_saves_progress_and_final_confirmation_stays_separate(self):
         plan = self.preview()
         before = {path: path.read_bytes() for path in self.magic.rglob("*") if path.is_file()}
-        other = self.tick_all(self.preview("user1"), "user1", ticks=self.ids[:1])
+        previous = state.store().packing_checklist_put("user1", "home", 0, {
+            "decks": plan["selections"], "plan_key": plan["plan_key"], "ticks": self.ids[:1]})
         with mock.patch.object(self.inventory, "apply", wraps=self.inventory.apply) as apply:
             progress = self.tick_all(plan)
             self.assertEqual(progress["checklist"]["ticks"], self.ids)
@@ -63,8 +64,7 @@ class BulkPackingSafeguardsTests(PreparationCase):
             self.assert_refused(400, plan, confirmed=False)
             apply.assert_not_called()
         self.assertEqual(before, {path: path.read_bytes() for path in self.magic.rglob("*") if path.is_file()})
-        with access.viewing("user1"):
-            self.assertEqual(assembly_checklist.checklist_view(), other)
+        self.assertEqual(state.store().packing_checklist("user1", "home"), previous)
 
     def test_checked_available_cards_do_not_hide_missing_or_incoming_sideboard(self):
         self.deck("a", "A", "building", "Deck\n4 Llanowar Elves\n20 Forest\n\nSideboard\n1 Elvish Mystic\n",
@@ -85,12 +85,10 @@ class BulkPackingSafeguardsTests(PreparationCase):
         with self.assertRaises(ApiError) as caught:
             self.tick_all(self.preview(), "user2")
         self.assertEqual(caught.exception.status, 403)
-        # User1 may keep a personal checklist. Finishing the deck requires deck.edit.
-        path = self.magic / "decks/casual/a.md"
-        path.write_text(path.read_text().replace("- **Played by:** either", "- **Played by:** user"),
-                        encoding="utf-8")
         plan = self.preview()
-        self.tick_all(self.preview("user1"), "user1")
+        with self.assertRaises(ApiError) as caught:
+            self.tick_all(plan, "user1")
+        self.assertEqual(caught.exception.status, 403)
         self.assert_refused(403, plan, profile="user1")
         self.cards_csv("collection.csv", ("Llanowar Elves", "fdn", "227", "nonfoil", 3))
         self.assert_refused(409, plan)

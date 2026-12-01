@@ -45,7 +45,7 @@ class AccessoryInsertUndoPgTests(db_support.DbTestCase):
             pg.write_model(initial, existing.ACTOR, "Fresh disposable home without kit", contents={},
                            dbname=self.dbname, decks=True, images={}, replace=True)
         current = accessories.from_sheet(self.fresh().accessories, strict=True)
-        row = {"kind": "deck_box", "owner": "matt", "brand": "Fixture", "name": "Unused box", "colour": "blue",
+        row = {"kind": "deck_box", "owner": "home", "brand": "Fixture", "name": "Unused box", "colour": "blue",
                "quantity": 2, "capacity": 100, "link": "https://example.com/record", "notes": "New unused fixture"}
         class Addition:
             kind = "fixture.accessory-addition"
@@ -131,7 +131,7 @@ class AccessoryInsertUndoPgTests(db_support.DbTestCase):
     def test_hidden_owner_edit_passes_but_target_aba_and_replay_refuse(self):
         cid = self.seed()
         preview = api.accessory_undo_view(cid)
-        self.edit({"notes": "Hidden owner's current note"}, "c-hidden", frozenset({"user1", "shared"}))
+        self.edit({"notes": "Hidden owner's current note"}, "c-hidden", frozenset({"user3"}))
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         self.apply(cid, preview)
         written = self.persisted()

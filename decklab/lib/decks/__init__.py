@@ -405,7 +405,7 @@ def _summary(deck, **extra):
     sections = deck["sections"]
     summary = {
         "id": deck["id"], "space": spaces.HOME, "title": deck["title"], "kind": deck["kind"],
-        "format": deck["format"], "player": None, "status": None, "built_version": None,
+        "format": deck["format"], "status": None, "built_version": None,
         "source": deck["source"], "read_only": True, "trial": None,
         "card_count": card_count(sections),
         "sideboard_count": card_count(sections, ("Sideboard",)),
@@ -497,7 +497,7 @@ def list_decks(only_space=None):
 
     Each summary is a dict: id, space (lib/spaces.py: "home", or the
     person whose decks folder holds it; products and pairings are home's),
-    title, kind, format, player, status,
+    title, kind, format, status,
     built_version ("target", "owned" or None) and built_version_text (the
     field as written, or None), sleeves and deck_box (the fields as written,
     or None; present once the file is read), cover_card (the Cover card field as written, or
@@ -572,7 +572,7 @@ def _read_library(only_space):
         summary = {
             "id": deck_id, "space": space, "title": slug, "kind": kind,
             "format": None,
-            "player": None, "status": None, "built_version": None, "built_version_text": None,
+            "status": None, "built_version": None, "built_version_text": None,
             "source": deck_id, "trial": None,
             "read_only": not valid_slug(slug), "card_count": 0, "sideboard_count": 0,
             "versions": [],
@@ -583,7 +583,7 @@ def _read_library(only_space):
             summary["error"] = str(e)
         else:
             summary.update(
-                title=deck.title, format=deck.format, player=deck.player, status=deck.status,
+                title=deck.title, format=deck.format, status=deck.status,
                 built_version=deck.built_version, built_version_text=deck.get_field("Built version"),
                 sleeves=deck.get_field("Sleeves"), deck_box=deck.get_field("Deck box"),
                 cover_card=deck.get_field(COVER_FIELD), trial=trial_of(deck))

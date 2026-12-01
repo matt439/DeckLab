@@ -1,5 +1,5 @@
 """Local profile diagnostics only; never part of the page's status or roster."""
-from decklab.lib import profiles
+from decklab.lib import preflight, profiles
 
 from .common import PROBLEM, WARN, line
 
@@ -13,12 +13,7 @@ ACCESS_ISSUES = {
     "access_duplicate_email": (PROBLEM, "An email alias is listed by another usable profile; that alias cannot identify one profile.",
                                "Give each sign-in alias to exactly one profile in decklab/config.json."),
 }
-ROLE_ISSUES = {
-    "config_unknown_role": ("One or more profiles have an unknown role and are treated as members.",
-                            "Use admin or member for each role in decklab/config.json."),
-    "config_no_admin": ("No usable admin profile is configured.",
-                        "Choose an intended admin locally in decklab/config.json before using admin settings."),
-}
+ROLE_ISSUES = preflight.CONFIG_WARNINGS
 
 
 def _access_lines(settings, listed, issues):

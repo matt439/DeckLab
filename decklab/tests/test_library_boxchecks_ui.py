@@ -86,14 +86,18 @@ class LibraryBoxChecksUiTests(_Shelf):
           assert(main.textContent.includes("Box check filters apply to this collection's built decks"));assert(!main.textContent.includes('No metadata (unrecorded)'));
         ''')
 
-    def test_metadata_is_read_access_not_edit_permission_and_combines_with_mine(self):
-        self.run_js(r'''
-          as('user1',MAY.user1);const readonly=checked('casual/owned-by-other','Read-only home','2026-01-01',{read_only:true,player:'user'});
-          assert(libBoxCheckRecord(readonly));assert(libMatchesBoxCheck(readonly,{box_check:'before',checked_before:'2026-02-01'}));
-          const source={...DATA,decks:[readonly,checked('casual/mine','Mine','2026-01-01',{player:'wife'})]};
-          same(visible(chosen({all:false,box_check:'before',checked_before:'2026-02-01'}),source),['Mine']);
-          same(visible(chosen({all:true,box_check:'before',checked_before:'2026-02-01'}),source),['Read-only home','Mine']);
-        ''')
+    def test_collector_sees_check_dates_for_all_home_decks_regardless_of_former_player(self):
+        self.run_js(r"""
+          const first=checked('casual/first','First','2026-01-01',{player:'user'});
+          const second=checked('casual/second','Second','2026-01-01',{player:'wife'});
+          const source={...DATA,decks:[first,second]};
+          const filter=chosen({all:false,box_check:'before',checked_before:'2026-02-01'});
+          as('matt',MAY.admin);
+          same(visible(filter,source),['First','Second']);
+          as('user1',MAY.user1);
+          assert.equal(libBoxCheckRecord(second),null);
+          same(visible(filter,source),[]);
+        """)
 
     def test_box_check_filters_apply_only_to_the_collectors_own_space(self):
         self.run_js(r'''

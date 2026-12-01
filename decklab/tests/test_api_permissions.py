@@ -115,13 +115,12 @@ class PermissionTestCase(ApiTestCase):
 class DeckRouteTests(PermissionTestCase):
 
     def test_save_a_house_deck(self):
-        sha = self.sha("casual/gruul-test")         # Played by: either, which counts as Matt's
+        sha = self.sha("casual/gruul-test")         # an older home deck
         self.check(lambda p: api.save_deck(self.body(p, id="casual/gruul-test", sha256=sha)), {"matt", "script"},
                    hidden={"user2"})
 
     def test_user1_picked_at_home_is_refused_as_through_the_tunnel(self):
-        # E10-S03: the chooser names User1 (the header) and the page's body names her too; a deck Played by
-        # user (the house's "either" counts as Matt's as well) is refused with the tunnel's words.
+        # The chooser and the tunnel both give the secondary home account read access.
         sha = self.sha("casual/gruul-test")
         body = self.body("user1", id="casual/gruul-test", sha256=sha)
         with access.using({"profile": "user1", "email": "", "remote": True}):
@@ -131,10 +130,10 @@ class DeckRouteTests(PermissionTestCase):
             with self.assertRaises(api.ApiError) as home:
                 api.save_deck(body)
             self.assertFalse(api.edit_view("casual/gruul-test")["may_save"])
-            self.assertTrue(api.edit_view("commander/elf-commander")["may_save"])
+            self.assertFalse(api.edit_view("commander/elf-commander")["may_save"])
             self.assertFalse(history.deck_history("casual/gruul-test")["may_save"])
         self.assertEqual((home.exception.status, home.exception.message),
-                         (403, "You can change the home decks played by you."))
+                         (403, "Only the collection account can change its decks."))
         self.assertEqual(home.exception.message, remote.exception.message)
         with access.using(None):                    # no HTTP request or viewer: a script may
             self.assertTrue(api.edit_view("casual/gruul-test")["may_save"])
@@ -142,7 +141,7 @@ class DeckRouteTests(PermissionTestCase):
     def test_save_user1s_deck(self):
         sha = self.sha("commander/elf-commander")   # Played by: wife
         self.check(lambda p: api.save_deck(self.body(p, id="commander/elf-commander", sha256=sha)),
-                   {"matt", "user1", "local", "script"}, hidden={"user2"})
+                   {"matt", "script"}, hidden={"user2"})
 
     def test_a_member_cant_give_her_deck_away(self):
         sha = self.sha("commander/elf-commander")
@@ -150,43 +149,15 @@ class DeckRouteTests(PermissionTestCase):
                                                      fields={"player": "user"})), {"matt", "script"},
                    hidden={"user2"})
 
-    def test_only_the_decks_owner_chooses_its_sleeves_and_deck_box(self):
-        # User1's deck: hers to choose, not Matt's (his admin role doesn't reach another's accessories).
-        # On the home network the writer is User1 too ("local" is her); a script naming Matt is Matt.
-        for field in ("sleeves", "deck_box"):
-            deck = "commander/elf-commander"
-            self.check(lambda p: api.save_deck(self.body(p, id=deck, sha256=self.sha(deck),
-                                                         fields={"status": "built", field: "red-sleeves"})),
-                       {"user1", "local"}, hidden={"user2"})
-            # Creating one with them too (the empty title is a block after the check): a new home deck
-            # is played by its writer, so the sleeves are theirs to choose.
-            self.check(lambda p: api.create_deck(self.body(p, title="", kind="casual", space="home",
-                                                           fields={"status": "built", field: "red-sleeves"})),
-                       {"matt", "user1", "local", "script"})
-
-    def test_a_member_may_keep_or_free_her_decks_sleeves(self):
+    def test_only_the_collector_can_change_or_free_kit_on_any_home_deck(self):
         path = self.box.magic / "decks" / "commander" / "elf-commander.md"
-        text = path.read_text(encoding="utf-8").replace(
-            "- **Status:** idea\n", "- **Status:** built\n- **Sleeves:** red\n- **Deck box:** blue box\n")
-        _write(path, text)
-        sha = self.sha("commander/elf-commander")
+        _write(path, path.read_text(encoding="utf-8").replace(
+            "- **Status:** idea\n", "- **Status:** built\n- **Sleeves:** red\n- **Deck box:** blue box\n"))
         deck = "commander/elf-commander"
-        # The values as they are (echoed back by the editor): no change, so no admin needed.
-        self.assertNotEqual(self.status("user1", lambda p: api.save_deck(self.body(
-            p, id=deck, sha256=sha, fields={"sleeves": " red ", "deck_box": "blue box"}))), 403)
-        # The same for Matt: an admin may save her deck while its sleeves stay as they are.
-        self.assertNotEqual(self.status("matt", lambda p: api.save_deck(self.body(
-            p, id=deck, sha256=self.sha(deck), fields={"sleeves": "red", "deck_box": "blue box"}))), 403)
-        for fields in ({"sleeves": "green"}, {"deck_box": None}, {"sleeves": None, "status": "built"}):
-            # Changing them is hers alone.
-            self.assertEqual(self.status("matt", lambda p: api.save_deck(self.body(
-                p, id=deck, sha256=self.sha(deck), fields=fields))), 403, fields)
-            self.assertNotEqual(self.status("user1", lambda p: api.save_deck(self.body(
-                p, id=deck, sha256=self.sha(deck), fields=fields))), 403, fields)
-        sha = self.sha(deck)
-        # Taking it apart frees both: that's hers to do.
-        self.assertNotEqual(self.status("user1", lambda p: api.save_deck(self.body(
-            p, id=deck, sha256=sha, fields={"status": "building", "sleeves": None}))), 403)
+        for fields in ({"sleeves": "red"}, {"sleeves": "green"}, {"deck_box": None},
+                       {"status": "building", "sleeves": None}):
+            self.check(lambda p: api.save_deck(self.body(p, id=deck, sha256=self.sha(deck), fields=fields)),
+                       {"matt", "script"}, hidden={"user2"})
         self.assertNotIn("Sleeves", path.read_text(encoding="utf-8"))
 
     def test_save_a_persons_deck(self):
@@ -245,9 +216,9 @@ class DeckRouteTests(PermissionTestCase):
 
     def test_create(self):
         # An empty title is a block (400) after the permission check, so nothing is written.
-        self.check(lambda p: api.create_deck(self.body(p, title="", kind="casual")), set(WHO))
+        self.check(lambda p: api.create_deck(self.body(p, title="", kind="casual")), {"matt", "user2", "script"})
         self.check(lambda p: api.create_deck(self.body(p, title="", kind="casual", space="home")),
-                   {"matt", "user1", "local", "script"})
+                   {"matt", "script"})
         # Only in a space whose decks the writer sees (E10-S30): not Matt (the admin) in User2's.
         self.check(lambda p: api.create_deck(self.body(p, title="", kind="casual", space="user2")),
                    {"user2"})
@@ -279,19 +250,17 @@ class DeckRouteTests(PermissionTestCase):
                                                                     "sha256": self.sha("casual/gruul-test")}])),
                    {"matt", "script"}, hidden={"user2"})
 
-    def test_update_tables_skips_decks_that_arent_yours(self):
+    def test_secondary_account_cannot_update_any_home_table(self):
         decks = [{"id": i, "sha256": self.sha(i)} for i in ("casual/gruul-test", "commander/elf-commander")]
         with access.using({"profile": "user1", "email": "", "remote": True}):
-            answer = api.update_tables(self.body("user1", decks=decks))
-        self.assertEqual(answer["skipped_not_allowed"], [{"id": "casual/gruul-test", "title": "Gruul Test"}])
-        self.assertNotIn("casual/gruul-test", [u["id"] for u in answer["updated"]] + answer["unchanged"])
+            self.assertApiError(403, api.update_tables, self.body("user1", decks=decks))
 
     def test_the_out_of_date_list_says_which_tables_you_may_update(self):
         listed = [{"id": deck_id, "title": deck_id, "sha256": "0" * 64, "count": 1, "changes": []}
                   for deck_id in ("casual/gruul-test", "commander/elf-commander", "user2/casual/r-elves")]
         # An admin sees neither another space's inventory nor its private decks (E10-S29/E10-S30).
         cases = {"matt": {"casual/gruul-test": True, "commander/elf-commander": True},
-                 "user1": {"casual/gruul-test": False, "commander/elf-commander": True},
+                 "user1": {"casual/gruul-test": False, "commander/elf-commander": False},
                  "user2": {"user2/casual/r-elves": True}}
         for who, expected in cases.items():
             with self.subTest(who=who), access.using({"profile": who, "email": "", "remote": True}), \
@@ -300,7 +269,7 @@ class DeckRouteTests(PermissionTestCase):
                 stale = api.stale_view()["stale"]
             self.assertEqual({e["id"]: e["may_update"] for e in stale}, expected)
         # On the home network, User1's name on the chooser has her own rights; a script, every one.
-        for viewer, expected in (("user1", [False, True]), (None, [True, True, True])):
+        for viewer, expected in (("user1", [False, False]), (None, [True, True, True])):
             with self.subTest(viewer=viewer), access.viewing(viewer), \
                     mock.patch.object(pool, "stale_tables", return_value=[dict(e) for e in listed]):
                 stale = api.saving._stale_list(object())
@@ -334,9 +303,8 @@ class AdminRouteTests(PermissionTestCase):
         self.check(lambda p: shopping_order_changes.apply_order_change(self.body(p, preview="0")), {"matt", "script"})
 
     def test_accessories(self):
-        # Not admin-only: each home profile changes its own and the shared ones, and a member their
-        # own (E8-S25); the routes check the rows.
-        everyone = {"matt", "user1", "user2", "local", "script"}
+        # Each collector manages accessories in its own space.
+        everyone = {"matt", "user2", "script"}
         self.check(lambda p: accessories.fetch_picture(self.body(p, url="")), everyone)
         self.check(lambda p: accessories.save_accessory(self.body(p)), everyone)
         self.check(lambda p: accessories.assign_accessory(self.body(p)), everyone)
@@ -348,16 +316,15 @@ class AdminRouteTests(PermissionTestCase):
                                                           holder_sha256="0" * 64, **extra))
         # A member, who has kit of their own since E8-S25, finds no home deck (E10-S30): 404.
         self.check(lambda p: assign(p, "casual/gruul-test"), {"matt", "script"}, {"user2"})   # either: Matt's
-        self.check(lambda p: assign(p, "commander/elf-commander"), {"matt", "user1", "local", "script"}, {"user2"})
+        self.check(lambda p: assign(p, "commander/elf-commander"), {"matt", "script"}, {"user2"})
         self.check(lambda p: assign(p, "commander/elf-commander", move_from="casual/gruul-test"),
                    {"matt", "script"}, {"user2"})
 
 
 class InventoryRouteTests(PermissionTestCase):
 
-    # E10-S29 and E10-S43: a space's collection and tokens are changed only by its own people, User1
-    # ("local" names her) home's as Matt can, and Matt ("script" names him) none of User2's.
-    SPACE_WRITERS = (("home", {"matt", "user1", "local", "script"}), ("user2", {"user2"}))
+    # The writes made by each named profile follow its collection access.
+    SPACE_WRITERS = (("home", {"matt", "script"}), ("user2", {"user2"}))
 
     def test_tokens(self):
         row = {"front": "Llanowar Elves", "quantity": 1}
@@ -366,7 +333,7 @@ class InventoryRouteTests(PermissionTestCase):
                                                                  row=row)), allowed)
         # No space is home's.
         self.check(lambda p: api_tokens.save_token(self.body(p, action="add", sha256="0" * 64, row=row)),
-                   {"matt", "user1", "local", "script"})
+                   {"matt", "script"})
 
     def test_a_persons_tokens_go_in_their_file(self):
         with access.using({"profile": "user2", "email": "", "remote": True}):
@@ -471,7 +438,7 @@ class RunRouteTests(PermissionTestCase):
     def test_the_packing_plan_preview(self):
         home = [{"id": "casual/gruul-test", "version": "target"}]
         personal = [{"id": "user2/casual/r-elves", "version": "target"}]
-        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=home)), {"matt", "user1", "local", "script"})
+        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=home)), {"matt", "script"})
         self.check(lambda p: assembly.assembly_preview(self.body(p, decks=personal)), {"user2"})
 
     def set_mode(self, mode):
@@ -490,7 +457,7 @@ class RunRouteTests(PermissionTestCase):
                 self.assertEqual(self.stop_status("user2", kind, "casual/gruul-test", by_id="user2",
                                                   public={"home"}), 200)
                 self.assertEqual(self.stop_status("user2", kind, "user2/casual/r-elves"), 200)
-        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=[])), set(WHO))
+        self.check(lambda p: assembly.assembly_preview(self.body(p, decks=[])), {"matt", "user2", "script"})
 
     def test_paused_starts_nothing(self):
         self.set_mode("paused")
@@ -594,8 +561,8 @@ class MeTests(PermissionTestCase):
         self.assertEqual((may["admin"], may["spaces"], may["create"]),
                          (False, ["user2"], [{"space": "user2", "player": None}]))
         may = access.me({"profile": "user1", "email": "", "remote": True})["may"]
-        # Home's collection and tokens are User1's to change too (E10-S43).
-        self.assertEqual((may["admin"], may["spaces"], may["home_player"]), (False, ["home"], "wife"))
+        # The secondary profile retains its own records and has no collection writes.
+        self.assertEqual((may["admin"], may["spaces"], may["home_player"]), (False, [], None))
         may = access.me({"profile": "matt", "email": "", "remote": True})["may"]
         self.assertEqual((may["admin"], may["spaces"], may["deck_spaces"], may["see_inventory"]),
                          (True, ["home"], ["home"], ["home"]))         # his own space only (E10-S29)
@@ -609,7 +576,7 @@ class MeTests(PermissionTestCase):
             user1 = access.me(None)
         self.assertEqual((user1["profile"], user1["name"], user1["remote"]), ("user1", "User1", False))
         self.assertEqual((user1["may"]["admin"], user1["may"]["spaces"], user1["may"]["home_player"]),
-                         (False, ["home"], "wife"))
+                         (False, [], None))
         with access.answering(False), access.viewing("matt"):
             self.assertTrue(access.me(None)["may"]["admin"])
 

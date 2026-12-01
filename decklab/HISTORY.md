@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## One collector per physical collection (2026-12-01)
+
+The household collector can manage every home deck, sleeve design, deck box and playmat from one account. Migration `0033_home_collection` keeps the card pool together, transfers kit in place and preserves quantities, pictures, and assignments to decks and intact products. A deck’s earlier revisions still show its original text. The consolidated kit starts private.
+
+Existing logins keep access to their own private records. In **Help**, the original profile can download notes from accessories it used to own and recover deck drafts from the server or the browser where they were made. Notes on previously shared kit stay with the item. [Collector setup](../SELF-HOSTING.md#4-write-decklabconfigjson) · [Conversion and packing](design/product-simplification.md#start-with-one-collector)
+
 ## Transfers, box labels and current storage capacity (2026-12-01)
 
 **Pack decks** shows the quantity and card moving from one named deck to another. The same move appears in the final build review. Confirming it updates both boxes together and carries over known printing details. Each deck keeps its assigned kit.

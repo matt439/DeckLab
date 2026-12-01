@@ -3,8 +3,7 @@
 product kit STEM prints its current fields and the products status-list sha. set-kit needs
 that sha (at least 12 hex characters), a nonblank message and one or both kit flags. An omitted
 field stays as it is; ``none`` clears one. New values are accessory ids, never legacy free text.
-The CLI sees every owner, as the other accessory commands do; a shared product still uses only
-shared accessories. The actor affects attribution only. No card data or table refresh is needed.
+The CLI sees every owner, as the other accessory commands do; a home product uses only home accessories. The actor affects attribution only. No card data or table refresh is needed.
 """
 import json
 import re

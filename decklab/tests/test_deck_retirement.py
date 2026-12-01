@@ -14,6 +14,7 @@ from decklab.lib.api import retirement
 from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files
 from decklab.lib.inventory.files import FileInventory
+from decklab.lib.inventory.model import DeckRevision
 from decklab.lib.inventory.rules import STATUS_FIELDS
 from decklab.tests import db_support, test_inventory_contract as contract
 
@@ -22,7 +23,7 @@ DECK_ID = "casual/retire-me"
 REASON = "This deck idea is no longer in the plan."
 
 
-def deck_text(title="Retirement fixture", status="idea", player="user"):
+def deck_text(title="Retirement fixture", status="idea", player=None):
     played = f"- **Played by:** {player}\n" if player else ""
     return (f"# {title}\n\n- **Format:** Casual 60-card, 1v1\n{played}- **Status:** {status}\n\n"
             "## Decklist\n\n```\nDeck\n4 Opt\n56 Island\n```\n\n"
@@ -36,7 +37,7 @@ class _Fixture:
         self.addCleanup(shutil.rmtree, self.root, True)
         self.magic = self.root / "magic"
         self.put(DECK_ID, deck_text())
-        self.put("casual/building", deck_text("Building", "building", "wife"))
+        self.put("casual/building", deck_text("Building", "building"))
         self.put("casual/built", deck_text("Built without kit", "built"))
         self.put("user2/casual/private", deck_text("Personal fixture", player=None))
         status = self.magic / "products" / "status.csv"
@@ -95,6 +96,19 @@ class _Fixture:
 
 
 class FileRetirementTests(_Fixture, unittest.TestCase):
+    def test_restore_an_older_home_revision_without_reinstating_its_player(self):
+        original = deck_text(player="wife. Suits a visiting player.").replace(
+            "Preserve this exact prose", "- **Played by:** a player mentioned in Notes\nPreserve this exact prose"
+        ).replace("\n", "\r\n")
+        self.put(DECK_ID, original).unlink()
+        stored = DeckRevision(DECK_ID, 1, None, "matt", "Created idea", "A", text=original)
+        deleted = DeckRevision(DECK_ID, 2, None, "matt", REASON, "D")
+        with mock.patch.object(inventory, "deck_revisions_with_text", return_value=[deleted, stored]):
+            self.assertTrue(self.restore(2)["restored"])
+        self.assertEqual(self.backend.load().deck(DECK_ID).text,
+                         original.replace("- **Played by:** wife. Suits a visiting player.\r\n", ""))
+        self.assertEqual(stored.text, original)
+
     def test_preview_explains_missing_durable_history_and_built_refusal(self):
         for deck_id in (DECK_ID, "casual/building", "casual/built"):
             with self.subTest(deck_id=deck_id):
@@ -265,8 +279,8 @@ class PgRetirementTests(_Fixture, db_support.DbTestCase):
         self.assert_unchanged(before)
         self.assertEqual(self.count(), count)
 
-    def test_members_can_retire_and_restore_their_building_or_personal_deck(self):
-        for deck_id, profile in (("casual/building", "user1"), ("user2/casual/private", "user2")):
+    def test_collectors_can_retire_and_restore_their_building_or_personal_deck(self):
+        for deck_id, profile in (("casual/building", "matt"), ("user2/casual/private", "user2")):
             with self.subTest(deck_id=deck_id), mock.patch.object(access, "viewer", return_value=profile):
                 old = self.backend.load().deck(deck_id)
                 preview = retirement.retirement_view(deck_id)

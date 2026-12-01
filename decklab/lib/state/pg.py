@@ -264,9 +264,8 @@ def _inventory_audit_rows(c, ids, spec):
     found = c.execute("select id, change_set_id, table_name, op, row_key, before, after from audit.row_change "
                       "where change_set_id = any(%s) and not table_name = any(%s) order by id",
                       (ids, tables)).fetchall()
-    merged = {}
-    for rid, set_id, table, op, key, old, new in found:
-        merged.setdefault(set_id, []).append((rid, {"table": table, "op": op, "key": key, "before": old, "after": new}))
+    from decklab.db import kit_history
+    merged = kit_history.activity_rows(c, found)
     extra = {set_id: {"groups": [], "more": 0, "past": {}, "total": total, "kit": kit} for set_id, total, kit in c.execute(
         "select change_set_id, count(*), coalesce(bool_or(" + _KIT_CHANGED + "), false) from audit.row_change "
         "where change_set_id = any(%s) group by 1", (ids,)).fetchall()}
@@ -1010,7 +1009,10 @@ class PgStore:
         # wishlist/settings writes against an otherwise healthy database.
         if c.execute("select to_regclass('public.visibility') is null").fetchone()[0]:
             raise Unavailable(MIGRATE_MESSAGE)
+        # Before the conversion home kit switches belonged to profile ids or "shared".
+        # Keep those historical choices in storage, but never apply them to a collection.
         rows = c.execute("select owner, thing, set_by, set_by_name, since from visibility "
+                         "where thing <> 'accessories' or owner in (select id from space) "
                          "order by owner, thing").fetchall()
         return visibility.view((owner, thing, actor, name, _iso(since))
                                for owner, thing, actor, name, since in rows)
@@ -1035,12 +1037,10 @@ class PgStore:
         The caller checks ownership/readiness: this storage seam activates no request reader."""
         owner, thing = visibility.switch(owner, thing, on)
         rules.check_write(actor, message)
-        profiles = (owner,) if thing == "accessories" and owner != "shared" else ()
-        spaces = ("home",) if thing == "accessories" else (owner,)
 
         def work(c):
             try:
-                with self._change(c, actor, message, profile_ids=profiles, space_ids=spaces) as (cur, _):
+                with self._change(c, actor, message, space_ids=(owner,)) as (cur, _):
                     self._lock(cur, "visibility")
                     saved = self._visibility(cur)
                     if ((owner, thing) in saved) == on:
@@ -1161,13 +1161,15 @@ class PgStore:
                 return True
         return self._call(work)
 
+    def original_kit_notes(self, profile_id):
+        from . import original_kit_notes
+        return self._call(lambda c: original_kit_notes.read(c, profile_id))
+
     def activity(self, before=None, limit=50, *, visible=None, inventory=None):
         """The audit trail, newest first: {"changes": [...], "next": id or None}.
 
-        Each change is {id, at (ISO, UTC), actor, source, via, message, reason, rows}, and each
-        row {table, op, key, before, after}: the row_change as recorded (key, before and after
-        are to_jsonb's dicts, None where there's none; a timestamptz in them is text in the
-        server's TimeZone, so compare times parsed, never as text). The rows are raw, private
+        Each change includes its raw before/after row images; compare their timestamps as
+        parsed values because the server's TimeZone controls their text. The rows are raw, private
         data included: visible(change), when given, decides what a viewer may see
         (rules.activity_page, which also says how paging and the SCAN_CAP work). before:
         return only change sets older than this id; limit: 1 to rules.MAX_LIMIT.

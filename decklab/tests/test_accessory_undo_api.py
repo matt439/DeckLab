@@ -43,6 +43,8 @@ class AuditAccessories:
     def undo_audit(self, change_id):
         return copy.deepcopy(self.audit.get(change_id, []))
 
+    accessory_owner_at = support.AuditAccessoryInventory.accessory_owner_at
+
     def undo_latest(self, table, key):
         return self.latest
 
@@ -97,7 +99,7 @@ class AccessoryUndoApiTests(ApiTestCase):
     def identity(self, pid):
         return access.using({"profile": pid, "email": pid + "@example.com", "remote": True})
 
-    def seed(self, owner="matt"):
+    def seed(self, owner="home"):
         current = {**CURRENT, "owner": owner}
         old = {**current, "brand": "Original brand", "name": "Original sleeves", "colour": "black",
                "notes": "Historical <script>plain text</script>"}
@@ -107,7 +109,7 @@ class AccessoryUndoApiTests(ApiTestCase):
         self.store.latest = ROW_ID
         return current, old
 
-    def seed_capacity(self, current_value="100", restored_value="60", *, owner="matt", held=False):
+    def seed_capacity(self, current_value="100", restored_value="60", *, owner="home", held=False):
         current, restored = self.seed(owner)
         current.update(kind="deck_box", capacity=current_value)
         restored.update(current)
@@ -152,8 +154,8 @@ class AccessoryUndoApiTests(ApiTestCase):
                                             for field in kernel.FIELDS if current[field] != restored[field]])
         self.assertEqual((self.store.audit, self.store.writes), (before, []))
 
-    def test_own_and_shared_saves_return_actual_metadata_and_one_web_actor_audit(self):
-        for owner, viewer in (("matt", "matt"), ("shared", "user1")):
+    def test_home_and_personal_collectors_save_actual_metadata_and_one_web_actor_audit(self):
+        for owner, viewer in (("home", "matt"), ("user3", "user3")):
             self.seed(owner)
             before = copy.deepcopy(self.store.audit)
             with self.subTest(owner=owner), self.identity(viewer):
@@ -162,7 +164,7 @@ class AccessoryUndoApiTests(ApiTestCase):
             self.assertEqual(set(result), {"saved", "source_id", "expect", "kind", "action", "restored", "sha256", "revision", "summary"})
             self.assertIs(result["saved"], True)
             self.assertEqual((result["source_id"], result["expect"], result["restored"]), (CHANGE_ID, preview["expect"], preview["restored"]))
-            self.assertEqual(result["sha256"], kernel.list_sha(kernel.raw_rows(self.store.snapshot), frozenset({viewer, "shared"})))
+            self.assertEqual(result["sha256"], kernel.list_sha(kernel.raw_rows(self.store.snapshot), frozenset({owner})))
             self.assertEqual(result["revision"], str(self.store.latest))
             actor, message, summary, rows = self.store.writes[-1]
             self.assertEqual((actor.id, actor.source, actor.via), (viewer, "web", "tunnel"))
@@ -171,35 +173,61 @@ class AccessoryUndoApiTests(ApiTestCase):
             self.assertEqual(self.store.audit, before)
             self.assertEqual(summary.counts["undo"], 1)
 
-    def test_other_home_owner_and_public_kit_never_gain_admin_undo_rights(self):
-        self.seed("user1")
-        self.box.state.visibility_set("user1", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
-        self.assertIn("user1", guard.accessory_readers())
-        self.assertNotIn("user1", guard.accessory_owners())
+    def test_public_personal_kit_never_gives_another_collector_undo_rights(self):
+        self.seed("user3")
+        self.box.state.visibility_set("user3", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
+        self.assertIn("user3", guard.accessory_readers())
+        self.assertNotIn("user3", guard.accessory_owners())
         for function, args in ((self.view, ()), (self.apply, ())):
             error = self.refused(404, function, *args, **({"expect": "bad"} if function == self.apply else {}))
             self.assertEqual(error.message, accessory_undo.NO_CHANGE)
-        # A member writes only their own kit (E8-S26): User1's change is, to him, not there.
+        # A different personal collector cannot review or apply this change.
         with self.identity("user2"):
             self.assertEqual(self.refused(404, self.view).message, accessory_undo.NO_CHANGE)
             self.refused(404, self.apply, profile="user2", expect="bad")
         self.assertEqual(self.store.writes, [])
 
     def test_script_and_chooser_follow_ordinary_accessory_writer_semantics(self):
-        self.seed("user1")
+        self.seed("user3")
         with access.using(None), access.viewing(None), access.answering(True):
-            self.assertEqual(self.view()["current"]["owner"], "user1")
+            self.assertEqual(self.view()["current"]["owner"], "user3")
             self.assertIsNone(self.store.calls[-1][2])
             self.refused(404, self.apply, profile="matt", expect="bad")
-            result = self.apply(profile="user1", expect=kernel.review(CHANGE_ID, frozenset({"user1", "shared"}), self.store.snapshot, self.store)[0]["expect"])
-            self.assertEqual(result["restored"]["owner"], "user1")
-            self.assertEqual(self.store.writes[-1][0].id, "user1")
+            result = self.apply(profile="user3", expect=kernel.review(CHANGE_ID, frozenset({"user3"}), self.store.snapshot, self.store)[0]["expect"])
+            self.assertEqual(result["restored"]["owner"], "user3")
+            self.assertEqual(self.store.writes[-1][0].id, "user3")
         with access.using(None), access.viewing(None), access.answering(False), \
                 mock.patch.object(self.store, "accessory_undo_review", side_effect=AssertionError("No anonymous source read")):
             self.refused(403, self.view)
         with access.using(None), access.viewing("matt"):
-            self.refused(403, self.apply, profile="user1", expect="bad")
-        self.refused(403, self.apply, profile="user1", expect="bad")
+            self.refused(403, self.apply, profile="user3", expect="bad")
+        self.refused(403, self.apply, profile="user3", expect="bad")
+
+    def test_home_conversion_and_mixed_change_never_project_or_restore_an_archived_note(self):
+        marker = "Only the former owner can recover this fixture note"
+        for mixed in (False, True):
+            self.seed()
+            rows = self.store.audit[CHANGE_ID]
+            rows[0]["before"].update(owner="user1", notes=marker)
+            rows[0]["after"].update(owner="home", notes="")
+            if mixed:
+                rows.insert(0, {**copy.deepcopy(rows[0]), "before": {**rows[0]["after"], "notes": "Home"}})
+            with self.subTest(mixed=mixed), mock.patch.object(kernel, "raw_row", side_effect=AssertionError("No note projection")):
+                for error in (self.refused(404, self.view), self.refused(404, self.apply, expect="0" * 64)):
+                    self.assertNotIn(marker, str(error))
+                    self.assertNotIn(marker, json.dumps(error.extra))
+                self.assertIsNone(activity_undo.review_hint({"id": CHANGE_ID, "rows": rows, "total": len(rows)},
+                                                           {"id": CHANGE_ID}, guard.viewer()))
+            self.assertEqual(self.store.writes, [])
+
+    def test_personal_id_reused_after_conversion_does_not_inherit_an_old_note(self):
+        _, historical = self.seed("user3")
+        historical["notes"] = "Fixture former owner's private note"
+        with self.identity("user3"), mock.patch.object(self.store, "accessory_owner_at", return_value=False), \
+                mock.patch.object(kernel, "raw_row", side_effect=AssertionError("No note projection")):
+            self.refused(404, self.view)
+            self.refused(404, self.apply, profile="user3", expect="0" * 64)
+        self.assertEqual(self.store.writes, [])
 
     def test_whole_source_scope_is_proved_before_bad_receipt_or_private_labels(self):
         own = copy.deepcopy(self.store.audit[CHANGE_ID][0])
@@ -211,15 +239,15 @@ class AccessoryUndoApiTests(ApiTestCase):
                 self.store.audit[CHANGE_ID].append({"id": ROW_ID + 1, "table": "accessory_image", "op": "UPDATE"})
                 self.store.audit[CHANGE_ID][0]["before"]["notes"] = object()
             else:
-                self.store.audit[CHANGE_ID][0]["before"]["owner"] = "user1"
+                self.store.audit[CHANGE_ID][0]["before"]["owner"] = "user3"
                 if mode == "hidden":
-                    self.store.audit[CHANGE_ID][0]["after"]["owner"] = "user1"
+                    self.store.audit[CHANGE_ID][0]["after"]["owner"] = "user3"
                 self.store.audit[CHANGE_ID][0]["before"]["name"] = "Private fixture label"
             with self.subTest(mode=mode), mock.patch.object(kernel, "raw_row", side_effect=AssertionError("No row proof before scope")):
                 for function in (self.view, lambda: self.apply(expect="bad")):
                     error = self.refused(404, function)
                     self.assertEqual((error.message, error.extra), (accessory_undo.NO_CHANGE, {}))
-        self.assertEqual(own["before"]["owner"], "matt")
+        self.assertEqual(own["before"]["owner"], "home")
         self.assertEqual(self.store.writes, [])
 
     def test_strict_three_field_body_and_id_refuse_browser_overrides(self):
@@ -254,7 +282,7 @@ class AccessoryUndoApiTests(ApiTestCase):
         self.assertEqual(len(self.store.writes), 1)
 
     def test_malformed_review_and_actual_receipts_fail_closed_without_acknowledgement(self):
-        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"matt", "shared"}))
+        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"home"}))
         result = {"review": plan, "restored": plan["restored"], "sha256": plan["sha256"], "revision": str(ROW_ID + 1)}
         changed_source = copy.deepcopy(plan)
         changed_source["source"]["before"]["quantity"] = "99"
@@ -325,7 +353,7 @@ class AccessoryUndoApiTests(ApiTestCase):
         current.update(link="https://example.com/current", image_source="https://example.com/current-image")
         restored.update(link="https://example.com/former", image_source="https://example.com/former-image")
         self.store.snapshot = self.store.snapshot.with_accessories([current])
-        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"matt", "shared"}))
+        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"home"}))
         result = {"review": plan, "restored": plan["restored"], "sha256": plan["sha256"], "revision": str(ROW_ID + 1)}
         changed_image = copy.deepcopy(plan)
         changed_image["source"]["before"]["image"] = "fixture-sleeves.png"
@@ -391,8 +419,8 @@ class AccessoryUndoApiTests(ApiTestCase):
             with self.subTest(kind=kind):
                 self.assertEqual(self.view(), {"available": False, "id": CHANGE_ID, "reason": accessory_undo.UNSUPPORTED})
                 self.refused(400, self.apply, expect="bad")
-        self.seed_capacity(restored_value="01", owner="user1")
-        self.box.state.visibility_set("user1", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
+        self.seed_capacity(restored_value="01", owner="user3")
+        self.box.state.visibility_set("user3", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
         with mock.patch.object(kernel, "raw_row", side_effect=AssertionError("No hidden capacity proof")):
             for function in (self.view, lambda: self.apply(expect="bad")):
                 error = self.refused(404, function)
@@ -401,7 +429,7 @@ class AccessoryUndoApiTests(ApiTestCase):
 
     def test_capacity_actual_receipt_metadata_and_full_raw_immutable_proofs_must_match(self):
         self.seed_capacity()
-        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"matt", "shared"}))
+        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"home"}))
         result = {"review": plan, "restored": plan["restored"], "sha256": plan["sha256"], "revision": str(ROW_ID + 1)}
         raw_quantity = copy.deepcopy(plan)
         raw_quantity["source"]["before"]["quantity"] = "99"
@@ -443,7 +471,7 @@ class AccessoryUndoApiTests(ApiTestCase):
             with self.subTest(change=replacement):
                 self.assertIsNone(activity_undo.review_hint(replacement, shown, viewer))
         self.assertIsNone(activity_undo.review_hint(change, {"id": CHANGE_ID + 1}, viewer))
-        with self.identity("user1"):
+        with self.identity("user3"):
             self.assertIsNone(activity_undo.review_hint(change, shown, guard.viewer()))
 
 

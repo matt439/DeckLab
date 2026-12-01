@@ -39,7 +39,7 @@ const HOME_KINDS = ["casual", "commander", "product", "pairing"];   // first par
 const state = {
   profiles: [],           // GET /api/profiles: the visitor's own space's profiles, plus public spaces' by name (E10-S38)
   admins: [],             // GET /api/profiles' admins: their display names only, for "Ask Alex" wording (adminWords)
-  profile: null,          // {id, name, plays_as?, role, space} for this visit
+  profile: null,          // {id, name, role, space, collector} for this visit
   me: null,               // GET /api/me: {profile, name, remote, may}
   may: null,              // what this visitor may change (permissions.summary on the server); see mayDo()
   remote: false,          // over the tunnel: the login picks the profile, and there's no switching
@@ -382,41 +382,19 @@ function ownSpace() {
   return (state.profile && state.profile.space) || HOME_SPACE;
 }
 
-/** What a profile may change, by lib/permissions.py's summary() rules: a fallback for when /api/me doesn't
- * say (an older server, or its answer couldn't be had), since /api/me answers for the profile chosen on the
- * home network as it does for the login over the tunnel. A chosen profile has its own rights wherever it is
- * (admin by role only), and an admin's only in his own space (E10-S29); with nobody chosen, nothing anywhere
- * (only a script on the PC, never this page, may do everything). */
-function deriveMay(profile, remote) {
-  const admin = Boolean(profile) && profile.role === "admin";
-  const sees = Boolean(profile) && seesAccessoriesAs(profile);
+/**
+ * Temporary permissions while /api/me is unavailable. Home collection writes need the
+ * collector flag from the server's roster. Server administration is a separate role.
+ */
+function deriveMay(profile) {
+  const admin = profile?.role === "admin";
   const own = profile ? profile.space || HOME_SPACE : null;
-  const homeAdmin = admin && own === HOME_SPACE;
-  const base = { admin, runs: true, accessories: sees, receipts: homeAdmin, products: homeAdmin, orders: homeAdmin,
-    see_accessories: sees, see_inventory: profile ? inventorySpacesAs(profile) : [],
-    see_home_records: own === HOME_SPACE };
-  if (!own) return { ...base, spaces: [], deck_spaces: [], home_player: null, create: [] };
-  if (own !== HOME_SPACE || admin) {
-    return { ...base, spaces: [own], deck_spaces: [own], home_player: null, create: [{ space: own, player: null }] };
-  }
-  const player = profile.plays_as && profile.plays_as !== "either" ? profile.plays_as : null;
-  return { ...base, spaces: [HOME_SPACE], deck_spaces: [], home_player: player,
-    create: player ? [{ space: HOME_SPACE, player }] : [] };
-}
-
-/** Whether a profile sees any sleeves, deck boxes and playmats (lib/permissions.py's sees_accessories):
- * a home profile does (its own and the shared ones), and so does a person with their own space (Jordan, say:
- * their own, E8-S25). */
-function seesAccessoriesAs(profile) {
-  return true;
-}
-
-/** The spaces whose inventory a profile sees (lib/permissions.py's inventory_spaces): its own space's, an
- * admin's too (E10-S29), so home's collection, tokens, shopping and receipts only for a home profile (Alex,
- * Sam) and Jordan's only for Jordan. deriveMay gives nobody chosen none. */
-function inventorySpacesAs(profile) {
-  if (!profile) return null;
-  return [profile.space || HOME_SPACE];
+  const collector = Boolean(own && (own === HOME_SPACE ? profile.collector === true : own === profile.id));
+  const homeOrders = admin && collector && own === HOME_SPACE;
+  return { admin, runs: true, accessories: collector, receipts: homeOrders, products: homeOrders, orders: homeOrders,
+    see_accessories: collector, see_inventory: own ? [own] : [], see_home_records: own === HOME_SPACE,
+    spaces: collector ? [own] : [], deck_spaces: collector ? [own] : [],
+    create: collector ? [{ space: own, player: null }] : [] };
 }
 
 /** True when the visitor may see a space's collection and tokens (/api/me's "may".see_inventory).
@@ -426,46 +404,16 @@ function seesInventory(space) {
   return !Array.isArray(seen) || seen.includes(space || HOME_SPACE);
 }
 
-/** The owner of a deck's accessories (lib/accessories.py's deck_owner): for a home deck the home profile whose
- * plays_as is its Played by, or "shared" for "either" (and products); for a deck in a person's own space,
- * that person (E8-S25: the profile whose space it is, else the space's id). */
-function accessoryOwnerOf(player, space = HOME_SPACE) {
-  if ((space || HOME_SPACE) !== HOME_SPACE) {
-    const member = state.profiles.find((p) => p.space === space && p.id === space)
-      || state.profiles.find((p) => p.space === space);
-    return member ? member.id : space;
-  }
-  const found = player && player !== "either"
-    ? state.profiles.find((p) => (p.space || HOME_SPACE) === HOME_SPACE && p.plays_as === player) : null;
-  return found ? found.id : "shared";
-}
-
-/** True when owner is a person with their own space (lib/accessories.py's member_owners). */
-function memberOwner(owner) {
-  return state.profiles.some((p) => p.id === owner && (p.space || HOME_SPACE) !== HOME_SPACE);
-}
-
-/** True when a deck of owner may take an accessory row of row.owner: its owner's own, or a shared one for
- * a home deck (a member's deck takes only the member's own: the shared kit is home's, E8-S25). */
-function accessoryUsable(row, owner) {
-  if (row.owner === owner) return true;
-  return (!row.owner || row.owner === "shared") && !memberOwner(owner);
-}
-
-/** True when the visitor may do this (a key of /api/me's "may": admin, accessories, receipts, products,
- * orders, runs, see_accessories). Without an answer yet, nothing is hidden (the server checks every write
- * anyway). see_accessories and accessories are each home profile's own (its accessories and the shared
- * ones), so an admin's "may" doesn't override them (deriveMay and /api/me give them per profile). */
+/** Use the capability supplied for this action, including for an administrator. */
 function mayDo(key) {
   const may = state.may;
   if (!may) return true;
   if (key === "see_accessories") return may.see_accessories !== false;
-  if (key === "accessories") return may.accessories !== false && may.see_accessories !== false;
-  return Boolean(may.admin || may[key]);
+  if (key === "accessories") return may.accessories === true && may.see_accessories !== false;
+  return Boolean(may[key]);
 }
 
-/** True when the visitor may change the collection and tokens of a space: its own space's ("may".spaces),
- * home's for a home member as for an admin (E10-S43); an admin's role opens no other space (E10-S29). */
+/** The spaces in which the current collector can change the collection and tokens. */
 function canEditSpace(space) {
   const may = state.may;
   return !may || (may.spaces || []).includes(space || HOME_SPACE);
@@ -484,15 +432,13 @@ function ownBoxDeck(id) {
 }
 
 /** True when the visitor may change a deck: a library summary, a deck page's summary or an editor view
- * ({space, player, read_only}). Products and pairings are never changed in place. An admin changes every
- * deck of his own space ("may".deck_spaces) and none of another's (E10-S29). */
+ * ({space, read_only}). Products and pairings are never changed in place. Each collector edits the decks of their own space. */
 function canEditDeck(deck) {
   if (!deck || deck.read_only) return false;
   const may = state.may;
   if (!may) return true;
   const space = deck.space || deckSpaceOf(deck.id);
-  if ((may.deck_spaces || []).includes(space)) return true;
-  return space === HOME_SPACE && Boolean(may.home_player) && deck.player === may.home_player;
+  return (may.deck_spaces || []).includes(space);
 }
 
 /** canEditDeck for a deck known only by its id: looked up in the last library answer. */
@@ -502,7 +448,7 @@ function canEditDeckId(id) {
   return deck ? canEditDeck(deck) : false;
 }
 
-/** Where the visitor may add decks: [{space, player}] (player null: any). */
+/** Collection targets from /api/me for creating a deck. */
 function createTargets() {
   const may = state.may;
   if (!may) return spaceList().map((s) => ({ space: s.id, player: null }));

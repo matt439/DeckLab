@@ -39,8 +39,8 @@ class LibraryStartTests(unittest.TestCase):
 
     def test_an_empty_home_offers_the_three_ways_in_order_with_a_line_each(self):
         self.run_js("""
-          for (const [who, query] of [["matt", ""], ["matt", "all=1"], ["user1", ""]]) {
-            as(who, who === "matt" ? MAY.admin : MAY.user1);
+          for (const query of ["", "all=1"]) {
+            as("matt", MAY.admin);
             draw(EMPTY, query);
             const got = ways();
             same(got.map((w) => w[0]), ["Add a precon", "Import cards", "New deck"]);
@@ -52,7 +52,6 @@ class LibraryStartTests(unittest.TestCase):
             assert(box.textContent.includes("There are no decks or cards here yet."));
             // Plain buttons: the head keeps the page's one New deck primary.
             assert(box.querySelectorAll("a").every((a) => a.getAttribute("class") === "btn"));
-            assert(!main.textContent.includes("You don't play any decks yet."));
             assert(!main.textContent.includes("There are no decks yet."));
           }
         """)
@@ -80,7 +79,7 @@ class LibraryStartTests(unittest.TestCase):
           as("user2", { ...MAY.user2, spaces: [], create: [] }); // nothing: the usual empty state
           draw(EMPTY);
           assert.equal(ways(), null);
-          assert(main.querySelector(".empty").textContent.includes("You don't play any decks yet."));
+          assert(main.querySelector(".empty").textContent.includes("There are no decks yet."));
         """)
 
     def test_a_space_with_decks_or_cards_or_a_filter_keeps_the_usual_empty_states(self):
@@ -96,7 +95,8 @@ class LibraryStartTests(unittest.TestCase):
           const hers = deck("commander/giada", "Giada", { kind: "commander", player: "wife", ...counts(0) });
           draw({ ...EMPTY, decks: [hers] });
           assert.equal(ways(), null);
-          assert(main.querySelector(".empty").textContent.includes("You don't play any decks yet."));
+          assert.equal(main.querySelector(".empty"), null);
+          same(titles(), ["Giada"]);
           draw({ ...EMPTY, decks: [hers] }, "all=1&format=casual");
           assert.equal(ways(), null);
           assert(main.querySelector(".empty").textContent.includes("No decks match these filters."));

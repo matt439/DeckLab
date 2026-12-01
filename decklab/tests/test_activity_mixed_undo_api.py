@@ -96,11 +96,14 @@ class MixedUndoApiTests(mixed.ReceiptCase):
         with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}):
             self.refused(404, self.view, change)
 
-    def test_user1_may_undo_a_home_import(self):
+    def test_former_home_profile_cannot_review_or_apply_a_home_import_undo(self):
         change = self.merge()
+        expect = self.view(change)["expect"]
+        writes = len(self.store.writes)
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            answer = self.post(change, profile="user1")
-        self.assertTrue(answer["saved"])
+            self.refused(403, self.view, change)
+            self.refused(403, self.post, change, expect, profile="user1")
+        self.assertEqual(len(self.store.writes), writes)
 
     def test_a_member_cannot_see_or_undo_another_spaces_import(self):
         self.store.snapshot = self.store.snapshot.with_collection("user2", [mixed.CARD])
@@ -110,7 +113,7 @@ class MixedUndoApiTests(mixed.ReceiptCase):
             self.assertTrue(self.post(change, profile="user2")["saved"])
 
     def test_hint_offers_review_for_import_and_receipt_shapes_only(self):
-        profile = {"id": "matt", "name": "Matt", "role": "admin", "space": "home"}
+        profile = {"id": "matt", "name": "Matt", "role": "admin", "space": "home", "collector": True}
         change = self.merge()
         rows = copy.deepcopy(self.store.audit[change])
         listed = {"id": change, "rows": rows, "total": len(rows)}
@@ -123,6 +126,7 @@ class MixedUndoApiTests(mixed.ReceiptCase):
                                                   profile), {"review": True, "kind": "mixed"})
         user1 = {"id": "user1", "name": "User1", "role": "member", "space": "home"}
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
+            self.assertIsNone(activity_undo.review_hint(listed, {"id": change}, user1))
             self.assertIsNone(activity_mixed_undo.hint({"id": receipt, "rows": rows, "total": len(rows)},
                                                        {"id": receipt}, user1))
         other = rows + [{"id": 1, "table": "watchlist_item", "op": "UPDATE", "key": {"id": 1}, "before": {}, "after": {}}]

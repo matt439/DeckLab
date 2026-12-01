@@ -233,14 +233,19 @@ def _read_fields(draft, raw, creating=False, current_archetype=None, current_sle
     allowed = [key for key in decks.EDIT_FIELDS if not (creating and key == "built_version")]
     out = {}
     for key, value in raw.items():
+        # Drafts saved by older clients may carry a home player. Resume their other edits.
+        if key == "player":
+            if value is not None and (draft.space != spaces.HOME or value not in decks.PLAYERS):
+                draft.block("Decks belong to their collection. Remove Played by.", field=key)
+            continue
         if key == "format" and not creating:
             continue            # read-only, echoed back from edit_view (_read_draft checks it's unchanged)
         if key not in allowed:
             raise ApiError(400, f"Unknown field {key!r}; {'a new deck takes' if creating else 'the editor changes'}: "
                                 f"{', '.join(allowed)}")
         where = {"field": key}
-        if key in ("status", "player"):
-            options = decks.STATUSES if key == "status" else decks.PLAYERS
+        if key == "status":
+            options = decks.STATUSES
             if value is not None and value not in options:
                 draft.block(f"{decks.EDIT_FIELDS[key]} must be one of: {', '.join(options)}", **where)
                 continue
@@ -389,14 +394,6 @@ def _read_draft(data, kind, deck=None, source=None, space=None):
             status = draft.fields.get("status") or "idea"
             if draft.fields.get(key) is not None and status not in decks.HOLDER_STATUSES:
                 draft.block(_BUILT_ONLY[key], field=key)
-    if space != spaces.HOME:
-        # A person's deck is theirs by where it lives: no Played by is written there (a value
-        # already in the file may stay). Its sleeves and deck box are its member's own (E8-S25).
-        held = {"player": deck.player} if deck else {}
-        for key, words in _HOME_ONLY.items():
-            value = draft.fields.get(key)
-            if value is not None and value != held.get(key) and not any(b["field"] == key for b in draft.blocks):
-                draft.block(words, field=key)
     return draft
 
 
@@ -414,21 +411,9 @@ _TAKEN_APART = {"sleeves": "Taken apart, a deck's cards go back into storage uns
                             "choose one again in a later save"}
 
 
-# The blocks for fields a deck in a person's space doesn't have (lib/spaces.py). Its sleeves and
-# deck box are its member's own accessories (E8-S25).
-_HOME_ONLY = {
-    "player": "A deck in a person's own space has no Played by: it's theirs by where it's kept"}
-
-
-def _new_fields(draft, kind, profile, space=spaces.HOME):
-    """A new deck's header fields: what the page sent over the defaults
-    (player: the profile's plays_as at home, none in a person's space;
-    status idea and, for Commander, target bracket 2; a null means the
-    default). check_draft and create_deck both use them, so the check
-    before "Create" warns as the create will."""
-    player = (profile or {}).get("plays_as") if space == spaces.HOME else None    # None: a script names nobody
-    fields = {**({"player": player} if player else {}), "status": "idea",
-              **{k: v for k, v in draft.fields.items() if v is not None}}
+def _new_fields(draft, kind):
+    """Apply the same defaults for Check and Create."""
+    fields = {"status": "idea", **{k: v for k, v in draft.fields.items() if v is not None}}
     if kind == "commander":
         fields.setdefault("target_bracket", 2)
     return fields
@@ -500,12 +485,10 @@ def _sleeve_warnings(draft, deck):
             draft.warnings.append("This deck is built: set Sleeves to the colour of its sleeves")
         if not values["deck_box"]:
             return
-    player = draft.fields["player"] if "player" in draft.fields else (deck.player if deck is not None else None)
     try:
         from .accessories import read_kit
         kit = read_kit(deck.deck_id if deck is not None else None,
-                              _built_sections(draft, deck), values=values,
-                              owner=accessories.deck_owner(draft.space, player))
+                       _built_sections(draft, deck), values=values, owner=draft.space)
     except Exception:           # a warning only; the log has the details
         common._log("The other decks' sleeves couldn't be read:\n" + traceback.format_exc())
         return
@@ -530,13 +513,7 @@ def _rule_warnings(draft, deck):
             and (deck is None or assembled.get(deck) is None)):
         draft.warnings.append("This deck is built and has both lists: set Built version to say which one is put "
                               "together (until then its play-now list counts as in use)")
-    # A deck's kit is seen only by those who see its owner's (guard.sees_kit; a member's own, E8-S25):
-    # its stored owner's as well as the draft's, so a draft can't change Played by to have the
-    # stored Sleeves and Deck box (another owner's) resolved for it.
-    player = draft.fields["player"] if "player" in draft.fields else (deck.player if deck is not None else None)
-    sees_stored = deck is None or guard.sees_kit({"space": deck.space, "player": deck.player})
-    if (status in decks.HOLDER_STATUSES and sees_stored
-            and guard.sees_kit({"space": draft.space, "player": player})):
+    if status in decks.HOLDER_STATUSES and guard.sees_kit({"space": draft.space}):
         _sleeve_warnings(draft, deck)
     bracket = None
     try:

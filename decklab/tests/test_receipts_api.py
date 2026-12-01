@@ -36,7 +36,7 @@ class FilesReceiptCase(base.PoolTestCase):
                                    (receipts, "_receipt_today", lambda: "2026-10-08"),
                                    # An admin (receipts are an admin's, by role on the home network too).
                                    (receipts, "_writer", lambda data: {"id": data.get("profile"), "name": "Tester",
-                                                                       "role": "admin"})):
+                                                                       "role": "admin", "collector": True})):
             patcher = mock.patch.object(module, key, value)
             patcher.start()
             self.addCleanup(patcher.stop)

@@ -89,13 +89,13 @@ class LibraryMetadataFiltersTests(_Shelf):
         self.run_js(r'''
           as('matt',MAY.admin);
           const data={...DATA,decks:[deck('casual/mine','Blue Elves',{colors:['U','B'],archetype:'Tempo',status:'built',...counts(0)}),
-            deck('casual/theirs','Other Blue Elves',{colors:['U','B','R'],archetype:'Tempo',player:'wife',status:'built',...counts(0)}),
+            deck('user2/casual/theirs','Other Blue Elves',{colors:['U','B','R'],archetype:'Tempo',space:'user2',status:'built',...counts(0)}),
             deck('casual/wrong','Wrong Blue Elves',{colors:['U'],archetype:'Tempo',status:'built',...counts(0)}),
             deck('product/fixture/blue','Blue Elves (Fixture)',{colors:['U','B'],archetype:null,status:null,player:null,...counts(0)})]};
           const f={q:'blue elves',color:'UB',archetype:'tempo',format:'casual',status:'built',readiness:'ready'};
           same(filtered(data,{...f,all:false}),['Blue Elves']);same(filtered(data,f),['Blue Elves','Other Blue Elves']);
           drawLibrary(data,{...libraryFilters(new URLSearchParams()),...f});
-          assert(main.textContent.includes('1 deck played only by someone else is hidden.'));
+          assert(main.textContent.includes('1 deck from other collections is hidden.'));
           assert.equal(libVisibleProducts(data,{color:'UB',q:'blue'}).length,1);
           assert.equal(libVisibleProducts(data,{color:'UB',archetype:'tempo'}).length,0);
           assert.equal(libVisibleProducts(data,{color:'UB',status:'built'}).length,0);

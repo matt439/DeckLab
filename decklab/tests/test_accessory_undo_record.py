@@ -10,7 +10,6 @@ from decklab.lib.inventory import accessory_undo as undo, changes, files, model,
 from decklab.tests import accessory_undo_support as support, household_config
 
 KINDS = ("sleeves", "deck_box", "playmat")
-CATEGORY_SETS = (("owner", "kind"), ("owner", "quantity"), ("kind", "quantity"), ("owner", "kind", "quantity"))
 PRODUCT = b"deck,section,name,quantity,finish,set,collector_number\nFixture,deck,Forest,60,nonfoil,fdn,272\n"
 
 
@@ -21,14 +20,12 @@ class AccessoryRecordUndoTests(unittest.TestCase):
         self.addCleanup(inventory.use(self.store))
         self.seed()
 
-    def seed(self, categories=("owner", "kind", "quantity"), *, current_kind="sleeves", historical_kind="deck_box",
-             current_owner="shared", historical_owner="matt", zero=False, mixed=False):
-        new = support.row(kind=current_kind, owner=current_owner if "owner" in categories else "matt",
+    def seed(self, categories=("kind", "quantity"), *, current_kind="sleeves", historical_kind="deck_box",
+             zero=False, mixed=False):
+        new = support.row(kind=current_kind, owner="home",
                           quantity="1" if zero and "quantity" in categories else "0" if zero else "100",
                           capacity="100" if current_kind == "deck_box" else "")
         old = dict(new)
-        if "owner" in categories:
-            old["owner"] = historical_owner
         if "kind" in categories:
             old.update(kind=historical_kind, capacity="100" if historical_kind == "deck_box" else "")
         if "quantity" in categories:
@@ -37,10 +34,10 @@ class AccessoryRecordUndoTests(unittest.TestCase):
             old.update(name="Historical <b>literal</b> name", notes="Historical fixture note", link="https://example.com/former")
             if old["kind"] == "deck_box":
                 old["capacity"] = "60"
-        rows = [new, support.row(id="b-sleeves", owner="shared", image="", crop=""),
-                support.row(id="c-box", owner="shared", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
+        rows = [new, support.row(id="b-sleeves", owner="home", image="", crop=""),
+                support.row(id="c-box", owner="home", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
                 support.row(id="d-playmat", kind="playmat", quantity="1", image="", crop=""),
-                support.row(id="z-hidden", owner="user1", image="", crop="")]
+                support.row(id="z-hidden", owner="user2", image="", crop="")]
         snapshot = support.build_snapshot(rows)
         deck = snapshot.deck("casual/fixture")
         self.store.snapshot = snapshot.with_deck(replace(deck, text=deck.text.replace("- **Sleeves:** a-sleeves\n", "")))
@@ -57,39 +54,33 @@ class AccessoryRecordUndoTests(unittest.TestCase):
 
     def deck(self, status="built", headers=""):
         stored = self.store.snapshot.deck("casual/fixture")
-        text = ("# Synthetic holder\n\n- **Format:** Casual 60-card, 1v1\n- **Played by:** user\n"
+        text = ("# Synthetic holder\n\n- **Format:** Casual 60-card, 1v1\n"
                 f"- **Status:** {status}\n- **Built version:** target\n{headers}\n## Decklist\n\n```\n60 Forest\n```\n")
         self.store.snapshot = self.store.snapshot.with_deck(replace(stored, text=text))
 
-    def test_four_category_sets_owner_directions_kind_pairs_and_zero_counts_restore_whole_sorted_records(self):
-        for categories in CATEGORY_SETS:
-            pairs = itertools.permutations(KINDS, 2) if "kind" in categories else ((kind, kind) for kind in KINDS)
-            for current_kind, historical_kind in pairs:
-                owners = (("shared", "matt"), ("matt", "shared")) if "owner" in categories else (("matt", "matt"),)
-                for current_owner, historical_owner in owners:
-                    for zero in (False, True):
-                        new, old = self.seed(categories, current_kind=current_kind, historical_kind=historical_kind,
-                            current_owner=current_owner, historical_owner=historical_owner, zero=zero)
-                        before, original = self.store.snapshot, copy.deepcopy(self.store.audit)
-                        with self.subTest(categories=categories, kinds=(current_kind, historical_kind), owner=current_owner, zero=zero):
-                            plan, after = self.review()
-                            self.assertEqual(undo.update_action(old, new), "accessory_record_update")
-                            self.assertEqual(plan["action"], "accessory_record_update")
-                            self.assertIs(plan["record_confirmation_required"], True)
-                            self.assertEqual(plan["current"], undo.stock_meta(new))
-                            self.assertEqual(plan["restored"], undo.stock_meta(old))
-                            self.assertEqual(len(plan["restored"]), 11)
-                            changed = [field for field in ("owner", "kind", "quantity", *undo.FIELDS) if old[field] != new[field]]
-                            self.assertEqual(plan["fields"], [{"field": field, "before": new[field], "after": old[field]} for field in changed])
-                            expected = sorted([old if row["id"] == "a-sleeves" else row for row in undo.raw_rows(before)], key=rules.accessory_sort_key)
-                            self.assertEqual(undo.raw_rows(after), expected)
-                            self.assertEqual({row["id"]: row for row in expected if row["id"] != "a-sleeves"},
-                                             {row["id"]: row for row in undo.raw_rows(before) if row["id"] != "a-sleeves"})
-                            if "kind" in categories:
-                                self.assertNotEqual([row["id"] for row in undo.raw_rows(before)], [row["id"] for row in expected])
-                            self.assertEqual(after.replace(accessories=before.accessories), before)
-                            self.assertEqual(undo.verify_saved(before, after, plan, support.actual_source(plan))["restored"], undo.stock_meta(old))
-                            self.assertEqual((self.store.snapshot, self.store.audit), (before, original))
+    def test_all_kind_pairs_and_zero_counts_restore_whole_sorted_records(self):
+        for current_kind, historical_kind in itertools.permutations(KINDS, 2):
+            for zero in (False, True):
+                new, old = self.seed(current_kind=current_kind, historical_kind=historical_kind, zero=zero)
+                before, original = self.store.snapshot, copy.deepcopy(self.store.audit)
+                with self.subTest(kinds=(current_kind, historical_kind), zero=zero):
+                    plan, after = self.review()
+                    self.assertEqual(undo.update_action(old, new), "accessory_record_update")
+                    self.assertEqual(plan["action"], "accessory_record_update")
+                    self.assertIs(plan["record_confirmation_required"], True)
+                    self.assertEqual(plan["current"], undo.stock_meta(new))
+                    self.assertEqual(plan["restored"], undo.stock_meta(old))
+                    self.assertEqual(len(plan["restored"]), 11)
+                    changed = [field for field in ("owner", "kind", "quantity", *undo.FIELDS) if old[field] != new[field]]
+                    self.assertEqual(plan["fields"], [{"field": field, "before": new[field], "after": old[field]} for field in changed])
+                    expected = sorted([old if row["id"] == "a-sleeves" else row for row in undo.raw_rows(before)], key=rules.accessory_sort_key)
+                    self.assertEqual(undo.raw_rows(after), expected)
+                    self.assertEqual({row["id"]: row for row in expected if row["id"] != "a-sleeves"},
+                                     {row["id"]: row for row in undo.raw_rows(before) if row["id"] != "a-sleeves"})
+                    self.assertNotEqual([row["id"] for row in undo.raw_rows(before)], [row["id"] for row in expected])
+                    self.assertEqual(after.replace(accessories=before.accessories), before)
+                    self.assertEqual(undo.verify_saved(before, after, plan, support.actual_source(plan))["restored"], undo.stock_meta(old))
+                    self.assertEqual((self.store.snapshot, self.store.audit), (before, original))
 
     def test_mixed_recorded_details_keep_the_current_crop_photo_and_all_non_accessory_data(self):
         new, old = self.seed(mixed=True)
@@ -97,7 +88,7 @@ class AccessoryRecordUndoTests(unittest.TestCase):
         with mock.patch.object(accessory_fetch, "fetch", side_effect=AssertionError("No URL fetch")), \
                 mock.patch.object(inventory, "image", side_effect=AssertionError("No image bytes")):
             plan, after = self.review()
-        self.assertEqual([field["field"] for field in plan["fields"]], ["owner", "kind", "quantity", "name", "notes", "link", "capacity"])
+        self.assertEqual([field["field"] for field in plan["fields"]], ["kind", "quantity", "name", "notes", "link", "capacity"])
         self.assertEqual((new["image"], new["crop"]), (old["image"], old["crop"]))
         self.assertEqual(after.accessory_images, before.accessory_images)
         self.assertEqual(after.decks, before.decks)
@@ -106,7 +97,7 @@ class AccessoryRecordUndoTests(unittest.TestCase):
 
     def test_record_action_cardinality_cannot_replace_zero_or_one_category_protocols(self):
         for categories, action in (((), "accessory_update"), (("quantity",), "accessory_stock_update"),
-                                   (("owner",), "accessory_owner_update"), (("kind",), "accessory_kind_update")):
+                                   (("kind",), "accessory_kind_update")):
             self.seed(categories, mixed=True)
             plan, _ = self.review()
             with self.subTest(categories=categories):
@@ -126,23 +117,12 @@ class AccessoryRecordUndoTests(unittest.TestCase):
             elif mode == "duplicate":
                 self.store.audit[support.CHANGE_ID].append(copy.deepcopy(source))
             else:
-                source["before"].update(owner="user1", name="Private fixture", kind=object())
+                source["before"].update(owner="user2", name="Private fixture", kind=object())
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user2"
             with self.subTest(mode=mode), mock.patch.object(undo, "raw_row", side_effect=AssertionError("No private proof")), \
                     self.assertRaises(undo.UndoMissing):
                 self.review()
-
-    def test_script_still_requires_exact_shared_configured_home_owner_pair(self):
-        for current, historical in (("matt", "user1"), ("shared", "user2"), ("user2", "shared"),
-                                    ("shared", "orphan"), ("orphan", "shared")):
-            self.seed(current_owner=current, historical_owner=historical)
-            with self.subTest(current=current, historical=historical), self.assertRaises(undo.UndoUnsupported):
-                self.review(None)
-        self.seed(current_owner="shared", historical_owner="user1")
-        remaining = [profile for profile in household_config.PROFILES if profile["id"] != "user1"]
-        with mock.patch.object(profiles, "read", return_value=remaining), self.assertRaises(undo.UndoUnsupported):
-            self.review(None)
 
     def test_source_cells_are_canonical_and_identity_image_and_crop_remain_immutable(self):
         for side in ("before", "after"):
@@ -158,16 +138,15 @@ class AccessoryRecordUndoTests(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(undo.UndoUnsupported):
                 self.review()
 
-    def test_compound_quantity_corrections_require_strict_unused_proof_even_without_kind_change(self):
-        for categories in CATEGORY_SETS:
-            for status in ("idea", "building", "built"):
-                for field in ("Sleeves", "Deck box"):
-                    self.seed(categories)
-                    self.deck(status, f"- **{field}:** \ta-sleeves \t\n")
-                    with self.subTest(categories=categories, status=status, field=field), self.assertRaises(undo.UndoConflict):
-                        self.review()
+    def test_kind_and_quantity_corrections_require_strict_unused_proof(self):
+        for status in ("idea", "building", "built"):
+            for field in ("Sleeves", "Deck box"):
+                self.seed()
+                self.deck(status, f"- **{field}:** \ta-sleeves \t\n")
+                with self.subTest(status=status, field=field), self.assertRaises(undo.UndoConflict):
+                    self.review()
         for headers in ("- **Sleeves:** b-sleeves\n- **sleeves:** \n", "- **Sleeves:** red\n"):
-            self.seed(("owner", "quantity"))
+            self.seed()
             self.deck("idea", headers)
             with self.subTest(headers=headers), self.assertRaises(undo.UndoConflict):
                 self.review()

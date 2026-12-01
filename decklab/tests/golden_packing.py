@@ -39,6 +39,38 @@ FACE_KEYS = {"name", "mana_cost", "type_line", "oracle_text", "colors", "power",
              "img", "img_small"}
 
 
+def collection_ownership(expected):
+    """Update recorded pre-conversion expectations. Current reader output compares in full."""
+    def home_holder(row):
+        if (isinstance(row, dict) and row.get("holder") and row["holder"].split("/", 1)[0] in ("casual", "commander", "product", "pairing")
+                and row.get("owner") in ("shared", "matt", "user1")):
+            row["owner"] = "home"
+
+    def summary(row):
+        if isinstance(row, dict) and row.get("id"):
+            row.pop("player", None)
+            home_holder(row.get("kit"))
+
+    for mine in [expected, *(expected.get("by_viewer") or {}).values()]:
+        for key in ("list_decks", "beginner_box_pairings"):
+            for row in mine.get(key, []):
+                summary(row)
+        for row in mine.get("decks_index", {}).get("decks", []):
+            summary(row)
+        for view in mine.get("deck_view", {}).values():
+            if isinstance(view, dict):
+                summary(view.get("summary"))
+        for plan in mine.get("assembly", {}).values():
+            for deck in plan.get("decks", []):
+                home_holder(deck.get("kit"))
+        accessories = mine.get("accessories", {})
+        for row in accessories.get("scan", {}).get("found", []):
+            home_holder(row)
+        for holders in accessories.get("holders", {}).get("holders", {}).values():
+            for row in holders:
+                home_holder(row)
+
+
 def _hash(value):
     return isinstance(value, str) and SHA.fullmatch(value) is not None
 

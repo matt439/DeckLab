@@ -265,7 +265,7 @@ class ApplyEditTests(unittest.TestCase):
         for path in FIXTURE_FILES:
             with self.subTest(path.stem):
                 deck = decks.read_deck_file(path)
-                fields = {"status": deck.status, "player": deck.player, "archetype": deck.get_field("Archetype"),
+                fields = {"status": deck.status, "archetype": deck.get_field("Archetype"),
                           "built_version": deck.built_version, "target_bracket": deck.target_bracket}
                 if deck.kind != "commander":
                     fields.pop("target_bracket")
@@ -319,9 +319,10 @@ class ApplyEditTests(unittest.TestCase):
     def test_fields_keep_their_extra_words(self):
         deck = read("casual/gruul-ramp")
         self.assertTrue(deck.get_field("Played by").startswith("either. Suits"))
-        self.assertEqual(decks.apply_edit(deck, fields={"player": "either"}), {"decklist": False, "fields": []})
-        decks.apply_edit(deck, fields={"player": "wife", "archetype": deck.get_field("Archetype") + " "})
-        self.assertTrue(deck.get_field("Played by").startswith("wife. Suits"))
+        with self.assertRaisesRegex(ValueError, "unknown field"):
+            decks.apply_edit(deck, fields={"player": "wife"})
+        decks.apply_edit(deck, fields={"archetype": deck.get_field("Archetype") + " "})
+        self.assertTrue(deck.get_field("Played by").startswith("either. Suits"))
         self.assertEqual(decks.apply_edit(deck, fields={"archetype": "Big green"})["fields"], ["archetype"])
         self.assertEqual(deck.get_field("Archetype"), "Big green")
 

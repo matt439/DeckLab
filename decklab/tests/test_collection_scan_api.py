@@ -115,10 +115,9 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(self.writes, [])
 
     def test_only_the_space_s_own_people_may_scan_into_it(self):
-        # As the Collection page's edits: User1 scans into home's, a member only into their own, and Matt,
-        # an admin, not into a member's. Each refusal is the hidden collection's words, before OCR runs.
+        # Only the collector may scan into a collection. Each refusal precedes OCR.
         with self.as_("user1"):
-            self.assertTrue(self.scan(profile="user1")["ok"])
+            self.assertApiError(403, self.scan, profile="user1")
         with self.as_("user2"):
             error = self.assertApiError(403, self.scan, "home", "user2")
             self.assertEqual(error.message, "That collection isn't public.")
@@ -127,7 +126,7 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertApiError(403, self.scan, "user2", "matt", contains="That collection isn't public.")
         with self.as_("user2"):
             self.assertApiError(403, self.scan, "user2", "user3")       # not as someone else
-        self.assertEqual(len(self.read), 1)
+        self.assertEqual(self.read, [])
         self.assertEqual(self.writes, [])
 
     def test_an_engine_that_cant_read_is_a_plain_sentence_and_no_proposals(self):

@@ -13,7 +13,7 @@ from decklab.tests.test_inventory_contract import CLAUDE, FIXTURE_PROFILES, MATT
 
 OLD, NEW = "casual/old-title", "casual/new-title"
 TEXT = ("\ufeff# Old title\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** built\n"
-        "- **Played by:** user\n- **Built version:** target\n- **Sleeves:** old red\n"
+        "- **Built version:** target\n- **Sleeves:** old red\n"
         "- **Deck box:** old box\n\n## Decklist\n\n```\nDeck\n60 Island\n\nSideboard\n1 Opt\n```\n\n"
         "## Notes\n\nDo not rewrite  this prose.\n")
 
@@ -291,11 +291,11 @@ class RenameDatabaseTests(db_support.DbTestCase):
                          [(3, "D"), (2, "M"), (1, "A")])
 
     def test_retirement_restoration_starts_fresh_packing_epoch_and_next_rename_advances(self):
-        from decklab.lib import access
+        from decklab.lib import access, profiles
         from decklab.lib.api import guard, retirement, settings
         first, second = "casual/lifecycle-a", "casual/lifecycle-b"
         text = ("# Lifecycle a\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** idea\n"
-                "- **Played by:** user\n\n## Decklist\n\n```\nDeck\n60 Island\n```\n")
+                "\n## Decklist\n\n```\nDeck\n60 Island\n```\n")
         created, _ = self.backend.apply(inventory.Op("deck.create", {"space": "home", "kind": "casual",
                                       "slug": "lifecycle-a", "text": text, "owners": None}), MATT, "Create lifecycle fixture")
         self.assertEqual(created.deck(first).rename_version, 0)
@@ -303,9 +303,10 @@ class RenameDatabaseTests(db_support.DbTestCase):
         renamed = self.apply_rename("Lifecycle a", second)
         self.assertEqual(renamed.deck(first).rename_version, 2)
         held = renamed.deck(first)
-        with inventory.use(self.backend), mock.patch.object(guard, "viewer", return_value=FIXTURE_PROFILES[0]), \
+        roster = profiles.parse(FIXTURE_PROFILES)
+        with inventory.use(self.backend), mock.patch.object(guard, "viewer", return_value=roster[0]), \
                 mock.patch.object(access, "viewer", return_value="matt"), \
-                mock.patch.object(settings, "_config_profiles", return_value=FIXTURE_PROFILES):
+                mock.patch.object(settings, "_config_profiles", return_value=roster):
             answer = retirement.retire_deck(json.dumps({"profile": "matt", "id": first,
                 "sha256": held.sha256, "revision": held.revision, "reason": "Retire lifecycle fixture."}).encode())
             self.assertTrue(answer["retired"])

@@ -252,11 +252,11 @@ class ShoppingInteractionTests(unittest.TestCase):
           assert.equal(decks[1].querySelector(".shop-deck-shortage").textContent, "62 missing");
           assert(decks[0].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
           assert(!decks[1].querySelector(".shop-deck-cover").querySelector(".deck-swatch"));
-          assert(decks[1].textContent.includes("Matt"));
+          assert(decks[1].textContent.includes("Commander"));
           assert.equal(decks[1].querySelector(".chips"), null);
           assert(!decks[1].textContent.includes("on the way"));
           assert.equal(decks[0].querySelector(".chips").textContent, "2 on the way");
-          assert(decks[0].textContent.includes("Either of you"));
+          assert(decks[0].textContent.includes("60-card"));
           assert.equal(main.querySelectorAll(".status-crit").length, 0);
           // The long-term plan is a visible section, grouped by deck, 12 rows then "Show all".
           clear(main);

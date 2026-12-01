@@ -13,16 +13,14 @@ selection. Products stay tiles in both.
 
 Decks are grouped by whose they are: the home decks first, then each person's (their own space, lib/spaces.py),
 by name, in a part that folds away; within each, Commander then 60-card (kind "casual"). Products (sealed decks, read only)
-come last, folded until opened (remembered on this device). The filters (whose decks, format, status,
+come last, folded until opened (remembered on this device). The filters (collection, format, status,
 colour identity, archetype, availability) and the sort (Ready first, Recently changed, Strongest vs popular
 decks, Name) are kept in the address; on a phone they're
-behind a "Filter" sheet. Title search stays in sight, with its query in the address too. "Mine" is the
-decks Played by the visitor at home, or a person's own decks.
+behind a "Filter" sheet. Title search stays in sight, with its query in the address too. The collection switch appears when other collections have visible decks.
 
 Loaded after core.js, whose helpers (el, load, state, deckHref, pairingId, warningsBox, ...) it uses, and
 library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-tables.js (the Tables out
-of date list, libTablesPanel), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(), and its deckPlayerWords() names who
-plays each deck. Nothing here runs at load.
+of date list, libTablesPanel), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(). Nothing here runs at load.
 */
 "use strict";
 
@@ -231,10 +229,10 @@ function drawLibrary(data, filters) {
     filters[key] = value; redraw();
   };
   const setMany = (values) => { if (!view.current?.()) return; Object.assign(filters, values); redraw(); };
-  const who = state.profile;
-  const mine = el("button", { type: "button", text: `${who.name}'s decks`,
+  const otherCollections = data.decks.some(d => !isMyDeck(d));
+  const mine = el("button", { type: "button", text: "My collection",
     onclick: () => set("all", false) });
-  const all = el("button", { type: "button", text: "All decks", onclick: () => set("all", true) });
+  const all = el("button", { type: "button", text: "All collections", onclick: () => set("all", true) });
   const choices = libChoices(false, data, filters);
   const selects = choices.map(([key, label, entries]) =>
     libSelect(`filter-${key}`, label, entries, filters[key], (value) => set(key, value)));
@@ -317,7 +315,7 @@ function drawLibrary(data, filters) {
     libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)
     titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
-      el("div", { class: "segmented", role: "group", "aria-label": "Whose decks" }, mine, all),
+      otherCollections ? el("div", { class: "segmented", role: "group", "aria-label": "Collections" }, mine, all) : null,
       el("div", { class: "lib-selects" }, selects, boxCutoff.node),
       el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore)),
     picking,
@@ -391,12 +389,9 @@ function libOpenFilterSheet(view, data, filters, set, setMany, syncAddress) {
   return owner.sheet;
 }
 
-/** Whether a deck is the visitor's: in their own space for a person; at home, Played by them or by either. */
+/** All decks in the viewer's collection, including records with a former player assignment. */
 function isMyDeck(d) {
-  const who = state.profile;
-  const space = d.space || deckSpaceOf(d.id);
-  if (ownSpace() !== HOME_SPACE) return space === ownSpace();
-  return space === HOME_SPACE && (d.player === "either" || (Boolean(who.plays_as) && d.player === who.plays_as));
+  return (d.space || deckSpaceOf(d.id)) === ownSpace();
 }
 
 /** "#/new", with the space when the visitor adds decks somewhere other than home (their own space first). */
@@ -529,7 +524,7 @@ function personGroup(space, decks, ctx) {
     open: ctx.searching || local.get(key) !== "1",
     ontoggle: () => { if (!ctx.searching) local.set(key, part.open ? "0" : "1"); } },
     el("summary", {}, el("h2", {}, `${spaceName(space)}'s decks`, el("span", { class: "count", text: `(${decks.length})` }))),
-    kindGroups(decks, "h3", { ...ctx, person: true }));
+    kindGroups(decks, "h3", ctx));
   return part;
 }
 
@@ -591,11 +586,10 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
   const checkIssue = libBoxCheckIssue(data, filters);
   if (checkIssue.text) results.append(el("p", { class: "box box-info lib-box-check-guidance", role: "status", text: checkIssue.text }));
   if (showProducts) counts.push(plural(products.length, "product deck"));
-  const othersWords = ownSpace() === HOME_SPACE ? "played only by someone else" : "of other people";
   if (counts.length || hiddenOthers) {
     results.append(el("p", { class: "result-count", role: "status" },
       counts.length ? `Showing ${counts.join(" and ")}.` : "",
-      hiddenOthers ? `${counts.length ? " " : ""}${plural(hiddenOthers, "deck")} ${othersWords} ${hiddenOthers === 1 ? "is" : "are"} hidden.` : ""));
+      hiddenOthers ? `${counts.length ? " " : ""}${plural(hiddenOthers, "deck")} from other collections ${hiddenOthers === 1 ? "is" : "are"} hidden.` : ""));
   }
 
   // Home first, then each person's decks by name. With only home decks shown, no extra heading.
@@ -610,8 +604,7 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
     .sort((a, b) => spaceName(a).localeCompare(spaceName(b)));
   if (!people.length || (people.length === 1 && !home.length)) {
     // One part only (home's decks, or one person's own): no heading for it; the filter row says whose.
-    add(results, kindGroups(home.length || !people.length ? home : bySpace.get(people[0]), "h2",
-      { ...ctx, person: !home.length && people.length > 0 }));
+    add(results, kindGroups(home.length || !people.length ? home : bySpace.get(people[0]), "h2", ctx));
   } else {
     if (home.length) {
       results.append(el("section", { class: "space-group space-home", "data-space": HOME_SPACE, "aria-label": "Home decks" },
@@ -639,8 +632,8 @@ function drawLibraryResults(target, data, filters, view = {}, redraw = null) {
     if (start) results.append(start);
     else results.append(checkIssue.blocking
       ? emptyBox("No decks shown.", reset("Clear the check-date filter", { box_check: "", checked_before: "" }), { live: true })
-      : chosen || !filters.all
-        ? emptyBox(chosen ? "No decks match these filters." : "You don't play any decks yet.",
+      : chosen || !filters.all && data.decks.some(d => !isMyDeck(d))
+        ? emptyBox(chosen ? "No decks match these filters." : "Your collection has no decks yet.",
           reset("Show every deck", { all: true, format: "", status: "", color: "", archetype: "", readiness: "", box_check: "", checked_before: "", q: "" }),
           { live: Boolean(chosen) })
         : emptyBox("There are no decks yet.", createTargets().length ? el("a", { class: "btn", href: newDeckHref(), text: "New deck" }) : null));
@@ -756,11 +749,9 @@ function deckOwnedExtra(d) {
   return status("plain", owned.waiting ? `${listName("owned")} once ${num(owned.waiting)} arrive` : `${listName("owned")} covered now`);
 }
 
-/** The tile's one meta line: who plays it (home decks; "Either" for a deck either of you plays), its size and
- * Commander bracket. */
-function deckMeta(d, person) {
+/** The deck size and Commander bracket for library tiles and rows. */
+function deckMeta(d) {
   const parts = [];
-  if (!d.read_only && !person) parts.push(d.player === "either" ? "Either" : deckPlayerWords(d));
   if (d.card_count) parts.push(d.sideboard_count ? `${num(d.card_count)} + ${num(d.sideboard_count)} sideboard` : plural(d.card_count, "card"));
   if (d.target_bracket) parts.push(`Bracket ${d.target_bracket}`);
   // Each fact stays on one line ("Bracket 2", "60 + 15 sideboard"), and a wrapped line never starts with a "·"
@@ -796,7 +787,7 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
       d.error ? el("span", { class: "deck-error", text: `Can't be read: ${d.error}` })
         : ready.chip ? el("span", { class: "deck-missing" }, ready.chip) : null,
       libBoxMismatch(d),
-      compact ? null : deckMeta(d, ctx.person),
+      compact ? null : deckMeta(d),
       deckStatusPill(d),
       d.assembled && "missing" in d
         ? el("span", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
@@ -855,7 +846,7 @@ function deckRow(d, ctx) {
     el("span", { class: "deck-row-main" },
       el("span", { class: "deck-row-title" }, el("span", { class: "deck-title", text: d.title }),
         colours ? colours.pips(16, { cls: "deck-pips" }) : null),
-      deckMeta(d, ctx.person)),
+      deckMeta(d)),
     strength ? el("span", { class: "lib-row-strength" }, libStrengthResult(d)) : null,
     el("span", { class: "deck-row-end" }, owned, chip, libBoxMismatch(d)),
     strength ? null : deckRowForge(d)];
@@ -870,8 +861,8 @@ function deckRow(d, ctx) {
     } }, body);
 }
 
-/** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status, who plays
- * it, its owned bar, what's missing, tokens and kit. Edit deck (the pane's one primary, for a deck the visitor
+/** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status,
+ * its owned bar, what's missing, tokens and kit. Edit deck (the pane's one primary, for a deck the visitor
  * may change) and Open deck sit with the identity before the supporting evidence. */
 function libDetail(d, ctx) {
   const colours = libColours(d);
@@ -888,7 +879,7 @@ function libDetail(d, ctx) {
       el("div", { class: "lib-detail-body" },
        el("div", { class: "lib-detail-main" },
         el("h2", { class: "lib-detail-title", text: d.title }),
-        el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d, ctx.person)),
+        el("div", { class: "lib-detail-chips" }, deckStatusPill(d, true), deckMeta(d)),
         el("div", { class: "actions lib-detail-actions" },
           el("a", { class: "btn btn-primary", href: open, text: "Open deck" }), edit),
         !d.error && ctx.sort === "popular" ? libDetailGauntlet(d, true) : null,

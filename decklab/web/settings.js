@@ -52,8 +52,105 @@ function showTerminology() {
     el("section", { class: "panel", "aria-labelledby": "help-game-history" },
       el("h2", { id: "help-game-history", text: "Game history" }),
       el("p", { text: "Save a copy of the recorded duels, Commander pods and sideboard plans you can see." }),
-      gameHistoryDownload())]);
+      gameHistoryDownload()), state.profile ? recoverDeckDrafts() : null,
+    state.profile && ownSpace() === HOME_SPACE ? originalKitNotesDownload() : null]);
   afterRender();
+}
+
+function originalKitNotesDownload() {
+  const profile = state.profile.id;
+  return el("section", { class: "panel", "aria-labelledby": "help-kit-notes" },
+    el("h2", { id: "help-kit-notes", text: "Your original accessory notes" }),
+    el("p", { text: "Download notes on accessories that belonged to you before the household kit was combined." }),
+    viewerDownload("Download accessory notes (JSON)", "Accessory notes",
+      `/api/accessories/original-notes?profile=${encodeURIComponent(profile)}`, data => {
+        if (data.version !== 1 || data.profile !== profile || !Array.isArray(data.notes)) {
+          throw new Error("Reopen Help under the account that owned the accessories.");
+        }
+        if (!data.notes.length) return "No original accessory notes were found for this account.";
+        downloadJsonFile(data, "decklab-accessory-notes.json");
+        return "Download requested.";
+      }));
+}
+
+/** Read a kept draft and the matching device draft under the same profile used by the editor. */
+function recoverDeckDrafts() {
+  const profile = state.profile, space = ownSpace(), token = routeToken, hash = location.hash;
+  const panel = el("section", { class: "panel", "aria-labelledby": "help-drafts" },
+    el("h2", { id: "help-drafts", text: "Your deck drafts" }),
+    el("p", { text: "Recover your unsaved card lists and notes, including drafts for decks you can no longer edit." }));
+  const open = el("button", { type: "button", class: "btn btn-quiet", text: "Recover a deck draft", onclick: choose });
+  panel.append(open);
+  const current = () => state.profile === profile && routeToken === token && location.hash === hash && panel.isConnected;
+  async function choose() {
+    if (!current() || !open.isConnected) return;
+    open.remove();
+    const kind = el("select", {}, [
+      ["scratch", "New deck from scratch"], ["target", "Changes to a Planned list"],
+      ["owned", "Changes to an Alternative list"], ["copy", "New deck copied from a deck"]
+    ].map(([value, text]) => el("option", { value, text })));
+    kind.value = "scratch";
+    const names = el("datalist", { id: "draft-deck-names" });
+    const deck = el("input", { type: "text", list: "draft-deck-names", placeholder: "Choose a deck or paste its Deck Lab link" });
+    const which = el("label", { class: "field", hidden: true }, "Original deck", deck);
+    const message = el("p", { class: "sub", role: "status" });
+    const download = el("button", { type: "button", class: "btn", text: "Download draft (JSON)", onclick: recover });
+    const changed = () => {
+      which.hidden = kind.value === "scratch";
+      message.textContent = "";
+    };
+    kind.addEventListener("change", changed);
+    deck.addEventListener("input", changed);
+    panel.append(el("label", { class: "field" }, "Draft to recover", kind), which, names, download, message);
+    kind.focus();
+    // Suggestions are optional. A pasted link works for a pairing or an older source too.
+    try {
+      const library = await api("/api/decks");
+      if (current()) for (const d of library.decks) names.append(el("option", { value: d.id, label: d.title }));
+    } catch (_) { /* The profile-scoped draft endpoint checks the selected source on download. */ }
+
+    async function recover() {
+      if (!current() || download.disabled) return;
+      const mode = kind.value, input = deck.value.trim();
+      let id = input;
+      const fragment = input.indexOf("#/");
+      if (fragment >= 0) {
+        const query = new URLSearchParams(input.slice(fragment + 2).split("?")[1] || "");
+        id = addressDeckId(query.get("id") || query.get("from"));
+      }
+      if (mode !== "scratch" && !id) { message.textContent = "Choose the original deck or paste its link."; return; }
+      const ed = mode === "copy" || mode === "scratch"
+        ? { profile: profile.id, mode: "new", space, from: mode === "copy" ? id : null }
+        : { profile: profile.id, mode: "edit", id, version: mode };
+      const at = keptDraftAt(ed);
+      kind.disabled = deck.disabled = download.disabled = true;
+      message.textContent = "Reading your draft…";
+      try {
+        const answer = await api(at.read);
+        if (!current()) return;
+        if (answer.profile !== profile.id) throw new Error("Reopen Help under the account that made the draft.");
+        const matches = ed.mode === "edit" ? (answer.id === ed.id || answer.requested_id === ed.id && answer.aliases?.includes(ed.id))
+          && answer.version === ed.version
+          : answer.space === space && (answer.source || null) === ed.from;
+        if (!matches || typeof answer.available !== "boolean") throw new Error("The draft response could not be verified.");
+        const device = readDraft(ed.mode === "edit" ? {...ed, id: answer.id} : ed), kept = answer.draft || null;
+        const older = ed.mode === "edit" ? (answer.aliases || []).map(id => ({id, device: readDraft({...ed, id})}))
+          .filter(row => row.device) : [];
+        if (!device && !kept && !older.length) {
+          message.textContent = "No draft was found for this choice. A device-only draft is on the browser where you edited it.";
+          return;
+        }
+        downloadJsonFile({ format_version: 1, profile: profile.id, ...at.body, ...(ed.mode === "edit" ? {id: answer.id} : {}),
+          device, kept, ...(older.length ? {earlier_addresses: older} : {}) }, "decklab-deck-draft.json");
+        message.textContent = "Draft downloaded.";
+      } catch (error) {
+        if (current()) message.textContent = `Couldn't recover this draft. ${error.message}`;
+      } finally {
+        if (current()) kind.disabled = deck.disabled = download.disabled = false;
+      }
+    }
+  }
+  return panel;
 }
 
 function settingsGroup(part, title, panels) {

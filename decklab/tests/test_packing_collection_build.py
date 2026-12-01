@@ -25,7 +25,7 @@ class PackingCollectionBuildTests(PreparationCase):
         store = MemoryStore()
         self.addCleanup(state.use(store))
         self.write("accessories.csv", ",".join(accessories.FIELDS) + "\n"
-                   "home-box,deck_box,shared,UG,Home,black,1,100,,,,,\n"
+                   "home-box,deck_box,home,UG,Home,black,1,100,,,,,\n"
                    "member-box,deck_box,user2,UG,Member,blue,1,100,,,,,\n")
         (self.magic / "people/user2/decks/casual").mkdir(parents=True)
         for space, prefix in (("home", ""), ("user2", "people/user2/")):

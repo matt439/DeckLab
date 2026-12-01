@@ -29,7 +29,7 @@ class ProductKitApiTests(ApiTestCase):
     def test_whole_source_hint_and_preview_only_show_reviewed_kit_facts(self):
         rows = self.store.undo_audit_batch(fixture.CID)
         change = {"id": fixture.CID, "rows": rows, "total": 2}
-        self.assertEqual(activity_undo.review_hint(change, {"id": fixture.CID}, {"id": "matt", "space": "home", "role": "admin"}),
+        self.assertEqual(activity_undo.review_hint(change, {"id": fixture.CID}, api.guard.viewer()),
                          {"review": True, "kind": "product_kit"})
         value = self.view()
         self.assertEqual(set(value), {"available", "id", "kind", "action", "label", "expect", "row_count", "rows", "kit_confirmation_required"})
@@ -39,10 +39,10 @@ class ProductKitApiTests(ApiTestCase):
         self.assertNotIn("Keep alpha", json.dumps(value))
         self.assertIsNone(api.hint({**change, "more": 1}, {"id": fixture.CID}, {"id": "matt", "space": "home"}))
 
-    def test_home_partner_can_review_and_apply_shared_kit_as_one_inverse(self):
-        with self.identity("user1"):
+    def test_home_collector_can_review_and_apply_kit_as_one_inverse(self):
+        with self.identity("matt"):
             preview = self.view()
-            result = api.apply(json.dumps({"profile": "user1", "id": fixture.CID, "expect": preview["expect"], "confirm_kit": True}))
+            result = api.apply(json.dumps({"profile": "matt", "id": fixture.CID, "expect": preview["expect"], "confirm_kit": True}))
         self.assertIs(result["saved"], True)
         self.assertEqual(result["rows"], preview["rows"])
         self.assertEqual(len(self.store.writes), 1)

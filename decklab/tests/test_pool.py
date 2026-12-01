@@ -59,7 +59,7 @@ def tearDownModule():
 def deck_md(title, status, target, owned=None, table="", built_version=None, note=""):
     """A minimal deck file; target/owned are decklist text ending in a newline."""
     built = f"- **Built version:** {built_version}\n" if built_version else ""
-    text = (f"# {title}\n\n- **Format:** Casual 60-card, 1v1\n- **Played by:** either\n"
+    text = (f"# {title}\n\n- **Format:** Casual 60-card, 1v1\n"
             f"- **Status:** {status}\n{built}\n## Decklist\n\n```\n{target}```\n")
     if table:
         note = f"{note}\n\n" if note else ""

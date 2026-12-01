@@ -1,10 +1,10 @@
-"""Arrival notices (E6-S19): after a receipt, tell each home player which of their decks it
+"""Arrival notices (E6-S19): after a receipt, tell the home collector which decks it
 brought missing cards for, on their next visit.
 
-    found = arrivals.supplied(before, after, ("wife", "either"))  # {home deck id: cards it was brought}
+    found = arrivals.supplied(before, after)  # {home deck id: cards it was brought}
     told = arrivals.record(before, after, "2026-10-07-shop-a", "2026-10-09", actor)
-    arrivals.notices("user1")               # [{id, order, received_on, decks: [[id, cards]], more}]
-    arrivals.dismiss("user1", ["qwertyuiop:1f2e..."], actor, "User1")
+    arrivals.notices("matt")               # [{id, order, received_on, decks: [[id, cards]], more}]
+    arrivals.dismiss("matt", ["qwertyuiop:1f2e..."], actor, "Matt")
 
 Both receipt paths call record() after their change is saved: the Receipts page's apply
 (api/receipts.py) and `python -m decklab.db receive --apply` (db/inv_receive.py). It never
@@ -14,12 +14,10 @@ What a deck was brought: for each card of a home deck's planned list (pool.owned
 basic lands left out), the copies here and free for it (owned, less those on the way and those
 other built decks hold, at most what it needs) after the receipt, less before it. A deck the
 receipt gave nothing to gets no notice, so a built deck whose cards were all here already never
-does. Only home's Casual and Commander decks (they have a Played by), each told to the home
-profiles whose plays_as is its Played by; an "either" deck to every home player. Within one
-player's notice a received copy is counted once: each card's copies that came (the collection's
-copies after the receipt, less before) are dealt to that player's decks in turn, built decks
-first, then by deck id, so three unbuilt decks wanting the one Lightning Bolt that came show
-"1 card" for the first of them only, and the notice never says more cards came than did.
+does. The collector gets one notice for the entire collection's Casual and Commander decks.
+A received copy is counted once. Each card's copies that came (the collection's copies after the
+receipt, less before) are dealt to those decks in turn, built decks first, then by deck id.
+If three decks need the same Lightning Bolt, one arriving copy counts for the first.
 
 The notices are kept in each profile's own settings (the state store's profile_setting, no
 migration). Each receipt's notice has its own random group, so two receipts saved at once (the
@@ -38,13 +36,12 @@ import re
 import secrets
 import time
 
-from decklab.lib import state
+from decklab.lib import profiles, state
 
 KEY = re.compile(r"arrival_([a-z]{10})_([a-z])")
 MAX_NOTICES = 8
 MAX_PARTS = 6
 KINDS = ("casual", "commander")
-PLAYERS = ("user", "wife", "either")
 MAX_VALUE = 200                     # state.rules.MAX_SETTING
 MAX_ORDER = 60                      # characters of the order id kept (it's only shown)
 
@@ -61,14 +58,14 @@ def _here(row):
 
 
 def _home_decks():
-    """{deck id: (player, built)} of home's Casual and Commander decks with a Played by, from current();
+    """{deck id: built} of home's Casual and Commander decks, from current();
     never a trial deck (E3-S39: a precon not bought, which no delivery is for)."""
     from decklab.lib import decks, spaces
     out = {}
     for summary in decks.list_decks():
         if (summary.get("space") == spaces.HOME and summary.get("kind") in KINDS and not summary.get("error")
-                and summary.get("player") in PLAYERS and not summary.get("trial")):
-            out[summary["id"]] = (summary["player"], summary.get("status") == "built")
+                and not summary.get("trial")):
+            out[summary["id"]] = summary.get("status") == "built"
     return out
 
 
@@ -90,7 +87,7 @@ def _counts(deck_ids):
 
 
 def _gains(before, after):
-    """({deck id: (player, built, {card name: copies gained})}, {card name: copies that came}) for
+    """({deck id: (built, {card name: copies gained})}, {card name: copies that came}) for
     the home decks the change from before to after gave cards to."""
     from decklab.lib import inventory
     with inventory.pinned(after):
@@ -105,19 +102,19 @@ def _gains(before, after):
         gained = {name: copies - was[deck_id].get(name, 0) for name, copies in cards.items()
                   if copies > was[deck_id].get(name, 0)}
         if gained:
-            gains[deck_id] = decks[deck_id] + (gained,)
+            gains[deck_id] = (decks[deck_id], gained)
     came = {name: copies - there.get(name, 0) for name, copies in here.items() if copies > there.get(name, 0)}
     return gains, came
 
 
-def _deal(gains, came, players):
-    """{deck id: cards} for the decks played by one of players: each card's copies that came dealt
+def _deal(gains, came):
+    """{deck id: cards} for the collection: each card's copies that came dealt
     to them in turn (built decks first, then by id), so no copy is counted twice."""
     left = dict(came)
     out = {}
-    for deck_id in sorted((d for d in gains if gains[d][0] in players), key=lambda d: (not gains[d][1], d)):
+    for deck_id in sorted(gains, key=lambda d: (not gains[d][0], d)):
         cards = 0
-        for name, copies in sorted(gains[deck_id][2].items()):
+        for name, copies in sorted(gains[deck_id][1].items()):
             given = min(copies, left.get(name, 0))
             left[name] = left.get(name, 0) - given
             cards += given
@@ -126,18 +123,9 @@ def _deal(gains, came, players):
     return dict(sorted(out.items()))
 
 
-def supplied(before, after, players=PLAYERS):
-    """{home deck id: cards} that the change from before to after brought the decks played by one
-    of players (see the module docstring), each at least 1, in deck id order."""
-    gains, came = _gains(before, after)
-    return _deal(gains, came, players)
-
-
-def _players():
-    """[(profile id, name, plays_as)] of the home profiles with a plays_as (config.json)."""
-    from decklab.lib import permissions, profiles
-    return [(p["id"], p["name"], p["plays_as"]) for p in profiles.read()
-            if (p.get("space") or permissions.HOME) == permissions.HOME and p.get("plays_as") in ("user", "wife")]
+def supplied(before, after):
+    """Received cards allocated across eligible home decks, in deck id order."""
+    return _deal(*_gains(before, after))
 
 
 def _dump(data):
@@ -173,47 +161,40 @@ def _groups(saved):
 
 
 def record(before, after, order, received_on, actor, *, log=None):
-    """After a saved receipt (before, after: the inventory snapshots it ran on and saved), keep a
-    notice for each home player with a deck it supplied. Returns {profile id: {"name", "decks":
-    [[deck id, cards]]}} of the notices kept. Never raises: what goes wrong is passed to log (a
-    function of one line of text) and the rest goes ahead."""
+    """Keep one notice in the home collector's settings after a saved receipt."""
     say = log or (lambda text: None)
     try:
-        players = _players()
-    except (OSError, ValueError):       # no readable config.json: nobody to tell (as on a fresh clone)
+        collector = profiles.home_collector(profiles.read())
+    except (OSError, ValueError):
         return {}
-    if not players:
+    if collector is None:
         return {}
     try:
-        gains, came = _gains(before, after)
-    except Exception as e:      # noqa: BLE001 - a notice never stops the receipt it follows
+        mine = [[deck_id, cards] for deck_id, cards in supplied(before, after).items()]
+    except Exception as e:      # a courtesy notice must never fail an already saved receipt
         say(f"Arrival notices weren't worked out: {e}")
         return {}
-    told = {}
-    at = int(time.time())
-    for profile_id, name, plays_as in players:
-        mine = [[deck_id, cards] for deck_id, cards in _deal(gains, came, (plays_as, "either")).items()]
-        if not mine:
-            continue
-        try:
-            store = state.store()
-            groups = _groups(store.settings(profile_id))
-            # The newest MAX_NOTICES - 1 stay, with this one; a group is random, so a receipt saved
-            # meanwhile writes other keys, never these.
-            old = sorted(groups, key=lambda group: ((_parse(groups[group].get("a")) or {}).get("t", 0), group))
-            changes = {f"arrival_{group}_{part}": None for group in old[:max(len(old) - MAX_NOTICES + 1, 0)]
-                       for part in groups[group]}
-            group = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(10))
-            for part, value in zip("abcdefghijklmnopqrstuvwxyz", _values(order, received_on, mine, at)):
-                changes[f"arrival_{group}_{part}"] = value
-            store.settings_put(profile_id, changes, actor,
-                               f"Arrival notice for {name}: order {order} brought cards for "
-                               f"{len(mine)} deck{'s' if len(mine) != 1 else ''}")
-        except Exception as e:  # noqa: BLE001 - as above
-            say(f"{name}'s arrival notice wasn't kept: {e}")
-            continue
-        told[profile_id] = {"name": name, "decks": mine}
-    return told
+    if not mine:
+        return {}
+    profile_id, name = collector["id"], collector["name"]
+    try:
+        store = state.store()
+        groups = _groups(store.settings(profile_id))
+        # The newest MAX_NOTICES - 1 stay, with this one; a group is random, so a receipt saved
+        # meanwhile writes other keys, never these.
+        old = sorted(groups, key=lambda group: ((_parse(groups[group].get("a")) or {}).get("t", 0), group))
+        changes = {f"arrival_{group}_{part}": None for group in old[:max(len(old) - MAX_NOTICES + 1, 0)]
+                   for part in groups[group]}
+        group = "".join(secrets.choice("abcdefghijklmnopqrstuvwxyz") for _ in range(10))
+        for part, value in zip("abcdefghijklmnopqrstuvwxyz", _values(order, received_on, mine, int(time.time()))):
+            changes[f"arrival_{group}_{part}"] = value
+        store.settings_put(profile_id, changes, actor,
+                           f"Arrival notice for {name}: order {order} brought cards for "
+                           f"{len(mine)} deck{'s' if len(mine) != 1 else ''}")
+    except Exception as e:  # noqa: BLE001 - as above
+        say(f"{name}'s arrival notice wasn't kept: {e}")
+        return {}
+    return {profile_id: {"name": name, "decks": mine}}
 
 
 def _decks(items):

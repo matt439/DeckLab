@@ -178,12 +178,13 @@ class LoanApiTests(support.CollectionEditTestCase):
             download = ce.download_view("user2")
         self.assertNotIn("PRIVATE", str(download))
 
-    def test_home_member_can_record_a_loan_and_return_in_the_shared_space(self):
+    def test_home_collector_can_record_a_loan_and_return_it(self):
         _write(self.box.magic / "collection.csv", support.USER2)
         supply = pool.Pool(Counter({"Llanowar Elves": 2}), {}, [], space="home")
         with mock.patch.object(ops_loans.pool, "for_space", return_value=supply):
-            made = self.lend(profile="user1", space="home")
+            self.assertApiError(403, self.lend, profile="user1", space="home")
+            made = self.lend(profile="matt", space="home")
         self.assertTrue(made["ok"])
-        result = self.call(loans.return_loan, "user1", space="home", loan_id=made["loan"]["id"], returned_on="2026-11-12")
+        result = self.call(loans.return_loan, "matt", space="home", loan_id=made["loan"]["id"], returned_on="2026-11-12")
         self.assertTrue(result["ok"])
         self.assertEqual(len(self.writes), 2)

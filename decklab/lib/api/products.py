@@ -60,6 +60,8 @@ def _intact(row):
 
 def _kit(snapshot, row, owners, activating=False):
     """Old private accessory references never become readable through product metadata."""
+    if not accessories.visible(accessories.HOME, owners):
+        return None, KIT_PRIVATE
     values = {field: row.text(field).strip() or None for field in accessories.HOLDER_FIELDS}
     if not any(values.values()):
         return values, None
@@ -69,13 +71,12 @@ def _kit(snapshot, row, owners, activating=False):
         return None, "The product's kit cannot be checked until the accessories list can be read."
     for value in values.values():
         accessory = listed.rows_by_id.get(value)
-        if accessory is not None and not accessories.visible(accessory["owner"], owners):
+        if accessory is not None and accessory["owner"] != accessories.HOME:
             return None, KIT_PRIVATE
     if activating:
         for field, value in values.items():
             accessory = listed.rows_by_id.get(value)
-            if accessory is not None and (accessory["kind"] != field
-                                         or not accessories.usable(accessory["owner"], accessories.SHARED)):
+            if accessory is not None and accessory["kind"] != field:
                 return values, KIT_UNUSABLE
     return values, None
 
@@ -89,7 +90,7 @@ def _details(snapshot, stem, profile):
         has_decks = orders._deck_lines(product) is not None
     except inventory.Invalid as error:
         list_error = _public(error)
-    kit, kit_error = _kit(snapshot, row, guard.accessory_owners(profile), activating=_intact(row) != "yes")
+    kit, kit_error = _kit(snapshot, row, guard.accessory_readers(profile), activating=_intact(row) != "yes")
     why = None
     try:
         guard.require(profile, "products.edit")

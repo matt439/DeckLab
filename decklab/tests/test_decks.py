@@ -340,10 +340,10 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual({i for i in ids if not i.startswith("product/")}, EXPECTED_DECKS)
 
         gruul = by_id["casual/gruul-ramp"]
-        self.assertEqual((gruul["title"], gruul["kind"], gruul["player"], gruul["status"], gruul["built_version"],
+        self.assertEqual((gruul["title"], gruul["kind"], gruul["status"], gruul["built_version"],
                           gruul["read_only"], gruul["card_count"], gruul["sideboard_count"], gruul["versions"],
                           gruul["source"]),
-                         ("Gruul Ramp", "casual", "either", "idea", None, False, 60, 6, ["target", "owned"],
+                         ("Gruul Ramp", "casual", "idea", None, False, 60, 6, ["target", "owned"],
                           "casual/gruul-ramp"))
         self.assertEqual(by_id["commander/giada-angels"]["target_bracket"], 2)
 
@@ -473,8 +473,9 @@ class LibraryTests(unittest.TestCase):
         self.assertIn("error", by_id["casual/broken"])
         self.assertEqual(by_id["casual/broken"]["versions"], [])
         hand = by_id["casual/hand-edited"]
-        self.assertEqual((hand["player"], hand["status"], hand["versions"], hand["card_count"]),
-                         ("wife", "building", ["target"], 13))
+        self.assertNotIn("player", hand)
+        self.assertEqual((hand["status"], hand["versions"], hand["card_count"]),
+                         ("building", ["target"], 13))
 
     def test_find_summary_and_engine_kind(self):
         # Milestone 7: the deck-id helpers api, forge, goldfish, stats and pool each had a copy of.

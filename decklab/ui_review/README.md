@@ -74,6 +74,7 @@ python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
 python scripts/ui_review.py --suite assembly-counters
 python scripts/ui_review.py --suite packing-checklist --strict-console
+python scripts/ui_review.py --suite draft-recovery --strict-console
 python scripts/ui_review.py --suite precon-bonus
 python scripts/ui_review.py --suite first-use --smoke --strict-console
 python scripts/ui_review.py --suite member-tools --smoke --strict-console
@@ -88,6 +89,9 @@ python scripts/ui_review.py --smoke --suite capture --strict-console
 python scripts/ui_review.py --output C:/Temp/decklab-ui-review-01
 python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Application/chrome.exe"
 ```
+
+The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
+downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
 
 The opt-in `phone-workflows` suite exercises Deck Cards, packing, simulation estimates
 and the game history download at 393px in light and 320px in dark, including
@@ -337,6 +341,7 @@ member identity transport are fixtures, not measured games or authentication.
   kit assignments, build confirmation and take-apart on its temporary inventory.
   It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
   context and reserving and releasing the chosen card at home and in a personal collection.
+  Each collector opens their own deck box in Sleeves & boxes and checks its quantity and capacity.
   Both collectors review the source, destination and recorded printing of a transfer,
   confirm it and check the same copy in its new box. Their Card list and Storage map show
   the current over-capacity container. Headless print media checks the card-size deck

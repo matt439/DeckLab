@@ -10,7 +10,7 @@ from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 from decklab.tests.test_tokens import HEADER, REAL_TOKENS
 
 
-PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user"}]
+PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "collector": True}]
 LIST = "Deck\n1 Hornet Queen\n1 Court of Grace\n"
 TABLE = "| Hornet Queen | 1 | 0 | 1 | | | |\n| Court of Grace | 1 | 0 | 1 | | | |\n"
 

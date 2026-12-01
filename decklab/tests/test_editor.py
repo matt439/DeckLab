@@ -131,12 +131,12 @@ class EditViewTests(EditorTestCase):
                          ("casual/gruul-test", "casual", "Gruul Test", True, None))
         self.assertEqual(view["source"], "casual/gruul-test")      # the deck's id, never a file
         self.assertEqual(view["sha256"], self.sha("casual/gruul-test"))
-        self.assertEqual(view["fields"], {"format": "Casual 60-card, 1v1", "status": "building", "player": "either",
+        self.assertEqual(view["fields"], {"format": "Casual 60-card, 1v1", "status": "building",
                                           "archetype": None, "built_version": None, "target_bracket": None,
                                           "sleeves": None, "deck_box": None})
         self.assertEqual(view["accessories"], {"sleeves": [], "deck_box": []})
-        self.assertEqual(view["field_text"]["Played by"], "either")
-        self.assertEqual(view["editable_fields"], ["status", "player", "archetype", "sleeves", "deck_box"])    # building: kit offered
+        self.assertNotIn("Played by", view["field_text"])
+        self.assertEqual(view["editable_fields"], ["status", "archetype", "sleeves", "deck_box"])    # building: kit offered
         self.assertEqual(view["sections"], ["Deck", "Sideboard"])
         self.assertEqual(lines(view["lists"]["owned"]), [(4, "Llanowar Elves", "fdn", "227", "nonfoil")])
         self.assertEqual(view["lists"]["target"]["Deck"][0]["card"]["name"], "Llanowar Elves")
@@ -147,7 +147,7 @@ class EditViewTests(EditorTestCase):
     def test_a_commander_deck_and_a_stale_table(self):
         view = api.edit_view("commander/elf-commander")
         self.assertEqual(view["sections"], ["Commander", "Deck", "Sideboard"])
-        self.assertEqual(view["editable_fields"], ["status", "player", "archetype", "target_bracket"])
+        self.assertEqual(view["editable_fields"], ["status", "archetype", "target_bracket"])
         self.assertEqual((view["fields"]["target_bracket"], view["lists"]["owned"]), (2, None))
         # The bracket picker's names come from stats.BRACKETS.
         self.assertEqual([(b["number"], b["name"]) for b in view["brackets"]][:3],
@@ -441,7 +441,7 @@ class SaveTests(EditorTestCase):
         self.assertEqual((answer["changed"], answer["marked"]), (True, None))
         text = self.text("casual/table-test")
         self.assertNotIn("Decklist changed", text)
-        self.assertIn("- **Played by:** either\n- **Status:** built\n\nSome prose", text)
+        self.assertIn("- **Played by:** wife\n- **Status:** built\n\nSome prose", text)
         self.assertEqual(answer["table"]["rewritten"], True)            # a save rewrites the table
 
     def test_fields_keep_the_words_after_them_and_brackets_get_their_name(self):
@@ -542,14 +542,14 @@ class ConflictTests(EditorTestCase):
 
     def test_another_save(self):
         view = api.edit_view("casual/table-test")
-        self.save("casual/table-test", fields={"status": "built"}, profile="user1")
+        self.save("casual/table-test", fields={"status": "built"})
         error = self.assertApiError(409, api.save_deck, self.body(
             id="casual/table-test", sha256=view["sha256"], fields={"status": "idea"}))
         self.assertEqual(error.message, "Table Test changed after you opened it: it was saved again since. Your "
                                         "changes weren't saved.")
         self.assertEqual(error.extra["conflict"], {"reason": "changed", "by": None, "deck_lab": False, "when": None,
                                                    "subject": None})
-        self.assertIn("- **Status:** built", self.text("casual/table-test"))       # User1's save stands
+        self.assertIn("- **Status:** built", self.text("casual/table-test"))       # the other save stands
 
     def test_a_change_between_reading_and_saving(self):
         # The deck changes after the save read it, before the operation stores it: the operation's
@@ -580,7 +580,7 @@ class CreateTests(EditorTestCase):
         return api.create_deck(self.body(profile, **data))
 
     def test_from_scratch(self):
-        answer = self.create("user1", title="  Lórien   Elves ", kind="casual",
+        answer = self.create("matt", title="  Lórien   Elves ", kind="casual",
                              fields={"archetype": "Elf ramp"},
                              lists={"target": {"Deck": [{"qty": 4, "name": "llanowar elves"},
                                                         {"qty": 20, "name": "Forest"}]}})
@@ -589,7 +589,7 @@ class CreateTests(EditorTestCase):
         text = self.text("casual/lorien-elves")
         self.assertTrue(text.startswith(
             "# Lórien Elves\n\n- **Format:** Casual 60-card, 1v1\n- **Archetype:** Elf ramp\n"
-            "- **Played by:** wife\n- **Status:** idea\n\n## Decklist\n\n```\nDeck\n4 Llanowar Elves (FDN) 227\n"
+            "- **Status:** idea\n\n## Decklist\n\n```\nDeck\n4 Llanowar Elves (FDN) 227\n"
             "20 Forest\n```\n\n## Owned vs needed\n\nPrices are **estimates in AUD**: Scryfall's cheapest paper "
             "non-foil printing (USD), converted at 1 USD = 2.0 AUD (ECB rate of 2026-09-28), pulled 2026-09-28.\n\n"
             "| Card | Need |"), text[:600])
@@ -604,7 +604,7 @@ class CreateTests(EditorTestCase):
         self.create(title="Ghalta Stompy", kind="commander",
                     lists={"target": {"Commander": [{"qty": 1, "name": "Ghalta, Primal Hunger"}]}})
         text = self.text("commander/ghalta-stompy")
-        self.assertIn("- **Format:** Commander (100 cards)\n- **Played by:** user\n- **Status:** idea\n"
+        self.assertIn("- **Format:** Commander (100 cards)\n- **Status:** idea\n"
                       "- **Target bracket:** 2 (Core)\n", text)
         self.assertIn("Commander\n1 Ghalta, Primal Hunger (RIX) 130\n", text)
 
@@ -770,7 +770,7 @@ class PersonSpaceTests(EditorTestCase):
     def test_profiles_carry_role_and_space_but_never_emails(self):
         listed = api.profiles()["profiles"]
         self.assertEqual(listed[2], {"id": "user2", "name": "User2", "plays_as": None, "role": "member",
-                                     "space": "user2"})
+                                     "space": "user2", "collector": True})
         self.assertNotIn("example.com", json.dumps(listed))
 
     def test_a_new_deck_in_a_person_space(self):

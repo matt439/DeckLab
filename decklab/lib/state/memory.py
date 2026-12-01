@@ -102,6 +102,7 @@ class MemoryStore:
         self._visibility_when = None
         self._clock = time.monotonic
         self._changes = []          # the audit trail, oldest first
+        self._original_kit_notes = {}  # fixture copies of the notes archived by migration 0033
         self._batch = None          # the open batch()'s rows, or None
         if mode is not None:
             self._seeded_mode = {"mode": rules.mode(mode), "by": None, "by_id": None, "since": None}
@@ -854,6 +855,11 @@ class MemoryStore:
         with self._lock:
             self._check()
             return rules.activity_page(fetch, before, limit, visible)
+
+    def original_kit_notes(self, profile_id):
+        with self._lock:
+            self._check()
+            return _copy(self._original_kit_notes.get(profile_id, []))
 
     def changes(self):
         """The whole audit trail, oldest first (copies): for tests."""

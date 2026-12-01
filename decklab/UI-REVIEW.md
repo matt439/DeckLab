@@ -322,7 +322,7 @@ This is your PLAN.md request. It could go straight after WP1 if you want it firs
 - A Notes tab with a textarea for the prose, and a "Mark write-up as current" button that removes the "Decklist changed" line.
 - Paste a list: Add or Replace, with a diff.
 - Undo history for every change, Ctrl+Z.
-- New deck: Title and Format only (plus Whose deck for an admin), with no size warning until the list has cards; "Start from a paste / a precon / another deck"; the two-column layout.
+- New deck: Title and Format in the collector’s own space, with no size warning until the list has cards; "Start from a paste / a precon / another deck"; the two-column layout.
 - The printings sheet as an image grid, with Move and Remove at the bottom.
 - Most hint text removed.
 - iPad (if you agree): allow any pointer from 1000 px (`editor.js:68-70`). Phone: a Quick edit (steppers, a search sheet, printing, status).

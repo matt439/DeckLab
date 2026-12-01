@@ -56,7 +56,7 @@ class DiceApiTests(permission_tests.PermissionTestCase):
             self.assertEqual(error.message, "That collection isn't public.")      # names no one
 
     def test_writing_needs_tokens_edit_on_the_space(self):
-        self.check(lambda p: self.save(p, action="add", sha256=None, row=D20), {"matt", "user1", "local", "script"})
+        self.check(lambda p: self.save(p, action="add", sha256=None, row=D20), {"matt", "script"})
         self.check(lambda p: self.save(p, space="user2", action="add", sha256=None, row=POISON), {"user2"})
 
     def test_add_edit_conflict_and_remove(self):

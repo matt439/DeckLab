@@ -80,9 +80,9 @@ class TradeTests(TradeApiTestCase):
         # Matt is an admin, but User2's collection isn't his to change (or see).
         self.assertApiError(403, self.trade, ct.preview_trade, "user2", "matt", sha256="0" * 64)
         self.assertApiError(403, self.trade, ct.save_trade, "user2", "matt", sha256="0" * 64)
-        # User1 records home's trades, as she edits home's collection.
+        # The second home profile can no longer record trades.
         with self.as_("user1"):
-            self.assertTrue(self.trade(ct.save_trade, profile="user1")["ok"])
+            self.assertApiError(403, self.trade, ct.save_trade, profile="user1")
 
     def test_a_stale_sha_is_409_with_the_rows_now(self):
         for function in (ct.preview_trade, ct.save_trade):

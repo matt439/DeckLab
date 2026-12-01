@@ -87,18 +87,6 @@ async function changeTheme(theme) {
 
 // ---------------------------------------------------------------- profiles
 
-function playerWords(player) {
-  if (player === "either") return state.profiles.filter((p) => p.plays_as).map((p) => p.name).join(" or ") || "Either";
-  const profile = state.profiles.find((p) => p.plays_as && p.plays_as === player);
-  return profile ? profile.name : ({user: "First player", wife: "Second player"}[player] || player || "Not set");
-}
-
-/** Who plays a deck, in words: a person's deck is theirs (it has no Played by of its own unless written). */
-function deckPlayerWords(deck) {
-  const space = deck.space || deckSpaceOf(deck.id);
-  return space !== HOME_SPACE && !deck.player ? spaceName(space) : playerWords(deck.player);
-}
-
 /** Keep a GET /api/profiles answer: the profiles this visitor may see and the admins' names (E10-S38). */
 function keepRoster(roster) {
   state.profiles = Array.isArray(roster && roster.profiles) ? roster.profiles : [];
@@ -108,7 +96,7 @@ function keepRoster(roster) {
 /** The profiles "Who are you?" offers on the home network: the home's only. Everyone else signs in
  * through decklab.example.com, from the home Wi-Fi too; the server refuses their names here (403). */
 function homeProfiles() {
-  return state.profiles.filter((p) => (p.space || HOME_SPACE) === HOME_SPACE);
+  return state.profiles.filter((p) => p.space === HOME_SPACE);
 }
 
 /** Every global sheet family closes before leaving its page or profile, in the existing order. */
@@ -217,40 +205,49 @@ function backFromAway() {
 
 /** Download the current viewer’s permitted records from Help or the home profile chooser. */
 function gameHistoryDownload() {
+  return viewerDownload(state.profile ? "Download game history (JSON)" : "Download public game history (JSON)",
+    "Game history", "/api/play/download", data => {
+      if (data.version !== 1 || ![data.games, data.pods, data.sideboards, data.warnings].every(Array.isArray)) {
+        throw new Error("The server returned an unrecognized game history file.");
+      }
+      downloadJsonFile(data, "decklab-game-history.json");
+      return data.warnings.length ? "Download requested. Some records could not be included. See the warnings in the file."
+        : "Download requested.";
+    });
+}
+
+function viewerDownload(label, title, path, receive) {
   const profile = state.profile, token = routeToken, hash = location.hash;
   const message = el("span", { class: "sub", role: "status" });
-  const button = el("button", { class: "btn btn-quiet", type: "button",
-    text: profile ? "Download game history (JSON)" : "Download public game history (JSON)", onclick: download });
+  const button = el("button", { class: "btn btn-quiet", type: "button", text: label, onclick: download });
   const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
   async function download() {
     if (button.disabled || !current()) return;
     button.disabled = true;
-    message.textContent = "Preparing game history…";
+    message.textContent = `Reading ${title.toLowerCase()}…`;
     try {
-      const data = await api("/api/play/download");
-      if (!current()) return;
-      if (data.version !== 1 || ![data.games, data.pods, data.sideboards, data.warnings].every(Array.isArray)) {
-        throw new Error("The server returned an unrecognized game history file.");
-      }
-      const file = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(file);
-      const link = el("a", { href: url, download: "decklab-game-history.json" });
-      try {
-        document.body.append(link);
-        link.click();
-      } finally {
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
-      }
-      message.textContent = data.warnings.length ? "Download requested. Some records could not be included. See the warnings in the file."
-        : "Download requested.";
+      const data = await api(path);
+      if (current()) message.textContent = receive(data);
     } catch (error) {
-      if (current()) message.textContent = `Game history couldn't be downloaded. ${error.message}`;
+      if (current()) message.textContent = `${title} couldn't be downloaded. ${error.message}`;
     } finally {
       if (current()) button.disabled = false;
     }
   }
   return el("div", {}, button, message);
+}
+
+function downloadJsonFile(data, filename) {
+  const file = new Blob([JSON.stringify(data, null, 2) + "\n"], { type: "application/json;charset=utf-8" });
+  const url = URL.createObjectURL(file);
+  const link = el("a", { href: url, download: filename });
+  try {
+    document.body.append(link);
+    link.click();
+  } finally {
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 }
 
 function drawWho() {
@@ -264,7 +261,9 @@ function drawWho() {
   const main = clear($("#main"));
   main.append(el("section", { class: "who", "aria-labelledby": "who-title" },
     el("h1", { id: "who-title", text: "Who are you?" }),
-    el("p", { text: "Pick your name. The library opens on your decks, and your theme comes with you." }),
+    el("p", { text: ordered.length > 1
+      ? "Choose the collector to manage the household’s cards and decks. Use your own account for private records."
+      : "Choose your account to open Deck Lab." }),
     el("div", { class: "who-buttons" }, ordered.map((p) => el("button", {
       type: "button", class: "who-button", onclick: () => chooseProfile(p) },
       // Each person keeps one colour (from their place in config.json), whoever was last.
@@ -272,7 +271,7 @@ function drawWho() {
         text: p.name.slice(0, 1).toUpperCase() }),
       el("span", {},
         el("span", { class: "who-name", text: p.name }),
-        el("span", { class: "who-sub", text: p.id === last ? "Last time on this device" : "Tap to continue" }))))),
+        el("span", { class: "who-sub", text: p.collector ? "Household collector" : "Personal records" }))))),
     ordered.length ? null : emptyBox("No one has been added to Deck Lab yet. Profiles come from "
       + "decklab/config.json on the server PC; copy decklab/config.example.json and follow SELF-HOSTING.md step 4."),
     gameHistoryDownload()));

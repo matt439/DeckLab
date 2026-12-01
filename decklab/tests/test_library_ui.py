@@ -63,6 +63,7 @@ class LibraryShelfTests(_Shelf):
           as("matt", MAY.admin);
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           const gruul = tile("Gruul");
+          assert.equal(main.querySelector('[aria-label="Collections"]'), null);
           assert.equal(gruul.tag, "a");
           assert.equal(gruul.querySelectorAll("a").length, 0);             // nothing nested: the tile is the link
           assert.equal(gruul.querySelector(".deck-cover-img").getAttribute("src"), "/img/fdn/1/art_crop");
@@ -89,9 +90,9 @@ class LibraryShelfTests(_Shelf):
           assert.equal(tile("Otters").querySelector(".deck-status").textContent, "Building");
           // The format line is gone (the group says it); one meta line instead.
           assert(!gruul.textContent.includes("Casual 60-card"));
-          assert.equal(gruul.querySelector(".deck-meta").textContent, "Matt · 60 cards");
-          // Each fact whole, its dot in front (a wrapped line's first dot is clipped by CSS); "Either" for both of you.
-          same(gruul.querySelector(".deck-meta").querySelectorAll(".fact").map((f) => f.textContent), ["Matt", " · 60 cards"]);
+          assert.equal(gruul.querySelector(".deck-meta").textContent, "60 cards");
+          // The tile shows the card count without a player label.
+          same(gruul.querySelector(".deck-meta").querySelectorAll(".fact").map((f) => f.textContent), ["60 cards"]);
           // The tile has one availability result. Its full breakdown stays on the deck.
           same(gruul.querySelectorAll(".status").map(s => s.textContent), ["All counted cards here"]);
           assert.equal(main.querySelector(".deck-owned"), null);
@@ -101,7 +102,7 @@ class LibraryShelfTests(_Shelf):
           same(otters.querySelectorAll(".status").map(s => s.textContent), ["8 missing from records"]);
           assert.equal(otters.getAttribute("href"), deckHref("casual/otters") + "&tab=cards&filter=missing");
           assert.equal(tile("Angels").querySelector(".status").textContent, "All counted cards here");
-          assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "Either · 60 cards");
+          assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "60 cards");
           assert.equal(tile("Giada").querySelector(".status").textContent, "3 missing from records");
           assert(!main.textContent.includes("Ready to play"));
           assert.equal(tile("Vampires").querySelector(".status").textContent, "2 on the way");
@@ -126,7 +127,7 @@ class LibraryShelfTests(_Shelf):
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           // The availability filter says what the chips say.
           same(Object.values(LIB_READINESS), ["All counted cards here", "Cards on the way", "Missing from records", "Availability needs checking"]);
-          assert.equal(tile("Giada").querySelector(".deck-meta").textContent, "User1 · 60 cards · Bracket 2");
+          assert.equal(tile("Giada").querySelector(".deck-meta").textContent, "60 cards · Bracket 2");
           // A visitor who may not see the space's collection gets no counts, so no chip and a plain link.
           clear(main);
           const hidden = DECKS.map(({ missing, on_the_way, availability_confirmed, ...rest }) => rest);
@@ -557,7 +558,7 @@ class LibraryShelfTests(_Shelf):
           clear(main); drawLibrary(DATA, libraryFilters(new URLSearchParams()));
           assert(!main.textContent.includes("Showing 0"));
           // Only Mine is on (no filter chosen): it says so, and offers every deck.
-          assert(main.querySelector(".empty").textContent.includes("You don't play any decks yet."));
+          assert(main.querySelector(".empty").textContent.includes("Your collection has no decks yet."));
           assert(main.querySelector(".empty").textContent.includes("Show every deck"));
         """)
 
@@ -604,6 +605,7 @@ class LibraryShelfTests(_Shelf):
           assert.equal(main.querySelector(".space-person"), null);
           assert.equal(main.querySelector(".deck-group").querySelector("h2").textContent, "Commander decks(1)");
           same(titles(), ["Lathliss"]);
+          assert(button(main, "My collection") && button(main, "All collections"));
           assert.equal(tile("Lathliss").querySelector(".deck-meta").textContent, "60 cards");
           // Among all decks, theirs is a part of its own after the home decks.
           clear(main);
@@ -655,7 +657,7 @@ class LibraryShelfTests(_Shelf):
 
     def test_choosing_deck_pictures(self):
         self.run_js("""
-          as("user1", MAY.user1);
+          as("matt", MAY.admin);
           let opened = null;
           openCoverPicker = (id, done) => { opened = { id, done }; };
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
@@ -663,7 +665,7 @@ class LibraryShelfTests(_Shelf):
           const item = main.querySelectorAll("button").find((b) => b.textContent === "Choose deck pictures");
           item.click();
           assert.equal(main.querySelector(".lib-picking").hidden, false);
-          // User1 may change the decks Played by her: none of Matt's, none of the products.
+          // The collector may change every ordinary home deck.
           const pick = main.querySelectorAll(".lib-pick");
           same(pick.map((b) => b.querySelector(".deck-title").textContent).sort(),
                DECKS.filter((d) => libCoverEditable(d)).map((d) => d.title).sort());
@@ -687,7 +689,7 @@ class LibraryShelfTests(_Shelf):
           done({ name: "Old Card", art: "/img/abc/1/art_crop", auto: false }, 5);
           assert.equal(replaced, 0);
           assert.equal(main.querySelector("#other-page").textContent, "A deck page");
-          as("user1", MAY.user1);
+          as("matt", MAY.admin);
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           main.querySelectorAll("button").find((b) => b.textContent === "Choose deck pictures").click();
           button(main, "Done").click();

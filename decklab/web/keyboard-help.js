@@ -315,22 +315,6 @@ function keyboardFocusFind(input) {
 
 function keyboardEditorFrame(ed) { return JSON.stringify([ed.id, ed.version, ed.space, ed.mode]); }
 
-/** The actual new-deck space choice may rebind its retained tree; arbitrary frame changes still refuse keys. */
-function rebindEditorKeyboardSpace(ed, previousSpace) {
-  const own = ed?.dom?.keyboardRoutes;
-  if (!editorKeyboardCurrent(ed) || !own || ed.mode !== "new" || ed.leaving
-      || own.page !== ed.dom.page || own.token !== routeToken || own.profile !== ed.profile
-      || own.id !== ed.id || own.version !== ed.version || own.mode !== ed.mode || own.space !== previousSpace) return false;
-  const frame = keyboardEditorFrame(ed);
-  for (const row of ed.dom.lines?.querySelectorAll(".edit-row") || []) {
-    const record = row.editorChange, found = record && findLine(record.line.uid);
-    if (record?.keyboardFrame === own.frame && found?.line === record.line && found.section === record.section)
-      record.keyboardFrame = frame;
-  }
-  registerEditorKeyboardHelp(ed);
-  return true;
-}
-
 /** The original row retains its own More button; no first-global-More lookup or row reconstruction. */
 function editorMoreRoute(ed, target = document.activeElement) {
   if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving || noOwnedList()

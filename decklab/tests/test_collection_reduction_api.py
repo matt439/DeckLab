@@ -113,12 +113,15 @@ class ReductionApiTests(collection_tests.CollectionEditTestCase):
         self.assertEqual(first["in_use"], second["in_use"])
         self.assertNotEqual(first["confirm_in_use"], second["confirm_in_use"])
 
-    def test_a_token_for_another_authorised_profile_requires_a_new_review(self):
-        roles = copy.deepcopy(collection_tests.ROLES)
-        roles["profiles"].append({"id": "other", "name": "Other", "role": "admin", "space": "home", "plays_as": "user"})
-        _write(self.box.root / "config.json", json.dumps(roles))
+    def test_a_change_of_collector_requires_a_new_reduction_review(self):
         payload = self.payload()
         first = self.challenge(payload)
+        roles = copy.deepcopy(collection_tests.ROLES)
+        for p in roles["profiles"]:
+            if p["space"] == "home":
+                p["role"] = "member"
+        roles["profiles"].append({"id": "other", "name": "Other", "role": "admin", "space": "home"})
+        _write(self.box.root / "config.json", json.dumps(roles))
         second = self.challenge({**payload, "confirm_in_use": first["confirm_in_use"]}, profile="other")
         self.assertNotEqual(first["confirm_in_use"], second["confirm_in_use"])
 

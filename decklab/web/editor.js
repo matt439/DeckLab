@@ -23,7 +23,7 @@ The editor scripts load in this order, before the matchup and application script
 They share one global scope with the page's other scripts (classic scripts), so a function in one
 calls one in another as it is, once the page is running. The editor uses core.js's helpers (el, api,
 apiWrite, state, ...), ui.js's openMenu and showToast, cards-ui.js's cardTile and pickPrinting, app.js's
-route(), afterRender(), entryPos() and playerWords(), and deck.js's card helpers (typeGroup, copies,
+route(), afterRender(), entryPos(), and deck.js's card helpers (typeGroup, copies,
 manaCost, openCard, ...). app.js calls into this file from route() and the hashchange handler
 (closeEditor, editorGuard, showEditor, showNewDeck, and on a phone showDesktopHandoff) and from "Switch"
 (leaveEditor), and deck.js's deck page into editor-deckpage.js (deckActions, savedBox,
@@ -63,9 +63,9 @@ the open editor, and leaving while keeping a draft or switching people is blocke
 const DRAFT_DELAY = 250;        // ms after the last change before the draft is written
 const MAX_COPIES = 99;          // copies on one line (the server's limit)
 const MAX_TITLE = 100;          // characters in a new deck's title (the server's limit)
-const EDIT_FIELDS = ["status", "player", "archetype", "built_version", "target_bracket", "sleeves", "deck_box"];
-const NEW_FIELDS = ["title", "kind", "archetype", "player", "status", "target_bracket", "sleeves", "deck_box"];
-const FIELD_WORDS = { title: "Title", kind: "Format", status: "Status", player: "Played by",
+const EDIT_FIELDS = ["status", "archetype", "built_version", "target_bracket", "sleeves", "deck_box"];
+const NEW_FIELDS = ["title", "kind", "archetype", "status", "target_bracket", "sleeves", "deck_box"];
+const FIELD_WORDS = { title: "Title", kind: "Format", status: "Status",
   archetype: "Archetype", built_version: "Built version", target_bracket: "Target bracket", sleeves: "Sleeves",
   deck_box: "Deck box", prose: "Write-up" };
 // A building or built deck's kit: header lines holding an accessory id (the accessories, in the database) or older free text.
@@ -286,7 +286,7 @@ function findLine(uid) {
 
 function pickFields(fields) {
   const f = fields || {};
-  return { status: f.status || null, player: f.player || null, archetype: f.archetype || null,
+  return { status: f.status || null, archetype: f.archetype || null,
     built_version: f.built_version || null, target_bracket: f.target_bracket || null, sleeves: f.sleeves || null,
     deck_box: f.deck_box || null };
 }
@@ -350,10 +350,9 @@ function strayBuiltVersion() {
 /** Whether the editor offers a header field now (it follows the status and the lists). */
 function fieldOffered(key) {
   const ed = editor;
-  // Sleeves and deck boxes: a home deck's from home's kit, a person's deck's from their own (E8-S25), shown only
-  // to whoever sees the deck owner's kit (mayDo("see_accessories"); the server leaves them out too).
+  // A saved box can be changed only in its own collection. Public trial edits concern the list.
   if (KIT_FIELDS.includes(key)) {
-    if (!mayDo("see_accessories")) return false;
+    if (ed.readOnly || !mayDo("accessories")) return false;
     // A deck being built or built picks them, unless this save frees its kit (kitLeaves: taken apart, or an idea).
     return (holdsKit(ed.fields.status) && !kitLeaves()) || strayKit(key);
   }
@@ -400,9 +399,7 @@ function fieldChangeWords(key, value) {
 /** A new deck's fields as /api/decks takes them. */
 function newDeckFields() {
   const f = editor.fields;
-  // A person's deck has no Played by.
-  const home = !editor.space || editor.space === HOME_SPACE;
-  const out = home && f.player ? { player: f.player, status: f.status } : { status: f.status };
+  const out = { status: f.status };
   const archetype = norm("archetype", f.archetype);
   if (archetype) out.archetype = archetype;
   if (f.kind === "commander" && f.target_bracket) out.target_bracket = f.target_bracket;
@@ -455,7 +452,6 @@ function bracketWords(n) {
 function fieldValueWords(key, value) {
   if (value == null || value === "") return "not set";
   if (key === "status") return STATUS_WORDS[value] || value;
-  if (key === "player") return value === "either" ? "either of you" : playerWords(value);
   if (key === "built_version") return listName(value === "owned" ? "owned" : "target", true);
   if (key === "target_bracket") return bracketWords(value);
   if (key === "kind") return KIND_WORDS[value] || value;
@@ -471,16 +467,15 @@ function fieldValueWords(key, value) {
  * list loaded since (after a row is added here, or for a new deck from scratch, which has no edit view). */
 function kitRows(key) {
   const ed = editor;
-  const rows = ed.playerKitItems ? kitRowsOf(ed.playerKitItems, accessoryOwnerOf(ed.fields.player, ed.space)) : editorPlayerKitCatalogNeeded(ed) ? {} : ed.accRows || (ed.view && ed.view.accessories) || {};
+  const rows = ed.accRows || ed.view?.accessories || {};
   return rows[key] || [];
 }
 
-/** /api/accessories's items as kitRows has them ({sleeves: [...], deck_box: [...]}): only those a deck of
- * owner may take (accessoryUsable: its owner's or shared). */
-function kitRowsOf(items, owner) {
+/** Group the collection's editable sleeves and boxes for the deck pickers. */
+function kitRowsOf(items) {
   const out = Object.fromEntries(KIT_FIELDS.map((key) => [key, []]));
   for (const item of items || []) {
-    if (item.editable !== false && out[item.kind] && accessoryUsable(item, owner)) {
+    if (item.editable !== false && out[item.kind]) {
       out[item.kind].push({ id: item.id, label: item.label, colour: item.colour || null, quantity: item.quantity,
         capacity: item.capacity == null ? null : item.capacity, image_url: item.image_url || null, used_by: item.used_by || [] });
     }
@@ -581,8 +576,9 @@ function showEditor(params, token) {
     canonicalDeckAddress(view.id);
     if (!view.editable && view.new_deck) {
       // A product deck or pairing is never edited in place: it's saved as a new deck.
+      if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
       history.replaceState(history.state, "", `#/new?from=${encodeURIComponent(view.id)}`);
-      startEditor({ mode: "new", view, from: view.id, space: params.get("space") });
+      startEditor({ mode: "new", view, from: view.id });
       return;
     }
     if (!view.editable) {
@@ -615,7 +611,15 @@ function showEditor(params, token) {
   });
 }
 
+function showNewDeckUnavailable() {
+  clear($("#main")).append(...pageHead({crumb: ["#/library", routeH1("library")], title: "New deck"}).filter(Boolean),
+    el("div", {class: "empty"}, el("p", {text: "Creating a deck requires editing access to your collection."}),
+      el("a", {href: "#/help", text: "Recover a deck draft in Help"})));
+  afterRender();
+}
+
 function showNewDeck(params, token) {
+  if (!createTargets().some(target => target.space === ownSpace())) return showNewDeckUnavailable();
   const from = params.get("from");
   setTitle("New deck");
   // The library says which titles are taken (someone may have made a deck since it was last read);
@@ -636,7 +640,7 @@ function showNewDeck(params, token) {
         startEditor({ mode: "edit", view, version: "target" });
         return;
       }
-      startEditor({ mode: "new", view, from: view.id, space: params.get("space") });
+      startEditor({ mode: "new", view, from: view.id });
     });
     return;
   }
@@ -648,7 +652,7 @@ function showNewDeck(params, token) {
     if (params.get("space")) clean.set("space", params.get("space"));
     history.replaceState(history.state, "", `#/new?${clean}`);
   }
-  startEditor({ mode: "new", kind, space: params.get("space"), tonight: tonight ? params : null });
+  startEditor({ mode: "new", kind, tonight: tonight ? params : null });
   // Commanders we could build's New deck from it (E9-S28): editor-import.js puts the commander in.
   if (!tonight && kind === "commander" && params.get("commander")) startFromCommander(params.get("commander"), params.get("partner"));
   afterRender();
@@ -674,7 +678,7 @@ function startEditor(opts) {
     ed.space = view.space || deckSpaceOf(view.id);
     // Someone else's deck: its changes can be tried and tested, not saved (Save is hidden).
     ed.readOnly = view.may_save === false
-      || !canEditDeck({ id: view.id, space: ed.space, player: view.fields && view.fields.player });
+      || !canEditDeck({ id: view.id, space: ed.space });
   } else {
     const view = opts.view || null;
     const source = view && view.new_deck;
@@ -683,10 +687,9 @@ function startEditor(opts) {
       brackets: (view && view.brackets) || [], hasFileList: false, starting: false,
       sections: view ? view.sections : OFFERED_SECTIONS[kind],
       base: { lists: copyList(view ? view.lists.target : {}),
-        fields: { title: source ? source.title : "", kind, archetype: "", player: null,
+        fields: { title: source ? source.title : "", kind, archetype: "",
           status: "idea", target_bracket: 2, sleeves: "", deck_box: "" } } });
-    ed.space = newDeckSpace(opts.space);
-    ed.base.fields.player = newDeckPlayer(ed.space);
+    ed.space = ownSpace();
     ed.readOnly = false;
   }
   ed.lists = copyList(ed.base.lists);
@@ -698,14 +701,17 @@ function startEditor(opts) {
   const draft = opts.keptDraft || (opts.restoreDraft === false ? null : readDraft(ed));
   if (draft) {
     const mine = { lists: draft.lists, fields: draft.fields, starting: draft.starting, prose: draft.prose,
-      markCurrent: draft.markCurrent, ...editorConsideringDraft(draft), ...editorPlayerKitSnapshot(draft) };
+      markCurrent: draft.markCurrent, ...editorConsideringDraft(draft), ...editorKitSnapshot(draft) };
     if (ed.mode === "edit" && draft.sha256 !== ed.sha256) {
       const notes = rebase(ed, ed.view, mine, draft.base);
       ed.notice = { kind: "draft-changed", saved: draft.saved, notes };
     } else {
       ed.lists = copyList(draft.lists);
       restoreEditorConsidering(ed, draft);
-      ed.fields = { ...ed.fields, ...restoreEditorPlayerKit(ed, draft).fields };
+      restoreEditorKit(ed, draft);
+      for (const key of ed.mode === "new" ? NEW_FIELDS : EDIT_FIELDS) {
+        if (Object.hasOwn(draft.fields, key)) ed.fields[key] = draft.fields[key];
+      }
       if (ed.prose && draft.prose) ed.prose = { ...ed.prose, ...draft.prose };
       ed.markCurrent = !!(draft.markCurrent && ed.view && ed.view.changed_on);
       ed.starting = !!draft.starting && ed.mode === "edit" && !ed.hasFileList;
@@ -722,33 +728,6 @@ function startEditor(opts) {
   }
   drawEditor();
   scheduleCheck(0);
-}
-
-/** Where a new deck goes: the space asked for when the visitor may add decks there, else their own
- * space if they may, else the first place they may. */
-function newDeckSpace(wanted) {
-  const targets = createTargets();
-  if (wanted && targets.some((t) => t.space === wanted)) return wanted;
-  const own = targets.find((t) => t.space === ownSpace());
-  return own ? own.space : targets.length ? targets[0].space : HOME_SPACE;
-}
-
-/** A new deck's Played by in a space: none in a person's space; at home the one the visitor must use
- * (a member's own), else theirs, else "either". */
-function newDeckPlayer(space) {
-  if (space !== HOME_SPACE) return null;
-  const target = createTargets().find((t) => t.space === HOME_SPACE && t.player);
-  return target ? target.player : (state.profile.plays_as || "either");
-}
-
-/** The Played by choices the visitor may pick at home: just their own for a member (lib/permissions.py). */
-function allowedPlayers() {
-  const configured = [...new Set(homeProfiles().map(p => p.plays_as).filter(Boolean))];
-  if (configured.filter(p => p !== "either").length > 1 && !configured.includes("either")) configured.push("either");
-  const all = configured.map(value => [value, playerWords(value)]);
-  const may = state.may;
-  if (!may || may.admin || !may.home_player || (editor && editor.readOnly)) return all;
-  return all.filter(([value]) => value === may.home_player);
 }
 
 /** The sections on offer: the kind's, plus any the list has. The Add-to choice stays one of them. */
@@ -892,7 +871,7 @@ document.addEventListener("visibilitychange", () => {
 /** What Ctrl+Z goes back to: the lists, the header fields, the Add-to section and the write-up, as text. */
 function snapshot(ed) {
   return JSON.stringify({ lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection,
-    prose: ed.prose, markCurrent: !!ed.markCurrent, starting: !!ed.starting, ...editorConsideringSnapshot(ed), ...editorPlayerKitSnapshot(ed) });
+    prose: ed.prose, markCurrent: !!ed.markCurrent, starting: !!ed.starting, ...editorConsideringSnapshot(ed), ...editorKitSnapshot(ed) });
 }
 
 /** After a change (editor-screen.js changed()): the state before it goes on the history. */
@@ -914,7 +893,8 @@ function undoLast() {
   const was = JSON.parse(ed.history.pop());
   ed.lists = copyList(was.lists);
   restoreEditorConsidering(ed, was);
-  ed.fields = restoreEditorPlayerKit(ed, was).fields;
+  restoreEditorKit(ed, was);
+  ed.fields = was.fields;
   ed.addSection = was.addSection || "Deck";
   if (was.prose) ed.prose = was.prose;
   ed.markCurrent = !!was.markCurrent;

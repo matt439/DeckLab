@@ -13,7 +13,7 @@ from .deckfile import (BUILT_VERSIONS, OWNED_FIELDS, PLAYERS, STATUSES, HeaderFi
 from .decklist import _BASIC_KEYS, categories, clean_sections
 
 # The header fields the editor changes (apply_edit), by the name the page uses.
-EDIT_FIELDS = {"status": "Status", "player": "Played by", "archetype": "Archetype",
+EDIT_FIELDS = {"status": "Status", "archetype": "Archetype",
                "built_version": "Built version", "target_bracket": "Target bracket", "sleeves": "Sleeves",
                "deck_box": "Deck box"}
 BRACKET_NUMBERS = range(1, 6)               # Commander Brackets 1-5
@@ -149,13 +149,12 @@ def apply_edit(deck, target=None, owned=None, fields=None, date=None, bracket_na
     target and owned are the lists {section: [DeckLine]} as they should be
     (None leaves a list as it is). An owned list for a file without one
     starts its owned-only version; an owned-only version can't be emptied.
-    fields maps EDIT_FIELDS keys to the new values: status, player and
+    fields maps EDIT_FIELDS keys to the new values: status and
     archetype (None leaves them), built_version ("target", "owned" or None
     for no field), target_bracket (1-5 or None; bracket_names {number:
     name} writes "2 (Core)"), sleeves and deck_box (an accessory id or free
     text, or None for no field).
-    A value equal to what the file says now changes nothing, so the words
-    after "either" in "Played by: either. Suits whoever..." stay. When either list changes and date is given, the
+    A value equal to the existing value leaves its text alone. When either list changes and date is given, the
     'Decklist changed' line gets that date; header-only edits don't add it.
 
     considering is the Considering list as it should be ([DeckLine]; None
@@ -205,10 +204,6 @@ def apply_edit(deck, target=None, owned=None, fields=None, date=None, bracket_na
         if key == "status":
             if value is not None and deck.status != value:
                 set_status(deck, value)
-                changes["fields"].append(key)
-        elif key == "player":
-            if value is not None and deck.player != value:
-                set_player(deck, value)
                 changes["fields"].append(key)
         elif key == "archetype":
             if value is not None:

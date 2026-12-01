@@ -15,7 +15,6 @@ from decklab.tests.test_api import ApiTestCase
 
 DEFAULT = object()
 KINDS = ("sleeves", "deck_box", "playmat")
-CATEGORY_SETS = (("owner", "kind"), ("owner", "quantity"), ("kind", "quantity"), ("owner", "kind", "quantity"))
 
 
 class AccessoryRecordUndoApiTests(ApiTestCase):
@@ -30,24 +29,22 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
     def identity(self, profile):
         return access.using({"profile": profile, "email": profile + "@example.com", "remote": True})
 
-    def seed(self, categories=("owner", "kind", "quantity"), *, current_kind="sleeves", historical_kind="deck_box",
-             current_owner="shared", historical_owner="matt", zero=False, mixed=False):
-        new = support.row(kind=current_kind, owner=current_owner if "owner" in categories else "matt",
+    def seed(self, categories=("kind", "quantity"), *, current_kind="sleeves", historical_kind="deck_box",
+             zero=False, mixed=False):
+        new = support.row(kind=current_kind, owner="home",
                           quantity="1" if zero and "quantity" in categories else "0" if zero else "100",
                           capacity="100" if current_kind == "deck_box" else "")
         old = dict(new)
-        if "owner" in categories:
-            old["owner"] = historical_owner
         if "kind" in categories:
             old.update(kind=historical_kind, capacity="100" if historical_kind == "deck_box" else "")
         if "quantity" in categories:
             old["quantity"] = "0" if zero else "40"
         if mixed:
             old.update(notes="Historical <script>literal</script> note", link="https://example.com/former")
-        rows = [new, support.row(id="b-sleeves", owner="shared", image="", crop=""),
-                support.row(id="c-box", owner="shared", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
+        rows = [new, support.row(id="b-sleeves", owner="home", image="", crop=""),
+                support.row(id="c-box", owner="home", kind="deck_box", quantity="2", capacity="100", image="", crop=""),
                 support.row(id="d-playmat", kind="playmat", quantity="1", image="", crop=""),
-                support.row(id="z-hidden", owner="user1", image="", crop="")]
+                support.row(id="z-hidden", owner="user2", image="", crop="")]
         snapshot = support.build_snapshot(rows)
         deck = snapshot.deck("casual/fixture")
         self.store.snapshot = snapshot.with_deck(replace(deck, text=deck.text.replace("- **Sleeves:** a-sleeves\n", "")))
@@ -74,36 +71,31 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
         self.assertEqual(caught.exception.status, status, caught.exception.message)
         return caught.exception
 
-    def test_four_compound_sets_owner_directions_kind_pairs_and_zero_counts_have_one_whole_record_review(self):
-        for categories in CATEGORY_SETS:
-            pairs = itertools.permutations(KINDS, 2) if "kind" in categories else ((kind, kind) for kind in KINDS)
-            for current_kind, historical_kind in pairs:
-                owners = (("shared", "matt"), ("matt", "shared")) if "owner" in categories else (("matt", "matt"),)
-                for current_owner, historical_owner in owners:
-                    for zero in (False, True):
-                        new, old = self.seed(categories, current_kind=current_kind, historical_kind=historical_kind,
-                            current_owner=current_owner, historical_owner=historical_owner, zero=zero)
-                        before, original = self.store.snapshot, copy.deepcopy(self.store.audit)
-                        with self.subTest(categories=categories, kinds=(current_kind, historical_kind), owner=current_owner, zero=zero):
-                            preview = self.view()
-                            self.assertEqual(set(preview), {"available", "id", "expect", "kind", "action", "label", "current",
-                                                           "restored", "fields", "record_confirmation_required"})
-                            self.assertEqual(preview["action"], "accessory_record_update")
-                            self.assertIs(preview["record_confirmation_required"], True)
-                            self.assertEqual(preview["current"], undo.stock_meta(new))
-                            self.assertEqual(preview["restored"], undo.stock_meta(old))
-                            self.assertEqual(len(preview["restored"]), 11)
-                            changed = [field for field in ("owner", "kind", "quantity", *undo.FIELDS) if old[field] != new[field]]
-                            self.assertEqual(preview["fields"], [{"field": field, "before": new[field], "after": old[field]} for field in changed])
-                            result = self.apply(expect=preview["expect"], confirm_record=True)
-                            self.assertEqual(set(result), {"saved", "source_id", "expect", "kind", "action", "restored", "sha256", "revision", "summary"})
-                            self.assertEqual((result["action"], result["restored"]), ("accessory_record_update", preview["restored"]))
-                            self.assertEqual((self.store.snapshot.accessory_images, self.store.snapshot.decks), (before.accessory_images, before.decks))
-                            self.assertEqual(self.store.audit, original)
-                            self.assertEqual(len(self.store.writes), 1)
-                            actor, _, _, rows = self.store.writes[0]
-                            self.assertEqual((actor.id, actor.source, actor.via), ("matt", "web", "tunnel"))
-                            self.assertEqual((rows[0]["op"], rows[0]["before"], rows[0]["after"]), ("UPDATE", new, old))
+    def test_all_kind_pairs_and_zero_counts_restore_whole_sorted_records(self):
+        for current_kind, historical_kind in itertools.permutations(KINDS, 2):
+            for zero in (False, True):
+                new, old = self.seed(current_kind=current_kind, historical_kind=historical_kind, zero=zero)
+                before, original = self.store.snapshot, copy.deepcopy(self.store.audit)
+                with self.subTest(kinds=(current_kind, historical_kind), zero=zero):
+                    preview = self.view()
+                    self.assertEqual(set(preview), {"available", "id", "expect", "kind", "action", "label", "current",
+                                                   "restored", "fields", "record_confirmation_required"})
+                    self.assertEqual(preview["action"], "accessory_record_update")
+                    self.assertIs(preview["record_confirmation_required"], True)
+                    self.assertEqual(preview["current"], undo.stock_meta(new))
+                    self.assertEqual(preview["restored"], undo.stock_meta(old))
+                    self.assertEqual(len(preview["restored"]), 11)
+                    changed = [field for field in ("owner", "kind", "quantity", *undo.FIELDS) if old[field] != new[field]]
+                    self.assertEqual(preview["fields"], [{"field": field, "before": new[field], "after": old[field]} for field in changed])
+                    result = self.apply(expect=preview["expect"], confirm_record=True)
+                    self.assertEqual(set(result), {"saved", "source_id", "expect", "kind", "action", "restored", "sha256", "revision", "summary"})
+                    self.assertEqual((result["action"], result["restored"]), ("accessory_record_update", preview["restored"]))
+                    self.assertEqual((self.store.snapshot.accessory_images, self.store.snapshot.decks), (before.accessory_images, before.decks))
+                    self.assertEqual(self.store.audit, original)
+                    self.assertEqual(len(self.store.writes), 1)
+                    actor, _, _, rows = self.store.writes[0]
+                    self.assertEqual((actor.id, actor.source, actor.via), ("matt", "web", "tunnel"))
+                    self.assertEqual((rows[0]["op"], rows[0]["before"], rows[0]["after"]), ("UPDATE", new, old))
 
     def test_missing_or_nonboolean_entire_record_consent_and_any_old_control_presence_refuse(self):
         preview = self.view()
@@ -118,7 +110,7 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
         self.apply(expect=preview["expect"], confirm_record=True)
 
     def test_record_flag_presence_cannot_be_reused_for_zero_or_single_category_or_presence_actions(self):
-        for action, categories in (("metadata", ()), ("stock", ("quantity",)), ("owner", ("owner",)), ("kind", ("kind",)),
+        for action, categories in (("metadata", ()), ("stock", ("quantity",)), ("kind", ("kind",)),
                                    ("INSERT", ()), ("DELETE", ())):
             self.seed(categories, mixed=True)
             source = self.store.audit[support.CHANGE_ID][0]
@@ -139,20 +131,15 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
             elif mode == "mixed":
                 self.store.audit[support.CHANGE_ID].append({"table": "accessory_image", "op": "UPDATE"})
             else:
-                source["before"].update(owner="user1", name="Private fixture label")
+                source["before"].update(owner="user2", name="Private fixture label")
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user2"
             with self.subTest(mode=mode), mock.patch.object(undo, "raw_row", side_effect=AssertionError("No private validation")):
                 error = self.refused(404, self.apply, expect="bad", confirm_record="invalid")
                 self.assertEqual((error.message, error.extra), (api.NO_CHANGE, {}))
             self.assertEqual(self.store.writes, [])
 
-    def test_unnamed_script_cannot_expand_owner_pair_or_reuse_its_receipt_for_a_named_save(self):
-        for current, historical in (("matt", "user1"), ("shared", "user2"), ("shared", "orphan")):
-            self.seed(current_owner=current, historical_owner=historical)
-            with self.subTest(current=current, historical=historical), access.using(None), access.viewing(None), access.answering(True):
-                self.assertEqual(self.view(), {"available": False, "id": support.CHANGE_ID, "reason": api.UNSUPPORTED})
-            self.assertEqual(self.store.writes, [])
+    def test_unnamed_script_cannot_reuse_its_receipt_for_a_named_save(self):
         self.seed()
         with access.using(None), access.viewing(None), access.answering(True):
             anonymous = self.view()
@@ -170,7 +157,7 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
                 mock.patch.object(inventory, "image", side_effect=AssertionError("No image bytes")):
             preview = self.view()
             result = self.apply(confirm_record=True)
-        self.assertEqual([field["field"] for field in preview["fields"]], ["owner", "kind", "quantity", "notes", "link", "capacity"])
+        self.assertEqual([field["field"] for field in preview["fields"]], ["kind", "quantity", "notes", "link", "capacity"])
         self.assertEqual(result["restored"], undo.stock_meta(old))
         self.assertEqual(result["restored"]["notes"], "Historical <script>literal</script> note")
         self.assertEqual(self.store.snapshot.accessory_images, before.accessory_images)
@@ -186,18 +173,17 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
                 self.assertEqual(self.store.writes, [])
 
     def test_new_wrong_kind_or_unbuilt_target_reference_invalidates_the_entire_compound_save(self):
-        for categories in CATEGORY_SETS:
-            for status, field in (("built", "Deck box"), ("idea", "Sleeves")):
-                self.seed(categories)
-                preview = self.view()
-                deck = self.store.snapshot.deck("casual/fixture")
-                text = deck.text.replace("- **Status:** built", f"- **Status:** {status}")
-                text = text.replace("- **Built version:** target\n", f"- **Built version:** target\n- **{field}:** a-sleeves\n")
-                self.store.snapshot = self.store.snapshot.with_deck(replace(deck, text=text))
-                before = self.store.snapshot
-                with self.subTest(categories=categories, status=status, field=field):
-                    self.refused(409, self.apply, expect=preview["expect"], confirm_record=True)
-                    self.assertEqual((self.store.snapshot, self.store.writes), (before, []))
+        for status, field in (("built", "Deck box"), ("idea", "Sleeves")):
+            self.seed()
+            preview = self.view()
+            deck = self.store.snapshot.deck("casual/fixture")
+            text = deck.text.replace("- **Status:** built", f"- **Status:** {status}")
+            text = text.replace("- **Built version:** target\n", f"- **Built version:** target\n- **{field}:** a-sleeves\n")
+            self.store.snapshot = self.store.snapshot.with_deck(replace(deck, text=text))
+            before = self.store.snapshot
+            with self.subTest(status=status, field=field):
+                self.refused(409, self.apply, expect=preview["expect"], confirm_record=True)
+                self.assertEqual((self.store.snapshot, self.store.writes), (before, []))
 
     def test_compound_sources_cannot_masquerade_as_old_actions_and_single_sources_cannot_masquerade_as_record(self):
         plan = self.store.accessory_undo_review(support.CHANGE_ID, support.OWNERS)
@@ -208,7 +194,7 @@ class AccessoryRecordUndoApiTests(ApiTestCase):
                             {"reason_required": True}, {"confirmation_required": True}, {"fields": plan["fields"][1:]},
                             {"current": {**plan["current"], "quantity": "0"}}, {"restored": {**plan["restored"], "owner": "shared"}}):
             variants.append({**plan, **replacement})
-        for categories in ((), ("owner",), ("kind",), ("quantity",)):
+        for categories in ((), ("kind",), ("quantity",)):
             self.seed(categories, mixed=True)
             single = self.store.accessory_undo_review(support.CHANGE_ID, support.OWNERS)
             single.update(action="accessory_record_update", record_confirmation_required=True)

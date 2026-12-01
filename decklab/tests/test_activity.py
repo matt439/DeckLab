@@ -25,7 +25,7 @@ from decklab.lib.state.memory import MemoryStore
 from decklab.tests import db_support
 
 PROFILES = [
-    {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
+    {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": True},
     {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "space": "home"},
     {"id": "user2", "name": "User2", "plays_as": None, "role": "member", "space": "user2"},
 ]

@@ -10,25 +10,7 @@ from . import Invalid
 
 OWNER = re.compile(r"[a-z0-9_-]{1,64}")
 SPACE_THINGS = ("collection", "decks", "games")
-SHARED = "shared"               # lib/accessories.py's owner of the kit every home profile uses
 THINGS = SPACE_THINGS + ("accessories",)
-
-
-def _profiles():
-    """{id: name} of every config.json profile; {} when it can't be read (fail closed)."""
-    try:
-        from decklab.lib import profiles
-        return {p["id"]: p["name"] for p in profiles.read()}
-    except Exception:           # noqa: BLE001 - an unreadable config offers no personal kit owner
-        return {}
-
-
-def kit_owners():
-    """The accessory owners a switch may belong to (E11-S48): each profile (a member's own kit
-    too, E8-S25) and SHARED.
-    Reads config.json, so only switch() (every write) checks it, never key(), which readers
-    use (the command line's read notices don't read the config); db check checks the rows."""
-    return tuple(sorted(_profiles())) + (SHARED,)
 
 
 def key(owner, thing):
@@ -41,8 +23,10 @@ def key(owner, thing):
 
 def switch(owner, thing, on):
     pair = key(owner, thing)
-    if thing == "accessories" and owner not in kit_owners():
-        raise Invalid("An accessories switch must belong to a kit owner")
+    if thing == "accessories":
+        from decklab.lib import spaces
+        if owner != spaces.HOME and not spaces.exists(owner):
+            raise Invalid("An accessories switch must belong to a collection")
     if type(on) is not bool:
         raise Invalid("A visibility switch must be Public or Private (true or false)")
     return pair
@@ -52,11 +36,9 @@ def message(owner, thing, public):
     """Fixed audit wording, shared by the page and the home-only command line."""
     switch(owner, thing, public)
     state_word = "public" if public else "private"
-    if thing == "accessories":
-        subject = "the shared" if owner == SHARED else f"{_profiles().get(owner, owner)}'s"
-        return f"Make {subject} sleeves, deck boxes and playmats {state_word}"
     subject = "the home" if owner == "home" else "my"
-    return f"Make {subject} {thing} {state_word}"
+    label = "sleeves, deck boxes and playmats" if thing == "accessories" else thing
+    return f"Make {subject} {label} {state_word}"
 
 
 def view(rows):

@@ -39,7 +39,7 @@ def _config_profiles(emails=False):
         raise ApiError(503, "Member settings need local recovery. Run python -m decklab.db sync-profiles on the PC.") from None
     except (OSError, ValueError) as e:
         raise ApiError(500, f"decklab/config.json can't be read: {_public(e)}") from None
-    keys = ("id", "name", "plays_as", "role", "space") + (("emails",) if emails else ())
+    keys = ("id", "name", "plays_as", "role", "space", "collector") + (("emails",) if emails else ())
     return [{k: p[k] for k in keys} for p in listed]
 
 
@@ -74,7 +74,9 @@ def profiles():
     own = (viewer or {}).get("space") or permissions.HOME
     public = _public_spaces() - {own}
     shown = [p for p in listed if _space(p) == own]
-    shown += [{"id": p["id"], "name": p["name"]} for p in listed if _space(p) in public]
+    public_kit = guard.public_spaces("accessories") - {own}
+    shown += [{"id": p["id"], "name": p["name"]} for p in listed
+              if _space(p) in public or (_space(p) in public_kit and permissions.is_collector(p))]
     return {"profiles": shown, "admins": admins}
 
 
@@ -86,10 +88,7 @@ def _public_spaces():
     """Spaces with public decks, collections, games or accessories: their profiles are
     named, with no role, settings or other private profile fields (E10-S38)."""
     from . import guard
-    public = frozenset(guard.public_deck_spaces()) | guard.public_spaces("collection") | guard.public_spaces("games")
-    owners = guard.public_owners("accessories")
-    return public | {permissions.HOME for owner in owners if owner == "shared"} | {
-        _space(profile) for profile in _config_profiles() if profile["id"] in owners}
+    return frozenset(guard.public_deck_spaces()) | guard.public_spaces("collection") | guard.public_spaces("games")
 
 
 def _admin_names(listed):

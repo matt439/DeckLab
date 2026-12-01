@@ -135,6 +135,7 @@ run('editor', async review => {
     const savedBefore = savedFields(saved);
     report.cases.quick_row_layout = await quickRowLayout(review, editorRoute, saved);
     assert.equal(savedBefore.may_save, true, 'Synthetic saved deck must be editable');
+    assert(!Object.hasOwn(saved.fields, 'player') && !saved.editable_fields.includes('player'));
     report.saved_before = { sha256: savedBefore.sha256, lists_digest: digest(savedBefore.lists), may_save: savedBefore.may_save };
     await page.goto(review.pageUrl(editorRoute), { waitUntil: 'networkidle', timeout: 30000 });
     await page.locator('.edit-page').waitFor({ timeout: 15000 });
@@ -143,6 +144,7 @@ run('editor', async review => {
     assert.deepEqual(report.actual_viewport, { width: 390, height: 844, dpr: 2 }, 'Unexpected editor viewport');
     await page.getByRole('button', { name: 'More for Forest', exact: true }).waitFor({ timeout: 15000 });
     await checksSettled(page);
+    assert.equal(await page.locator('#f-player').count(), 0);
     report.cases.empty_blocker = { before: await state(page), actions: [] };
     for (const name of ['Llanowar Elves', 'Elvish Mystic', 'Forest']) {
       review.checkCancelled();
@@ -211,6 +213,8 @@ run('editor', async review => {
     const commanderPage = await context.newPage();
     review.observe(commanderPage, report.page_errors, report.http_errors);
     await commanderPage.goto(review.pageUrl('#/new?kind=commander'));
+    await commanderPage.getByRole('button', { name: 'Add a commander', exact: true }).waitFor();
+    assert.equal(await commanderPage.getByLabel(/Played by|Whose deck/i).count(), 0);
     await commanderPage.getByRole('button', { name: 'Add a commander', exact: true }).click();
     const search = commanderPage.getByRole('searchbox', { name: 'Card name', exact: true });
     await search.fill('Forest');

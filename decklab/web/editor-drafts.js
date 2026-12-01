@@ -105,8 +105,9 @@ function rebase(ed, view, mine, base) {
     view, sha256: view.sha256, title: view.title, kind: view.kind, sections: view.sections,
     brackets: view.brackets || [], hasFileList: latest != null, starting,
     base: { lists: copyList(latest || {}), fields: latestFields, prose: latestProse },
-    lists, fields: f.fields, removed: [], accRows: null, prose, markCurrent: !!(mine.markCurrent && view.changed_on), ...editorPlayerKitSnapshot(mine),
+    lists, fields: f.fields, removed: [], accRows: null, prose, markCurrent: !!(mine.markCurrent && view.changed_on),
   });
+  restoreEditorKit(ed, mine);
   if (typeof rebaseEditorConsidering === "function") rebaseEditorConsidering(ed, view, mine, base, notes);
   return [...notes, ...f.notes];
 }
@@ -150,7 +151,7 @@ function draftRecord(ed) {
   return {
     v: 1, saved: Date.now(), sha256: ed.sha256 || null, starting: !!ed.starting,
     base: { lists: sendList(ed.base.lists), fields: ed.base.fields, prose: ed.base.prose || null, ...editorConsideringBase(ed) },
-    lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection, ...editorConsideringSnapshot(ed), ...editorPlayerKitSnapshot(ed),
+    lists: keepList(ed.lists), fields: ed.fields, addSection: ed.addSection, ...editorConsideringSnapshot(ed), ...editorKitSnapshot(ed),
     prose: ed.prose || null, markCurrent: !!ed.markCurrent };
 }
 

@@ -21,10 +21,11 @@ Each profile is a dict:
   (lib/spaces.py). Default "home". Any other value, or a person space whose
   id lib/spaces.py reserves (home, casual, commander, product, pairing,
   people), leaves the profile out;
-- plays_as: which home deck's "Played by" is theirs (first/second aliases
-  normalize to the existing user/wife values, or either).
-  Required for a home profile, as before; None for a person space, whose
-  decks are theirs by where they live;
+- collector: derived from the complete roster. The sole home profile, a unique
+  home admin, or the unique legacy first player manages the home collection.
+  A profile with a personal space manages its own collection;
+- plays_as: optional legacy first/second player marker (user/wife or either).
+  It is used only to identify the collector on older multi-account installs;
 - emails: the lowercase addresses Cloudflare Access may sign for this
   person (for picking the profile of a request over the tunnel). Only ASCII
   addresses are kept, compared after ASCII lowercasing (email_key): an
@@ -34,8 +35,7 @@ Each profile is a dict:
 config.json is written by hand, so entries the page couldn't use are left
 out rather than failing every request: a bad or repeated id, an id the
 database's audit trail keeps for its own actors (RESERVED_IDS: claude,
-system, test and home, "someone at home"), no name, or a home profile
-without a valid plays_as.
+system, test and home, "someone at home"), no name, or an invalid legacy player marker.
 
 Local status reports those rejected entries by position, code and static reason. Setup and
 config-backed profile sync use read_checked() to refuse a partial list before any change;
@@ -62,7 +62,7 @@ ISSUE_REASONS = {
     "duplicate_id": "id repeats an earlier usable profile entry.",
     "invalid_name": "name must be text.",
     "invalid_space": "space must be home or the profile's own non-reserved id.",
-    "invalid_plays_as": "A home profile needs plays_as set to first, second or either (legacy user/wife also work).",
+    "invalid_plays_as": "When supplied, plays_as must be first, second or either (legacy user/wife also work).",
 }
 
 
@@ -139,6 +139,21 @@ def parse(listed, access=False):
     return parse_with_diagnostics(listed, access=access)[0]
 
 
+def home_collector(listed):
+    """Select one home account without depending on configuration order."""
+    home = [p for p in listed if p.get("space", HOME) == HOME]
+    if any("collector" in p for p in home):
+        selected = [p for p in home if p.get("collector") is True]
+        return selected[0] if len(selected) == 1 else None
+    if len(home) == 1:
+        return home[0]
+    admins = [p for p in home if p.get("role") == "admin"]
+    if len(admins) == 1:
+        return admins[0]
+    first = [p for p in home if p.get("plays_as") in ("first", "user")]
+    return first[0] if len(first) == 1 else None
+
+
 def parse_with_diagnostics(listed, access=False):
     """(Usable profiles, rejected-entry diagnostics), without changing parse's normalization.
 
@@ -178,7 +193,7 @@ def parse_with_diagnostics(listed, access=False):
             plays_as = p.get("plays_as")
             if isinstance(plays_as, str):
                 plays_as = PLAYER_ALIASES.get(plays_as, plays_as)
-            if plays_as not in PLAYERS:
+            if plays_as is not None and plays_as not in PLAYERS:
                 reject(index, "invalid_plays_as")
                 continue
         elif space == p["id"] and space not in RESERVED_SPACES:
@@ -190,6 +205,15 @@ def parse_with_diagnostics(listed, access=False):
         out.append({"id": p["id"], "name": p["name"], "role": role, "space": space,
                     "plays_as": plays_as, "emails": _emails(p.get("emails"))})
         seen.add(p["id"])
+    # A partially read roster might have dropped the home collector. In that
+    # case a remaining account must never inherit the collection or its kit.
+    rejected = (listed[issue["index"] - 1] for issue in issues)
+    home_incomplete = any(not (isinstance(entry, dict) and valid_id(entry.get("id"))
+                               and entry.get("space") == entry["id"] and entry["id"] not in RESERVED_SPACES)
+                          for entry in rejected)
+    collector = None if home_incomplete else home_collector(out)
+    for profile in out:
+        profile["collector"] = profile["space"] != HOME or profile is collector
     return out, issues
 
 
@@ -228,7 +252,8 @@ def role_warning_codes(settings, listed=None):
               and entry["id"] in usable
               and "role" in entry and entry["role"] not in ROLES for entry in raw)
     return (("config_unknown_role",) if unknown else ()) + (
-        ("config_no_admin",) if not any(profile["role"] == "admin" for profile in listed) else ())
+        ("config_no_admin",) if not any(profile["role"] == "admin" for profile in listed) else ()) + (
+        ("config_home_collector",) if any(p["space"] == HOME for p in listed) and not home_collector(listed) else ())
 
 
 def public(profile):

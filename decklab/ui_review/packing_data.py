@@ -22,7 +22,7 @@ def seed(fixture):
     (magic / f"orders/records/{order_id}.json").write_text(json.dumps(order), encoding="utf-8")
     with (magic / "accessories.csv").open("a", encoding="utf-8", newline="") as file:
         writer = csv.DictWriter(file, fieldnames=accessories.FIELDS)
-        for owner in ("matt", "user2"):
+        for owner in ("home", "user2"):
             writer.writerow(dict(id=f"{owner}-packing-box", kind="deck_box", owner=owner, name="Packing box",
                                  quantity="1", capacity="100"))
 
@@ -37,8 +37,6 @@ def seed(fixture):
         for slug in ("a", "b"):
             name = f"Packing deck {slug.upper()}"
             body = f"# {name}\n\n- **Format:** Casual 60-card, 1v1\n- **Status:** building\n"
-            if player == "matt":
-                body += "- **Played by:** user\n"
             body += "\n## Decklist\n\n```\nDeck\n1 Synthetic spare Elf (SFT) 11\n```\n"
             alternative = "Synthetic spare Elf (SFT) 11" if slug == "a" else "Forest"
             body += f"\n## Substitutes\n\n### Owned-only version\n\n```\nDeck\n1 {alternative}\n```\n"

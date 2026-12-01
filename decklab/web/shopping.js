@@ -668,18 +668,12 @@ async function shopMoveQueue(card, next, view, error) {
   }
 }
 
-/** A deck's player in words: the home profile who plays it, "Either of you" for both. */
-function shopPlayer(player) {
-  if (player === "either") return "Either of you";
-  const found = (state.profiles || []).find((p) => (p.space || HOME_SPACE) === HOME_SPACE && p.plays_as === player);
-  return found ? found.name : null;
-}
 
 /** A deck still missing cards: a link to its Cards tab filtered to the missing ones. How many are missing is
  * plain words (an idea deck missing cards is normal, not an error); chips only for what's worth noticing,
  * always under the name: copies on the way, copies in the long-term plan. */
 function shopDeckMissing(deck, planned, identity) {
-  const meta = [deck.kind === "commander" ? "Commander" : "60-card", shopPlayer(deck.player)].filter(Boolean).join(" · ");
+  const meta = deck.kind === "commander" ? "Commander" : "60-card";
   const chips = [deck.on_the_way ? status("info", `${deck.on_the_way} on the way`) : null,
     planned ? status("good", `${planned} in the long-term plan`) : null].filter(Boolean);
   return el("li", {}, el("a", { class: "shop-deck", href: `${deckHref(deck.id)}&tab=cards&filter=missing` },

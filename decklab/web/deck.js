@@ -27,7 +27,7 @@ core.js's helpers, cards-ui.js's cardRow and cardTile, and once the page runs st
 statsVerdict, tile and drawCharts, guide.js, practice.js, hands.js,
 deck-tools.js's deckTools pieces and deckMatchupsPart, accessories.js's accessoryThumb, kitChip and kitPicker,
 deck-tokens.js's tokensSection, editor-deckpage.js's deckActions, savedBox and staleTableBox, and app.js's
-playerWords and jumpTo. app.js's route() calls showDeck(), and start() calls setUpPeek(). Its card helpers
+jumpTo. app.js's route() calls showDeck(), and start() calls setUpPeek(). Its card helpers
 (typeGroup, manaCost, cardLink, cardNames, cardThumb, peekLayout, peekable, ...) and pairingLinks() are used
 by stats.js, practice.js, the editor's scripts and the matchup scripts. Nothing here runs at load but its
 tables and the peek's empty state.
@@ -336,7 +336,7 @@ function deckPill(s) {
   return el("span", { class: "chip chip-plain deck-pill", text: words });
 }
 
-/** The head's one line: "60-card · Alex · 60 cards + 2 sideboard · Bracket 2", the halves of a pairing as
+/** The head's one line: "60-card · 60 cards + 2 sideboard · Bracket 2", the halves of a pairing as
  * links, the built list of a two-list deck, and sleeves written as free text the accessories can't read. */
 function deckHeadMeta(data) {
   const s = data.summary;
@@ -344,7 +344,6 @@ function deckHeadMeta(data) {
   const format = s.kind === "commander" && !s.read_only ? "Commander" : s.kind === "casual" && !s.read_only
     ? "60-card" : s.format;
   if (format) parts.push(format);
-  if (!s.read_only) parts.push(deckPlayerWords(s));
   // A product's format already says its size ("Challenger deck (60 cards + 15 sideboard)").
   if (!(s.read_only && /\bcards?\b/.test(s.format || ""))) {
     parts.push(`${plural(s.card_count, "card")}` + (s.sideboard_count ? ` + ${s.sideboard_count} sideboard` : ""));

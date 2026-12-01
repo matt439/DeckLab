@@ -60,6 +60,33 @@ class ActivityPrivacyTests(_Store):
         self.assertEqual(self.view("matt")["changes"], [])
         self.assertEqual(len(self.view()["changes"]), 1)
 
+    def test_collection_kit_and_historical_owner_rows_keep_their_readers(self):
+        for owner, name, expected in (("home", "New case", {"matt"}),
+                                      ("user1", "Old case", {"user1"}),
+                                      ("shared", "Old shared case", {"matt", "user1"}),
+                                      ("user2", "Member case", {"user2"})):
+            with self.subTest(owner=owner):
+                row = _row("accessory", "INSERT", {"id": "case"},
+                           after={"id": "case", "owner": owner, "kind": "deck_box", "name": name})
+                self.seed(_change([row], actor="claude", source="cli"))
+                for profile in ("matt", "user1", "user2"):
+                    self.assertEqual(name in json.dumps(self.view(profile)), profile in expected)
+
+    def test_a_private_product_kit_id_and_free_text_are_hidden_from_the_former_player(self):
+        row = _row("product_status", "UPDATE", {"file": "set.csv"},
+                   before={"file": "set.csv", "sleeves": ""}, after={"file": "set.csv", "sleeves": "private-sleeves"})
+        self.seed(_change([row], actor="user1", source="web", message="Choose private-sleeves"))
+        self.assertIn("private-sleeves", json.dumps(self.view("matt")))
+        self.assertNotIn("private-sleeves", json.dumps(self.view("user1")))
+        self.assertNotIn("private-sleeves", json.dumps(self.view("user2")))
+
+    def test_conversion_before_image_never_reveals_an_individual_accessory_note(self):
+        old = {"id": "case", "name": "Case", "owner": "user1", "notes": "Former private note"}
+        change = _row("accessory", "UPDATE", {"id": "case"}, before=old, after=dict(old, owner="home", notes=""))
+        self.seed(_change([change], message="Move household kit", actor="system", source="migration"))
+        for profile in ("matt", "user1", "user2", None):
+            self.assertNotIn("Former private note", json.dumps(self.view(profile)))
+
     def test_web_and_cli_mixed_messages_and_reasons_are_hidden_even_from_actor_and_admin(self):
         rows = [_card_row("home", "Opt", 1), _card_row("user2", "Secret card", 2)]
         for source in ("web", "cli"):

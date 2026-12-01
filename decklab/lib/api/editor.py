@@ -56,10 +56,7 @@ def _file_edit_json(deck, p, warnings):
                    f"here).")
     elif not deck.has_decklist:
         why_not = f"The deck has {decks.NO_DECKLIST}."
-    home = deck.space == spaces.HOME
-    # A person's deck has no Played by (drafts._HOME_ONLY), unless the file has one.
-    editable_fields = ["status", "player", "archetype"] if home or deck.get_field("Played by") is not None \
-        else ["status", "archetype"]
+    editable_fields = ["status", "archetype"]
     # A Built version left on a deck that isn't built (any more) is offered too, so it can be removed.
     if (deck.status == "built" and deck.owned) or deck.built_version is not None:
         editable_fields.append("built_version")
@@ -75,10 +72,10 @@ def _file_edit_json(deck, p, warnings):
     answer = {
         "id": deck_id, "space": deck.space, "kind": deck.kind, "title": deck.title, "source": deck_id,
         "editable": why_not is None, "why_not": why_not, "sha256": deck.sha256 if why_not is None else None,
-        "fields": {"format": deck.format, "status": deck.status, "player": deck.player,
+        "fields": {"format": deck.format, "status": deck.status,
                    "archetype": deck.get_field("Archetype"), "built_version": deck.built_version,
                    "target_bracket": deck.target_bracket, "sleeves": deck.sleeves, "deck_box": deck.deck_box},
-        "field_text": {key: deck.get_field(key) for key in decks.OWNED_FIELDS},
+        "field_text": {key: deck.get_field(key) for key in decks.OWNED_FIELDS if key != "Played by"},
         "editable_fields": editable_fields if why_not is None else [],
         "sections": _offered_sections(deck.kind, deck.target, deck.owned),
         "lists": {"target": _lines_json(deck.target, warnings), "owned": _lines_json(deck.owned or None, warnings),
@@ -125,7 +122,7 @@ def edit_view(deck_id):
     lib/permissions.py's reason if not; the editor still opens, for "Try a
     change", without Save, and check_draft still answers),
     sha256 (send it back with the save; the conflict check compares it),
-    fields (parsed: format, status, player, archetype, built_version "target"
+    fields (parsed: format, status, archetype, built_version "target"
     or "owned", target_bracket 1-5, sleeves; None when absent or unreadable),
     field_text (Deck Lab's header fields as written), editable_fields,
     sections (the ones the editor offers), lists {"target", "owned" (None
@@ -146,9 +143,9 @@ def edit_view(deck_id):
     "title", "sleeves"}], drafts.built_sleeves), for the Sleeves hint.
     accessories is {"sleeves": [...], "deck_box": [...]}, the rows of each
     kind for the pickers (_accessories_json; both [] when they can't be read):
-    only those this deck may take (its owner's or shared, guard.holder_owner).
-    Holders the visitor can't see are named only as "one of User1's decks".
-    A visitor who may not see the deck's owner's accessories (guard.sees_kit) gets
+    only those belonging to this deck's collection (guard.holder_owner).
+    Holders the visitor can't see have a generic label.
+    A visitor who may not see the collection's accessories (guard.sees_kit) gets
     none of them (_hide_accessories): fields.sleeves and fields.deck_box and
     their field_text None, neither in editable_fields, other_sleeves [] and
     both pickers empty. The editor sends only the fields it changed, so a
@@ -190,9 +187,9 @@ def edit_view(deck_id):
             "editable": False,
             "why_not": "Product decks and Beginner Box pairings stay as they came: changes are saved as a new deck.",
             "sha256": None,
-            "fields": {"format": summary["format"], "status": None, "player": None, "archetype": None,
+            "fields": {"format": summary["format"], "status": None, "archetype": None,
                        "built_version": None, "target_bracket": None, "sleeves": None, "deck_box": None},
-            "field_text": {key: None for key in decks.OWNED_FIELDS},
+            "field_text": {key: None for key in decks.OWNED_FIELDS if key != "Played by"},
             "editable_fields": [], "sections": _offered_sections(new_kind, sections),
             "lists": {"target": _lines_json(sections, warnings), "owned": None},
             "changed_on": None, "table": None, "prose": None,
@@ -499,7 +496,7 @@ def check_draft(body):
     if deck is None:
         if draft.lists["target"] is None:
             draft.lists["target"] = decks.clean_sections(source)      # as create_deck would start it
-        draft.fields = _new_fields(draft, kind, profile, space)
+        draft.fields = _new_fields(draft, kind)
     # A dry run: anyone may check a draft of any deck ("Try a change"); save and create check permissions.
     bracket = _rule_warnings(draft, deck)
     target, owned = _final(draft, deck)

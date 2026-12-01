@@ -279,12 +279,15 @@ class OpponentApiTests(editor_tests.EditorTestCase):
             self.assertApiError(403, opponents.save_opponents,
                                 self.body("user1", id=SECOND, sha256="bad", opponents=["not a deck"]))
 
-    def test_one_may_choose_a_readable_opponent_without_editing_that_opponent(self):
+    def test_home_reader_can_see_the_collectors_choices_but_cannot_replace_them(self):
         original = self.text(SECOND)
+        self.choose([SECOND], deck_id=OTHER)
         with access.using({"profile": "user1", "email": "", "remote": True}):
-            self.assertTrue(opponents.opponents_view(OTHER)["editable"])
+            view = opponents.opponents_view(OTHER)
+            self.assertFalse(view["editable"])
+            self.assertEqual(view["opponents"], [SECOND])
             self.assertFalse(opponents.opponents_view(SECOND)["editable"])
-            self.assertTrue(self.choose([SECOND], deck_id=OTHER, profile="user1")["saved"])
+            self.assertApiError(403, lambda: self.choose([], deck_id=OTHER, profile="user1"))
         self.assertEqual(self.text(SECOND), original)
         self.assertEqual(self.ids(SECOND), [OTHER])
 

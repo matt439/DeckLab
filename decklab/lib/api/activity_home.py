@@ -93,24 +93,68 @@ def field_policy_row(row, scope, profiles, me):
             "summary": f"{label} field membership {verb}"}
 
 
+def kit_scopes(row, profiles):
+    if "_kit_scopes" in row:
+        return row["_kit_scopes"]
+    # In-memory stores have one roster and no membership history. A shared key
+    # cannot establish a reader if that id also names a personal collection.
+    scopes = []
+    for side in (row.get("before"), row.get("after")):
+        if not side:
+            continue
+        owner = side.get("owner")
+        if not isinstance(owner, str):
+            scopes.append(None)
+            continue
+        space = (profiles.get(owner) or {}).get("space")
+        if owner == "home" or owner == "shared" and space != "shared":
+            space = "home"
+        elif owner == "shared":
+            space = None
+        scopes.append((space, owner) if space else None)
+    return scopes
+
+
+def reads_accessory(row, profile, profiles):
+    if not profile:
+        return False
+    scopes = kit_scopes(row, profiles)
+    if not scopes:
+        return False
+    for recorded in scopes:
+        if not recorded or recorded[0] != permissions._space_of(profile):
+            return False
+        space, owner = recorded
+        if (space, owner) == ("home", "shared"):
+            continue
+        if (space, owner) == ("home", "home"):
+            if not permissions.is_collector(profile):
+                return False
+        elif owner != profile.get("id"):
+            return False
+    return True
+
+
 def visibility_row(row, scope, profiles, me):
     """A switch's audit words belong only to its space; accessory flips to their kit owner's space.
     Public switches never make their own Activity rows public."""
     records = [r for r in (row.get("before"), row.get("after")) if isinstance(r, dict) and r]
     if not records:
         return None
-    for record in records:
+    kit = kit_scopes(row, profiles) if any(r.get("thing") == "accessories" for r in records) else []
+    for index, record in enumerate(records):
         owner, thing = record.get("owner"), record.get("thing")
         if not isinstance(owner, str) or thing not in ("collection", "decks", "games", "accessories"):
             return None
         # A kit flip belongs to its owner's space: home's for the shared and home kit, a member's own (E8-S25).
-        space = ((profiles.get(owner) or {}).get("space") or permissions.HOME) if thing == "accessories" else owner
+        space = (kit[index][0] if kit[index] else None) if thing == "accessories" else owner
         if scope != "all" and scope["space"] != space:
             return None
     record = records[-1]
     owner, thing = record["owner"], record["thing"]
     if thing == "accessories":
-        who = "the shared" if owner == "shared" else f"{(profiles.get(owner) or {}).get('name', owner)}'s"
+        who = {("home", "home"): "the home", ("home", "shared"): "the shared"}.get(
+            kit[-1], f"{(profiles.get(owner) or {}).get('name', owner)}'s")
         target = f"{who} sleeves, deck boxes and playmats"
     else:
         who = "the home" if owner == permissions.HOME else "your"

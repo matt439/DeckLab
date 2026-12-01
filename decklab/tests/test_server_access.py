@@ -267,7 +267,7 @@ class TwoListenersTests(unittest.TestCase):
         # A person with their own space has their own sleeves, deck boxes and playmats (E8-S26): User2 gets
         # past the check (his own list, none of home's rows; 404 for a picture he has no row of), as do
         # User1 and the home network's script; the page before a pick doesn't.
-        listed = [{"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
+        listed = [{"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": True},
                   {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "space": "home"},
                   {"id": "user2", "name": "User2", "plays_as": None, "role": "member", "space": "user2"}]
         with mock.patch.object(api.settings, "_config_profiles", lambda emails=False: listed):
@@ -278,7 +278,7 @@ class TwoListenersTests(unittest.TestCase):
                 status, _, _ = self.remote_request("GET", path, email="user2@example.com")
                 self.assertEqual(status, 404, path)
             status, _, _ = self.remote_request("GET", "/accessory-img/black.png", email="user1@example.com")
-            self.assertEqual(status, 404)
+            self.assertEqual(status, 403)
             # At home only a script naming nobody gets past the check (E10-S35); the page before a pick doesn't.
             self.assertEqual(self.request(self.home, "GET", "/accessory-img/black.png", headers=SCRIPT)[0], 404)
             self.assertEqual(self.request(self.home, "GET", "/accessory-img/black.png")[0], 403)
@@ -288,26 +288,23 @@ class TwoListenersTests(unittest.TestCase):
                          "/accessory-img/staged/" + "0" * 32 + ".png?viewer=matt"):
                 self.assertEqual(self.remote_request("GET", path, email="user2@example.com")[0], 404, path)
                 self.assertEqual(self.remote_request("GET", path.replace("=user1", "=user2").replace(
-                    "=matt", "=user2"), email="user1@example.com")[0], 404, path)
-                self.assertEqual(self.request(self.home, "GET", path)[0], 404, path)
+                    "=matt", "=user2"), email="user1@example.com")[0], 403, path)
+                self.assertEqual(self.request(self.home, "GET", path)[0], 403 if "viewer=user1" in path else 404, path)
                 self.assertEqual(self.request(self.home, "GET", path.replace("=user1", "=user2").replace(
                     "=matt", "=user2"))[0], 403, path)
 
     def test_home_writes_follow_the_profile_picked(self):
         # E10-S03: on the home network a write has its named profile's own rights, as through the tunnel.
-        # User1 picked there saving home's collection passes the check (E10-S43: home's is hers as Matt's;
-        # here the stale sha256 is its 409). User2 can't be picked there at all (E10-S35: 403 "Sign in
-        # through decklab.example.com", by header or body). A body naming another profile than the page's
-        # viewer header: 403. A script naming nobody in a header passes the check (here it gets as far as
-        # the body's checks: not a 403).
-        listed = [{"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
+        # The collector passes the write check, while the second profile, an outside member,
+        # or a request naming a different actor in its body is refused.
+        listed = [{"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": True},
                   {"id": "user1", "name": "User1", "plays_as": "wife", "role": "member", "space": "home"},
                   {"id": "user2", "name": "User2", "plays_as": None, "role": "member", "space": "user2"}]
         save = {"space": "home", "action": "add", "sha256": "0" * 64,
                 "row": {"name": "Llanowar Elves", "set": "fdn", "collector_number": "227", "finish": "nonfoil",
                         "quantity": 1}}
         with mock.patch.object(api.settings, "_config_profiles", lambda emails=False: listed):
-            for viewer, body, status in (("user2", "user2", 403), ("user1", "user1", 409),
+            for viewer, body, status in (("user2", "user2", 403), ("user1", "user1", 403), ("matt", "matt", 409),
                                          (None, "user2", 403), ("user1", "matt", 403)):
                 with self.subTest(viewer=viewer, body=body):
                     headers = {**WRITE, **({"X-Deck-Lab-Viewer": viewer} if viewer else {})}

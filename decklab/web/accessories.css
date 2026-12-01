@@ -4,11 +4,9 @@
 .acc-message:empty { display: none; }
 .acc-message { margin: var(--s-3) 0; }
 .acc-section { margin-top: var(--s-5); }
-.acc-section > h3 { font-size: var(--fs-lg); }
+.acc-section > h2 { font-size: var(--fs-lg); }
 .acc-section > summary { min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); }
-.acc-section > summary > h3 { display: inline; margin: 0; font-size: var(--fs-lg); }
-/* Each owner's group starts clear of the last group's chips (the first sits under the filter as before). */
-.acc-section + .acc-owner-title { margin-top: var(--s-7); }
+.acc-section > summary > h2 { display: inline; margin: 0; font-size: var(--fs-lg); }
 /* The tiles: two a row on a phone, the picture first, one line under the name, then chips. */
 .acc-grid {
   list-style: none; padding: 0; display: grid; gap: var(--s-4) var(--s-3); margin-top: var(--s-3);
@@ -16,7 +14,6 @@
 }
 @media (max-width: 599px) {
   .acc-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .acc-owner-title + .acc-section { margin-top: var(--s-2); }
   .acc-tile .acc-thumb-fill { max-width: 9rem; }
 }
 .acc-card { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; }

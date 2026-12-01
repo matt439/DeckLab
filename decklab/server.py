@@ -329,14 +329,15 @@ Handler.identity (and access.current(), for the code it calls) is
 {"profile", "email", "remote": True}, a "profile" in a JSON body or the
 query is replaced by the login's, and changing another profile's settings or
 wishlist is 403. Every write route checks the profile's permissions through
-lib/api/guard.py and lib/permissions.py. Deck edits depend on the deck's
-space and, for a home member, its Played by assignment. Starting a simulation
+lib/api/guard.py and lib/permissions.py. The collection account edits the decks
+in its own space. Starting a simulation
 also follows the server's simulations setting. A wishlist is its owner's
 only (permissions.sees_wishlist), so
 GET /api/profiles/<id>/wishlist is 403 for anyone else, an admin included,
 and on the home listener too (the viewer the page's chooser names; none
-named is 403). Sleeves, deck boxes, playmats and their pictures follow accessory-owner
-visibility, including a member's own kit; another owner's Public kit is read-only.
+named is 403). Sleeves, deck boxes, playmats and their pictures follow the collection's
+kit visibility. The original home login can recover its former individual accessory
+notes from GET /api/accessories/original-notes.
 Private kit stays out of deck and packing projections. The inventory is read by space (permissions.sees_inventory): home's
 collection and tokens, and the shopping list, orders, checks and receipts that
 are home's alone, only by the home profiles, and a person's own collection and
@@ -361,8 +362,7 @@ nobody: its API requests per day, and the pages its page's beacon reports (the r
 deck's id, nothing else). On the home listener identity is None and the page's
 chooser names the profile, as before, and that profile has the same rights
 there as through the tunnel: a write acts as the body's "profile" with its
-own rights (User1 can edit home's collection and tokens and home decks Played by her,
-but not Matt's decks), and when the X-Deck-Lab-Viewer
+own rights, and when the X-Deck-Lab-Viewer
 header names a profile the body must name the same one (403 "You can only
 make changes as yourself"); the three reading rules about accessories,
 wishlists and the inventory follow the header's profile (and an accessory

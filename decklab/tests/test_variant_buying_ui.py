@@ -7,7 +7,7 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 
 SETUP = """
-  state.profile = {id: 'matt', name: 'Matt', role: 'admin', space: 'home'};
+  state.profile = {id: 'matt', name: 'Matt', role: 'admin', space: 'home', collector: true};
   state.may = deriveMay(state.profile, false); routeToken = 9;
   let writes = 0;
   apiWrite = () => { writes += 1; throw new Error('Buying facts must be read-only'); };
@@ -148,7 +148,7 @@ class VariantBuyingUiTests(unittest.TestCase):
     def test_profile_or_route_changes_discard_late_success_and_failure(self):
         self.run_js("""
           for (const fail of [false, true]) {
-            state.profile = {id: 'matt', role: 'admin', space: 'home'}; state.may = deriveMay(state.profile, false);
+            state.profile = {id: 'matt', role: 'admin', space: 'home', collector: true}; state.may = deriveMay(state.profile, false);
             const page = makePage(), previous = page.data, pending = deferred(); api = () => pending.promise;
             const read = vtRefresh(page);
             state.profile = {id: 'user2', role: 'member', space: 'user2'}; state.may = deriveMay(state.profile, true);
@@ -156,7 +156,7 @@ class VariantBuyingUiTests(unittest.TestCase):
             await read; assert.equal(page.data, previous); assert.equal(page.problem.textContent, '');
             assert(!page.host.textContent.includes('Private late row'));
           }
-          state.profile = {id: 'matt', role: 'admin', space: 'home'};
+          state.profile = {id: 'matt', role: 'admin', space: 'home', collector: true};
           const page = makePage(), pending = deferred(), previous = page.data; api = () => pending.promise;
           const read = vtRefresh(page); routeToken += 1; pending.resolve(newerAnswer('Wrong route')); await read;
           assert.equal(page.data, previous);

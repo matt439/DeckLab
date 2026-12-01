@@ -82,9 +82,9 @@ class DeckKitUiTests(unittest.TestCase):
           delete page.summary.space;
           assert.equal(deckKit(page), null, 'old summaries use the deck id to check space');
           page.summary = withKit().summary; page.summary.status = 'idea';
-          state.may = {see_accessories: true, deck_spaces: [], home_player: 'wife'};
+          state.may = {see_accessories: true, deck_spaces: []};
           assert.equal(deckKit(page), null, 'someone unable to mark this deck built gets no action hint');
-          state.may.home_player = 'user';
+          state.may.deck_spaces = ['home'];
           assert(deckKit(page));
           page.summary.read_only = true;
           assert.equal(deckKit(page), null);

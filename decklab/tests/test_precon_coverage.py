@@ -174,7 +174,7 @@ class RankingTests(CoverageTestCase):
                     self.assertEqual((error.message, error.extra), ("That collection isn't public.", {}))
         self.opened.assert_not_called()                     # refused before anything was read
         with self.as_("user1"):
-            self.assertTrue(self.ranked("home")["may_start"])
+            self.assertFalse(self.ranked("home")["may_start"])
 
 
 class DeckTests(CoverageTestCase):
@@ -256,7 +256,7 @@ class DeckTests(CoverageTestCase):
 
     def test_starting_follows_deck_create(self):
         # deck.create on the space, as POST /api/decks: not in another's space, not the admin in a member's.
-        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2")):
+        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2"), ("user1", "home")):
             with self.subTest(profile=profile, space=space), self.as_(profile):
                 before = self.writes_made()
                 error = self.assertApiError(403, self.call, api.start_deck, profile, space=space, file="ElfTheme_TST",
@@ -265,10 +265,9 @@ class DeckTests(CoverageTestCase):
                 self.assertEqual(self.writes_made(), before)
         with self.as_("matt"):
             self.assertTrue(self.ranked("home")["may_start"])
-        with self.as_("user1"):
-            answer = self.call(api.start_deck, "user1", file="ElfTheme_TST", title="Her Elves")
-        self.assertEqual(answer["id"], "casual/her-elves")
-        self.assertIn("- **Played by:** wife", (self.box.magic / "decks" / "casual" / "her-elves.md").read_text(encoding="utf-8"))
+            answer = self.call(api.start_deck, "matt", file="ElfTheme_TST", title="Elves")
+        self.assertEqual(answer["id"], "casual/elves")
+        self.assertNotIn("Played by", (self.box.magic / "decks" / "casual" / "elves.md").read_text(encoding="utf-8"))
 
     def test_a_list_that_cant_be_matched_starts_nothing(self):
         before = self.writes_made()

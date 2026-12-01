@@ -55,11 +55,11 @@ class LibraryTitleSearchTests(_Shelf):
           as('matt',MAY.admin);
           const match=extra=>libVisibleDecks(DATA,{...libraryFilters(new URLSearchParams()),...extra}).map(d=>d.title);
           same(match({q:'GRUUL',status:'built',format:'casual',readiness:'ready'}),['Gruul']);
-          same(match({q:'gruul',status:'idea'}),[]);same(match({q:'giada'}),[]);same(match({q:'giada',all:true}),['Giada']);
+          same(match({q:'gruul',status:'idea'}),[]);same(match({q:'giada'}),['Giada']);same(match({q:'giada',all:true}),['Giada']);
           drawLibrary(DATA,libraryFilters(new URLSearchParams('q=otters')));
           assert(!main.textContent.includes('played only by someone else'));
           clear(main);drawLibrary(DATA,libraryFilters(new URLSearchParams('q=giada')));
-          assert(main.textContent.includes('1 deck played only by someone else is hidden.'));
+          same(titles(), ['Giada']);
           assert.equal(libVisibleProducts(DATA,{q:'foundations'}).length,2);
           assert.equal(libVisibleProducts(DATA,{q:'foundations',status:'built'}).length,0);
           assert.equal(libVisibleProducts(DATA,{q:'foundations',format:'commander'}).length,0);

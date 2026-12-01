@@ -318,9 +318,9 @@ class StoreContract:
         self.assertEqual(self.store.visibility_set("home", "decks", True, USER1, "Keep public"), first)
         self.assertEqual(len(self.trail()), 1)
         self.store.visibility_set("home", "games", True, USER1, "Make games public")
-        self.store.visibility_set("shared", "accessories", True, USER1, "Make shared kit public")
+        self.store.visibility_set("home", "accessories", True, MATT, "Make home kit public")
         view = self.store.visibility_set("home", "decks", False, CLAUDE, "Make the home decks private")
-        self.assertEqual(set(view), {("home", "games"), ("shared", "accessories")})
+        self.assertEqual(set(view), {("home", "games"), ("home", "accessories")})
         self.assertEqual(self.store.visibility_cached(), view)
         audit = self.trail()[0]
         self.assertEqual((audit["actor"], audit["source"], audit["via"]), ("claude", "cli", None))
@@ -330,8 +330,9 @@ class StoreContract:
     def test_visibility_inputs_are_strict_and_answers_are_independent_copies(self):
         for owner, thing, on in (("Home", "decks", True), ("", "decks", True), ("x" * 65, "decks", True),
                                  ("home", "tokens", True), ("home", "decks", 1), ("home", "decks", "on"),
-                                 ("user2", "accessories", True), ("home", [], True)):
-            with self.subTest(owner=owner, thing=thing, on=on), self.assertRaises(Invalid):
+                                 ("missing-space", "accessories", True), ("home", [], True)):
+            with self.subTest(owner=owner, thing=thing, on=on), \
+                    mock.patch("decklab.lib.spaces.exists", return_value=False), self.assertRaises(Invalid):
                 self.store.visibility_set(owner, thing, on, MATT, "Bad switch")
         with self.assertRaises(ValueError):
             self.store.visibility_set("home", "decks", True, MATT, " ")

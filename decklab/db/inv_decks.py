@@ -28,10 +28,10 @@ decks) is refused: deck files are never brought back into the repo.
 
 push saves FILE as the deck's text, as one change by "claude" (or --actor PROFILE) from the command line with the -m
 message. The file is read as UTF-8 (a byte-order mark is dropped, CRLF and CR become LF), at
-most 1 MiB, and must parse as a deck with a "## Decklist" block; a person's deck can't gain
-Played by, Sleeves or Deck box lines (deck.save's rules). A text the deck already has writes
+most 1 MiB, and must parse as a deck with a "## Decklist" block. A deck cannot gain a
+Played by assignment. A text the deck already has writes
 nothing. Changed Sleeves or Deck box lines are chosen as the deck page's picker chooses them
-(kit.set, in the same change: the ids must be accessories the deck's player may use; older free
+(kit.set, in the same change: the ids must refer to kit in the deck's collection; older free
 text is kept as written). Deck Lab's own parts (the owned-vs-needed table, its labels and prices)
 are written as given: push re-renders nothing, and says afterwards when the table is out of date
 (deck tables --apply refreshes it), the token cards the deck makes, any unknown card names and
@@ -207,7 +207,7 @@ def _stale(deck_file, pool_of):
 
 
 def deck_rows(space=None):
-    """[{id, title, kind, space, status, player, revision, sha256, marker, stale, error}] of every
+    """[{id, title, kind, space, status, revision, sha256, marker, stale, error}] of every
     deck (of space), in the library's order."""
     from decklab.lib import inventory, spaces
     inv = inventory.current()
@@ -218,7 +218,7 @@ def deck_rows(space=None):
         for deck in sorted((d for d in inv.decks.values() if d.space == space_id),
                            key=lambda d: (("casual", "commander").index(d.kind), d.slug)):
             row = {"id": deck.id, "title": deck.slug, "kind": deck.kind, "space": deck.space, "status": None,
-                   "player": None, "revision": deck.revision or None, "sha256": None, "marker": None,
+                   "revision": deck.revision or None, "sha256": None, "marker": None,
                    "stale": None, "error": deck.error}
             if deck.error is None:
                 row["sha256"] = deck.sha256
@@ -227,7 +227,7 @@ def deck_rows(space=None):
                 except Exception as e:  # noqa: BLE001 - listed with its error
                     row["error"] = str(e)
                 else:
-                    row.update(title=found.title, status=found.status, player=found.player,
+                    row.update(title=found.title, status=found.status,
                                marker=found.changed_on, stale=_stale(found, pool_of))
             out.append(row)
     return out
@@ -251,7 +251,7 @@ def _list(args):
             print(f"  {row['id']}  ! {row['error']}")
             continue
         stale = {True: "table out of date", False: "", None: "table ?"}[row["stale"]]
-        bits = [row["kind"], row["status"] or "no status", f"played by {row['player']}" if row["player"] else "",
+        bits = [row["kind"], row["status"] or "no status",
                 f"revision {row['revision']}" if row["revision"] else "", stale,
                 f"decklist changed {row['marker']}" if row["marker"] else ""]
         print(f"  {row['id']}  {row['title']}  ({', '.join(b for b in bits if b)})")

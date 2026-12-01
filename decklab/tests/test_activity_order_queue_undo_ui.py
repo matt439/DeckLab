@@ -11,7 +11,6 @@ class OrderQueueUndoUiTests(unittest.TestCase):
 
     def order_js(self, scenario):
         self.run_js(r'''
-          state.profiles[0]={id:'matt',name:'Matt',role:'admin',space:'home'};
           const qrow=quantity=>({name:'Llanowar Elves',set:'m19',collector_number:'314',finish:'nonfoil',quantity,for:'Fixture deck',printing:'exact',
             listed_aud:'',listed_at:'',in_stock:'',checked:'',notes:'Current intent',state:'ready',source:'',buy_under_aud:''});
           const queue=()=>({available:true,id:42,expect:'c'.repeat(64),kind:'watchlist',space:'home',action:'watchlist_update',label:'Updates to 1 purchase-queue row',
@@ -85,8 +84,9 @@ class OrderQueueUndoUiTests(unittest.TestCase):
 
     def test_read_only_home_member_or_other_space_never_receives_a_checked_order_controller(self):
         self.order_js(r'''
-          const p=orderPreview(),mounted=mount();state.profile.role='member';api=async()=>p;mounted.trigger.click();await settle();
-          assert(!save([...colSheets].at(-1)));state.profile.role='admin';
+          const p=orderPreview(),mounted=mount([candidate()],null,{kind:null,actor:null},state.profiles[1]);
+          api=async()=>p;mounted.trigger.click();await settle();
+          assert(!save([...colSheets].at(-1)));
           assert.equal(activityUndoOrderQueueEvidence(p,'user2','matt'),false);
         ''')
 

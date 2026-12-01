@@ -18,8 +18,8 @@ class VisibilityApiTests(PermissionTestCase):
         return api.change(self.body(profile, owner=owner, thing=thing, public=public))
 
     def test_controls_are_owned_and_an_admin_cannot_see_or_flip_a_members_switches(self):
-        for profile, expected in (("matt", {"home", "matt", "shared"}),
-                                  ("user1", {"home", "user1", "shared"}), ("user2", {"user2"})):
+        for profile, expected in (("matt", {"home"}),
+                                  ("user1", set()), ("user2", {"user2"})):
             with self.subTest(profile=profile), access.viewing(profile):
                 rows = api.view()["switches"]
                 self.assertEqual({row["owner"] for row in rows}, expected)
@@ -42,14 +42,14 @@ class VisibilityApiTests(PermissionTestCase):
     def test_home_and_tunnel_flips_are_one_audited_change_with_fixed_words(self):
         with access.viewing("matt"):
             self.change()
-        with access.using({"profile": "user1", "email": "", "remote": True}):
-            self.change("user1", public=False)
-            self.change("user1", "user1", "accessories", True)
+        with access.using({"profile": "matt", "email": "", "remote": True}):
+            self.change(public=False)
+            self.change(thing="accessories", public=True)
         changes = self.box.state.changes()
         self.assertEqual([(c["actor"], c["source"], c["via"], c["message"]) for c in changes],
                          [("matt", "web", "home", "Make the home decks public"),
-                          ("user1", "web", "tunnel", "Make the home decks private"),
-                          ("user1", "web", "tunnel", "Make User1's sleeves, deck boxes and playmats public")])
+                          ("matt", "web", "tunnel", "Make the home decks private"),
+                          ("matt", "web", "tunnel", "Make the home sleeves, deck boxes and playmats public")])
         self.assertEqual([c["rows"][0]["op"] for c in changes], ["INSERT", "DELETE", "INSERT"])
 
     def test_identity_cannot_be_borrowed_and_malformed_requests_write_nothing(self):
@@ -67,12 +67,12 @@ class VisibilityApiTests(PermissionTestCase):
         self.assertEqual(self.box.state.changes(), [])
 
     def test_everything_starts_private_and_me_refreshes_for_the_home_viewer(self):
-        with access.answering(False), access.viewing("user1"):
+        with access.answering(False), access.viewing("matt"):
             before = access.me(None)
-            self.assertEqual(before["profile"], "user1")
-            self.assertEqual(len(before["may"]["visibility"]), 5)
+            self.assertEqual(before["profile"], "matt")
+            self.assertEqual(len(before["may"]["visibility"]), 4)
             self.assertFalse(any(r["public"] for r in before["may"]["visibility"]))
-            self.change("user1", thing="games")
+            self.change("matt", thing="games")
             after = access.me(None)
             self.assertEqual([r for r in after["may"]["visibility"] if r["public"]],
                              [{"owner": "home", "thing": "games", "public": True}])

@@ -84,7 +84,7 @@ def review_hint(change, shown, profile):
         if guard.allowed(profile, "accessories.edit"):
             try:
                 accessory_undo.source_record(rows, guard.accessory_owners(profile))
-            except accessory_undo.UndoMissing:
+            except (accessory_undo.UndoMissing, accessory_undo.UndoUnsupported):
                 pass
             else:
                 return {"review": True, "kind": "accessory"}

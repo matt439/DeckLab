@@ -64,7 +64,7 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
     def identity(self, pid):
         return access.using({"profile": pid, "email": pid + "@example.com", "remote": True})
 
-    def seed(self, owner="matt", *, only=False, quantity="100"):
+    def seed(self, owner="home", *, only=False, quantity="100"):
         support.seed_delete(self.store, owner, only)
         self.store.audit[CHANGE_ID][0]["before"]["quantity"] = quantity
         self.store.calls.clear()
@@ -104,9 +104,9 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
         self.assertTrue(all(isinstance(value, str) for value in result["restored"].values()))
         self.assertEqual((self.store.snapshot, self.store.audit, self.store.writes), (before, source, []))
 
-    def test_own_shared_empty_zero_and_positive_restores_preserve_id_and_one_actual_insert(self):
-        for owner, viewer, only, quantity in (("matt", "matt", False, "100"), ("shared", "user1", False, "2"),
-                                               ("matt", "matt", True, "0"), ("matt", "matt", True, "100")):
+    def test_home_personal_empty_zero_and_positive_restores_preserve_id_and_one_actual_insert(self):
+        for owner, viewer, only, quantity in (("home", "matt", False, "100"), ("user3", "user3", False, "2"),
+                                               ("home", "matt", True, "0"), ("home", "matt", True, "100")):
             restored = self.seed(owner, only=only, quantity=quantity)
             before, source = self.store.snapshot, copy.deepcopy(self.store.audit)
             with self.subTest(owner=owner, only=only, quantity=quantity), self.identity(viewer):
@@ -119,7 +119,7 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
             expected = sorted([*[row.as_dict() for row in before.accessories.rows], restored], key=rules.accessory_sort_key)
             actual = [row.as_dict() for row in self.store.snapshot.accessories.rows]
             self.assertEqual(actual, expected)
-            self.assertEqual(result["sha256"], kernel.list_sha(actual, frozenset({viewer, "shared"})))
+            self.assertEqual(result["sha256"], kernel.list_sha(actual, frozenset({owner})))
             self.assertEqual(result["revision"], str(self.store.latest))
             self.assertEqual(len(self.store.writes), 1)
             write = self.store.writes[0]
@@ -132,26 +132,26 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
                                                          decks_revision=before.decks_revision), before)
 
     def test_other_owner_public_kit_and_ordinary_script_cannot_override_the_named_writer(self):
-        restored = self.seed("user1")
-        self.box.state.visibility_set("user1", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
-        self.assertIn("user1", guard.accessory_readers())
-        self.assertNotIn("user1", guard.accessory_owners())
+        restored = self.seed("user3")
+        self.box.state.visibility_set("user3", "accessories", True, inventory.Actor("test", "Fixture"), "Public fixture kit")
+        self.assertIn("user3", guard.accessory_readers())
+        self.assertNotIn("user3", guard.accessory_owners())
         for function in (self.view, lambda: self.apply(expect="bad", confirm_restore=None)):
             self.assertEqual(self.refused(404, function).message, accessory_undo.NO_CHANGE)
         with self.identity("user2"):            # his own kit only (E8-S26): not there for him
             self.refused(404, self.view)
             self.refused(404, self.apply, profile="user2", expect="bad", confirm_restore=None)
         with access.using(None), access.viewing(None), access.answering(True):
-            self.assertEqual(self.view()["restored"]["owner"], "user1")
+            self.assertEqual(self.view()["restored"]["owner"], "user3")
             self.assertIsNone(self.store.calls[-1][2])
             self.refused(404, self.apply, profile="matt", expect="bad", confirm_restore=None)
-            expect = self.store.accessory_undo_review(CHANGE_ID, frozenset({"user1", "shared"}))["expect"]
-            self.assertEqual(self.apply(profile="user1", expect=expect)["added_id"], restored["id"])
+            expect = self.store.accessory_undo_review(CHANGE_ID, frozenset({"user3"}))["expect"]
+            self.assertEqual(self.apply(profile="user3", expect=expect)["added_id"], restored["id"])
         with access.using(None), access.viewing(None), access.answering(False):
             self.refused(403, self.view)
         with access.using(None), access.viewing("matt"):
-            self.refused(403, self.apply, profile="user1", expect="bad", confirm_restore=None)
-        self.refused(403, self.apply, profile="user1", expect="bad", confirm_restore=None)
+            self.refused(403, self.apply, profile="user3", expect="bad", confirm_restore=None)
+        self.refused(403, self.apply, profile="user3", expect="bad", confirm_restore=None)
 
     def test_whole_source_ownership_precedes_bad_flags_receipt_and_private_row_validation(self):
         for mode in ("missing", "mixed", "hidden"):
@@ -162,7 +162,7 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
                 self.store.audit[CHANGE_ID].append({"id": ROW_ID + 1, "table": "accessory_image", "op": "DELETE"})
                 self.store.audit[CHANGE_ID][0]["before"]["notes"] = object()
             else:
-                self.store.audit[CHANGE_ID][0]["before"].update(owner="user1", name="Private removed fixture")
+                self.store.audit[CHANGE_ID][0]["before"].update(owner="user3", name="Private removed fixture")
             with self.subTest(mode=mode), mock.patch.object(kernel, "raw_row", side_effect=AssertionError("No private row proof")):
                 for function in (self.view, lambda: self.apply(expect="bad", confirm_restore={"bad": True}, reason=None)):
                     error = self.refused(404, function)
@@ -219,7 +219,7 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
         self.assertEqual(len(self.store.writes), 1)
 
     def test_malformed_add_projection_full_row_and_actual_receipts_never_acknowledge_saved(self):
-        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"matt", "shared"}))
+        plan = self.store.accessory_undo_review(CHANGE_ID, frozenset({"home"}))
         result = {"review": plan, "restored": plan["restored"], "added_id": plan["restored"]["id"], "sha256": plan["sha256"], "revision": str(ROW_ID + 1)}
         missing_added = {key: value for key, value in result.items() if key != "added_id"}
         for replacement in (None, missing_added, {**result, "added_id": "different"}, {**result, "added_id": 1},
@@ -253,5 +253,5 @@ class AccessoryDeleteUndoApiTests(ApiTestCase):
             with self.subTest(change=replacement):
                 self.assertIsNone(activity_undo.review_hint(replacement, shown, viewer))
         self.assertIsNone(activity_undo.review_hint(change, {"id": CHANGE_ID + 1}, viewer))
-        with self.identity("user1"):
+        with self.identity("user3"):
             self.assertIsNone(activity_undo.review_hint(change, shown, guard.viewer()))

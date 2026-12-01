@@ -23,7 +23,8 @@ class ResolveCheckTests(receipts_support.FilesReceiptCase):
 
     def setUp(self):
         super().setUp()
-        patcher = mock.patch.object(shopping, "_writer", lambda data: {"id": data.get("profile"), "name": "Tester", "role": "admin"})
+        patcher = mock.patch.object(shopping, "_writer", lambda data: {
+            "id": data.get("profile"), "name": "Tester", "role": "admin", "collector": True})
         patcher.start()
         self.addCleanup(patcher.stop)
         # The cards arrive (their checks verified), then follow-ups are added to them, as on the PC.

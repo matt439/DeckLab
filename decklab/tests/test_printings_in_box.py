@@ -14,7 +14,7 @@ from decklab.lib.inventory import ops_decks
 from decklab.tests.test_collection_assembly import PreparationCase
 from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 
-PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user"}]
+PROFILES = [{"id": "matt", "name": "Matt", "role": "admin", "space": "home", "collector": True}]
 TABLE = "| Llanowar Elves | 1 | 0 | 1 | | | |\n"
 LINE = "- **Printings in box:** "
 

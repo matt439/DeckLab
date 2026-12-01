@@ -36,7 +36,7 @@ class VisibilityPreviewTests(PermissionTestCase):
         out = io.StringIO()
         writer = csv.DictWriter(out, fieldnames=accessories.FIELDS)
         writer.writeheader()
-        for row_id, owner, image in (("a-mat", "user1", "a-mat.jpg"), ("b-box", "user1", ""), ("c-sleeves", "shared", ""),
+        for row_id, owner, image in (("a-mat", "home", "a-mat.jpg"), ("b-box", "home", ""), ("c-sleeves", "home", ""),
                                      ("user2-mat", "user2", "")):
             writer.writerow({**dict.fromkeys(accessories.FIELDS, ""), "id": row_id, "kind": "playmat", "owner": owner,
                              "name": "Fixture", "quantity": "1", "image": image})
@@ -47,7 +47,7 @@ class VisibilityPreviewTests(PermissionTestCase):
             return preview.preview(owner, thing)
 
     def test_collection_counts_come_from_the_owners_own_space_only(self):
-        home = self.ask("user1", "home", "collection")
+        home = self.ask("matt", "home", "collection")
         self.assertTrue(home["available"])
         self.assertEqual(home["counts"], {"collection_rows": 2, "collection_cards": 7, "token_rows": 0, "token_cards": 0})
         self.assertFalse(home["public"])
@@ -100,8 +100,7 @@ class VisibilityPreviewTests(PermissionTestCase):
         self.assertEqual(self.ask("user2", "user2", "games")["counts"], {"games": 2})
 
     def test_kit_counts_only_that_owners_rows(self):
-        self.assertEqual(self.ask("user1", "user1", "accessories")["counts"], {"kit_rows": 2, "kit_pictures": 1})
-        self.assertEqual(self.ask("matt", "shared", "accessories")["counts"], {"kit_rows": 1, "kit_pictures": 0})
+        self.assertEqual(self.ask("matt", "home", "accessories")["counts"], {"kit_rows": 3, "kit_pictures": 1})
         self.assertEqual(self.ask("user2", "user2", "accessories")["counts"], {"kit_rows": 1, "kit_pictures": 0})
 
     def test_anyone_but_the_owner_is_refused_before_anything_is_read(self):

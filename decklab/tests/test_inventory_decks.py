@@ -31,8 +31,8 @@ tearDownModule = support.tearDownModule
 TESTER = Actor("test", "Tester", None, "test")
 DECK = support.deck_md("Test", "idea", "Deck\n2 Llanowar Elves (FDN) 227\n58 Forest\n")
 ACCESSORIES = ("id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n"
-               "b-box,deck_box,shared,UG,Boulder,black,2,100,,,,,\n"
-               "a-sleeves,sleeves,matt,DS,Matte,red,100,,a-sleeves.jpg,,,,\n")
+               "b-box,deck_box,home,UG,Boulder,black,2,100,,,,,\n"
+               "a-sleeves,sleeves,home,DS,Matte,red,100,,a-sleeves.jpg,,,,\n")
 
 
 def _sha(data):
@@ -322,11 +322,11 @@ class DeckOpTests(_Tree):
         self.assertTrue(after.deck("casual/kit").text.endswith("Prose.\n"))      # the rest saves as ever
 
     def test_a_person_deck_gets_no_home_only_fields(self):
-        person = DECK.replace("- **Played by:** either\n", "")
+        person = DECK
         self.assertNotIn("Played by", person)
         self.put("people/user2/decks/casual/mine.md", person.encode())
         sha = self.sha("user2/casual/mine")
-        with self.assertRaisesRegex(Invalid, "own space"):
+        with self.assertRaisesRegex(Invalid, "Played by"):
             self.apply("deck.save", deck_id="user2/casual/mine",
                        text=person.replace("- **Status:**", "- **Played by:** user\n- **Status:**"), base_sha256=sha)
         # Sleeves and Deck box are its member's own kit (E8-S26): chosen with kit.set, as at home.
@@ -335,25 +335,21 @@ class DeckOpTests(_Tree):
                 self.apply("deck.save", deck_id="user2/casual/mine",
                            text=person.replace("- **Status:**", line + "- **Status:**"), base_sha256=sha)
             self.assertEqual(getattr(refused.exception, "reason", None), "kit")
-        with self.assertRaisesRegex(Invalid, "Played by"):
-            self.apply("deck.create", space="user2", kind="casual", slug="new", text=DECK)
         held = person.replace("- **Status:**", "- **Played by:** user\n- **Status:**")
+        for space in ("home", "user2"):
+            with self.subTest(space=space), self.assertRaisesRegex(Invalid, "Played by"):
+                self.apply("deck.create", space=space, kind="casual", slug="new", text=held)
         self.put("people/user2/decks/casual/held.md", held.encode())            # already in the file: it may stay
         after, _ = self.apply("deck.save", deck_id="user2/casual/held", text=held + "\nMore.\n",
                               base_sha256=self.sha("user2/casual/held"))
         self.assertTrue(after.deck("user2/casual/held").text.endswith("More.\n"))
 
     def test_create_checks_a_new_deck_kit_like_a_choice(self):
-        built = support.deck_md("Kit", "built", "Deck\n1 Opt\n").replace("- **Played by:** either", "- **Played by:** user")
+        built = support.deck_md("Kit", "built", "Deck\n1 Opt\n")
         mine = built.replace("- **Status:** built\n", "- **Status:** built\n- **Sleeves:** a-sleeves\n"
                                                        "- **Deck box:** b-box\n")
-        cases = ((mine, frozenset({"user1", "shared"}), 403), (mine, frozenset(), 403),
-                 (mine.replace("a-sleeves", "b-box"), frozenset({"matt", "shared"}), None),   # shared: anyone's deck
-                 (built.replace("Played by:** user", "Played by:** wife").replace(
-                     "- **Status:** built\n", "- **Status:** built\n- **Sleeves:** a-sleeves\n"),
-                  frozenset({"user1", "shared"}), 400),                                  # Matt's, on User1's deck
-                 (built.replace("Played by:** user", "Played by:** wife").replace(
-                     "- **Status:** built\n", "- **Status:** built\n- **Sleeves:** a-sleeves\n"), None, 400))
+        cases = ((mine, frozenset({"user2"}), 403), (mine, frozenset(), 403),
+                 (mine, frozenset({"home"}), None))
         for n, (text, owners, code) in enumerate(cases):
             with self.subTest(n=n):
                 if code is None:
@@ -363,7 +359,7 @@ class DeckOpTests(_Tree):
                     self.apply("deck.create", space="home", kind="casual", slug=f"no-{n}", text=text, owners=owners)
                 self.assertEqual((refused.exception.code, refused.exception.reason), (code, "kit"))
         after, _ = self.apply("deck.create", space="home", kind="casual", slug="mine", text=mine,
-                              owners=frozenset({"matt", "shared"}))
+                              owners=frozenset({"home"}))
         self.assertEqual(after.deck("casual/mine").text, mine)
         free = built.replace("- **Status:** built\n", "- **Status:** built\n- **Sleeves:** red\n")
         self.apply("deck.create", space="home", kind="casual", slug="free", text=free, owners=None)  # free text

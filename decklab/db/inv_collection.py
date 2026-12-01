@@ -9,7 +9,7 @@
     collection apply FILE [--space S] --expect SHA -m MESSAGE [--reason R] [--allow-in-use]
                      [--remove-missing] [--dry-run]    many rows changed or removed, as one change
     collection precons [QUERY ...]                     published precons' CODEs (MTGJSON's paper decks)
-    collection add-precon CODE [--space S] [--title T] [--played-by P] [--bonus-cards include|skip] -m MESSAGE [--dry-run]
+    collection add-precon CODE [--space S] [--title T] [--bonus-cards include|skip] -m MESSAGE [--dry-run]
     collection trade --out FILE --in FILE [--space S] [--with T] -m MESSAGE [--dry-run]
                                                        a trade as one change (collection_trade.py)
 
@@ -46,7 +46,7 @@ database has migration 0016 a location can't be saved and collection locations s
 add-precon (E10-S36) is the Collection page's Add a precon from the command line, for upkeep in a
 space whose owner asked (since E10-S29 the page lets nobody write in another's space): the
 same code (lib/api/precons.py's plan_add), so the same cards (plain basics left out), the same built deck
-(the page's title unless --title; at home Played by --played-by, else the --actor's plays_as),
+(the page's title unless --title),
 saved as one change (precon.add) with the deck's table worked out with the cards added. The
 command line may write every space, so no profile's rights are asked; --actor only names who made
 it. --dry-run prints the cards and the deck it would make and saves nothing. A title whose deck name
@@ -151,8 +151,6 @@ def register(sub):
                                                  "(such as KeenEngineering_FDC)")
     sp.add_argument("--space", default=paths.HOME, help="the space (home by default)")
     sp.add_argument("--title", help="the deck's title (default the page's: the commander and the precon's name)")
-    sp.add_argument("--played-by", choices=("user", "wife", "either"),
-                    help="who plays it (home only; default the --actor's plays_as, else no Played by line)")
     sp.add_argument("-m", "--message", required=True, help="what the change does, for the history")
     sp.add_argument("--dry-run", action="store_true", help="show what it would add and make; save nothing")
     sp.add_argument("--add-tokens", action="store_true",
@@ -882,7 +880,6 @@ def _add_precon(args):
     and the built deck save as one change (precon.add), the deck's table worked out with the cards
     added. The last line gives the counts and the deck's id, so Claude can say it's done without
     passing on the list (AGENTS.md, "Spaces")."""
-    from decklab.lib import profiles, spaces
     from decklab.lib.api import common
     from decklab.lib.api import precons as page
     from decklab.lib.inventory import ops_decks  # noqa: F401  (registers precon.add)
@@ -891,19 +888,12 @@ def _add_precon(args):
         raise ValueError("-m needs a message saying what this change does")
     token_params = _precon_token_choices(args)
     actor = cli_actor.resolve(args)
-    player = args.played_by
-    if player and args.space != spaces.HOME:
-        raise ValueError("--played-by is for a home deck: a person's deck is theirs by its space")
-    if player is None and args.space == spaces.HOME and getattr(args, "actor", None):
-        player = (profiles.find(args.actor) or {}).get("plays_as")
     try:
         cards_only = page._entry(args.code, products=True)["type"] in page.precons.PRODUCT_TYPES
-        if cards_only and (args.title is not None or args.played_by is not None):
-            raise ValueError("A cards-only drop has no deck title or Played by; leave out --title and --played-by")
-        if cards_only:
-            player = None
+        if cards_only and args.title is not None:
+            raise ValueError("A cards-only drop has no deck title; leave out --title")
         # Checked with no profile: a script naming nobody may write every space, as the command line does.
-        made = page.plan_add(args.space, args.code, args.title, {"player": player} if player else None, None,
+        made = page.plan_add(args.space, args.code, args.title, None, None,
                              actor.name, add_tokens=args.add_tokens, bonus_choices=args.bonus_cards,
                              preview=args.dry_run, capture_filing=cards_only and not args.dry_run, **token_params)
     except common.ApiError as e:

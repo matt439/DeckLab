@@ -200,7 +200,7 @@ async function resumeKeptDraft(ed) {
   ed.leaving = true;
   const kept = { ...k, ours: k.revision, resumed: true };
   if (ed.mode === "new") {
-    startEditor({ mode: "new", kind: ed.kind, view: ed.view, from: ed.from, space: ed.space, keptDraft: k.draft.content, kept });
+    startEditor({ mode: "new", kind: ed.kind, view: ed.view, from: ed.from, keptDraft: k.draft.content, kept });
   } else {
     startEditor({ mode: "edit", view: ed.view, version: ed.version, keptDraft: k.draft.content, kept });
   }

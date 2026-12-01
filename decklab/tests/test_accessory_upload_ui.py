@@ -47,12 +47,12 @@ SETUP = r"""
   let lastCtx;
   const originalDrawPicture = drawPicture;
   drawPicture = ctx => { lastCtx = ctx; return originalDrawPicture(ctx); };
-  const existing = {id: 'old', kind: 'sleeves', owner: 'matt', name: 'Matte', brand: 'Dragon Shield',
+  const existing = {id: 'old', kind: 'sleeves', owner: 'home', name: 'Matte', brand: 'Dragon Shield',
     colour: 'black', quantity: 100, capacity: null, image: 'old.png', image_url: '/accessory-img/old.png?v=old',
     crop: '0.1,0.1,0.8,0.8', link: '', image_source: 'https://shop.test/old.png', notes: 'Keep notes',
     label: 'Dragon Shield Matte', used_by: []};
   function opened(options = {}) {
-    const sheet = openAccessorySheet({sha256: 's1', owners: [{id: 'matt', name: 'Matt'}, {id: 'shared', name: 'Shared'}],
+    const sheet = openAccessorySheet({sha256: 's1',
       onSaved: (...args) => saved.push(args), ...options});
     const ctx = lastCtx;
     if (!options.row) {ctx.inputs.name.value = 'Photo sleeves'; ctx.inputs.quantity.value = '100';}
@@ -285,7 +285,7 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
         self.run_js(r"""
           isolatePageRendering();
           const picked = [];
-          const data = {sha256: 's1', items: [], holders_options: [{id: 'casual/test', owner: 'matt',
+          const data = {sha256: 's1', items: [], holders_options: [{id: 'casual/test', owner: 'home',
             sleeves: '', need: 60, holder_sha256: 'holder'}]};
           for (const leave of [async () => closeAccessorySheets(), async () => route(),
                               async () => chooseProfile(user1)]) {
@@ -316,14 +316,13 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
     def test_cleanup_closes_kit_share_and_move_confirmations_without_assigning(self):
         self.run_js(r"""
           for (const field of ['sleeves', 'deck_box']) {
-            const item = {...existing, id: 'shared-kit', owner: 'shared', kind: field,
+            const item = {...existing, id: 'shared-kit', owner: 'home', kind: field,
               label: 'Shared kit', quantity: field === 'sleeves' ? 100 : 1, capacity: 100,
               used_by: [{holder: 'casual/other', title: 'Other deck'}]};
-            const data = {sha256: 's1', items: [item], holders_options: [{id: 'casual/test', owner: 'matt',
-              sleeves: '', deck_box: '', need: 60, holder_sha256: 'holder'}]};
-            // A move is offered only from a deck the viewer may change (E10-S42): the library says whose.
-            state.may = {accessories: true, see_accessories: true, deck_spaces: [], home_player: 'user'};
-            state.library = {decks: [{id: 'casual/other', space: 'home', player: 'user'}]};
+            const data = {sha256: 's1', items: [item], holders_options: [{id: 'casual/test', owner: 'home',
+              editable: true, sleeves: '', deck_box: '', need: 60, holder_sha256: 'holder'},
+              {id: 'casual/other', editable: true}]};
+            state.may = {accessories: true, see_accessories: true, deck_spaces: ['home']};
             respond = async () => data;
             const parent = kitPicker({holder: 'casual/test', field}); await flush();
             button(parent.body, /Shared kit/).click(); await flush();
@@ -340,12 +339,11 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
 
     def test_kit_moves_are_offered_only_from_decks_the_viewer_may_change(self):
         self.run_js(r"""
-          state.may = {accessories: true, see_accessories: true, deck_spaces: [], home_player: 'wife'};
-          state.library = {decks: [{id: 'casual/other', space: 'home', player: 'either'}]};
-          const item = {...existing, id: 'shared-kit', owner: 'shared', kind: 'sleeves', label: 'Shared kit',
+          state.may = {accessories: true, see_accessories: true, deck_spaces: ['home']};
+          const item = {...existing, id: 'shared-kit', owner: 'home', kind: 'sleeves', label: 'Shared kit',
             quantity: 100, used_by: [{holder: 'casual/other', title: 'Other deck'}]};
-          respond = async () => ({sha256: 's1', items: [item], holders_options: [{id: 'casual/test', owner: 'user1',
-            sleeves: '', deck_box: '', need: 60, holder_sha256: 'holder'}]});
+          respond = async () => ({sha256: 's1', items: [item], holders_options: [{id: 'casual/test', editable: true,
+            sleeves: '', deck_box: '', need: 60, holder_sha256: 'holder'}, {id: 'casual/other', editable: false}]});
           const parent = kitPicker({holder: 'casual/test', field: 'sleeves'}); await flush();
           button(parent.body, /Shared kit/).click(); await flush();
           // Warned first (E8-S20, 2026-10-19), but offered only sharing, not a move: User1 can't change

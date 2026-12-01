@@ -6,7 +6,7 @@ An index of open work, one row per item; each row points to the doc that owns th
 
 **The only ordering in this file.** Keep every `DECISION` row here. Keep this block to the current aim and the next few actions; results go in their owners (HISTORY.md for what shipped).
 
-**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Next, implement the [one-collector conversion](decklab/design/product-simplification.md#start-with-one-collector). Preserve each home accessory’s quantity, picture and assignment to a deck or intact product before removing player and owner controls. Keep private wishlists, notes and drafts recoverable under their existing access rules. [Deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck) follows.
+**Current direction (2026-12-01).** Prioritise physical collection management and evaluating current or proposed decks, with buying and orders secondary. Next, bring [deck evaluation](decklab/design/product-simplification.md#3-put-deck-evaluation-on-the-deck) onto the deck’s **Cards** and **Analysis** tabs. A collector should be able to assess a proposed list with an empty collection and compare an edit while the recorded box keeps its physical reservations.
 
 **Sessions and decisions.** The rows below track the shipped app. Use the simplification plan to select the checks that still apply as each workflow changes.
 

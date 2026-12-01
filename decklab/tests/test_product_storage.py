@@ -17,9 +17,9 @@ from decklab.tests.test_server import ServerTestCase, WRITE
 STEM = "owned-test"
 TABLE = "| Llanowar Elves | 4 | 4 | 2 | | | Keep the table note |\n"
 ACCESSORIES = (",".join(accessories.FIELDS) + "\n"
-               "private-sleeves,sleeves,user1,Private,Secret,pink,100,,,,,,\n"
-               "shared-sleeves,sleeves,shared,DS,Matte,black,100,,,,,,\n"
-               "shared-box,deck_box,shared,UG,Boulder,black,1,100,,,,,\n")
+               "private-sleeves,sleeves,user2,Private,Secret,pink,100,,,,,,\n"
+               "shared-sleeves,sleeves,home,DS,Matte,black,100,,,,,,\n"
+               "shared-box,deck_box,home,UG,Boulder,black,1,100,,,,,\n")
 
 
 class _ProductFixture:
@@ -93,6 +93,16 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
                 self.state()
             self.assertEqual(caught.exception.status, 403)
 
+    def test_public_product_kit_includes_legacy_labels_only_while_visible(self):
+        self.set_status("yes", sleeves="old blue", box="old box")
+        with access.using({"profile": "user1", "email": "", "remote": True}):
+            self.assertIsNone(self.state()["kit"])
+            with mock.patch.object(api.guard, "public_spaces", return_value={"home"}):
+                state = self.state()
+                self.assertEqual(state["kit"], {"sleeves": "old blue", "deck_box": "old box"})
+                self.assertFalse(state["can_change"])
+            self.assertIsNone(self.state()["kit"])
+
     def test_break_preview_matches_shared_operation_without_writing_then_saves_once(self):
         before = inventory.current()
         with inventory.pinned(before):
@@ -157,7 +167,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
             self.assert_refused(403, self.preview)
 
     def test_private_inactive_kit_cannot_be_reactivated_or_cleared_but_no_op_stays_harmless(self):
-        owners = frozenset({"matt", "shared"})
+        owners = frozenset({"home"})
         for previous, target in (("no", "yes"), ("", "yes"), ("unknown", "yes"), ("", "no")):
             with self.subTest(previous=previous, target=target):
                 self.set_status(previous, sleeves="private-sleeves")
@@ -177,8 +187,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
             self.assertTrue(self.preview(intact="no")["unchanged"])
 
     def test_keep_intact_refuses_visible_unusable_legacy_kit(self):
-        self.write("accessories.csv", ACCESSORIES + "mine,sleeves,matt,DS,Matte,blue,100,,,,,,\n")
-        for sleeves, box in (("mine", ""), ("shared-box", ""), ("", "shared-sleeves")):
+        for sleeves, box in (("shared-box", ""), ("", "shared-sleeves")):
             with self.subTest(sleeves=sleeves, box=box):
                 self.set_status("no", sleeves=sleeves, box=box)
                 self.assertFalse(self.state()["can_change"])
@@ -186,7 +195,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
                     self.assert_refused(400, lambda: self.preview(intact="yes"))
                 snapshot = inventory.current()
                 with self.assertRaises(ApiError) as caught:
-                    api._StorageChange(snapshot, STEM, "yes", frozenset({"matt", "shared"})).run(snapshot)
+                    api._StorageChange(snapshot, STEM, "yes", frozenset({"home"})).run(snapshot)
                 self.assertEqual(caught.exception.status, 400)
 
     def test_keep_intact_preserves_valid_shared_kit_and_unchecked_legacy_free_text(self):
@@ -247,7 +256,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
         roles["profiles"][1]["role"] = "admin"
         config.CONFIG_FILE.write_text(json.dumps(roles), encoding="utf-8")
         with access.using({"profile": "user1", "email": "", "remote": True}):
-            self.assert_refused(409, api.apply_storage, json.dumps({"profile": "user1", "preview": token}))
+            self.assert_refused(403, api.apply_storage, json.dumps({"profile": "user1", "preview": token}))
         with access.using(None):
             self.assert_refused(409, self.save, token)
         created = api._previews[token]["created"]
@@ -276,7 +285,7 @@ class ProductStorageTests(_ProductFixture, PreparationCase):
         self.write("accessories.csv", ACCESSORIES.replace("black,100", "black,99"))
         self.assert_refused(409, self.save, token)
         snapshot = inventory.current()
-        operation = api._StorageChange(snapshot, STEM, "no", frozenset({"matt", "shared"}))
+        operation = api._StorageChange(snapshot, STEM, "no", frozenset({"home"}))
         for changed in (snapshot.replace(revision=snapshot.revision + "new"),
                         snapshot.replace(decks_revision=snapshot.decks_revision + "new")):
             with self.subTest(revision=changed.revision), self.assertRaises(inventory.Conflict):

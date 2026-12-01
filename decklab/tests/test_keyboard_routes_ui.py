@@ -237,19 +237,16 @@ class KeyboardRoutesUiTests(unittest.TestCase):
           assert.equal(JSON.stringify(draftBody()),modalBody);assert.equal(modalEditor.history.length,modalHistory);same(modalCalls,[]);
         ''', PHONE)
 
-    def test_new_deck_space_button_rebinds_retained_f_and_row_m_routes(self):
+    def test_new_deck_keeps_f_and_row_m_routes_in_its_own_collection(self):
         self.run_js(panes_ui.SETUP, r'''
-          state.profile=state.profiles[0];
-          state.may={admin:true,create:[{space:'home',player:null},{space:'other',player:null}],
-            see_inventory:['home','other'],see_accessories:true};
-          location.hash='#/edit?mode=new&kind=casual&space=home';
-          startEditor({mode:'new',kind:'casual',space:'home',view:view(),restoreDraft:false});
+          location.hash='#/new?kind=casual&space=other';
+          startEditor({mode:'new',kind:'casual',space:'other',view:view(),restoreDraft:false});
           const spaceEditor=editor,spacePage=spaceEditor.dom.page,spaceSearch=spaceEditor.ac;
           const spaceInput=spaceSearch.input,spaceRow=spaceEditor.dom.lines.querySelector('.edit-row');
           const spacePlus=spaceRow.querySelector('.step-plus'),spaceMore=spaceRow.editorChange.more;
           const spaceLines=JSON.stringify(sendList(spaceEditor.lists)),spaceCalls=noRouteIo();
-          const spaceChoice=spacePage.querySelector('[data-space="other"]');assert(spaceChoice);spaceChoice.focus();spaceChoice.click();
-          assert.equal(spaceEditor.space,'other');assert.equal(spaceEditor.fields.player,null);
+          assert(!spacePage.querySelector('[data-space="other"]'));
+          assert.equal(spaceEditor.space,'home');
           assert(spaceEditor.dom.page===spacePage&&spaceEditor.ac===spaceSearch&&spaceSearch.input===spaceInput);
           assert(spaceEditor.dom.lines.contains(spaceRow)&&spaceRow.editorChange.more===spaceMore);
           assert.equal(JSON.stringify(sendList(spaceEditor.lists)),spaceLines);

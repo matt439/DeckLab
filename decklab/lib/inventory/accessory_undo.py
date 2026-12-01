@@ -18,16 +18,14 @@ FIELDS = ("brand", "name", "colour", "notes", "link", "image_source", "capacity"
 META = ("id", "kind", "owner", *FIELDS)
 STOCK_FIELDS = (*FIELDS, "quantity")
 STOCK_META = (*META, "quantity")
-OWNER_FIELDS = ("owner", *FIELDS)
 KIND_FIELDS = ("kind", *FIELDS)
-RECORD_FIELDS = ("owner", "kind", "quantity", *FIELDS)
+RECORD_FIELDS = ("kind", "quantity", *FIELDS)
 PHOTO_ACTIONS = ("accessory_crop_update", "accessory_photo_record_update")
 UPDATE_FIELDS = {"accessory_update": FIELDS, "accessory_stock_update": STOCK_FIELDS,
-                 "accessory_owner_update": OWNER_FIELDS, "accessory_kind_update": KIND_FIELDS,
+                 "accessory_kind_update": KIND_FIELDS,
                  "accessory_record_update": RECORD_FIELDS, "accessory_crop_update": ("crop",),
                  "accessory_photo_record_update": (*RECORD_FIELDS, "crop")}
 UPDATE_CONFIRMATIONS = {"accessory_stock_update": "stock_confirmation_required",
-                        "accessory_owner_update": "owner_confirmation_required",
                         "accessory_kind_update": "kind_confirmation_required",
                         "accessory_record_update": "record_confirmation_required",
                         "accessory_crop_update": "photo_confirmation_required",
@@ -62,6 +60,12 @@ def source_record(rows, owners):
             or any(not isinstance(side.get("owner"), str) or scope is not None and side["owner"] not in scope
                    for side in ((new,) if insert else (old,) if delete else (old, new))):
         raise UndoMissing()
+    # Old audit rows stay readable through Activity. Replaying them must never recreate
+    # an owner that was folded into home, or move an accessory between collections.
+    sides = (new,) if insert else (old,) if delete else (old, new)
+    collection = sides[0]["owner"]
+    if any(side["owner"] != collection for side in sides) or collection not in accessories.owner_ids():
+        raise UndoUnsupported("An accessory can only be restored in its current collection.")
     return row
 
 
@@ -81,6 +85,16 @@ def raw_row(raw):
     except (ValueError, TypeError, UnicodeError):
         raise UndoUnsupported("The accessory facts need the normal editor before they can be restored.") from None
     return dict(raw)
+
+
+def original(store, change_id, owners):
+    """A complete source from this collector's own membership period."""
+    source = source_record(store.undo_audit(change_id), owners)
+    _identifier(source.get("id"))
+    owner = (source["after"] or source["before"])["owner"]
+    if not store.accessory_owner_at(owner, source["id"]):
+        raise UndoMissing()
+    return source
 
 
 def raw_rows(snapshot, *, allow_empty=False):
@@ -162,22 +176,17 @@ def current_photo(snapshot, row, store=None):
 
 def update_action(old, new):
     """Whole-source category cardinality, shared by the inverse and its API proof."""
-    categories = [field for field in ("owner", "kind", "quantity") if old.get(field) != new.get(field)]
+    if old.get("owner") != new.get("owner"):
+        raise UndoUnsupported("Undo cannot transfer an accessory between collections.")
+    categories = [field for field in ("kind", "quantity") if old.get(field) != new.get(field)]
     if old.get("crop") != new.get("crop") and any(old.get(field) != new.get(field) for field in RECORD_FIELDS):
         return "accessory_photo_record_update"
     if len(categories) >= 2:
         return "accessory_record_update"
     if not categories and old.get("crop") != new.get("crop"):
         return "accessory_crop_update"
-    return {"owner": "accessory_owner_update", "kind": "accessory_kind_update",
+    return {"kind": "accessory_kind_update",
             "quantity": "accessory_stock_update"}.get(categories[0] if categories else None, "accessory_update")
-
-
-def owner_pair(old, new):
-    """Only one configured home owner's record and Shared, even for a script."""
-    pair = {old.get("owner"), new.get("owner")}
-    return len(pair) == 2 and accessories.SHARED in pair \
-        and pair - {accessories.SHARED} <= {p["id"] for p in accessories._home_profiles()}   # never a member (E8-S26)
 
 
 def _unchanged(before, after):
@@ -192,9 +201,9 @@ def _candidate(snapshot, source, owners):
     old, new = source["before"], source["after"]
     action = update_action(old, new)
     fields = UPDATE_FIELDS[action]
-    if action in ("accessory_owner_update", "accessory_kind_update", "accessory_record_update") or action == "accessory_photo_record_update" and any(old[field] != new[field] for field in ("owner", "kind")):
+    if action in ("accessory_kind_update", "accessory_record_update") or action == "accessory_photo_record_update" and old["kind"] != new["kind"]:
         from . import accessory_undo_remove
-        accessory_undo_remove.unused(snapshot, new["id"])
+        accessory_undo_remove.unused(snapshot, new["id"], new["owner"])
     current = accessories.from_sheet(snapshot.accessories, strict=True)
     after, _ = ops_accessories.edit_accessory(snapshot, id=new["id"],
         row={field: old[field] for field in fields}, sha256=accessories.view_sha256(current, owners),
@@ -212,7 +221,7 @@ def _remove_candidate(snapshot, source, owners):
     new = source["after"]
     if new["image"] or new["crop"] or any(name.rsplit(".", 1)[0] == new["id"] for name in snapshot.accessory_images):
         raise UndoUnsupported("Use Accessories for a row with a current or orphaned picture.")
-    accessory_undo_remove.unused(snapshot, new["id"])
+    accessory_undo_remove.unused(snapshot, new["id"], new["owner"])
     current = accessories.from_sheet(snapshot.accessories, strict=True)
     after, _ = ops_accessories.remove_accessory(snapshot, id=new["id"], owners=owners,
         sha256=accessories.view_sha256(current, owners))
@@ -229,7 +238,7 @@ def _add_candidate(snapshot, source, owners):
     old = source["before"]
     if old["image"] or old["crop"] or any(name.rsplit(".", 1)[0] == old["id"] for name in snapshot.accessory_images):
         raise UndoUnsupported("Use Accessories for a row with a recorded or orphaned picture.")
-    accessory_undo_remove.unused(snapshot, old["id"])
+    accessory_undo_remove.unused(snapshot, old["id"], old["owner"])
     listing = accessories.from_sheet(snapshot.accessories, strict=True)
     # Ordinary Add owns ID derivation. Never force an old ID or reveal the candidate
     # chosen from the complete, potentially private namespace.
@@ -247,8 +256,7 @@ def review(change_id, owners, snapshot, store=None):
     """Called with one inventory snapshot/connection under its ordinary write lock."""
     _identifier(change_id)
     store = backend() if store is None else store
-    source = source_record(store.undo_audit(change_id), owners)
-    _identifier(source.get("id"))
+    source = original(store, change_id, owners)
     removing = source["op"] == "INSERT"
     adding = source["op"] == "DELETE"
     old, new = None if removing else raw_row(source["before"]), None if adding else raw_row(source["after"])
@@ -258,8 +266,6 @@ def review(change_id, owners, snapshot, store=None):
     if source.get("key") != {"id": identity["id"]} or not adding and not removing and old["id"] != new["id"]:
         raise UndoUnsupported("The accessory's original identity cannot be checked.")
     if not removing and not adding:
-        if old["owner"] != new["owner"] and not owner_pair(old, new):
-            raise UndoUnsupported("Undo restores sharing only between Shared and one current home owner.")
         changed = {field for field in RAW if old[field] != new[field]}
         if not changed or changed - set(fields):
             raise UndoUnsupported("Undo restores recorded accessory details and counts, keeping the current photo and kit.")
@@ -337,7 +343,6 @@ class MetadataRestore:
         removing = plan["action"] == "accessory_remove"
         adding = plan["action"] == "accessory_add"
         stock = plan["action"] == "accessory_stock_update"
-        ownership = plan["action"] == "accessory_owner_update"
         kind_change = plan["action"] == "accessory_kind_update"
         record = plan["action"] in ("accessory_record_update", "accessory_photo_record_update")
         cropping = plan["action"] in PHOTO_ACTIONS
@@ -356,11 +361,8 @@ class MetadataRestore:
                 raise Invalid("Confirm the restored accessory kind and count units before saving it.")
         elif self.confirm_kind is not ...:
             raise Invalid("Only restoring an accessory kind takes kind confirmation.")
-        if ownership:
-            if self.confirm_owner is not True:
-                raise Invalid("Confirm the restored accessory sharing before saving it.")
-        elif self.confirm_owner is not ...:
-            raise Invalid("Only restoring accessory sharing takes owner confirmation.")
+        if self.confirm_owner is not ...:
+            raise Invalid("Accessory Undo cannot change the collection.")
         if stock:
             if self.confirm_stock is not True:
                 raise Invalid("Confirm the entire restored accessory count before saving it.")
@@ -376,7 +378,7 @@ class MetadataRestore:
         elif self.reason is not ...:
             raise Invalid("Only removing an added accessory takes a removal reason.")
         return after, Summary(f"Undo change #{self.change_id}: " + ("restore a deleted accessory record" if adding else "remove an unused added accessory" if removing else
-                              "restore recorded accessory details and crop on the current photo" if cropping and record else "restore a crop on the current accessory photo" if cropping else "restore a combined accessory correction" if record else "restore the recorded accessory kind" if kind_change else "restore recorded accessory sharing" if ownership else "restore a recorded accessory count" if stock else "restore recorded accessory details"), {"undo": 1},
+                              "restore recorded accessory details and crop on the current photo" if cropping and record else "restore a crop on the current accessory photo" if cropping else "restore a combined accessory correction" if record else "restore the recorded accessory kind" if kind_change else "restore a recorded accessory count" if stock else "restore recorded accessory details"), {"undo": 1},
                               {paths.ACCESSORIES: ["added"] if adding else ["removed"] if removing else list(UPDATE_FIELDS[plan["action"]])},
                               {"undo_of": self.change_id, **({"undo_reason": self.reason} if removing else {})})
 

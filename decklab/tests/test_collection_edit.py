@@ -227,7 +227,7 @@ class RowsTests(CollectionEditTestCase):
             self.assertTrue(self.rows("user2")["editable"])
             self.assertApiError(403, self.rows, "home")         # home's isn't his to see
         with self.as_("user1"):
-            self.assertTrue(self.rows("home")["editable"])       # home's is User1's as Matt's (E10-S43)
+            self.assertFalse(self.rows("home")["editable"])
         with self.as_("matt"):
             self.assertTrue(self.rows("home")["editable"])
             # An admin opens no other space's (E10-S29): the 403 a missing space gets, naming no one.
@@ -327,10 +327,10 @@ class SaveTests(CollectionEditTestCase):
         self.assertEqual((stale["id"], stale["title"], stale["count"], stale["may_update"]),
                          ("user2/casual/r-table", "R Table", 1, True))
         self.assertEqual(stale["changes"][0]["now"]["owned"], 3)
-        # Home's save lists home's deck only; User1 may update it (she plays it).
+        # The secondary home account can read but cannot refresh the table.
         with self.as_("user1"):
             self.assertEqual([(s["id"], s["may_update"]) for s in ce._stale_tables("home")],
-                             [("casual/home-table", True)])
+                             [("casual/home-table", False)])
         # A visitor who can't see the space's inventory gets none (R6d).
         with self.as_("user1"):
             self.assertEqual(ce._stale_tables("user2"), [])
@@ -513,7 +513,7 @@ class BulkTests(CollectionEditTestCase):
         self.assertEqual(answer["rows"][0]["language"], "ja")
         self.assertEqual(self.last_write(), ("edit 1 row in User2's collection", "User2"))
         with self.as_("user1"):
-            self.assertEqual(self.bulk(profile="user1", language="en")["changed"], 2)
+            self.assertApiError(403, self.bulk, profile="user1", language="en")
 
     def test_bad_requests_are_400(self):
         for data, words in (({"condition": "Mint"}, "condition must be"),
@@ -703,7 +703,7 @@ class ImportTests(CollectionEditTestCase):
         self.assertApiError(400, ce._load_preview, preview["token"], "user2", {"id": "matt"})
         self.assertTrue(path.exists())
         with self.as_("user1"):            # Matt's preview isn't User1's to apply, at home too
-            self.assertApiError(410, self.apply, preview, "home", "user1")
+            self.assertApiError(403, self.apply, preview, "home", "user1")
 
     def test_previews_expire(self):
         preview = self.preview(MOXFIELD)

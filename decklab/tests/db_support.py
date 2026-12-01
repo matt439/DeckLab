@@ -248,6 +248,7 @@ def reset(dbname, tables=STATE_TABLES):
 # What undoes each later migration, for tests that roll a throwaway database back to an older
 # schema and migrate it forward again (roll_back_schema). A new migration needs its entry here.
 UNDO_MIGRATION = {
+    33: ("alter table public.schema_migration drop column legacy_kit_audit_through",),
     32: ("drop table public.packing_checklist",),
     31: ("drop table public.collection_section_audit",),
     30: ("drop table public.deck_upgrade_checklist",),

@@ -1,6 +1,6 @@
 {
   "timezone": "",
   "profiles": [
-    {"id": "alex", "name": "Alex", "plays_as": "first", "role": "admin", "space": "home", "emails": []}
+    {"id": "alex", "name": "Alex", "role": "admin", "space": "home", "emails": []}
   ]
 }

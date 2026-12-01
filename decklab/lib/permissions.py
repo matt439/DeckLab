@@ -1,176 +1,11 @@
-"""Who may change what (HISTORY.md, "Accounts and member collections").
+"""Read, write and publication permissions for collection and profile records.
 
-Pure functions: everything they need is passed in (a profile from
-lib/profiles.py, the deck facts from a library summary or a DeckFile), so
-the server can ask them on every write route and the page can hide what the
-server would refuse. Nothing here reads a file except summary(), which asks
-lib/spaces.py for the list of spaces when it isn't given (sees_play_record
-only asks lib/spaces.py how to split a deck id).
-
-The rules:
-
-- a profile has the same rights wherever it asks from: on the home network
-  (the profile the page's chooser names) exactly as through the tunnel (the
-  login's), so User1 picked on the shared iPad can't change what she
-  couldn't change from outside. Only home profiles are offered there; members
-  with their own spaces sign in through the tunnel even on the home network;
-- a script naming nobody may do everything: it has no profile whose
-  rights could apply. A script is code outside any request (a job thread,
-  a test, the command line) or a request on the home listener from
-  loopback that sends X-Deck-Lab-Script: 1 (lib/access.py's script(), which
-  lib/api/guard.py passes in as script=). Linux also checks the socket's user;
-  off Linux an optional configured script_secret adds its exact header proof.
-  Any other request naming nobody
-  (a phone on the Wi-Fi, the PC's browser before a profile is picked) gets
-  no profile's rights and sees only what's open to everyone;
-- an admin writes only in his own space (E10-S29, private by default): every
-  deck there (any Played by), new decks there, its collection and tokens,
-  and its decks' tables. A home admin can also take the home-only actions
-  below. The admin role opens
-  nothing in another space: Matt asks Claude, and the command line still
-  writes every space;
-- a member may change:
-  - decks in their own space, or (a home member such as User1) home decks
-    whose Played by is their plays_as. "either" is the house's, which counts
-    as Matt's, so it's never a member's. New decks only in their own space,
-    or at home Played by them;
-  - the collection and tokens of their own space, home's included for a
-    home member (User1 changes home's as Matt can, E10-S43);
-  - their own wishlist and settings (an admin those of his own space's profiles too);
-  - the owned-vs-needed tables of decks they can change;
-- accessories: each home profile its own and the shared ones, and a
-  person with their own space their own (E8-S25)
-  (accessory_owners), whatever its role: not even an admin changes
-  another's. The route checks the row's owner and the deck's; this only
-  says whether the profile has any;
-- receipts, products and orders: a home admin only (home's records, which
-  never leave home: sees_home_records);
-- Commander-night notes: home profiles read them; only a home admin changes them.
-  An admin in another space does not override that privacy;
-- runs (matchup, field, variant and goldfish): everyone; stopping one ("run.stop": a
-  matchup, field run or variant test) requires a visible run that the viewer started
-  or that uses a deck from their space. An admin or script may stop any run; the API
-  gives an admin only an anonymous system item for a hidden run (E10-S31);
-- starting a Forge run ("run.start": a matchup, field run, variant test or its
-  "Play more") follows the simulations setting an admin picks
-  (lib/api/simulations.py): everyone, admins only, or paused (nobody), by
-  the profile's role; only a script naming nobody (a script) passes
-  whatever the setting, even paused. Changing that setting
-  ("simulations.edit") is an admin's, by role.
-
-Two rules are about seeing rather than changing. The sleeves, deck boxes
-and playmats (database accessory rows and pictures, the decks' Sleeves and
-Deck box lines and product status's sleeves and deck_box fields) each have
-an owner: a home profile's id, a member's id or "shared"
-(lib/accessories.py). accessory_owners says which owners a profile sees:
-its own id and shared for a home profile (Matt sees Matt's and shared, an
-admin no more than that), only its own id for a person with their own space
-(E8-S25: a member's own sleeves, boxes and playmats; never the shared ones), and
-everything for a script that names nobody (a request naming nobody
-that isn't a script sees none).
-sees_accessories is whether that's any at all.
-
-A wishlist is private to its owner (sees_wishlist): only the profile
-whose list it is sees it, on its page or on the Activity page. Unlike
-accessories, nobody else does: not an admin, not another home profile,
-and not a request naming nobody, a script's included (the page before
-anyone is chosen has no wishlist to show), since the page always names its
-viewer once a profile is chosen. Through the tunnel the viewer is the login's
-profile. The PC's command line (python -m decklab.db wishlist, sql) still
-reads and changes any list: it doesn't go through these rules.
-
-The inventory is read by space (sees_inventory, E10-S29): a space's
-collection and tokens are seen only by the profiles of that space (home's
-by Matt and User1, User2's only by User2), whatever their role: the
-admin role opens no other space's. Home's records (the orders, products,
-watchlist and receipts) use sees_home_records: the home
-profiles only, and never anyone else even once E10-S28's switches make
-home's collection public. A script naming nobody sees all of it, as for
-accessories, and any other request naming nobody (the page before anyone is
-chosen, a phone on the Wi-Fi, the tunnel without a profile) none. On the home network the viewer is
-the home profile the page's chooser names; members use the tunnel. The Shopping and Receipts pages, the
-collection and tokens pages, a precon's preview and the
-printing picker's copy counts (lib/api/guard.py has the list) and the
-inventory rows on the Activity page all ask this one rule. A deck page
-shows inventory-derived counts, token packing, availability and tables only to
-that space's inventory readers, even when the deck itself is Public.
-Packing uses collection.edit in the current viewer's own space.
-
-The Activity page (lib/api/activity.py) shows the database's audit trail
-by activity_scope: named viewers, admins included, see their own space's
-rows and any permitted system rows, never another space's private inventory,
-decks or games. Accessory rows additionally follow their owner's visibility;
-wishlist rows only their owner (sees_wishlist). A script naming nobody has
-the broad system scope, with those per-row privacy filters still applied.
-Through the tunnel with no profile, or at home naming nobody without script
-proof, no private activity is shown.
-
-The historical download (GET /api/play/download) and Activity use
-sees_play_record. A space's profiles see games involving its decks and
-sideboard plans for its own decks. A Public games switch also lets other
-viewers download those games. Plans remain private and only the recording
-space sees its notes. Deck visibility determines which captured lists the
-download includes. Public games do not widen Activity. Admins follow the
-same rules. A script naming nobody sees every record.
-
-The decks are read by space (sees_deck, E10-S30): a deck is seen only by
-the profiles of its own space (home's, product decks and Beginner Box
-pairings included, by Matt and User1; User2's only by User2), whatever
-their role: the admin role doesn't open another space's decks. A script
-naming nobody sees every deck; any other request naming nobody sees none.
-A deck that isn't seen answers exactly as a missing one (the routes' 404
-"No deck X"), so nothing confirms it exists. E10-S28's owner-controlled
-Public switches add read-only access to published spaces (the public= argument),
-without granting their inventory or write permissions. Ordered/preordered product decks never leave home
-(home_only=).
-
-Other reads retain their route-specific policy. Static app files and public card/reference
-data do not grant access to household or member records.
-
-Actions and their targets:
-
-    "deck.edit"        a deck: a mapping with "space" and "player" (a library
-                       summary), or a DeckFile (.space, .player)
-    "deck.create"      {"space": ..., "player": ...}; a None player means the
-                       route fills in the profile's plays_as
-    "tables.update"    a deck, as for deck.edit
-    "collection.edit"  a space id
-    "tokens.edit"      a space id
-    "storage.edit"     a space id: its storage setup (E8-S25), as collection.edit (its own people)
-    "wishlist.edit"    a profile id
-    "settings.edit"    a profile id
-    "accessories.edit"  no target: whether the profile has accessories of its own to change
-    "receipts.apply", "products.edit", "orders.edit", "postage.edit", "pricing.edit"
-                       no target: a home admin
-    "run"              no target
-    "run.stop"         {"visible", "by_id", "spaces"}; original starter id and deck spaces;
-                       without a target only an admin or script passes
-    "run.start"        the simulations setting's mode: "everyone", "admins" or "paused"
-    "simulations.edit" no target
-    "commander_night.edit" no target: a home admin, or an unnamed script
-    "members.edit"     no target: an explicitly named home admin (private Settings panel)
-    "server.restart"   no target: an explicitly named home admin (Settings, api/server_restart.py);
-                       never a script, which has the command line
-    "field.edit"       no target: home's saved field choices (E3-S23), a home admin's, or an
-                       unnamed script's; the refusal names nobody
-
-    from decklab.lib import permissions
-    permissions.can(profile, "deck.edit", summary, script=False)
-    permissions.reason(profile, "collection.edit", "home")   # None, or why not in plain words
-    permissions.accessory_owners(profile, script=False)       # the owners whose accessories it sees (None: all)
-    permissions.sees_accessories(profile, script=False)       # may see any sleeves, deck boxes and playmats
-    permissions.sees_wishlist(profile, "user1", script=False)  # may see User1's wishlist (only User1)
-    permissions.sees_inventory(profile, "home", script=False)  # may see home's collection and tokens
-    permissions.sees_home_records(profile, script=False)      # may see home's orders, products, receipts...
-    permissions.inventory_spaces(profile, script=False)       # the spaces whose inventory it sees (None: all)
-    permissions.summary(profile, script=False)                # for GET /api/me
-    permissions.activity_scope(profile, script=False)         # "all", {"space", "profile"}, or None
-    permissions.sees_play_record(profile, ["casual/gruul", "user2/casual/elves"], script=False)
-    permissions.sees_deck(profile, "home", script=False)      # may see a deck of home's (its space)
-    permissions.deck_spaces(profile, script=False)            # the spaces whose decks it sees (None: all)
+Physical records are edited by the collector of the space. Legacy home profiles
+retain their existing reads of home decks, cards and game history. Account-private
+records keep their original owner. Public switches grant read access only.
+Trusted local scripts have the operator access described in api/guard.py.
 """
 HOME = "home"
-EITHER = "either"               # the house's decks; they count as Matt's
 
 DECK_ACTIONS = ("deck.edit", "tables.update")
 SPACE_ACTIONS = ("collection.edit", "tokens.edit", "storage.edit")
@@ -188,7 +23,6 @@ RUNS_STOP_ADMINS = "You can stop a run you started or one using a deck from your
 ACCESSORIES_PRIVATE = "The sleeves, deck boxes and playmats are private."
 COMMANDER_NIGHT_PRIVATE = "Commander-night notes are private."
 FIELD_EDIT_ADMINS = "Only an admin can change who's in the field."
-SHARED = "shared"               # lib/accessories.py's SHARED: the owner of what every home profile uses
 
 _ADMIN_WORDS = {"receipts.apply": "receipts", "products.edit": "products", "orders.edit": "orders",
                 "postage.edit": "shops' postage", "pricing.edit": "price settings"}
@@ -219,29 +53,31 @@ def sees_commander_night(profile, *, script=False):
     return _space_of(profile) == HOME if profile else bool(script)
 
 
+def is_collector(profile):
+    """True for the account managing the collection, as selected from the full roster."""
+    if not profile:
+        return False
+    if _space_of(profile) != HOME:
+        return profile.get("id") == _space_of(profile)
+    return profile.get("collector") is True
+
+
 def accessory_owners(profile, *, script=False):
-    """The owners (lib/accessories.py's owner column) whose sleeves, deck
-    boxes and playmats profile may change: frozenset({its id, SHARED})
-    for a home profile, whatever its role; frozenset({its id}) for a person
-    with their own space (E8-S25: shared kit is home's); with no profile, None (everything) for a script and
-    nothing for any other request (the page before anyone is chosen, the
-    tunnel)."""
+    """Writable collection kit owner keys. None grants an unnamed operator every key."""
     if not profile:
         return None if script else frozenset()
-    if _space_of(profile) != HOME:
-        return frozenset({profile["id"]})
-    return frozenset({profile["id"], SHARED})
+    return frozenset({_space_of(profile)}) if is_collector(profile) else frozenset()
 
 
 def accessory_readers(profile, *, script=False, public=frozenset()):
-    """The owners whose kit may be read: the writable own/shared set plus Public
+    """The owners whose kit may be read: the writable collection plus Public
     owners. Public never adds a write right; a script naming nobody reads all."""
     owners = accessory_owners(profile, script=script)
     return None if owners is None else frozenset(owners) | frozenset(public)
 
 
 def sees_accessories(profile, *, script=False, public=frozenset()):
-    """True when profile reads any own/shared or Public sleeves, boxes or playmats."""
+    """True when the viewer can read a kit catalog."""
     owners = accessory_readers(profile, script=script, public=public)
     return owners is None or bool(owners)
 
@@ -364,22 +200,9 @@ def _deck_space(deck_id):
 
 
 def _deck_reason(profile, deck):
-    """None when profile may change deck (deck.edit, tables.update):
-    a deck of its own space; at home, an admin any home deck and a member those Played by
-    them. An admin's role opens no other space's decks (E10-S29)."""
-    space = _get(deck, "space") or HOME
-    own = _space_of(profile)
-    if space != HOME:
-        return None if space == own else "That deck is in someone else's collection."
-    if own != HOME:
-        return "That's one of the home decks; you can change the decks in your own collection."
-    if profile.get("role") == "admin":
-        return None
-    player = _get(deck, "player")
-    plays_as = profile.get("plays_as")
-    if plays_as and plays_as != EITHER and player == plays_as:
-        return None
-    return "You can change the home decks played by you."
+    if (_get(deck, "space") or HOME) != _space_of(profile):
+        return "That deck is in someone else's collection."
+    return None if is_collector(profile) else "Only the collection account can change its decks."
 
 
 def _by_role(profile, action, target, script):
@@ -442,32 +265,26 @@ def reason(profile, action, target=None, *, script=False):
     # A named profile: its own rights, an admin's only in his own space (E10-S29).
     admin = profile.get("role") == "admin"
     if action in ADMIN_ACTIONS:
-        if admin and _space_of(profile) == HOME:
+        if admin and _space_of(profile) == HOME and is_collector(profile):
             return None
         return f"Only an admin can change the {_ADMIN_WORDS[action]}."
     if action in DECK_ACTIONS:
         return _deck_reason(profile, target)
     if action == "deck.create":
         space = _get(target, "space") or HOME
-        player = _get(target, "player")
-        if space != HOME:
-            return None if space == _space_of(profile) else "You can only add decks to your own collection."
-        if _space_of(profile) != HOME:
-            return "You can only add decks to your own collection."
-        if admin:
+        if space == _space_of(profile) and is_collector(profile):
             return None
-        plays_as = profile.get("plays_as")
-        if plays_as and plays_as != EITHER and player in (None, plays_as):
-            return None
-        return "A home deck you add is played by you."
+        return "You can only add decks to your own collection."
     if action in SPACE_ACTIONS:
-        # Its own space's, home's for a home member too (E10-S43); an admin no other (E10-S29).
+        # One collector edits each space; a Public reader never gains this permission.
         what = {"collection.edit": "collection", "tokens.edit": "tokens", "storage.edit": "storage setup"}[action]
-        if target == _space_of(profile):
+        if target == _space_of(profile) and is_collector(profile):
             return None
         return f"You can only change your own {what}."
-    # OWN_ACTIONS: one's own; an admin's also those of his own space's profiles (E10-S29)
-    if target == profile.get("id") or admin and _profile_space(target) == _space_of(profile):
+    # A home admin can set an existing display preference for a profile in that
+    # household. The wishlist belongs exclusively to the profile that created it.
+    if owns_profile(profile, target) or (
+            action == "settings.edit" and admin and _profile_space(target) == _space_of(profile)):
         return None
     return "You can only change your own " + ("wishlist." if action == "wishlist.edit" else "settings.")
 
@@ -492,7 +309,7 @@ def visibility_controls(profile, *, vis=None, ready=()):
     """Only this profile's ready switches; an admin has no ownership override.
     A script naming nobody has no personal switches to offer through the page."""
     from decklab.lib.state.visibility import SPACE_THINGS
-    if not profile:
+    if not is_collector(profile):
         return []
     vis = vis or {}
     own = _space_of(profile)
@@ -503,30 +320,8 @@ def visibility_controls(profile, *, vis=None, ready=()):
 
 
 def summary(profile, *, script=False, space_ids=None, vis=None, ready=()):
-    """What profile may change, as JSON for the page (GET /api/me):
-
-        {"admin": bool, "spaces": [space ids whose collection and tokens it
-         may change], "deck_spaces": [space ids where it may change every
-         deck], "home_player": the Played by of the home decks it may change
-         (a home member's plays_as) or None, "create": [{"space", "player"}]
-         where it may add decks (player None: any; only in a space whose
-         decks it sees, as POST /api/decks checks, E10-S30), "receipts", "products",
-         "orders": bool, "accessories": whether it has accessories to change
-         (accessories.edit), "runs": True, "see_accessories": whether it may
-         see any sleeves, deck boxes and playmats (sees_accessories),
-         "accessory_owners": the owners it may change, sorted (None:
-         all; accessory_owners), "accessory_readers": its own/shared and Public kit owners,
-         "visibility": its own ready Public/Private controls, "see_inventory": the spaces whose
-         collection and tokens it may see, sorted (None: all;
-         inventory_spaces), "see_home_records": whether it may see the
-         shopping and receipts (sees_home_records)}
-
-    A named profile gets the same answer with script false (its own
-    rights, wherever it asks from), an admin's only in his own space
-    (E10-S29); only a script naming nobody may change every space.
-    space_ids is every space (spaces.space_ids() when not given). vis is the request's complete
-    Public-switch snapshot; ready is the set of categories whose publication controls are built.
-    Public read rights never change the writable spaces, owners or create choices."""
+    """Page capabilities, scoped to the viewer's configured collection and published reads.
+    The home_player and create.player response fields remain null for older clients."""
     if space_ids is None:
         from decklab.lib import spaces
         space_ids = spaces.space_ids()
@@ -536,7 +331,7 @@ def summary(profile, *, script=False, space_ids=None, vis=None, ready=()):
     admin = is_admin(profile, script=script)
     owners = accessory_owners(profile, script=script)
     readers = accessory_readers(profile, script=script,
-                                public={owner for owner, kind in vis if kind == "accessories"})
+                                public=public("accessories"))
     seen = inventory_spaces(profile, script=script, public=public("collection"))
     out = {"admin": admin, "runs": True, "see_accessories": readers is None or bool(readers),
            "accessories": can(profile, "accessories.edit", script=script),
@@ -553,11 +348,6 @@ def summary(profile, *, script=False, space_ids=None, vis=None, ready=()):
         return {**out, "spaces": space_ids, "deck_spaces": space_ids, "home_player": None,
                 "create": [{"space": s, "player": None} for s in space_ids]}
     own = _space_of(profile)
-    mine = [own] if own == HOME or own in space_ids else []
-    if own != HOME or admin:
-        return {**out, "spaces": mine, "deck_spaces": mine, "home_player": None,
-                "create": [{"space": own, "player": None}] if mine else []}
-    plays_as = profile.get("plays_as")
-    player = plays_as if plays_as and plays_as != EITHER else None
-    return {**out, "spaces": mine, "deck_spaces": [], "home_player": player,
-            "create": [{"space": HOME, "player": player}] if player else []}
+    mine = [own] if is_collector(profile) and (own == HOME or own in space_ids) else []
+    return {**out, "spaces": mine, "deck_spaces": mine, "home_player": None,
+            "create": [{"space": own, "player": None}] if mine else []}

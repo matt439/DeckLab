@@ -50,7 +50,7 @@ class AccessoryUndoTests(unittest.TestCase):
         self.assertEqual(plan["fields"], [{"field": field, "before": self.source()["after"][field],
                                           "after": self.source()["before"][field]} for field in fixture.FIELDS
                                          if self.source()["after"][field] != self.source()["before"][field]])
-        self.assertEqual((plan["owners"], plan["row_change_id"]), (["matt", "shared"], fixture.ROW_ID))
+        self.assertEqual((plan["owners"], plan["row_change_id"]), (["home"], fixture.ROW_ID))
         self.assertRegex(plan["expect"], r"^[a-f0-9]{64}$")
         self.assertEqual(self.store.snapshot, before)
         self.assertEqual(self.store.audit, audit)
@@ -74,7 +74,7 @@ class AccessoryUndoTests(unittest.TestCase):
     def test_complete_global_owner_proof_precedes_labels_and_schema_validation(self):
         source = copy.deepcopy(self.source())
         hidden = copy.deepcopy(source)
-        hidden["before"]["owner"] = hidden["after"]["owner"] = "user1"
+        hidden["before"]["owner"] = hidden["after"]["owner"] = "user3"
         hidden["before"]["name"] = "Private household item"
         malformed = copy.deepcopy(source)
         malformed["after"]["future"] = "Own detail"
@@ -87,18 +87,18 @@ class AccessoryUndoTests(unittest.TestCase):
         self.store.audit[fixture.CHANGE_ID] = [source]
         for side in ("before", "after"):
             self.store.audit[fixture.CHANGE_ID] = [copy.deepcopy(source)]
-            self.source()[side]["owner"] = "user1"
+            self.source()[side]["owner"] = "user3"
             with self.subTest(side=side), self.assertRaises(undo.UndoMissing):
                 self.review()
 
-    def test_shared_rows_are_writable_only_in_explicit_owner_scope(self):
-        self.store.seed(owner="shared")
+    def test_home_rows_are_writable_only_in_the_collection_scope(self):
+        self.store.seed(owner="home")
         plan, after = self.review()
-        self.assertEqual(self.saved(plan, after)["restored"]["owner"], "shared")
+        self.assertEqual(self.saved(plan, after)["restored"]["owner"], "home")
         for owners in (frozenset({"matt"}), frozenset(), [None], "matt"):
             with self.subTest(owners=owners), self.assertRaises(undo.UndoMissing):
                 self.review(owners)
-        self.store.seed(owner="user1")
+        self.store.seed(owner="user3")
         with self.assertRaises(undo.UndoMissing):
             self.review()
 

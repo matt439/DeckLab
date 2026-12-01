@@ -25,7 +25,7 @@ MEMBER = "user2/casual/member-fixture"
 HOME_TEST = "a" * 64
 MEMBER_TEST = "b" * 64
 PAIR_KEY = "d" * 64
-PROFILES = ("matt", "user2")
+PROFILES = ("matt", "user1", "user2")
 CASES = ("complete", "stale", "failed", "running", "unknown-counts", "library-failed")
 FORGE = {"ok": True, "installed": True, "version": "synthetic-review", "error": None, "workers": 1}
 
@@ -173,6 +173,15 @@ def _seed_kept_draft(fixture):
                "promotionAccepted": None, "promotionAcknowledged": None, "promotionUnavailable": False,
                "prose": copy.deepcopy(prose), "markCurrent": False}
     fixture.state.deck_draft_put("matt", HOME, "target", content, 0, device="Synthetic review device")
+    legacy = copy.deepcopy(content)
+    legacy["prose"]["notes"] = "Private former player draft"
+    legacy["fields"]["player"] = "wife"
+    fixture.state.deck_draft_put("user1", HOME, "target", legacy, 0, device="Synthetic former player device")
+    fixture.state.new_deck_draft_put("user1", "home", "", legacy, 0, device="Synthetic former player device")
+    fixture.state._original_kit_notes = {
+        "user1": [{"id": "fixture-box", "name": "Box", "notes": "Former owner's accessory note"}],
+        "matt": [{"id": "fixture-sleeves", "name": "Sleeves", "notes": "Collector's original note"}],
+    }
 
 
 def _install_handler(fixture, runtime, run_id, *, packing=False):
@@ -275,6 +284,8 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
     from decklab.safari.fixture import FixtureServer
 
     config = copy.deepcopy(fixture_data.CONFIG)
+    config["profiles"].append({"id": "user1", "name": "User1", "role": "member", "space": "home",
+                               "plays_as": "wife", "emails": ["user1@example.com"]})
     config["profiles"].append({"id": "user2", "name": "User2", "role": "member", "space": "user2",
                                "emails": ["user2@example.com"]})
     from . import composition_data
@@ -292,8 +303,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         home_path.write_text(text, encoding="utf-8")
         member_path = fixture.root / "magic/people/user2/decks/casual/member-fixture.md"
         member_path.parent.mkdir(parents=True, exist_ok=True)
-        member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck").replace(
-            "- **Played by:** user\n", "")
+        member_text = text.replace("# Synthetic home woodland deck", "# Synthetic member woodland deck")
         member_path.write_text(member_text, encoding="utf-8")
         (fixture.root / "magic/people/user2/collection.csv").write_text(fixture_data.COLLECTION, encoding="utf-8")
         from decklab.lib import purchases

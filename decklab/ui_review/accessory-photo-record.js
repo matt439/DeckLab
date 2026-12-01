@@ -7,13 +7,13 @@ const assert=require('node:assert/strict');
 const {run}=require('./common.js');
 const bytes=fs.readFileSync(path.join(__dirname,'..','web','icons','icon-192.png'));
 const digest=crypto.createHash('sha256').update(bytes).digest('hex');
-const FIELDS=['owner','kind','quantity','brand','name','colour','notes','link','image_source','capacity','crop'];
+const FIELDS=['kind','quantity','brand','name','colour','notes','link','image_source','capacity','crop'];
 
 function preview(mode){
-  const current={id:'synthetic-photo',kind:'deck_box',owner:'matt',brand:'Current brand',name:'Current synthetic record',colour:'blue',notes:'Current literal note',
+  const current={id:'synthetic-photo',kind:'deck_box',owner:'home',brand:'Current brand',name:'Current synthetic record',colour:'blue',notes:'Current literal note',
     link:'https://example.com/current',image_source:'https://example.com/current.png',quantity:'2',capacity:'100',image:'synthetic-photo.png',crop:'0,0,0.5,1'};
   const restored=mode==='text-only'?{...current,notes:'Earlier <img src=x> literal note',capacity:'60',crop:'0.1,0.1,0.8,0.8'}:
-    {...current,kind:'sleeves',owner:'shared',name:'Restored synthetic sleeves',notes:'Earlier <img src=x> literal note',quantity:mode==='zero'?'0':'125',capacity:'',crop:'0.1,0.1,0.8,0.8'};
+    {...current,kind:'sleeves',name:'Restored synthetic sleeves',notes:'Earlier <img src=x> literal note',quantity:mode==='zero'?'0':'125',capacity:'',crop:'0.1,0.1,0.8,0.8'};
   return {available:true,id:42,expect:'a'.repeat(64),kind:'accessory',action:'accessory_photo_record_update',label:current.name,current,restored,
     fields:FIELDS.filter(field=>current[field]!==restored[field]).map(field=>({field,before:current[field],after:restored[field]})),
     photo:{name:current.image,size:bytes.length,sha256:digest,version:'e'.repeat(8)},photo_confirmation_required:true,record_confirmation_required:true};

@@ -30,7 +30,7 @@ def preview(body):
     space = space_param(data.get("space"))
     guard.require_sees_inventory(space)
     profile = _writer(data) if "profile" in data else guard.viewer()
-    guard.require(profile, "deck.create", {"space": space, "player": None})
+    guard.require(profile, "deck.create", {"space": space})
     _keys(data, ("name",), ("space", "partner", "locked", "profile"))
     locked = data.get("locked", [])
     if not isinstance(locked, list) or len(locked) > 99:

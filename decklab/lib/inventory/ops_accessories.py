@@ -12,7 +12,7 @@ importing either registers both) and run by inventory.apply() or preview() on ei
 
 owners is permissions.accessory_owners of whoever asks: a frozenset of the owners whose rows it
 sees (its own id and "shared"), or None for all (a local command line). A row it doesn't see is
-"not found" (404), as if it weren't there; a row it saves must be its own or shared (403).
+"not found" (404), as if it weren't there; a row it saves must belong to its collection (403).
 
 sha256 is the list's token as the asker read it: accessories.view_sha256 over the rows owners
 see (None while it sees none), so another owner's change never refuses a save, nor tells of
@@ -128,20 +128,6 @@ def _blocks(users, row, change=None):
     return AccessoryRefused(text, 409, "blocks", blocks=[{"id": h["holder"], "title": h["title"]} for h in users])
 
 
-def _owner_blocks(users, row, owner):
-    from decklab.lib import accessories
-    names = accessories._and(h["title"] for h in users)
-    word = "these sleeves" if row["kind"] == "sleeves" else f"this {_KIND_WORDS[row['kind']]}"
-    other = "other sleeves" if row["kind"] == "sleeves" else f"another {_KIND_WORDS[row['kind']]}"
-    uses = "uses" if len(users) == 1 else "use"
-    them = "it" if len(users) == 1 else "them"
-    whose = "shared" if owner == accessories.SHARED else f"{accessories.owner_name(owner)}'s"
-    return AccessoryRefused(
-        f"{names} {uses} {word}, so {'they' if row['kind'] == 'sleeves' else 'it'} can't become {whose}: a deck "
-        f"uses its player's accessories or shared ones. Choose {other} for {them} first.", 409, "blocks",
-        blocks=[{"id": h["holder"], "title": h["title"]} for h in users if h["holder"]])
-
-
 def _picture_ext(content):
     """The extension a picture's first bytes say ("jpg", "png", "webp"); Invalid for anything
     else or a picture over accessory_fetch.MAX_IMAGE."""
@@ -193,9 +179,11 @@ def _merged(row, base, owners, rid, image, keep_image):
     fields = {k: "" for k in accessories.ROW_KEYS if k != "quantity"}
     fields.update(base or {})
     fields.update(row)
-    if not accessories.visible(fields.get("owner"), owners):
-        raise AccessoryRefused("An accessory you save is yours or shared: choose yourself or Shared as its owner.",
-                               403)
+    owner = fields["owner"]
+    if not accessories.visible(owner, owners) or (base and owner != base["owner"]):
+        raise AccessoryRefused("An accessory stays in its own collection.", 403)
+    if base is None and owner not in accessories.owner_ids():
+        raise Invalid("Choose an existing collection for the accessory.")
     if fields.get("kind") != "deck_box" and "capacity" not in row:
         fields["capacity"] = None       # only a deck box has one
     fields["id"] = rid
@@ -255,9 +243,6 @@ def edit_accessory(inv, *, id, row, sha256, owners, image="keep"):
     users = accessories.used_by(found, old)
     if users and new["kind"] != old["kind"]:
         raise _blocks(shown_users(users, owners), old, new["kind"])
-    cant = [h for h in users if not accessories.usable(new["owner"], h["owner"])]
-    if cant:
-        raise _owner_blocks(shown_users(cant, owners), old, new["owner"])
     put = (new["image"], bytes(image)) if ext else None
     gone = [old["image"]] if old.get("image") and old["image"] != new["image"] else []
     if new == old and put is None:
@@ -337,6 +322,10 @@ class _Holder:
         self.id = holder_id
         self.product = holder_id.startswith("product/")
         if self.product:
+            if editor is not None:
+                why = permissions.reason(editor, "collection.edit", accessories.HOME)
+                if why is not None:
+                    raise AccessoryRefused(why, 403, ids=[holder_id])
             self.stem = holder_id.split("/", 1)[1]
             sheet = inv.status
             name = kit.STATUS_WORDS
@@ -357,7 +346,7 @@ class _Holder:
             self.row = sheet.rows[index]
             self.title = accessories._product_title(inv, f"{self.stem}.csv")
             self.can_hold = kit.can_hold(self.row)
-            self.owner = accessories.SHARED
+            self.owner = accessories.HOME
         else:
             deck = inv.decks.get(holder_id)
             if deck is None:
@@ -377,7 +366,7 @@ class _Holder:
             self.deck, self.parsed = deck, parsed
             self.title = parsed.title
             self.can_hold = parsed.status in HOLDER_STATUSES     # building or built, never an idea
-            self.owner = accessories.deck_owner(deck.space, parsed.player)
+            self.owner = accessories.deck_owner(deck.space)
         if not accessories.visible(self.owner, owners):
             raise AccessoryRefused(f"{self.title}'s sleeves and deck box are {accessories.owner_name(self.owner)}'s "
                                    "to choose.", 403, ids=[holder_id])
@@ -445,6 +434,8 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
                 isinstance(c, dict) and c.get("holder") == hid and "expect" not in c for c in changes):
             raise Invalid(f"kit.set's holder {hid} needs its expected sha256: only a holder whose every change "
                           "has expect may leave it unchecked")
+    if len({holder.owner for holder in loaded.values()}) > 1:
+        raise AccessoryRefused("Choose holders from one collection.", 403)
     chosen = []
     for change in changes:
         holder = loaded.get(change.get("holder")) if isinstance(change, dict) else None
@@ -465,11 +456,7 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
                     row is not None and not loose and row["kind"] != field):
                 raise AccessoryRefused(f"There's no {what} {value} in the accessories list", 400, ids=[holder.id])
             if row is not None and not accessories.usable(row["owner"], holder.owner):
-                whose = ("only shared ones" if holder.owner == accessories.SHARED
-                         else f"only {accessories.owner_name(holder.owner)}'s or shared ones")
-                raise AccessoryRefused(f"{accessories.label(row)} {'are' if field == 'sleeves' else 'is'} "
-                                       f"{accessories.owner_name(row['owner'])}'s: {holder.title} uses {whose}.",
-                                       400, ids=[holder.id])
+                raise AccessoryRefused("Choose an accessory from this collection.", 400, ids=[holder.id])
             if not holder.can_hold:
                 raise AccessoryRefused(CANT_HOLD, 400, ids=[holder.id])
             if loose:

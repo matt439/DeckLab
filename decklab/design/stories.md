@@ -42,11 +42,11 @@ Story numbers have gaps: ids are kept stable and never reused, and stories merge
 | [E5: Decide what to buy](#e5-decide-what-to-buy) | 42 | 38 | 1 | 1 | 2 |
 | [E6: Record orders and receive cards](#e6-record-orders-and-receive-cards) | 26 | 24 | 0 | 0 | 2 |
 | [E7: Keep the collection accurate](#e7-keep-the-collection-accurate) | 38 | 37 | 1 | 0 | 0 |
-| [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 22 | 0 | 0 | 2 |
+| [E8: Sleeves, boxes and storage](#e8-sleeves-boxes-and-storage) | 24 | 20 | 0 | 0 | 4 |
 | [E9: Commander nights](#e9-commander-nights) | 35 | 30 | 2 | 0 | 3 |
-| [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 34 | 1 | 1 | 2 |
+| [E10: Members, access and privacy](#e10-members-access-and-privacy) | 38 | 32 | 1 | 1 | 4 |
 | [E11: Run and trust the system](#e11-run-and-trust-the-system) | 88 | 70 | 10 | 4 | 4 |
-| **Total** | **418** | **357** | **21** | **6** | **34** |
+| **Total** | **418** | **353** | **21** | **6** | **38** |
 
 Generated from the story headers by `python scripts/audit_stories.py --write`; the lint workflow fails when this table or the design [README](README.md)'s epic table and totals disagree with them (`--check`). How each story got to its status is in its **Now** line and [HISTORY.md](../HISTORY.md).
 
@@ -76,15 +76,12 @@ Evidence:
 
 **E1-S02** · User1 · must · S · built
 
-As a themed-deck player, I want to narrow the library to my own decks, so that I don't have to scroll past Matt's decks to reach mine.
+As a collector browsing decks, I want to switch between decks in my collection and decks published by other collections.
 
-- Given User1 is the visitor, when "User1's decks" is chosen, then only home decks Played by wife and 'either' decks show.
-- Given User2 is the visitor and another space has public decks, when "User2's decks" is chosen, then only his own space's decks show.
-- Given either choice, when the address is bookmarked, then the same view opens again (all=1 for All decks).
+- My collection includes every visible list in my space. A former player assignment has no effect.
+- The collection switch appears when another visible space has decks. A bookmarked All collections view opens with the same scope.
 
-Evidence:
-- `decklab/web/library.js`: isMyDeck, libVisibleDecks, filtersHash
-- `decklab/tests/test_library_ui.py`: test_a_member_with_only_their_own_decks_is_told_nothing_else_is_public
+Evidence: `decklab/web/library.js`, `decklab/tests/test_library_ui.py`.
 
 **E1-S03** · Matt · must · M · built
 
@@ -585,7 +582,7 @@ Remaining (2026-11-11): acceptance on the household's real devices. TODO's recor
 
 **E2-S19** · User1 · could · S · built
 
-As a home player looking at a deck Played by the other person, I want to try a change without saving it, so that I can suggest an improvement or see how it would play.
+As a reader looking at a deck I cannot edit, I want to try a change without saving it, so that I can suggest an improvement or see how it would play.
 
 - Given a deck I may see but not edit and a screen 600px or wider, when I tap Try a change, then the editor opens without Save.
 - Given changes in Try a change, when the checks run, then I see the same warnings, and owned counts show only if I may see the deck's space's inventory.
@@ -599,12 +596,12 @@ Evidence:
 
 **E2-S20** · Matt · should · M · built
 
-As a deck builder finishing a deck, I want to set a deck's status, player, archetype, built version, sleeves and deck box while editing, so that the deck's header matches the physical deck.
+As a deck builder finishing a deck, I want to set a deck's status, archetype, built version, sleeves and deck box while editing, so that the deck's header matches the physical deck.
 
-- Given Deck details, when I set Status, Played by (home only), Archetype and Target bracket, then they are saved in the header lines.
-- Given a building or built home deck, when I open the Sleeves or Deck box picker, then tiles show only accessories its player may use (their own and shared), with '75 needed · 100 owned · 25 spare', and a design other holders also use says "Also used by X" and can still be chosen.
+- Given Deck details, when I set Status, Archetype and Target bracket, then they are saved in the header lines.
+- Given a building or built home deck, when I open the Sleeves or Deck box picker, then tiles show only accessories in its collection, with '75 needed · 100 owned · 25 spare', and a design other holders also use says "Also used by X" and can still be chosen.
 - Given I move a deck from Built back to Building, when I save, then Built version, Sleeves and Deck box are removed.
-- Given a person's deck, when it is saved with Played by, Sleeves or Deck box, then the save is refused.
+- Given a personal deck, its collector can select sleeves and a box from their own collection.
 
 Decided (Matt, 2026-10-13): one sleeve design may sleeve several decks; it's up to the players not to play two of them at once.
 
@@ -612,7 +609,7 @@ Evidence:
 - `decklab/web/editor-details.js`: detailsPart, sleevesField, deckBoxField, kitTile
 - `decklab/web/editor.js`: kitTaken
 - `decklab/web/accessories.js`: accTakenWords, pickKit, kitChip
-- `decklab/lib/api/drafts.py`: _read_draft (clears Built version and kit on Building; refuses a person's deck's Played by, Sleeves, Deck box)
+- `decklab/lib/api/drafts.py`: _read_draft (clears Built version and kit when taking a deck apart)
 - `decklab/tests/test_editor_contracts.py`: test_a_design_or_colour_another_holder_has_is_no_warning
 
 **E2-S21** · Tournament grinder · wont · S · not_wanted
@@ -2960,12 +2957,12 @@ Evidence:
 
 **E6-S19** · User1 · could · M · built
 
-As User1, the themed-deck player, I want to be told when a delivery holding cards for my deck has been recorded, so that I know the deck is ready without checking the page.
+As the household collector, I want a delivery notice naming the decks it supplies, so I know which boxes I can work on next.
 
-- Given a receipt that frees cards for a deck Played by me, when it is recorded, then my next visit shows a notice naming the deck and how many cards arrived.
+- Given a receipt brings missing cards for a home deck, the household collector receives a notice naming the deck and the number of copies.
 - Given I've seen the notice, when I dismiss it, then it doesn't come back for that receipt.
 
-Now: built 2026-10-28 ([HISTORY.md](../HISTORY.md#arrival-notices-2026-10-28-e6-s19)). Both receipt paths (the Receipts page's apply and `receive --apply`) compare each home Casual and Commander deck's planned list before and after the receipt (copies here and free, up to what it needs, basics left out; within one player's notice each received copy counts once, built decks first) and keep a notice in each matching home player's own settings (`profile_setting`, no migration; Played by `either` tells both; a random key per receipt, so two receipts at once never overwrite each other, split over several settings when it names many decks, the newest 8 kept). The page shows it above every page after the profile is picked, each deck linked with its count; Dismiss has Undo and then removes only that notice. Only the home player it's for reads it (GET /api/arrivals answers none to anyone else, a script included), and a deck they may not see, or deleted since, is left out. Keeping a notice never fails the receipt.
+Now: built 2026-10-28 ([HISTORY.md](../HISTORY.md#arrival-notices-2026-10-28-e6-s19)). Both receipt paths (the Receipts page's apply and `receive --apply`) compare each home Casual and Commander deck's planned list before and after the receipt (copies here and free, up to what it needs, basics left out; within the collector’s notice each received copy counts once, built decks first) and keep a notice in the home collector’s settings (`profile_setting`; a random key per receipt, so two receipts at once never overwrite each other, split over several settings when it names many decks, the newest 8 kept). The page shows it above every page after the profile is picked, each deck linked with its count; Dismiss has Undo and then removes only that notice. Only the account it was recorded for reads it (including notices saved before the collector conversion), and a deck they may not see, or deleted since, is left out. Keeping a notice never fails the receipt.
 
 Evidence:
 - `decklab/lib/arrivals.py`: supplied, record, notices, dismiss
@@ -3122,7 +3119,7 @@ Built (2026-11-20): the folded Order history in Shopping filters the loaded reco
 
 ## E7: Keep the collection accurate
 
-How the inventory stays true to the physical cards. Each space's own people add, fix and remove cards on the Collection page (single cards, an app export, Add a precon) and token cards on the Tokens page; Matt and User1 both edit home's, each member only their own, and Claude does bulk and member upkeep from the PC (`collection merge`, `collection edit` and `collection apply`, `collection add-precon --space`). Repeat imports, sales and trades, and cards held by built decks are all flagged, other decks' out-of-date tables are listed with Update all rather than refreshed automatically, and the nightly `db check` looks for drift.
+How the inventory stays true to the physical cards. Each collector adds, fixes and removes cards on the Collection page (single cards, an app export, Add a precon) and token cards on the Tokens page; the household uses its collection account and each member uses their own. Claude does bulk and member upkeep from the PC (`collection merge`, `collection edit` and `collection apply`, `collection add-precon --space`). Repeat imports, sales and trades, and cards held by built decks are all flagged, other decks' out-of-date tables are listed with Update all rather than refreshed automatically, and the nightly `db check` looks for drift.
 
 Open: E7-S32.
 
@@ -3315,10 +3312,10 @@ As a player who shares the pool, I want to see which cards are free in storage a
 
 - Given I may see home's inventory, when I open the Collection page's Find cards, then each tile reads like '3 owned · 2 free' or 'all in decks'.
 - Given the availability filter 'Free now', then only cards with free copies show.
-- Given I'm one of home's people, then I can also change home's collection.
+- Given I am the home collector, I can also change the home collection.
 - Given someone views a collection that isn't their own space's (only once its owner has made it public), then it's read-only, without edit controls; a deck they can't see that holds cards is named only as "one of the home decks", and home's orders, receipts and Build decks stay refused.
 
-Now: User1's edit rights in home's collection built 2026-10-18 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
+Before the one-collector conversion, a second home profile could edit cards directly ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
 
 Evidence:
 - `decklab/web/collection.js`: colCountWords, COL_AVAILABILITY, colHead
@@ -3866,26 +3863,11 @@ As Matt, opening Sleeves & boxes on the phone in a shop, I want the list to load
 
 Built (2026-11-20): Sleeves & boxes list tiles request WebP thumbnails up to 256 pixels on the longest side. The detail keeps the original and saved crop. The thumbnail cache reuses encoded previews by source digest after each request's existing viewer and picture-version checks. Fixtures cover a 768 × 1280 portrait, crop, replacement, removal and permission revocation.
 
-**E8-S04** · User1 · must · M · built
+**E8-S04** · User1 · wont · M · not_wanted
 
-As User1, who has her own sleeves and boxes, I want my accessories to be mine, seen and changed only by me, with some shared ones we both use, so that my things stay my own even though Matt is the admin.
+As a home player, I used to record accessories as mine or shared.
 
-- Given a row owned by user1 and her kit is private, when Matt opens #/accessories, then her row isn't listed.
-- Given that row, when Matt asks for its picture, then he gets 404.
-- Given a deck whose kit is User1's, when Matt sees anything that names it as a holder, then it is named only as 'one of User1's decks' (and Matt's to her as 'one of Matt's decks').
-- Given User1 makes her kit public, when Matt opens #/accessories, then he sees her rows read-only and can't change, crop or choose them.
-- Given a shared row, when either of us opens the page, then both see and may change it.
-- Given a deck Played by wife, when its sleeves are chosen, then only User1's and shared rows are offered.
-- Given User1 changes a row, when Activity is read, then the change is attributed to her and the row shows only to its owner.
-
-Now: on the home network Matt and User1 are told apart by the profile picked on the page, not a login (E10-S35).
-
-Evidence:
-- `decklab/lib/permissions.py`: accessory_owners, accessory_readers
-- `decklab/lib/accessories.py`: visible, usable, hidden_title
-- `decklab/lib/api/accessories.py`: image_file
-- `decklab/tests/test_api_accessories.py`: test_a_picture_is_its_owners, test_shared_sleeves_name_a_hidden_holder_only_as_theirs
-- `decklab/tests/test_public_accessories.py`: test_read_only_rows_cannot_be_saved_assigned_or_have_pictures_staged; `decklab/tests/test_activity.py`: test_an_accessory_row_is_its_owners_only_admins_included
+**Retired (2026-12-01).** The home collector records one set of accessories for the household. Existing rows keep their IDs, quantities, pictures and deck or product assignments. Members with separate collections manage their own equipment (E8-S26).
 
 **E8-S05** · User1 · must · M · built
 
@@ -3991,26 +3973,11 @@ Now: built 2026-10-27 ([HISTORY.md](../HISTORY.md#whole-deck-take-apart-checklis
 
 Related scope: E11-S30's [slice 13](visual-design.md#7-rollout) owns intact-product take-apart and transfer. Reuse presentation where useful, while keeping this whole-deck checklist's acceptance separate.
 
-**E8-S15** · Matt · could · S · built
+**E8-S15** · Matt · wont · S · not_wanted
 
-As Matt, I want a built deck's sleeves to follow when the deck changes hands between me and User1 (or becomes 'either'), so that the deck isn't left using sleeves its new player can't see or change.
+As a home player, I used to review sleeves and boxes when a deck changed players.
 
-- Given a built deck in Matt's sleeves, when Matt saves it with Played by changed and the sleeves left as they are, then nothing is saved: to 'either' it's 400 naming whose sleeves they are, and to wife it's 403, as User1's kit is hers to choose.
-- Given an editor who can't see a built deck's kit, when they change its Played by, then it's 403 without naming the kit's owner.
-- Given that refusal, then the same step offers to choose the new player's or shared sleeves, to clear them, or to let the sleeves' owner hand them on, so the change of player can go ahead.
-
-Evidence:
-- `decklab/lib/api/saving.py`: _require_kit_moves
-- `decklab/lib/api/guard.py`: require_kit_choice
-- `decklab/lib/accessories.py`: _not_theirs (the warning for kit written outside the page)
-
-Built permitted-transition slice (2026-10-28): visible editable kit is reviewed with Played by, both fields and permitted replacements/clears, as one local history/Undo step. Normal check/Save carries the complete triple. A real compound operation clears old kit, saves the player without kit and assigns the final kit against that player, including unchanged shared-kit handoffs. Existing private-owner policy is unchanged.
-
-Recognized-choice intent is optional, bounded and never authorization: both APIs require complete matching fields and owner/deck authority before accessory readers, then recheck recognized IDs/kinds/ownership in the fresh operation. Deleted IDs cannot silently become legacy text; genuine old text remains compatible. Markers survive drafts, resume, Undo and rebase, with malformed or mismatched intent kept blocking until explicit review. Resumed changed-player catalogs use bounded own/shared facts and current ownership, preserve fields/markers through loading/failure, and refuse stale requests, detached retries, old-player catalogs and legacy fallback for known IDs.
-
-Further evidence: `api/editor.py`, `saving._KitThenSave`/`reviewed_kit_rows`, `editor-details.js`, normal `editor-save.js` payload and minimal `editor.js` persistence/cache hooks. Root's protected nine-module/class integration passed 208 tests without skips, including 29 new backend and 30 new UI cases, contracts, old/Quick editing and Considering promotions. The necessary isolated contract loader was updated; editor.js remains 1,198 lines. Independent/root review, syntax, Ruff, diff and length checks pass.
-
-Now: source criteria complete 2026-10-28. The two actual kit-owner refusals carry a fixed generic tag. Check and Save preserve the draft and offer generic owner hand-off guidance, Keep editing and explicit Refresh and reapply draft, without a kit-existence preflight or private names. Refresh is bound to the current page/profile/route/sheet/frame and original footer control; failure preserves the draft and deliberate retry, while stale answers cannot apply. Ordinary 403/404/409 paths remain unchanged. Hidden nulls never prove a kit exists, and a real accessory transfer remains separately owner-authorized. Root's final protected integration passed 114 tests without skips, including 32 backend and 40 UI cases; independent/root review and source checks pass. Genuine PostgreSQL and browser/device qualification remain unrun. See [HISTORY.md](../HISTORY.md#guidance-after-a-private-kit-refusal-2026-10-28-e8-s15).
+**Retired (2026-12-01).** A deck belongs to a collection. A different person can play it without changing its record or equipment. The collector can still choose or clear the sleeves and box on a building or built deck.
 
 **E8-S16** · Space members · should · S · built
 
@@ -4161,7 +4128,7 @@ As Matt, sleeving a deck while I'm still putting it together, I want to choose i
 - Given a building deck without kit, then it raises no new warning or problem and still reserves no cards; the "no sleeves" reminder and the Sleeves & boxes page's **Decks needing sleeves** list stay built-only, though its pickers offer the building deck.
 - Given a building deck holding kit, when I mark it built (Finish building, the editor or `deck push`), then its kit is prefilled and kept unless I change it, and its own deck box isn't counted against it.
 - Given a built deck taken apart (back to building), or any deck made an idea, when it's saved, then its Sleeves and Deck box lines are removed; a text save or `deck push` keeping them is refused, and `deck new` refuses kit on an idea.
-- Given a building deck holding kit, when its Played by changes, then the same player-and-kit review as a built deck's (E8-S15) applies; when I delete or retire it, then it's refused until its kit is cleared.
+- Given a building deck holding kit, a deletion or retirement first requires the collector to clear its equipment.
 - Given a delivery bringing cards for a building deck holding sleeves, then Receive delivery's **Where these go** names those sleeves.
 
 Decided (Matt, 2026-11-03): the holder statuses are building and built (`HOLDER_STATUSES`); taking a built deck apart still clears its kit, since its cards go back into storage unsleeved; building decks reserve no cards.
@@ -4817,7 +4784,7 @@ As Matt, the household's admin, I want each person's cards and decks kept apart 
 - Given User2's profile has space `user2`, when a deck is made in his space, then its id is `user2/<kind>/<slug>` and its owned-vs-needed table counts only User2's collection.
 - Given a home receipt is applied, when deck tables refresh, then no deck in a person's space is rewritten.
 - Given a person's space, when its pool is worked out, then nothing is ever on the way (there are no orders, products or watchlist there).
-- Given a person's deck, when a save adds Played by, Sleeves or Deck box, then the save is refused.
+- Given a personal deck, its sleeves and box come from its own collection.
 
 Evidence:
 - `decklab/lib/pool.py`: load_pool, _load_person_pool
@@ -4827,24 +4794,19 @@ Evidence:
 
 **E10-S02** · User1 · must · M · built
 
-As User1, a home member, I want to change my own decks, wishlist and settings and home's collection and tokens, while Matt's and the house's ('either') decks stay his to change, so that I can tweak my decks without worrying about breaking his.
+As a home profile holder, I want my private wishlist, settings and drafts to remain accessible when the household uses one account to manage its collection.
 
-- Given User1 saves a home deck Played by wife, then the save succeeds and Activity shows it as User1's.
-- Given she opens a deck Played by user or either, then Edit is replaced by Try a change, and POST `/api/deck/save` answers 403 'You can change the home decks played by you.'
-- Given she saves home's collection or tokens, then it succeeds as one change by User1 (E10-S43), while receipts, orders and products answer 403 'Only an admin can change the receipts.' (orders, products).
-- Given she records a game, when one of its decks is one she may change, then it saves; otherwise it's refused with 'A game you record needs one of your decks in it.'
+- The collector can save changes to any home deck and manage the household’s cards, tokens and equipment. Activity attributes edits to the signed-in account.
+- A second home profile reads the household’s decks and collection. Its own private records stay attached to its existing sign-in.
+- The collector cannot read another profile’s private wishlist or drafts. Public reads do not grant writing rights.
 
-Evidence:
-- `decklab/lib/permissions.py`: _deck_reason, reason, _ADMIN_WORDS, SPACE_ACTIONS
-- `decklab/web/core.js`: canEditDeck
-- `decklab/web/editor-deckpage.js`: Try a change
-- `decklab/tests/test_api_permissions.py`: DeckRouteTests, AdminRouteTests
+[One-collector conversion](product-simplification.md#start-with-one-collector)
 
 **E10-S03** · Matt · must · M · built
 
 As Matt, the household's admin, I want whoever is picked on the home network to have the same rights as through the tunnel, so that a slip on a shared device can't change home's records or someone else's deck.
 
-- Given User1 is picked at home, when she saves a deck Played by user or applies a receipt, then it is refused with the same reason as remotely.
+- Given a second home profile is picked at home, when it saves a home deck or applies a receipt, then it is refused with the same reason as remotely.
 - Given a home-network request names User2 or User5 (header, `?profile=`, `?viewer=` or a body's profile), then it answers 403 'Sign in through decklab.example.com' (E10-S35).
 - Given a script on the PC (loopback, `X-Deck-Lab-Script: 1`, no viewer) writes, then it passes; any other request naming nobody is refused.
 - Given a refused save, then the answer holds only `{"error"}`, nothing of home's.
@@ -4967,20 +4929,11 @@ Evidence:
 - `decklab/tests/test_activity.py`: WishlistPrivacyTests
 - `decklab/db/wishlist_cli.py`
 
-**E10-S12** · User1 · should · M · built
+**E10-S12** · User1 · wont · M · not_wanted
 
-As User1, I want my own sleeves, deck boxes and playmats kept apart from Matt's, with shared ones we both use, so that I manage my own kit for my decks, and the members don't see the household's kit unless we make it public.
+As a home player, I used to decide which sleeve and box designs belonged to me or to both players.
 
-- Given User1's kit is private, when Matt opens `#/accessories`, then her rows aren't listed, and a deck holding one is named only as 'one of User1's decks'.
-- Given User1 chooses sleeves for a deck Played by wife, then only her own and shared rows are offered.
-- Given User2 requests `/api/accessories` or an accessory picture, then the answer is 403, unless the owner made it public (E10-S33).
-- Given the home network, when the chooser names User1, then she sees her own and shared rows (the pick is trusted, not a login; see E8-S16).
-
-Evidence:
-- `decklab/lib/permissions.py`: accessory_owners, ACCESSORIES_PRIVATE
-- `decklab/lib/api/guard.py`: require_kit_choice, sees_kit, accessory_readers
-- `decklab/lib/accessories.py`: hidden_title
-- `decklab/tests/test_api_accessories.py`: OwnerTests
+**Retired (2026-12-01).** The home collection now owns its equipment. A single kit visibility switch covers its sleeves, deck boxes and playmats (E10-S33).
 
 **E10-S15** · Space members · could · S · built
 
@@ -5113,23 +5066,14 @@ Evidence:
 
 **E10-S28** · Matt · must · M · built
 
-As Matt, I want one switch for each thing our space owns (collection, decks, games, and each kit owner's sleeves, boxes and playmats), all starting private, so that nothing of ours is seen outside the household until one of us chooses to make it public.
+As a collector, I want to choose which parts of my collection visitors can read.
 
-- Given the database after migration 0012, when no switch has been flipped, then `python -m decklab.db visibility list` shows every thing as Private.
-- Given User1 is the viewer, when she opens Who sees what in the avatar menu, then she sees switches for home's collection, decks and games, her own kit and the shared kit, and none for Matt's kit or another space.
-- Given User2 or User5 is the viewer, then he sees switches only for his own collection, decks and games.
-- Given any switch, then it reads Private or Public. Public grants read-only access to configured visitors through Cloudflare Access and to visitors on the trusted home network, including before profile selection. The decks switch also says the Alternative list can hint at what's owned.
-- Given Matt makes home's decks public, then one change set by Matt is saved, and Activity shows 'Make the home decks public' to Matt and User1 only.
-- Given Matt sends a flip for User2's space, then the answer is 403 'Only the owner can change who sees this.', naming no one.
-- Given Claude is asked to flip a member's switch, then there is no command for it (`visibility set` takes home's switches only): the member does it on the page.
-- Given GET `/api/me` on the home network with User1 picked, then its `may` is User1's, including `visibility`; and after she flips a switch the page fetches it again.
-- Given the database can't be read and nothing is cached, when a rule asks for the switches, then everything counts as private.
-- Given User2's profile is removed and synced, then his visibility rows are deleted in the same change set.
-- Given the nightly, then the table is exported and covered by the restore check's digests, and `check` flags a row whose owner is neither a space nor a kit owner (a home profile or shared; E11-S48).
+- Collection and tokens, decks, historical games and kit each have their own switch. The collector controls only their own space.
+- An absent switch means Private. Converted home kit starts Private independently of historic owner choices. The collector can review which kit and pictures they would publish.
+- Public grants read-only access to configured sign-ins through Cloudflare Access and to visitors on the trusted home network, including before profile selection.
+- Private profile records retain their existing scope. The CLI allows only home switches to be changed. Each personal-space collector controls their own switches on the page.
 
-Decided (Matt, 2026-10-18): one switch per list (per-deck public is E10-S41); either home profile flips home's switches and the `shared` kit, and the last flip wins; Claude never flips a member's switch, even on a request Matt relays.
-
-Now: built 2026-10-18, live since 2026-10-19 (migration 0012 applied, server restarted) ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)). Nothing has been made public yet.
+The [visibility design](privacy-by-default.md#the-rule) documents the audience. Migration 0012 introduced the switches. The [one-collector conversion](product-simplification.md#start-with-one-collector) changed which account manages the home collection.
 
 Evidence:
 - `decklab/lib/state/visibility.py`: switch, message
@@ -5230,22 +5174,13 @@ The historical [download](../README.md#download-game-history) is read-only. [HTT
 
 **E10-S33** · User1 · should · M · built
 
-As User1, I want to make my sleeves, deck boxes and playmats public while only I can change them, so that I can show them off without anyone else choosing them for decks.
+As a collector, I want to choose whether other people may see the sleeves, boxes and playmats in my collection.
 
-- Given User1's kit is public, when Matt opens `#/accessories`, then her rows show read-only, grouped under her name, with no Edit, and their pictures load.
-- Given that, when Matt chooses sleeves for a deck Played by wife, saves one of her rows or stages a picture for it, then the answer is 403.
-- Given her kit is public but home's decks private, when User2 or User5 views it, then holders read 'a home deck' and no holder or product list is sent to him.
-- Given she makes it private again, when Matt's browser asks for one of her pictures, then it is refused at once (pictures are sent no-cache).
-- Given any accessories save by Matt, then its sha256 covers only rows he may change, so a change of User1's never makes his save conflict.
+- The home collection’s kit starts private after conversion, even when one former owner published individual equipment.
+- Publishing makes the kit and its pictures readable under the existing Public audience rules. Deck titles and assignments also follow deck access.
+- Only the collection account may change the kit, assign it or change its switch. Each separate collection controls its own kit.
 
-Decided (Matt, 2026-10-13): Matt flips `matt`, User1 flips `user1`, and either home profile flips `shared` (the last flip wins).
-
-Now: built 2026-10-18 ([HISTORY.md, Public readers, owner controls and Forge privacy](../HISTORY.md#public-readers-owner-controls-and-forge-privacy-2026-10-18)).
-
-Evidence:
-- `decklab/lib/api/accessories.py`: accessories_view, _hidden_holder, _sees_holder
-- `decklab/lib/api/guard.py`: accessory_readers, sees_kit
-- `decklab/tests/test_api_accessories.py`: ViewTests, PictureTests, OwnerTests
+Evidence: `decklab/lib/permissions.py`, `decklab/lib/state/visibility.py`.
 
 **E10-S34** · Matt · should · M · built
 
@@ -5396,37 +5331,19 @@ Gap: switches exist only per space's list; there is no per-deck switch.
 
 **E10-S42** · Matt · must · S · built
 
-As Matt, I want choosing sleeves or a deck box to need the right to edit that deck, so that the API can't change a deck's kit that its page wouldn't let you change.
+As a collector, I want choosing sleeves or a box to require edit rights on every holder affected by the change.
 
-- Given User1 picked at home or signed in, when she posts `/api/accessories/assign` for a deck Played by user or either, then the answer is 403 'You can change the home decks played by you.', and nothing is saved.
-- Given an intact product, then the assignment needs the product's kit rights (home's records to see, and the shared kit), not `products.edit`.
-- Given a deck she may edit, then the assignment works as before.
-- Given the Sleeves & boxes picker, then it offers to take or move sleeves only from holders the viewer may edit.
+- A collector can choose or clear equipment for an eligible deck in their collection. A move also checks rights on the holder giving up the equipment.
+- An owned intact home product takes sleeves and a box from the household collection.
+- Another profile viewing a published deck or kit cannot use that access to assign, move or remove equipment.
 
-Now: built 2026-10-18 ([HISTORY.md, Choosing a deck's kit needs deck.edit](../HISTORY.md#choosing-a-decks-kit-needs-deckedit-2026-10-18)).
+Evidence: `decklab/lib/api/accessories.py`, `decklab/tests/test_api_accessories.py`.
 
-Evidence:
-- `decklab/lib/api/accessories.py`: assign_accessory, _require_holder_rights
-- `decklab/lib/inventory/ops_accessories.py`: _Holder
-- `decklab/web/accessories.js`: movable
-- `decklab/tests/test_api_accessories.py`: AssignTests
+**E10-S43** · User1 · wont · S · not_wanted
 
-Review note: criterion 2 is the builder's reading of 'the product rights'; Matt hasn't confirmed it (requiring `products.edit` would take the product kit choice away from User1).
+As a second home player, I used to record cards and tokens under my separate home profile.
 
-**E10-S43** · User1 · must · S · built
-
-As User1, a home member, I want to change home's collection and tokens as Matt can, so that I can add the cards we get and fix a miscount without asking him.
-
-- Given User1 is signed in or picked at home, when she saves home's collection, imports into it, adds a precon or saves home's tokens, then it succeeds as one change by User1.
-- Given receipts, orders, products and the watchlist, then they stay a home admin's to change.
-- Given a member of another space, then home's collection and tokens stay closed to them.
-
-Now: built 2026-10-18 with E10-S29 ([HISTORY.md, Collections and tokens are seen only in their own space](../HISTORY.md#collections-and-tokens-are-seen-only-in-their-own-space-2026-10-18)).
-
-Evidence:
-- `decklab/lib/permissions.py`: SPACE_ACTIONS, ADMIN_ACTIONS
-- `decklab/lib/api/collection_edit.py`, `decklab/lib/api/tokens.py`, `decklab/lib/api/precons.py`
-- `decklab/tests/test_inventory_privacy.py`: HomeMemberTests
+**Retired (2026-12-01).** Anyone helping record the household’s cards uses the household collection account. The additional login still reads home records and retains its own private data (E10-S02).
 
 **E10-S44** · User5 · could · M · built
 
@@ -6449,7 +6366,7 @@ Built (2026-11-05): the third slice, the labels and the control. Every Scryfall 
 As the household admin, I want to be told on my phone when something I'm waiting for happens, so that a card back in stock, a delivery recorded or a finished Forge run doesn't wait until someone opens a page.
 
 - Given a profile that turned notices on for this device (Settings, per device, off by default), when an event for that profile happens, then the device gets a notice naming only the kind of event and "Open Deck Lab", never a card, deck, price or person; opening it lands on the page that shows the detail, under the usual rules.
-- Given the events: a delivery recorded with cards for a deck Played by me (E6-S19), a waiting row back in stock (E5-S19), a Forge run I started finished or stopped, and for home admins a restart needed or a failed nightly check.
+- Given the events: a delivery recorded with cards for one of the household collector’s decks (E6-S19), a waiting row back in stock (E5-S19), a Forge run I started finished or stopped, and for home admins a restart needed or a failed nightly check.
 - Given a member, then only events of their own space can reach them, and nothing about home.
 - Given the device revoked permission, or the push service refuses, then the subscription is dropped quietly and the in-app notices carry on as now.
 
@@ -6947,7 +6864,7 @@ Built (2026-11-11): foreground/manual macOS is the documented built-in mode. Uns
 
 As a newcomer opening Deck Lab for the first time, I want the page to explain its own words and offer only what fits my install, so that I can import my cards and make a first deck without reading the reference.
 
-- Given one home player, then Played by isn't offered (or offers only the players the profiles have), and the raw word "wife" never shows; config.json accepts neutral aliases for `plays_as` (such as `first`/`second`) stored as today's values, and the docs say what `either` on a profile means and that two home players are the limit.
+- A new home configuration needs only one collector. The deck editor and library use the collection and offer no player assignment.
 - Given the Status choice and the Planned/Play-now switch, then each has a one-line hint, and a short "What these words mean" page (Idea, Building, Built, Planned, Play-now, owned vs needed, Tables out of date) is linked from About.
 - Given Import on the Collection page, then a plain "4 Lightning Bolt" or "4 Lightning Bolt (SET) 123" list is accepted (the deck parser already reads them) or the field says CSV only; each app's export location is named, with a blank template to download.
 - Given an empty collection, then the Collection page offers the library's start box (Import, Add a precon, Scan, Add one card), not only Add card.
@@ -6957,7 +6874,7 @@ As a newcomer opening Deck Lab for the first time, I want the page to explain it
 
 Gap: `decklab/web/editor.js` always offers user, wife and either; the Status and list words have no hints in the page; collection import reads CSV only though the field says .txt; the empty Collection offers only Add card. E11-S52's setup page is separate. From the [first-run review of 2026-11-10](first-run-review-2026-11-10.md) (first-run-ui 3 to 9, database-and-config 6, docs-readability 9).
 
-First slice: Played by offering only the players the profiles have, never a raw key, in `decklab/web/editor.js` and `decklab/web/app.js`, with one-line hints under Status and beside the Planned/Play-now switch.
+Earlier implementation (before 1 December 2026): Played by offered only configured players in `decklab/web/editor.js` and `decklab/web/app.js`, with one-line hints under Status and beside the Planned/Play-now switch.
 
 Built (2026-11-11): Played by offers only configured home slots (and the shared option when applicable), retaining member restrictions and all player/kit draft gates; old absent slots display neutral words. Profile first/second aliases normalize to existing record values without rewriting config. Status/list hints and a static About-linked glossary explain the terms. Import now explicitly requires collection CSV/printing-tagged text, explains that a bare name list needs printing details, names each supported app's export location and supplies a blank CSV template without guessing owned printings. Empty Collection offers Import, precon, Scan and Add one card only to its current editor. Card-data recovery commands/log location are named-admin-only; a missing Forge install is informational/optional and broken installations keep their diagnostic.93 focused checks and46 overlapping web/version/observability checks pass; six strict synthetic phone captures completed cleanly and were inspected. No live config, cards, import, download, Forge or device acceptance was used.
 

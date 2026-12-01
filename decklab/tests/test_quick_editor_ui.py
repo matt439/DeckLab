@@ -16,11 +16,11 @@ SETUP = r"""
   window.localStorage = {getItem: key => saved[key] ?? null,
     setItem: (key, value) => { saved[key] = String(value); },
     removeItem: key => { delete saved[key]; }};
-  state.profiles = [{id:'matt',name:'Matt',space:'home',plays_as:'user',role:'admin'},
-    {id:'user1',name:'User1',space:'home',plays_as:'wife',role:'member'},
+  state.profiles = [{id:'user1',name:'User1',space:'home',role:'member'},
+    {id:'matt',name:'Matt',space:'home',role:'admin'},
     {id:'other',name:'Other',space:'other',role:'member'}];
   state.profile = state.profiles[1];
-  state.may = {home_player:'wife',see_accessories:true,accessories:true,see_inventory:['home']};
+  state.may = {deck_spaces:['home'],create:[{space:'home'}],see_accessories:true,accessories:true,see_inventory:['home']};
   window.matchMedia('(min-width: 600px)').matches = false;
   scheduleCheck = () => {};
   const elves = {name:'Llanowar Elves',type_line:'Creature',cmc:1,color_identity:['G'],mana_cost:'{G}',
@@ -34,7 +34,7 @@ SETUP = r"""
   function view(extra = {}) {
     return {id:'casual/sample',space:'home',kind:'casual',title:'Sample',sha256:'a'.repeat(64),
       sections:['Deck','Sideboard'],editable:true,may_save:true,changed_on:'2026-10-05',
-      fields:{status:'built',player:'wife',archetype:'Elves',built_version:'target',sleeves:null,deck_box:null},
+      fields:{status:'built',archetype:'Elves',built_version:'target',sleeves:null,deck_box:null},
       field_text:{},prose:{notes:'### Game plan\n\nMake elves.',substitutes:'Existing substitutes.'},
       lists:{target:structuredClone(list),owned:structuredClone(list)},
       accessories:{sleeves:[{id:'green',label:'Green sleeves',quantity:100,used_by:[]}],
@@ -86,7 +86,7 @@ class QuickEditorUiTests(unittest.TestCase):
           assert(panel.textContent.includes('follows the deck-building rules'));assert(!panel.textContent.includes('copies'));
         """)
 
-    def test_details_edit_the_same_fields_and_preserve_member_choices(self):
+    def test_details_edit_the_collections_list_and_kit(self):
         self.run_js(r"""
           begin();
           assert(main.querySelector('.edit-details-quick'));
@@ -95,8 +95,7 @@ class QuickEditorUiTests(unittest.TestCase):
           assert(details, 'Other details fold beneath the status');
           assert.equal(details.getAttribute('open'), null);
           input('f-archetype', 'Elves and ramp');
-          const player = document.getElementById('f-player').parentNode;
-          same(player.querySelectorAll('button').map(node => node.textContent), ['User1']);
+          assert.equal(document.getElementById('f-player'),null);
           button(document.getElementById('f-built_version').parentNode, 'Alternative list').click();
           main.querySelector('[data-focus="field:sleeves:green"]').click();
           main.querySelector('[data-focus="field:deck_box:box"]').click();
@@ -236,7 +235,7 @@ class QuickEditorUiTests(unittest.TestCase):
 
     def test_commander_bracket_and_unstarted_play_now_keep_shared_rules(self):
         self.run_js(r"""
-          begin({kind:'commander',fields:{status:'idea',player:'wife',target_bracket:2}});
+          begin({kind:'commander',fields:{status:'idea',target_bracket:2}});
           assert(document.getElementById('f-target_bracket'));
           assert.equal(main.querySelector('[data-kit="sleeves"]'), null);
           const bracket = document.getElementById('f-target_bracket');

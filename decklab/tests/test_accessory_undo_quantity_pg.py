@@ -65,7 +65,7 @@ class AccessoryQuantityUndoPgTests(db_support.DbTestCase):
     def add(self, kind, quantity=1):
         from decklab.tests.test_accessory_fetch import jpeg
         listing = accessories.from_sheet(self.fresh().accessories, strict=True)
-        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "matt",
+        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "home",
             "name": "Quantity fixture " + kind, "quantity": quantity, "capacity": "100" if kind == "deck_box" else ""},
             "owners": fixture.OWNERS, "image": jpeg(), "sha256": accessories.view_sha256(listing, fixture.OWNERS)}),
             ACTOR, "Add a photographed disposable count fixture")
@@ -148,9 +148,9 @@ class AccessoryQuantityUndoPgTests(db_support.DbTestCase):
                 self.apply(cid, preview, **extra)
             self.assertEqual(error.exception.status, 400)
             self.assertEqual(self.persisted(), before)
-        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}), \
+        with access.using({"profile": "user3", "email": "user3@example.com", "remote": True}), \
                 self.assertRaises(api.ApiError) as hidden:
-            api.apply_accessory_undo(json.dumps({"profile": "user1", "id": cid, "expect": "bad", "confirm_stock": None}).encode())
+            api.apply_accessory_undo(json.dumps({"profile": "user3", "id": cid, "expect": "bad", "confirm_stock": None}).encode())
         self.assertEqual((hidden.exception.status, hidden.exception.message), (404, api.NO_CHANGE))
         self.assertEqual(self.persisted(), before)
         cid = self.edit({"notes": "Only metadata"})
@@ -205,7 +205,7 @@ class AccessoryQuantityUndoPgTests(db_support.DbTestCase):
     def test_scoped_preview_survives_hidden_owner_edit_but_not_visible_change_or_target_aba(self):
         cid = self.edit({"quantity": "80"})
         preview = api.accessory_undo_view(cid)
-        self.edit({"quantity": "3"}, "c-hidden", frozenset({"user1", "shared"}))
+        self.edit({"quantity": "3"}, "c-hidden", frozenset({"user3"}))
         self.assertEqual(api.accessory_undo_view(cid)["expect"], preview["expect"])
         self.edit({"notes": "Shared visible correction"}, "b-shared")
         before = self.persisted()

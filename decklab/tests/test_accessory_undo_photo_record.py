@@ -32,7 +32,7 @@ class AccessoryPhotoRecordTests(unittest.TestCase):
         self.assertEqual(undo.update_action(old, new), "accessory_photo_record_update")
 
     def test_every_permitted_record_field_can_restore_with_crop_and_full_photo_receipt(self):
-        variants = {"owner": "shared", "kind": "playmat", "quantity": "0", "brand": "Earlier brand", "name": "Earlier name",
+        variants = {"kind": "playmat", "quantity": "0", "brand": "Earlier brand", "name": "Earlier name",
                     "colour": "blue", "notes": "Earlier <script> note Second line", "link": "https://example.com/earlier",
                     "image_source": "https://example.com/earlier.jpg", "capacity": "40"}
         for field, value in variants.items():
@@ -50,8 +50,8 @@ class AccessoryPhotoRecordTests(unittest.TestCase):
                 self.assertEqual((result["restored"], result["photo"]), (old, plan["photo"]))
                 self.assertEqual(after.replace(accessories=before.accessories), before)
 
-    def test_entire_metadata_stock_sharing_classification_and_crop_restore_together(self):
-        new, old = combined.seed(self.store, {"kind": "sleeves", "owner": "shared", "quantity": "125", "capacity": "",
+    def test_entire_metadata_stock_kind_and_crop_restore_together(self):
+        new, old = combined.seed(self.store, {"kind": "sleeves", "quantity": "125", "capacity": "",
             "brand": "Original", "name": "Recorded sleeves", "colour": "black", "notes": "Literal old note",
             "link": "https://example.com/product", "image_source": "https://example.com/source.jpg"})
         before = self.store.snapshot
@@ -74,7 +74,7 @@ class AccessoryPhotoRecordTests(unittest.TestCase):
                 undo.MetadataRestore(support.CHANGE_ID, support.OWNERS, plan["expect"], store=self.store, **options).run(self.store.snapshot)
         self.assertEqual(self.store.writes, [])
 
-    def test_held_crop_text_and_count_are_allowed_but_owner_or_kind_corrections_require_unused(self):
+    def test_held_crop_text_and_count_are_allowed_but_collection_or_kind_changes_refuse(self):
         for restored in ({"notes": "Earlier"}, {"quantity": "1", "capacity": "40"}):
             combined.seed(self.store, restored, held=True)
             self.assertEqual(self.review()[0]["action"], "accessory_photo_record_update")

@@ -164,15 +164,20 @@ class EditorActionBarTests(unittest.TestCase):
           assert(ed.dom.barParts.discard.hidden);assert(!ed.dom.barParts.undo.disabled);assert(!ed.dom.barParts.save);
         ''')
 
-    def test_new_deck_legitimate_space_change_rebinds_bar_actions_without_accepting_arbitrary_scope(self):
+    def test_new_deck_keeps_its_own_collection_and_undo(self):
         self.run_js(r'''
-          state.profile=state.profiles[0];state.may={admin:true,home_player:'user',see_inventory:['home'],
-            create:[{space:'home',player:'user'},{space:'other',player:null}]};
-          startEditor({mode:'new',kind:'casual',restoreDraft:false});const ed=editor;
-          ed.fields.title='Before switch';changed({list:false});
-          const group=document.getElementById('f-space').parentNode;
-          const other=group.querySelectorAll('button').find(button=>button.dataset.space==='other');assert(other);other.click();
-          assert.equal(ed.space,'other');assert.equal(ed.dom.barParts.owner.frame,keyboardEditorFrame(ed));
-          ed.fields.title='After switch';changed({list:false});const old=ed.dom.barParts.undo;old.focus();old.click();
-          assert.equal(ed.fields.title,'Before switch');assert.equal(ed.space,'other');
+          startEditor({mode:'new',kind:'casual',space:'other',restoreDraft:false});const ed=editor;
+          assert.equal(ed.space,'home');assert(!document.getElementById('f-space'));
+          ed.fields.title='First title';changed({list:false});
+          ed.fields.title='Revised title';changed({list:false});const undo=ed.dom.barParts.undo;undo.focus();undo.click();
+          assert.equal(ed.fields.title,'First title');assert.equal(ed.space,'home');
+        ''')
+
+    def test_new_deck_bookmark_requires_collection_access_even_on_phone(self):
+        self.run_js(r'''
+          state.may={create:[],deck_spaces:[]}; api=()=>{throw new Error('Unexpected deck read');};
+          for(const params of ['', 'from=product/sample']) {
+            showDesktopHandoff(new URLSearchParams(params));
+            assert(main.textContent.includes('requires editing access'));assert(!main.querySelector('.bar-save'));
+          }
         ''')

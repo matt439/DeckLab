@@ -307,14 +307,15 @@ class BoxCheckApiTests(BoxCheckCase):
                 error = self.refused(404, body, profile="user2", id=deck_id, expect="bad", recipe_sha256="bad")
                 self.assertEqual(error.message, f"No deck '{deck_id}'")
 
-    def test_home_reader_without_edit_gets_disabled_metadata_and_cannot_save(self):
+    def test_home_reader_without_edit_cannot_open_packing_or_save(self):
         deck = self.parsed()
         decks.set_player(deck, "user")
         self.write_parsed(deck)
         body = self.payload()
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            self.assertFalse(self.offer()["box_check"]["editable"])
-            self.assertTrue(self.offer()["box_check"]["why_not"])
+            with self.assertRaises(ApiError) as caught:
+                self.offer()
+            self.assertEqual(caught.exception.status, 403)
             self.refused(403, body, profile="user1")
 
     def test_member_box_check_saves_only_own_printing_and_date(self):

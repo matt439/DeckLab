@@ -127,7 +127,7 @@ class Review {
     fs.mkdirSync(this.out, { recursive: true });
     this.originalProfile = fs.readFileSync(this.config.profileControl, 'utf8');
     this.originalCase = fs.readFileSync(this.config.caseControl, 'utf8');
-    assert(['matt', 'user2'].includes(this.originalProfile.trim()), 'Invalid synthetic fixture profile');
+    assert(['matt', 'user1', 'user2'].includes(this.originalProfile.trim()), 'Invalid synthetic fixture profile');
     assert(['complete', 'stale', 'failed', 'running'].includes(this.originalCase.trim()), 'Invalid fixture case');
     this.contexts = new Set();
     this.report = {
@@ -208,7 +208,7 @@ class Review {
 
   select(profile = 'matt', fixtureCase = 'complete') {
     this.checkCancelled();
-    assert(['matt', 'user2'].includes(profile), 'Unknown synthetic profile');
+    assert(['matt', 'user1', 'user2'].includes(profile), 'Unknown synthetic profile');
     assert(['complete', 'stale', 'failed', 'running', 'unknown-counts', 'library-failed'].includes(fixtureCase), 'Unknown synthetic case');
     fs.writeFileSync(this.config.profileControl, profile, 'utf8');
     fs.writeFileSync(this.config.caseControl, fixtureCase, 'utf8');

@@ -24,7 +24,7 @@ function boxEditorViewAllowed(view, observation) {
   return boxEditorScope() && view?.id === observation.id && view.sha256 === observation.deck_sha256 && view.editable === true
     && (view.may_save === undefined || view.may_save === true) && view.title === observation.title && ["casual", "commander"].includes(view.kind)
     && ownBoxDeck(view.id) && view.id.split("/").at(-2) === view.kind && (view.space || deckSpaceOf(view.id)) === ownSpace()
-    && canEditDeck({ id: view.id, space: ownSpace(), player: view.fields?.player }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
+    && canEditDeck({ id: view.id, space: ownSpace() }) && view.lists && typeof view.lists === "object" && !Array.isArray(view.lists);
 }
 
 function boxEditorExistingVersion(view, version) {

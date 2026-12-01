@@ -29,7 +29,7 @@ as {name, ok, warning, detail, seconds}:
   dated notes (or a retained empty tombstone), using the same value rules as a save;
 - field policy: each format's revision and complete policy are valid and canonical,
   retaining obsolete deck-incarnation rules without looking up current decks;
-- visibility: Public switches belong to a configured space or one of the home's kit owners;
+- visibility: Public switches belong to a collection. Former home kit switches may remain dormant;
 - files round trip: the export's files (the inventory's, the raw imports and the deck parts:
   export.inventory_files, read on the same connection), built with inventory.files.build, give
   the same snapshot PgInventory gives for the same revisions (the "raw first" design: both
@@ -307,7 +307,8 @@ def _visibility(c):
         if c.execute("select to_regclass('public.visibility') is null").fetchone()[0]:
             return True, False, "visibility unavailable until migration 0012"
         known = set(spaces.space_ids())
-        kit = set(visibility.kit_owners())
+        # Former home kit switches remain dormant until their owner's id is retired.
+        former_owners = {"shared", *(row[0] for row in c.execute("select id from profile where space_id = 'home'"))}
         rows = c.execute("select owner, thing from visibility order by owner, thing").fetchall()
         wrong = []
         for owner, thing in rows:
@@ -316,10 +317,8 @@ def _visibility(c):
             except Invalid as error:
                 wrong.append(f"{owner}/{thing}: {error}")
                 continue
-            if thing != "accessories" and owner not in known:
+            if owner not in known and not (thing == "accessories" and owner in former_owners):
                 wrong.append(f"{owner}/{thing}: owner is not a configured space")
-            elif thing == "accessories" and owner not in kit:
-                wrong.append(f"{owner}/{thing}: An accessories switch must belong to a kit owner")
         return not wrong, False, (_listed(wrong) if wrong else f"{len(rows)} Public switches; all owners valid")
     return work
 

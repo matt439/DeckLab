@@ -330,6 +330,39 @@ def _lines(text):
     return lines
 
 
+def _header_fields(lines):
+    start = 1
+    while start < len(lines) and not lines[start].text.strip():
+        start += 1
+    fields = []
+    for index in range(start, len(lines)):
+        line = lines[index]
+        field = FIELD_RE.match(line.text)
+        if field is None:
+            break
+        key, value = field.groups()
+        fields.append((key.strip(), value, line))
+    return start, fields
+
+
+def header_bullets(text):
+    """Yield (lowercase key, value, line) within the header, even for an unparseable list."""
+    lines = _lines(text)
+    if lines and lines[0].text.lstrip("\ufeff").startswith("# "):
+        for key, value, line in _header_fields(lines)[1]:
+            yield key.lower(), value, line
+
+
+def without_player_header(text):
+    """Remove retired player bullets. Keep every other byte, including prose."""
+    pieces, start = [], 0
+    for key, _, line in header_bullets(text):
+        if key == "played by":
+            pieces.append(text[start:line.start])
+            start = line.end
+    return "".join([*pieces, text[start:]])
+
+
 def _headings(lines):
     """[(index, level, text)] for headings outside fenced blocks."""
     found, in_fence = [], False
@@ -456,15 +489,9 @@ def parse_deck(data, slug, kind, path=None, space=None):
     title = first[2:].strip()
 
     # Header bullets: consecutive '- **Key:** value' lines after the title.
-    i = 1
-    while i < len(lines) and not lines[i].text.strip():
-        i += 1
-    header, start = [], i
-    while i < len(lines) and FIELD_RE.match(lines[i].text):
-        key, value = FIELD_RE.match(lines[i].text).groups()
-        line = lines[i]
-        header.append(HeaderField(key.strip(), value, line.text, text[line.start + len(line.text):line.end]))
-        i += 1
+    start, fields = _header_fields(lines)
+    header = [HeaderField(key, value, line.text, text[line.start + len(line.text):line.end]) for key, value, line in fields]
+    i = start + len(fields)
     pos = lines[start].start if start < len(lines) else len(text)
     spans["header"] = (pos, lines[i - 1].end if header else pos)
 

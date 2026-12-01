@@ -1,4 +1,4 @@
-"""Accessory text recovery has a dedicated owner/shared-scoped metadata protocol."""
+"""Accessory text recovery has a dedicated collection-scoped metadata protocol."""
 import unittest
 
 from decklab.tests import test_activity_undo_ui as updates
@@ -9,7 +9,7 @@ from decklab.tests.test_workspace_ui import NODE
 class AccessoryUndoUiTests(unittest.TestCase):
     def run_js(self, scenario):
         updates.ActivityUndoUiTests.run_js(self, r'''
-          const accRow=extra=>({id:'fixture-box',kind:'deck_box',owner:state.profiles[0].id,brand:'Current brand',
+          const accRow=extra=>({id:'fixture-box',kind:'deck_box',owner:'home',brand:'Current brand',
             name:'Current fixture box',colour:'Blue',notes:'Current fixture note',link:'https://example.com/current-product',image_source:'https://example.com/current-image',capacity:'',...extra});
           const accPreview=(extra={})=>{const current=accRow(),restored=accRow({brand:'Original brand',name:'Original fixture box',colour:'',notes:'Historical <img src=x onerror=alert(1)>'});
             return{available:true,id:42,expect:'a'.repeat(64),kind:'accessory',action:'accessory_update',label:current.name,current,restored,
@@ -38,9 +38,11 @@ class AccessoryUndoUiTests(unittest.TestCase):
           assert(save(sheet));assert.equal(JSON.stringify(p),before);
         ''')
 
-    def test_own_and_shared_rows_are_accepted_but_readonly_other_owner_is_not(self):
+    def test_only_rows_from_the_current_collection_are_accepted(self):
         self.run_js(r'''
-          const shared=accPreview();shared.current.owner=shared.restored.owner='shared';const made=await openAcc(shared);assert(save(made.sheet));assert(made.sheet.body.textContent.includes('Shared'));
+          const personal=accPreview();personal.current.owner=personal.restored.owner='user2';
+          assert(activityUndoEvidence(personal,42,'user2','user2'));assert.equal(activityUndoEvidence(personal,42,'user2','user3'),null);
+          const shared=accPreview();shared.current.owner=shared.restored.owner='shared';assert.equal(activityUndoEvidence(shared,42,'home',state.profiles[0].id),null);
           const other=accPreview();other.current.owner=other.restored.owner=state.profiles[1].id;const refused=await openAcc(other);assert(!save(refused.sheet));assert(!refused.sheet.body.textContent.includes('Original fixture box'));
           assert.equal(activityUndoEvidence(accPreview(),42,'user2',state.profiles[0].id),null);assert.equal(activityUndoEvidence(accPreview(),42,'home',null),null);
         ''')

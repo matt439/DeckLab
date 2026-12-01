@@ -456,7 +456,7 @@ class IdentityTests(unittest.TestCase):
         may = access.me({"profile": "user2", "email": "r", "remote": True}, listed)["may"]
         self.assertEqual((may["admin"], may["spaces"], may["accessories"]), (False, ["user2"], True))   # his own kit (E8-S26)
         may = access.me({"profile": "user1", "email": "c", "remote": True}, listed)["may"]
-        self.assertEqual((may["admin"], may["spaces"], may["home_player"]), (False, ["home"], "wife"))   # E10-S43
+        self.assertEqual((may["admin"], may["spaces"], may["home_player"]), (False, [], None))   # E10-S43
 
 
 if __name__ == "__main__":

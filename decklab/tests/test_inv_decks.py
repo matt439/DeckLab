@@ -32,8 +32,8 @@ TEXT = support.deck_md("Test", "idea", "Deck\n2 Llanowar Elves (FDN) 227\n58 For
 OTHER = support.deck_md("Other", "building", "Deck\n1 Pick Your Poison (MKM) 170\n",
                         table="| Pick Your Poison | 1 | 1 | 0 | | | |\n| **Total** | | | **0** | | | |\n")
 ACCESSORIES = ("id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n"
-               "a-sleeves,sleeves,matt,DS,Matte,red,100,,,,,,\n"
-               "b-box,deck_box,shared,UG,Boulder,black,2,100,,,,,\n")
+               "a-sleeves,sleeves,home,DS,Matte,red,100,,,,,,\n"
+               "b-box,deck_box,home,UG,Boulder,black,2,100,,,,,\n")
 
 
 def run(*argv):
@@ -163,9 +163,10 @@ class DeckWriteTests(_Tree):
 
     def test_push_of_a_persons_deck_refuses_home_only_lines(self):
         (self.magic / "people/user2/decks/casual").mkdir(parents=True)
-        self.write("people/user2/decks/casual/elves.md", OTHER.replace("- **Played by:** either\n", ""))
+        self.write("people/user2/decks/casual/elves.md", OTHER)
         sha = self.sha("user2/casual/elves")
-        code, _, err = run("deck", "push", "user2/casual/elves", self.file("e.md", OTHER), "--expect", sha, "-m", "x")
+        legacy = OTHER.replace("- **Status:**", "- **Played by:** either\n- **Status:**")
+        code, _, err = run("deck", "push", "user2/casual/elves", self.file("e.md", legacy), "--expect", sha, "-m", "x")
         self.assertEqual(code, 1)
         self.assertIn("Played by", err)
 
@@ -402,7 +403,7 @@ class AccessoriesCliTests(_Tree):
         self.assertIn(run("accessories", "check")[0], (0, 1))
 
     def test_push_dry_run_warns_and_an_unchanged_line_does_not(self):
-        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n")
+        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n")
         sleeved = lambda text: text.replace("- **Status:** idea\n", "- **Status:** built\n- **Sleeves:** s-sleeves\n") \
             .replace("- **Status:** building\n", "- **Status:** built\n- **Sleeves:** s-sleeves\n")
         code, _, err = run("deck", "push", "casual/test", self.file("a.md", sleeved(TEXT)), "--expect",
@@ -422,7 +423,7 @@ class AccessoriesCliTests(_Tree):
 
     def test_push_accepts_sleeves_another_deck_has(self):
         # E8-S20: one design may sleeve several built decks; both keep it, and check says nothing of it.
-        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n")
+        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n")
         # Matt, 2026-10-19: the push giving a second deck those sleeves warns, naming the first.
         warning = "Warning: Test uses DS Matte (blue) already."
         for deck_id, text, warned in (("casual/test", TEXT, False), ("commander/other", OTHER, True)):
@@ -474,7 +475,7 @@ class AccessoriesCliTests(_Tree):
         self.assertNotIn("Deck box", inventory.current().deck("casual/test").text)
 
     def test_push_shared_sleeves_warning_names_a_building_holder(self):
-        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n")
+        self.write("accessories.csv", ACCESSORIES + "s-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n")
         building = OTHER.replace("- **Status:** building\n", "- **Status:** building\n- **Sleeves:** s-sleeves\n")
         code, _, err = run("deck", "push", "commander/other", self.file("b.md", building), "--expect",
                            self.sha("commander/other"), "-m", "Sleeve it")
@@ -503,13 +504,28 @@ class AccessoriesCliTests(_Tree):
         self.assertIn("id: up-mat", out)                       # image put names its picture by it
         row = inv_accessories.listed().rows_by_id["up-mat"]
         self.assertEqual((row["kind"], row["owner"], row["brand"], row["name"], row["quantity"]),
-                         ("playmat", "shared", "UP", "Mat", 1))
+                         ("playmat", "home", "UP", "Mat", 1))
         code, out, err = run("accessories", "edit", "b-box", "--quantity", "3", "--notes", "by the door",
                              "--expect", inv_accessories.listed().sha256, "-m", "More boxes")
         self.assertEqual(code, 0, err)
         row = inv_accessories.listed().rows_by_id["b-box"]
         self.assertEqual((row["quantity"], row["notes"], row["capacity"], row["colour"]), (3, "by the door", 100,
                                                                                           "black"))
+
+    def test_accessories_add_selects_a_personal_collection(self):
+        from decklab.lib import profiles
+        member = {"id": "user2", "space": "user2"}
+        with mock.patch.object(profiles, "read", return_value=[member]):
+            sha = inv_accessories.listed().sha256
+            code, _, err = run("accessories", "add", "--space", "missing", "--kind", "playmat", "--name", "Mat",
+                               "--expect", sha, "-m", "Add a mat")
+            self.assertEqual(code, 1)
+            self.assertIn("existing collection", err)
+            self.assertEqual(inv_accessories.listed().sha256, sha)
+            code, _, err = run("accessories", "add", "--space", "user2", "--kind", "playmat", "--name", "Mat",
+                               "--expect", sha, "-m", "Add a mat")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(inv_accessories.listed().rows_by_id["user2-mat"]["owner"], "user2")
 
     def test_writes_go_to_the_operations(self):
         calls = []
@@ -530,7 +546,7 @@ class AccessoriesCliTests(_Tree):
         self.assertEqual(run("accessories", "add", "--kind", "playmat", "--name", "Mat", "--brand", "UP",
                              "--expect", sha[:12], "-m", "Add a mat")[0], 0)
         # Only the columns the operation takes: it makes the id itself.
-        self.assertEqual(calls[-1][1]["row"], {"owner": "shared", "quantity": 1, "kind": "playmat", "name": "Mat",
+        self.assertEqual(calls[-1][1]["row"], {"owner": "home", "quantity": 1, "kind": "playmat", "name": "Mat",
                                                "brand": "UP"})
         self.assertIsNone(calls[-1][1]["owners"])
         self.assertEqual(run("accessories", "edit", "b-box", "--quantity", "3", "--expect", sha, "-m", "x")[0], 0)

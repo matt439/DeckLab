@@ -77,13 +77,6 @@ def version(data):
 
 
 class AccessoryUploadTests(AccessoriesApiTestCase):
-    def setUp(self):
-        super().setUp()
-        profiles = {profile["id"]: profile for profile in PROFILES["profiles"]}
-        patcher = mock.patch.object(api_acc, "_writer", side_effect=lambda data: dict(profiles[data["profile"]]))
-        patcher.start()
-        self.addCleanup(patcher.stop)
-
     def files(self):
         return {path.relative_to(self.root).as_posix(): path.read_bytes()
                 for path in self.root.rglob("*") if path.is_file()}
@@ -310,23 +303,23 @@ class AccessoryUploadTests(AccessoriesApiTestCase):
 
     def test_nonhome_and_hidden_owner_checks_happen_before_decoding(self):
         picture = png()
-        hers = self.add({**SLEEVES, "owner": "user1"}, image=uploaded(picture), profile="user1")["changed_id"]
+        hers = self.add({**SLEEVES, "owner": "user2"}, image=uploaded(picture), profile="user2")["changed_id"]
         before = self.files()
         with mock.patch.object(base64, "b64decode", side_effect=AssertionError("permission before decode")):
-            error = self.error(api_acc.save_accessory, profile="user2", sha256=None, action="add",
+            error = self.error(api_acc.save_accessory, profile="user2", sha256=self.view("user2")["sha256"], action="add",
                                row=SLEEVES, image={"upload": "%%%"})
             self.assertEqual(error.status, 403)
             error = self.error(api_acc.save_accessory, sha256=self.view()["sha256"], action="edit", id=hers,
                                row={}, image={"upload": "%%%"})
             self.assertEqual(error.status, 404)
             error = self.error(api_acc.save_accessory, sha256=self.view()["sha256"], action="add",
-                               row={**SLEEVES, "owner": "user1"}, image={"upload": "%%%"})
+                               row={**SLEEVES, "owner": "user2"}, image={"upload": "%%%"})
             self.assertEqual(error.status, 403)
         self.assertEqual(self.files(), before)
         with access.viewing("matt"), self.assertRaises(ApiError) as hidden:
             api_acc.image_file(f"{hers}.png", version(picture))
         self.assertEqual(hidden.exception.status, 404)
-        with access.viewing("user1"):
+        with access.viewing("user2"):
             self.assertEqual(api_acc.image_file(f"{hers}.png", version(picture)), (picture, "image/png"))
 
 
@@ -335,6 +328,9 @@ class AccessoryUploadHttpTests(ServerTestCase):
         from PIL import Image
         from decklab.lib.api import guard
 
+        settings = self.box.root / "config.json"
+        self.addCleanup(settings.write_bytes, settings.read_bytes())
+        settings.write_text(json.dumps(PROFILES), encoding="utf-8")
         picture = png(768, 1280)
         images = self.box.magic / "accessories" / "images"
         images.mkdir(parents=True, exist_ok=True)
@@ -342,14 +338,14 @@ class AccessoryUploadHttpTests(ServerTestCase):
         (images / name).write_bytes(picture)
         csv_path = self.box.magic / "accessories.csv"
         csv_path.write_text(",".join(accessories.FIELDS) + "\n"
-                            f"synthetic-portrait,sleeves,user1,,Matte,,100,,{name},,,,\n", encoding="utf-8")
+                            f"synthetic-portrait,sleeves,user2,,Matte,,100,,{name},,,,\n", encoding="utf-8")
         self.addCleanup(shutil.rmtree, images, True)
         self.addCleanup(csv_path.unlink, missing_ok=True)
         original = f"/accessory-img/{name}?v={version(picture)}"
         thumbnail = original + "&size=thumb"
         with mock.patch.object(accessories, "PATH", csv_path), mock.patch.object(accessories, "IMAGES", images):
             viewer = {"X-Deck-Lab-Viewer": "matt"}
-            with mock.patch.object(guard, "public_owners", return_value={"user1"}):
+            with mock.patch.object(guard, "public_owners", return_value={"user2"}):
                 status, headers, thumb = self.request("GET", thumbnail, headers=viewer)
                 self.assertEqual(status, 200)
                 self.assertEqual((headers["Content-Type"], headers["Cache-Control"]), ("image/webp", "private, no-cache"))
@@ -369,7 +365,7 @@ class AccessoryUploadHttpTests(ServerTestCase):
             with mock.patch.object(api_acc.accessory_thumbnail, "make") as generate:
                 self.assertEqual(self.request("GET", thumbnail, headers=cached)[0], 404)
                 generate.assert_not_called()
-            self.assertEqual(self.request("GET", thumbnail + "&viewer=user1")[0], 200)
+            self.assertEqual(self.request("GET", thumbnail)[0], 200)  # local operator
 
     def test_save_route_accepts_upload_body_larger_than_editor_limit(self):
         picture = complete_jpeg(length=api.MAX_EDIT_BODY)

@@ -9,8 +9,8 @@ from pathlib import Path
 from unittest import mock
 
 from decklab.db import __main__ as cli
-from decklab.db import backup, check, conn as db, export, migrate, profiles_sync, setup, visibility_cli
-from decklab.lib import visibility as switches
+from decklab.db import backup, check, conn as db, export, kit_history, migrate, profiles_sync, setup, visibility_cli
+from decklab.lib import spaces, visibility as switches
 from decklab.lib.state import Actor, Unavailable, visibility as values
 from decklab.lib.state import pg
 from decklab.lib.state.memory import MemoryStore
@@ -29,14 +29,14 @@ def folder(test, prefix):
 
 class VisibilityCliTests(unittest.TestCase):
     def setUp(self):
-        self.enterContext(mock.patch.object(values, "_profiles", return_value={"matt": "Matt", "user1": "User1"}))
+        self.enterContext(mock.patch.object(spaces, "space_ids", return_value=["home", "guest"]))
 
     def test_every_missing_switch_is_reported_as_private(self):
         rows = visibility_cli.rows({}, ["home", "guest"])
-        self.assertEqual(len(rows), 9)
+        self.assertEqual(len(rows), 8)
         self.assertEqual({row["state"] for row in rows}, {"Private"})
         self.assertEqual({(row["owner"], row["thing"]) for row in rows if row["thing"] == "accessories"},
-                         {("matt", "accessories"), ("user1", "accessories"), ("shared", "accessories")})
+                         {("home", "accessories"), ("guest", "accessories")})
 
     def test_list_uses_the_requested_database_and_does_not_hide_unknown_rows(self):
         store = MemoryStore()
@@ -52,7 +52,7 @@ class VisibilityCliTests(unittest.TestCase):
     def test_only_home_switches_can_be_set_and_cli_never_borrows_a_member_identity(self):
         with mock.patch.object(switches, "READY_THINGS", frozenset(values.THINGS)), \
                 mock.patch.object(visibility_cli.pg, "PgStore") as make, redirect_stderr(io.StringIO()):
-            for owner, thing in (("guest", "decks"), ("user2", "collection"), ("home", "accessories"),
+            for owner, thing in (("guest", "decks"), ("user2", "collection"), ("guest", "accessories"), ("shared", "accessories"),
                                  ("matt", "games"), ("unknown", "accessories"), ("Home", "decks")):
                 with self.subTest(owner=owner, thing=thing):
                     self.assertEqual(cli.main(["visibility", "set", owner, thing, "on", "-m", "Fixture"]), 1)
@@ -65,11 +65,11 @@ class VisibilityCliTests(unittest.TestCase):
         with mock.patch.object(switches, "READY_THINGS", frozenset(values.THINGS)), \
                 mock.patch.object(visibility_cli.pg, "PgStore", return_value=store), redirect_stdout(io.StringIO()):
             for owner, thing in (("home", "collection"), ("home", "decks"), ("home", "games"),
-                                 ("matt", "accessories"), ("user1", "accessories"), ("shared", "accessories")):
+                                 ("home", "accessories"),):
                 self.assertEqual(cli.main(["visibility", "set", owner, thing, "on", "-m", "Owner requested publication"]), 0)
-            self.assertEqual(len(store.changes()), 6)
+            self.assertEqual(len(store.changes()), 4)
             self.assertEqual(cli.main(["visibility", "set", "home", "decks", "on", "-m", "Already Public"]), 0)
-            self.assertEqual(len(store.changes()), 6)
+            self.assertEqual(len(store.changes()), 4)
             self.assertEqual(cli.main(["visibility", "set", "home", "decks", "off", "-m", "Owner requested privacy"]), 0)
         change = store.changes()[-1]
         self.assertEqual((change["actor"], change["source"], change["via"], change["message"], change["reason"]),
@@ -77,21 +77,14 @@ class VisibilityCliTests(unittest.TestCase):
         self.assertNotIn(("home", "decks"), store.visibility())
         self.assertEqual(store.visibility_cached(), store.visibility())
 
-    def test_kit_owners_are_the_configured_home_profiles(self):
-        # E11-S48: another household's home profiles own kit; the original household's ids don't
+    def test_only_collections_own_kit_switches(self):
         store = MemoryStore()
-        with mock.patch.object(values, "_profiles", return_value={"alex": "Alex"}), \
-                mock.patch.object(switches, "READY_THINGS", frozenset(values.THINGS)), \
-                mock.patch.object(visibility_cli.pg, "PgStore", return_value=store), \
-                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
-            self.assertEqual(values.kit_owners(), ("alex", "shared"))
-            self.assertEqual(cli.main(["visibility", "set", "alex", "accessories", "on", "-m", "Owner asked"]), 0)
-            self.assertEqual(store.changes()[-1]["message"], "Make Alex's sleeves, deck boxes and playmats public")
-            self.assertEqual(cli.main(["visibility", "set", "matt", "accessories", "on", "-m", "Owner asked"]), 1)
-            rows = visibility_cli.rows({}, ["home"])
-        self.assertEqual({r["owner"] for r in rows if r["thing"] == "accessories"}, {"alex", "shared"})
-        with mock.patch.object(values, "_profiles", return_value={}):
-            self.assertEqual(values.kit_owners(), ("shared",))             # unreadable config: no personal owner
+        with mock.patch.object(spaces, "space_ids", return_value=["home", "alex"]):
+            store.visibility_set("alex", "accessories", True, ACTOR, "Publish my kit")
+            with self.assertRaisesRegex(values.Invalid, "collection"):
+                values.switch("old-home-player", "accessories", True)
+            rows = visibility_cli.rows({}, spaces.space_ids())
+        self.assertEqual({r["owner"] for r in rows if r["thing"] == "accessories"}, {"alex", "home"})
 
     def test_cli_readiness_and_nonblank_reason_are_checked_before_connecting(self):
         with mock.patch.object(switches, "READY_THINGS", frozenset()), \
@@ -117,7 +110,7 @@ class VisibilityDatabaseTests(db_support.DbTestCase):
         db_support.seed_membership(self.dbname)
         self.store = pg.PgStore(dbname=self.dbname, breaker=pg.Breaker())
         # The kit owners writes and db check accept (E11-S48: the configured home profiles)
-        self.enterContext(mock.patch.object(values, "_profiles", return_value={"matt": "Matt", "user1": "User1"}))
+        self.enterContext(mock.patch.object(spaces, "space_ids", return_value=["home", "guest"]))
 
     def save(self, owner="home", thing="decks", on=True):
         return self.store.visibility_set(owner, thing, on, ACTOR, f"Make {owner} {thing} {'public' if on else 'private'}")
@@ -156,37 +149,55 @@ class VisibilityDatabaseTests(db_support.DbTestCase):
         profiles_sync.sync(listed=[HOME, MEMBER], dbname=self.dbname)
         self.save("guest", "collection")
         self.save("guest", "decks")
-        self.save("shared", "accessories")
+        self.save("guest", "accessories")
+        self.save("home", "accessories")
         self.save()
         profiles_sync.sync(listed=[HOME], dbname=self.dbname)
         self.store.clear_cache()
-        self.assertEqual(set(self.store.visibility()), {("home", "decks"), ("shared", "accessories")})
+        self.assertEqual(set(self.store.visibility()), {("home", "decks"), ("home", "accessories")})
         newest = self.store.activity()["changes"][0]
         self.assertEqual((newest["actor"], newest["source"]), ("system", "sync"))
         self.assertEqual({(r["key"]["owner"], r["key"]["thing"]) for r in newest["rows"]
-                          if r["table"] == "visibility"}, {("guest", "collection"), ("guest", "decks")})
+                          if r["table"] == "visibility"}, {("guest", "collection"), ("guest", "decks"), ("guest", "accessories")})
         profiles_sync.sync(listed=[HOME, MEMBER], dbname=self.dbname)
         self.store.clear_cache()
         self.assertNotIn(("guest", "decks"), self.store.visibility())
 
-    def test_sync_removes_a_departed_home_profiles_kit_switch_and_reuse_starts_private(self):
-        # E11-S48: kit owners are any home profile, so a removed one's Public kit must not pass to a reused id
+    def test_dormant_home_profile_switch_is_not_inherited_by_its_new_space(self):
         alex = dict(HOME, id="alex", name="Alex", role="member", plays_as="wife")
         profiles_sync.sync(listed=[HOME, alex], dbname=self.dbname)
-        with mock.patch.object(values, "_profiles", return_value={"matt": "Matt", "alex": "Alex"}):
-            self.save("alex", "accessories")
-            self.save("shared", "accessories")
-        profiles_sync.sync(listed=[HOME], dbname=self.dbname)
-        self.store.clear_cache()
-        self.assertEqual(set(self.store.visibility()), {("shared", "accessories")})
-        profiles_sync.sync(listed=[HOME, alex], dbname=self.dbname)
-        self.store.clear_cache()
+        with self.connect("owner") as c:
+            with db.change("test", "test", "Seed former owner switch", conn=c) as (cur, _):
+                cur.execute("insert into visibility (owner, thing, set_by_name) values ('alex', 'accessories', 'Test')")
+        self.assertTrue(self.invariant()[0])
         self.assertNotIn(("alex", "accessories"), self.store.visibility())
+        self.save("home", "accessories")
+        profiles_sync.sync(listed=[HOME, dict(alex, space="alex", plays_as=None)], dbname=self.dbname)
+        self.store.clear_cache()
+        self.assertEqual(set(self.store.visibility()), {("home", "accessories")})
+
+    def test_shared_home_history_and_a_personal_collection_named_shared_have_separate_readers(self):
+        member = dict(MEMBER, id="shared", name="Guest", space="shared")
+        profiles_sync.sync(listed=[HOME, member], dbname=self.dbname)
+        with self.connect("ro") as c:
+            kit = kit_history.read(c, {"shared"})
+            birth, = c.execute("select max(id) from audit.row_change where table_name='profile' "
+                               "and after->>'id'='shared'").fetchone()
+        self.assertIsNotNone(kit.cutoff)
+        self.assertGreater(birth, kit.cutoff)
+        self.assertIsNone(kit.scope("shared", birth))
+        self.assertEqual(kit.scope("shared", birth + 1), ("shared", "shared"))
+        unambiguous = kit_history.KitHistory(birth, kit.accounts, shared_ambiguous=False)
+        self.assertEqual(unambiguous.scope("shared", birth), ("home", "shared"))
+        # A pre-existing personal 'shared' makes earlier same-key history ambiguous.
+        old = kit_history.KitHistory(birth + 2, kit.accounts, shared_ambiguous=True)
+        self.assertIsNone(old.scope("shared", birth + 1))
+        self.assertEqual(old.scope("shared", birth + 3), ("shared", "shared"))
 
     def test_check_accepts_space_and_kit_owners_and_flags_an_orphan(self):
         self.assertEqual(self.invariant(), (True, False, "0 Public switches; all owners valid"))
         self.save("guest", "games")
-        self.save("user1", "accessories")
+        self.save("home", "accessories")
         self.assertTrue(self.invariant()[0])
         # Corrupt owner metadata only via the owner fixture: normal writers now
         # reject missing/departed membership before a visibility save.

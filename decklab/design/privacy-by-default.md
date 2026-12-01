@@ -13,8 +13,8 @@ Update 2026-10-18: [member-template.md](member-template.md) (MT below) makes thi
 Nobody sees another space's data unless that space has made it public.
 
 - **Spaces.** Home is one space, shared by Matt and User1. Each member (User5, User2, User3 and User4) has their own, on the same template (MT §1).
-- **Accessory owners.** Accessories belong to `matt`, `user1` or `shared`, and each owner's kit is a separate thing that can be made public.
-- **What "public" means.** Public items give **read-only** access to every signed-in profile, including future members, and to visitors on the home listener without a chosen profile. Remote readers sign in through Cloudflare Access. Only the owner can change a switch. Matt or User1 can change the home space and shared kit switches. The open-internet, share link and sign-up exclusions still apply.
+- **Equipment.** Each collection owns its sleeves, boxes, playmats and pictures. The home collector’s kit starts private after conversion. Publishing the former individual or shared kit does not publish the collection’s kit. [One-collector conversion](product-simplification.md#start-with-one-collector)
+- **What "public" means.** Public items give **read-only** access to every signed-in profile, including future members, and to visitors on the home listener without a chosen profile. Remote readers sign in through Cloudflare Access. Only the owner can change a switch. The home collector controls publication for the household collection. The open-internet, share link and sign-up exclusions still apply.
 - **The admin role doesn't open anything.**
   - Matt reads User2's collection only if User2 made it public.
   - On the page, Matt writes only in his own space.
@@ -24,7 +24,7 @@ Nobody sees another space's data unless that space has made it public.
 - **Only scripts read everything.** "Naming nobody sees everything" now holds only for a script: a request on the home listener, from loopback, carrying `X-Deck-Lab-Script: 1`, or code running outside any request (job threads, tests). Everyone else who names nobody sees only what is public.
 - **The chooser offers only home profiles.** The home network's "Who are you?" lists only home profiles. A home-network request naming a member's profile is refused. Members always come in through decklab.example.com and its login, which works from Matt's Wi-Fi too (decision 1). User5 uses only decklab.example.com.
   - Without this, anyone at home could pick "User2" or "User5" and the rule would protect nothing.
-  - Inside home it stays honour-based, as today: Matt could pick User1. That shows only her own accessories, since home is one space.
+  - Inside home it stays honour-based, as today: Matt could pick User1. The chosen profile accesses only its own private wishlist, settings and drafts.
 
 ### The switches
 
@@ -32,10 +32,10 @@ There is one switch per thing, never a per-person list.
 
 | Owner | Switch (`thing`) | What it makes public (read-only) | Who may flip it |
 |---|---|---|---|
-| A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, Shopping, home's packing workflow, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | Home: Matt or User1. A person: themselves. |
+| A space (`home`, `user5`, `user2`, `user3`, `user4`) | `collection` | The space's Collection and Tokens pages (not raw imports). On decks the viewer can also see: the owned, missing and on-the-way counts, card marks, token lines and the Play-now list's availability. The printing picker's counts when the viewer edits a draft of that space's deck. **For home it never includes** orders, products, the watchlist, receipts, Shopping, home's packing workflow, pending token orders, order ids or product names in labels, or the pool's home-record warnings. Those stay with home's profiles; a non-home viewer sees "1 on the way" with no source. | That collection’s account. |
 | A space | `decks` | Every deck in the space, **as its text is written**: list, header, prose (the Substitutes and Notes sections included), stats, history, practice hands, "Try a change" (a dry run), Forge results whose other side is also visible, and a place in other spaces' pickers and fields. For home it also includes product decks and Beginner Box pairings of **owned** products. Ordered and preordered products stay home-only. | As above |
 | A space | `games` | Historical game records in the [game history download](../README.md#download-game-history). A hidden deck side stays anonymous. Only a plan’s own space can download its sideboard plan. | As above |
-| An accessory owner (`matt`, `user1`, `shared`) | `accessories` | That owner's sleeves, deck boxes and playmats, and their pictures. A holder deck's title shows only if the viewer can also see that deck. | `matt`: Matt. `user1`: User1. `shared`: either home profile. |
+| A space | `accessories` | That collection’s sleeves, boxes, playmats and pictures. A holder’s title requires access to the deck. | That collection’s account. |
 
 **Per space, not per deck.** A per-deck switch would leak through every cross-reference inside a space, and each of these would need anonymising deck by deck:
 
@@ -53,7 +53,7 @@ Per space keeps each space all-or-nothing, so the field, the in-use labels and t
 
 **The decks switch shows the text as written.** The switches page says so next to it: "Shows each deck's write-up as written, including notes about cards you own or ordered."
 
-**Words.** `shared` means "Matt's and User1's together". The switches say **Public** and **Private**. Page and CLI notices explain that Public gives read-only access both to signed-in readers and to visitors on the home network without a profile. The internal name is `visibility`.
+**Words.** `shared` identified household equipment in earlier versions. The converted household kit uses `home`. The switches say **Public** and **Private**. Page and CLI notices explain that Public gives read-only access both to signed-in readers and to visitors on the home network without a profile. The internal name is `visibility`.
 
 Update 2026-10-18: the 2026-10-13 word was "Visible to the family". MT decision B replaced it with Public, since "family" was wrong once members from outside the household joined.
 

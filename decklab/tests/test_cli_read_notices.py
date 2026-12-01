@@ -37,9 +37,9 @@ class ReadNoticeTests(unittest.TestCase):
         self.token_rows = [{key: "" for key in tokens.FIELDS}]
         self.token_rows[0].update(front="Goblin", quantity="2", set="tfdn", front_collector_number="3", finish="foil", notes="PRIVATE_TOKEN_NOTE")
         self.token_inventory = tokens.Inventory(rows=self.token_rows, sha256=SHA)
-        self.rows = [{"id": "sleeves-test", "kind": "sleeves", "owner": "matt", "brand": "DS", "name": "Matte",
+        self.rows = [{"id": "sleeves-test", "kind": "sleeves", "owner": "user2", "brand": "DS", "name": "Matte",
                       "colour": "red", "quantity": 100, "capacity": "", "image": "", "notes": "PRIVATE_ACCESSORY_NOTE"},
-                     {"id": "box-test", "kind": "deck_box", "owner": "shared", "brand": "UG", "name": "Box",
+                     {"id": "box-test", "kind": "deck_box", "owner": "home", "brand": "UG", "name": "Box",
                       "colour": "black", "quantity": 1, "capacity": 100, "image": "", "notes": "PRIVATE_SHARED_NOTE"}]
         self.accessory_inventory = SimpleNamespace(rows_by_id={row["id"]: row for row in self.rows}, sha256=SHA, problems=[])
         self.deck_rows = [{"id": "user2/casual/test", "title": "PRIVATE_DECK_TITLE", "kind": "casual", "space": "user2",
@@ -145,26 +145,26 @@ class ReadNoticeTests(unittest.TestCase):
     def test_accessories_text_and_sha_remain_unchanged_with_per_row_notices(self):
         code, out, err = self.capture(lambda: inv_accessories._list(self.args()))
         self.assertEqual((code, out), (0, f"2 accessories.\nsha {SHA} (give it to add, edit or remove as --expect)\n"
-            "  sleeves-test  DS Matte (red)  (sleeves, owner matt, \u00d7100)\n"
-            "  box-test  UG Box (black)  (deck_box, owner shared, \u00d71, holds 100)\n"))
-        self.assertIn("accessory row 1, owner matt: Private to that owner", err)
-        self.assertIn("accessory row 2, shared home kit: Private to the shared home kit", err)
+            "  sleeves-test  DS Matte (red)  (sleeves, owner user2, \u00d7100)\n"
+            "  box-test  UG Box (black)  (deck_box, owner home, \u00d71, holds 100)\n"))
+        self.assertIn("accessory row 1, collection user2: Private to that collection", err)
+        self.assertIn("accessory row 2, collection home: Private to that collection", err)
         self.store.visibility.assert_called_once_with()
 
-    def test_accessories_json_is_unchanged_and_shared_is_not_automatically_public(self):
-        self.store.visibility.return_value = {("matt", "accessories"): {}}
+    def test_accessories_json_is_unchanged_and_home_kit_starts_private(self):
+        self.store.visibility.return_value = {("user2", "accessories"): {}}
         before = copy.deepcopy(self.rows)
         code, out, err = self.capture(lambda: inv_accessories._list(self.args(json=True)))
         self.assertEqual((code, out), (0, json.dumps({"sha256": SHA, "rows": before, "problems": []}, ensure_ascii=False, indent=2) + "\n"))
-        self.assertIn("row 1, owner matt: kit Public, read-only for signed-in profiles and visitors on the home network", err)
-        self.assertIn("row 2, shared home kit: Private", err)
+        self.assertIn("row 1, collection user2: kit Public, read-only for signed-in profiles and visitors on the home network", err)
+        self.assertIn("row 2, collection home: Private", err)
         self.assertEqual(self.rows, before)
 
-    def test_shared_public_switch_is_independent_of_individual_owners(self):
-        self.store.visibility.return_value = {("shared", "accessories"): {}}
+    def test_home_public_kit_is_independent_of_personal_collections(self):
+        self.store.visibility.return_value = {("home", "accessories"): {}}
         _, _, err = self.capture(lambda: inv_accessories._list(self.args()))
-        self.assertIn("row 1, owner matt: Private", err)
-        self.assertIn("row 2, shared home kit: kit Public, read-only for signed-in profiles and visitors on the home network", err)
+        self.assertIn("row 1, collection user2: Private", err)
+        self.assertIn("row 2, collection home: kit Public, read-only for signed-in profiles and visitors on the home network", err)
 
     def test_reporter_is_lazy_reads_once_and_uses_a_new_store_for_each_command(self):
         reporter = read_notices.Reporter("chosen-fixture-db")
@@ -231,7 +231,7 @@ class ReadNoticeTests(unittest.TestCase):
 
     def test_notices_do_not_quote_rows_switch_audit_metadata_or_notes(self):
         self.store.visibility.return_value = {("user2", "collection"): {"by": "PRIVATE_SETTER", "since": "PRIVATE_DATE"},
-                                              ("matt", "accessories"): {"by": "PRIVATE_SETTER"}}
+                                              ("user2", "accessories"): {"by": "PRIVATE_SETTER"}}
         _, _, err = self.capture(lambda: (self.wishlist(), inv_tokens._list("user2", self.args()),
                                           inv_accessories._list(self.args()), inv_decks._list(self.args())))
         self.assertNotIn("PRIVATE_", err)

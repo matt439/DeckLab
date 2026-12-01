@@ -21,6 +21,10 @@ class ProfileDiagnosticsPrivacyTests(roster.RosterTestCase):
                         mock.patch.object(profiles, "read_checked", side_effect=AssertionError("strict reader on request path")), \
                         mock.patch.object(profile_config, "check", side_effect=AssertionError("local diagnostics on request path")):
                     actual = settings.profiles()
+                # A malformed roster can disable home writes. It never names the rejected profile.
+                for p in expected["profiles"]:
+                    if p.get("space") == "home":
+                        p["collector"] = False
                 self.assertEqual(actual, expected)
                 serialized = json.dumps(actual)
                 for private in (*invalid.values(), "diagnostics", "invalid_id", "issues"):

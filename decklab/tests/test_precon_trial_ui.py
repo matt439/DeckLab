@@ -18,7 +18,7 @@ FIXTURE = SETUP + """
   const SEARCH = {date: '2026-10-08', more: false, decks: [ENTRY]};
   const CREATED = {created: true, id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', warnings: [], stale_tables: []};
   const TRIAL = {id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos', kind: 'commander', status: 'idea',
-    player: 'user', space: 'home', trial: 'Dinos_TST'};
+    space: 'home', trial: 'Dinos_TST'};
   function stub(view = VIEW) {
     const asked = [];
     api = async (path) => { asked.push(path);
@@ -243,7 +243,7 @@ class PreconTrialUiTests(unittest.TestCase):
           assert.equal(calls.length, 1);
           // A viewer who can't change the deck reads the notice without its actions.
           as('user1', MAY.user1);
-          const readOnly = ptrDeckNotice({summary: {...TRIAL, player: 'user'}, version: 'target'});
+          const readOnly = ptrDeckNotice({summary: TRIAL, version: 'target'});
           assert.equal(button(readOnly, 'Keep as a deck idea'), null);
           assert.equal(button(readOnly, 'Remove trial'), null);
         """)
@@ -272,8 +272,8 @@ class PreconTrialUiTests(unittest.TestCase):
 
     def test_after_add_a_precon_the_trial_can_be_retired(self):
         self.run_js("""
-          as('user1', MAY.user1); location.hash = '#/deck?id=commander%2Fbought&v=target';
-          state.saved = {hash: location.hash, profile: 'user1', version: 'target', mode: 'new',
+          as('matt', MAY.admin); location.hash = '#/deck?id=commander%2Fbought&v=target';
+          state.saved = {hash: location.hash, profile: 'matt', version: 'target', mode: 'new',
             answer: {created: true, id: 'commander/bought', title: 'Bought', warnings: [], stale_tables: [],
               precon: {name: 'Test Dinos', whose: 'the collection', cards: 90,
                 trials: [{id: 'commander/ghalta-test-dinos', title: 'Ghalta: Test Dinos'}]}}};
@@ -282,9 +282,9 @@ class PreconTrialUiTests(unittest.TestCase):
           const offer = button(box, 'Remove the trial deck Ghalta: Test Dinos');
           assert(offer, box.textContent);
           const retired = []; let opts = null; openRetireDeck = (d, o) => { retired.push(d.summary); opts = o; return {}; };
-          api = async (path) => { assert.equal(path, '/api/decks'); return {decks: [{...TRIAL, player: 'wife'}]}; };
+          api = async (path) => { assert.equal(path, '/api/decks'); return {decks: [TRIAL]}; };
           offer.click(); await flush();
-          same(retired.map((s) => [s.id, s.player]), [['commander/ghalta-test-dinos', 'wife']]);
+          same(retired, [TRIAL]);
           // Once retired, the new deck's page is drawn again, without that offer.
           let routed = 0; route = () => { routed += 1; };
           main.append(el('p', {class: 'still-here', text: 'the new deck'}));

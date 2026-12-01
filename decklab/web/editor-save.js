@@ -56,7 +56,8 @@ function draftBody() {
     (body.lists || (body.lists = {})).considering = ed.considering.map(sendLine);
   }
   addEditorPromotionBody(body, ed);
-  const fields = editorPlayerKitFields(ed, changedFields(), body);
+  const fields = changedFields();
+  includeEditorKitRows(ed, fields, body);
   if (Object.keys(fields).length) body.fields = fields;
   const prose = changedProse();
   if (Object.keys(prose).length) body.prose = prose;
@@ -485,7 +486,6 @@ async function reviewSave(answer = undefined) {
   }
   if (!answer) {
     if (ed.checkError && renamedEditorConflict(sheet, ed.checkError)) return;
-    if (showEditorKitOwnership(sheet, ed.checkError)) return;
     clear(sheet.body).append(el("div", { class: "box box-crit" }, el("p", {
       text: `The deck couldn't be checked, so it can't be saved yet: ${ed.checkError ? ed.checkError.message : "try again."}` })));
     sheetActions(sheet, [{ text: "Try again", kind: "primary", onclick: () => { sheet.close(); reviewSave(); } },
@@ -495,39 +495,12 @@ async function reviewSave(answer = undefined) {
   drawReview(sheet, answer);
 }
 
-/** A real ownership refusal offers a hand-off path, without inferring private kit from hidden fields. */
-function showEditorKitOwnership(sheet, error) {
-  const ed = editor;
-  if (ed?.mode !== "edit" || !(error instanceof ApiError) || error.status !== 403 || error.data?.reason !== "kit_ownership") return false;
-  const current = editorWriteOwner(ed, sheet);
-  if (!current()) return true;
-  clear(sheet.body).append(el("div", {class: "box box-info"},
-    el("h3", {text: "The kit's owner needs to prepare this hand-off"}),
-    el("p", {text: "Nothing was saved. Your changes are still in this open editor."}),
-    el("p", {text: "Kit choices belong to their owner. Ask the owner to prepare the hand-off before trying this player change again."}),
-    el("p", {text: "Once that is done, refresh the deck and reapply your draft. You can review it before saving."})));
-  let refreshing = false;
-  const owns = button => current() && !button.disabled && button.isConnected && sheet.foot.contains(button);
-  sheetActions(sheet, [{text: "Keep editing", kind: "primary", onclick: event => {
-    if (owns(event.currentTarget)) sheet.close();
-  }}, {text: "Refresh and reapply draft", onclick: async event => {
-    const button = event.currentTarget;
-    if (refreshing || !owns(button)) return;
-    refreshing = true;
-    try { await reapplyLatest(sheet, null, button, () => button.isConnected && sheet.foot.contains(button)); }
-    finally { refreshing = false; }
-  }}]);
-  return true;
-}
-
 /** A new deck's header fields as the review lists them ([label, words]): what creating it writes. */
 function newDeckFacts() {
   const f = editor.fields;
-  const home = !editor.space || editor.space === HOME_SPACE;
   const kitShown = holdsKit(f.status) && mayDo("see_accessories");     // a member's deck too (E8-S25)
   return [["Title", norm("title", f.title) || "(none yet)"], ["Format", KIND_WORDS[f.kind]],
-    home ? null : ["Whose deck", spaceName(editor.space)],
-    home ? ["Played by", fieldValueWords("player", f.player)] : null, ["Status", STATUS_WORDS[f.status]],
+    ["Status", STATUS_WORDS[f.status]],
     ["Archetype", norm("archetype", f.archetype) || "not set"],
     kitShown ? ["Sleeves", kitName("sleeves", f.sleeves) || "not set"] : null,
     kitShown ? ["Deck box", kitName("deck_box", f.deck_box) || "not set"] : null,
@@ -693,7 +666,6 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
       sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
     }
     if (e.status === 409 && ed.mode === "edit") return showConflict(sheet, e);
-    if (showEditorKitOwnership(sheet, e)) return;
     const blocks = e.data && e.data.blocks;
     clear(sheet.body).append(el("div", { class: "box box-crit" },
       el("h3", { text: ed.mode === "new" && e.status === 409 ? "That title is taken" : "It wasn't saved" }),
@@ -799,10 +771,9 @@ function showConflict(sheet, error) {
     { text: "Discard my changes", kind: "discard", onclick: () => askDiscardChanges(sheet) }]);
 }
 
-async function reapplyLatest(sheet, error, button, requestCurrent = null) {
+async function reapplyLatest(sheet, error, button) {
   const ed = editor;
-  const owned = editorWriteOwner(ed, sheet);
-  const current = () => owned() && (!requestCurrent || requestCurrent());
+  const current = editorWriteOwner(ed, sheet);
   if (!current()) return;
   if (button) busy(button, "Loading the latest...");
   let view;
@@ -827,7 +798,7 @@ async function reapplyLatest(sheet, error, button, requestCurrent = null) {
     toast(view.why_not || "This deck can't be edited any more.");
     return;
   }
-  const mine = { lists: ed.lists, fields: ed.fields, starting: ed.starting, ...editorPlayerKitSnapshot(ed),
+  const mine = { lists: ed.lists, fields: ed.fields, starting: ed.starting, ...editorKitSnapshot(ed),
     prose: ed.prose, markCurrent: ed.markCurrent, ...editorConsideringSnapshot(ed) };
   const notes = rebase(ed, view, mine, ed.base);
   ed.notice = { kind: "reapplied", why: error ? error.message : null, notes };

@@ -120,19 +120,20 @@ In PowerShell, `Copy-Item decklab/config.example.json decklab/config.json` works
 {
   "timezone": "",
   "profiles": [
-    {"id": "alex", "name": "Alex", "plays_as": "first", "role": "admin", "space": "home", "emails": []}
+    {"id": "alex", "name": "Alex", "role": "admin", "space": "home", "emails": []}
   ]
 }
 ```
 
 - `id` is lowercase letters, digits and hyphens, and `name` is what the page shows.
-- `role` `admin` may change everything at home. Give the first profile that role.
-- `space` `home` is the household's shared collection and decks.
-- `plays_as` identifies one of the two supported home player slots: `first` or `second`. They normalize to the older `user`/`wife` values in saved records; existing configs still work. A profile using `either` can edit home decks marked **Played by: either** (an admin can also edit the other home decks). It does not grant both personal slots to a member. Use a separate space for someone with their own collection.
+- Give the household collector the `admin` role for access to orders, receipts and server settings.
+- `space` `home` holds the household's cards, decks and kit. Everyone who records changes to those items uses the household collector's account.
 - `emails` is used only for logins from outside the home (step 10). Leave it empty.
 - `timezone` is the household's time zone as an IANA name, such as `"Australia/Brisbane"` or `"Europe/London"` (`timedatectl list-timezones` lists them on Linux; Wikipedia's "List of tz database time zones" too). Blank means this PC's own zone, which is right when the PC's clock already keeps the household's time. Fill it in anyway on a server: the Linux nightly timer runs at 03:30 in it, a receipt's arrival date and a game's date are worked out in it, and the smoke test and doctor warn when this PC's own clock keeps another zone.
 
-To add a second person who shares your cards, add another profile with `"space": "home"`, `"role": "member"` and `"plays_as": "second"`. Someone with a collection of their own gets `"space"` set to their own `id` and no `plays_as`. The reference’s [People's own collections (spaces)](decklab/README.md#peoples-own-collections-spaces) explains what each can see and change.
+Someone who keeps a separate physical collection gets a profile with `space` set to their own `id`. [People's own collections](decklab/README.md#peoples-own-collections-spaces)
+
+If you are upgrading a multi-player installation, keep the existing profile IDs and logins. Each person can still open their own private records. Deck Lab uses the only home profile as the collector. With several home profiles it uses the sole home admin, then the unique legacy `plays_as` value of `first` or `user` if there is no sole admin. If neither identifies a single collector, make the intended household account the sole home admin in the configuration.
 
 `config.json` is gitignored, so your names and addresses never end up in a commit. The other settings all have defaults. [decklab/config.full.example.json](decklab/config.full.example.json) shows the optional blocks for a backup folder, outside access through Cloudflare and a records repo. Its `backup_dir` and `records_repo` are Windows paths; Linux refuses those, so on Linux give absolute paths such as `/mnt/nas-backups/DeckLab` and `/home/<you>/MyCardRecords`.
 

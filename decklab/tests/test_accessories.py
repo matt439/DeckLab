@@ -23,8 +23,8 @@ from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support
 
 HEADER = ",".join(FIELDS) + "\n"
-BLACK = "dragon-shield-matte-black,sleeves,shared,Dragon Shield,Matte,black,{qty},,,,,,\n"
-BOX = "ultimate-guard-boulder-100-black,deck_box,shared,Ultimate Guard,Boulder 100+,black,{qty},,,,,,\n"
+BLACK = "dragon-shield-matte-black,sleeves,home,Dragon Shield,Matte,black,{qty},,,,,,\n"
+BOX = "ultimate-guard-boulder-100-black,deck_box,home,Ultimate Guard,Boulder 100+,black,{qty},,,,,,\n"
 STATUS_HEADER = "file,status,intact,sleeves,deck_box,notes\n"
 PROFILES = {"profiles": [
     {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
@@ -98,7 +98,7 @@ class AccessoriesTestCase(unittest.TestCase):
 # ------------------------------------------------------------------ rows
 
 class RowTests(unittest.TestCase):
-    ROW = {"id": "dragon-shield-matte-black", "kind": "sleeves", "owner": "shared", "brand": "Dragon Shield", "name": "Matte",
+    ROW = {"id": "dragon-shield-matte-black", "kind": "sleeves", "owner": "home", "brand": "Dragon Shield", "name": "Matte",
            "colour": "black", "quantity": "100", "image": "", "link": "", "image_source": "", "notes": ""}
 
     def row(self, **changes):
@@ -113,7 +113,7 @@ class RowTests(unittest.TestCase):
         self.assertEqual(list(row), FIELDS)
 
     def test_an_owner_is_a_profile_id_or_shared(self):
-        for owner in ("matt", "user1", "shared"):
+        for owner in ("matt", "user1", "home"):
             self.assertEqual(accessories.validate_row(self.row(owner=f" {owner} "))["owner"], owner)
         for owner in ("", " ", "Matt", "-a", "matt user1", None):
             with self.subTest(owner), self.assertRaisesRegex(ValueError, "owner"):
@@ -253,7 +253,7 @@ class ReadTests(AccessoriesTestCase):
         self.assertEqual(accessories.read().rows_by_id, {})
 
     def test_malformed_csv(self):
-        self.write("accessories.csv", HEADER + 'a-b,sleeves,shared,"Dragon" Shield,Matte,,1,,,,,,\n')
+        self.write("accessories.csv", HEADER + 'a-b,sleeves,home,"Dragon" Shield,Matte,,1,,,,,,\n')
         with self.assertRaises(accessories.AccessoriesError):
             accessories.read(strict=True)
 
@@ -329,7 +329,7 @@ class HolderTests(AccessoriesTestCase):
         self.deck("gruul", "Gruul", sleeves="red")
         usage = accessories.holders()
         self.assertEqual(usage["dragon-shield-matte-black"], [
-            {"holder": "casual/otters", "title": "Izzet Otters", "kind": "deck", "owner": "shared", "field": "sleeves", "need": 40,
+            {"holder": "casual/otters", "title": "Izzet Otters", "kind": "deck", "owner": "home", "field": "sleeves", "need": 40,
              "value": "dragon-shield-matte-black", "state": "linked"}])
         self.assertEqual(usage["ultimate-guard-boulder-100-black"][0]["field"], "deck_box")
         self.assertEqual(usage["red"][0]["state"], "text")
@@ -347,7 +347,7 @@ class HolderTests(AccessoriesTestCase):
         self.deck("bare", "Bare", status="building")
         usage = accessories.holders()
         self.assertEqual(usage["dragon-shield-matte-black"], [
-            {"holder": "casual/otters", "title": "Izzet Otters", "kind": "deck", "owner": "shared",
+            {"holder": "casual/otters", "title": "Izzet Otters", "kind": "deck", "owner": "home",
              "field": "sleeves", "need": 75, "value": "dragon-shield-matte-black", "state": "linked"}])
         self.assertEqual(usage["ultimate-guard-boulder-100-black"][0]["holder"], "casual/otters")
         found, strays = accessories._scan([])
@@ -383,7 +383,7 @@ class HolderTests(AccessoriesTestCase):
                     "broken-product.csv,owned,no,,,\n")
         usage = accessories.holders()
         self.assertEqual(usage["dragon-shield-matte-black"], [
-            {"holder": "product/test-product", "title": "test-product", "kind": "product", "owner": "shared", "field": "sleeves",
+            {"holder": "product/test-product", "title": "test-product", "kind": "product", "owner": "home", "field": "sleeves",
              "need": 70, "value": "dragon-shield-matte-black", "state": "linked"}])
 
 
@@ -392,54 +392,35 @@ class HolderTests(AccessoriesTestCase):
 class OwnerTests(AccessoriesTestCase):
     def test_a_file_from_before_owners_is_all_shared(self):
         self.write("accessories.csv", ",".join(accessories.LEGACY_HEADERS[0]) + "\n"
-                   + BLACK.replace(",shared,", ",").format(qty=100))
+                   + BLACK.replace(",home,", ",").format(qty=100))
         inv = accessories.read(strict=True)
         self.assertEqual(inv.problems, [])
-        self.assertEqual(inv.rows_by_id["dragon-shield-matte-black"]["owner"], "shared")
+        self.assertEqual(inv.rows_by_id["dragon-shield-matte-black"]["owner"], "home")
         self.assertTrue(accessories.csv_bytes(inv.rows_by_id.values()).decode().startswith("id,kind,owner,"))
 
-    def test_a_decks_owner_is_its_players(self):
-        # A member owns their own kit too (E8-S25), but never uses the shared kit, which is home's.
-        self.assertEqual(accessories.owner_ids(), ["matt", "user1", "user2", "shared"])
-        self.assertEqual(accessories.deck_owner("user2", None), "user2")
-        self.assertEqual(accessories.deck_owner("home", "wife"), "user1")
-        self.assertTrue(accessories.usable("user2", "user2"))
-        self.assertFalse(accessories.usable("shared", "user2"))
-        self.assertFalse(accessories.usable("matt", "user2"))
-        self.assertFalse(accessories.usable("user2", "matt"))
-        self.assertEqual([accessories.player_owner(p) for p in ("user", "wife", "either", None, "nobody")],
-                         ["matt", "user1", "shared", "shared", "shared"])
-        self.assertEqual(accessories.owner_name("user1"), "User1")
-        self.assertEqual(accessories.hidden_title("user1"), "one of User1's decks")
-        self.assertTrue(accessories.visible("user1", None))
-        self.assertFalse(accessories.visible("user1", frozenset({"matt", "shared"})))
-        self.assertTrue(accessories.usable("shared", "matt"))
-        self.assertTrue(accessories.usable("matt", "matt"))
-        self.assertFalse(accessories.usable("user1", "matt"))
-        self.assertFalse(accessories.usable("matt", "shared"))
-        hers = deck_md("Hers", player="wife", sleeves="dragon-shield-matte-black")
-        self.write("decks/casual/hers.md", hers)
-        self.inventory(BLACK.format(qty=100))
-        self.assertEqual(accessories.holders()["dragon-shield-matte-black"][0]["owner"], "user1")
+    def test_holder_uses_its_collection_for_every_legacy_player(self):
+        self.assertEqual(accessories.owner_ids(), ["home", "user2"])
+        self.assertEqual(accessories.deck_owner("user2"), "user2")
+        for number, player in enumerate(("user", "wife", "either")):
+            self.write(f"decks/casual/list-{number}.md", deck_md("A home list", player=player))
+        found, _ = accessories._scan([])
+        self.assertEqual([item["owner"] for item in found], ["home"] * 3)
+        self.assertTrue(accessories.usable("home", "home"))
+        self.assertFalse(accessories.usable("user2", "home"))
+        self.assertFalse(accessories.usable("home", "user2"))
 
-    def test_a_deck_using_anothers_accessory_warns(self):
-        self.inventory(BLACK.replace(",shared,", ",user1,").format(qty=100))
+    def test_a_deck_using_another_collections_accessory_warns(self):
+        self.inventory(BLACK.replace(",home,", ",user2,").format(qty=100))
         self.deck("otters", "Izzet Otters", sleeves="dragon-shield-matte-black")
         self.assertEqual(accessories.kit("casual/otters")["warnings"],
-                         ["Sleeves Dragon Shield Matte (black) are User1's: this deck uses only shared ones."])
-        self.write("decks/casual/mine.md", deck_md("Mine", player="user", sleeves="dragon-shield-matte-black"))
-        self.assertIn("Sleeves Dragon Shield Matte (black) are User1's: Matt's deck uses only Matt's or shared "
-                      "ones.", accessories.kit("casual/mine")["warnings"])
+                         ["The sleeves on this deck belong to a different collection."])
 
-    def test_another_owners_deck_is_named_only_as_theirs(self):
-        # Both in one shared design (E8-S20: fine, so no warning): hers is named only as User1's.
+    def test_shared_home_sleeves_name_both_home_decks(self):
         self.inventory(BLACK.format(qty=100))
-        self.write("decks/casual/hers.md", deck_md("Her Secret Deck", player="wife",
-                                                   sleeves="dragon-shield-matte-black"))
-        self.write("decks/casual/mine.md", deck_md("Mine", player="user", sleeves="dragon-shield-matte-black"))
-        k = accessories.kit("casual/mine", owners=frozenset({"matt", "shared"}))
-        self.assertEqual((k["warnings"], k["shared_with"]), ([], ["one of User1's decks"]))
-        self.assertEqual(accessories.kit("casual/mine")["shared_with"], ["Her Secret Deck"])
+        self.write("decks/casual/hers.md", deck_md("Second Deck", player="wife", sleeves="dragon-shield-matte-black"))
+        self.write("decks/casual/mine.md", deck_md("First Deck", player="user", sleeves="dragon-shield-matte-black"))
+        k = accessories.kit("casual/mine", owners={"home"})
+        self.assertEqual((k["warnings"], k["shared_with"]), ([], ["Second Deck"]))
 
     def test_the_command_line_warns_when_sleeves_already_in_use_are_chosen(self):
         # Matt, 2026-10-19: choosing sleeves another holder has is allowed, with a warning.
@@ -624,7 +605,7 @@ class CheckTests(AccessoriesTestCase):
 
     def test_the_header_before_capacity_is_read(self):
         legacy = ",".join(accessories.LEGACY_HEADERS[2]) + "\n"
-        old_box = BOX.replace(",shared,", ",")
+        old_box = BOX.replace(",home,", ",")
         self.write("accessories.csv", legacy + old_box.format(qty=2).replace(",,,,,,", ",,,,"))
         inv = accessories.read(strict=True)
         self.assertEqual(inv.problems, [])
@@ -639,15 +620,12 @@ class CheckTests(AccessoriesTestCase):
         self.assertEqual(self.check(), [])
 
     def test_owners(self):
-        self.inventory(BLACK.replace(",shared,", ",user1,").format(qty=100),
-                       BOX.replace(",shared,", ",nobody,").format(qty=1))
+        self.inventory(BLACK.replace(",home,", ",user2,").format(qty=100),
+                       BOX.replace(",home,", ",nobody,").format(qty=1))
         self.deck("otters", "Izzet Otters", sleeves="dragon-shield-matte-black")
         self.assertEqual(self.check(), [
-            "ultimate-guard-boulder-100-black: its owner 'nobody' isn't a profile or shared",
-            "Izzet Otters: Sleeves Dragon Shield Matte (black) are User1's: this deck uses only shared ones."])
-        self.write("decks/casual/otters.md", deck_md("Izzet Otters", player="wife",
-                                                     sleeves="dragon-shield-matte-black"))
-        self.assertEqual(len(self.check()), 1)
+            "ultimate-guard-boulder-100-black: its owner 'nobody' isn't a collection",
+            "Izzet Otters: The sleeves on this deck belong to a different collection."])
 
     def test_problems(self):
         self.inventory(BLACK.format(qty=50).replace(",,,,,,", ",,dragon-shield-matte-black.png,,,,"),

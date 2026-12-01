@@ -88,7 +88,7 @@ def start_trial(body):
     _keys(data, ("profile", "file"), ("space", "title"))
     space = space_param(data.get("space"))
     saving.require_sees_space(space, profile)
-    guard.require(profile, "deck.create", {"space": space, "player": None})
+    guard.require(profile, "deck.create", {"space": space})
     entry = add._entry(data["file"])
     with common.state_errors():
         found = trials(entry["file"], space, profile)

@@ -7,7 +7,7 @@ from decklab.tests.test_shell_ui import SETUP as SHELL
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = SHELL + r"""
-  let switches = [{owner:'home',thing:'decks',public:false},{owner:'shared',thing:'accessories',public:false}];
+  let switches = [{owner:'home',thing:'decks',public:false},{owner:'home',thing:'accessories',public:false}];
   let sent = [], refreshes = [], previews = [], failSave = false, failRefresh = false, failPreview = false;
   let pendingPreview = null;
   let previewAnswer = {available:true,counts:{decks:3},mentions:[{id:'casual/shop',title:'Shop Deck'}],more_mentions:0};
@@ -53,7 +53,7 @@ class VisibilityUiTests(unittest.TestCase):
           assert(main.textContent.includes('Away from home, sign-in is required'));
           assert(main.textContent.includes('alternative list and notes can reveal cards you own or ordered'));
           assert(main.textContent.includes('write-up as written'));
-          assert(main.textContent.includes('Shared sleeves'));
+          assert(main.textContent.includes('Sleeves, deck boxes and playmats'));
           for(const node of main.querySelectorAll('[data-visibility-owner]')) {
             assert.equal(node.querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
             assert.equal(node.querySelector('[data-public=true]').getAttribute('aria-pressed'),'false');
@@ -71,7 +71,7 @@ class VisibilityUiTests(unittest.TestCase):
           same(refreshes.sort(),['/api/me','/api/profiles']);
           assert.equal(state.library,null);
           assert.equal(row('home','decks').querySelector('[data-public=true]').getAttribute('aria-pressed'),'true');
-          assert.equal(row('shared','accessories').querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
+          assert.equal(row('home','accessories').querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
           assert.equal(state.may.visibility[0].public,true);
           row('home','decks').querySelector('[data-public=true]').fire('click'); await flush();
           assert.equal(sent.length,1,'clicking selected state writes nothing');
@@ -110,11 +110,11 @@ class VisibilityUiTests(unittest.TestCase):
           assert.equal(row('home','decks').querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
           assert(row('home','decks').querySelectorAll('button').every(button=>!button.disabled));
           previewAnswer={available:true,counts:{kit_rows:2,kit_pictures:1},mentions:[],more_mentions:0};
-          row('shared','accessories').querySelector('[data-public=true]').fire('click'); await flush();
+          row('home','accessories').querySelector('[data-public=true]').fire('click'); await flush();
           assert(sheet().textContent.includes('2 sleeve, deck box and playmat rows, 1 with pictures'));
-          assert(sheet().textContent.includes('Make shared sleeves'));
+          assert(sheet().textContent.includes('Make sleeves'));
           await answer('confirm');
-          same(sent.map(s=>[s.body.owner,s.body.thing,s.body.public]),[['shared','accessories',true]]);
+          same(sent.map(s=>[s.body.owner,s.body.thing,s.body.public]),[['home','accessories',true]]);
         """)
 
     def test_failed_preview_still_offers_confirm_and_private_is_one_tap(self):
@@ -158,7 +158,7 @@ class VisibilityUiTests(unittest.TestCase):
           assert(main.textContent.includes('Collection and tokens'));
           assert.equal(row('home','decks'),undefined);
           await openVisibility([]);
-          assert(main.textContent.includes('No Public switches yet'));
+          assert(main.textContent.includes('This profile has no sharing switches'));
           assert.equal(main.querySelectorAll('[data-public]').length,0);
           assert.equal(routeVisible(routeFor('visibility')),false);
         """)

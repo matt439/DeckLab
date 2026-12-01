@@ -15,11 +15,11 @@ from decklab.tests.test_pool import setUpModule, tearDownModule  # noqa: F401
 
 
 ACCESSORIES = (",".join(accessories.FIELDS) + "\n"
-               "mine,sleeves,matt,DS,Matte,red,100,,,,,,\n"
-               "shared,sleeves,shared,DS,Matte,blue,100,,,,,,\n"
-               "hers,sleeves,user1,DS,Matte,pink,100,,,,,,\n"
-               "box,deck_box,shared,UG,Boulder,black,1,100,,,,,\n"
-               "empty,deck_box,shared,UG,Empty,grey,0,100,,,,,\n")
+               "mine,sleeves,home,DS,Matte,red,100,,,,,,\n"
+               "shared,sleeves,home,DS,Matte,blue,100,,,,,,\n"
+               "hers,sleeves,user2,DS,Matte,pink,100,,,,,,\n"
+               "box,deck_box,home,UG,Boulder,black,1,100,,,,,\n"
+               "empty,deck_box,home,UG,Empty,grey,0,100,,,,,\n")
 
 
 class _KitFixtures:
@@ -71,7 +71,7 @@ class AssemblyKitTests(_KitFixtures, PreparationCase):
         review = plan["completion"]
         self.assertTrue(review["review"])
         self.assertEqual(review["decks"][0], {"id": "casual/a", "title": "A", "version": "owned",
-                         "versions": ["target", "owned"], "owner": "matt", "kit_why_not": None,
+                         "versions": ["target", "owned"], "owner": "home", "kit_why_not": None,
                          "build_scope": {"mode": "all", "label": "Main deck + whole sideboard",
                                          "main_count": 24, "sideboard_count": 1,
                                          "sideboard_intended": 1, "return_count": 0}, "returns": [],
@@ -132,26 +132,20 @@ class AssemblyKitTests(_KitFixtures, PreparationCase):
             self.assertEqual(caught.exception.status, 400)
         self.assertEqual(self.parsed("a").status, "building")
 
-    def test_other_owners_kit_is_hidden_and_admin_cannot_choose_it(self):
-        self.make_deck("a", player="wife", kit={"Sleeves": "hers", "Deck box": "old secret box"})
+    def test_collector_chooses_kit_for_a_former_second_players_deck(self):
+        self.make_deck("a", player="wife", kit={"Sleeves": "old blue", "Deck box": "old box"})
         plan, body = self.request()
         review = plan["completion"]["decks"][0]
-        self.assertIsNone(review["owner"])
-        self.assertIsNone(review["kit"])
-        self.assertNotIn("old secret box", json.dumps(review))
-        with self.assertRaises(ApiError) as caught:
-            self.mark({**body, "kit": {"casual/a": self.choices(None, None)}})
-        self.assertEqual(caught.exception.status, 403)
-        self.assertEqual(self.parsed("a").status, "building")
-        self.mark(body)                         # building without touching her kit remains allowed
-        self.assertEqual(self.parsed("a").sleeves, "hers")
+        self.assertEqual(review["owner"], "home")
+        self.assertEqual(review["kit"]["sleeves"], "old blue")
+        self.mark({**body, "kit": {"casual/a": self.choices("shared", "box")}})
+        self.assertEqual((self.parsed("a").sleeves, self.parsed("a").deck_box), ("shared", "box"))
 
-    def test_member_can_build_own_deck_with_own_or_shared_kit(self):
+    def test_second_home_profile_cannot_pack_any_home_deck(self):
         self.make_deck("a", player="wife")
-        plan, body = self.request(profile="user1")
-        self.assertEqual(plan["completion"]["decks"][0]["owner"], "user1")
-        self.mark({**body, "kit": {"casual/a": self.choices("hers")}})
-        self.assertEqual((self.parsed("a").sleeves, self.parsed("a").deck_box), ("hers", "box"))
+        with self.assertRaises(ApiError) as caught:
+            self.request(profile="user1")
+        self.assertEqual(caught.exception.status, 403)
 
     def test_a_building_decks_chosen_kit_is_prefilled_and_kept(self):
         # Kit chosen while building (linked ids) is the review's starting choice, and Finish building keeps it;
@@ -206,7 +200,7 @@ class AssemblyKitTests(_KitFixtures, PreparationCase):
                 self.assertEqual((self.parsed("a").built_version, self.parsed("b").status), ("target", "built"))
 
     def test_two_built_decks_can_swap_their_boxes_in_one_completion(self):
-        self.write("accessories.csv", ACCESSORIES + "other,deck_box,shared,UG,Other,grey,1,100,,,,,\n")
+        self.write("accessories.csv", ACCESSORIES + "other,deck_box,home,UG,Other,grey,1,100,,,,,\n")
         for slug, box in (("a", "box"), ("b", "other")):
             self.make_deck(slug, status="built", owned="Deck\n2 Elvish Mystic\n20 Forest\n",
                            kit={"Built version": "owned-only", "Sleeves": "shared", "Deck box": box})
@@ -336,7 +330,7 @@ class PgAssemblyKitTests(_KitFixtures, db_support.DbTestCase, PreparationCase):
 
     def test_box_swap_saves_one_final_revision_per_deck_and_one_audit(self):
         _, added = inventory.apply(inventory.Op("accessory.add", {
-            "row": {"kind": "deck_box", "owner": "shared", "name": "Other", "quantity": 1, "capacity": 100},
+            "row": {"kind": "deck_box", "owner": "home", "name": "Other", "quantity": 1, "capacity": 100},
             "sha256": accessories.view_sha256(accessories.read(), None), "owners": None}),
             CLAUDE, "Add fixture box")
         other = added.extra["id"]

@@ -317,8 +317,8 @@ class PreviewTests(PreconTestCase):
             self.assertEqual((error.message, error.extra), ("That collection isn't public.", {}))
             missing = self.assertApiError(403, api.precon_preview, "TestDinos_TST", "nobody")
             self.assertEqual(missing.message, error.message)
-        with self.as_("user1"):        # home's collection is hers to add to (E10-S43)
-            self.assertTrue(api.precon_preview("TestDinos_TST", "home")["editable"])
+        with self.as_("user1"):
+            self.assertApiError(403, api.precon_preview, "TestDinos_TST", "home")
 
     def test_a_hidden_space_never_names_its_decks(self):
         # E10-S29: the admin sees neither User2's collection nor his decks, so the preview is
@@ -386,10 +386,10 @@ class AddTests(PreconTestCase):
         self.assertIn("| **Total to buy** | | | **0** |", text)
         self.assertEqual(answer["deck"]["stale_tables"], [])
 
-    def test_home_takes_its_player_and_fields(self):
+    def test_home_keeps_deck_details_without_assigning_a_player(self):
         answer = self.add("ElfTheme_TST", "home", title="My Elves", fields={"archetype": "Elves"})
         text = (self.box.magic / "decks" / "casual" / "my-elves.md").read_text(encoding="utf-8")
-        self.assertIn("- **Played by:** user", text)
+        self.assertNotIn("Played by", text)
         self.assertIn("- **Archetype:** Elves", text)
         self.assertIn("The list is MTGJSON's, from https://mtg.wiki/page/Elf_Theme.", text)   # not Wizards'
         self.assertIn("This deck is built: set Sleeves", " ".join(answer["deck"]["warnings"]))
@@ -401,24 +401,13 @@ class AddTests(PreconTestCase):
     def test_permissions(self):
         # Only a space's own people add to it: not User2 to User3's or home's, not Matt (an admin) to
         # User2's (E10-S29). The collection's sha256 is read as a script, so each refusal is the add's own.
-        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2")):
+        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2"), ("user1", "home")):
             sha = self.rows(space)["sha256"]
             with self.subTest(profile=profile, space=space), self.as_(profile):
                 before = self.writes_made()
                 error = self.assertApiError(403, self.add, space=space, profile=profile, title="X", sha256=sha)
                 self.assertEqual(error.extra, {})
                 self.assertEqual(self.writes_made(), before)
-
-    def test_user1_adds_a_precon_to_home(self):
-        # E10-S43: home's collection is User1's as Matt's; the deck she makes is played by her.
-        sha = self.rows("home")["sha256"]
-        with self.as_("user1"):
-            answer = self.add("ElfTheme_TST", "home", profile="user1", title="Her Elves", sha256=sha)
-        self.assertEqual(answer["deck"]["id"], "casual/her-elves")
-        text = (self.box.magic / "decks" / "casual" / "her-elves.md").read_text(encoding="utf-8")
-        self.assertIn("- **Played by:** wife", text)
-        self.assertEqual(self.last_write(), ("import 10 cards into the home collection from the Elf Theme "
-                                             "precon; new deck Her Elves", "User1"))
 
     def test_refusals_change_nothing(self):
         before = self.writes_made()

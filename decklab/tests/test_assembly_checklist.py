@@ -73,10 +73,12 @@ class PackingChecklistTests(PreparationCase):
         with access.viewing("matt"):
             home = self.checklist()
             saved = self.save("matt", home)
-        for who in ("user1", "user2"):
-            with self.subTest(who=who), signed_in(who):
-                self.assertIsNone(assembly_checklist.checklist_view()["checklist"])
-                self.refused(403, self.save, "matt", None, saved["revision"])
+        with signed_in("user1"):
+            self.refused(403, assembly_checklist.checklist_view)
+            self.refused(403, self.save, "matt", None, saved["revision"])
+        with signed_in("user2"):
+            self.assertIsNone(assembly_checklist.checklist_view()["checklist"])
+            self.refused(403, self.save, "matt", None, saved["revision"])
         with signed_in("matt"):
             self.assertEqual(assembly_checklist.checklist_view(), saved)
         with access.using(None), access.viewing(None):

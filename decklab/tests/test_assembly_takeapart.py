@@ -153,15 +153,11 @@ class AssemblyTakeApartTests(PreparationCase):
         visible["kit"]["sleeves"]["label"] = "Changed output"
         self.assertEqual(kit["sleeves"]["label"], "Shared sleeve label")
 
-    def test_home_reader_without_deck_edit_gets_guidance_with_a_read_only_reason(self):
-        deck = self.parsed()
-        decks.set_player(deck, "user")
-        self.write_model(deck)
+    def test_second_home_account_cannot_open_the_take_apart_checklist(self):
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            result = self.checklist()
-        self.assertTrue(result["available"])
-        self.assertFalse(result["can_take_apart"])
-        self.assertTrue(result["why_not"])
+            with self.assertRaises(ApiError) as caught:
+                self.checklist()
+        self.assertEqual(caught.exception.status, 403)
 
     def test_nonbuilt_other_space_and_synthetic_participants_have_no_checklist(self):
         deck = self.parsed()
@@ -240,7 +236,6 @@ class AssemblyTakeApartTests(PreparationCase):
 
     def test_existing_status_save_after_review_clears_only_physical_reservations_and_preserves_intent(self):
         deck = self.parsed()
-        decks.set_player(deck, "user")
         decks.set_sleeves(deck, "older red sleeves")
         decks.set_deck_box(deck, "older blue box")
         assembled.install(deck, "target", deck.target)

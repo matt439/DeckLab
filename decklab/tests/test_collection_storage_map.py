@@ -114,8 +114,10 @@ class StorageMapTests(CollectionEditTestCase):
             before = self.magic_files()
             counts = {row["key"]: row["quantity"] for row in review["rows"]}
             counts.update({"cmm|648|foil": 0, "cmm|648|nonfoil": 3})
-            with self.as_("user1"):  # the other authorised home profile can count this section
-                result = self.record(review, counts, extra=1, profile="user1")["section"]["audit"]
+            with self.as_("user1"):
+                self.assertApiError(403, self.record, review, counts, extra=1, profile="user1")
+            with self.as_("matt"):
+                result = self.record(review, counts, extra=1, profile="matt")["section"]["audit"]
             reread = self.review()["section"]["audit"]
             adjacent = self.section("White creatures")["audit"]
         self.assertEqual(reread, result)

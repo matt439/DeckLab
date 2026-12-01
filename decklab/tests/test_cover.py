@@ -321,9 +321,8 @@ class CoverPermissionTests(PermissionTestCase):
         # "local" is User1 named on the home network (her own rights there too), "script" Matt named there.
         # A deck of another space answers 404 as a missing one, before any 403 (E10-S30): Matt's admin
         # role doesn't reach User2's decks, nor User2 home's.
-        self.check(self.call("casual/gruul-test"), {"matt", "script"}, hidden={"user2"})   # Played by: either
-        self.check(self.call("commander/elf-commander"), {"matt", "user1", "local", "script"},
-                   hidden={"user2"})                                                     # Played by: wife
+        self.check(self.call("casual/gruul-test"), {"matt", "script"}, hidden={"user2"})
+        self.check(self.call("commander/elf-commander"), {"matt", "script"}, hidden={"user2"})
         self.check(self.call("user2/casual/r-elves"), {"user2"},
                    hidden={"matt", "user1", "local", "script"})                           # User2's own space
         self.assertIn("- **Cover card:** Llanowar Elves\n",
@@ -409,16 +408,16 @@ class DatabaseCoverTests(EditorTestCase, db_support.DbTestCase):
         self.assertEqual(summary["revision"], 1)
         self.assertIsNone(summary["edited"])        # the import changed every deck at once: not an edit
         sets = self.sql("select count(*) from audit.change_set")[0][0]
-        answer = api_cover.save_cover(self.body("user1", id=deck_id, expect=1, cover={"name": "Elvish Mystic"}))
+        answer = api_cover.save_cover(self.body("matt", id=deck_id, expect=1, cover={"name": "Elvish Mystic"}))
         self.assertEqual((answer["saved"], answer["revision"]), (True, 2))
         self.assertEqual(self.sql("select revision, actor, message from deck_revision where deck_id = %s "
                                   "order by revision", deck_id),
-                         [(1, "claude", "Import"), (2, "user1", "choose the cover card of Table Test: Elvish Mystic")])
+                         [(1, "claude", "Import"), (2, "matt", "choose the cover card of Table Test: Elvish Mystic")])
         self.assertEqual(self.sql("select count(*) from audit.change_set")[0][0], sets + 1)
         self.assertIn("- **Cover card:** Elvish Mystic\n", inventory.current().deck(deck_id).text)
         # The revision read before is stale now: 409, naming who saved it.
         error = self.assertApiError(409, api_cover.save_cover, self.body(id=deck_id, expect=1, cover=None))
-        self.assertEqual(error.extra["conflict"]["by"], "User1")
+        self.assertEqual(error.extra["conflict"]["by"], "Matt")
         self.assertEqual(api_cover.save_cover(self.body(id=deck_id, expect=2, cover=None))["revision"], 3)
         # Choosing a picture isn't an edit of the deck for the library's "Recently changed".
         self.assertNotIn(deck_id, inventory.deck_edited())

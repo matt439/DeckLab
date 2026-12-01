@@ -56,7 +56,7 @@ def _collection_incomplete(stock):
 def _may_start(space):
     profile = guard.viewer()
     return guard.sees_deck({"space": space}, profile) and \
-        guard.allowed(profile, "deck.create", {"space": space, "player": None})
+        guard.allowed(profile, "deck.create", {"space": space})
 
 
 def coverage_view(space=None, format=None, type=None, limit=None):
@@ -229,6 +229,6 @@ def start_deck(body):
     space = space_param(data.get("space"))
     # The rules plan_new_deck asks again, first: nothing of the space is read for someone who can't.
     saving.require_sees_space(space, profile)
-    guard.require(profile, "deck.create", {"space": space, "player": None})
+    guard.require(profile, "deck.create", {"space": space})
     built = built_list(data["file"], space)
     return create_idea(built, data["title"], space, profile, _notes(built["entry"], profile["name"]))

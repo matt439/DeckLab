@@ -16,7 +16,7 @@ const ACTIVITY_KINDS = [
   { id: "tokens", label: "Tokens" },
   { id: "shopping", label: "Shopping", visible: () => seesHomeInventory(state.may) },
   { id: "wishlist", label: "Wishlist" },
-  { id: "sleeves", label: "Sleeves & boxes", visible: () => seesAccessoriesAs(state.profile) },
+  { id: "sleeves", label: "Sleeves & boxes", visible: () => mayDo("see_accessories") },
   { id: "games", label: "Games" },
   { id: "settings", label: "Settings" },
 ];

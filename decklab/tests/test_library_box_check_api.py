@@ -78,11 +78,12 @@ class LibraryBoxCheckApiTests(support.BoxCheckCase):
         self.assertIn("error", answer)
         self.assertNotIn("box_check", answer)
 
-    def test_both_home_profiles_can_read_the_private_date(self):
+    def test_only_the_home_collector_can_read_the_private_date(self):
         self.with_date()
-        for profile in ("matt", "user1"):
-            with self.subTest(profile=profile), access.using({"profile": profile, "email": profile + "@example.com", "remote": True}):
-                self.assertEqual(self.index()["casual/a"]["box_check"], {"checked_on": WHEN})
+        with access.using({"profile": "matt", "email": "matt@example.com", "remote": True}):
+            self.assertEqual(self.index()["casual/a"]["box_check"], {"checked_on": WHEN})
+        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
+            self.assertNotIn("box_check", self.index()["casual/a"])
 
     def test_trusted_script_reads_dates_across_spaces(self):
         self.with_date()

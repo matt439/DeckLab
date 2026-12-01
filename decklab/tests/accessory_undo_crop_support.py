@@ -24,7 +24,7 @@ class CropAuditAccessories(PhotoReader, api_support.AuditAccessories):
     pass
 
 
-def seed_crop(store, *, ext="jpg", kind="sleeves", owner="matt", quantity="100", current="0.1,0.1,0.8,0.8",
+def seed_crop(store, *, ext="jpg", kind="sleeves", owner="home", quantity="100", current="0.1,0.1,0.8,0.8",
               historical="", held=False):
     """One crop-only audited edit with valid current bytes, never a historical photo."""
     from dataclasses import replace

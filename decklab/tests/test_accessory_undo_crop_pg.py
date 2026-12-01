@@ -89,7 +89,7 @@ class AccessoryCropUndoPgTests(db_support.DbTestCase):
         targets = ["a-sleeves"]
         for kind in ("deck_box", "playmat"):
             listing = accessories.from_sheet(self.fresh().accessories, strict=True)
-            _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "matt",
+            _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": kind, "owner": "home",
                 "name": "Crop fixture " + kind, "quantity": 0 if kind == "playmat" else 1,
                 "capacity": "100" if kind == "deck_box" else ""}, "owners": fixture.OWNERS,
                 "image": jpeg(), "sha256": accessories.view_sha256(listing, fixture.OWNERS)}), ACTOR, "Add a disposable crop fixture")
@@ -248,10 +248,10 @@ class AccessoryCropUndoPgTests(db_support.DbTestCase):
                 self.apply(cid, preview, **{flag: None})
             self.assertEqual(error.exception.status, 400)
             self.assertEqual(self.persisted(), before)
-        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}), \
+        with access.using({"profile": "user3", "email": "user3@example.com", "remote": True}), \
                 mock.patch.object(self.backend, "accessory_undo_photo", side_effect=AssertionError("No private photo read")), \
                 self.assertRaises(api.ApiError) as hidden:
-            api.apply_accessory_undo(json.dumps({"profile": "user1", "id": cid, "expect": "bad", "confirm_photo": None}).encode())
+            api.apply_accessory_undo(json.dumps({"profile": "user3", "id": cid, "expect": "bad", "confirm_photo": None}).encode())
         self.assertEqual((hidden.exception.status, hidden.exception.message), (404, api.NO_CHANGE))
         self.assertEqual(self.persisted(), before)
         cid = self.edit({"notes": "Metadata only"})

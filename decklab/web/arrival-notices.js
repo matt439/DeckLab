@@ -1,8 +1,8 @@
-/* Arrival notices (E6-S19): when a recorded delivery brought cards for a home player's decks, that player sees
+/* Arrival notices (E6-S19): when a recorded delivery brings cards for the home collection, the collector sees
 a notice above the page on their next visit (GET /api/arrivals, lib/api/arrivals.py), naming each deck and how
 many cards came for it. Dismiss hides it at once with an Undo toast; the dismissal is saved when the toast's time
 is up (POST /api/arrivals/dismiss), so it doesn't come back for that receipt. Only home profiles are asked: the
-notices are kept with a home player's own settings, and the server answers none to anyone else. */
+notices are kept in each recipient's own settings. */
 "use strict";
 
 let arrivalSeq = 0;                 // a newer load or a profile switch makes an older answer stale

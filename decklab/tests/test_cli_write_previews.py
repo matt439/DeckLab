@@ -173,7 +173,7 @@ class CliWritePreviewTests(_PreviewTree):
 
     def test_push_preview_can_build_with_valid_kit_without_saving(self):
         self.write("accessories.csv", "id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n"
-                   "blue-sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n")
+                   "blue-sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n")
         proposed = TEXT.replace("Status:** idea", "Status:** built\n- **Sleeves:** blue-sleeves")
         source = self.source("deck.md", proposed)
         sha = inventory.current().deck("casual/preview").sha256

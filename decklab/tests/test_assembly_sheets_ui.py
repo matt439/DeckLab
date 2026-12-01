@@ -17,14 +17,14 @@ CHOICES = SETUP + """
   const select = label => sheet().body.querySelectorAll('select').find(input => input.getAttribute('aria-label') === label);
   const kitReview = data => {
     data.completion.review = true;
-    data.completion.decks.forEach(deck => Object.assign(deck, {versions:['target','owned'],owner:'matt',
+    data.completion.decks.forEach(deck => Object.assign(deck, {versions:['target','owned'],
       kit:{sleeves:null,deck_box:null,need:75,editable:true}}));
     return data;
   };
-  const accessory = (id, kind, quantity=100, owner='matt') => ({id,kind,quantity,owner,label:id,used_by:[],capacity:80});
+  const accessory = (id, kind, quantity=100, editable=true) => ({id,kind,quantity,editable,label:id,used_by:[],capacity:80});
   api = async path => { assert.equal(path,'/api/accessories'); return {items:[
-    accessory('Sleeves','sleeves'),accessory('Shared','sleeves',75,'shared'),
-    accessory('Private','sleeves',100,'user1'),accessory('Box','deck_box',1)]}; };
+    accessory('Sleeves','sleeves'),accessory('Shared','sleeves',75),
+    accessory('Public kit from another collection','sleeves',100,false),accessory('Box','deck_box',1)]}; };
   const withStandins = (data, rows=[], retired=[]) => {
     data.decks[0].standins = {rows,retired,choices:rows,version:'target',editable:true,sha256:'s'.repeat(64),
       needs:[{for:'Beta',qty:1,suggestion:'Alpha'}],candidates:[{name:'Alpha',free:2}],warnings:[]};
@@ -49,7 +49,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
           builtButton().click(); builtButton().click(); await settle();
           assert.equal(assemblySheets.size,1); assert.equal(posts.length,0);
-          assert(!sheet().body.textContent.includes('Private'));
+          assert(!sheet().body.textContent.includes('Public kit from another collection'));
           assert(sheet().body.textContent.includes('25 spare'));
           action('Cancel').click(); await settle(); assert.equal(posts.length,0);
           assert.equal(builtBlocked(),false); same(checked(),['true']);
@@ -84,7 +84,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
         # Matt, 2026-10-19: choosing sleeves already in use warns first; Cancel saves nothing.
         self.run_js("""
           const data = kitReview(plan()); const posts=[];
-          api = async () => ({items:[{...accessory('Shared','sleeves',100,'shared'),
+          api = async () => ({items:[{...accessory('Shared','sleeves',100),
             used_by:[{holder:'casual/other',title:'Other Deck'}]}]});
           mockApi(async(path,body)=>{posts.push([path,body]);return {built:data.completion.decks,plan:completed(data),warnings:[],tables:{}};});
           drawAssembly(data,routeToken); await settle(); checkCards(); await settle();
@@ -155,7 +155,7 @@ class AssemblySheetsUiTests(unittest.TestCase):
           builtButton().click(); await settle(); const old=sheet();
           state.profile={id:'user1',space:'home'}; closeAssemblySheets();
           receive({items:[accessory('Private','sleeves')]}); await settle();
-          assert(old.closed); assert(!old.body.textContent.includes('Private'));
+          assert(old.closed); assert(!old.body.textContent.includes('Public kit from another collection'));
           assert.equal(posts.length,0); assert.equal(view.reviewing,false);
         """)
 

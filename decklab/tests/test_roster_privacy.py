@@ -33,7 +33,7 @@ PROFILES = [
     {"id": "user2", "name": "User2", "role": "member", "space": "user2"},
     {"id": "user5", "name": "User5", "role": "member", "space": "user5"},
 ]
-FULL = ("id", "name", "plays_as", "role", "space")
+FULL = ("id", "name", "plays_as", "role", "space", "collector")
 
 
 def tunnel(who):
@@ -86,7 +86,7 @@ class RosterTests(RosterTestCase):
             for context in (tunnel(who), home(who)):
                 with context:
                     answer = settings.profiles()
-                self.assertEqual(answer["profiles"], [{k: p.get(k) for k in FULL} for p in PROFILES[:2]], who)
+                self.assertEqual(answer["profiles"], [{k: p.get(k) for k in FULL} for p in profiles.parse(PROFILES)[:2]], who)
                 self.assertEqual(answer["admins"], ["Matt"])
 
     def test_the_home_page_before_a_pick_gets_the_chooser_profiles(self):
@@ -108,7 +108,13 @@ class RosterTests(RosterTestCase):
                 self.assertEqual(self.ids(settings.profiles()), ["matt", "user1", "user2"])
             with tunnel("user2"):             # his own, in full, once
                 answer = settings.profiles()
-            self.assertEqual(answer["profiles"], [{k: PROFILES[2].get(k) for k in FULL}])
+            self.assertEqual(answer["profiles"], [{k: profiles.parse(PROFILES)[2].get(k) for k in FULL}])
+
+    def test_public_home_kit_names_only_the_collector_to_another_space(self):
+        with tunnel("user5"), mock.patch.object(guard, "public_spaces",
+                side_effect=lambda kind: frozenset({"home"}) if kind == "accessories" else frozenset()):
+            published = settings.profiles()["profiles"][1:]
+        self.assertEqual(published, [{"id": "matt", "name": "Matt"}])
 
     def test_an_older_config_where_everyone_is_an_admin_names_no_admins(self):
         _write(self.box.root / "config.json",

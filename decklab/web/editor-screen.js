@@ -21,7 +21,7 @@ A new deck on a phone is the Quick edit with its title and format.
 "use strict";
 
 const DECK_SIZE = { casual: 60, commander: 100 };
-const FILE_FIELDS = { status: "Status", player: "Played by" };     // field_text keys for "the deck says"
+const FILE_FIELDS = { status: "Status" };     // field_text keys for "the deck says"
 const SIDE_TABS = [["add", "Add"], ["stats", "Stats"], ["checks", "Checks"]];
 const CURVE_TOP = 7;            // the curve's last column: 7 or more
 
@@ -73,33 +73,6 @@ function drawEditor() {
     const again = main.querySelector(`[data-focus="${CSS.escape(focus)}"]`);
     if (again) again.focus({ preventScroll: true });
   }
-}
-
-/** A new deck's "Whose deck" choice, when the visitor may add decks in more than one space (an admin);
- * null otherwise. Changing it sets Played by to suit the space (none in a person's space). */
-function spaceField() {
-  const ed = editor;
-  const spaces = [...new Set(createTargets().map((t) => t.space))];
-  if (spaces.length < 2) return null;
-  const group = el("div", { class: "segmented", role: "group", "aria-labelledby": "f-space" });
-  for (const space of spaces) {
-    group.append(el("button", { type: "button", "aria-pressed": String(ed.space === space), "data-space": space,
-      text: space === HOME_SPACE ? "Home" : spaceName(space),
-      onclick: () => {
-        if (ed.space === space) return;
-        const previousSpace = ed.space;
-        const previousFrame = keyboardEditorFrame(ed);
-        ed.space = space;
-        ed.fields.player = newDeckPlayer(space);
-        if (typeof loadKeptDraft === "function") loadKeptDraft(ed);   // the new space's draft kept for later
-        drawDetails();
-        drawTitleHint();
-        if (rebindEditorKeyboardSpace(ed, previousSpace) && ed.dom.barParts?.owner.frame === previousFrame)
-          ed.dom.barParts.owner.frame = keyboardEditorFrame(ed);
-        changed({ list: false });
-      } }));
-  }
-  return el("div", { class: "field field-wide field-space" }, el("span", { id: "f-space", text: "Whose deck" }), group);
 }
 
 /** As decks.identity.deck_colors: readable commanders first, else Commander/Companion/Deck.
@@ -717,7 +690,7 @@ function revealEditorPaneFocus(context, target) {
     return;
   }
   const ed = context.ed, key = editorPaneOf(context, target);
-  // A new deck can change space without rebuilding this tree. A queued scroll still belongs to its old scope.
+  // A queued scroll belongs to the deck, list and collection where focus started.
   const scope = JSON.stringify([ed.id, ed.version, ed.space]), hash = location.hash;
   const owned = () => Boolean(editorPanesCurrent(context) && context.hash === hash && hash === location.hash && key && ed.tab === "cards"
     && scope === JSON.stringify([ed.id, ed.version, ed.space])

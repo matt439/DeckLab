@@ -10,7 +10,7 @@ class AccessoryPhotoRecordUndoUiTests(unittest.TestCase):
     def run_js(self, code):
         crop_ui.AccessoryCropUndoUiTests.run_js(self, r'''
           const combinedPreview=(extra={})=>{const p=cropPreview();p.action='accessory_photo_record_update';p.record_confirmation_required=true;
-            p.restored={...p.restored,owner:'shared',kind:'sleeves',capacity:'',quantity:'125',notes:'Historical <img src=x> literal',link:'https://example.com/old'};
+            p.restored={...p.restored,kind:'sleeves',capacity:'',quantity:'125',notes:'Historical <img src=x> literal',link:'https://example.com/old'};
             p.fields=ACTIVITY_UNDO_PHOTO_RECORD_FIELDS.filter(field=>p.current[field]!==p.restored[field]).map(field=>({field,before:p.current[field],after:p.restored[field]}));return {...p,...extra};};
           const combinedSaved=(p,extra={})=>({...cropSaved(p),action:p.action,summary:'Restored the recorded facts and crop on the current photo.',...extra});
           const recordConsent=sheet=>sheet.body.querySelectorAll('input[type=checkbox]')[1];
@@ -23,8 +23,8 @@ class AccessoryPhotoRecordUndoUiTests(unittest.TestCase):
           const p=combinedPreview(),before=JSON.stringify(p),{sheet}=await openCrop(p);assert(save(sheet));assert(save(sheet).disabled);
           assert.equal(sheet.body.querySelectorAll('img').length,2);assert.equal(sheet.body.querySelectorAll('input[type=checkbox]').length,2);
           assert(!photoConsent(sheet).checked);assert(!recordConsent(sheet).checked);assert(!photoConsent(sheet).disabled);
-          for(const text of ['Current record and crop','Restored record and crop','125 individual sleeves','2 items','Shared','Historical <img src=x> literal',
-            'https://example.com/old','cannot recover an earlier photo','count replaces','Public/Private'])assert(sheet.body.textContent.includes(text),text);
+          for(const text of ['Current record and crop','Restored record and crop','125 individual sleeves','2 items','Historical <img src=x> literal',
+            'https://example.com/old','cannot recover an earlier photo','count replaces'])assert(sheet.body.textContent.includes(text),text);
           assert.equal(sheet.body.querySelectorAll('a').length,0);assert.equal(JSON.stringify(p),before);
           confirmPhoto(sheet);assert(save(sheet).disabled);confirmRecord(sheet);assert(!save(sheet).disabled);
           confirmPhoto(sheet,false);assert(save(sheet).disabled);confirmPhoto(sheet);confirmRecord(sheet,false);assert(save(sheet).disabled);

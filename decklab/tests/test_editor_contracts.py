@@ -442,7 +442,7 @@ class SleevesTests(EditorTestCase):
         self.assertTrue(any(w.startswith(self.NO_SLEEVES) for w in answer["warnings"]), answer["warnings"])
         self.assertTrue(any(w.startswith(self.NO_SLEEVES) for w in api.check_draft(
             self.body(id="casual/table-test"))["warnings"]))
-        self.save("casual/table-test", fields={"sleeves": "Matte  Red"}, profile="user1")    # her deck: hers to choose
+        self.save("casual/table-test", fields={"sleeves": "Matte  Red"})
         self.assertEqual(api.edit_view("casual/gruul-test")["other_sleeves"],
                          [{"id": "casual/table-test", "title": "Table Test", "sleeves": "Matte Red"}])
         self.assertEqual(api.edit_view("casual/table-test")["other_sleeves"], [])
@@ -837,20 +837,19 @@ class SleevesPageTests(unittest.TestCase):
                  "editor.fields.status = 'built'; String(fieldOffered('sleeves'))", "JSON.stringify(newDeckFields())",
                  "editor.fields.status = 'building'; String(fieldOffered('sleeves'))", "JSON.stringify(newDeckFields())"]
         self.assertEqual(_run_page(calls, ("core.js", "editor.js", "editor-drafts.js", "editor-considering.js", "editor-screen.js"))[1:],
-                         ["false", '{"player":"user","status":"idea"}', "true",
-                          '{"player":"user","status":"built","sleeves":"Pink"}', "true",
-                          '{"player":"user","status":"building","sleeves":"Pink"}'])
+                         ["false", '{"status":"idea"}', "true",
+                          '{"status":"built","sleeves":"Pink"}', "true",
+                          '{"status":"building","sleeves":"Pink"}'])
 
     def test_a_new_decks_review_lists_its_sleeves(self):
         calls = ["editor = { mode: 'new', kind: 'casual', view: null, fields: { title: 'X', kind: 'casual', "
-                 "archetype: '', player: 'user', status: 'idea', target_bracket: 2, sleeves: ' Pink ' } }; "
-                 "globalThis.playerWords = (p) => p; ''",     # app.js's
+                 "archetype: '', player: 'user', status: 'idea', target_bracket: 2, sleeves: ' Pink ' } }; ''",
                  "JSON.stringify(newDeckFacts().map(([k]) => k))",
                  "editor.fields.status = 'built'; JSON.stringify(newDeckFacts().filter(([k]) => k === 'Sleeves'))",
                  "editor.fields.status = 'building'; JSON.stringify(newDeckFacts().filter(([k]) => k === 'Sleeves'))",
                  "editor.fields.sleeves = ''; JSON.stringify(newDeckFacts().filter(([k]) => k === 'Sleeves'))"]
         self.assertEqual(_run_page(calls, ("core.js", "editor.js", "editor-drafts.js", "editor-considering.js", "editor-screen.js", "editor-details.js", "editor-save.js"))[1:],
-                         ['["Title","Format","Played by","Status","Archetype"]', '[["Sleeves","Pink"]]',
+                         ['["Title","Format","Status","Archetype"]', '[["Sleeves","Pink"]]',
                           '[["Sleeves","Pink"]]', '[["Sleeves","not set"]]'])
 
 

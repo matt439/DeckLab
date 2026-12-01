@@ -25,8 +25,8 @@ updater or to anything it calls takes effect at once. --dry-run fetches and says
 done, changing nothing. On a failure after the pull it prints how to go back: git reset --hard to
 the old commit and restart; migrations aren't undone, so a backup made in step 4 is the way back
 for the data (python -m decklab.db restore). The code alone may go back when the migrations
-applied only added things (decklab/db/migrate.py's rule: add in one release, remove in a later
-one): the old code then says the database is newer than it.
+applied only added things the old code can safely ignore. Returning to code from before
+migration 0033 also requires the backup, because older releases read individual kit owners.
 
 Exit codes: 0 updated (or nothing to do) and the smoke test passed, 1 a step failed or was refused.
 """
@@ -476,7 +476,10 @@ def way_back(old, done):
             back.append("copy decklab/config.json.before-forge-update back over decklab/config.json")
         back.append("python -m decklab.lib.homenet start")
         lines.append(", then ".join(back) + ".")
-        if "migrated" in done:
+        if "home-collection-migration" in done:
+            lines.append("Migration 0033 converts existing home equipment and deck records. If it was applied, "
+                         "restore the pre-update backup before starting code from before that conversion.")
+        elif "migrated" in done:
             lines.append("Going back to the code alone, without the restore, is fine when the migrations that "
                          "were applied only added things (tables, columns, indexes): the old code still finds "
                          "all it uses, and its banner says the database is newer than the code. Restore the dump "
@@ -533,6 +536,8 @@ def _after_pull(args, old, done):
             done.add("backup-failed")
             raise
         done.add("migrated")
+        if any(migration["name"] == "home_collection" for migration in pending):
+            done.add("home-collection-migration")
         step([python, "-m", "decklab.db", "migrate"], "Migrate", timeout=1800)
     else:
         say("\nNo migrations are pending.")

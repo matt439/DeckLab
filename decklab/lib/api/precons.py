@@ -230,7 +230,7 @@ def _build(entry, space, *, fetch_bonus=False, bonus_choices=None, bonus_source_
 def _may_add(space, cards_only=False):
     profile = guard.viewer()
     return guard.sees_deck({"space": space}, profile) and guard.allowed(profile, "collection.edit", space) and \
-        (cards_only or guard.allowed(profile, "deck.create", {"space": space, "player": None}))
+        (cards_only or guard.allowed(profile, "deck.create", {"space": space}))
 
 
 def _token_import(built, space, profile):
@@ -239,7 +239,7 @@ def _token_import(built, space, profile):
     infer physical quantity, printing or reverse-face pairing."""
     candidate = built["token_candidates"]
     editable = guard.sees_deck({"space": space}, profile) and guard.allowed(profile, "collection.edit", space) \
-        and (built["cards_only"] or guard.allowed(profile, "deck.create", {"space": space, "player": None})) \
+        and (built["cards_only"] or guard.allowed(profile, "deck.create", {"space": space})) \
         and guard.allowed(profile, "tokens.edit", space)
     result = {"editable": editable, "ready": False, "rows": precon_tokens.offered_rows(candidate),
         "cards": candidate["cards"], "source_sha256": precon_tokens.source_sha256(candidate),

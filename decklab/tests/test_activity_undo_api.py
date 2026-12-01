@@ -163,12 +163,12 @@ class ActivityUndoApiTests(ApiTestCase):
         self.assertEqual((preview["space"], result["space"]), ("user2", "user2"))
         self.assertEqual(self.backend.writes[0][1].id, "user2")
 
-    def test_another_household_profile_can_review_and_undo_home_rows(self):
+    def test_former_household_profile_cannot_review_or_undo_home_rows(self):
+        expect = self.view()["expect"]
         with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}):
-            preview = self.view()
-            result = activity_undo.apply_undo(json.dumps({"profile": "user1", "id": CHANGE_ID, "expect": preview["expect"]}).encode())
-        self.assertEqual(result["space"], "home")
-        self.assertEqual(self.backend.writes[0][1].id, "user1")
+            self.refused(403, self.view)
+            self.refused(403, self.apply, profile="user1", expect=expect)
+        self.assertEqual(self.backend.writes, [])
 
     def test_unsupported_owned_fact_change_is_review_only_and_never_applied(self):
         self.backend.audit[CHANGE_ID][0]["before"]["name"] = "Elvish Mystic"

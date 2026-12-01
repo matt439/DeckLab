@@ -16,12 +16,12 @@ def _reference(value, rid):
         raise ValueError("Referenced accessory")
 
 
-def _decks(snapshot, rid):
-    known = _known_decks(snapshot, "home")
-    home = [stored for stored in snapshot.decks.values() if stored.space == "home"]
-    if len({stored.id for stored in home}) != len(home):
+def _decks(snapshot, rid, space):
+    known = _known_decks(snapshot, space)
+    stored_decks = [stored for stored in snapshot.decks.values() if stored.space == space]
+    if len({stored.id for stored in stored_decks}) != len(stored_decks):
         raise ValueError("Ambiguous deck")
-    for stored in home:
+    for stored in stored_decks:
         if stored.error is not None or not isinstance(stored.text, str) or "\0" in stored.text:
             raise ValueError("Unreadable deck")
         stored.text.encode("utf-8", errors="strict")
@@ -84,13 +84,16 @@ def _products(snapshot, rid):
     return False
 
 
-def unused(snapshot, rid):
+def unused(snapshot, rid, space):
     """Refuse any reference or incomplete holder evidence, without private details."""
     try:
         if not isinstance(rid, str) or not accessories.valid_id(rid):
             raise ValueError("Unknown accessory")
-        _decks(snapshot, rid)
+        _decks(snapshot, rid, space)
+        if space != "home":
+            return  # Only home has product holders. All deck headers in this space were checked.
         missing_empty_status = _products(snapshot, rid)
+        snapshot = snapshot.replace(decks={key: deck for key, deck in snapshot.decks.items() if deck.space == space})
         warnings = []
         with inventory.pinned(snapshot):
             found, strays = accessories._scan(warnings)

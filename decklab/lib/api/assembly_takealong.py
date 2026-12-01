@@ -56,13 +56,12 @@ def _deck_row(deck):
             "title": deck["title"], "lines": lines, "receipt": receipt}
 
 
-def _playmats(inv, profile):
-    """Own/shared reminders only; another owner's Public kit isn't suggested to take."""
+def _playmats(inv, profile, space):
+    """Only suggest mats available to pack from this collection."""
     owners = guard.accessory_owners(profile)
-    members = accessories.member_owners() if owners is None else frozenset()
     rows = [] if inv is None else inv.rows_by_id.values()
     shown = sorted((row for row in rows if row["kind"] == "playmat" and row["quantity"] > 0
-                    and accessories.visible(row["owner"], owners) and row["owner"] not in members),
+                    and row["owner"] == space and accessories.visible(space, owners)),
                    key=accessories._sort_key)
     # Global parse diagnostics can concern another owner's private row. Absence here never
     # claims no playmats are owned, so omit unreadable rows without exposing those diagnostics.
@@ -94,7 +93,7 @@ def project(plan, inv, profile=False):
             sources = sorted((receipts[source["id"]] for source in need["decks"]), key=lambda item: item[0])
             counter_rows.append({"task": f"take-along|counter|{need['key']}",
                                  "context": _key([need["key"], sources, lines]), "title": need["name"], "lines": lines})
-        playmats, playmats_error = _playmats(inv, profile)
+        playmats, playmats_error = _playmats(inv, profile, space)
         return {"available": True, "decks": deck_rows, "counters": counter_rows,
                 "counter_note": summary.get("note"), "counter_error": summary.get("error"),
                 "playmats": playmats, "playmats_error": playmats_error}

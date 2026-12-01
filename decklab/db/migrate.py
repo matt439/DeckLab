@@ -7,8 +7,7 @@ Visual Studio may save them "with signature". Once applied, a migration is never
 a recorded one whose file now differs is refused, as is a recorded one whose file has gone.
 Write a new migration instead.
 
-Migrations run without decklab.change_set, so the audit trigger refuses any data they write;
-0027's canonical category projection hook creates its own audited change inside that transaction.
+Data migrations (0027 and 0033) create their own audited change inside the migration transaction.
 
 The rule for a schema change: add in one release, remove in a later one. A migration only adds
 (a table, a column that allows null or has a default, an index, a grant) unless every release
@@ -17,8 +16,10 @@ release that stops using a column leaves it in place and a later release's migra
 a rename is an add and a copy, then a drop a release later. Two things rest on it: the pulled
 code's migrations never break the server they are applied under, and after a failed update the
 code alone can be put back (git reset --hard) without restoring the backup, since the older
-code still finds everything it uses. That older code then meets recorded migrations it has no
-file for: DatabaseNewer, which the page's banner names as a database newer than the code.
+code still finds everything it uses. To roll back a data conversion such as 0033, restore the
+pre-update backup as well, since the earlier code still needs the previous data. Older code
+meets recorded migrations it has no file for: DatabaseNewer, which the page's banner names as
+a database newer than the code.
 """
 import hashlib
 import re
@@ -178,6 +179,9 @@ def apply(dbname=None, directory=None, say=None):
                                     "and retry migrate. Nothing in this migration was saved.") from error
                         cur.execute("insert into public.schema_migration (version, name, checksum) "
                                     "values (%s, %s, %s)", (f["version"], f["name"], f["checksum"]))
+                        if f["version"] == 33 and f["name"] == "home_collection":
+                            from . import migration_home_collection
+                            migration_home_collection.convert(cur)
                     done.append(f["path"].name)
                     if say:
                         say(f"Applied {f['path'].name}.")

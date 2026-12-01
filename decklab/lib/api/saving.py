@@ -79,21 +79,19 @@ class _KitThenSave:
     building or built deck: a save that makes an idea building or built saves the text first
     (with the kit lines as they were) and then chooses its kit; any other (a deck taken apart or
     made an idea, or one that stays building or built) has its kit changed first, then the text
-    saved on what that leaves. A building or built deck changing player (and keeping kit)
-    clears its old kit, saves the new player without kit, then assigns the final
-    kit against that player, with every step inside the same inventory operation."""
+    saved on what that leaves."""
     kind = "deck.save"
 
-    def __init__(self, deck_id, text, base_sha256, changes, owners, building=False, *, handoff=False, known_rows=()):
+    def __init__(self, deck_id, text, base_sha256, changes, owners, building=False, *, known_rows=()):
         self.params = {"deck_id": deck_id, "text": text, "base_sha256": base_sha256, "changes": changes,
                        "owners": owners}
         self.building = building
-        self.handoff, self.known_rows = handoff, frozenset(known_rows)
+        self.known_rows = frozenset(known_rows)
 
-    def _kit(self, inv, expected, changes=None):
+    def _kit(self, inv, expected):
         p = self.params
         return inventory.Op("kit.set", {"holders": [{"id": p["deck_id"], "expected": expected}],
-                                        "changes": p["changes"] if changes is None else changes, "owners": p["owners"]}).run(inv)
+                                        "changes": p["changes"], "owners": p["owners"]}).run(inv)
 
     def _save(self, inv, text, base):
         return inventory.Op("deck.save", {"deck_id": self.params["deck_id"], "text": text,
@@ -106,29 +104,13 @@ class _KitThenSave:
             _check_kit_rows(inv, self.known_rows, held.id)
             final = decks.parse_deck(p["text"].encode("utf-8"), held.slug, held.kind, None, held.space)
             ops_decks.check_kit(inv, held.id, final, p["owners"])
-        if self.handoff:
-            return self._handoff(inv)
+        if not p["changes"]:
+            return self._save(inv, p["text"], p["base_sha256"])
         if self.building:
             inv, _ = self._save(inv, _with_kit(p["text"], inv.deck(p["deck_id"])), p["base_sha256"])
             return self._kit(inv, _held_sha(inv, p["deck_id"], p["base_sha256"]))
         inv, _ = self._kit(inv, p["base_sha256"])
         return self._save(inv, p["text"], _held_sha(inv, p["deck_id"], p["base_sha256"]))
-
-    def _handoff(self, inv):
-        """Changing owners never validates a new choice against the previous player."""
-        p = self.params
-        held = ops_decks._current(inv, p["deck_id"], p["base_sha256"])
-        before = ops_decks.parsed_deck(held)
-        final = decks.parse_deck(p["text"].encode("utf-8"), held.slug, held.kind, None, held.space)
-        # The first real kit.set rechecks the original holder's owner and SHA.
-        # Even an unchanged shared field is restored only after the player is saved.
-        clear = [{"holder": held.id, "field": field, "value": None, "loose": True}
-                 for field, value in zip(ops_decks.KIT_FIELDS, ops_decks.kit_of(before)) if value]
-        if clear:
-            inv, _ = self._kit(inv, p["base_sha256"], clear)
-        inv, saved = self._save(inv, _with_kit(p["text"], inv.deck(held.id)), _held_sha(inv, held.id, p["base_sha256"]))
-        restored = _kit_changes(held.id, ops_decks.parsed_deck(inv.deck(held.id)), final)
-        return self._kit(inv, _held_sha(inv, held.id, p["base_sha256"]), restored) if restored else (inv, saved)
 
 
 def _held_sha(inv, deck_id, fallback):
@@ -217,10 +199,10 @@ def _check_kit_rows(inv, pairs, deck_id):
     try:
         rows = accessories.from_sheet(inv.accessories, strict=True).rows_by_id
     except (ValueError, OSError):
-        raise ops_decks.DeckRefused("The accessories could not be checked. Review the player and kit again.",
+        raise ops_decks.DeckRefused("The accessories could not be checked. Review the kit again.",
                                    409, "kit", [deck_id]) from None
     if any(row_id not in rows or rows[row_id]["kind"] != field for field, row_id in pairs):
-        raise ops_decks.DeckRefused("The accessories changed after this player and kit were chosen. "
+        raise ops_decks.DeckRefused("The accessories changed after this kit was chosen. "
                                    "Review them again.", 409, "kit", [deck_id])
 
 
@@ -230,21 +212,18 @@ def reviewed_kit_rows(data, deck, fields, profile):
     if "kit_rows" not in data:
         return frozenset()
     raw = data["kit_rows"]
-    if deck is None or not isinstance(raw, list) or len(raw) > 2 \
-            or not {"player", *ops_decks.KIT_FIELDS}.issubset(fields):
-        raise ApiError(400, "The player, sleeves and deck box could not be verified. Review them together again.")
+    if deck is None or not isinstance(raw, list) or len(raw) > 2:
+        raise ApiError(400, "The chosen sleeves or deck box could not be verified. Review the kit again.")
     _sha(data.get("sha256"))
     pairs = set()
     for row in raw:
         if not isinstance(row, dict) or set(row) != {"field", "id"} or row["field"] not in ops_decks.KIT_FIELDS \
                 or not isinstance(row["id"], str) or not accessories.valid_id(row["id"]) \
                 or row["id"] != fields.get(row["field"]) or any(field == row["field"] for field, _ in pairs):
-            raise ApiError(400, "The player, sleeves and deck box could not be verified. Review them together again.")
+            raise ApiError(400, "The chosen sleeves or deck box could not be verified. Review the kit again.")
         pairs.add((row["field"], row["id"]))
     guard.require(profile, "deck.edit", deck)
-    guard.require(profile, "deck.edit", guard.deck_after(deck, fields))
-    _require_kit_moves(profile, deck, fields)
-    guard.require_kit_choice(profile, guard.deck_after(deck, fields), fields)
+    guard.require_kit_choice(profile, deck, fields)
     try:
         _check_kit_rows(inventory.current(), pairs, deck.deck_id)
     except ops_decks.DeckRefused as error:
@@ -302,12 +281,10 @@ def save_deck(body):
     if not deck.has_decklist:
         raise ApiError(500, f"{deck_id} can't be saved: it has {decks.NO_DECKLIST}")
     draft = drafts._read_draft(data, kind, deck)
-    guard.require(profile, "deck.edit", guard.deck_after(deck, draft.fields))
     reviewed_rows = reviewed_kit_rows(data, deck, draft.fields, profile)
     choosing = guard.accessories_changed(deck, draft.fields)
     if choosing:
-        guard.require_kit_choice(profile, guard.deck_after(deck, draft.fields), draft.fields)
-    _require_kit_moves(profile, deck, draft.fields)
+        guard.require_kit_choice(profile, deck, draft.fields)
     bracket = _rule_warnings(draft, deck)
     if draft.blocks:
         raise _blocks_error(draft.blocks)
@@ -338,15 +315,11 @@ def save_deck(body):
         # A kit only freed (a deck taken apart) is no choice to check: anyone who may edit the deck may.
         # kit.set gives kit only to a building or built deck: an idea made one is saved first.
         building = before.status not in decks.HOLDER_STATUSES and deck.status in decks.HOLDER_STATUSES
-        keeps = before.status in decks.HOLDER_STATUSES and not decks.frees_kit(before.status, deck.status)
-        handoff = keeps and before.player != deck.player \
-            and bool(any(ops_decks.kit_of(before)) or any(ops_decks.kit_of(deck)))
-        known = ({(field, " ".join(value.split())) for field, value in zip(ops_decks.KIT_FIELDS, ops_decks.kit_of(deck))
-                  if value and " ".join(value.split()) in {row.text("id") for row in inventory.current().accessories.rows}}
-                 if handoff else set()) | reviewed_rows
-        op = (_KitThenSave(deck_id, out, sha, kit, guard.accessory_owners(profile) if choosing or handoff or reviewed_rows else None,
-                           building, handoff=handoff, known_rows=known)
-              if kit or handoff or reviewed_rows else inventory.Op("deck.save", {"deck_id": deck_id, "text": out, "base_sha256": sha}))
+        if kit or reviewed_rows:
+            owners = guard.accessory_owners(profile) if choosing or reviewed_rows else None
+            op = _KitThenSave(deck_id, out, sha, kit, owners, building, known_rows=reviewed_rows)
+        else:
+            op = inventory.Op("deck.save", {"deck_id": deck_id, "text": out, "base_sha256": sha})
         after, _ = apply_op(op, profile, f"save {deck.title}", _deck_refused(deck_id, deck.title, profile))
         # As stored: kit.set may place a kit line elsewhere than the page's text did.
         new_sha = _held_sha(after, deck_id, decks.text_sha(out))
@@ -378,45 +351,19 @@ def _with_prose(out, prose, deck, slug, kind, path):
     return text
 
 
-def _require_kit_moves(profile, deck, fields):
-    """A save changing the Played by of a building or built deck that holds Sleeves or a Deck box
-    (and keeps holding them: not taken apart, nor made an idea) hands that
-    kit to the new owner, so it's an accessories change: the profile must see the stored owner's
-    kit (guard.sees_kit; 403 otherwise, without naming it) and may choose it for the new owner
-    (guard.require_kit_choice over the kit the deck keeps)."""
-    from decklab.lib import accessories
-    if "player" not in fields or fields["player"] == deck.player:
-        return
-    if decks.frees_kit(deck.status, fields.get("status") or deck.status):
-        return                          # taken apart or made an idea: its kit is freed, not handed on
-    kit = {key: fields[key] if key in fields else getattr(deck, key, None) for key in accessories.HOLDER_FIELDS}
-    stored = [getattr(deck, key, None) for key in accessories.HOLDER_FIELDS]
-    if not any(stored):
-        return
-    owners = guard.accessory_owners(profile)
-    if not guard.sees_kit({"space": deck.space, "player": deck.player}, owners):
-        raise ApiError(403, "This deck's sleeves and deck box aren't yours to hand on: only their owner can "
-                            "change who plays it while it holds them.", reason=guard.KIT_OWNERSHIP)
-    guard.require_kit_choice(profile, guard.deck_after(deck, fields),
-                             {key: value or "" for key, value in kit.items()})
-
-
 def create_deck(body):
     """POST /api/decks {"profile", "title", "kind" | "from", "space"?, "fields"?, "lists"?}: a new deck.
 
     From scratch ("kind": casual or commander) or "Save as a new deck" from
     any library deck ("from": a product deck, Beginner Box half or pairing;
     the kind follows it). lists holds only "target" (default: the source's
-    list, or empty). fields: archetype, player (default: the profile's
-    plays_as), status (default idea), sleeves and deck_box (a building or
+    list, or empty). fields: archetype, status (default idea), sleeves and deck_box (a building or
     built deck's: an accessory id, or free text) and, for Commander, target_bracket
     (default 2). space (lib/spaces.py) is whose deck it is: "home" or a
     person's space (ApiError 404 for one config.json doesn't list); by
     default the profile's own (drafts._new_space). A member may create only
-    in their own space, or at home Played by them (guard.py: 403). A
-    person's deck has no Played by line (it's theirs by where it lives), so
-    that field is a block there, and its Sleeves and Deck box are its member's
-    own accessories (E8-S25); its table is worked out from their pool, and its id is
+    in the collection they manage. Its sleeves and box come from that collection,
+    its table is worked out from their pool, and its id is
     "<space>/<kind>/<slug>". The slug comes from the title
     (decks.title_slug); one taken by a deck of either kind in the space is
     ApiError 409 with "conflict". The text is decks.new_deck_text with the
@@ -437,7 +384,7 @@ def plan_new_deck(data, profile, notes=None):
     section, instead of create_deck's "Started in Deck Lab ..." line."""
     space = drafts._new_space(data, profile)
     require_sees_space(space, profile)
-    guard.require(profile, "deck.create", {"space": space, "player": None})
+    guard.require(profile, "deck.create", {"space": space})
     _require_cards()
     kind, source, summary = _new_source(data)
     draft = drafts._read_draft(data, kind, source=source, space=space)
@@ -455,18 +402,15 @@ def plan_new_deck(data, profile, notes=None):
                         "device name such as con or aux)", field="title")
     if draft.lists["target"] is None:
         draft.lists["target"] = decks.clean_sections(source)
-    draft.fields = fields = _new_fields(draft, kind, profile, space)
-    guard.require(profile, "deck.create", {"space": space, "player": fields.get("player")})
+    draft.fields = fields = _new_fields(draft, kind)
     if guard.accessories_changed(None, fields):
-        guard.require_kit_choice(profile, {"space": space, "player": fields.get("player")}, fields)
+        guard.require_kit_choice(profile, {"space": space}, fields)
     bracket = _rule_warnings(draft, None)
     if draft.blocks:
         raise _blocks_error(draft.blocks)
     header = [("Format", decks.FORMATS[kind])]
     if fields.get("archetype"):
         header.append(("Archetype", fields["archetype"]))
-    if fields.get("player"):
-        header.append(("Played by", fields["player"]))
     header.append(("Status", fields["status"]))
     if kind == "commander":
         name = _bracket_names().get(fields["target_bracket"])

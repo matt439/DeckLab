@@ -42,7 +42,7 @@ The gap was at home: the home chooser offered `user5`, so anyone on Matt's Wi-Fi
 
 ### The switches
 
-These are PBD's switches (one per owner and thing: `collection`, `decks`, `games`, and each owner's `accessories` at home), worded **Private** / **Public**. With no row a switch is Private. Public grants read-only access to signed-in profiles and visitors on the home network, including those without a chosen profile. Only the owner changes a switch. Either home profile can change the home and shared kit switches, and an individual kit's switch belongs to its owner.
+Each collector controls their space’s collection, decks, games and equipment switches. The home kit switch covers equipment previously assigned to individual home profiles or shared. It starts private. Public grants read-only access to signed-in profiles and trusted home-network visitors. [Current visibility rules](privacy-by-default.md#the-rule)
 
 **A, how fine-grained.** Is it one switch per list (all my decks public), or per deck as well?
 **Decided (Matt, 2026-10-18), as recommended:** one switch per list now, as PBD builds it, with per-deck public as a later `could` (E10-S41). Per-deck is the more natural "show User5 this one deck", but every Forge rule (a matchup is visible only when both sides are) then works per deck instead of per space. That is much more to build and test. It's worth doing only once someone actually wants it.

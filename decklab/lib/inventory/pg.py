@@ -499,6 +499,10 @@ class PgInventory:
         """[DeckRevision] of a deck's history, newest first, without texts (the module docstring)."""
         return self._history(lambda c: pg_decks.revisions(c, deck_id), [])
 
+    def historical_home_kit(self):
+        """Conversion time, proven legacy player IDs and original home readers."""
+        return self._call(pg_decks.historical_home_kit)
+
     def deck_revision(self, deck_id, number):
         """The DeckRevision number of a deck with its text, or None."""
         return self._history(lambda c: pg_decks.revision(c, deck_id, int(number)), None)
@@ -672,6 +676,16 @@ class PgInventory:
                     self._applying.connection = previous
         return self._call(work)
 
+    def accessory_owner_at(self, owner, row_id):
+        """Exclude pre-conversion home keys and personal IDs reused after the recorded change."""
+        from decklab.db import kit_history
+
+        def work(c):
+            return kit_history.read(c, {owner}).scope(owner, row_id) == (owner, owner)
+
+        applying = getattr(self._applying, "connection", None)
+        return work(applying) if applying is not None else self._call(work)
+
     def product_kit_undo_review(self, change_id, owners):
         from . import product_kit_undo, undo_token_delete
         return undo_token_delete.read_review(self, change_id, "home", _take_lock,
@@ -688,19 +702,28 @@ class PgInventory:
         return None if row is None else bytes(row[0])
 
     def accessory_undo_apply(self, change_id, owners, expect, actor, message, reason=..., confirm_restore=..., confirm_stock=..., confirm_owner=..., confirm_kind=..., confirm_record=..., confirm_photo=...):
-        from .accessory_undo import MetadataRestore, source_record, removal_reason, update_action
+        from .accessory_undo import MetadataRestore, original, removal_reason, update_action
         canonical = None
         if any(value is not ... for value in (reason, confirm_restore, confirm_stock, confirm_owner, confirm_kind, confirm_record, confirm_photo)):
             # Audit rows are immutable. Establish complete source ownership before
             # validating the public reason; all mutable facts are rechecked in apply.
-            source = source_record(self.undo_audit(change_id), owners)
+            def preflight(c):
+                previous = getattr(self._applying, "connection", None)
+                self._applying.connection = c
+                try:
+                    return original(self, change_id, owners)
+                finally:
+                    self._applying.connection = previous
+            source = self._call(preflight)
             if reason is not ...:
                 if source["op"] != "INSERT":
                     raise Invalid("Only removing an added accessory takes a removal reason.")
                 canonical = removal_reason(reason)
             if confirm_restore is not ... and (source["op"] != "DELETE" or confirm_restore is not True):
                 raise Invalid("Confirm only the entire historical deleted accessory record.")
-            for value, action in ((confirm_stock, "accessory_stock_update"), (confirm_owner, "accessory_owner_update"),
+            if confirm_owner is not ...:
+                raise Invalid("Accessory Undo cannot change the collection.")
+            for value, action in ((confirm_stock, "accessory_stock_update"),
                                   (confirm_kind, "accessory_kind_update"), (confirm_record, "accessory_record_update"),
                                   (confirm_photo, "accessory_crop_update")):
                 actions = (action, "accessory_photo_record_update") if action in ("accessory_record_update", "accessory_crop_update") else (action,)
@@ -938,7 +961,7 @@ class PgInventory:
                             receipt = op.verify(before, saved, actual)
                         finally:
                             self._applying.connection = previous_verify_connection
-                        if op.plan["action"] in ("accessory_remove", "accessory_add", "accessory_stock_update", "accessory_owner_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_photo_record_update"):
+                        if op.plan["action"] in ("accessory_remove", "accessory_add", "accessory_stock_update", "accessory_kind_update", "accessory_record_update", "accessory_crop_update", "accessory_photo_record_update"):
                             recorded_reason = cur.execute("select reason from audit.change_set where id=%s", (change_set,)).fetchone()
                             if recorded_reason is None or recorded_reason[0] != (op.reason if op.plan["action"] == "accessory_remove" else None):
                                 raise Conflict("The accessory Undo reason could not be confirmed.")

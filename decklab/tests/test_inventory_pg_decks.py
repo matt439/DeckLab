@@ -30,14 +30,14 @@ DECK = support.deck_md("Test", "idea", "Deck\n2 Llanowar Elves (FDN) 227\n58 For
 OTHER = support.deck_md("Other", "building", "Deck\n4 Opt (DOM) 60\n")
 KIT = DECK.replace("- **Status:** idea\n", "- **Status:** built\n- **Sleeves:** a-sleeves\n")
 ACCESSORIES = ("id,kind,owner,brand,name,colour,quantity,capacity,image,crop,link,image_source,notes\n"
-               "a-sleeves,sleeves,matt,DS,Matte,red,100,,a-sleeves.jpg,,,,\n"
-               "b-box,deck_box,shared,UG,Boulder,black,2,100,,,,,\n")
+               "a-sleeves,sleeves,home,DS,Matte,red,100,,a-sleeves.jpg,,,,\n"
+               "b-box,deck_box,home,UG,Boulder,black,2,100,,,,,\n")
 PICTURE = b"\x89PNG\r\n\x1a\n" + bytes(range(256))
 
 
 def _mat(inv, content=b"mat\r\n"):
     rows = [r.as_dict() for r in inv.accessories.rows] + [
-        {"id": "c-mat", "kind": "playmat", "owner": "user1", "name": "Mat", "quantity": "1", "image": "c-mat.png"}]
+        {"id": "c-mat", "kind": "playmat", "owner": "home", "name": "Mat", "quantity": "1", "image": "c-mat.png"}]
     return inv.with_accessories(rows).with_image("c-mat.png", content), Summary("add a mat")
 
 
@@ -215,7 +215,7 @@ class DecksPartTests(_Db):
         self.assertEqual(refused.exception.reason, "kit")       # only kit.set changes the kit
         after, _ = self.apply(backend, "test.kit")
         self.assertEqual(self.rows("select kit_version, status, title, played_by from deck where id = 'casual/test'"),
-                         [(1, "built", "Test", "either")])
+                         [(1, "built", "Test", "")])
         before_row, after_row = self.rows("select before, after from audit.row_change where table_name = 'deck' "
                                           "order by id desc limit 1")[0]
         self.assertTrue(state_rules.kit_changed({"table": "deck", "op": "UPDATE", "before": before_row,

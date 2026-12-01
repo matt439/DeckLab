@@ -170,11 +170,11 @@ class ProductApiTests:
 
     def test_product_preview_keeps_writer_listener_and_exact_revision_guards(self):
         preview = self.preview()
-        for identity, viewer, writer in (({"profile": "user1", "remote": True}, None, "user1"),
-                                         (None, "matt", "matt")):
+        for identity, viewer, writer, status in (({"profile": "user1", "remote": True}, None, "user1", 403),
+                                                 (None, "matt", "matt", 409)):
             with access.using(identity), access.viewing(viewer), self.assertRaises(ApiError) as caught:
                 self.save(preview["preview"], profile=writer)
-            self.assertEqual(caught.exception.status, 409)
+            self.assertEqual(caught.exception.status, status)
         self.save(self.preview(values={"notes": "Newer correction"})["preview"])
         with self.assertRaises(ApiError) as caught:
             self.save(preview["preview"])

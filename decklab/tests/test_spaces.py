@@ -174,8 +174,8 @@ class PersonDeckTests(SpaceTestCase):
         summaries = {s["id"]: s for s in decks.list_decks()}
         self.assertEqual(summaries["casual/home-deck"]["space"], "home")
         user2 = summaries["user2/casual/elves"]
-        self.assertEqual((user2["space"], user2["title"], user2["player"], user2["status"]),
-                         ("user2", "User2's Elves", None, "built"))
+        self.assertEqual((user2["space"], user2["title"], user2["status"]),
+                         ("user2", "User2's Elves", "built"))
         self.assertEqual(user2["source"], "user2/casual/elves")      # messages name it by its id
         self.assertEqual(decks.load_deck("user2/casual/elves")["Deck"][0].name, "Llanowar Elves")
         self.assertEqual(decks.find_summary("user2/casual/elves")["title"], "User2's Elves")

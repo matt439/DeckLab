@@ -94,7 +94,7 @@ def _review(item, parsed, profile, editable, selected_sections):
         result["build_scope"] = item["build_scope"]
         result["returns"] = item["returns"]
     if not guard.sees_kit(parsed, guard.accessory_owners(profile)):
-        result["kit_why_not"] = "Only this deck's owner can choose its sleeves and deck box."
+        result["kit_why_not"] = "Only the collection account can choose this deck's sleeves and box."
         return result
     result["owner"] = guard.holder_owner(parsed)
     if not editable:
@@ -263,7 +263,6 @@ def _texts(plan, profile, kit=None, chosen=None):
         elif parsed.built_version is not None:
             fields["built_version"] = None
         draft = drafts._read_draft({"fields": fields}, stored.kind, parsed)
-        guard.require(profile, "deck.edit", guard.deck_after(parsed, draft.fields))
         if draft.blocks:
             raise drafts._blocks_error(draft.blocks)
         decks.apply_edit(parsed, None, None, draft.fields, saving._today(), drafts._bracket_names())

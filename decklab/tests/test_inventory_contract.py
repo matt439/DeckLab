@@ -51,7 +51,7 @@ from pathlib import Path, PurePosixPath
 from unittest import mock
 
 from decklab.tests import golden_dump as gate
-from decklab.lib import cards, config, inventory
+from decklab.lib import cards, config, inventory, profiles
 from decklab.lib.inventory import files, model, paths, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.lib.inventory.model import Component, Order, Sheet, StatusRow
@@ -66,13 +66,13 @@ STATUS_HEADER = ",".join(rules.STATUS_FIELDS) + "\n"
 WATCH_HEADER = ",".join(model.QUEUE_FIELDS) + "\n"
 # The fixture profiles synced into each throwaway database before an import (no foreign key
 # needs them, but write_model refuses a space the database doesn't have, as the import did).
-FIXTURE_PROFILES = [
+FIXTURE_PROFILES = profiles.parse([
     {"id": "matt", "name": "Matt", "role": "admin", "space": "home", "plays_as": "user", "emails": []},
     {"id": "user1", "name": "User1", "role": "admin", "space": "home", "plays_as": "wife", "emails": []},
     {"id": "user2", "name": "User2", "role": "member", "space": "user2", "plays_as": None, "emails": []},
     {"id": "user3", "name": "User3", "role": "member", "space": "user3", "plays_as": None, "emails": []},
     {"id": "user4", "name": "User4", "role": "member", "space": "user4", "plays_as": None, "emails": []},
-]
+])
 
 
 # ------------------------------------------------------------------ the fixture adapter
@@ -255,9 +255,9 @@ def built_decks_and_kits(t):
     t.beginner_box()
     t.write("products/status.csv", STATUS_HEADER + "fdn-beginner-box.csv,owned,yes,black-sleeves,shared-box,,\n"
                                                    "lost-precon.csv,owned,yes,,,,\n")
-    t.write("accessories.csv", ACCESSORIES_HEADER + "black-sleeves,sleeves,shared,,Matte,black,100,,,,,,\n"
-                                                    "red-sleeves,sleeves,matt,,Matte,red,60,,,,,,\n"
-                                                    "shared-box,deck_box,shared,,Box,grey,2,100,,,,,\n")
+    t.write("accessories.csv", ACCESSORIES_HEADER + "black-sleeves,sleeves,home,,Matte,black,100,,,,,,\n"
+                                                    "red-sleeves,sleeves,home,,Matte,red,60,,,,,,\n"
+                                                    "shared-box,deck_box,home,,Box,grey,2,100,,,,,\n")
     t.write("decks/casual/elves.md", "# Elves\n\n- **Format:** Casual 60-card, 1v1\n- **Played by:** user\n"
                                      "- **Status:** built\n- **Sleeves:** red-sleeves\n- **Deck box:** shared-box\n\n"
                                      "## Decklist\n\n```\nDeck\n2 Llanowar Elves (FDN) 227\n1 Elvish Mystic\n"
@@ -320,7 +320,9 @@ def golden_path(name, adapted=False):
 def load_golden(name, adapted=False):
     """A golden as recorded, normalised (as every dump compared with it is) by gate_p4.EXPECTED_P4:
     the differences phase 4 makes on purpose (no git, deck ids, hidden inventory)."""
+    from decklab.tests import golden_packing
     expected = expected_p4(json.loads(golden_path(name, adapted).read_text(encoding="utf-8")))
+    golden_packing.collection_ownership(expected)
     for view in [expected, *(expected.get("by_viewer") or {}).values()]:
         for page in (view.get("deck_view") or {}).values():
             if not isinstance(page, dict):

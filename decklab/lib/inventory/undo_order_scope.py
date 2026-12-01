@@ -37,7 +37,7 @@ def context(inv):
         try:
             # Existing privacy projection rebuilds the header without kit fields,
             # so adding/removing hidden kit never shifts the intrinsic text hash.
-            value = change_signal._deck(record, own=True, readers=frozenset(), home_players={})["value"]
+            value = change_signal._deck(record, own=True, readers=frozenset())["value"]
         except change_signal.Unverified:
             value = "unavailable"     # no raw parse error or private text fallback
         decks.append((record.id, value))

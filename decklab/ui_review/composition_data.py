@@ -35,7 +35,6 @@ def seed(fixture, casual_text):
 
 - **Format:** Commander, 1v1
 - **Archetype:** Elf mana and creatures
-- **Played by:** user
 - **Status:** built
 
 ## Decklist
@@ -77,7 +76,6 @@ Cast Overrun when the board can make good use of it. Keep the table's interactio
     empty = """# An unfinished idea
 
 - **Format:** Casual 60-card, 1v1
-- **Played by:** user
 - **Status:** idea
 
 ## Decklist

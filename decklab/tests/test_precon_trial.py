@@ -161,10 +161,10 @@ class StartTrialTests(TrialApiTestCase):
         with self.as_("user2"):
             self.assertEqual(deck_page.deck_view(made["id"])["summary"]["trial"], "BigElves_TST")
 
-    def test_a_home_member_at_home_and_a_title(self):
-        made = self.start("user1", "home", title="Her Trial")
-        self.assertEqual(made["id"], "casual/her-trial")
-        self.assertIn("- **Played by:** wife", self.deck_text(made["id"]))
+    def test_home_collector_starts_a_trial_with_a_title(self):
+        made = self.start("matt", "home", title="Elves Trial")
+        self.assertEqual(made["id"], "casual/elves-trial")
+        self.assertNotIn("Played by", self.deck_text(made["id"]))
 
     def test_a_second_trial_is_409_with_the_existing_one(self):
         made = self.start()
@@ -184,7 +184,7 @@ class StartTrialTests(TrialApiTestCase):
         self.assertEqual(error.extra["conflict"]["id"], "user2/casual/big-elves")
 
     def test_refused_as_creating_a_deck_is(self):
-        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2")):
+        for profile, space in (("user2", "user3"), ("user2", "home"), ("matt", "user2"), ("user1", "home")):
             with self.subTest(profile=profile, space=space):
                 before = self.writes_made()
                 error = self.assertApiError(403, self.start, profile, space)
@@ -237,7 +237,7 @@ class KeepTrialTests(TrialApiTestCase):
         self.assertApiError(404, self.keep, made["id"], made["sha256"], "user3")
         self.assertApiError(400, self.keep, made["id"], "short")
         self.assertEqual(self.writes_made(), before)
-        home = self.start("matt", "home")            # Played by user: Matt's
+        home = self.start("matt", "home")
         self.assertApiError(403, self.keep, home["id"], home["sha256"], "user1")
 
 

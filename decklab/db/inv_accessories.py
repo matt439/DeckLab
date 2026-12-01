@@ -17,7 +17,7 @@ before there are any), which add, edit and remove need as --expect (at least its
 characters): a change is refused when the list changed since that listing. show prints one row
 with what holds it; check is python -m decklab.lib.accessories --check's report.
 
-The row options are --kind, --owner (a home profile's id or shared; shared by default),
+The row options are --kind, --space (the collection for an add, home by default),
 --brand, --name, --colour, --quantity, --capacity, --crop, --link, --image-source and --notes;
 an edit keeps every column it isn't given, and "" clears one. A new row's id is made
 from its brand, name and colour (accessories.new_id) and never changes. The writes are the
@@ -39,7 +39,7 @@ from decklab.db import cli_actor
 
 MIN_EXPECT = 12                     # characters of the list's sha --expect needs at least
 # The row options: (flag, column).
-ROW_OPTIONS = (("--kind", "kind"), ("--owner", "owner"), ("--brand", "brand"), ("--name", "name"),
+ROW_OPTIONS = (("--kind", "kind"), ("--brand", "brand"), ("--name", "name"),
                ("--colour", "colour"), ("--quantity", "quantity"), ("--capacity", "capacity"),
                ("--crop", "crop"), ("--link", "link"), ("--image-source", "image_source"),
                ("--notes", "notes"))
@@ -58,6 +58,7 @@ def register(sub):
     sp.add_argument("id", help="the accessory's id")
     actions.add_parser("check", help="Report the rules the accessories break (accessories --check).")
     sp = actions.add_parser("add", help="Add an accessory.")
+    sp.add_argument("--space", default="home", help="the collection receiving this accessory")
     _row_options(sp, required=("--kind", "--name"))
     _write_options(sp)
     sp = actions.add_parser("edit", help="Change an accessory (the columns given; the rest stay).")
@@ -218,7 +219,7 @@ def _write(args, actor):
                 return 1
             row = dict(base)
         else:
-            given = {"owner": accessories.SHARED, "quantity": "1", **given}
+            given = {"owner": args.space, "quantity": "1", **given}
             row = {key: "" for key in accessories.FIELDS}
         row.update(given)
         if args.action == "add":

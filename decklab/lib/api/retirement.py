@@ -1,4 +1,4 @@
-"""Guarded retirement and exact restoration of unbuilt saved decks.
+"""Guarded retirement and restoration of unbuilt saved decks.
 
 Retirement uses deck.delete; restoration uses deck.create, so the database keeps
 the same id's complete A/M/D history and existing matchup identities.
@@ -125,6 +125,7 @@ class _Restore:
         if inv.deck(p["deck_id"]) is not None:
             raise inventory.Conflict("This deck id is already in use. Nothing was restored.")
         from decklab.lib import decks
+        from decklab.lib.decks.deckfile import without_player_header
         space, kind, slug = decks.split_id(p["deck_id"])
         parsed = decks.parse_deck(p["text"].encode("utf-8"), slug, kind, None, space)
         guard.require(self.profile, "deck.edit", parsed)
@@ -132,7 +133,8 @@ class _Restore:
         why = _physical(parsed)
         if why:
             raise ApiError(409, why)
-        return inventory.Op("deck.create", {"space": space, "kind": kind, "slug": slug, "text": p["text"],
+        return inventory.Op("deck.create", {"space": space, "kind": kind, "slug": slug,
+                                             "text": without_player_header(p["text"]),
                                              "owners": guard.accessory_owners(self.profile)}).run(inv)
 
 

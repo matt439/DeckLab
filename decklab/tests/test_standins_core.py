@@ -262,8 +262,8 @@ class InstalledStandInTests(StandInCase):
         profile_path = self.magic.parent / "config.json"
         profile_path.write_text(json.dumps({"profiles": PROFILES}), encoding="utf-8")
         self.write("accessories.csv", ",".join(accessories.FIELDS) + "\n"
-                   "sleeves,sleeves,shared,DS,Matte,blue,100,,,,,,\n"
-                   "box,deck_box,shared,UG,Boulder,black,1,100,,,,,\n")
+                   "sleeves,sleeves,home,DS,Matte,blue,100,,,,,,\n"
+                   "box,deck_box,home,UG,Boulder,black,1,100,,,,,\n")
         with mock.patch.object(settings, "_config_profiles", return_value=PROFILES), \
                 mock.patch.object(config, "CONFIG_FILE", profile_path):
             for keep_target in (False, True):

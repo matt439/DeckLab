@@ -49,7 +49,13 @@ def _owner(space, data=None):
     if data is not None and _writer(data)["id"] != profile["id"]:
         raise ApiError(403, "You can only change your own collection batches.")
     space = space_param(space)
-    guard.require_space_write(profile, "collection.edit", space)
+    if data is None:
+        # Recovery reads are keyed by both the original profile and its space in
+        # PostgreSQL. A former collector can still read its own draft/receipt.
+        if space != (profile.get("space") or "home"):
+            raise ApiError(403, OWN_ONLY)
+    else:
+        guard.require_space_write(profile, "collection.edit", space)
     return profile, space
 
 

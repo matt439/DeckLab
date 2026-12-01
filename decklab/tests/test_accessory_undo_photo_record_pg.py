@@ -74,17 +74,17 @@ class AccessoryPhotoRecordPgTests(db_support.DbTestCase):
         self.assertEqual(self.backend.undo_audit(cid), source)
         self.assert_other_data(before, snapshot)
 
-    def test_unused_kind_owner_count_details_and_crop_reverse_as_a_whole(self):
+    def test_unused_kind_count_details_and_crop_reverse_as_a_whole(self):
         deck = self.fresh().deck("casual/fixture")
         inventory.apply(Op("kit.set", {"holders": [{"id": deck.id, "expected": deck.sha256}],
             "changes": [{"holder": deck.id, "field": "sleeves", "value": None}], "owners": crop_pg.fixture.OWNERS}),
             crop_pg.ACTOR, "Clear disposable accessory kit")
-        self.edit({"kind": "deck_box", "owner": "shared", "quantity": "2", "capacity": "100", "crop": "0,0,1,1"})
-        cid = self.edit({"kind": "playmat", "owner": "matt", "quantity": "0", "capacity": "", "crop": "0.1,0.1,0.8,0.8",
+        self.edit({"kind": "deck_box", "quantity": "2", "capacity": "100", "crop": "0,0,1,1"})
+        cid = self.edit({"kind": "playmat", "quantity": "0", "capacity": "", "crop": "0.1,0.1,0.8,0.8",
                          "notes": "Corrected record", "link": "https://example.com/record"})
         before, snapshot = self.persisted(), self.fresh()
         preview = api.accessory_undo_view(cid)
-        self.assertEqual((preview["restored"]["kind"], preview["restored"]["owner"], preview["restored"]["quantity"]), ("deck_box", "shared", "2"))
+        self.assertEqual((preview["restored"]["kind"], preview["restored"]["owner"], preview["restored"]["quantity"]), ("deck_box", "home", "2"))
         self.apply(cid, preview, confirm_photo=True, confirm_record=True)
         self.assert_other_data(before, snapshot)
 
@@ -97,7 +97,7 @@ class AccessoryPhotoRecordPgTests(db_support.DbTestCase):
                 self.apply(cid, preview, **options)
             self.assertEqual(error.exception.status, 400)
             self.assertEqual(self.persisted(), before)
-        with access.using({"profile": "user1", "email": "user1@example.com", "remote": True}), \
+        with access.using({"profile": "user2", "email": "user2@example.com", "remote": True}), \
                 mock.patch.object(self.backend, "accessory_undo_photo", side_effect=AssertionError("Hidden photo")):
             with self.assertRaises(api.ApiError) as hidden:
                 api.accessory_undo_view(cid)

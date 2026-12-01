@@ -100,11 +100,11 @@ class ShoppingQueueInteractionTests(unittest.TestCase):
     def test_only_authorized_viewers_with_revision_can_move(self):
         self.run_queue_js("""
           apiWrite = async () => {throw new Error("Must not write");};
-          for (const may of [{admin: false, orders: false}, {admin: false, orders: true}, {admin: true, orders: false}]) {
+          for (const may of [{admin: false, orders: false}, {admin: false, orders: true}, {admin: true, orders: false}, {admin: true, orders: true}]) {
             clear(main);
             state.may = may;
             drawShopping(queueData([queueRow(1), queueRow(2, {state: "long_term"})]));
-            assert.equal(main.querySelectorAll(".shop-category-move").length, may.admin || may.orders ? 2 : 0);
+            assert.equal(main.querySelectorAll(".shop-category-move").length, may.orders ? 2 : 0);
             assert.equal(main.querySelector("#shop-to-buy").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-long-term").closest("section").querySelectorAll(".card-row").length, 1);
             assert.equal(main.querySelector("#shop-by-shop").closest("section").querySelectorAll(".shop-category-move").length, 0);

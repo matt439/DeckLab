@@ -16,7 +16,7 @@ class AccessoryQuantityUndoTests(unittest.TestCase):
         self.addCleanup(inventory.use(self.store))
         self.seed()
 
-    def seed(self, current="100", historical="40", *, kind="sleeves", owner="matt", mixed=False):
+    def seed(self, current="100", historical="40", *, kind="sleeves", owner="home", mixed=False):
         new = support.row(kind=kind, owner=owner, quantity=current, capacity="100" if kind == "deck_box" else "")
         old = {**new, "quantity": historical}
         if mixed:
@@ -90,7 +90,10 @@ class AccessoryQuantityUndoTests(unittest.TestCase):
             self.seed()
             self.source()["before"][field] = value
             with self.subTest(field=field):
-                if field in ("kind", "owner"):
+                if field == "owner":
+                    with self.assertRaises(undo.UndoMissing):
+                        self.review()
+                elif field == "kind":
                     with self.assertRaises(undo.UndoConflict):
                         self.review()  # Combined corrections require the held row to be unused.
                     deck = self.store.snapshot.deck("casual/fixture")
@@ -115,9 +118,9 @@ class AccessoryQuantityUndoTests(unittest.TestCase):
             elif mode == "duplicate":
                 self.store.audit[support.CHANGE_ID].append(copy.deepcopy(source))
             else:
-                source["before"].update(owner="user1", name="Private fixture", quantity=object())
+                source["before"].update(owner="user3", name="Private fixture", quantity=object())
                 if mode == "hidden":
-                    source["after"]["owner"] = "user1"
+                    source["after"]["owner"] = "user3"
             with self.subTest(mode=mode), mock.patch.object(undo, "raw_row", side_effect=AssertionError("No raw proof")), \
                     self.assertRaises(undo.UndoMissing):
                 self.review()

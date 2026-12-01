@@ -25,6 +25,8 @@ SIMULATION_FILES = ("java", "forge")     # the optional checks optional_files_st
 CONFIG_WARNINGS = MappingProxyType({
     "config_unknown_role": ("One or more profiles have an unknown role and are treated as members.",
                             "Use admin or member for each role in decklab/config.json."),
+    "config_home_collector": ("Home collection edits are unavailable until one collector can be identified.",
+                              "Check every profile entry and designate one home admin in decklab/config.json."),
     "config_no_admin": ("No usable admin profile is configured.",
                         "Choose an intended admin locally in decklab/config.json before using admin settings."),
 })

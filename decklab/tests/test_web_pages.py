@@ -87,7 +87,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("sourceLink(", _function(script, "accLink"))
         # Writes stay tied to the page and person that started them.
         self.assertIn("view.token === routeToken", _function(script, "accessoriesActive"))
-        self.assertIn("state.profile.id === view.profile", _function(script, "accessoriesActive"))
+        self.assertIn("state.profile?.id === view.profile", _function(script, "accessoriesActive"))
         css = _text("accessories.css")
         for width in ("600px", "1600px"):
             self.assertIn(f"@media (min-width: {width})", css)

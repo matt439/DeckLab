@@ -408,21 +408,6 @@ class EditorPanesUiTests(unittest.TestCase):
           assert.equal(stored.get(oldKey),raw);assert.equal(requests.length,1);
         ''')
 
-    def test_actual_new_deck_space_choice_keeps_current_panes_live_and_rejects_old_deferred_scope(self):
-        self.run_js(r'''
-          createTargets=()=>[{space:'home',player:'wife'},{space:'other'}];
-          startEditor({mode:'new',kind:'casual',restoreDraft:false});const ed=editor,ctx=ed.dom.panes,ac=ed.ac;
-          const beforeSpace=ed.space,other=beforeSpace==='home'?'other':'home';
-          let moved=0;ctx.search.box={top:0,bottom:830,height:830,left:0,right:500};
-          ed.dom.bar.box={top:760,bottom:830,height:70,left:0,right:1000};ac.input.box={top:800,bottom:832,height:32,left:10,right:400};
-          window.scrollBy=()=>moved++;ac.input.focus();revealEditorPaneFocus(ctx,ac.input);const before=moved;
-          const choice=main.querySelector(`[data-space="${other}"]`);assert(choice);choice.click();assert.equal(ed.space,other);
-          assert.equal(ed.ac,ac);assert.equal(ed.dom.panes,ctx);flushTimers();assert.equal(moved,before);
-          width(false);setSide('stats');assert(shown('stats'));ctx.buttons.add.button.click();
-          assert(shown('add'));focusSearch();assert.equal(document.activeElement,ac.input);
-          assert.equal(editorSearchScope(ac),JSON.stringify([ed.id,ed.version,other]));
-        ''')
-
     def test_reveal_remeasures_clamped_local_scroll_then_uses_actual_viewport_and_bar(self):
         self.run_js(r'''
           const ed=full(),ctx=ed.dom.panes,target=ed.ac.input;let doc=0,local=0,moves=0;

@@ -30,7 +30,7 @@ def mat(owner, name, quantity=1):
 class TakeAlongProjectionTests(unittest.TestCase):
     def project(self, participants=None, counters=None, inv=None):
         plan = {"decks": [built()] if participants is None else participants, "counters": counters or {}}
-        with mock.patch.object(takealong.guard, "accessory_owners", return_value={"matt", "shared"}):
+        with mock.patch.object(takealong.guard, "accessory_owners", return_value={"home"}):
             return takealong.project(plan, inv or accessories.Inventory())
 
     def test_built_details_are_visible_printing_specific_and_read_only(self):
@@ -72,8 +72,8 @@ class TakeAlongProjectionTests(unittest.TestCase):
         self.assertIn("Token cards: None recorded", text)
 
     def test_only_own_and_shared_positive_playmats_are_reminders(self):
-        rows = [mat("matt", "My mat"), mat("shared", "Shared mat"), mat("user1", "Another public mat"),
-                mat("user2", "Member mat"), mat("matt", "Used up mat", 0)]
+        rows = [mat("home", "My mat"), mat("home", "Shared mat"), mat("user1", "Another public mat"),
+                mat("user2", "Member mat"), mat("home", "Used up mat", 0)]
         inv = accessories.Inventory(rows_by_id={str(index): row for index, row in enumerate(rows)})
         result = self.project(inv=inv)
         self.assertEqual(result["playmats"], ["My mat", "Shared mat"])

@@ -272,6 +272,13 @@ class StopBeforeBackupTests(unittest.TestCase):
                       "applied only added things", text)
         self.assertIn("the database is newer than the code", text)
 
+    def test_returning_to_code_before_the_home_conversion_needs_the_pre_update_backup(self):
+        _, done, _ = self.run_update(pending=[{"name": "home_collection"}], done={"pulled"})
+        text = update.way_back("0123456789abcdef", done)
+        self.assertIn("Migration 0033 converts existing home equipment and deck records", text)
+        self.assertIn("restore the pre-update backup", text)
+        self.assertNotIn("Going back to the code alone", text)
+
     def test_a_failed_stop_backs_up_nothing(self):
         steps, done, raised = self.run_update(fail=self.STOP)
         self.assertIsNotNone(raised)

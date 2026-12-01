@@ -46,14 +46,8 @@ carry a fixed reason for guidance after the refusal, without any record or ident
 
 The routes and what each checks:
 
-    POST /api/decks                               deck.create {"space", "player"}; require_kit_choice
-                                                  too when it sets Sleeves or Deck box
-    POST /api/deck/save                           deck.edit on the deck as stored and as saved;
-                                                  require_kit_choice too when Sleeves or Deck box
-                                                  change (accessories_changed), or when Played by
-                                                  changes on a building or built deck holding them (the
-                                                  stored owner's kit must be the profile's to see,
-                                                  saving._require_kit_moves)
+    POST /api/decks                               deck.create on the space; require_kit_choice when setting kit
+    POST /api/deck/save                           deck.edit on the stored deck; require_kit_choice for a kit change
     POST /api/deck/cover                          deck.edit on the deck as stored (as a save of its text)
     POST /api/deck/considering                    as /api/deck/save (it is one): deck.edit on the deck as stored
     POST /api/deck/draft                          the viewer's own draft only (the body's profile must be the
@@ -100,11 +94,8 @@ The routes and what each checks:
     POST /api/precons/trial                       the same (E3-S39: a trial deck of the precon)
     POST /api/precons/trial/keep                  deck.edit on the trial deck (a hidden one: 404)
 
-A space's collection and tokens are changed only by its own profiles: an
-admin only his own space's, a home member (User1) home's as Matt can
-(E10-S29, E10-S43). The same goes for every deck write: an admin changes
-every deck of his own space and none of another's. Matt asks Claude for
-upkeep in another space; the command line writes every space.
+Each collection account edits the decks, inventory and tokens in its space.
+The operator command line handles requested upkeep in another space.
     POST /api/profiles/<id>/wishlist              wishlist.edit on <id>
     PUT  /api/profiles/<id>/settings              settings.edit on <id>, for the viewer (the body
                                                   names no profile: the login, or the header)
@@ -136,27 +127,9 @@ GET /api/commander-night and its optional home Commander-deck projection use
 permissions.sees_commander_night: home viewers only, even when another space's
 viewer is an admin. The table's Activity rows and mixed-change words follow it.
 
-One rule is about reading (permissions.accessory_owners): each accessory
-is seen only by its owner, a shared one by every home profile, and a
-person with their own space (User2, User3, User4) sees only their own
-(E8-S25), never the shared ones. The
-viewer is the tunnel login's profile, or on the home network the profile
-the page's chooser names in access.VIEWER_HEADER (none named: everything for
-a script, none for anyone else). A deck's sleeves and deck box are seen only by those who
-see its owner's (sees_kit: the profile whose plays_as is its Played by, or
-shared for "either" decks and products), so another's deck shows no kit;
-everywhere else, holders the viewer can't see are named only as "one of
-User1's decks" (accessories.hidden_title). GET /api/accessories and
-/accessory-img/ answer 403 (require_sees_accessories), and the answers that
-carry them leave them out (hide_kit and the like): the library and deck page
-(summary sleeves, deck_box, kit, holder_sha256 None; no kit warnings or
-info), the editor (fields and field_text of Sleeves and Deck box None, not
-in editable_fields, no other_sleeves or accessory rows, also in a save's or
-create's "deck"), a deck's history revision, "Try a change" (no sleeve
-warnings) and the packing plan (sleeves, kit, sleeves_need None). Such a
-visitor can't save a deck that has those lines (another kit owner's
-decks), and the editor only sends
-changed fields, so leaving them out can't clear them.
+The collector can change the kit in their collection. Public collection kit grants read
+access to the catalog and pictures. Reading a deck's own kit also requires that deck to
+be visible. Routes use accessory_owners for writes and accessory_readers for reads.
 
 A second rule is about reading wishlists (permissions.sees_wishlist): a
 wishlist is seen only by its owner, the viewer found as above. GET
@@ -231,7 +204,7 @@ only), and the inventory's rows of the spaces it
 sees (the third rule: home's collection, tokens, orders, products and
 watchlist for a home profile, a person's own collection, tokens and
 imports for that person; at most activity.ROW_CAP listed per change), and
-the deck rows of those spaces (id, title, status, Played by); an accessory
+the deck rows of those spaces (id, title and status); an accessory
 row is seen only by whoever sees that owner's accessories (the first rule,
 admins too), and a change with any accessory row or kit change shows its
 message and reason only to whoever made it. Settings rows of a profile config.json doesn't
@@ -296,9 +269,6 @@ from decklab.lib import access, permissions
 
 from .common import ApiError
 
-KIT_OWNERSHIP = "kit_ownership"
-
-
 def local():
     """True for a request on the home network (or outside any request): "not
     through the tunnel", which viewer() and the audit trail's "via" ask. It
@@ -347,18 +317,10 @@ def writer(data, action, target=None):
     return profile
 
 
-def deck_after(deck, fields):
-    """A deck file as a save of these header fields leaves it, for deck.edit:
-    {"space", "player"} (a member can't hand their deck to someone else by
-    changing its Played by)."""
-    return {"space": deck.space, "player": fields["player"] if "player" in fields else deck.player}
-
-
 def accessories_changed(deck, fields):
     """True when a save of these header fields changes a deck's Sleeves or
     Deck box (deck: the DeckFile as it is on disk, None for a new deck), so
-    the save needs accessories.edit as well: a member may edit their deck
-    but not hand out the home's sleeves and boxes. Taking a built deck apart
+    the save needs accessories.edit as well: the kit must belong to the same collection. Taking a built deck apart
     (status built -> building or idea), or making a building deck an idea,
     clears both, and that alone doesn't count: it frees them rather than
     choosing them."""
@@ -409,26 +371,17 @@ def accessory_readers(profile=False):
             profile = viewer()
         except ApiError:
             return frozenset()
-    return permissions.accessory_readers(profile, script=script(), public=public_owners("accessories"))
+    return permissions.accessory_readers(profile, script=script(), public=public_spaces("accessories"))
 
 
 def require_kit_choice(profile, deck, fields):
-    """For a deck save that changes Sleeves or Deck box (accessories_changed):
-    accessories.edit, the deck's owner's accessories must be the profile's
-    to choose (sees_kit), and each id chosen must be one it sees that the
-    deck may take (its owner's or shared). Older free text isn't checked.
-    ApiError 403 or 400 otherwise. deck: {"space", "player"} as saved."""
+    """A deck save can choose only kit belonging to its collection. Preserve older free text."""
     from decklab.lib import accessories
     require(profile, "accessories.edit")
     owners = accessory_owners(profile)
     owner = holder_owner(deck)
-    if profile and (permissions._get(deck, "space") or "home") != permissions._space_of(profile):
-        # Another space's deck (E8-S25: every space has kit owners now): an ordinary refusal naming
-        # nobody, never the private-owner one, which belongs to home's own kit owners.
-        raise ApiError(403, permissions.ACCESSORIES_PRIVATE)
     if owner is None or not accessories.visible(owner, owners):
-        raise ApiError(403, f"This deck's sleeves and deck box are {accessories.owner_name(owner)}'s to choose.",
-                       reason=KIT_OWNERSHIP)
+        raise ApiError(403, permissions.ACCESSORIES_PRIVATE)
     inv = None
     for key in accessories.HOLDER_FIELDS:
         value = fields.get(key)
@@ -456,29 +409,9 @@ def sees_accessories():
 
 
 def holder_owner(target):
-    """The owner of a holder's accessories: a deck (a library summary or a
-    DeckFile; a product deck's is its product's) or a holder id. SHARED for
-    a product, pairing or "either" deck, the profile whose plays_as is a
-    home deck's Played by, and for a deck in a person's space that space's
-    owner (E8-S25: accessories.space_owner, the member themselves)."""
-    from decklab.lib import accessories, spaces
-    deck_id = target if isinstance(target, str) else permissions._get(target, "id")
-    if isinstance(deck_id, str) and deck_id.startswith(("product/", "pairing/")):
-        return accessories.SHARED
-    space = (spaces.space_of(target) if isinstance(target, str) else permissions._get(target, "space")) or "home"
-    if space != "home":
-        return accessories.space_owner(space)
-    if isinstance(target, str):
-        summary = _summary(target)
-        player = summary.get("player") if summary else None
-    else:
-        player = permissions._get(target, "player")
-    return accessories.player_owner(player)
-
-
-def _summary(deck_id):
-    from decklab.lib import decks
-    return decks.find_summary(deck_id)
+    """The collection whose sleeves or box can be assigned to this holder."""
+    _, space = _target_deck(target)
+    return space
 
 
 def sees_kit(target, owners=False):
@@ -536,7 +469,8 @@ def public_owners(thing):
 def public_spaces(thing):
     """Configured spaces with that Public switch; orphan rows confer no read rights."""
     from decklab.lib import spaces
-    return public_owners(thing) & frozenset(spaces.space_ids())
+    published = public_owners(thing)
+    return published & frozenset(spaces.space_ids()) if published else published
 
 
 def public_deck_spaces():

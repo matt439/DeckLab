@@ -58,9 +58,6 @@ BULK_DATES = {"default_cards": "2026-09-28T21:05:39.249+00:00",
 CONFIG = {"profiles": [
     {"id": "matt", "name": "Matt", "plays_as": "user"},
     {"id": "user1", "name": "User1", "plays_as": "wife"},
-    {"id": "../evil", "name": "Evil", "plays_as": "user"},      # skipped: bad id
-    {"id": "guest", "name": "Guest", "plays_as": "nobody"},     # skipped: bad plays_as
-    {"id": "matt", "name": "Matt again", "plays_as": "user"},   # skipped: repeated id
 ]}
 
 GRUUL = """# Gruul Test
@@ -770,9 +767,15 @@ class ProfileTests(ApiTestCase):
     def test_profiles_come_from_config_skipping_bad_entries(self):
         # No profile names a role, so it's an older config: everyone is an admin, at home, and no one
         # is named as the admin to ask (E10-S38).
+        invalid = [
+            {"id": "../evil", "name": "Invalid", "plays_as": "user"},
+            {"id": "guest", "name": "Guest", "plays_as": "nobody"},
+            {"id": "matt", "name": "Matt again", "plays_as": "user"},
+        ]
+        _write(self.box.root / "config.json", json.dumps({"profiles": CONFIG["profiles"] + invalid}))
         self.assertEqual(api.profiles(), {"profiles": [
-            {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home"},
-            {"id": "user1", "name": "User1", "plays_as": "wife", "role": "admin", "space": "home"}], "admins": []})
+            {"id": "matt", "name": "Matt", "plays_as": "user", "role": "admin", "space": "home", "collector": False},
+            {"id": "user1", "name": "User1", "plays_as": "wife", "role": "admin", "space": "home", "collector": False}], "admins": []})
 
     def test_a_broken_config_is_a_clear_error(self):
         _write(self.box.root / "config.json", "{not json")

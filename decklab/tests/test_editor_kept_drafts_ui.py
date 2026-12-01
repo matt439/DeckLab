@@ -259,15 +259,17 @@ class KeptDraftUiTests(unittest.TestCase):
           assert.equal(editor.mode,'edit');
         """)
 
-    def test_a_new_decks_draft_follows_the_space_chosen(self):
+    def test_new_deck_drafts_follow_only_the_current_profile_and_collection(self):
         self.run_js(r"""
           const reads=[];
           api=async path=>{reads.push(path);return {available:true,space:'x',source:null,revision:0,draft:null};};
-          state.may={...state.may,create:[{space:'home',player:'wife'},{space:'other',player:null}]};
-          startEditor({mode:'new',kind:'casual',restoreDraft:false});await flush();
-          assert.equal(reads.at(-1),'/api/deck/new-draft?space=home');
-          main.querySelectorAll('button').find(node=>node.dataset&&node.dataset.space==='other').click();await flush();
-          assert.equal(reads.at(-1),'/api/deck/new-draft?space=other');same(editor.kept.at.body,{space:'other'});
+          for (const profile of [state.profiles[1],state.profiles[2]]) {
+            state.profile=profile; state.may={...state.may,create:[{space:profile.space}]};
+            startEditor({mode:'new',kind:'casual',space:'elsewhere',restoreDraft:false});await flush();
+            assert.equal(reads.at(-1),'/api/deck/new-draft?space='+profile.space);
+            same(editor.kept.at.body,{space:profile.space});assert.equal(editor.profile,profile.id);
+            assert(!main.querySelector('button[data-space]'));
+          }
         """)
 
 

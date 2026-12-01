@@ -89,30 +89,24 @@ class AdminNarrowingTests(CollectionEditTestCase):
 
 
 class HomeMemberTests(CollectionEditTestCase):
-    """E10-S43: User1 changes home's collection and tokens as Matt can; other spaces stay closed."""
+    """A legacy home profile can consult the shared inventory and maintains its private records."""
 
-    def test_user1_saves_and_imports_home_s_collection(self):
+    def test_secondary_account_cannot_change_or_import_the_home_collection(self):
         with self.as_("user1"):
-            self.assertTrue(collection.collection_view()["editable"])
-            answer = self.save("home", "user1", action="add", row=CARD)
-            self.assertTrue(answer["ok"])
-            self.assertEqual(self.last_write(),
-                             ("add card Llanowar Elves (M19 314) in the home collection", "User1"))
-            preview = self.call(ce.import_preview, "user1", space="home", filename="mine.csv", text=USER2)
-            applied = self.call(ce.import_apply, "user1", space="home", token=preview["token"],
-                                sha256=self.rows("home")["sha256"])
-        self.assertTrue(applied["ok"])
-        self.assertEqual(self.last_write()[1], "User1")
-        self.assertEqual(len(self.writes), 2)               # one change each
+            self.assertFalse(collection.collection_view()["editable"])
+            self.assertApiError(403, self.save, "home", "user1", action="add", row=CARD)
+            self.assertApiError(403, self.call, ce.import_preview, "user1", space="home",
+                                filename="mine.csv", text=USER2)
+            self.assertApiError(403, self.call, ce.import_apply, "user1", space="home",
+                                token="stale", sha256=self.rows("home")["sha256"])
+        self.assertEqual(self.writes, [])
 
-    def test_user1_saves_home_s_tokens(self):
+    def test_secondary_account_cannot_change_home_tokens(self):
         sha = api_tokens.tokens_view()["sha256"]
-        with self.as_("user1"), mock.patch.object(api_tokens.tokens, "check_names", lambda row: (row, [])):
-            answer = self.call(api_tokens.save_token, "user1", space="home", action="add", sha256=sha,
-                               row={"front": "Treasure", "back": "", "quantity": 2,
-                                    "notes": "single-sided verified"})
-        self.assertTrue(answer["saved"])
-        self.assertEqual(self.last_write()[1], "User1")
+        with self.as_("user1"):
+            self.assertApiError(403, self.call, api_tokens.save_token, "user1", space="home",
+                                action="add", sha256=sha, row={"front": "Treasure", "quantity": 2})
+        self.assertEqual(self.writes, [])
 
     def test_user1_still_cant_touch_another_space_or_home_s_records(self):
         with self.as_("user1"):

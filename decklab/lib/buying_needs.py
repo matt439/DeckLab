@@ -102,7 +102,7 @@ def count(summaries, *, canonical, public, log, errors=(), incomplete_for=None, 
             missing = sum(amounts.values())
             if not missing:
                 continue
-            deck = {key: summary.get(key) for key in ("id", "title", "kind", "player", "status")}
+            deck = {key: summary.get(key) for key in ("id", "title", "kind", "status")}
             waiting = sum(qty for row in result["rows"] for _, qty in pool.row_labels(row)["on_the_way"])
             legacy.append({**deck, "missing": missing, "on_the_way": waiting})
             for name, quantity in amounts.items():

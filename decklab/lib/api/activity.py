@@ -321,10 +321,13 @@ def _row(row, scope, profiles, space_of, me=None, spaces=None, *, own=None, orde
         else:
             summary = INVENTORY_SUMMARIES[table](op, before, after, _whose(space, profiles, own))
         shown = _shown(table, op, summary, before, after)
-        if table == "product_status" and not _home_viewer(scope, profiles, me):
-            for part in (shown["before"], shown["after"]):
-                for key in KIT_FIELDS:
-                    (part or {}).pop(key, None)
+        if table == "product_status":
+            owners = permissions.accessory_owners(profiles.get(me), script=everything and me is None)
+            if not _accessory_visible(permissions.HOME, owners):
+                for part in (shown["before"], shown["after"]):
+                    for key in KIT_FIELDS:
+                        if (part or {}).pop(key, None):
+                            shown["_masked"] = True
         return shown
     if table == "deck_alias":
         return activity_aliases.row(row, spaces)
@@ -334,9 +337,8 @@ def _row(row, scope, profiles, space_of, me=None, spaces=None, *, own=None, orde
             return None             # another space's decks (whose inventory the viewer doesn't see)
         return _shown(table, op, _deck_summary(op, before, after, _whose(space, profiles, own)), before, after)
     if table == rules.ACCESSORY_TABLE:
-        owners = permissions.accessory_owners(profiles.get(me) if me else None, script=everything and me is None)
-        if any(r and not _accessory_visible(r.get("owner"), owners) for r in (before, after)):
-            return None             # someone else's (accessories are private from admins too)
+        if not (everything and me is None) and not activity_home.reads_accessory(row, profiles.get(me), profiles):
+            return None
         return _shown(table, op, _accessory_summary(op, before, after), before, after)
     if table == "simulation_mode":
         return _shown(table, op, _mode_summary(op, before, after), before, after)

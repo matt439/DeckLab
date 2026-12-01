@@ -97,6 +97,16 @@ async function openFromCollection(review, context, result, checkStorage = false)
   if (checkStorage) {
     const home = result.profile === 'matt';
     const container = home ? 'Household box' : 'Personal box';
+    await tools.getByRole('link', {name: 'Sleeves & boxes', exact: true}).click();
+    const box = page.locator(`[data-id="${home ? 'home' : 'user2'}-packing-box"]`);
+    await box.getByRole('button', {name: 'Edit Packing box'}).click();
+    const sheet = page.locator('dialog[open]');
+    assert.equal(await sheet.getByLabel('Quantity', {exact: true}).inputValue(), '1');
+    assert.equal(await sheet.getByLabel('Holds (sleeved cards)', {exact: false}).inputValue(), '100');
+    assert.equal(await sheet.getByLabel('Whose').count(), 0);
+    await sheet.locator('.sheet-close').click();
+    assert.equal(await page.locator(`[data-id="${home ? 'user2' : 'home'}-packing-box"]`).count(), 0);
+    await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
     await page.getByRole('link', {name: 'Card list', exact: true}).click();
     const capacity = page.locator('.col-storage-details');
     await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();

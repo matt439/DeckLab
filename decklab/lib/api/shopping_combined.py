@@ -36,7 +36,7 @@ NOT_HOME = "Only home decks can be planned together on Shopping."
 def combined_view(decks=None):
     """GET /api/shopping/combined?decks=ID,ID[,...]: the combined shortfall.
 
-    Answers {ready, decks: [{id, title, kind, status, player, missing_alone}], rows: [{name,
+    Answers {ready, decks: [{id, title, kind, status, missing_alone}], rows: [{name,
     missing, missing_alone, need, available, on_the_way: [{source, copies}], held_elsewhere, lent_out (if any),
     decks: [{id, title, need, missing_alone}], card}], totals: {cards, copies, copies_alone,
     on_the_way (every copy on the way the decks count on)}, errors, warnings}. ready is False, with no rows, when the pool or a chosen
@@ -95,7 +95,7 @@ def _unavailable(message, chosen, errors=(), warnings=()):
 
 
 def _deck(summary):
-    return {key: summary.get(key) for key in ("id", "title", "kind", "status", "player")}
+    return {key: summary.get(key) for key in ("id", "title", "kind", "status")}
 
 
 def _canonical(name):

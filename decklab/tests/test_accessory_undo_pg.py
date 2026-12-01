@@ -69,6 +69,30 @@ class AccessoryUndoPgTests(db_support.DbTestCase):
         preview = api.accessory_undo_view(cid) if preview is None else preview
         return api.apply_accessory_undo(json.dumps({"profile": "matt", "id": cid, "expect": preview["expect"]}).encode())
 
+    def test_personal_id_cannot_recover_notes_from_its_former_home_profile(self):
+        def membership(space):
+            with self.connect("owner") as conn, db.change("test", "test", "Fixture profile history", conn=conn) as (cur, _):
+                cur.execute("update profile set space_id=%s where id='user3'", (space,))
+
+        # The fixture reset cleared the audit. Establish the old home membership before the
+        # accessory correction, then reuse the id in a personal space.
+        membership("home")
+        self.addCleanup(membership, "user3")
+        self.edit({"notes": "Old private fixture note"}, "c-hidden", frozenset({"user3"}))
+        self.edit({"notes": "Corrected fixture note"}, "c-hidden", frozenset({"user3"}))
+        previous = self.sql("select max(id) from audit.change_set")[0][0]
+        membership("user3")
+        with access.using({"profile": "user3", "email": "user3@example.com", "remote": True}):
+            with self.assertRaises(api.ApiError) as denied:
+                api.accessory_undo_view(previous)
+            self.assertEqual((denied.exception.status, denied.exception.message), (404, api.NO_CHANGE))
+            with self.assertRaises(api.ApiError) as denied:
+                api.apply_accessory_undo(json.dumps({"profile": "user3", "id": previous, "expect": "0" * 64}))
+            self.assertEqual(denied.exception.status, 404)
+            self.edit({"notes": "Personal fixture note"}, "c-hidden", frozenset({"user3"}))
+            current = self.sql("select max(id) from audit.change_set")[0][0]
+            self.assertTrue(api.accessory_undo_view(current)["available"])
+
     def test_actual_metadata_receipt_one_new_audit_keeps_stock_kit_photos_and_original(self):
         cid = self.source()
         original = self.backend.undo_audit(cid)
@@ -94,7 +118,7 @@ class AccessoryUndoPgTests(db_support.DbTestCase):
                          [("matt", "web", "tunnel", None)])
 
     def test_hidden_owner_and_unrelated_stock_changes_do_not_invalidate_scoped_receipt(self):
-        cid, owners = self.source(), frozenset({"user1", "shared"})
+        cid, owners = self.source(), frozenset({"user3"})
         preview = api.accessory_undo_view(cid)
         self.edit({"notes": "Other owner's private edit"}, "c-hidden", owners)
         row = self.fresh().collection("home").rows[0].as_dict()
@@ -245,7 +269,7 @@ class AccessoryUndoPgTests(db_support.DbTestCase):
         separate = pg.PgInventory(dbname=self.dbname, breaker=state_pg.Breaker())
         with inventory.use(separate):
             self.edit({"notes": "Other backend's committed private metadata"}, "c-hidden",
-                      frozenset({"user1", "shared"}))
+                      frozenset({"user3"}))
         committed, actual = separate.load(), self.backend.load()
         self.assertEqual(actual, committed)
         self.assertEqual(undo.meta(next(row for row in undo.raw_rows(actual) if row["id"] == "a-sleeves")),
@@ -320,7 +344,7 @@ class AccessoryUndoPgTests(db_support.DbTestCase):
     def box(self, capacity=100):
         from decklab.tests.test_accessory_fetch import jpeg
         listing = accessories.from_sheet(self.fresh().accessories, strict=True)
-        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": "deck_box", "owner": "matt",
+        _, summary = inventory.apply(Op("accessory.add", {"row": {"kind": "deck_box", "owner": "home",
             "brand": "Fixture", "name": "Held box", "colour": "black", "quantity": 1, "capacity": capacity},
             "owners": fixture.OWNERS, "image": jpeg(), "sha256": accessories.view_sha256(listing, fixture.OWNERS)}),
             ACTOR, "Add disposable box capacity fixture")

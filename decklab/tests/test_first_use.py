@@ -49,15 +49,14 @@ class FirstUseUiTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "ok")
 
-    def test_player_choices_follow_configured_profiles_and_member_permission(self):
+    def test_a_second_home_admin_keeps_server_controls_without_collection_write_access(self):
         self.run_js("""
-          as('matt',MAY.admin);state.profiles=[PROFILES[0]];
-          same(allowedPlayers(),[['user','Matt']]);assert.equal(playerWords('wife'),'Second player');
-          state.profiles=PROFILES;same(allowedPlayers().map(p=>p[0]),['user','wife','either']);
-          as('user1',MAY.user1);same(allowedPlayers(),[['wife','User1']]);
-          state.profiles=[{id:'shared',name:'Shared',plays_as:'either',space:'home',role:'member'}];
-          state.profile=state.profiles[0];state.may={home_player:'either',create:[{space:'home',player:'either'}]};
-          same(allowedPlayers(),[['either','Shared']]);assert.equal(newDeckPlayer('home'),'either');
+          state.profile={id:'other',space:'home',role:'admin',collector:false};
+          state.may=deriveMay(state.profile);
+          assert.equal(state.may.admin,true);
+          for (const action of ['orders','receipts','products','accessories']) assert.equal(mayDo(action),false);
+          assert(!canPackCollection('home'));assert(!canEditDeck({id:'casual/home'}));same(createTargets(),[]);
+          state.may={admin:true,see_accessories:true};assert(!mayDo('accessories'));
         """)
 
     def test_empty_collection_has_one_entry_and_four_reviewed_methods(self):
