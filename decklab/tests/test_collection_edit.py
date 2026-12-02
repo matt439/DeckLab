@@ -385,6 +385,13 @@ class SaveTests(CollectionEditTestCase):
                             row={"name": "Forest", "set": "fdn", "collector_number": "280", "finish": "nonfoil",
                                  "quantity": 5}, contains="basic lands")
 
+    def test_edit_to_an_ordinary_basic_still_validates_the_printing(self):
+        key = {"set": "lea", "collector_number": "232", "finish": "nonfoil"}
+        self.assertApiError(400, self.save, action="edit", original=key,
+                            row={"name": "Forest", **key, "quantity": 1}, contains="The card can't be saved")
+        self.assertEqual(self.writes, [])
+        self.assertTrue(any(row["name"] == "Black Lotus" for row in self.rows()["rows"]))
+
     def test_a_stale_sha_is_409_with_the_rows_now(self):
         error = self.assertApiError(409, self.save, action="add", sha256="0" * 64,
                                     row={"name": "Black Lotus", "set": "lea", "collector_number": "232",

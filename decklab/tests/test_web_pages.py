@@ -211,8 +211,10 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("cardTile(", tile)
         self.assertIn('viewerGroup: "collection"', tile)
         self.assertIn("colFindCaption(cv, row)", tile)
-        self.assertIn("Edit copies", _function(script, "colFindCaption"))
-        self.assertIn('viewerItem(node, row.card, "collection-find", caption)', _function(script, "colFindRows"))
+        self.assertIn("viewerStatus: () => colFindViewerActions(cv, row)", tile)
+        self.assertIn("Edit copies", _function(script, "colViewerEdit"))
+        self.assertIn('viewerItem(node, row.card, "collection-find", caption, () => colFindViewerActions(cv, row))',
+                      _function(script, "colFindRows"))
         self.assertIn('colFilter(cv, key, node.value)', _function(script, "colFilters"))
         self.assertIn("history.replaceState(", _function(script, "colLoadFind"))
         self.assertEqual(_function(script, "drawCollectionResults").count("colPager("), 2)

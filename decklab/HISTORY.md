@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review collection search and exact-printing corrections (2026-12-03)
+
+**Find cards** hides superseded results while a search is pending. The Type filter includes back faces, and Type and Role recover after opening an unavailable Spare bookmark. Cached counts are labelled as recorded, and the spare list requires current inventory. Paging moves focus to the result count.
+
+**Add a card** keeps the chosen printing and finish when the same lookup runs again. The printing picker keeps keyboard focus and finds displayed set codes and numbers. If a save reply is interrupted, review the current count for that printing and finish before retrying. A retry is available while the same collection revision can still be confirmed.
+
+**Edit copies** is available beside the card picture on a phone. A successful correction restores keyboard focus to the edited row’s action. Edits and removals check the revision the collector reviewed. Concurrent changes to a filing location get an explicit choice, and a quantity-only correction preserves the wording and spacing of existing notes. A failed retry keeps the reviewed edit in view. Bulk condition and language retries keep their original scope and apply filters that still hold after refresh. [Collection walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+At 320 px with enlarged text, the edit button stays visible and long deck names in the shared card viewer can leave the picture too small to inspect. The card-reference walkthrough includes that layout for review.
+
 ## Review the saved deck workflow (2026-12-03)
 
 Decks keeps the desktop preview selection and keyboard focus in sync with the visible rows. Preview data follows the current viewer, and the availability bar counts a separate Companion section. On Cards, the availability filters and display controls keep keyboard focus. Narrow list rows give card names more room, and a card listed in several sections shows its holder next to the first shortage it causes.

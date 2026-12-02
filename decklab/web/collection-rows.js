@@ -469,9 +469,7 @@ function colCasualRow(cv, row) {
     price != null ? el("span", { class: "col-viewer-note" }, "Reference price ", estimate) : null,
     colPackingHints(cv, row),
     card?.exact === false ? el("span", { class: "col-viewer-note", text: "Picture of another printing" }) : null,
-    row.notes ? el("span", { class: "col-viewer-note", text: row.notes }) : null,
-    cv.editable ? el("button", { type: "button", class: "btn", text: "Edit copies",
-      onclick: () => colAfterViewer(() => colEditSelected(cv, key)) }) : null);
+    row.notes ? el("span", { class: "col-viewer-note", text: row.notes }) : null);
   const open = card ? (event) => { if (colActive(cv)) openCard(card, event.currentTarget); }
     : cv.editable ? () => colEditSelected(cv, key) : null;
   const node = el(open ? "button" : "div", { type: open ? "button" : null, class: "col-casual-open",
@@ -482,7 +480,7 @@ function colCasualRow(cv, row) {
     cv.sort.key === "price" ? el("span", { class: "col-casual-price" }, estimate) : null,
     el("span", { class: "col-casual-meta", text: [plural(Number(row.quantity), "copy", "copies"), colPrinting(row), ...details].join(" \u00b7 ") }),
     el("span", { class: "col-casual-storage", text: colStorageWords(cv, row) }));
-  if (card) viewerItem(node, card, "collection-casual-rows", caption);
+  if (card) viewerItem(node, card, "collection-casual-rows", caption, () => colViewerEdit(cv, () => colEditSelected(cv, key)));
   const bulkChoice = colBulkRowChoice(cv, row);
   return el("li", { class: `col-casual-row${bulkChoice ? " has-bulk-choice" : ""}`, "data-key": key },
     bulkChoice, node,

@@ -4,7 +4,7 @@ the inventory registered with inventory.register, so the Collection page, "Add a
 `python -m decklab.db collection merge` write through inventory.apply on either backend.
 
     collection.add      {space, row, sha256?, whose?, where?, location?}
-    collection.edit     {space, original, row, sha256?, whose?, expect_decks_revision?, location?}
+    collection.edit     {space, original, row, sha256?, whose?, expect_decks_revision?, location?, expected_location?}
     collection.remove   {space, original, sha256?, whose?, expect_decks_revision?}
     collection.apply    {space, edits, removals, sha256?, whose?, expect_decks_revision?}
     collection.locations {space, keys, sha256, locations_sha256, location, whose?}
@@ -250,15 +250,18 @@ def _expect_decks(inv, expected):
 
 
 @register("collection.edit")
-def edit(inv, space, original, row, sha256=None, whose=None, expect_decks_revision=None, location=None):
+def edit(inv, space, original, row, sha256=None, whose=None, expect_decks_revision=None, location=None,
+         expected_location=None):
     """The row with original's key replaced by row (notes as given, not merged), its storage
-    location set (location given) or kept with it."""
+    location set (location given) or kept with it. A reviewed location is checked on this snapshot."""
     whose = whose or collection_name(space)
     _expect_decks(inv, expect_decks_revision)
     location = _location(location)
     row = _row(row)
     rows = _rows(inv, space, sha256, whose)
     old = _find(rows, original, space)
+    if expected_location is not None and inv.locations_of(space).get(rules.ident(old), "") != _location(expected_location):
+        raise Stale(space, "The storage location")
     other = next((r for r in rows if rules.ident(r) == rules.ident(row)), None)
     if other is not None and other is not old:
         raise Invalid(f"{other['name']} ({row['set'].upper()} {row['collector_number']}, {row['finish']}) is "

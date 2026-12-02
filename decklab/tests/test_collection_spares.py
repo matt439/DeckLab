@@ -185,6 +185,16 @@ class SpareApiTests(CollectionEditTestCase):
         self.assertIsNone(result["spares"]["copy"])
         self.assertNotIn("PRIVATE NOTE", json.dumps(result))
 
+    def test_cached_inventory_does_not_produce_a_spare_export(self):
+        with mock.patch.object(inventory, "pinned_stale", return_value="PRIVATE LAST READ"), \
+                mock.patch.object(self.box.state, "wishlist") as wishlist:
+            result = self.read()
+        wishlist.assert_not_called()
+        self.assertFalse(result["spares"]["ready"])
+        self.assertIsNone(result["spares"]["copy"])
+        self.assertEqual(result["cards"], [])
+        self.assertNotIn("PRIVATE LAST READ", json.dumps(result))
+
     def test_normal_filters_never_read_wishlists_or_change_collection_location_state(self):
         before = self.inv.location_sheet("home")
         with self.as_("matt"), inventory.pinned(self.inv), mock.patch.object(pool, "load_pool", return_value=self.supply), \

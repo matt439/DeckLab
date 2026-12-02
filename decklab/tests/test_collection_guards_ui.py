@@ -113,6 +113,52 @@ class CollectionGuardsUiTests(unittest.TestCase):
           assert(!document.body.textContent.includes('Built Elves')); assert(!button(document.body, 'Save anyway'));
         """)
 
+    def test_an_edit_keeps_the_rows_version_it_opened_with(self):
+        self.run_js("""
+          const {cv, ctx} = await make(); ctx.inputs.notes.value = 'My note';
+          const current = {...original, quantity: 9};
+          cv.sha256 = 'later'; cv.rows = [current];
+          const calls = []; apiWrite = async (path, body) => {
+            calls.push(body);
+            if (calls.length === 1) throw new ApiError(409, 'Changed elsewhere', {sha256: 'later', rows: [current]});
+            return saved(body.row);
+          };
+          await saveCollectionSheet(ctx);
+          assert.equal(calls[0].sha256, 's1');
+          button(ctx.sheet.foot, 'Load the latest and re-apply my changes').click(); await flush();
+          assert.equal(calls[1].sha256, 'later'); assert.equal(calls[1].row.quantity, 9);
+          assert.equal(calls[1].row.notes, 'My note');
+        """)
+
+    def test_edits_are_paused_until_the_server_reply(self):
+        self.run_js("""
+          const {ctx} = await make(); ctx.inputs.quantity.value = '5'; let finish;
+          apiWrite = (path, body) => new Promise(resolve => { finish = () => resolve(saved(body.row)); });
+          const pending = saveCollectionSheet(ctx); await flush();
+          assert.equal(ctx.form.querySelector('.col-fields').getAttribute('inert'), '');
+          ctx.sheet.dismiss(); assert(!ctx.sheet.closed);
+          finish(); await pending; assert(ctx.sheet.closed);
+        """)
+
+    def test_a_failed_reapplication_can_retry_the_reviewed_edit(self):
+        self.run_js("""
+          const {ctx} = await make(); ctx.inputs.notes.value = 'My note';
+          const current = {...original, quantity: 9};
+          const calls = []; let fail;
+          apiWrite = async (path, body) => {
+            calls.push(body);
+            if (calls.length === 1) throw new ApiError(409, 'Changed elsewhere', {sha256: 'later', rows: [current]});
+            if (calls.length === 2) return new Promise((resolve, reject) => { fail = reject; });
+            return saved(body.row);
+          };
+          await saveCollectionSheet(ctx);
+          button(ctx.sheet.foot, 'Load the latest and re-apply my changes').click(); await flush();
+          ctx.sheet.dismiss(); assert(!ctx.sheet.closed);
+          fail(new ApiError(503, 'Unavailable')); await flush();
+          button(ctx.sheet.foot, 'Try again').click(); await flush();
+          assert.equal(calls.length, 3); same(calls[1], calls[2]); assert(ctx.sheet.closed);
+        """)
+
     def test_late_rows_after_navigation_do_not_open_a_new_reduction_prompt(self):
         self.run_js("""
           const {cv, ctx} = await make(); ctx.inputs.quantity.value = '2'; let rows; let writes = 0;

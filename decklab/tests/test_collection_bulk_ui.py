@@ -134,6 +134,22 @@ class CollectionBulkUiTests(unittest.TestCase):
           assert.equal(document.activeElement, search);
         """)
 
+    def test_dismissal_waits_until_a_pending_save_can_report_its_result(self):
+        self.run_js("""
+          draw(); const s = open(); choose(s.language, 'en');
+          let reject;
+          apiWrite = () => new Promise((resolve, failed) => { reject = failed; });
+          button(s.sheet, 'Save 2 rows').click();
+          s.handle.dismiss();
+          assert(!s.handle.closed, 'Dismissing a pending write hid its result');
+          reject(new ApiError(503, 'Collection temporarily unavailable.'));
+          await flush();
+          assert(s.sheet.textContent.includes('Collection temporarily unavailable.'));
+          assert(!button(s.sheet, 'Save 2 rows').disabled);
+          s.handle.dismiss();
+          assert(s.handle.closed);
+        """)
+
     def test_a_refresh_that_clears_a_filter_never_widens_it(self):
         self.run_js("""
           const cv = draw(); tick('#col-unrecorded');
@@ -165,6 +181,24 @@ class CollectionBulkUiTests(unittest.TestCase):
           assert.equal(s.summary(), '');
           assert(button(s.sheet, 'Close'));
           assert.equal(s.sheet.querySelectorAll('button').filter(b => b.textContent.startsWith('Save')).length, 0);
+        """)
+
+    def test_a_refresh_that_clears_storage_keeps_the_remaining_filter_and_opened_keys(self):
+        self.run_js("""
+          const cv = draw({storage: {rows: {[colKey(rows[1])]: {held: 1}}}});
+          tick('#col-unrecorded'); tick('#col-storage');
+          const s = open(); choose(s.language, 'en');
+          s.blank.checked = false; s.blank.fire('change');
+          const latest = [{...rows[0], condition: 'NM', language: 'de'}, ...rows.slice(1)];
+          apiWrite = async () => { throw new ApiError(409, 'Collection changed.',
+            {sha256: 's9', rows: latest, storage: {error: 'Copy availability unavailable.'}}); };
+          button(s.sheet, 'Save 2 rows').click(); await flush();
+          assert(!cv.storageOnly && cv.unrecordedOnly);
+          assert(s.sheet.textContent.includes('In storage only" filter no longer applies'));
+          const calls = []; apiWrite = async (path, body) => { calls.push(body);
+            return {ok: true, sha256: 's10', rows: latest, changed: 1}; };
+          button(s.sheet, 'Save 1 row').click(); await flush();
+          same(calls[0].keys, [{set: 'lea', collector_number: '232', finish: 'nonfoil'}]);
         """)
 
     def test_a_search_narrows_it_and_read_only_has_no_button(self):

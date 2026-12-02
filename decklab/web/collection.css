@@ -80,7 +80,6 @@ button.col-find-open { cursor: pointer; }
 @media (hover: hover) and (pointer: fine) {
   button.col-find-open:hover { background: var(--hover); }
 }
-.col-results[aria-busy="true"] { cursor: progress; }
 .col-result-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); margin: var(--s-2) 0 var(--s-3); }
 .col-result-head .result-count { margin: 0; }
 .col-pager { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1); }

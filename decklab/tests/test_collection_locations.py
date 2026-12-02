@@ -63,6 +63,23 @@ class LocationOpTests(CollectionEditTestCase):
         self.edit(finish="foil")
         self.assertEqual(self.rows()["locations"]["rows"], {"fdn|227|foil": "Binder"})
 
+    def test_location_change_requires_the_reviewed_location_when_supplied(self):
+        opened = self.edit(location="Row 1")
+        row = next(row for row in opened["rows"] if rules.ident(row) == rules.ident(ELVES))
+        current = self.edit(location="Binder")
+        self.assertEqual(opened["sha256"], current["sha256"])
+        self.writes.clear()
+        request = {"action": "edit", "original": ELVES, "sha256": opened["sha256"],
+                   "row": {**row, "notes": "Verified"}, "location": "Row 2"}
+        with self.assertRaises(ce.ApiError) as refused:
+            self.save(**request, expected_location="Row 1")
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(refused.exception.extra["locations"]["rows"], {"fdn|227|nonfoil": "Binder"})
+        self.assertEqual(self.writes, [])
+        accepted = self.save(**request, expected_location="Binder")
+        self.assertEqual(accepted["locations"]["rows"], {"fdn|227|nonfoil": "Row 2"})
+        self.assertEqual(len(self.writes), 1)
+
     def test_clearing_and_removing(self):
         self.edit(location="Row 1")
         self.edit(location="")

@@ -621,7 +621,8 @@ def save_card(body):
     row as the page loaded it), "reason"? (up to 200 characters, for the
     audit trail), "confirm_in_use"? (the token returned with an in-use warning),
     "location"? (add, edit: the row's storage location, "" clears it; left out,
-    an edit keeps it: collection_locations.location_input, E8-S22)}.
+    an edit keeps it), "expected_location"? (an edit's reviewed location when changing
+    it, with "" for no location)}.
 
     With the card index ready, the name must be a card's exact Scryfall name
     (fixed to its spelling) and set and number one of its paper printings in
@@ -635,7 +636,7 @@ def save_card(body):
     Returns {ok, sha256, rows (the whole new list), pictures (_pictures of
     the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged}.
     Only an add also returns added {rows, cards} and informational filing advice for its actual added copies; 409 {error,
-    sha256, rows} when the file has changed since sha256."""
+    sha256, rows} when the file has changed since sha256 or the reviewed location has changed."""
     data = _parse_body(body, MAX_SAVE_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
@@ -645,7 +646,8 @@ def save_card(body):
         raise ApiError(400, "action must be add, edit or remove")
     required = {"add": ("row",), "edit": ("row", "original"), "remove": ("original",)}[action]
     # A remove may send the row too (the page does); only original names it.
-    _keys(data, ("profile", "action", "sha256", *required), ("space", "reason", "row", "confirm_in_use", "location"))
+    _keys(data, ("profile", "action", "sha256", *required),
+          ("space", "reason", "row", "confirm_in_use", "location", "expected_location"))
     sha = _request_sha(data["sha256"])
     row = _row_input(data["row"]) if "row" in data and action != "remove" else None
     original = _key_input(data["original"]) if "original" in data else None
@@ -656,15 +658,21 @@ def save_card(body):
     confirmation = data.get("confirm_in_use")
     if confirmation is not None and (not isinstance(confirmation, str) or not common._SHA_RE.fullmatch(confirmation)):
         raise ApiError(400, "confirm_in_use must be the warning's 64-character review token")
-    if row is not None and _ready() and not rules.ordinary_basic(row):     # basics: the operation's
+    # An add can let the inventory refuse untracked ordinary basics. An edit would store the row.
+    if row is not None and _ready() and (action == "edit" or not rules.ordinary_basic(row)):
         row, problem = match(row)
         if problem:
             raise ApiError(400, f"The card can't be saved: {problem}")
     params = {"space": space, "sha256": sha, "whose": _whose(space)}
+    if "expected_location" in data and (action != "edit" or not all(
+            isinstance(data.get(key), str) for key in ("location", "expected_location"))):
+        raise ApiError(400, "expected_location must be text and accompany an edit to the storage location")
     if action != "remove" and "location" in data:
         from .collection_locations import location_input
         with common.state_errors():
             location = location_input(data["location"])
+            if "expected_location" in data:
+                params["expected_location"] = location_input(data["expected_location"])
         if location is not None:
             params["location"] = location
     if row is not None:

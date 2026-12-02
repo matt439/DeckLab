@@ -86,6 +86,22 @@ class SharedSearchTests(EditorTestCase):
         self.assertEqual(self.names("mv<=2", mv="3"), set())
         self.assertEqual(self.names("-t:creature mv>=3"), {"Rhystic Study"})
 
+    def test_collection_type_choices_include_back_face_card_types_without_split_punctuation(self):
+        original = cards.card
+
+        def with_back_face(name):
+            if name == "Llanowar Elves":
+                return {**original(name), "type_line": "Creature — Elf Druid // Land"}
+            if name == "Elvish Mystic":
+                return {**original(name), "type_line": "Instant // Sorcery"}
+            return original(name)
+
+        with mock.patch.object(cards, "card", side_effect=with_back_face):
+            result = collection.collection_view(type="Land")
+        self.assertTrue({"Creature", "Instant", "Land", "Sorcery"} <= set(result["types"]))
+        self.assertNotIn("//", result["types"])
+        self.assertEqual([row["name"] for row in result["cards"]], ["Llanowar Elves"])
+
     def test_editor_all_and_owned_ranges_work_and_keep_dropdown_seven_plus(self):
         for scope in ("all", "owned"):
             found = editor.find_cards('o:"add {g}" -t:artifact mv<=2', scope=scope, limit="60")

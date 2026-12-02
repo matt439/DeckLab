@@ -215,7 +215,7 @@ function tokenTile(token, opts = {}) {
  * {set, number, finish} chosen now (marked); opts.title: the sheet's heading. Resolves with the chosen
  * {set, number, finish, set_name, img_small, img, aud, owned, on_the_way, finish_choices} (aud, owned and
  * on_the_way the finish picked's; finish_choices the printing's finishes) (a basic land's "Any printing" is
- * {set: null, number: null, finish: "nonfoil"}), or null when the sheet is closed. opts.actions adds buttons to
+ * {set: null, number: null, finish: "nonfoil"}, hidden with opts.exact), or null when the sheet is closed. opts.actions adds buttons to
  * the sheet's foot (an editor line's Move and Remove): [{text, value, kind}], resolving with {action: value}. */
 function pickPrinting(name, opts = {}) {
   return new Promise((resolve) => {
@@ -267,7 +267,7 @@ function pickPrinting(name, opts = {}) {
           onclick: () => pick(p, first.finish) });
       });
       add(clear(body), [
-        a.basic ? el("div", { class: "actions" }, el("button", { type: "button", class: "btn",
+        a.basic && !opts.exact ? el("div", { class: "actions" }, el("button", { type: "button", class: "btn",
           "aria-pressed": String(Boolean(current && !current.set)),
           onclick: () => pick({ set: null, number: null }, "nonfoil") }, "Any printing")) : null,
         tiles.length ? el("div", { class: "pp-grid" }, tiles) : emptyBox("No paper printings found."),

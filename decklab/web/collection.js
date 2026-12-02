@@ -154,6 +154,12 @@ function colViewerLink(href, text) {
   } });
 }
 
+/** Collection editing stays visible on a phone when the rules panel is closed. */
+function colViewerEdit(cv, go) {
+  return cv.editable ? [el("button", { type: "button", class: "viewer-btn col-viewer-edit", text: "Edit copies",
+    onclick: () => { if (colActive(cv) && cv.editable && !cv.busy) colAfterViewer(go); } })] : [];
+}
+
 /** First · Previous · "Page 3 of 30" · Next · Last, or null for a single page. go(page) shows a page. */
 function colPager(page, pages, go, label) {
   if (!(pages > 1)) return null;
@@ -204,7 +210,8 @@ function showCollection(params, token) {
   const open = params.get("open");
   const precon = open === "precon" ? params.get("precon") : null;
   return load(colPath("/api/collection", space, asked), token,
-    data => colOpenAsked(drawCollection(data, query, space, token), open, precon));
+    data => colOpenAsked(drawCollection(data, query, space, token), open, precon),
+    { back: query.size ? [colHash(space), "Clear the filters"] : undefined });
 }
 
 /** #/collection?open=precon or ?open=import, the empty library's ways to start (E11-S56): that sheet, once, where the
@@ -464,11 +471,20 @@ function colChanged(cv, answer, words, filing = null) {
   invalidateLibrary();               // the library's missing-card counts come from the collection
   if (!colActive(cv)) { if (words && state.profile?.id === cv.profile) toast(words); return; }
   if (cv.kind === "rows") {
+    const focused = document.activeElement;
+    const previewEdit = cv.preview?.contains(focused) && focused.matches(".col-preview-edit");
+    const casualKey = cv.list?.contains(focused) && focused.closest(".col-casual-row")?.getAttribute("data-key");
     drawColRowList(cv);
     colSay(cv, words);
     if (words) colChangeLink(cv);
     if (filing) add(cv.message, [colFilingGuide(cv, filing)]);
     setCollectionBusy(cv, false);
+    if ((previewEdit || casualKey) && document.activeElement === document.body && !document.querySelector("dialog[open]")) {
+      const replacement = previewEdit ? cv.preview.querySelector(".col-preview-edit")
+        : [...cv.list.querySelectorAll(".col-casual-open")].find(button =>
+          button.closest(".col-casual-row")?.getAttribute("data-key") === casualKey);
+      (replacement || cv.rowSearch)?.focus();
+    }
     return;
   }
   colReload(cv, words, filing, true);
@@ -503,7 +519,6 @@ function drawCollection(data, query, space = HOME_SPACE, token = null) {
   cv.root = root;
   if (!cv.unsupported) {
     cv.results = el("div", { class: "col-results" });
-    // While a search is fetched: a small spinner and words over the dimmed old results.
     cv.findLoading = el("div", { class: "col-find-loading" });
     cv.filters = colFilters(cv);
     add(root, [cv.filters, cv.findLoading, cv.results]);
@@ -531,24 +546,25 @@ function colFilters(cv) {
   const search = el("input", { id: id("q"), type: "search", maxlength: 160, autocomplete: "off", spellcheck: "false",
     placeholder: "Name or rules text", value: q.get("q") || "",
     title: 'Name or rules text. o: searches rules, t: searches type; -o: and -t: leave matches out. Mana value: mv<=2, mv>=5 or mv=3.' });
-  // Each typed filter has its own timer, so changing one doesn't drop the other's pending change.
-  let searchTimer = 0, mvTimer = 0;
-  search.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => colFilter(cv, "q", search.value.trim()), COL_TYPE_MS); });
+  search.addEventListener("input", () => colFilter(cv, "q", search.value.trim(), COL_TYPE_MS));
   search.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !colKeyboardReady(cv, event) || event.target !== search
         || document.activeElement !== search) return;
     event.preventDefault();
     if (event.repeat) return;
-    clearTimeout(searchTimer); colFilter(cv, "q", search.value.trim());
+    colFilter(cv, "q", search.value.trim());
   });
   const mv = el("input", { id: id("mv"), type: "number", inputmode: "decimal", min: "0", step: "0.5", placeholder: "Any",
     value: q.get("mv") || "" });
-  mv.addEventListener("input", () => { clearTimeout(mvTimer); mvTimer = setTimeout(() => colFilter(cv, "mv", mv.value.trim()), COL_TYPE_MS); });
+  mv.addEventListener("input", () => colFilter(cv, "mv", mv.value.trim(), COL_TYPE_MS));
   const field = (key, label, input) => el("label", { class: `field col-filter-${key}`, for: input.id }, el("span", { text: label }), input);
   const availability = colSegmented(COL_AVAILABILITY, q.get("availability") || "all",
     (v) => colFilter(cv, "availability", v === "all" ? "" : v), "Show");
   availability.classList.add("col-availability");
   cv.filterControls = { q: search, mv };
+  const type = select("type", []), role = select("role", []);
+  cv.findFacets = { type, role };
+  colFindFacets(cv, data);
   // Keep the card filters folded until requested. A saved query still shows its active filter count.
   const form = el("form", { class: "filters col-filters", role: "search", "aria-label": "Filter the collection",
     onsubmit: (event) => event.preventDefault() });
@@ -569,13 +585,26 @@ function colFilters(cv) {
     el("div", { class: "col-filter-row" }, availability),
     el("div", { id: "col-filter-extra", class: "col-filter-extra" },
       field("color", "Colour identity", select("color", colIdentityChoices())),
-      field("type", "Type", select("type", [["", "Any"], ...(data.types || []).map((v) => [v, v])])),
-      field("role", "Role", select("role", [["", "Any"], ...(data.roles || []).map((v) => [v, capitalise(v)])])),
+      field("type", "Type", type),
+      field("role", "Role", role),
       field("mv", "Mana value", mv)),
     el("div", { id: "col-filter-help", class: "col-filter-help" },
       el("p", { class: "sub col-find-colour-note", text: "Colour identity matches cards within the chosen colours, including colourless cards." }),
       el("p", { class: "sub col-find-search-note", text: 'Search terms include o:"draw a card", t:creature, -o:discard and -t:land. For mana value, use mv<=2, mv>=5 or mv=3.' }))]);
   return form;
+}
+
+/** The readable pool's choices can arrive after an unavailable Spare view. Preserve bookmarked selections. */
+function colFindFacets(cv, data, previous = null) {
+  for (const [key, node] of Object.entries(cv.findFacets)) {
+    const choices = data[`${key}s`] || [];
+    if (previous && choices.join("\n") === (previous[`${key}s`] || []).join("\n")) continue;
+    const value = cv.query.get(key) || "";
+    const values = value && !choices.includes(value) ? [...choices, value] : choices;
+    clear(node).append(el("option", { value: "", text: "Any" }), ...values.map(value =>
+      el("option", { value, text: key === "role" ? capitalise(value) : value })));
+    node.value = value;
+  }
 }
 
 /** The colour identity choices: any, "within" each of the 31 colour sets (singles first, WUBRG order) and
@@ -614,22 +643,29 @@ function colPageSize() {
 }
 
 /** One filter changed: back to page 1, the address follows (no new history entry), and the cards load. */
-function colFilter(cv, key, value) {
+function colFilter(cv, key, value, delay = 0) {
   if (!colActive(cv)) return;
   const next = new URLSearchParams(cv.query);
   if (value) next.set(key, value); else next.delete(key);
+  const unchanged = next.toString() === cv.query.toString();
+  if (unchanged && (delay || !cv.findDelayed)) return;
   if (key !== "page") next.delete("page");
-  if (next.toString() === cv.query.toString()) return;
-  colLoadFind(cv, next, key === "page");
+  colLoadFind(cv, next, key === "page", delay);
 }
 
-async function colLoadFind(cv, query, paging) {
+async function colLoadFind(cv, query, paging, delay = 0) {
   cv.query = query;
   colFindFilterCount(cv);
   history.replaceState(history.state, "", colHash(cv.space, "find", query));
   const seq = ++cv.findSeq;
   cv.results.setAttribute("aria-busy", "true");
+  // The visible filters already describe a different list. Hide the old cards before the debounce.
+  cv.results.hidden = true;
   if (cv.findLoading && !cv.findLoading.firstChild) cv.findLoading.append(loadingBox("Loading cards…", { small: true }));
+  cv.findDelayed = Boolean(delay);
+  if (delay) await sleep(delay);
+  if (!colActive(cv) || seq !== cv.findSeq) return;
+  cv.findDelayed = false;
   try {
     const asked = new URLSearchParams(query);
     asked.set("limit", String(colPageSize()));
@@ -641,30 +677,43 @@ async function colLoadFind(cv, query, paging) {
       if (data.page > 1) cv.query.set("page", String(data.page)); else cv.query.delete("page");
       history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
     }
+    colFindFacets(cv, data, cv.data);
     cv.data = { ...cv.data, ...data };
     colTakeLocations(cv, data);
     drawCollectionResults(cv, data);
-    if (paging) cv.results.scrollIntoView({ block: "start", behavior: scrollBehaviour() });
   } catch (error) {
     if (!colActive(cv) || seq !== cv.findSeq) return;
-    clear(cv.results).append(errorBox("The cards couldn't be loaded", error, () => colLoadFind(cv, query, paging)));
+    clear(cv.results).append(error.status === 400
+      ? errorBox("The cards couldn't be loaded", error, null, [colHash(cv.space), "Clear the filters"])
+      : errorBox("The cards couldn't be loaded", error, () => colLoadFind(cv, query, paging), null));
   } finally {
     if (colActive(cv) && seq === cv.findSeq) {
+      cv.results.hidden = false;
       cv.results.removeAttribute("aria-busy");
       if (cv.findLoading) clear(cv.findLoading);
+      if (paging) {
+        const count = cv.results.querySelector(".result-count");
+        count?.focus({ preventScroll: true });
+        (count || cv.results).scrollIntoView({ block: "center", behavior: scrollBehaviour() });
+      }
     }
   }
 }
 
 /** The count, the pagers and the grid of one page of cards. */
 function drawCollectionResults(cv, data) {
+  cv.findStale = Boolean(data.inventory_stale);
   const cards = data.cards || [];
   const filtered = COL_FILTER_KEYS.some((key) => key !== "page" && cv.query.get(key));
   const empty = !filtered && data.total === 0 && !cards.length;
   cv.filters.hidden = cv.views.hidden = empty;
   cv.switches.hidden = [...cv.switches.children].every(node => node.hidden);
+  const notices = [
+    cv.findStale ? el("p", { class: "box box-warn", role: "status",
+      text: "The database is unreachable. These are the last recorded counts." }) : null,
+    warningsBox(data.warnings, "Collection counts need attention")];
   if (empty) {
-    add(clear(cv.results), [warningsBox(data.warnings, "Collection counts need attention"), colFindEmpty(cv, false)]);
+    add(clear(cv.results), [...notices, colFindEmpty(cv, false)]);
     return;
   }
   const go = (page) => colFilter(cv, "page", page > 1 ? String(page) : "");
@@ -672,9 +721,9 @@ function drawCollectionResults(cv, data) {
     : filtered ? `${plural(data.total || 0, "card name")} match` : plural(data.total || 0, "card name");
   clear(cv.results);
   add(cv.results, [
-    warningsBox(data.warnings, "Collection counts need attention"),
+    notices,
     el("div", { class: "col-result-head" },
-      el("p", { class: "result-count", role: "status", text: counted }),
+      el("p", { class: "result-count", role: "status", tabindex: "-1", text: counted }),
       data.spares?.ready && data.spares.copy?.text && ownSpace() === cv.space && seesInventory(cv.space) ? el("button", {type: "button", class: "btn btn-quiet col-spare-copy", text: "Copy list",
         onclick: event => colCopySpares(cv, data, event.currentTarget)}) : null,
       colPager(data.page, data.pages, go, "Pages, top")),
@@ -706,7 +755,7 @@ function colFindCounts(cv, row) {
   const short = held > owned;
   const counts = {
     all: `${owned} owned`,
-    free: !row.basic && free > 0 ? `${free} free now` : null,
+    free: !row.basic && free > 0 ? `${free} ${cv.findStale ? "recorded free" : "free now"}` : null,
     incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
     held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
     spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
@@ -728,7 +777,7 @@ function colSpareCalculation(row) {
     el("p", {text: row.spares.reason + (row.spares.printing_uncertain ? " Check the deck boxes." : "")}));
 }
 
-/** The viewer adds holder links, the spare calculation and the permitted edit action. */
+/** The viewer's rules panel can show holder links and the spare calculation. */
 function colFindCaption(cv, row) {
   const { lead, facts } = colFindCounts(cv, row);
   return el("div", { class: "col-viewer-words" },
@@ -736,9 +785,11 @@ function colFindCaption(cv, row) {
     facts.length ? el("span", { class: "col-viewer-note", text: facts.join(" · ") }) : null,
     colSpareCalculation(row),
     row.holders && row.holders.length ? el("span", { class: "col-viewer-decks" }, "Reserved copies: ",
-      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null,
-    cv.editable && row.owned ? el("button", { type: "button", class: "btn col-viewer-edit", text: "Edit copies",
-      onclick: () => colAfterViewer(() => openCopiesSheet(cv, row.name)) }) : null);
+      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null);
+}
+
+function colFindViewerActions(cv, row) {
+  return row.owned ? colViewerEdit(cv, () => openCopiesSheet(cv, row.name)) : [];
 }
 
 /** Identity markers show the colour identity Find cards' colour query matches. */
@@ -751,6 +802,7 @@ function colTile(cv, row) {
   const { lead, facts, label } = colFindCounts(cv, row);
   const tile = cardTile(row.card || null, { name: row.name, chips: row.card ? [] : [status("warn", "Name not matched")],
     viewerGroup: "collection", caption: colFindCaption(cv, row), label,
+    viewerStatus: () => colFindViewerActions(cv, row),
     onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
   add(tile.querySelector(".card-tile-open"), [
     el("span", {class: "col-find-count", text: lead}),
@@ -775,7 +827,7 @@ function colFindRows(cv, cards) {
       facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null,
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
         : el("span", { class: "col-find-type" }, row.card ? "Type not recorded" : status("warn", "Name not matched")));
-    if (row.card) viewerItem(node, row.card, "collection-find", caption);
+    if (row.card) viewerItem(node, row.card, "collection-find", caption, () => colFindViewerActions(cv, row));
     return el("li", { class: "col-find-row" }, node, colSpareCalculation(row));
   }));
 }

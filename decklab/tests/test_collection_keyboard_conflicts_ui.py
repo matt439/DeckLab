@@ -131,15 +131,18 @@ class CollectionSearchKeyboardConflictsUiTests(unittest.TestCase):
     def test_search_enter_requires_an_exact_owned_uncomposed_activation_and_clears_debounce(self):
         self.run_js("""
           const cv=drawFind(), input=main.querySelector('#collection-q'), calls=[];
-          colFilter=(...args)=>calls.push(args); input.focus(); input.value='  Alpha  ';
+          api=async path=>{calls.push(path); return answer();}; input.focus(); input.value='  Alpha  ';
           for(const extra of [{ctrlKey:true},{metaKey:true},{altKey:true},{shiftKey:true},
               {isComposing:true},{keyCode:229},{defaultPrevented:true}]) {
             const event=input.fire('keydown',{key:'Enter',...extra});
             assert.equal(event.defaultPrevented,Boolean(extra.defaultPrevented)); assert.equal(calls.length,0);
           }
           assert(input.fire('keydown',{key:'Enter',repeat:true}).defaultPrevented); assert.equal(calls.length,0);
-          input.fire('input'); assert(input.fire('keydown',{key:'Enter'}).defaultPrevented); flushTimers();
-          assert.equal(calls.length,1); assert.equal(calls[0][0],cv); same(calls[0].slice(1),['q','Alpha']);
+          input.fire('input'); assert.equal(calls.length,0);
+          assert(input.fire('keydown',{key:'Enter'}).defaultPrevented); flushTimers(); await Promise.resolve();
+          assert.equal(calls.length,1);
+          assert.equal(new URLSearchParams(calls[0].split('?')[1]).get('q'),'Alpha');
+          assert.equal(cv.query.get('q'),'Alpha');
         """)
 
     def test_search_yields_to_modal_menu_stale_view_reparenting_and_unrelated_focus(self):

@@ -139,7 +139,35 @@ class CollectionLocationsUiTests(unittest.TestCase):
           ctx.location.input.value = '  Binder '; ctx.location.input.fire('input');
           await saveCollectionSheet(ctx); await flush();
           assert.equal(calls[1].location, 'Binder');
+          assert.equal(calls[1].expected_location, 'Row 2, B');
           assert.equal(colLocationOf(cv, original), 'Binder');
+        """)
+
+    def test_conflicting_locations_offer_a_choice_and_keep_other_edits(self):
+        self.run_js("""
+          for (const keepTheirs of [true, false]) {
+            const cv = draw(); const ctx = await sheet(cv); const calls = [];
+            ctx.location.input.value = 'Binder'; ctx.location.input.fire('input');
+            ctx.inputs.notes.value = 'Check  page  3';
+            const theirPlaces = {ready: true, rows: {'fdn|227|nonfoil': 'Row 4'}};
+            apiWrite = async (path, body) => {
+              calls.push(body);
+              if (calls.length === 1) throw new ApiError(409, 'Changed elsewhere',
+                {sha256: 's1', rows: [original], locations: theirPlaces});
+              return {ok: true, sha256: 's2', rows: [body.row], locations: theirPlaces};
+            };
+            await saveCollectionSheet(ctx);
+            const conflict = ctx.sheet.body.querySelector('.col-clash');
+            assert(conflict.textContent.includes('Storage location'));
+            assert(conflict.textContent.includes('Yours: Binder'));
+            assert(conflict.textContent.includes('Theirs: Row 4'));
+            if (keepTheirs) conflict.querySelectorAll('input')[1].fire('change');
+            button(ctx.sheet.foot, 'Save with these choices').click(); await flush();
+            assert.equal(calls.length, 2); assert.equal(calls[1].row.notes, 'Check  page  3');
+            assert.equal(calls[1].location, keepTheirs ? undefined : 'Binder');
+            assert.equal(calls[1].expected_location, keepTheirs ? undefined : 'Row 4');
+            assert(ctx.sheet.closed);
+          }
         """)
 
     def test_without_the_migration_the_field_is_off_and_says_why(self):
