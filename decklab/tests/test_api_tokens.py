@@ -141,8 +141,44 @@ class ViewTests(TokensApiTestCase):
         self.assertEqual((zombie["single_sided"], zombie["unconfirmed"], zombie["uses"]), (False, True, []))
         self.assertEqual((view["missing"], view["face_names"], view["problems"]), ([], [], []))
         self.assertIn(tokens.NAMES_UNCHECKED, view["info"])
+        self.assertFalse(view["uses_complete"])
+        self.assertFalse(view["needs_complete"])
         self.assertNotIn("uncommitted", view)              # nothing is committed to git
         self.assertNotIn("commit_pending", view)
+
+    def test_public_tokens_aggregate_hidden_packing_and_hide_its_warning_sources(self):
+        for slug, title, packed in [
+            ("a", "Private first", "2 Zombie // Zombie Knight"),
+            ("b", "Private second", "3 Zombie // Zombie Knight"),
+            ("c", "Public deck", "1 Zombie // Zombie Knight"),
+            ("d", "Private broken", "no quantity"),
+        ]:
+            text = deck_md(title, status="built").replace(
+                "- **Status:** built", f"- **Status:** built\n- **Token cards:** {packed}")
+            self.write(f"decks/casual/{slug}.md", text)
+        self.write("products/status.csv", "file,status,intact,sleeves,deck_box,notes\n"
+                   "forgotten-fixture.csv,listed,yes,,,\n")
+        with mock.patch.object(api_tok.guard, "deck_reader", return_value=lambda deck_id: deck_id == "casual/c"), \
+                mock.patch.object(api_tok.guard, "sees_home_records", return_value=False):
+            view = self.view()
+        self.assertEqual(next(row for row in view["rows"] if row["front"] == "Zombie")["packed"], [
+            {"deck": None, "title": "one of the home decks", "link": None, "quantity": 5},
+            {"deck": "casual/c", "title": "Public deck", "link": "casual/c", "quantity": 1},
+        ])
+        self.assertNotIn("Private", json.dumps(view))
+        self.assertNotIn("casual/d", json.dumps(view))
+        self.assertNotIn("forgotten-fixture", json.dumps(view))
+        self.assertFalse(view["uses_complete"])
+
+    def test_missing_packing_match_stays_visible_after_a_stock_correction(self):
+        text = deck_md("Fixture box", status="built").replace(
+            "- **Status:** built", "- **Status:** built\n- **Token cards:** 2 Zombie // Zombie Knight")
+        self.write("decks/casual/box.md", text)
+        zombie = self.row("Zombie")
+        saved = self.save(action="remove", base=base(zombie))
+        self.assertTrue(saved["saved"])
+        self.assertFalse(any(row["front"] == "Zombie" for row in saved["data"]["rows"]))
+        self.assertTrue(any("Fixture box" in warning and "packed" in warning for warning in saved["data"]["info"]))
 
     def test_a_missing_file_and_a_bad_row(self):
         self.path.unlink()
@@ -383,6 +419,18 @@ class ConflictTests(TokensApiTestCase):
         # The sha matched, so the message doesn't claim the file changed.
         self.assertEqual(e.message, api_tok.NOT_LISTED)
 
+    def test_stale_edit_does_not_pick_between_separate_copies_of_an_unverified_pair(self):
+        zombie = base(self.row("Zombie"))
+        old = self.view()["sha256"]
+        self.save(action="edit", base=zombie, row={"notes": "first physical card"})
+        self.save(action="add", row={**zombie, "quantity": 1, "notes": "second physical card"}, separate=True)
+        before = self.csv_text()
+        error = self.error(action="edit", sha256=old, base=zombie, row={"quantity": 3})
+        self.assertEqual(error.status, 409)
+        self.assertEqual(error.extra["conflict"]["base_state"], "ambiguous")
+        self.assertIsNone(error.extra["conflict"]["current"])
+        self.assertEqual(self.csv_text(), before)
+
     def test_a_base_that_was_never_listed_isnt_called_a_change(self):
         zombie = base(self.row("Zombie"))
         e = self.error(action="edit", base={**zombie, "quantity": "5"}, row={"quantity": 3})
@@ -462,6 +510,20 @@ class WithIndexTests(TokensApiTestCase):
                          [("Zombie Rogue", "none", [{"id": "casual/queen", "title": "Queen Deck", "link": "casual/queen"}])])
         self.assertTrue(missing[0]["image"].startswith("/img/"))
         self.assertNotIn(tokens.NAMES_UNCHECKED, view["info"])
+
+    def test_unrecognized_deck_card_leaves_token_uses_and_needs_incomplete(self):
+        known = "1 Hornet Queen\n1 Gisa, the Hellraiser\n"
+        self.write("decks/casual/queen.md", deck_md("Queen Deck", deck=known + "1 Hornett Queen\n"))
+        partial = self.view()
+        self.assertFalse(partial["uses_complete"])
+        self.assertFalse(partial["needs_complete"])
+        self.assertTrue(next(row for row in partial["rows"] if row["front"] == "Insect")["uses"])
+        self.assertIn("Zombie Rogue", [need["name"] for need in partial["missing"]])
+
+        self.write("decks/casual/queen.md", deck_md("Queen Deck", deck=known))
+        complete = self.view()
+        self.assertTrue(complete["uses_complete"])
+        self.assertTrue(complete["needs_complete"])
 
     def test_a_row_too_few_built_decks_can_share_is_named(self):
         self.assertEqual(self.row("Insect")["shared"], [])                 # Queen Deck is only being built

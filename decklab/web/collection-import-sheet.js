@@ -1,0 +1,277 @@
+/* Collection upload and staged scan review over the same preview and import API. */
+"use strict";
+
+/** Export locations link to the source app; no export or external request happens here. */
+function colImportHelp(cv, sheet) {
+  const sources = [
+    ["ManaBox", "Collection tab → top-right menu → export CSV; a binder can be exported from its own menu.", "https://manabox.app/guides/collection/import-export/"],
+    ["Moxfield", "Open Collection and use its Export CSV control, rather than a deck export.", "https://moxfield.com/help"],
+    ["Deckbox", "Open your Inventory and use Export for a collection CSV.", "https://deckbox.org/help/exports_and_imports"],
+    ["Archidekt", "Open Collection and choose Export with quantity, name, set code and collector number included.", "https://archidekt.com/"],
+    ["Dragon Shield", "Open the collection folder and use its export option for a CSV.", "https://mtg.dragonshield.com/"],
+    ["Delver Lens", "Use Export's CSV/site preset with set and collector number; see Exporting to sites in its tutorial.", "https://www.delverlab.com/"],
+    ["TCGplayer", "Account → Settings → Sharing: choose CSV and identifying output columns, then share/export the collection list.", "https://help.tcgplayer.com/hc/en-us/articles/115010308788-Choosing-Your-Settings"]
+  ];
+  const guide = el("p", {class: "col-import-guide", role: "status"});
+  const picker = el("select", {"aria-label": "Export source", onchange: () => {
+    clear(guide);
+    const source = sources.find(([name]) => name === picker.value);
+    if (source) guide.append(source[1], " ", el("a", {href: source[2], target: "_blank",
+      rel: "noopener noreferrer", text: `${source[0]} help`}));
+  }}, el("option", {value: "", text: "Choose an app"}), sources.map(([name]) => el("option", {value: name, text: name})));
+  return el("details", {class: "col-import-help"}, el("summary", {text: "Where to export, or start a CSV"}),
+    el("label", {class: "field"}, el("span", {text: "Export source"}), picker), guide,
+    el("p", {class: "sub", text: "Keep the card name, quantity, set code, collector number and finish. A name-only list needs its set and number first. Use Add one card to choose a printing. Unknown condition and language stay blank. Spending and location columns are ignored."}),
+    el("button", {type: "button", class: "btn", text: "Download blank collection CSV", onclick: event => {
+      if (sheet.closed || !event.currentTarget.isConnected || !colActive(cv)) return;
+      const url = URL.createObjectURL(new Blob([COL_FIELDS.join(",") + "\n"], {type: "text/csv;charset=utf-8"}));
+      const link = el("a", {href: url, download: "decklab-collection-template.csv"});
+      document.body.append(link); link.click(); link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }}));
+}
+
+/** Decode losslessly so identical uploads have identical import history, including a UTF-8 BOM. */
+async function readImportFile(file) {
+  const bytes = await (typeof file.arrayBuffer === "function" ? file.arrayBuffer() : new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error("The file couldn't be read."));
+    reader.readAsArrayBuffer(file);
+  }));
+  try {
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    throw new Error("This file isn't valid UTF-8. Export or save a UTF-8 copy and try again.");
+  }
+}
+
+/** Review either an uploaded collection file or the rows just captured in the scan sheet. */
+function openImportSheet(cv, scanned = null) {
+  if (!colActive(cv) || cv.busy || !cv.editable) return null;
+  const title = scanned ? "Review scanned cards" : `Import cards into ${colWhose(cv.space)}`;
+  const sheet = colOpenSheet(title, { wide: true });
+  const ctx = { cv, sheet, scanned, preview: null, busy: false, seq: 0 };
+  sheet.beforeDismiss = () => !ctx.busy;
+  ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
+  ctx.area = el("div", { class: "col-import-preview" });
+  if (scanned) {
+    sheet.body.append(ctx.message, ctx.area);
+    return ctx;
+  }
+  const input = el("input", { id: `col-file-${sheet.heading.id}`, type: "file", accept: ".csv,.txt,text/csv,text/plain",
+    class: "col-file" });
+  ctx.input = input;
+  input.addEventListener("change", async () => {
+    if (ctx.busy) return;
+    const selection = ++ctx.seq;
+    ctx.source = null;
+    ctx.preview = null;
+    ctx.groupReview = null;
+    clear(ctx.area);
+    clear(ctx.message);
+    sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() }]);
+    const file = input.files && input.files[0];
+    if (!file) return;
+    if (file.size > COL_IMPORT_MAX) {
+      clear(ctx.area);
+      clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" },
+        el("p", { text: "That file is more than 4 MB (about 20,000 rows of cards), too big to import at once. Check it's the right export, or split it into smaller files." })));
+      return;
+    }
+    let text;
+    try { text = await readImportFile(file); }
+    catch (e) {
+      if (selection === ctx.seq && !sheet.closed && colActive(cv)) clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: e.message })));
+      return;
+    }
+    if (selection !== ctx.seq || sheet.closed || !colActive(cv)) return;
+    previewImport(ctx, file.name, text);
+  });
+  sheet.body.append(
+    el("label", { class: "field col-file-field", for: input.id }, el("span", { text: "Collection file (.csv or .txt)" }), input,
+      el("small", { class: "field-hint", text: "Include the exact printing, e.g. 4 Lightning Bolt (M11) 149. Review the cards before importing." })),
+    ctx.message, ctx.area, colImportHelp(cv, sheet));
+  sheetActions(sheet, [{ text: "Cancel", value: "cancel", onclick: () => sheet.dismiss() }]);
+  return ctx;
+}
+
+/** Send the file's text for a preview and show it. */
+async function previewImport(ctx, filename, text, scanStartedAt = null, previousRepeats = null) {
+  const cv = ctx.cv;
+  if (ctx.busy || !colImportHere(ctx)) return;
+  const seq = ++ctx.seq;
+  const focused = document.activeElement;
+  ctx.source = { filename, text, scanStartedAt };
+  ctx.preview = null;
+  ctx.groupReview = null;
+  clear(ctx.area);
+  clear(ctx.message).append(loadingBox(previousRepeats ? "Checking import history…" :
+    ctx.scanned ? "Checking scanned cards…" : `Reading ${filename}…`));
+  sheetActions(ctx.sheet, [colImportBack(ctx)]);
+  try {
+    const preview = await apiWrite("/api/collection/import/preview", { space: cv.space, filename, text });
+    if (seq !== ctx.seq || !colImportHere(ctx)) return;
+    if (!preview?.token || !preview.sha256 || !preview.adds || !Array.isArray(preview.rows) || !Array.isArray(preview.problems)) {
+      throw new Error("Deck Lab didn't receive a complete import preview. Preview the file again.");
+    }
+    const repeats = preview.repeat_imports || [];
+    if (previousRepeats && repeats.some(item => !previousRepeats.includes(colImportHistoryKey(item)))) {
+      clear(ctx.message).append(el("p", { class: "box box-info", role: "status",
+        text: "A new matching upload is in the import history. Check the current collection before importing these copies again." }));
+      add(ctx.area, [colRepeatImportWarning(repeats)]);
+      sheetActions(ctx.sheet, [{ text: "Close", onclick: () => ctx.sheet.dismiss() },
+        { text: "View collection", kind: "primary", onclick: () => {
+          if (!colImportHere(ctx)) return;
+          invalidateLibrary();
+          ctx.sheet.close();
+          colReload(cv);
+        } }]);
+      ctx.sheet.foot.querySelector(".btn-primary")?.focus();
+      return;
+    }
+    ctx.preview = preview;
+    clear(ctx.message);
+    drawImportPreview(ctx);
+    if (document.activeElement === focused || document.activeElement === document.body) {
+      const summary = ctx.area.querySelector(".col-import-summary");
+      if (summary) { summary.setAttribute("tabindex", "-1"); summary.focus(); }
+    }
+  } catch (error) {
+    if (seq !== ctx.seq || !colImportHere(ctx)) return;
+    clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
+    sheetActions(ctx.sheet, [colImportBack(ctx), colImportRetry(ctx, previousRepeats)]);
+    ctx.sheet.foot.querySelector(".btn-primary")?.focus();
+  }
+}
+
+function colImportHere(ctx) {
+  return !ctx.sheet.closed && colActive(ctx.cv) && ctx.cv.editable && canEditSpace(ctx.cv.space);
+}
+
+function colImportHistoryKey(item) {
+  return JSON.stringify([item.name, item.imported_at, item.imported_by]);
+}
+
+function colImportRetry(ctx, repeats = null) {
+  const source = ctx.source;
+  if (!source) return null;
+  return { text: repeats ? "Check import history" : "Preview again", kind: "primary", onclick: event => {
+    if (event.currentTarget.isConnected && ctx.source === source) {
+      previewImport(ctx, source.filename, source.text, source.scanStartedAt, repeats);
+    }
+  } };
+}
+
+function colImportBack(ctx) {
+  return colScanBack(ctx) || {text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss()};
+}
+
+function drawImportPreview(ctx) {
+  const p = ctx.preview;
+  if (colImportHasGroups(p)) return drawImportGroups(ctx);
+  ctx.groupReview = null;
+  const problems = p.problems || [];
+  const bad = new Map(problems.map((x) => [x.line, x.message || "Problem row"]));
+  const rows = p.rows || [];
+  const adds = p.adds || { rows: 0, cards: 0 };
+  const skip = rows.filter((r) => bad.has(r.line)).length || problems.length;
+  const count = `${plural(adds.cards || 0, "card")} to add`;
+  clear(ctx.area);
+  add(ctx.area, [
+    colRepeatImportWarning(p.repeat_imports),
+    el("p", { class: "col-import-summary" }, ctx.scanned ? `${count} to ${colWhose(ctx.cv.space)}.`
+      : `${p.format ? `Read as ${p.format}. ` : ""}${count}, in ${plural(adds.rows || 0, "row")}.`,
+      p.dropped_basics ? ` ${plural(p.dropped_basics, "plain basic land")} left out (they aren't recorded).` : ""),
+    problems.length ? el("div", { class: "box box-warn col-import-problems" },
+      el("h3", { text: `${plural(problems.length, "problem")}` }),
+      el("ul", {}, problems.map((x) => el("li", { text: x.line ? `Line ${x.line}: ${x.message}` : x.message })))) : null,
+    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null})),
+      !ctx.scanned || problems.length > 0) : null]);
+  const cards = adds.cards || 0;
+  const actions = [colImportBack(ctx)];
+  if (cards > 0 && !problems.length) {
+    actions.push({ text: `Import ${plural(cards, "card")}`, kind: "primary", value: "import", onclick: () => applyImport(ctx, false) });
+  } else if (cards > 0) {
+    actions.push({ text: `Skip ${plural(skip, "row")} with problems and import ${plural(cards, "card")}`, kind: "primary",
+      value: "import", onclick: () => applyImport(ctx, true) });
+    ctx.area.append(el("p", { class: "sub", text: ctx.scanned ? "Or go back to the scanned list to fix them and import every card."
+      : "Or fix the file and choose it again to import every row." }));
+  } else {
+    ctx.area.append(emptyBox(ctx.scanned ? "There are no scanned cards to add." : "There's nothing in this file to add.",
+      ctx.input ? el("button", { type: "button", class: "btn", text: "Choose another file",
+        onclick: () => { if (!ctx.busy && !ctx.sheet.closed) ctx.input.click(); } }) : null));
+  }
+  sheetActions(ctx.sheet, actions);
+}
+
+/** Only the successful import knows how many physical copies were saved. The scan's clock
+ * includes setup, recognition, corrections, review, retries and the write itself. */
+function colScanImportRate(startedAt, answer) {
+  const copies = answer.added?.cards;
+  const elapsed = Date.now() - startedAt;
+  if (!Number.isFinite(startedAt) || !(elapsed > 0) || answer.ok !== true ||
+      !Number.isSafeInteger(copies) || copies < 1) return "";
+  const perHour = copies * 3600000 / elapsed;
+  const pace = perHour < 1 ? "under 1 saved copy" : plural(Math.round(perHour), "saved copy", "saved copies");
+  return ` Scan to import took ${durationWords(elapsed / 1000)} (${pace}/hour).`;
+}
+
+async function applyImport(ctx, skipProblems) {
+  const cv = ctx.cv;
+  if (ctx.busy || !ctx.preview?.sha256 || !colImportHere(ctx)) return;
+  const groups = colImportGroupRequest(ctx);
+  if (groups?.blocked) return;
+  const reviewed = ctx.preview, selection = ctx.seq;
+  const here = () => colImportHere(ctx) && selection === ctx.seq && ctx.preview === reviewed;
+  const body = { space: cv.space, token: reviewed.token, sha256: reviewed.sha256 };
+  if (groups) body.skip_groups = groups.ids;
+  else if (skipProblems) body.skip_problems = true;
+  const controls = [...ctx.sheet.foot.querySelectorAll("button"), ctx.sheet.dialog.querySelector(".sheet-close"), ctx.input]
+    .filter(Boolean).map(control => ({ control, disabled: control.disabled }));
+  const trigger = document.activeElement;
+  ctx.busy = true;
+  colImportGroupBusy(ctx, true, reviewed);
+  for (const { control } of controls) control.disabled = true;
+  clear(ctx.message).append(loadingBox("Importing…"));
+  let answer;
+  try {
+    answer = await apiWrite("/api/collection/import/apply", body);
+    if (answer?.ok !== true || !answer.sha256 ||
+        !Number.isSafeInteger(answer.added?.cards) || answer.added.cards < 1 || !Number.isSafeInteger(answer.added.rows)) {
+      throw new ApiError(0, "Deck Lab didn't receive the saved import details.");
+    }
+  } catch (error) {
+    if (!here()) return;
+    const status = error.status;
+    const uncertain = status === 0 || status >= 500 || (status >= 200 && status < 300);
+    const stale = status === 410 || (status === 409 && (error.data?.repreview_required || error.data?.sha256));
+    if (uncertain || stale) {
+      ctx.preview = null;
+      ctx.groupReview = null;
+      clear(ctx.area);
+      const repeats = uncertain ? (reviewed.repeat_imports || []).map(colImportHistoryKey) : null;
+      sheetActions(ctx.sheet, [colImportBack(ctx), colImportRetry(ctx, repeats)]);
+      ctx.sheet.foot.querySelector(".btn-primary")?.focus();
+    }
+    clear(ctx.message).append(el("p", { class: "box box-crit", role: "alert",
+      text: uncertain ? "The import could not be confirmed. Check import history before trying again." : error.message }));
+    return;
+  } finally {
+    ctx.busy = false;
+    colImportGroupBusy(ctx, false, reviewed);
+    for (const { control, disabled } of controls) if (control.isConnected) control.disabled = disabled;
+    if (trigger?.isConnected && document.activeElement === document.body) trigger.focus();
+  }
+  const current = here();
+  ctx.sheet.close();
+  cv.rows = null;
+  cv.sha256 = answer.sha256;
+  invalidateLibrary();
+  const added = answer.added;
+  const words = `Imported ${plural(added.cards, "card")} (${plural(added.rows, "row")}).`
+    + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "")
+    + colImportExcludedWords(answer) + colScanImportRate(ctx.source?.scanStartedAt, answer);
+  if (current && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true);
+  else if (state.profile?.id === cv.profile) toast(words);
+}

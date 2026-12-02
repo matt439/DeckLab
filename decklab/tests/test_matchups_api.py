@@ -745,7 +745,8 @@ class ListTests(MatchupTestCase):
         running = listed["running"]
         self.assertEqual([r["status"] for r in running], ["running", "queued"])
         self.assertEqual(set(running[0]), {"key", "sides", "status", "ahead", "done", "total", "wins", "by",
-                                       "waiting", "fallback", "kind", "title", "link", "mode", "plan", "eta_s", "may_stop"})
+                                   "waiting", "fallback", "kind", "title", "link", "mode", "plan", "eta_s", "may_stop", "stop_handle"})
+        self.assertRegex(running[0]["stop_handle"], r"^stop:[0-9a-f]{32}$")
         self.assertEqual((running[0]["by"], running[0]["done"], running[0]["total"]), ("User1", 200, 800))
         self.assertEqual([s["id"] for s in running[0]["sides"]], ["pairing/elves+cats", "pairing/cats+goblins"])
         self.assertEqual([s["kind"] for s in running[1]["sides"]], ["commander", "product"])

@@ -199,6 +199,7 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
           assert.equal(applyRequests().length, 1);
           applied.resolve({...previewAnswer, saved: true}); await settle();
           assert(!sheet.closed); assert.equal(refreshes, 0); assert(sheet.body.textContent.includes('Opt'));
+          assert.equal(document.activeElement.textContent, 'Order change saved');
           const done = action(sheet, 'Done'); done.click(); done.click(); await settle(); flushTimers(); await settle();
           assert.equal(refreshes, 1); assert(sheet.closed);
         """)
@@ -218,7 +219,7 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
     def test_apply_failure_retains_the_draft_and_requires_a_new_preview(self):
         self.run_js(r"""
           respond = async path => {if (path.endsWith('/preview')) return previewAnswer;
-            throw new ApiError(503, 'Database unavailable');};
+            throw new ApiError(400, 'Cancellation refused');};
           const sheet = openCancel(); type(sheet, 'reason', 'Keep my cancellation');
           action(sheet, 'Preview change').click(); await settle(); action(sheet, 'Cancel part').click(); await settle();
           assert(!sheet.closed); assert.equal(field(sheet, 'reason').value, 'Keep my cancellation');
@@ -237,6 +238,20 @@ class ShoppingOrderCancelInteractionTests(unittest.TestCase):
           assert.equal(field(sheet, 'reason').value, 'Duplicate entry'); assert(action(sheet, 'Preview change').disabled);
           assert(main.querySelector('.shop-order-edit').disabled); assert(button(sheet.body, 'Refresh Shopping'));
           assert.equal(applyRequests().length, 1); assert.equal(refreshes, 0);
+        """)
+
+    def test_dismissing_an_unconfirmed_edit_refreshes_the_order_board(self):
+        self.run_js(r"""
+          respond = async path => {if (path.endsWith('/preview')) return previewAnswer;
+            throw new ApiError(503, 'The save reply was interrupted');};
+          const sheet = openCancel(); type(sheet, 'reason', 'Keep this reason while checking');
+          action(sheet, 'Preview change').click(); await settle();
+          action(sheet, 'Cancel part').click(); await settle();
+          assert(main.querySelector('.shop-order-edit').disabled);
+          sheet.dismiss(); flushTimers(); await settle();
+          assert.equal(refreshes, 1);
+          assert(sheets.every(item => item.closed));
+          assert.equal(messages.length, 0);
         """)
 
     def test_late_preview_cannot_enable_cancel_after_profile_route_or_close(self):

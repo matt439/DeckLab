@@ -58,6 +58,33 @@ class _Shelf(unittest.TestCase):
 class LibraryShelfTests(_Shelf):
     """The tiles, readiness words, links, sorts, folded products and the phone's filter sheet."""
 
+    def test_discovery_uses_the_collectors_space_even_on_all_collections(self):
+        self.run_js("""
+          as('user2', {...MAY.user2, see_inventory: ['home', 'user2']});
+          location.hash = '#/library?all=1';
+          const asked = [];
+          api = async path => {
+            if (path === '/api/library/gauntlet') return {decks: {}, formats: {}};
+            if (path === '/api/official-changes') return {};
+            asked.push(path);
+            return path.startsWith('/api/commanders/') ? {candidates: []} : {decks: [], types: []};
+          };
+          const draw = () => drawLibrary(DATA, libraryFilters(new URLSearchParams('all=1')));
+          const discover = () => button(main, 'Find a deck to build…');
+          const choose = label => openDialog().querySelectorAll('button').find(node => node.textContent.startsWith(label)).click();
+          const close = () => openDialog().querySelector('.sheet-close').click();
+          draw(); discover().click(); choose('Find commanders'); await flush(); close();
+          choose('Find precons'); await flush(); close(); close();
+          same(asked, ['/api/commanders/candidates?space=user2', '/api/precons/coverage?space=user2']);
+          assert.equal(location.hash, '#/library?all=1');
+          const stale = discover();
+          as('user1', {...MAY.user1, see_inventory: ['home']}); draw();
+          assert.equal(discover(), null);
+          stale.click();
+          assert.equal(openDialog(), undefined);
+          assert.equal(asked.length, 2);
+        """)
+
     def test_a_tile_is_one_link_with_art_pips_status_and_one_readiness_chip(self):
         self.run_js("""
           as("matt", MAY.admin);
@@ -97,10 +124,10 @@ class LibraryShelfTests(_Shelf):
           same(gruul.querySelectorAll(".status").map(s => s.textContent), ["All counted cards here"]);
           assert.equal(main.querySelector(".deck-owned"), null);
           assert.equal(gruul.getAttribute("href"), deckHref("casual/gruul"));
-          // An actionable shortage comes before inbound copies and the alternate list.
+          // A shortage is called out without changing where opening a deck takes you.
           const otters = tile("Otters");
           same(otters.querySelectorAll(".status").map(s => s.textContent), ["8 missing from records"]);
-          assert.equal(otters.getAttribute("href"), deckHref("casual/otters") + "&tab=cards&filter=missing");
+          assert.equal(otters.getAttribute("href"), deckHref("casual/otters"));
           assert.equal(tile("Angels").querySelector(".status").textContent, "All counted cards here");
           assert.equal(tile("Angels").querySelector(".deck-meta").textContent, "60 cards");
           assert.equal(tile("Giada").querySelector(".status").textContent, "3 missing from records");
@@ -110,7 +137,7 @@ class LibraryShelfTests(_Shelf):
             missing: {target: 3, owned: 0}, on_the_way: {target: 0, owned: 1}};
           const packedCard = deckCard(packed);
           assert.equal(packedCard.querySelector(".status").textContent, "3 missing from records");
-          assert.equal(packedCard.getAttribute("href"), deckHref(packed.id) + "&tab=cards&filter=missing");
+          assert.equal(packedCard.getAttribute("href"), deckHref(packed.id));
           // A count that can't be trusted keeps its chip and gets no bar.
           clear(main);
           drawLibrary({ ...DATA, decks: [deck("casual/q", "Q", { ...counts(2, 0, { availability_confirmed: { target: false } }) })] },
@@ -156,7 +183,7 @@ class LibraryShelfTests(_Shelf):
 
     def test_the_lab_has_rows_beside_the_selected_decks_detail(self):
         # E11-S30 slice 8 (design/visual-design.md 4.2, 4.6): from 1000 px, rows under Built, Building and Ideas
-        # in a list pane, the selected deck's overview beside them; a click selects, Enter opens, J and K move.
+        # in a list pane, the selected deck's overview beside them. The link opens and Preview selects.
         self.run_js("""
           as("matt", MAY.admin);
           const addresses = [];
@@ -181,12 +208,17 @@ class LibraryShelfTests(_Shelf):
           assert.equal(detail.getAttribute("data-id"), "commander/giada");
           assert.equal(detail.querySelector(".deck-status").textContent, "Building");
           assert.equal(detail.querySelector(".lib-detail-body").getAttribute("class"), "lib-detail-body");
-          same(detail.querySelectorAll(".btn").map((b) => b.textContent), ["Open deck", "Edit cards"]);
-          assert.equal(detail.querySelector(".btn-primary").getAttribute("href"), deckHref("commander/giada") + "&tab=cards&filter=missing");
-          // A click selects (the page stays) and keeps the choice in the address.
-          const click = rows()[4].fire("click", { detail: 1, button: 0 });
-          assert(click.defaultPrevented);
+          same(detail.querySelectorAll(".btn").map((b) => b.textContent), ["Open deck", "Edit cards", "Missing cards"]);
+          assert.equal(detail.querySelector(".btn-primary").getAttribute("href"), deckHref("commander/giada"));
+          assert.equal(detail.querySelector(".btn-quiet").getAttribute("href"), deckHref("commander/giada") + "&tab=cards&filter=missing");
+          // The deck link opens the full list. Only Preview changes the selection without leaving the shelf.
+          assert.equal(rows()[4].getAttribute("href"), deckHref("casual/otters"));
+          assert(!rows()[4].fire("click", { detail: 1, button: 0 }).defaultPrevented);
+          assert.equal(main.querySelector(".lib-detail").getAttribute("data-id"), "commander/giada");
+          const preview = () => rows()[4].parentNode.querySelector(".lib-preview");
+          preview().click();
           assert.equal(main.querySelector(".lib-detail").getAttribute("data-id"), "casual/otters");
+          assert.equal(document.activeElement, preview());
           assert(addresses.at(-1).endsWith("deck=casual%2Fotters"));
           assert.equal(rows()[4].getAttribute("aria-current"), "true");
           assert.equal(rows()[0].getAttribute("aria-current"), null);
@@ -210,7 +242,6 @@ class LibraryShelfTests(_Shelf):
           assert.equal(main.querySelectorAll(".deck-row .deck-cover-backdrop, .deck-card .deck-cover-backdrop").length, 0);
           same(main.querySelectorAll(".deck-group").map((g) => g.getAttribute("aria-label")), ["Commander decks", "60-card decks"]);
           // A deck the visitor can't change has Open deck as its one primary.
-          rows()[4].fire("click", { detail: 1, button: 0 });
           as("user1", MAY.user1);
           clear(main);
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1&deck=casual/gruul")));
@@ -224,6 +255,69 @@ class LibraryShelfTests(_Shelf):
           assert.equal(main.querySelectorAll(".deck-row").length, 0);
           assert.equal(main.querySelector(".lib-detail"), null);
           assert(main.querySelectorAll(".deck-card").length > 2);
+        """)
+
+    def test_preview_navigation_skips_folded_collections_and_keeps_focus_and_address(self):
+        self.run_js("""
+          as("matt", MAY.admin);
+          location.hash = "#/library?all=1";
+          window.matchMedia(LIB_LAB_QUERY).matches = true;
+          local.set("library.folded.user2", "1");
+          const addresses = [];
+          history.replaceState = (s, t, url) => addresses.push(url);
+          const data = { ...DATA, decks: [DECKS[0], deck("user2/casual/blue", "Blue", {space: "user2"}),
+            deck("user4/casual/red", "Red", {space: "user4"})] };
+          const draw = () => {
+            clear(main);
+            drawLibrary(data, libraryFilters(new URLSearchParams(location.hash.split("?")[1])));
+          };
+          const selected = () => main.querySelector(".lib-detail").dataset.id;
+          const key = k => document.fire("keydown", {key: k, target: main});
+          draw();
+          assert.equal(main.querySelector('[data-space="user2"]').getAttribute("open"), null);
+          assert.equal(selected(), "casual/gruul");
+          key("j");
+          assert.equal(selected(), "user4/casual/red");
+          assert.equal(document.activeElement.dataset.id, "user4/casual/red");
+          assert.equal(button(document.activeElement.parentNode, "Preview").getAttribute("aria-pressed"), "true");
+          key("k");
+          assert.equal(selected(), "casual/gruul");
+          assert.equal(document.activeElement.dataset.id, "casual/gruul");
+          assert.match(addresses.at(-1), /deck=casual%2Fgruul$/);
+          main.focus();
+          key("k");
+          assert.equal(document.activeElement.dataset.id, "casual/gruul");
+        """)
+
+    def test_preview_cache_is_scoped_to_profile_and_library_epoch_during_pending_requests(self):
+        self.run_js("""
+          const pending = [];
+          api = path => new Promise((resolve, reject) => pending.push({path, profile: state.profile.id, resolve, reject}));
+          const d = DECKS[0];
+          as("matt", MAY.admin);
+          const previous = libGlanceData(d);
+          assert.equal(libGlanceData(d), previous);
+          as("user1", MAY.user1);
+          const current = libGlanceData(d);
+          same(pending.map(r => r.profile), ["matt", "user1"]);
+          pending[0].reject(new Error("older request failed"));
+          assert.equal(await previous, null);
+          assert.equal(libGlanceData(d), current);
+          invalidateLibrary();
+          const fresh = libGlanceData(d);
+          same(pending.map(r => r.profile), ["matt", "user1", "user1"]);
+          pending[1].resolve({sections: {}, archived_table: "Older snapshot"});
+          pending[2].resolve({sections: {}});
+          assert.equal(await current, null);
+          same(await fresh, {sections: {}});
+          assert.equal(libGlanceData(d), fresh);
+        """)
+
+    def test_preview_counts_companions_alongside_main_deck_and_sideboard(self):
+        self.run_js("""
+          const d = {...DECKS[0], companion_count: 1, sideboard_count: 4, ...counts(1, 1)};
+          same(libOwnedCounts(d), {owned: 63, waiting: 1, missing: 1, total: 65});
+          assert.equal(deckMeta(d).textContent, "60 + 4 sideboard · 1 companion");
         """)
 
     def test_popular_decks_detail_distinguishes_played_without_a_figure_from_untested(self):
@@ -299,13 +393,14 @@ class LibraryShelfTests(_Shelf):
           wide.matches = true;
           wide.fire("change");
           const row = (id) => main.querySelectorAll(".deck-row").find((r) => r.getAttribute("data-id") === id);
+          const preview = (id) => row(id).parentNode.querySelector(".lib-preview").click();
           const cell = (id) => row(id).querySelector(".deck-row-forge");
           assert.equal(cell("commander/yuma").querySelector(".wr-value").textContent, "60%");
           assert.equal(cell("commander/xira").textContent, "—");
           assert.equal(cell("commander/xira").querySelector(".deck-row-untested").getAttribute("aria-label"),
                        "Not tested against popular decks");
           assert(cell("commander/zada").getAttribute("class").includes("is-stale"));
-          row("commander/giada").fire("click", { detail: 1, button: 0 });
+          preview("commander/giada");
           let part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert.equal(part.querySelector(".lib-detail-label").textContent, "Forge 1v1 vs popular decks");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
@@ -313,20 +408,20 @@ class LibraryShelfTests(_Shelf):
           assert.equal(part.querySelector(".btn").getAttribute("href"),
                        deckHref("commander/giada", "target") + "&tab=analysis&part=gauntlet");
           assert.equal(part.querySelector(".btn").textContent, "Open test in Analysis");
-          row("commander/xira").fire("click", { detail: 1, button: 0 });
+          preview("commander/xira");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("Not tested against popular decks yet."));
           assert(part.querySelector(".btn"));
-          row("commander/zada").fire("click", { detail: 1, button: 0 });
+          preview("commander/zada");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.textContent.includes("The list changed since its last test"));
-          row("casual/otters").fire("click", { detail: 1, button: 0 });
+          preview("casual/otters");
           part = main.querySelector(".lib-detail").querySelector(".lib-gauntlet");
           assert(part.querySelector(".wr").getAttribute("class").includes("wr-hero"));
           assert.equal(part.querySelector(".wr-value").textContent, "48%");
           assert.equal(part.querySelector(".btn").getAttribute("href"),
                        deckHref("casual/otters", "target") + "&tab=analysis&part=gauntlet");
-          row("casual/gruul").fire("click", { detail: 1, button: 0 });
+          preview("casual/gruul");
           assert(main.querySelector(".lib-detail").querySelector(".lib-gauntlet").textContent
                  .includes("Not tested against popular decks yet."));
           // The sort: current figures by rate, then the out-of-date, then untested.

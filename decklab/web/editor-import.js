@@ -267,14 +267,14 @@ async function startFromCommander(name, partner = null, keptRead = null) {
   for (const n of names) {
     let answer;
     try {
-      answer = await api(`/api/cards/search?q=${encodeURIComponent(n)}&limit=20&detail=1`);
+      answer = await api(`/api/cards/search?q=${encodeURIComponent(n)}&limit=20&detail=1`, { wakeHop: false });
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (current()) toast(`${n} couldn't be looked up: ${e.message}`);
       return false;
     }
     if (!current()) return false;
-    const card = ((answer && answer.cards) || []).find((c) => c.name === n);
+    const card = Array.isArray(answer?.cards) ? answer.cards.find(c => c?.name === n) : null;
     if (!card) { toast(`${n} isn't a card Deck Lab knows. Add the commander with the search.`); return false; }
     found.push(card);
   }
@@ -371,21 +371,28 @@ function openEditorCommanderCandidates(ed) {
 function choiceSheet(title, placeholder, words, find, onPick) {
   const ed = editor;
   if (!editorKeyboardCurrent(ed) || ed.saving || ed.asking || ed.leaving) return null;
-  const sheet = openSheet({ title, wide: true });
+  let seq = 0, pick = 0, timer = 0, listRequest, sourceRequest;
+  const clearRequests = () => {
+    clearTimeout(timer);
+    listRequest?.abort();
+    sourceRequest?.abort();
+  };
+  const sheet = colOpenSheet(title, { wide: true, onClose: clearRequests });
   const owner = editorImportOwner(ed, sheet), initial = ed.snap;
   const here = (sequence, control = null) => sequence === seq && ed.snap === initial && editorImportHere(owner, control);
   const input = el("input", { type: "search", class: "search-input", placeholder, "aria-label": placeholder, autocomplete: "off" });
   const list = el("ul", { class: "choice-list", "aria-live": "polite" });
   const error = el("div", {class: "form-error", role: "alert"});
-  let seq = 0, pick = 0, timer = 0;
   const run = async () => {
     const mine = ++seq;
     if (!here(mine)) return;
+    clearRequests();
+    const request = listRequest = new AbortController();
     clear(list).append(el("li", {}, loadingBox(words.looking, { small: true })));
     const q = input.value.trim();
     let items;
     try {
-      items = await find(q);
+      items = await find(q, request.signal);
     } catch (e) {
       if (!(e instanceof ApiError)) throw e;
       if (here(mine)) clear(list).append(el("li", {}, loadFailed(words.what, e, () => run())));
@@ -397,16 +404,22 @@ function choiceSheet(title, placeholder, words, find, onPick) {
         const button = event.currentTarget;
         if (!here(mine, button)) return;
         const selection = ++pick;
+        sourceRequest?.abort();
+        const request = sourceRequest = new AbortController();
         const current = () => selection === pick && here(mine) && button.isConnected;
+        const focused = document.activeElement === button;
         error.textContent = "";
         busy(button, "Loading…");
         try {
-          if (await onPick(item.value, current)) sheet.close();
+          if (await onPick(item.value, current, request.signal)) sheet.close();
         } catch (e) {
           if (!(e instanceof ApiError)) throw e;
           if (current()) error.textContent = e.message;
         } finally {
-          if (button.isConnected) unbusy(button);
+          if (button.isConnected) {
+            unbusy(button);
+            if (focused && current() && document.activeElement === document.body) button.focus();
+          }
         }
       } },
     el("b", { text: item.label }), item.sub ? el("small", { text: item.sub }) : null)))
@@ -416,9 +429,9 @@ function choiceSheet(title, placeholder, words, find, onPick) {
   };
   input.addEventListener("input", () => {
     seq++;
+    clearRequests();
     error.textContent = "";
     clear(list);
-    clearTimeout(timer);
     timer = setTimeout(run, 250);
   });
   sheet.body.append(input, error, list);
@@ -445,16 +458,24 @@ async function openBookmarkedPreconStart(keptRead) {
 function openPreconStart() {
   const ed = editor;
   return choiceSheet("Use a published precon list", "Search precons, e.g. Goblins", { looking: "Looking for precons…", what: "The precons",
-    none: "No precons found.", noMatch: (q) => `No precons have “${q}” in their name.` }, async (q) => {
-    const a = await api(`/api/precons${q ? `?q=${encodeURIComponent(q)}` : ""}`);
-    return (a.decks || []).map((d) => ({ label: d.name, sub: [d.set_name || d.code.toUpperCase(), d.type, d.released].filter(Boolean).join(" · "),
+    none: "No precons found.", noMatch: (q) => `No precons have “${q}” in their name.` }, async (q, signal) => {
+    const a = await api(`/api/precons${q ? `?q=${encodeURIComponent(q)}` : ""}`, { signal, wakeHop: false });
+    if (!Array.isArray(a?.decks)) throw new ApiError(0, "The published precon choices could not be read.");
+    return a.decks.map((d) => ({ label: d.name, sub: [d.set_name || d.code?.toUpperCase(), d.type, d.released].filter(Boolean).join(" · "),
       value: d }));
-  }, async (deck, here) => {
-    const p = await api(`/api/precons/list?file=${encodeURIComponent(deck.file)}`);
+  }, async (deck, here, signal) => {
+    const p = await api(`/api/precons/list?file=${encodeURIComponent(deck.file)}`, { signal, wakeHop: false });
     if (!here()) return false;
+    const sections = Object.values(p?.lists || {});
+    if (!["casual", "commander"].includes(p?.kind) || typeof p.title !== "string" || !p.title.trim() ||
+        !sections.every(lines => Array.isArray(lines) && lines.every(line =>
+          typeof line?.name === "string" && Number.isSafeInteger(line.qty) && line.qty > 0)) ||
+        !sections.some(lines => lines.length > 0)) {
+      throw new ApiError(0, "Deck Lab did not receive the complete published list.");
+    }
     if (!norm("title", ed.fields.title)) ed.fields.title = p.title;
     if (!ed.from && p.kind && p.kind !== ed.fields.kind) setField("kind", p.kind, false);
-    const n = mergeLines(p.lists || {});
+    const n = mergeLines(p.lists);
     drawDetails();
     toast(`Started from ${deck.name}: ${plural(n, "card")}.`);
     return true;
@@ -464,13 +485,13 @@ function openPreconStart() {
 /** "Another deck": any deck in the library; its planned list goes into the new deck (it stays as it is). */
 function openDeckStart() {
   return choiceSheet("Copy another deck’s planned list", "Search decks", { looking: "Looking for decks…", what: "The decks",
-    none: "No decks yet.", noMatch: (q) => `No decks have “${q}” in their title.` }, async (q) => {
-    const library = state.library || await api("/api/decks");
+    none: "No decks yet.", noMatch: (q) => `No decks have “${q}” in their title.` }, async (q, signal) => {
+    const library = state.library || await api("/api/decks", { signal, wakeHop: false });
     const words = q.toLowerCase().split(/\s+/).filter(Boolean);
     return (library.decks || []).filter((d) => words.every((w) => d.title.toLowerCase().includes(w)))
       .slice(0, 40).map((d) => ({ label: d.title, sub: d.format || FORMAT_WORDS[d.kind] || "", value: d }));
-  }, async (deck, here) => {
-    const view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`);
+  }, async (deck, here, signal) => {
+    const view = await api(`/api/deck/edit?id=${encodeURIComponent(deck.id)}`, { signal, wakeHop: false });
     if (!here()) return false;
     const n = mergeLines(view.lists.target || {});
     toast(`Started from ${deck.title}: ${plural(n, "card")}.`);

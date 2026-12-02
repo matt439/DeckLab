@@ -125,7 +125,7 @@ function clear(node) { node.replaceChildren(); return node; }
 function storage(kind) {
   // Storage can be blocked (private windows, headless runs): never let that break the page.
   return {
-    get(key) { try { return window[kind].getItem(STORE + key); } catch (e) { return null; } },
+    get(key, onFailure = null) { try { return window[kind].getItem(STORE + key); } catch (e) { return onFailure; } },
     set(key, value) { try { window[kind].setItem(STORE + key, value); return true; } catch (e) { return false; } },
     remove(key) { try { window[kind].removeItem(STORE + key); return true; } catch (e) { return false; } },
   };
@@ -482,6 +482,7 @@ const ROUTES = [
   { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", parent: "collection" },
   { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", parent: "collection" },
   { path: "deck", label: "Deck", h1: "Deck", title: "Deck", parent: "library" },
+  { path: "box-review", label: "Review box", h1: "Review box", title: "Review box", parent: "deck" },
   { path: "edit", label: "Edit deck", h1: "Edit deck", title: "Edit deck", parent: "deck" },
   { path: "new", label: "New deck", h1: "New deck", title: "New deck", parent: "library" },
   { path: "history", label: "History", h1: "History", title: "Deck history", parent: "deck" },
@@ -934,9 +935,10 @@ class ApiError extends Error {
  * sees: its own and the shared sleeves, deck boxes and playmats (through the tunnel the login decides).
  * options.poll: true for a call a timer makes (not the viewer): it's marked X-Deck-Lab-Poll: 1, so the
  * server doesn't count it as use and a PC that sleeps when idle may sleep (wake-on-request).
- * options.wakeHop: false for a call that counts as use but must never leave the page (a watched run's
- * refresh). Only a read the viewer made (no poll, not aborted, method GET or HEAD) that can't reach the
- * PC may open the page through the wake gate; a write never does (its draft stays on the page). */
+ * options.wakeHop: false for a call that counts as use but must stay on the page (a watched run's
+ * refresh), or a function that checks whether a read still belongs to the current view. Only a read
+ * the viewer made (no poll, not aborted, method GET or HEAD) that can't reach the PC may open the page
+ * through the wake gate; a write never does (its draft stays on the page). */
 async function api(path, options = {}) {
   let response;
   const method = String(options.method || "GET").toUpperCase();
@@ -952,7 +954,8 @@ async function api(path, options = {}) {
     const aborted = (e && e.name === "AbortError") || Boolean(options.signal && options.signal.aborted);
     const method = String(options.method || "GET").toUpperCase();
     const read = method === "GET" || method === "HEAD";
-    if (!aborted && read && poll !== true && wakeHop !== false && await openWakeGate()) {
+    const mayWake = typeof wakeHop === "function" ? wakeHop : undefined;
+    if (!aborted && read && poll !== true && wakeHop !== false && await openWakeGate(mayWake)) {
       throw new ApiError(0, WAKING_MESSAGE);
     }
     throw new ApiError(0, "The Deck Lab server can't be reached. Check that it's running on the PC " +
@@ -1023,22 +1026,25 @@ function loadFailed(what, error, retry = null) {
  * list of answers. Shows a loading state; while the card data isn't ready (503) it says so and retries;
  * any other error shows the server's message (errorBox), the database being down included (a 503 with
  * reason "database": waiting for the card data wouldn't help). token: the route it's for. title and back
- * (errorBox's) are for that error. */
-async function load(path, token, draw, { title = "This page couldn't be loaded", back, cardWaitAction } = {}) {
+ * (errorBox's) are for that error. back can choose the link from the error. current optionally checks
+ * that the viewer and address still match. */
+async function load(path, token, draw, { title = "This page couldn't be loaded", back, cardWaitAction, current } = {}) {
   const main = $("#main");
+  const isCurrent = () => token === routeToken && (!current || current());
+  const read = (url) => current ? api(url, { wakeHop: isCurrent }) : api(url);
   clear(main).append(loadingBox());
   let waited = false;
   for (;;) {
     try {
-      const data = Array.isArray(path) ? await Promise.all(path.map((p) => api(p))) : await api(path);
-      if (token !== routeToken) return;
+      const data = Array.isArray(path) ? await Promise.all(path.map(read)) : await read(path);
+      if (!isCurrent()) return;
       clear(main);
       draw(data);
       afterRender();
       if (waited) showFooter();       // the card data has arrived: say so at the bottom too
       return;
     } catch (e) {
-      if (token !== routeToken) return;
+      if (!isCurrent()) return;
       if (!(e instanceof ApiError)) throw e;
       if (e.status === 503 && e.data?.reason !== "database") {
         waited = true;
@@ -1046,10 +1052,10 @@ async function load(path, token, draw, { title = "This page couldn't be loaded",
         await waitForCards(main, waking ? WAKING_MESSAGE : e.message, token,
           waking ? "Deck Lab is waking up" : e.data?.reason === "off" ? "Deck Lab is off" : "The card data isn't ready yet",
           e.data?.reason === "card_data" ? cardWaitAction?.() : null);
-        if (token !== routeToken) return;
+        if (!isCurrent()) return;
         continue;
       }
-      clear(main).append(errorBox(title, e, route, back));
+      clear(main).append(errorBox(title, e, route, typeof back === "function" ? back(e) : back));
       afterRender();
       return;
     }
@@ -1092,9 +1098,9 @@ const WAKE_GATE_TIMEOUT_MS = 3000;
  * read it allows only from the PC's own origin) naming this page's origin as the PC it sends back to, so
  * a stale or foreign gate never takes the page anywhere. Timer polls never do this (an open tab must let
  * the PC sleep), nor twice within a minute. Resolves true when it's on its way to the gate. */
-async function openWakeGate() {
+async function openWakeGate(current = () => true) {
   const gate = local.get("wakeGate");
-  if (!gate || navigator.onLine === false) return false;
+  if (!gate || navigator.onLine === false || !current()) return false;
   let url;
   try { url = new URL(gate); } catch (e) { return false; }
   if (url.origin === location.origin) return false;
@@ -1112,6 +1118,7 @@ async function openWakeGate() {
   } finally {
     clearTimeout(deadline);
   }
+  if (!current()) return false;
   session.set("wakeGateTried", String(Date.now()));
   location.assign(url.origin + location.pathname + location.search + location.hash);
   return true;

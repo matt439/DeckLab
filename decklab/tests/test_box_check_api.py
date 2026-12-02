@@ -5,7 +5,7 @@ import re
 from unittest import mock
 
 from decklab.lib import access, decks, inventory, state
-from decklab.lib.api import assembly_takeapart, box_check, deck_page, editor, guard, history
+from decklab.lib.api import assembly_takeapart, box_check, collection, deck_page, editor, guard, history
 from decklab.lib.api.common import ApiError
 from decklab.lib.decks import assembled, boxcheck, standins
 from decklab.lib.inventory import Op, files, ops_decks
@@ -126,14 +126,15 @@ class BoxCheckApiTests(BoxCheckCase):
         assembled.install(deck, "owned", physical)
         self.write_parsed(deck)
         before = files.render(inventory.current(), decks=True)
-        with mock.patch.object(self.inventory, "apply", side_effect=AssertionError("Read wrote data")):
+        with mock.patch.object(self.inventory, "apply", side_effect=AssertionError("Read wrote data")), \
+                mock.patch.object(collection, "scan_flag", return_value={"available": False}):
             offer = self.offer()
         info = offer["box_check"]
         self.assertEqual(info, {"expect": self.record().sha256, "checked_on": None, "editable": True, "why_not": None,
                                 "recipe_sha256": box_check.recipe_sha256("owned", offer["take_apart"]["sections"]),
                                 "resume_key": box_check.resume_key(deck, self.record(),
                                                                   box_check.recipe_sha256("owned", offer["take_apart"]["sections"])),
-                                "printings": {}})
+                                "printings": {}, "scan": {"available": False}})
         self.assertEqual(offer["take_apart"]["version"], "owned")
         self.assertEqual(offer["take_apart"]["card_count"], 14)
         self.assertEqual(files.render(inventory.current(), decks=True), before)
@@ -341,9 +342,11 @@ class BoxCheckApiTests(BoxCheckCase):
         deck = self.parsed()
         deck.header.append(decks.HeaderField("Assembled", "{bad"))
         self.write_parsed(deck)
-        info = box_check.project(deck, self.record(), {"available": False, "reason": "Physical source unavailable"})
+        with mock.patch.object(collection, "scan_flag", side_effect=AssertionError("Unavailable box checked scanner")):
+            info = box_check.project(deck, self.record(), {"available": False, "reason": "Physical source unavailable"})
         self.assertFalse(info["editable"])
         self.assertIsNone(info["recipe_sha256"])
+        self.assertNotIn("scan", info)
         self.refused(409, {"profile": "matt", "id": "casual/a", "expect": self.record().sha256,
                            "recipe_sha256": "0" * 64, "rows": [], "extras": []})
 

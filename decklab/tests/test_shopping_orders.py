@@ -4,12 +4,13 @@ import csv
 import io
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from decklab.lib import access, config, inventory
 from decklab.lib.api import shopping, shopping_orders
 from decklab.lib.api.common import ApiError
-from decklab.lib.inventory import files, orders, rules
+from decklab.lib.inventory import files, order_fulfilment, orders, rules
 from decklab.lib.inventory.files import FileInventory
 from decklab.tests import db_support, test_inventory_contract as contract
 from decklab.tests.test_inventory_orders import CLAUDE, PRODUCT_COLUMNS, card, orders_tree, product_rows, token
@@ -172,6 +173,30 @@ class OrderApiTests:
         self.refused(400, fulfils=[{"row": 1, "quantity": 1}, {"row": 1, "quantity": 1}])
         self.refused(400, fulfils=[{"row": 999}])
 
+    def test_order_fulfils_token_front_and_pair_with_distinct_copies(self):
+        names = ("Llanowar Elves", "Llanowar Elves // Llanowar Elves")
+        for name in names:
+            inventory.apply(inventory.Op("watchlist.set", {"add": True, "repo": str(self.root),
+                                                           "values": {"name": name, "printing": "any",
+                                                                      "quantity": "2", "state": "ready"}}),
+                            CLAUDE, "Queue two fixture token copies")
+        before = self.backend.load()
+        data = self.request(tokens={"rows": [token("Llanowar Elves", 2, back="Llanowar Elves"),
+                                             token("Llanowar Elves", 2)]},
+                            fulfils=[{"row": number} for number, row in enumerate(before.watchlist.rows, 1)
+                                     if row.name in names])
+        data.pop("cards")
+        preview = shopping_orders.preview_order(json.dumps(data))
+        self.assertEqual(preview["counts"], {"tokens": 4, "watchlist_reduced": 4})
+        self.assertEqual(self.backend.load().revision, before.revision)
+        self.save(preview["preview"])
+        after = self.backend.load()
+        claims = order_fulfilment.read(after.order(preview["order"]))["claims"]
+        self.assertEqual({claim["intent"]["name"]: claim["row"]["back"] for claim in claims},
+                         {names[0]: "", names[1]: "Llanowar Elves"})
+        self.assertFalse(any(row.name in names for row in after.watchlist.rows))
+        self.assertEqual(before.tokens, after.tokens)
+
     def test_exact_revision_is_required_before_name_lookup_or_queue_selection(self):
         for expect in ("stale", self.backend.load().revision + "-stale", " " + self.backend.load().revision):
             with self.subTest(expect=expect), mock.patch.object(shopping_orders, "_require_cards") as cards:
@@ -286,6 +311,18 @@ class OrderApiTests:
             self.save(preview)
         self.assertEqual(caught.exception.status, 503)
         self.assertFalse(shopping_orders._previews[preview]["busy"])
+        self.assertTrue(self.save(preview)["saved"])
+
+    def test_cached_inventory_cannot_preview_or_save_an_order(self):
+        before = self.backend.load()
+        preview = self.preview()["preview"]
+        with inventory.pinned(replace(before, stale="Synthetic database outage")):
+            self.refused(503)
+            with self.assertRaises(ApiError) as caught:
+                self.save(preview)
+        self.assertEqual(caught.exception.status, 503)
+        self.assertEqual(caught.exception.extra["reason"], "database")
+        self.assertEqual(self.backend.load().revision, before.revision)
         self.assertTrue(self.save(preview)["saved"])
 
 

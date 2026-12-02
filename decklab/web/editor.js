@@ -198,15 +198,17 @@ function sectionWords(section) {
   return section.toLowerCase();
 }
 
-/** {section: {key: {qty, line}}} summed over lines, for comparing lists printing by printing. */
+/** Sum copies by section and printing, keeping the original lines for draft conflict review. */
 function tally(sections) {
   const out = new Map();
   for (const [section, lines] of Object.entries(sections || {})) {
     for (const line of lines) {
       const key = `${section}\n${lineKey(line)}`;
       const had = out.get(key);
-      if (had) had.qty += line.qty;
-      else out.set(key, { section, qty: line.qty, line });
+      if (had) {
+        had.qty += line.qty;
+        had.lines.push(line);
+      } else out.set(key, { section, qty: line.qty, line, lines: [line] });
     }
   }
   return out;
@@ -245,21 +247,31 @@ function listChanges(base, now) {
   return out.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
 }
 
-/** The lines whose own category (E2-S24) changed, the same printing in both lists:
- * [{section, name, from, to}], each category "" for none. Added and removed lines are listChanges'. */
+/** Category changes for printings present in both lists. Compare counts by category so older split
+ * lines can be reordered, and describe a redistribution using its totals when the copies have no distinct IDs. */
 function categoryChanges(base, now) {
-  const before = new Map();
-  for (const [section, lines] of Object.entries(base || {})) {
-    for (const line of lines) before.set(`${section}\n${lineKey(line)}`, line.category || "");
-  }
-  const out = [];
-  for (const [section, lines] of Object.entries(now || {})) {
+  const before = tally(base);
+  const categories = lines => {
+    const counts = new Map();
     for (const line of lines) {
-      const key = `${section}\n${lineKey(line)}`;
-      if (before.has(key) && before.get(key) !== (line.category || "")) {
-        out.push({ section, name: line.name, from: before.get(key), to: line.category || "" });
-      }
+      const name = line.category || "";
+      counts.set(name, (counts.get(name) || 0) + line.qty);
     }
+    return counts;
+  };
+  const gained = (previous, current) => [...current].some(([name, qty]) => qty > (previous.get(name) || 0));
+  const words = counts => [...counts].sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, qty]) => `${qty} ${name || "uncategorised"}`).join(" + ");
+  const out = [];
+  for (const [key, { section, line, lines }] of tally(now)) {
+    const original = before.get(key);
+    if (!original) continue;
+    const previous = categories(original.lines), current = categories(lines);
+    // A change that only adds or removes copies is already in the card quantities.
+    if (!gained(previous, current) || !gained(current, previous)) continue;
+    const single = previous.size === 1 && current.size === 1;
+    out.push({ section, name: line.name, from: single ? [...previous.keys()][0] : words(previous),
+      to: single ? [...current.keys()][0] : words(current) });
   }
   return out;
 }
@@ -656,7 +668,7 @@ function startEditor(opts) {
   const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
     brackets: [], sent: {}, removed: [], pos: entryPos(), entryHash: location.hash, entryToken: routeToken,
-    pendingDraftKey: opts.pendingDraftKey || null,
+    pendingDraftKey: opts.pendingDraftKey || null, deviceDrafts: opts.deviceDrafts,
     draftRemoveFailed: !!opts.pendingDraftKey, quick: quickEditing(), history: [], snap: null,
     side: local.get("editSide") || "add", look: local.get("editLook") === "visual" ? "visual" : "list",
     tab: "cards", prose: null, markCurrent: false };
@@ -686,7 +698,8 @@ function startEditor(opts) {
   ed.lists = copyList(ed.base.lists);
   ed.fields = { ...ed.base.fields };
   if (ed.base.prose) ed.prose = { ...ed.base.prose };
-  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : readDraft(ed));
+  const deviceDraft = readDraft(ed);
+  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : deviceDraft);
   if (ed.mode === "edit" && draftHasPrivateSubstitutionEdit(draft)) {
     if (editor) { editor.leaving = true; closeEditor(); }
     recoverPrivateEditorDraft(ed, opts, draft);
@@ -765,6 +778,11 @@ function editorGuard(oldHash, newHash) {
     return true;
   }
   if (ed.leaving) return false;
+  if (ed.committing) {
+    if (!ed.undo) stepBack(ed, ed.entryHash || oldHash);
+    toast("Saving the deck. Try again when the save finishes.");
+    return true;
+  }
   if (!ed.asking && !editorDirty()) return false;
   const redo = stepBack(ed, oldHash);
   if (ed.asking) return true;          // already asking: the answer given there counts
@@ -805,6 +823,10 @@ function stepBack(ed, oldHash) {
 /** "Switch" and the like: true when it's all right to leave the editor (asking first if needed).
  * ask false keeps unsaved changes as a draft without asking. */
 async function leaveEditor(ask = true) {
+  if (ask && editor?.committing) {
+    toast("Saving the deck. Try again when the save finishes.");
+    return false;
+  }
   if (!editorDirty()) return true;
   if (!ask) {
     if (!saveDraft(editor)) {
@@ -837,6 +859,7 @@ async function confirmLeave() {
   { history: false });
   ed.asking = false;
   if (editor !== ed || ed.leaving) return false;     // the page moved on meanwhile: nothing more to do
+  drawBar();
   if (choice === "leave" && !saveDraft(ed)) {
     toast("This browser couldn't keep your latest changes. The editor is still open: save the deck before leaving.");
     return false;

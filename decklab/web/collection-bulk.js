@@ -12,7 +12,9 @@ const COL_BULK_FIELDS = ["language", "condition"];    // the order the summary n
 function colBulkButton(cv) {
   if (!cv.editable) return null;
   cv.bulkButton = el("button", { type: "button", class: "btn col-mutate col-bulk-open", text: "Set condition & language…",
-    onclick: () => openBulkSheet(cv) });
+    "aria-haspopup": "dialog", onclick: (event) => {
+      if (colBulkActionCurrent(cv, event.currentTarget)) openBulkSheet(cv);
+    } });
   return cv.bulkButton;
 }
 
@@ -21,7 +23,7 @@ function colBulkSelectionTools(cv) {
   if (!cv.editable || !seesInventory(cv.space) || !canEditSpace(cv.space)) return null;
   cv.bulkSelected = new Set();
   cv.bulkSelectedButton = el("button", { type: "button", class: "btn col-mutate col-bulk-selected", hidden: true,
-    onclick: (event) => {
+    "aria-haspopup": "dialog", onclick: (event) => {
       if (colBulkActionCurrent(cv, event.currentTarget)) openBulkSheet(cv, true);
     } });
   cv.bulkClear = el("button", { type: "button", class: "btn btn-quiet col-mutate col-bulk-clear", text: "Clear selection", hidden: true,
@@ -128,13 +130,13 @@ function colBulkWords(plan, onlyBlank) {
 
 /** The sheet: Condition and Language (each "Leave as is" to start), Only fill in blanks, and what Save does. */
 function openBulkSheet(cv, selected = false) {
-  if (!colActive(cv) || cv.busy || !cv.editable
-      || (selected && (!seesInventory(cv.space) || !canEditSpace(cv.space)))) return null;
+  if (!colActive(cv) || cv.busy || !cv.editable || !seesInventory(cv.space) || !canEditSpace(cv.space)) return null;
   const sheet = colOpenSheet("Set condition & language");
   const id = (key) => `col-bulk-${key}-${sheet.heading.id}`;
   const rows = colShownRows(cv).filter(row => !selected || cv.bulkSelected?.has(colBulkKey(row)));
   const ctx = { cv, sheet, busy: false, rows, narrowed: "", selected, reviewSha: cv.sha256,
     keys: selected ? new Set(rows.map(colBulkKey)) : null };
+  sheet.beforeDismiss = () => !ctx.busy;
   ctx.selectionList = el("ul", { class: "col-bulk-selected-list", hidden: !selected, tabindex: 0,
     "aria-label": "Selected printing rows" });
   const redraw = () => drawBulkSheet(ctx);
@@ -175,6 +177,7 @@ function colBulkBusy(ctx, busy) {
   ctx.busy = busy;
   setCollectionBusy(ctx.cv, busy);
   ctx.fields.disabled = busy;
+  ctx.sheet.dialog.querySelector(".sheet-close").disabled = busy;
   for (const control of [...ctx.condition.querySelectorAll("button"), ctx.language, ctx.onlyBlank]) control.disabled = busy;
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = busy;
 }
@@ -242,6 +245,10 @@ function colBulkSelectionReview(ctx, dropped = 0) {
   clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" },
     dropped ? el("p", { text: `${plural(dropped, "selected row")} no longer shown ${dropped === 1 ? "was" : "were"} left out.` }) : null,
     el("p", { text: "Nothing was saved. Check the current selected rows and what Save will do, then save again." })));
+  colBulkReview(ctx);
+}
+
+function colBulkReview(ctx) {
   drawBulkSheet(ctx);
   if (colActive(ctx.cv) && !ctx.sheet.closed && (!document.activeElement?.isConnected || document.activeElement === document.body)) {
     const button = ctx.sheet.foot.querySelector("button:not([disabled])") || ctx.sheet.foot.querySelector("button");
@@ -252,7 +259,7 @@ function colBulkSelectionReview(ctx, dropped = 0) {
 async function saveBulk(ctx) {
   const cv = ctx.cv;
   if (ctx.busy || ctx.sheet.closed || !colActive(cv) || cv.busy || !cv.editable
-      || (ctx.selected && (!seesInventory(cv.space) || !canEditSpace(cv.space)))) return;
+      || !seesInventory(cv.space) || !canEditSpace(cv.space)) return;
   if (ctx.selected) {
     const shown = colShownRows(cv).filter(row => ctx.keys.has(colBulkKey(row)) && cv.bulkSelected?.has(colBulkKey(row)));
     if (ctx.reviewSha !== cv.sha256 || shown.length !== ctx.rows.length) {
@@ -300,21 +307,22 @@ async function saveBulk(ctx) {
         return;
       }
       ctx.narrowed = colBulkCleared(filters, cv) || ctx.narrowed;
+      const shown = colShownRows(cv);
       if (ctx.narrowed) {
-        // A filter the latest list can't offer was turned off: Save never widens to rows it wasn't opened on.
+        // Only the cleared filter is gone. Keep the active filters and exclude newly shown rows.
         const opened = new Set(ctx.rows.map(colBulkKey));
-        ctx.rows = colShownRows({ ...cv, unrecordedOnly: false, storageOnly: false }).filter((row) => opened.has(colBulkKey(row)));
+        ctx.rows = shown.filter((row) => opened.has(colBulkKey(row)));
       } else {
-        ctx.rows = colShownRows(cv);
+        ctx.rows = shown;
       }
       clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: error.message }),
         ctx.narrowed ? el("p", { text: `The "${ctx.narrowed}" filter no longer applies to the latest list, so Save still`
           + " covers only the rows this was opened on that are still listed." }) : null,
         el("p", { text: "Nothing was saved. The list is the latest now: check what Save will do, then save again." })));
-      drawBulkSheet(ctx);
+      colBulkReview(ctx);
       return;
     }
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-    drawBulkSheet(ctx);
+    colBulkReview(ctx);
   }
 }

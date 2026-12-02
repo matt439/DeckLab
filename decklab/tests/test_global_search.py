@@ -6,7 +6,7 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_globa
 import json
 from unittest import mock
 
-from decklab.lib import access, feature_routes
+from decklab.lib import access, feature_routes, inventory
 from decklab.lib.api import collection, global_search as gs, guard
 from decklab.lib.api import variant_queue  # noqa: F401  (feature_routes.dispatch imports it: load it before a sandbox)
 from decklab.tests.test_api import _write
@@ -91,13 +91,67 @@ class GroupsTests(GlobalSearchTestCase):
         self.assertEqual(decks["items"], [])
         self.assertEqual(gs._title_rank(gs._title_key("ＥＬＶ"), gs._title_key("Elves")), 0)
 
+    def test_deck_title_search_is_independent_of_the_card_index(self):
+        with self.at_home("matt"), mock.patch.object(gs, "_require_cards") as require_cards:
+            groups = self.groups(gs.search_view("elv", group="decks"))
+        require_cards.assert_not_called()
+        self.assertEqual(list(groups), ["decks"])
+        self.assertEqual([deck["id"] for deck in groups["decks"]["items"]], ["product/fdn-beginner-box/elves"])
+
+    def test_combined_search_keeps_own_decks_and_recovers_on_the_next_query(self):
+        outage = gs.ApiError(503, "Card data is still loading.")
+        with self.as_("user2"), mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"home"})), \
+                mock.patch.object(gs, "_require_cards", side_effect=[outage, None]):
+            partial = self.groups(gs.search_view("elv"))
+            recovered = self.groups(gs.search_view("elv"))
+        self.assertEqual(list(partial), ["decks", "cards"])
+        self.assertEqual([deck["id"] for deck in partial["decks"]["items"]], ["user2/casual/r-elves"])
+        self.assertEqual(partial["cards"]["items"], [])
+        self.assertEqual(partial["cards"]["error"], "Card data is still loading.")
+        self.assertIs(partial["cards"]["retry"], True)
+        self.assertEqual(list(recovered), ["decks", "collection", "cards"])
+        self.assertNotIn("error", recovered["cards"])
+
+    def test_card_only_search_and_guests_keep_the_card_data_error(self):
+        outage = gs.ApiError(503, "Card data is still loading.")
+        with mock.patch.object(gs, "_require_cards", side_effect=outage):
+            with self.at_home("matt"):
+                for group in ("cards", "collection"):
+                    with self.subTest(group=group):
+                        self.assertApiError(503, gs.search_view, "elv", group=group)
+            with self.at_home(None):
+                self.assertApiError(503, gs.search_view, "elv")
+
     def test_bad_input_is_refused_and_blank_text_answers_nothing(self):
         self.assertEqual(gs.search_view("   "), {"q": "", "groups": []})
         self.assertApiError(400, gs.search_view, "x" * 101)
         self.assertApiError(400, gs.search_view, "a\x00b")
         self.assertApiError(400, gs.search_view, "elf", group="wishlists")
-        for limit in ("0", "51", "two", "-1"):
+        for limit in ("0", "51", "two", "-1", "²", "1" * 5000):
             self.assertApiError(400, gs.search_view, "elf", limit=limit)
+
+    def test_an_accent_without_a_base_letter_does_not_match_the_whole_collection(self):
+        with self.at_home("matt"):
+            groups = self.groups(gs.search_view("\u0301"))
+        self.assertEqual(groups["collection"]["items"], [])
+        self.assertEqual(groups["collection"]["total"], 0)
+        self.assertEqual(groups["cards"]["items"], [])
+
+    def test_catalogue_remains_available_when_owned_groups_cannot_load(self):
+        outage = inventory.Unavailable("Synthetic private database detail")
+        with self.at_home("matt"), mock.patch.object(gs.decks, "list_decks", side_effect=outage), \
+                mock.patch.object(gs.pool, "load_pool", side_effect=outage):
+            combined = self.groups(gs.search_view("Llanowar"))
+            catalogue = self.groups(gs.search_view("Llanowar", group="cards"))
+        self.assertEqual(list(combined), ["decks", "collection", "cards"])
+        self.assertTrue(combined["decks"]["error"])
+        self.assertTrue(combined["collection"]["error"])
+        self.assertNotIn("Synthetic private database detail", json.dumps(combined))
+        for groups in (combined, catalogue):
+            item = groups["cards"]["items"][0]
+            self.assertEqual(item["name"], "Llanowar Elves")
+            self.assertNotIn("free", item)
+            self.assertNotIn("decks", item)
 
     def test_the_route_is_a_get_with_only_its_parameters(self):
         sent = {}

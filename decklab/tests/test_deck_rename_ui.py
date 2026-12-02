@@ -269,7 +269,7 @@ class DeckRenameUiTests(unittest.TestCase):
           showDeck(parseHash().params,routeToken);await settle();assert.equal(parseHash().params.get('id'),'casual/new-deck');
           assert.equal(parseHash().params.get('part'),'legacy');assert.equal(parseHash().params.get('v'),'target');
           assert.equal(deckScreen.data.summary.id,'casual/new-deck');
-          location.hash='#/history?id=casual%2Ftest&v=owned';answerRead=async()=>({id:'casual/new-deck',title:'New Deck',
+          location.hash='#/history?id=casual%2Ftest&v=owned';answerRead=async()=>({id:'casual/new-deck',requested_id:'casual/test',title:'New Deck',
             retired:true,may_save:false,may_restore:true,retired_revision:9,revisions:[]});
           showHistory(parseHash().params,routeToken);await settle();assert.equal(parseHash().params.get('id'),'casual/new-deck');
           assert.equal(parseHash().params.get('v'),'owned');button(main,'Restore deck').click();assert.equal(latest().retirementContext.id,'casual/new-deck');

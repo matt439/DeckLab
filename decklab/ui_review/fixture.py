@@ -180,7 +180,28 @@ def _seed_kept_draft(fixture):
     }
 
 
-def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False):
+def _seed_game_history(fixture):
+    """A household-only record alongside the composition fixture's shared game."""
+    from decklab.lib.state import Actor, rules
+
+    def side(deck_id, title, forests, player):
+        sections = {"Deck": [{"qty": forests, "name": "Forest", "set": None,
+                              "number": None, "finish": "nonfoil"}]}
+        frozen = {"id": deck_id, "version": "target", "sections": sections}
+        return {**frozen, "sha256": rules.record_sha(frozen), "title": title, "player": player, "mulligans": 0}
+
+    home = side(HOME, "Earlier woodland list", 58, "Matt")
+    other = side("casual/retired-review-list", "Retired household list", 60, "User1")
+    stamp = "2000-01-03T12:00:00+00:00"
+    fixture.state.play_put("games", {
+        "kind": "games", "id": "2" * 32, "version": 1, "revision": 1, "created_on": stamp,
+        "updated_on": stamp, "updated_by": "Matt", "date": "2000-01-03", "space": "home", "result": "a",
+        "sides": [home, other], "notes": "Fixture notes for the household only.",
+    }, None, Actor("matt", "Matt"), "Seed fixture game history")
+
+
+def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False,
+                     first_use=False, counter_kit=False, wishlist_checks=False, sharing_review=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -195,8 +216,20 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if sharing_review and self.command == "PUT" and path == "/api/visibility":
+                    return super()._route()
+                if wishlist_checks and self.command == "POST" and path in {
+                    "/api/profiles/matt/wishlist", "/api/profiles/user1/wishlist",
+                }:
+                    return super()._route()
+                if counter_kit and self.command == "POST" and path == "/api/dice/save":
+                    return super()._route()
+                if first_use and self.command == "POST" and path in {
+                    "/api/collection/scan", "/api/collection/import/preview", "/api/collection/import/apply",
+                }:
+                    return super()._route()
                 if precon_ideas and self.command == "POST" and path in {
-                    "/api/decks", "/api/precons/add", "/api/precons/trial/keep",
+                    "/api/decks", "/api/precons/add", "/api/precons/start", "/api/precons/trial/keep",
                 }:
                     return super()._route()
                 if buying and self.command == "POST" and path in {
@@ -211,7 +244,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
                     return super()._route()
                 if packing and self.command == "POST" and path in {
                     "/api/assembly/preview", "/api/assembly/checklist", "/api/assembly/built",
-                    "/api/accessories/assign", "/api/deck/save",
+                    "/api/accessories/assign", "/api/deck/save", "/api/deck/box-check", "/api/deck/box-repair",
+                    "/api/collection/storage-map",
                 }:
                     return super()._route()
                 if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements"}:
@@ -274,7 +308,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 @contextlib.contextmanager
 def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
-                   buying=False, precon_ideas=False):
+                   buying=False, precon_ideas=False, first_use=False, card_viewer=False, counter_kit=False,
+                   wishlist_checks=False, sharing_review=False, game_history=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -304,6 +339,11 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
 
     def card_rows():
         rows = composition_data.card_rows(original_rows, evaluation=evaluation)
+        if first_use or card_viewer:
+            elf = next(row for row in rows if row["name"] == "Llanowar Elves")
+            rows.append(dict(elf, id="review-foundations-227", set="fdn", collector_number="227",
+                             finishes=["nonfoil", "foil"] if card_viewer else elf["finishes"],
+                             set_name="Foundations", image_uris={}))
         if buying:
             original = next(row for row in rows if row["name"] == "Synthetic spare Elf")
             original["prices"] = {"usd": "3.00"}
@@ -313,7 +353,15 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
     with mock.patch.object(fixture_data, "CONFIG", config), \
             mock.patch.object(fixture_data, "seed", seed_cards), \
             mock.patch.object(fixture_data, "card_rows", card_rows), \
-            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer(allow_precons=precon_ideas) as fixture:
+            mock.patch("tempfile.tempdir", str(runtime)), FixtureServer(allow_precons=precon_ideas) as fixture, \
+            contextlib.ExitStack() as adapters:
+        if first_use:
+            from decklab.lib import scan
+            from decklab.lib.api import collection_scan
+
+            adapters.enter_context(mock.patch.object(scan, "engine_status", return_value={"available": True}))
+            adapters.enter_context(mock.patch.object(collection_scan, "OCR",
+                                                     return_value=["Llanowar Elves", "R 0227", "FDN • EN"]))
         if lifecycle is not None:
             lifecycle["root"] = fixture.root
             lifecycle["fixture"] = fixture
@@ -362,6 +410,15 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         cache_path.write_text(json.dumps(cached), encoding="utf-8")
         from . import family_data
         family_data.seed(fixture)
+        if counter_kit:
+            body = ("# Fixture token kit deck\n\n- **Format:** Casual 60-card, 1v1\n"
+                    "- **Status:** built\n- **Built version:** target\n- **Token cards:** 1 Dog // Beast\n"
+                    "- **Sleeves:** review-sleeves\n- **Deck box:** review-box\n"
+                    "\n## Decklist\n\n```\nDeck\n1 Marwyn, the Nurturer (SFT) 5\n59 Forest\n```\n")
+            (fixture.root / "magic/decks/casual/token-kit.md").write_text(body, encoding="utf-8")
+            fixture.inventory._remember("casual/token-kit", body, "matt", "Seed fixture token kit deck", "A")
+            with (fixture.root / "magic/collection.csv").open("a", encoding="utf-8") as stream:
+                stream.write('"Marwyn, the Nurturer",sft,5,nonfoil,1,,,\n')
         from . import receipt_data
         receipt_data.seed(fixture)
         if packing or buying:
@@ -382,8 +439,11 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from .precon_data import seed
             seed(fixture)
         _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation,
-                         buying=buying, precon_ideas=precon_ideas)
+                         buying=buying, precon_ideas=precon_ideas, first_use=first_use, counter_kit=counter_kit,
+                         wishlist_checks=wishlist_checks, sharing_review=sharing_review)
         _seed_kept_draft(fixture)
+        if game_history:
+            _seed_game_history(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
                          "base_url": fixture.base_url, "root": str(fixture.root),
@@ -415,6 +475,12 @@ def main(argv=None):
     parser.add_argument("--evaluation", action="store_true", help="Seed a full box and an empty personal collection")
     parser.add_argument("--buying", action="store_true", help="Seed competing decks and allow disposable shopping changes")
     parser.add_argument("--precon-ideas", action="store_true", help="Seed a published list and an existing trial deck")
+    parser.add_argument("--first-use", action="store_true", help="Allow disposable collection imports and simulated OCR")
+    parser.add_argument("--card-viewer", action="store_true", help="Seed a second printing for read-only lookup")
+    parser.add_argument("--counter-kit", action="store_true", help="Seed a packed fixture deck and allow disposable dice edits")
+    parser.add_argument("--wishlist-checks", action="store_true", help="Allow writes to two synthetic profiles' wishlists")
+    parser.add_argument("--sharing-review", action="store_true", help="Allow sharing changes in the disposable fixture")
+    parser.add_argument("--game-history", action="store_true", help="Seed saved games in the disposable state store")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -427,7 +493,9 @@ def main(argv=None):
     try:
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
                             packing=args.packing, evaluation=args.evaluation, buying=args.buying,
-                            precon_ideas=args.precon_ideas) as fixture:
+                            precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer,
+                            counter_kit=args.counter_kit, wishlist_checks=args.wishlist_checks,
+                            sharing_review=args.sharing_review, game_history=args.game_history) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

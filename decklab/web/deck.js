@@ -12,7 +12,8 @@ const TYPE_PRIORITY = [["Creature", "Creatures"], ["Land", "Lands"], ["Planeswal
   ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"]];
 // The deck page's tabs: [name in the address, words].
 const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
-const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups"];
+const ADVANCED_DECK_TEST_PARTS = ["advanced", "pod", "crosscheck"];
+const DECK_TEST_PARTS = ["gauntlet", "tests", ...ADVANCED_DECK_TEST_PARTS, "matchups"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
   ["held", "Held elsewhere"]];
@@ -28,11 +29,16 @@ let deckScreen = null;
 function showDeck(params, token) {
   const id = addressDeckId(params.get("id"));
   const view = deckViewOf(params);
-  const omit = DECK_TEST_PARTS.includes(view.part) ? "" : "&omit=matchups";
-  load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
+  const profile = state.profile, hash = location.hash;
+  const omit = view.part === "matchups" ? "" : "&omit=matchups";
+  return load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
     canonicalDeckAddress(data.summary.id);
     if (params.get("v") === "owned") history.replaceState(history.state, "", deckHref(data.summary.id) + "&part=legacy");
     drawDeck(data, view);
+  }, {
+    current: () => profile === state.profile && hash === location.hash,
+    back: error => error.status === 500 && error.data?.history_available === true
+      ? [deckHistoryHref(id), "View saved history"] : undefined,
   });
 }
 
@@ -191,7 +197,7 @@ function selectDeckTab(name, opts = {}) {
     const opening = panel.querySelector("#sec-practice");
     if (opening) opening.open = true;
   }
-  if (name === "analysis" && previousTab !== name) screen.resumeCrosscheck?.();
+  if (name === "analysis" && previousTab !== name) screen.resumeTests?.();
   drawCharts();
   if (opts.initial) return;
   if (opts.to) {
@@ -219,36 +225,12 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const checks = statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)]);
-  return [checks, commanderReadiness(data), deckOpponentsSection(data)];
+  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
+  return [checks, deckOpponentsSection(data)];
 }
 
 function deckPartId(part) {
   return part === "opening" ? "sec-practice" : `sec-${part}`;
-}
-
-/** Reading saved results and engine capabilities can wait until the collector opens Deck tests. */
-function deckTestsDisclosure(data, screen) {
-  const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
-  let loaded = false;
-  screen.loadTests = () => {
-    if (loaded || !details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
-    loaded = true;
-    add(details, [simulationPolicySummary(), runActivityButton(), gauntletSection(data), variantTestsSection(data), deckPodLink(data),
-      crosscheckSection(data), deckMatchupsPart(data)]);
-  };
-  screen.tests = details;
-  details.addEventListener("toggle", () => {
-    if (details.open) {
-      if (loaded) screen.resumeCrosscheck?.();
-      else screen.loadTests();
-    }
-    else if (deckScreen === screen && DECK_TEST_PARTS.includes(screen.view.part)) {
-      delete screen.view.part;
-      deckAddress(screen);
-    }
-  });
-  return details;
 }
 
 /** Keep Back one step from the deck while maintaining links to the selected list and location. */
@@ -294,9 +276,7 @@ function deckHeader(data) {
   const edit = actions && /desktop-build-note/.test(actions.getAttribute("class") || "") ? null : actions;
   const said = [];
   if (edit) for (const words of edit.querySelectorAll(".sub")) { said.push(words.textContent); words.remove(); }
-  const build = deckBuildLink(data);
-  // One primary a view (components.css): while building is the next step, Edit steps back beside it.
-  if (edit && build?.matches(".btn-primary")) edit.querySelector(".btn-primary")?.setAttribute("class", "btn");
+  const build = deckBuildLink(data, !edit?.querySelector(".btn-primary"));
   const more = menuButton([el("span", { class: "deck-more-words", text: "More" }),
     el("span", { class: "deck-more-dots", "aria-hidden": "true", text: "⋯" })], deckMoreItems(data),
   { aria: "More for this deck" });
@@ -317,20 +297,22 @@ function deckHeader(data) {
 
 /** Build decks' address for the list shown. */
 function deckBuildHref(data) {
-  return `#/assembly?deck=${encodeURIComponent(data.summary.id)}&version=target`;
+  const { id, status } = data.summary;
+  return boxCheckAddress(id, status === "built");
 }
 
-/** The head's way to Pack decks for a collector's deck. For a deck not built yet
- * it's the next step, so the primary; a built deck's says Review box (its box check, repack and take-apart are
- * there). A product or pairing has no status of its own and stays a secondary beside Save as a new deck. */
-function deckBuildLink(data) {
+/** Keep packing beside Edit cards. Built decks go directly to the focused box review. */
+function deckBuildLink(data, primary) {
   const s = data.summary;
-  // A trial is a precon not owned: Build decks never offers it (AGENTS.md).
-  if (s.trial || !canPackCollection(deckSpaceOf(s.id))) return null;
+  if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
-  if (!built && deckNeedsMainCards(data)) return null;
-  return el("a", { class: `btn${built || s.read_only ? "" : " btn-primary"} deck-build`, href: deckBuildHref(data),
+  return el("a", { class: `btn${primary && !built && !s.read_only ? " btn-primary" : ""} deck-build`, href: deckBuildHref(data),
     text: built ? "Review box" : "Build deck" });
+}
+
+function deckPackingOffered(data) {
+  const { id, status, trial } = data.summary;
+  return !trial && canPackCollection(deckSpaceOf(id)) && (status === "built" || !deckNeedsMainCards(data));
 }
 
 /** The status pill: Idea, Building or Built, or what a read-only deck is. */
@@ -384,17 +366,27 @@ function deckMoreItems(data) {
   const cover = typeof openCoverPicker === "function" && !s.read_only
     && !/^(product|pairing)\//.test(s.id) && canEditDeck(s);
   return [
-    !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
+    s.status === "built" && "owned" in data
+      ? { label: "Collection availability", onclick: () => {
+        if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
+        openDeckTab("cards");
+        const details = document.getElementById("sec-collection-availability");
+        if (!details) return;
+        details.open = true;
+        jumpTo(details.id);
+      } } : null,
+    s.status === "built" && deckPackingOffered(data) ? { label: "Pack or take apart", href: boxCheckAddress(s.id) } : null,
     // compare.js: the other deck is chosen from the decks this viewer sees.
     typeof openCompareChooser === "function" ? { label: "Compare with…", onclick: () => {
       if (token === routeToken && profile === state.profile?.id) openCompareChooser(data);
     } } : null,
+    !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
+    deckUpgradeChecklistOffered(data) ? { label: "Check copies at home", onclick: () => {
+      if (token === routeToken && profile === state.profile?.id) openDeckUpgradeChecklist(data);
+    } } : null,
     { label: "Export & print", onclick: () => {
       if (token === routeToken && profile === state.profile?.id && deckScreen?.data === data) openDeckExportSheet(data);
     } },
-    !("owned" in data) && offersBoxLabel(data) ? { label: "Print box label", onclick: () => {
-      if (token === routeToken && profile === state.profile?.id && deckScreen?.data === data) printBoxLabel(data);
-    } } : null,
     cover ? "sep" : null,
     // The library package's cover picker (cover.js), when it's there. A save (or its Undo) draws the page
     // again, so the head shows the new picture; the library is read again when it next opens.
@@ -530,7 +522,7 @@ function cardMarks(data) {
   return marks;
 }
 
-/** A shared row can cover multiple sections. Allocate copies here first, then arrivals. */
+/** Allocate copies here first, then arrivals. Put the holder explanation on the first row left short. */
 function lineMarks(groups, marks) {
   const byLine = new Map(), left = new Map();
   for (const group of groups) {
@@ -539,7 +531,7 @@ function lineMarks(groups, marks) {
       if (!mark) continue;
       const first = !left.has(line.name);
       if (first) left.set(line.name, { here: Math.max(0, mark.need - mark.missing - mark.coming), coming: mark.coming,
-        sources: (mark.sources || []).map(source => ({ ...source })) });
+        sources: (mark.sources || []).map(source => ({ ...source })), held: mark.held });
       const remaining = left.get(line.name);
       const here = Math.min(line.qty, remaining.here);
       const coming = Math.min(line.qty - here, remaining.coming);
@@ -555,8 +547,10 @@ function lineMarks(groups, marks) {
         source.quantity -= quantity;
         toPlace -= quantity;
       }
-      byLine.set(line, { missing: line.qty - here - coming, need: line.qty,
-        coming, sources, held: first ? mark.held : [],
+      const missing = line.qty - here - coming;
+      const held = missing ? remaining.held : [];
+      if (missing) remaining.held = [];
+      byLine.set(line, { missing, need: line.qty, coming, sources, held,
         printing: first ? mark.printing : null, printingFull: first ? mark.printingFull : null });
     }
   }
@@ -612,10 +606,8 @@ function markChips(mark, full = false) {
  * deck is split by card type, or with by "category" by the builder's own categories (deck-categories.js).
  * A card written twice in one section (two printings) is one line, its printings in its subtitle. */
 function deckGroups(data, by = "type") {
-  const names = Object.keys(data.sections);
-  const order = ["Commander", "Companion", "Deck", ...names.filter((n) => !["Commander", "Companion", "Deck", "Sideboard"].includes(n)), "Sideboard"];
   const groups = [];
-  for (const section of order) {
+  for (const section of deckSectionOrder(data.sections)) {
     const lines = mergedLines(data.sections[section] || [], section === "Deck" && by === "category");
     if (!lines.length) continue;
     if (section === "Deck" && by === "category") {
@@ -629,6 +621,11 @@ function deckGroups(data, by = "type") {
     }
   }
   return groups;
+}
+
+function deckSectionOrder(sections) {
+  const lead = ["Commander", "Companion", "Deck"];
+  return [...lead, ...Object.keys(sections).filter(name => !lead.includes(name) && name !== "Sideboard"), "Sideboard"];
 }
 
 /** Match the inventory and substitute results even when a list uses a front-face name or a variant spelling. */
@@ -667,9 +664,7 @@ function printingWords(printings) {
   return printings.map((p) => `${one(p) || "any printing"} ×${p.qty}`).join(" · ");
 }
 
-/** The Cards tab: the toolbar (filters for a visitor who sees the collection, List or Pictures), the
- * decklist, its Considering list (deck-considering.js), a Commander deck's EDHREC ideas (deck-edhrec.js),
- * the Tokens part and the price table. */
+/** Built decks show one availability line beside their list controls; other lists show the full build summary. */
 function cardsParts(data, screen) {
   screen.view.mode = cardsMode();
   const list = el("div", { class: "deck-cards", id: "sec-cards" });
@@ -677,16 +672,18 @@ function cardsParts(data, screen) {
   screen.cardsBar = el("div", { class: "toolbar deck-cards-bar" });
   redrawCards(screen);
   // The list's own heading for a screen reader's outline: the type groups under it are h3s (E11-S55).
-  const heading = el("h2", { class: "sr-only", text: listName(data.version) });
+  const heading = el("h2", { class: "sr-only", text: "Deck list" });
   const improvements = [deckConsideringSection(data), deckEdhrecSection(data)].filter(Boolean);
   const improve = improvements.length ? el("section", { class: "deck-section", "aria-labelledby": "h-improve" },
     el("h2", { id: "h-improve", text: "Improve deck" }), improvements) : null;
   const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, lines]) => lines));
-  return [availabilityBanner(data, screen), heading, screen.cardsBar, list, guideSection(data),
+  const built = data.summary.status === "built";
+  const availability = availabilityBanner(data, screen);
+  const box = deckAssemblySection(data);
+  return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, box,
+    guideSection(data), keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null,
+    deckKit(data), productStorageSection(data), deckTokensChip(data), tokensSection(data), improve, ownedSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
-    keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, deckAssemblySection(data),
-    deckTokensChip(data), deckKit(data), productStorageSection(data),
-    improve, tokensSection(data), ownedSection(data),
     archivedTableSection(data.archived_table)];
 }
 
@@ -706,8 +703,9 @@ function cardsMode() {
 }
 
 /** Draw the Cards tab's toolbar and list again (a filter or the view changed). */
-function redrawCards(screen) {
+function redrawCards(screen, focusControl = null) {
   const { data, view } = screen;
+  const lastControl = focusControl || document.activeElement?.getAttribute("data-cards-control");
   const groups = deckGroups(data, cardsGrouping(data));
   const all = groups.flatMap((g) => g.lines);
   const marks = lineMarks(groups, screen.marks);
@@ -716,11 +714,12 @@ function redrawCards(screen) {
     all.reduce((n, l) => n + (markPasses(marks.get(l), name) ? markCopies(marks.get(l), name, l) : 0), 0)]));
   // A filter with nothing in it isn't offered; one asked for that has nothing shows all.
   if (view.filter !== "all" && !counts.get(view.filter)) view.filter = "all";
+  if (view.filter !== "missing") view.findSubstitutes = false;
   const filters = CARD_FILTERS.filter(([name]) => name === "all" || counts.get(name) > 0);
-  const choose = (patch) => {
+  const choose = (patch, focus = null) => {
     delete view.part;
     Object.assign(view, patch);
-    redrawCards(screen);
+    redrawCards(screen, focus);
     deckAddress(screen);
   };
   // A list with no cards (a new idea with an empty decklist): no toolbar, one line and the editor to fill it.
@@ -731,16 +730,17 @@ function redrawCards(screen) {
   }
   add(clear(screen.cardsBar), [
     filters.length > 1 ? el("div", { class: "segmented deck-filter", role: "group", "aria-label": "Show" },
-      filters.map(([name, words]) => el("button", { type: "button", "aria-pressed": String(view.filter === name),
+      filters.map(([name, words]) => el("button", { type: "button", "aria-pressed": String(view.filter === name), "data-cards-control": name,
         onclick: () => choose({ filter: name }) }, words,
         name === "all" ? null : el("span", { class: "deck-filter-n", text: String(counts.get(name)) })))) : null,
     el("div", { class: "segmented deck-mode", role: "group", "aria-label": "Show the cards as" },
       [["list", "List"], ["pictures", "Pictures"]].map(([mode, words]) => el("button", { type: "button",
-        "aria-pressed": String(view.mode === mode), text: words,
+        "aria-pressed": String(view.mode === mode), "data-cards-control": mode, text: words,
         onclick: () => { local.set(CARDS_VIEW_KEY, mode); choose({ mode }); } }))),
     cardsGroupingToggle(data, () => redrawCards(screen))]);
   const shown = new Set(), parts = [], swapSlots = [];
-  const showSwaps = view.filter === "missing" && deckSwapsOffered(data);
+  const offerSwaps = view.filter === "missing" && deckSwapsOffered(data);
+  const showSwaps = offerSwaps && view.findSubstitutes;
   const filterWords = { missing: "missing", coming: "on the way", held: "held elsewhere" }[view.filter];
   for (const group of groups) {
     const lines = group.lines.filter((l) => markPasses(marks.get(l), view.filter));
@@ -764,10 +764,19 @@ function redrawCards(screen) {
       view.mode === "pictures" ? el("div", { class: "card-tiles deck-tiles" }, items) : el("ul", { class: "card-list" }, items)));
   }
   const names = new Set(all.map((l) => l.name)).size;
-  add(clear(screen.cardsHost), [view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
+  add(clear(screen.cardsHost), [view.filter !== "all" ? deckFilterAvailabilityNote(data) : null,
+    view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
     `${shown.size} of ${names} different cards. `,
-    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }) })),
+    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }, "all") }),
+    offerSwaps ? el("button", { type: "button", class: "btn btn-quiet deck-swap-toggle",
+      text: showSwaps ? "Hide substitutes" : "Find substitutes", onclick: () => {
+        view.findSubstitutes = !showSwaps;
+        redrawCards(screen);
+        screen.cardsHost.querySelector(".deck-swap-toggle")?.focus({ preventScroll: true });
+      } }) : null),
   showSwaps ? deckSwapFinder(screen, swapSlots) : null, parts]);
+  if (lastControl) screen.cardsBar.querySelector(`[data-cards-control="${lastControl}"]`)
+    ?.focus({ preventScroll: !focusControl });
 }
 
 /** One decklist line as cards-ui.js's cardRow, in the "deck" viewer group (a tap opens the viewer, which
@@ -1010,7 +1019,7 @@ function deckKit(data) {
   const product = s.id.startsWith("product/");
   if (!product && !holdsKit(s.status)) {
     if (!canEditDeck(s)) return null;
-    if (!deckBuildLink(data)) {
+    if (!deckPackingOffered(data)) {
       return el("section", { class: "deck-section deck-kit", "aria-labelledby": "h-kit" },
         el("h2", { id: "h-kit", text: "Sleeves and deck box" }),
         el("p", { class: "sub" }, "Set Status to Building in ",

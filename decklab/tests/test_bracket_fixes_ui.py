@@ -72,6 +72,31 @@ class BracketFixUiTests(unittest.TestCase):
           state.profile={...state.profile};free(root,1).click();assert.equal(requests.length,0);
         ''')
 
+    def test_older_request_does_not_unlock_a_newer_request_from_the_same_button(self):
+        self.run_js(r'''
+          const pending=[];apiWrite=()=>new Promise(resolve=>pending.push(resolve));
+          const root=show();choose(root,0);const button=free(root);button.click();
+          choose(root,0,false);choose(root,0);button.click();assert.equal(pending.length,2);
+          pending[0](answer);await flush();assert(button.disabled);
+          pending[1](answer);await flush();assert(!button.disabled);
+        ''')
+
+    def test_keyboard_replacement_request_moves_focus_to_its_results(self):
+        self.run_js(r'''
+          const root=show();choose(root,0);const button=free(root);button.focus();button.click();await flush();
+          const heading=root.querySelector('.bracket-fix-replacements').querySelector('h4');
+          assert(document.activeElement===heading,'Focus did not move to the result heading');
+          assert.equal(heading.getAttribute('tabindex'),'-1');
+        ''')
+
+    def test_results_do_not_reclaim_focus_from_another_control(self):
+        self.run_js(r'''
+          let done;apiWrite=()=>new Promise(resolve=>done=resolve);
+          const root=show();choose(root,0);const button=free(root);button.focus();button.click();
+          const check=root.querySelectorAll('input')[1];check.focus();done(answer);await flush();
+          assert(document.activeElement===check,'Results reclaimed focus from another control');
+        ''')
+
     def test_canonical_address_and_same_deck_tab_switch_keep_current_controls_usable(self):
         self.run_js(r'''
           const root=show();location.hash='#/deck?id=commander%2Ftest&tab=analysis';choose(root,0);assert(!free(root).disabled);
@@ -87,6 +112,15 @@ class BracketFixUiTests(unittest.TestCase):
             {name:'New leader',section:'Commander',max_qty:1,default:{set:'tst',number:'2',finish:'nonfoil'}});
           assert.equal(changed.Commander[0].name,'New leader');same(changed.Deck,sections.Deck);same(changed.Companion,sections.Companion);
           assert.equal(JSON.stringify(sections),before);assert.equal(replacementSwapList(sections,'Old leader',{name:'No',section:'Unknown'}),null);
+        ''')
+
+    def test_a_checked_double_face_cut_matches_the_saved_front_face_spelling(self):
+        self.run_js(r'''
+          const original='Sea Gate Restoration // Sea Gate, Reborn';
+          const sections={Deck:[{name:'Sea Gate Restoration',qty:1,card:{name:original}},{name:'Island',qty:1}]};
+          const changed=replacementSwapList(sections,original,{name:'Consider',max_qty:1});
+          assert(changed);same(changed.Deck.map(line=>line.name),['Island','Consider']);
+          assert.equal(sections.Deck[0].name,'Sea Gate Restoration');
         ''')
 
     def test_changed_receipt_offers_an_explicit_scoped_reload_instead_of_retrying_stale_choices(self):

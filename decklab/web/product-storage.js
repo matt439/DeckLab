@@ -19,11 +19,7 @@ function productStorageSection(data) {
   const root = el("section", { class: "deck-section product-storage", "aria-labelledby": "h-product-storage" },
     el("h2", { id: "h-product-storage", text: "Product storage" }));
   const content = el("div");
-  const label = typeof offersBoxLabel === "function" && offersBoxLabel(data)
-    ? el("button", { type: "button", class: "btn btn-quiet", text: "Print box label", onclick: event => {
-      if (productStorageHere(ctx) && event.currentTarget.isConnected) printBoxLabel(data);
-    } }) : null;
-  add(root, [content, productBoxDecks(data), label]);
+  add(root, [content, productBoxDecks(data)]);
   const ctx = { root, content, id, stem: id.split("/")[1], token: routeToken,
     profile: state.profile?.id, seq: 0, busy: false, product: null };
   ctx.refresh = async () => {

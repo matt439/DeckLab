@@ -238,7 +238,8 @@ class Review {
       const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements'].includes(url.pathname);
       const packing = this.suite === 'packing-checklist' && same && method === 'POST'
         && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
-          '/api/accessories/assign', '/api/deck/save'].includes(url.pathname);
+          '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check', '/api/deck/box-repair',
+          '/api/collection/storage-map'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);
@@ -247,8 +248,14 @@ class Review {
           '/api/shopping/order/apply', '/api/receipt/preview', '/api/receipt/apply',
           '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
-        && ['/api/decks', '/api/precons/add', '/api/precons/trial/keep'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon)) {
+        && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
+      const firstUse = this.suite === 'first-use' && same && method === 'POST'
+        && ['/api/collection/scan', '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
+      const dice = this.suite === 'assembly-counters' && same && method === 'POST' && url.pathname === '/api/dice/save';
+      const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
+        && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
+      const sharing = this.suite === 'families' && same && method === 'PUT' && url.pathname === '/api/visibility';
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist && !sharing)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -261,16 +268,27 @@ class Review {
       else if (precon) this.report.network.precon_requests = (this.report.network.precon_requests || 0) + 1;
       else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
+      else if (firstUse) this.report.network.first_use_requests = (this.report.network.first_use_requests || 0) + 1;
+      else if (dice) this.report.network.dice_requests = (this.report.network.dice_requests || 0) + 1;
+      else if (wishlist) this.report.network.wishlist_requests = (this.report.network.wishlist_requests || 0) + 1;
+      else if (sharing) this.report.network.sharing_requests = (this.report.network.sharing_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });
     return context;
   }
 
-  observe(page, errors, httpErrors) {
+  observe(page, errors, httpErrors, { consoleErrors } = {}) {
     page.on('pageerror', error => errors.push(this.safeText(error.message)));
     if (this.options?.strictConsole) page.on('console', message => {
-      if (message.type() === 'error') errors.push('Console error: ' + this.safeText(message.text()));
+      if (message.type() !== 'error') return;
+      const text = 'Console error: ' + this.safeText(message.text());
+      if (consoleErrors) {
+        let url = '[invalid URL]';
+        try { url = this.safeUrl(new URL(message.location().url).href); } catch (_) { /* no resource URL */ }
+        consoleErrors.push({index: errors.length, url, text});
+      }
+      errors.push(text);
     });
     page.on('response', response => {
       if (response.status() < 400) return;
@@ -297,7 +315,9 @@ class Review {
     const url = new URL(pathname, this.origin);
     assert.equal(url.origin, this.origin);
     assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
-      '/api/collection/rows'].includes(url.pathname),
+      '/api/collection/rows'].includes(url.pathname) || this.suite === 'packing-checklist' && url.pathname === '/api/assembly/checklist'
+      || this.suite === 'assembly-counters' && url.pathname === '/api/dice'
+      || this.suite === 'wishlist-checks' && url.pathname === '/api/profiles/user1/wishlist',
       'Unapproved fixture proof read');
     this.checkCancelled();
     const response = await context.request.get(url.href, { timeout: 15000, maxRedirects: 0 });

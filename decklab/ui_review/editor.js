@@ -145,6 +145,21 @@ run('editor', async review => {
     await page.getByRole('button', { name: 'More for Forest', exact: true }).waitFor({ timeout: 15000 });
     await checksSettled(page);
     assert.equal(await page.locator('#f-player').count(), 0);
+    await page.getByRole('button', { name: 'Add cards', exact: true }).click();
+    const searchField = page.getByRole('searchbox', { name: 'Card name', exact: true });
+    const collection = page.getByRole('checkbox', { name: 'My collection', exact: true });
+    const wishes = page.getByRole('checkbox', { name: 'My wishlist', exact: true });
+    assert(await searchField.isVisible() && await collection.isVisible());
+    assert.equal(await wishes.isVisible(), false);
+    const otherSources = page.getByText('Other card sources', { exact: true });
+    await otherSources.press('Enter');
+    assert(await wishes.isVisible());
+    await otherSources.press('Enter');
+    assert.equal(await wishes.isVisible(), false);
+    assert(await searchField.isVisible());
+    await page.getByRole('button', { name: 'Close Add cards', exact: true }).click();
+    await searchField.waitFor({ state: 'hidden' });
+    report.cases.add_source_priority = { search_and_collection_direct: true, wishlist_on_request: true };
     report.cases.empty_blocker = { before: await state(page), actions: [] };
     for (const name of ['Llanowar Elves', 'Elvish Mystic', 'Forest']) {
       review.checkCancelled();
@@ -187,8 +202,10 @@ run('editor', async review => {
     const keptBefore = await review.readFixture(context, draftPath);
     assert(keptBefore.draft, 'Disposable fixture must provide a seeded kept draft');
     report.kept_before = { present: true, digest: digest(keptBefore) };
-    const resume = page.getByRole('button', { name: 'Resume it', exact: true });
-    assert.equal(await resume.count(), 1, 'Seeded kept draft Resume it control is missing');
+    const resume = page.getByRole('button', { name: 'Resume draft', exact: true });
+    assert.equal(await resume.isVisible(), false, 'An unselected kept draft must leave the editing path clear');
+    await page.getByText('A draft kept for later', { exact: true }).click();
+    assert.equal(await resume.count(), 1, 'Seeded kept draft Resume draft control is missing');
     await resume.click();
     await page.waitForFunction(() => [...document.querySelectorAll('h2')].some(node =>
       ['Use the draft kept for later?', 'You picked up the draft kept for later'].includes(node.textContent.trim())),
@@ -235,11 +252,11 @@ run('editor', async review => {
     const face = {name, free:1, incoming:0, card:null};
     await starter.route('**/api/commanders/candidates?*', route => {
       const found = new URL(route.request().url()).searchParams.get('q') === 'Marwyn';
-      return route.fulfill({json:{total: found ? 1 : 0, candidates: found ? [{
+      return route.fulfill({json:{space:'home', total: found ? 1 : 0, candidates: found ? [{
         name, names:[name], faces:[face], kind:'single', cards:1, lands:0, categories:[], covered:1, of:40,
       }] : []}});
     });
-    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{categories:[
+    await starter.route('**/api/commanders/candidate?*', route => route.fulfill({json:{space:'home', name, names:[name], categories:[
       {label:'Ramp', cards:[{name:'Llanowar Elves', free:1}], count:1, target:12, in_coverage:true, short:true},
     ]}}));
     await starter.goto(review.pageUrl('#/new?kind=commander'));
@@ -248,7 +265,8 @@ run('editor', async review => {
     await starter.getByRole('button', {name:'Find commanders', exact:true}).click();
     await starter.getByRole('searchbox', {name:'Find a commander by name'}).fill('Marwyn');
     await starter.locator('.pcov-pick').filter({hasText:name}).click();
-    await starter.getByRole('heading', {name:'Available cards by role'}).waitFor();
+    await starter.getByText('Available cards by role', {exact:true}).click();
+    await starter.locator('.ccand-cards .ccand-group').first().waitFor();
     assert.match(await starter.locator('.ccand-cards').innerText(), /Llanowar Elves/);
     assert.equal(await starter.getByRole('button', {name:'Build from cards free tonight'}).count(), 0);
     await starter.getByRole('button', {name:'Use as commander', exact:true}).click();

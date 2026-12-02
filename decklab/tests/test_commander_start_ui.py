@@ -80,10 +80,13 @@ class CommanderStartTests(unittest.TestCase):
           removeDraft(editor);
           const lookup = api;
           const kept = {...draftRecord(editor), fields:{...editor.fields, title:'A kept idea'}};
-          api = async path => path.startsWith('/api/deck/new-draft') ? {available:true, revision:1, draft:kept} : lookup(path);
+          api = async path => path.startsWith('/api/deck/new-draft') ? {
+            profile:'matt', space:'home', source:null, available:true, revision:1,
+            draft:{content:kept, device:'iPad', saved_at:'2026-10-29T01:00:00Z'},
+          } : lookup(path);
           await openLink();
           same(editor.lists.Commander || [], []);
-          assert.equal(editor.kept.draft.fields.title, 'A kept idea');
+          assert.equal(editor.kept.draft.content.fields.title, 'A kept idea');
           assert.equal(searched.length, 1);
         ''')
 
@@ -98,8 +101,8 @@ class CommanderStartTests(unittest.TestCase):
             categories:[], of:40, covered:0, cards:1, lands:0};
           api = async path => {
             requests.push(path);
-            if (path.includes('/candidate?')) return {categories:[]};
-            return {total: path.includes('q=') ? 1 : 52, candidates: path.includes('q=') ? [lead] : []};
+            if (path.includes('/candidate?')) return {space:'home', names:[ghaltaCard.name], categories:[]};
+            return {space:'home', total: path.includes('q=') ? 1 : 52, candidates: path.includes('q=') ? [lead] : []};
           };
           const namedButton = (host, label) => host.querySelectorAll('button').find(b => b.textContent === label);
           const start = () => {

@@ -12,10 +12,12 @@ from decklab.lib.card_freshness import parse_date as _source_date    # an index 
 
 from .constants import (
     BANNED_AS_COMPANION, BRACKETS, BRACKET_LABELS, BRACKET_NOT_AUTOMATIC, BRACKET_RULES_DATE,
-    COMMANDER_SIZE,
+    COMMANDER_SIZE, LAND_TYPES,
     DECK_COPIES_RE, EXTRA_TURN_TAG, MASS_LAND_DENIAL_TAG, NUMBER_WORDS, OFF_BATTLEFIELD_CREATURE_RE,
     PARTNER_TEXT_RE, PARTNER_WITH_RE, REMINDER_RE, UPGRADED_MAX_GAME_CHANGERS)
 from .cardtext import card_list, colour_label, colour_words, front_text, subtypes, type_words
+from .companions import companion_rules
+from .rulebreaker import commander_permissions
 from .tutors import tutor_check, tutor_rules
 from .bracket_fixes import fixes as _bracket_fixes_impl
 
@@ -123,13 +125,30 @@ def _can_be_commander(card):
     "Choose a Background" (702.124k; see _pairing)."""
     words = type_words(card["type_line"].split(" // ")[0])
     subs = set(subtypes(card["type_line"]))
-    text = card["oracle_text"].lower()
+    text = front_text(card).lower()
     if "can be your commander" in text:
         return True
     return "Legendary" in words and (
-        "Creature" in words or "Vehicle" in subs
-        or ("Spacecraft" in subs and card.get("power") is not None)
+        "Creature" in words or (bool({"Vehicle", "Spacecraft"} & subs)
+                                and card.get("power") is not None and card.get("toughness") is not None)
         or OFF_BATTLEFIELD_CREATURE_RE.search(text) is not None)
+
+
+def _chooses_colour(card):
+    """CR 903.4b: cards such as The Prismatic Piper choose a colour before play."""
+    text = front_text(card).casefold()
+    name = card["name"].casefold()
+    return (f"if {name} is your commander, choose a color before the game begins." in text
+            and f"{name} is the chosen color." in text)
+
+
+def _identity_required(card):
+    """Colour identity plus basic land types on the card in the deck (CR 903.5c–d)."""
+    identity = set(card.get("color_identity", []))
+    if "Land" in type_words(card["type_line"].split(" // ")[0]):
+        types = {kind.casefold() for kind in subtypes(card["type_line"])}
+        identity.update(colour for kind, colour in zip(LAND_TYPES, "WUBRG") if kind in types)
+    return identity
 
 
 def _is_background(card):
@@ -291,8 +310,8 @@ def _near_combo_check(by_section, identity, counts, minimum, tags):
         floor = combos.bracket_floor(combo)
         oracle_id = card["oracle_id"]
         with_it = min_bracket(len(game_changers | ({name} if card.get("game_changer") else set())),
-                              n_mld + (floor == 4) + bool(tags and oracle_id in tags[MASS_LAND_DENIAL_TAG]),
-                              n_extra + bool(tags and oracle_id in tags[EXTRA_TURN_TAG]),
+                              n_mld + (floor == 4) + (oracle_id in tags.get(MASS_LAND_DENIAL_TAG, ())),
+                              n_extra + (oracle_id in tags.get(EXTRA_TURN_TAG, ())),
                               n_infinite + (floor == 3))
         matches.append({"names": [name if p is piece else names.get(p["oracle_id"], p["name"])
                                   for p in combo["cards"]],
@@ -305,22 +324,48 @@ def _near_combo_check(by_section, identity, counts, minimum, tags):
 def _commander_checks(by_section, sections, unresolved, warnings):
     commanders = by_section["Commander"]
     companions = by_section["Companion"]
-    in_deck = commanders + by_section["Deck"]
+    library = by_section["Deck"]
+    in_deck = commanders + library
     problems, problem_cards = [], []        # each problem, and the card names it's about
+    notes, unchecked = [], []
 
     def problem(text, names=()):
         problems.append(text)
         problem_cards.append(list(dict.fromkeys(names)))
 
-    n_commanders = sum(e.qty for e in commanders) + sum(q for (s, _), q in unresolved.items()
-                                                       if s == "Commander")
+    unknown_commanders = sum(q for (s, _), q in unresolved.items() if s == "Commander")
+    n_commanders = sum(e.qty for e in commanders) + unknown_commanders
+    identity_checked = bool(commanders) and not unknown_commanders
+    identity = {colour for entry in commanders for colour in entry.card.get("color_identity", [])}
+    choosers = [entry.name for entry in commanders if _chooses_colour(entry.card)]
+    chosen = set()
+    choice_short = False
+    if identity_checked and choosers:
+        required = {colour for entry in library + companions for colour in _identity_required(entry.card)} - identity
+        choice_short = len(required) > len(choosers)
+        if not choice_short:
+            chosen = required
+            identity.update(chosen)
+            notes.append(f"The recognised cards require {colour_words(chosen)} when choosing colours for "
+                         f"{', '.join(choosers)}. Declare the chosen colours before play." if chosen else
+                         f"Choose a colour for each of {', '.join(choosers)} before play. The recognised cards fit any choice.")
+    unlimited, exempt, unknown_permissions = commander_permissions(
+        [e.card for e in commanders], [e.card for e in library], identity)
+    if unknown_permissions:
+        unchecked.append(("Deck Lab couldn't verify the Rulebreaker permissions of " + ", ".join(unknown_permissions) + ".",
+                          unknown_permissions))
     size = decks.card_count(sections)
-    size_ok = size == COMMANDER_SIZE
+    size_ok = size >= COMMANDER_SIZE if unlimited else size == COMMANDER_SIZE
     if not size_ok:
         cards_text = f"{size} card{'' if size == 1 else 's'}"
-        problem(f"{cards_text} with the commander{'s' if n_commanders > 1 else ''}; a Commander deck "
-                f"has exactly 100." if n_commanders else
-                f"{cards_text}; a Commander deck has exactly 100, its commander included.")
+        if unlimited:
+            problem(f"{cards_text}; this Commander deck needs at least 100 including its commanders.")
+        else:
+            problem(f"{cards_text} with the commander{'s' if n_commanders > 1 else ''}; a Commander deck "
+                    f"has exactly 100." if n_commanders else
+                    f"{cards_text}; a Commander deck has exactly 100, its commander included.")
+    if sections.get("Sideboard"):
+        notes.append("Commander games use the main deck and its commander. Saved sideboard cards remain available for reference.")
 
     eligibility, eligibility_cards = [], []
     def ineligible(text, names=()):
@@ -380,21 +425,25 @@ def _commander_checks(by_section, sections, unresolved, warnings):
             duplicates.append({"name": e.name, "copies": copies[e.name] + e.qty, "limit": 1})
             problem(f"The companion {e.name} is also in the deck; it can only be in one place.", [e.name])
 
-    # Colour identity (CR 903.4, 903.5c).
-    identity = set()
-    for e in commanders:
-        identity.update(e.card.get("color_identity", []))
+    # Colour identity (CR 903.4, 903.5c–e and 903.11a).
     outside = []
-    if commanders:
-        for e in by_section["Deck"] + companions:
-            extra = set(e.card.get("color_identity", [])) - identity
+    if identity_checked:
+        for e in library + companions:
+            required = _identity_required(e.card)
+            extra = required - identity
+            if e.section == "Deck" and (e.name in exempt or unknown_permissions):
+                continue
             if extra:
-                outside.append({"name": e.name, "colour_identity": colour_label(e.card["color_identity"]),
+                outside.append({"name": e.name, "colour_identity": colour_label(required),
                                 "outside": colour_label(extra)})
         if outside:
-            problem(f"{len(outside)} card{'s' if len(outside) != 1 else ''} outside the "
-                    f"commander's colour identity ({colour_words(identity)}): "
-                    + ", ".join(o["name"] for o in outside) + ".", [o["name"] for o in outside])
+            names = [o["name"] for o in outside]
+            if choice_short:
+                problem(f"These cards require more colours than the commander can provide. Choose only {len(choosers)} "
+                        f"more colour{'s' if len(choosers) != 1 else ''}: " + ", ".join(names) + ".", names)
+            else:
+                problem(f"{len(outside)} card{'s' if len(outside) != 1 else ''} outside the "
+                        f"commander's colour identity ({colour_words(identity)}): " + ", ".join(names) + ".", names)
 
     # Ban list and legality.
     banned = [e for e in in_deck + companions if e.card.get("commander_legality") == "banned"]
@@ -409,17 +458,22 @@ def _commander_checks(by_section, sections, unresolved, warnings):
         names = sorted({e.name for e in not_legal})
         problem("Not legal in Commander (Bracket 1 may allow them if the other players agree): "
                 + ", ".join(names) + ".", names)
+    companion_problems, companion_unchecked = companion_rules(companions, in_deck, unresolved)
+    for text, names in companion_problems:
+        problem(text, names)
+    unchecked.extend(companion_unchecked)
 
     # Brackets.
     game_changers = [e for e in in_deck if e.card.get("game_changer")]
     try:
-        tags = cards.tag_members([MASS_LAND_DENIAL_TAG, EXTRA_TURN_TAG], TAG_FILE)
-        mld = [e for e in in_deck if e.card["oracle_id"] in tags[MASS_LAND_DENIAL_TAG]]
-        extra_turns = [e for e in in_deck if e.card["oracle_id"] in tags[EXTRA_TURN_TAG]]
+        tags = cards.tag_members([MASS_LAND_DENIAL_TAG, EXTRA_TURN_TAG], TAG_FILE, missing_ok=True)
     except (OSError, KeyError, ValueError) as error:
-        warnings.append(f"Scryfall's oracle tags couldn't be read ({error}), so mass land denial, "
-                        f"extra turns and tutors weren't counted for the bracket.")
-        mld = extra_turns = tags = None
+        warnings.append(f"Scryfall's oracle tags couldn't be read ({error}).")
+        tags = {}
+    mld = ([e for e in in_deck if e.card["oracle_id"] in tags[MASS_LAND_DENIAL_TAG]]
+           if MASS_LAND_DENIAL_TAG in tags else None)
+    extra_turns = ([e for e in in_deck if e.card["oracle_id"] in tags[EXTRA_TURN_TAG]]
+                   if EXTRA_TURN_TAG in tags else None)
     two_card = _combo_check(by_section)
     data = _data_dates(two_card.get("list_date"))
     tutors = tutor_check(in_deck + companions, TAG_FILE, data["tags_date"])
@@ -451,16 +505,21 @@ def _commander_checks(by_section, sections, unresolved, warnings):
                 else f"{len(land_combos)} two-card combos that destroy")
         reasons.append(f"Holds both pieces of {what} lands (mass land denial, not allowed in "
                        f"Brackets 1-3): " + ", ".join(land_combos))
-    if not reasons and mld is not None:
+    if not reasons and mld is not None and extra_turns is not None:
         reasons.append("No Game Changers, mass land denial or extra turns.")
     elif not reasons:
         reasons.append("No Game Changers.")
-    if mld is None:
+    if mld is None and extra_turns is None:
         reasons.append("Mass land denial, extra turns and tutors weren't counted (no tag data)."
                        if not tutors["checked"] else
                        "Mass land denial and extra turns weren't counted (no tag data).")
-    elif not tutors["checked"]:
-        reasons.append("Tutors weren't counted (no tutor tag data).")
+    else:
+        if mld is None:
+            reasons.append("Mass land denial wasn't counted (no tag data).")
+        if extra_turns is None:
+            reasons.append("Extra turns weren't counted (no tag data).")
+        if not tutors["checked"]:
+            reasons.append("Tutors weren't counted (no tutor tag data).")
     if not two_card["checked"]:
         reasons.append("Two-card combos weren't checked (the combo list can't be read).")
         warnings.append(f"{two_card['reason']}, so two-card combos weren't checked for the bracket.")
@@ -473,16 +532,25 @@ def _commander_checks(by_section, sections, unresolved, warnings):
 
     answer = {
         "ok": not problems,
+        "checked": not unchecked and not any(section != "Sideboard" for section, _ in unresolved),
         "problems": problems,
         "problem_cards": problem_cards,
+        "unchecked": [text for text, _ in unchecked],
+        "unchecked_cards": [names for _, names in unchecked],
+        "notes": notes,
         "commanders": [e.name for e in commanders],
         "colour_identity": colour_label(identity),
         "size": {"cards": size, "expected": COMMANDER_SIZE, "ok": size_ok,
-                 "companion": sum(e.qty for e in companions),
-                 "note": "Commander + Deck; a companion sits outside the 100 (CR 903.5a, 903.11)."},
+                 "companion": sum(e.qty for e in companions) + sum(qty for (section, _), qty in unresolved.items()
+                                                                  if section == "Companion"),
+                 "note": "Commander + Deck. The commander allows any size from 100 up; the companion sits outside the deck."
+                         if unlimited else "Commander + Deck; a companion sits outside the 100 (CR 903.5a, 903.11).",
+                 **({"maximum": None} if unlimited else {})},
         "eligibility": {"ok": not eligibility, "problems": eligibility, "problem_cards": eligibility_cards},
         "singleton": {"ok": not duplicates, "duplicates": duplicates, "allowed": allowed},
-        "identity": {"ok": not outside, "outside": outside, "checked": bool(commanders)},
+        "identity": {"ok": not outside, "outside": outside,
+                     "checked": identity_checked and not unknown_permissions,
+                     **({"chosen": colour_label(chosen)} if chosen else {})},
         "legality": {"ok": not (banned or banned_companion or not_legal),
                      "banned": card_list(banned), "banned_as_companion": card_list(banned_companion),
                      "not_legal": card_list(not_legal), "source": "banned-list"},

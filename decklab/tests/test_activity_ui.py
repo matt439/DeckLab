@@ -1,4 +1,4 @@
-"""The Activity page: changes newest first, grouped by day, headlines, rows folded past the first few, filter
+"""The Activity page: changes newest first, grouped by day, headlines, multi-row details, filter
 chips by kind and person, links and the card viewer, "Load older", and late answers dropped."""
 import json
 import subprocess
@@ -97,7 +97,9 @@ class ActivityInteractionTests(unittest.TestCase):
           const reads = [];
           noteVisit = () => {};          // the router's visits beacon (test_visits) isn't one of the page's reads
           api = async path => { reads.push(path);
-            return page([change(9), change(8, {actor: "matt", actor_name: "Matt", headline: "Matt saved Gruul"})], 8); };
+            return path.includes("before=") ? page([change(7, {kinds: ["decks"]})])
+              : page([change(9, {kinds: ["decks"]}), change(8, {actor: "matt", actor_name: "Matt",
+                headline: "Matt saved Gruul", kinds: ["decks"]})], 8); };
           location.hash = "#/activity?kind=decks";
           await route();
           same(reads, ["/api/activity?kind=decks"]);
@@ -140,7 +142,7 @@ class ActivityInteractionTests(unittest.TestCase):
           assert.equal(chips('"Whose changes"').length, 0);
         """)
 
-    def test_rows_fold_past_the_first_few_and_link_decks_cards_and_orders(self):
+    def test_rows_are_disclosed_together_and_link_decks_cards_and_orders(self):
         self.run_js("""
           state.may = null;
           const elves = {name: "Llanowar Elves", type_line: "Creature — Elf Druid", mana_cost: "{G}", img_small: "/img/fdn/227/small"};
@@ -164,34 +166,67 @@ class ActivityInteractionTests(unittest.TestCase):
           const head = card.querySelector(".activity-headline").querySelector("a");
           assert.equal(head.getAttribute("href"), "#/receipt?order=o-1");
           assert.equal(card.querySelector(".activity-message"), null);      // a receipt's own words
-          const items = card.querySelector(".activity-rows").querySelectorAll("li");
+          const details = card.querySelector(".activity-detail");
+          assert.equal(details.getAttribute("open"), null);
+          assert.equal(details.querySelector("summary").textContent, "Affected records");
+          const items = details.querySelector(".activity-rows").querySelectorAll("li");
           assert.equal(items.length, 8);
-          assert.equal(items.filter(li => li.hidden).length, 4);
           assert.equal(items[0].querySelector("a").getAttribute("href"), "#/receipt?order=o-1");
           const elf = items[1].querySelector("button");
           assert.equal(elf.getAttribute("data-viewer"), "activity-5");
           elf.click();
-          // The viewer swipes through every card of the change, the folded ones too.
+          // Once disclosed, the viewer swipes through every card of the change.
           same(viewed.list.map(item => item.card.name), ["Llanowar Elves", "Card 4"]);
           assert.equal(viewed.start, 0);
           assert.equal(viewed.opts.trigger, elf);
-          assert.equal(items[5].hidden, true);
           items[5].querySelector("button").click();
           assert.equal(viewed.start, 1);
           assert.equal(items[2].querySelector("button"), null);             // no card data sent: words only
           assert.equal(items[6].querySelector("a").getAttribute("href"), "#/deck?id=casual%2Fgruul&v=target");
-          const all = card.querySelector(".activity-all");
-          assert.equal(all.textContent, "Show all");
-          all.click();
-          assert.equal(items.filter(li => li.hidden).length, 0);
-          assert.equal(all.getAttribute("aria-expanded"), "true");
-          assert.equal(all.textContent, "Show fewer");
-          all.click();
-          assert.equal(items.filter(li => li.hidden).length, 4);
           // Someone who doesn't see home's inventory gets no receipt links.
           state.may = {see_inventory: ["user2"]};
           await route();
           assert.equal(main.querySelector(".activity-headline").querySelector("a"), null);
+        """)
+
+    def test_card_review_uses_the_scope_of_the_current_activity(self):
+        self.run_js("""
+          const card = {name: "Llanowar Elves", img_small: "/img/fdn/227/small"};
+          const rows = [{table: "collection_card", op: "INSERT", summary: "Added Llanowar Elves",
+            after: {space_id: "home", name: card.name, set_code: "fdn", collector_number: "227"}}];
+          state.may.see_inventory.push("user2");
+          const deckReads = [];
+          api = async (path) => {
+            if (path.startsWith("/api/cards/decks?")) {
+              deckReads.push(path);
+              return {space: "home", holds: [], wants: [], owned: 2, free: 2, incoming: 0};
+            }
+            return page([change(5, {rows})], null, {"Llanowar Elves|fdn|227": card});
+          };
+          location.hash = "#/activity?space=user2";
+          await route();
+          const button = main.querySelector(".activity-change").querySelector("button");
+          button.click();
+          await settle();
+          same(deckReads, ["/api/cards/decks?name=Llanowar+Elves"]);
+          assert.equal(viewerDom.use.textContent, "2 free now");
+          viewerClosed();
+          assert.equal(document.activeElement, button);
+
+          // A card button can still be in the DOM while a new address waits for its route handler.
+          location.hash = "#/activity?kind=collection";
+          button.click();
+          assert.equal(viewerState, null);
+
+          location.hash = "#/activity?space=user2";
+          state.profile = state.profiles[0];
+          button.click();
+          assert.equal(viewerState, null);
+
+          state.profile = state.profiles[1];
+          main.querySelector(".activity-change").remove();
+          button.click();
+          assert.equal(viewerState, null);
         """)
 
     def test_focus_moves_when_load_older_goes(self):
@@ -280,22 +315,82 @@ class ActivityInteractionTests(unittest.TestCase):
 
     def test_late_older_answers_are_dropped(self):
         self.run_js("""
-          api = async () => page([change(3)], 3);
+          api = async () => page([change(4)], 4);
           await route();
           const older = olderButton();
           const pending = [];
           api = () => new Promise(resolve => pending.push(resolve));
           older.click(); older.disabled = false; older.click();     // a second click supersedes the first
-          pending[1](page([change(2)], null)); await settle();
-          pending[0](page([change(1)], 1)); await settle();
+          pending[1](page([change(3)], 3)); await settle();
+          pending[0](page([change(2)], null)); await settle();
           assert.equal(main.querySelectorAll(".activity-change").length, 2);
-          assert(!main.textContent.includes("Change 1"));
-          assert.equal(older.hidden, true);
+          assert(!main.textContent.includes("dark 2"));
+          assert.equal(older.hidden, false);
           // An answer for a page that was left is dropped too.
-          older.hidden = false; older.disabled = false; older.click();
+          older.click();
           routeToken += 1;
-          pending[2](page([change(0)], null)); await settle();
-          assert(!main.textContent.includes("Change 0"));
+          pending[2](page([change(1)], null)); await settle();
+          assert(!main.textContent.includes("dark 1"));
+        """)
+
+    def test_an_invalid_older_page_leaves_the_cursor_and_cards_unchanged(self):
+        self.run_js("""
+          noteVisit = () => {};
+          api = async () => page([change(3)], 3);
+          await route();
+          const paths = [];
+          const answers = [page([change(2), change(1, {rows: null})]),
+                           page([change(3)], 2), page([], 3), page([change(2)])];
+          api = async path => { paths.push(path); return answers.shift(); };
+          const older = olderButton();
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            older.click(); await settle();
+            same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["3"]);
+            assert(main.querySelector(".activity-note").textContent.includes("Older changes couldn't be loaded"));
+            assert.equal(older.disabled, false);
+            assert.equal(older.hidden, false);
+          }
+          older.click(); await settle();
+          same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["3", "2"]);
+          assert.equal(older.hidden, true);
+          same(paths, Array(4).fill("/api/activity?before=3"));
+        """)
+
+    def test_an_older_page_keeps_focus_on_a_person_filter(self):
+        self.run_js("""
+          api = async () => page([change(3), change(2, {actor: "matt", actor_name: "Matt"})], 2);
+          location.hash = "#/activity?kind=settings";
+          await route();
+          let reply;
+          api = () => new Promise(resolve => { reply = resolve; });
+          const older = olderButton();
+          older.focus(); older.click();
+          chips('"Whose changes"').find(a => a.textContent === "Matt").focus();
+          reply(page([change(1, {actor: "claude", actor_name: "Claude"})])); await settle();
+          const people = chips('"Whose changes"');
+          same(people.map(a => a.textContent), ["Everyone", "User1", "Matt", "Claude"]);
+          assert(document.activeElement === people[2], "the Matt filter keeps focus");
+          assert.equal(document.activeElement.getAttribute("href"), "#/activity?kind=settings&actor=matt");
+        """)
+
+    def test_activity_answers_stay_with_the_requesting_viewer_and_address(self):
+        self.run_js("""
+          noteVisit = () => {};
+          let reply;
+          api = () => new Promise(resolve => { reply = resolve; });
+          const first = route();
+          state.profile = state.profiles[0];
+          state.may = deriveMay(state.profile);
+          reply(page([change(3)], 3)); await first;
+          assert.equal(main.querySelectorAll(".activity-change").length, 0);
+
+          api = async () => page([change(2, {actor: "matt", actor_name: "Matt"})], 2);
+          await route();
+          api = () => new Promise(resolve => { reply = resolve; });
+          olderButton().click();
+          location.hash = "#/activity?kind=settings";
+          reply(page([change(1, {actor: "matt", actor_name: "Matt"})])); await settle();
+          same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["2"]);
         """)
 
     # The other area's change to core.js load() (a 503 with reason "database" shows the error box,

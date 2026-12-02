@@ -27,6 +27,7 @@ SETUP = """
     const page = makePage(data), section = vtBuyingSection(page, data);
     if (section) page.host.append(section); return {page, section};
   };
+  const savedVerdictPanel = vtVerdictPanel;
   vtVerdictPanel = () => el('section', {class: 'vt-panel', text: 'Saved verdict'});
   vtRows = () => el('div');
   const deferred = () => { let resolve, reject; const promise = new Promise((a,b) => {resolve = a; reject = b;});
@@ -126,6 +127,67 @@ class VariantBuyingUiTests(unittest.TestCase):
           await vtRefresh(page, {timer: true});
           assert(page.host.textContent.includes('Refreshed'));
           assert.equal(document.activeElement, control);
+        """)
+
+    def test_progress_updates_keep_focused_controls_and_the_open_tested_list(self):
+        self.run_js("""
+          vtVerdictPanel = savedVerdictPanel;
+          const current = answer(); current.status = 'running';
+          current.test.variant.cards = {Commander: [], Main: [[1, 'New Card']]};
+          current.job = {status: 'running', may_stop: true, done: 1, total: 10, pairs: {}};
+          const page = makePage(current);
+          vtDraw(page, current, false);
+          const list = page.host.querySelector('.vt-tested-list'); list.open = true;
+          let stop = page.host.querySelector('.vt-stop'); stop.focus();
+          afterRender = () => { throw Error('Background polls should preserve the page position'); };
+          api = async () => ({...current, job: {...current.job, done: 2}});
+          await vtRefresh(page, {timer: true});
+          stop = page.host.querySelector('.vt-stop');
+          assert(document.activeElement === stop, 'Stop should keep focus while the test is running');
+          assert(page.host.querySelector('.vt-tested-list').open);
+          api = async () => ({...current, status: 'done', job: null});
+          await vtRefresh(page, {timer: true});
+          assert(document.activeElement === page.host.querySelector('.vt-words'), 'The result should replace the focused Stop');
+          assert(page.host.querySelector('.vt-tested-list').open);
+        """)
+
+    def test_stop_confirms_that_same_submission_even_if_progress_changes_while_asking(self):
+        self.run_js("""
+          const current = answer(); current.status = 'running';
+          const original = 'stop:' + 'a'.repeat(32), replacement = 'stop:' + 'b'.repeat(32);
+          current.job = {status: 'running', may_stop: true, stop_handle: original};
+          const page = makePage(current), calls = [], notices = [];
+          toast = text => notices.push(text);
+          let confirm;
+          ask = () => new Promise(resolve => { confirm = resolve; });
+          apiWrite = async (path, body) => { calls.push([path, body]); return answer(); };
+          const stale = vtStop(page);
+          page.data = {...current, job: {...current.job, stop_handle: replacement}};
+          confirm('stop'); await stale; same(calls, []);
+          assert(notices.some(text => text.includes('run changed')));
+          page.data = current;
+          const sent = vtStop(page);
+          page.data = {...current, job: {...current.job, done: 2}};
+          confirm('stop'); await sent;
+          same(calls, [['/api/variant/stop', {test: page.test, stop_handle: original}]]);
+        """)
+
+    def test_more_games_cannot_submit_twice_or_update_after_a_profile_change(self):
+        self.run_js("""
+          vtVerdictPanel = savedVerdictPanel;
+          const current = answer(); current.may_extend = true;
+          current.test.looks = [{games_per_opponent: 200}];
+          const page = makePage(current), pending = deferred(), calls = [];
+          vtDraw(page, current, false);
+          const more = page.host.querySelector('[data-vt-focus="more"]');
+          apiWrite = (path, body) => { calls.push([path, body]); return pending.promise; };
+          const started = vtMore(page, more);
+          assert(more.disabled);
+          await vtMore(page, more);
+          same(calls, [['/api/variant/more', {test: page.test}]]);
+          state.profile = {id: 'user2', role: 'member', space: 'user2'};
+          pending.resolve({...current, status: 'running'}); await started;
+          assert.equal(page.data, current); assert.equal(page.moreBusy, false);
         """)
 
     def test_archived_list_returns_to_analysis_and_a_revoked_result_is_cleared(self):

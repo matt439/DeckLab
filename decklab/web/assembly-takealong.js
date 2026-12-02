@@ -19,7 +19,7 @@ function assemblyTakeAlongHere(view, data, model, button) {
     && view.root.parentNode === owner.rootParent && owner.section.parentNode === view.results
     && JSON.stringify(model) === owner.facts && JSON.stringify(view.selected.map(packSelectedChoice)) === owner.recipe
     && button.isConnected && button.parentNode === owner.actions && !button.hidden && !owner.actions.hidden
-    && owner.actions.parentNode === owner.section && !owner.section.hidden && !view.results.hidden
+    && owner.actions.parentNode === owner.section && owner.section.open && !owner.section.hidden && !view.results.hidden
     && !button.disabled && !view.previewing && !view.saving && !view.reviewing
     && !document.querySelector("dialog[open]");
   } catch (_) { return false; }
@@ -56,11 +56,13 @@ function assemblyTakeAlong(view, data) {
   const model = data.take_along;
   view.takeAlong = null;
   if (!model) return null;
-  if (!model.available) return el("p", { class: "sub pack-takealong-unavailable", text: model.reason });
+  const summary = el("summary", { text: "Take-along list (optional)" });
+  if (!model.available) return el("details", { class: "panel pack-extra pack-takealong-unavailable" },
+    summary, el("p", { class: "sub", text: model.reason }));
   const button = el("button", { type: "button", class: "btn", text: "Print take-along list" });
   const actions = el("div", { class: "actions" }, button);
-  const section = el("section", { class: "panel pack-extra pack-takealong" },
-    el("h2", { text: "Take-along list" }),
+  const section = el("details", { class: "panel pack-extra pack-takealong" },
+    summary,
     el("p", { class: "sub", text: "Tick the decks and accessories you want to take with you." }),
     actions,
     el("h3", { text: "Decks" }), el("ul", { class: "pack-list" }, model.decks.map(assemblyTakeAlongTick)),

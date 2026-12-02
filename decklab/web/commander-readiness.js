@@ -2,23 +2,33 @@
  * These are detected cards and a declared aim, never a certificate of power level. */
 "use strict";
 
+function commanderDatesStale(data) {
+  return (data.dates_stale === undefined ? data.stale : data.dates_stale) !== false;
+}
+
+function commanderDataNeedsReview(br) {
+  const data = br.data || {};
+  return commanderDatesStale(data) || data.official_unknown !== false
+    || !!data.cards_older_than_announcement || !!data.rules_older_than_announcement;
+}
+
 function commanderDataNote(br) {
   const data = br.data || {};
   return el("div", { class: "commander-data" },
     el("p", { class: "sub", text: `Scryfall card data (Game Changers and ban list): ${data.cards_date || "date unknown"}. ` +
       `Community effect tags: ${data.tags_date || "date unknown"}. ` +
       `Commander Spellbook's two-card combos: ${data.combos_date || "date unknown"}.` }),
-    (data.dates_stale !== undefined ? data.dates_stale !== false : data.stale !== false) ? el("p", { class: "sub", text: "These checks may be out of date. " +
+    commanderDatesStale(data) ? el("p", { class: "sub", text: "These checks may be out of date. " +
       `A data date is unknown, in the future or more than ${data.max_age_days || 7} days old; check the current lists before playing.` }) : null,
     ...officialNotes(data));
 }
 
 /** Keep the data's age visible on the disclosure even while the dates and sources are folded. */
 function commanderDataDisclosure(br, ...notes) {
-  const dates = commanderDataNote(br);
-  const stale = /may be out of date|update the card data|is unknown/.test(dates.textContent);
+  const stale = commanderDataNeedsReview(br);
   return el("details", { class: "more commander-about" },
-    el("summary", { text: stale ? "About these checks (data may be out of date)" : "About these checks" }), ...notes, dates);
+    el("summary", { text: stale ? "About these checks (data may be out of date)" : "About these checks" }), ...notes,
+    commanderDataNote(br));
 }
 
 /** What Wizards' latest Commander announcement says about these checks (bracket.data, E9-S24): announced
@@ -111,7 +121,9 @@ function threeComboFindings(commander, group, { print = false, level = 4 } = {})
 function commanderTableFacts(data) {
   const k = data.stats && data.stats.commander, br = k && k.bracket;
   if (!br) return null;
-  const groups = [["Game Changers", br.game_changers], ["Mass land denial", br.mass_land_denial], ["Extra turns", br.extra_turns]];
+  const groups = [["Game Changers", br.game_changers, "Game Changer"],
+    ["Mass land denial", br.mass_land_denial, "mass land denial card"],
+    ["Extra turns", br.extra_turns, "extra-turn card"]];
   const found = groups.filter(([, list]) => list && list.length);
   const unknown = br.unknown_cards || [...new Set((data.stats.unresolved || [])
     .filter((u) => u.section !== "Sideboard").map((u) => u.name))];
@@ -119,6 +131,7 @@ function commanderTableFacts(data) {
   const raising = combos ? combos.matches.filter((m) => m.raises_floor) : [];
   const incomplete = groups.some(([, list]) => list == null) || unknown.length > 0 || !combos;
   const target = data.summary.target_bracket;
+  const aboveAim = Number.isInteger(target) && Number.isInteger(br.minimum) && br.minimum > target;
   let lead = target ? `Aims for Bracket ${target}` : "No target bracket set";
   // A combo's floor is never called a requirement: whether it's intended isn't checked. cards_minimum is the
   // minimum without the combos (an older server without it: the whole minimum, worded as before).
@@ -133,7 +146,7 @@ function commanderTableFacts(data) {
     : combos.matches.length ? ": no Game Changers, extra turns or mass land denial found; the two-card combos it holds don't raise the bracket."
       : ": no Game Changers, extra turns, mass land denial or two-card combos found.";
   else lead += ".";
-  return { k, br, groups, found, unknown, combos, raising, target, lead, incomplete, cardsMinimum, tutors: tutorFacts(br) };
+  return { k, br, groups, found, unknown, combos, raising, target, aboveAim, lead, incomplete, cardsMinimum, tutors: tutorFacts(br) };
 }
 
 /** The bracket answer's tutors (E9-S29): null when the answer has none (an older server), else whether
@@ -216,50 +229,80 @@ const COMMANDER_CHECK_LIMITS = "Named two- and three-card combos from Commander 
   "how quickly the deck wins and your intent aren't checked. " +
   "Agree on the game with the table; these card checks alone don't establish a bracket.";
 
-function commanderCheckIssue(data, facts) {
+function commanderCheckIssue(data, facts, rules, effects) {
   const k = data.stats?.commander;
   const broken = k?.ok === false;
-  let heading;
+  let heading, bracketOnly = false;
   if (broken) heading = "Deck rules need attention before play";
   else if (!facts) heading = "Commander checks are unavailable";
   else if (commanderRulesIncomplete(data.stats)) heading = "Deck rules are only partly checked";
-  else if (facts.incomplete || !Number.isInteger(facts.br.minimum)) heading = "Bracket checks are incomplete";
-  else return null;
+  else if (facts.incomplete || !Number.isInteger(facts.br.minimum)) {
+    heading = "Bracket checks are incomplete";
+    bracketOnly = true;
+  } else return null;
   const issue = el("div", { class: "box box-warn" }, el("h3", { class: "box-head", text: heading }));
   if (broken && k.problems?.length) issue.append(el("p", { text: k.problems[0] }));
   if (broken && (!facts || facts.incomplete)) issue.append(el("p", { text: "The bracket checks are also incomplete." }));
-  issue.append(el("a", { class: "btn btn-secondary", text: "Review rules", href: versionHref(data, data.version, { tab: "analysis" }),
+  issue.append(el("a", { class: "btn btn-secondary", text: bracketOnly ? "Review bracket findings" : "Review rules",
+    href: versionHref(data, data.version, { tab: "analysis" }),
     onclick: event => {
       if (event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
       event.preventDefault();
+      if (bracketOnly) {
+        effects.open = true;
+        const summary = effects.querySelector("summary");
+        summary.focus({ preventScroll: true });
+        summary.scrollIntoView();
+        return;
+      }
+      if (rules) rules.open = true;
       openDeckTab("analysis", { to: k ? "h-commander" : "sec-stats" });
     } }));
   return issue;
 }
 
+function commanderMinimumLabel(br, incomplete) {
+  if (!Number.isInteger(br?.minimum)) return "Unknown";
+  if (incomplete) return br.minimum > 1 ? `At least Bracket ${br.minimum}` : "Partly checked";
+  return br.label || `Bracket ${br.minimum} or higher`;
+}
+
 function commanderBracketSummary(data, facts) {
   const target = data.summary.target_bracket, br = facts?.br;
-  const minimum = Number.isInteger(br?.minimum) ? br.label || `Bracket ${br.minimum} or higher` : "Unknown";
-  const floor = el("dd", { text: minimum });
+  const floor = el("dd", { text: commanderMinimumLabel(br, facts?.incomplete) });
   if (facts?.raising.length && br.minimum > facts.cardsMinimum) {
     floor.append(el("p", { class: "sub",
       text: `Assumes the two-card ${facts.raising.length === 1 ? "combo is" : "combos are"} intended. Cards alone give a minimum of Bracket ${facts.cardsMinimum}.` }));
   }
+  if (facts?.aboveAim) {
+    floor.append(el("div", {}, status("warn", "Above the declared aim")));
+  }
+  if (br && commanderDataNeedsReview(br)) floor.append(el("p", { class: "sub", text: "Commander data may be out of date." }));
   return el("dl", { class: "commander-brackets" },
     el("div", {}, el("dt", { text: "Declared bracket aim" }), el("dd", { text: target ? `Bracket ${target}` : "No target set" })),
     el("div", {}, el("dt", { text: "Detected minimum" }), floor));
 }
 
-function commanderReadiness(data) {
+function commanderEffectsSummary(facts) {
+  const counts = facts.found.map(([, list, label]) => plural(new Set(list.map(card => card.name)).size, label));
+  if (facts.tutors?.names.length) counts.push(plural(facts.tutors.names.length, "tutor"));
+  if (facts.combos?.matches.length) counts.push(plural(facts.combos.matches.length, "two-card combo"));
+  return el("summary", { id: "commander-effects" }, el("span", {}, "What opponents will face",
+    counts.length ? el("span", { class: "sub commander-effect-counts", text: counts.join(" · ") }) : null));
+}
+
+function commanderReadiness(data, rulesPanel = null) {
   if (data.summary.kind !== "commander") return null;
   const heading = el("h2", { id: "h-commander-table", text: "At the Commander table" });
   const section = el("section", { class: "deck-section commander-readiness", "aria-labelledby": "h-commander-table" }, heading);
   const facts = commanderTableFacts(data);
-  add(section, [commanderCheckIssue(data, facts), commanderBracketSummary(data, facts), commanderNightPart(data)]);
-  if (!facts) return section;
-  const { k, br, groups, found, unknown, combos, target } = facts;
-  const effects = el("details", { class: "more" }, el("summary", { text: "What opponents will face" }));
-  if (found.length || (combos && combos.matches.length) || k.three_card_combos?.matches?.length) effects.open = true;
+  const rules = rulesPanel ? el("details", { class: "more commander-rules" }, el("summary", { text: "Commander rules" }), rulesPanel) : null;
+  if (!facts) {
+    add(section, [commanderCheckIssue(data, facts, rules), commanderBracketSummary(data, facts), rules, commanderNightPart(data, facts)]);
+    return section;
+  }
+  const { k, br, groups, unknown, target } = facts;
+  const effects = el("details", { class: "more" }, commanderEffectsSummary(facts));
   if (unknown.length) effects.append(el("p", { class: "sub", text: `Cards without data: ${unknown.join(", ")}.` }));
   for (const [label, list] of groups) {
     effects.append(el("div", {}, el("p", {}, el("b", { text: `${label}: ` }),
@@ -267,20 +310,23 @@ function commanderReadiness(data) {
       cardNames(list, "commander-readiness", { distinct: true })));
   }
   if (facts.tutors) effects.append(tutorLine(facts.tutors, (name) => cardLink({ name }, "commander-readiness", { inline: true })));
-  const rules = tutorRulesText(br, target);
-  if (rules) effects.append(el("p", { class: "sub tutor-rules", text: rules }));
   effects.append(comboFindings(br, "commander-readiness"));
-  effects.append(threeComboFindings(k, "commander-readiness"));
-  effects.append(el("p", { class: "sub", text: "Mass land denial means removing or locking down many lands. " +
-    (facts.tutors ? `${TUTOR_NOTE} ` : "") + "Community tags can miss cards or flag effects you don't intend to use." }));
-  // The checks' limits and data dates fold away: they're the fine print, not the answer (a phone showed
-  // six paragraphs of them under the one-line summary). Out-of-date data still says so on the fold's line.
+  const triples = threeComboFindings(k, "commander-readiness", { level: 3 });
+  triples.querySelector("h3").classList.add("sr-only");
+  effects.append(el("details", { class: "more" }, el("summary", { text: "Three-card combos" }), triples));
   const about = commanderDataDisclosure(br, el("p", { class: "sub", text: COMMANDER_CHECK_LIMITS }));
+  about.append(el("p", { class: "sub", text: "Mass land denial means removing or locking down many lands. " +
+    (facts.tutors ? `${TUTOR_NOTE} ` : "") + "Community tags can miss cards or flag effects you don't intend to use." }));
+  const tutorRules = tutorRulesText(br, target);
+  if (tutorRules) about.append(el("p", { class: "sub tutor-rules", text: tutorRules }));
   if (target === 2) about.append(el("p", { class: "sub", text: "Bracket 2 aims for a straightforward, social game with time to develop; " +
     "expect at least eight turns before a win or loss. A few extra-turn cards can fit, but chaining them cannot." }));
   const source = data.stats.sources && data.stats.sources["wizards-commander"];
   if (source) about.append(el("p", {}, el("a", { href: source.url, target: "_blank", rel: "noopener", text: "Commander brackets and Game Changers" })));
-  add(section, [effects, bracketFixesPart(data), about]);
+  const fixes = facts.aboveAim ? bracketFixesPart(data) : null;
+  add(section, [commanderCheckIssue(data, facts, rules, effects), commanderBracketSummary(data, facts), effects,
+    rules, commanderNightPart(data, facts),
+    fixes ? el("details", { class: "more" }, el("summary", { text: "Review bracket cuts" }), fixes) : null, about]);
   return section;
 }
 
@@ -296,7 +342,10 @@ function commanderPrintPart(data) {
     "can't say what opponents will face. Check the list before naming a bracket." })];
   const { k, groups, unknown } = facts;
   const parts = [heading, commanderTableSentence(facts)];
-  if (!k.ok) parts.push(el("p", { class: "print-warning", text: "Deck rules need attention before this list can be played." }));
+  if (k.ok === false) parts.push(el("p", { class: "print-warning", text: "Deck rules need attention before this list can be played." }));
+  else if (commanderRulesIncomplete(data.stats)) parts.push(el("p", { class: "print-warning", text: "Deck rules were only partly checked." }));
+  if (k.unchecked?.length) parts.push(el("ul", {}, k.unchecked.map(text => el("li", { text }))));
+  if (k.notes?.length) parts.push(el("ul", {}, k.notes.map(text => el("li", { text }))));
   if (unknown.length) parts.push(el("p", { text: `Cards without data: ${unknown.join(", ")}. The checks are incomplete.` }));
   for (const [label, list] of groups) parts.push(el("p", {}, el("b", { text: `${label}: ` }),
     list == null ? "not checked (effect data unavailable)."

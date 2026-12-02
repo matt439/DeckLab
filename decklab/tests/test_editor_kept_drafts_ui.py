@@ -43,6 +43,68 @@ class KeptDraftUiTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, keyboard.FIXTURE + SERVER + scenario)
 
+    def test_an_incomplete_keep_reply_checks_the_server_before_sending_anything_again(self):
+        self.run_js(r'''
+          const ed=full();await flush();setQty(ed.lists.Deck[0].uid,6);
+          const write=apiWrite, say=[];let release;
+          toast=text=>say.push(text);
+          apiWrite=async(path,body)=>{
+            const saved=await write(path,body);
+            await new Promise(resolve=>release=resolve);
+            return {available:true,id:saved.id,version:saved.version,revision:saved.revision};
+          };
+          const keeping=keepDraftForLater(ed);await flush();
+          const duplicate=keepDraftForLater(ed);await flush();assert.equal(server.posts.length,1);
+          await doSave(null);assert(say.some(words=>words.includes('before saving this deck')));
+          release();await Promise.all([keeping,duplicate]);
+          assert.equal(server.rev,1);assert.equal(server.reads.length,2);
+          same([ed.kept.ours,ed.kept.revision],[1,1]);
+          assert(say.some(words=>words.startsWith('Kept for later.')));
+        ''')
+
+    def test_resume_refreshes_a_superseded_offer_before_replacing_the_open_editor(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draftRecord(ed),
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          server.rev=3;server.draft={...server.draft,device:'Windows PC'};
+          server.draft.content.lists.Deck[0].qty=7;
+          button(main,'Resume draft').click();await flush();
+          assert(editor===ed);assert(text().includes('Windows PC'));assert.equal(ed.kept.revision,3);
+          button(main,'Resume draft').click();await flush();
+          assert(editor!==ed);assert.equal(editor.lists.Deck[0].qty,7);
+        ''')
+
+    def test_resume_uses_a_current_snapshot_when_the_saved_deck_moved(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draftRecord(ed),
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          const newSha='f'.repeat(64), read=api, latest=view({sha256:newSha});let latestReads=0;
+          api=async path=>{
+            if(path.startsWith('/api/deck/edit?')){latestReads++;return latest;}
+            return {...await read(path),deck_sha256:newSha};
+          };
+          button(main,'Resume draft').click();await flush();
+          assert.equal(latestReads,1);assert.equal(editor.sha256,newSha);
+          assert.equal(editor.notice.kind,'draft-changed');
+        ''')
+
+    def test_a_malformed_older_kept_record_stays_available_for_recovery(self):
+        self.run_js(r'''
+          const ed=full(), say=[];await flush();
+          toast=text=>say.push(text);
+          const draft=draftRecord(ed);draft.lists.Deck={old:'unreadable'};
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draft,
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          await resumeKeptDraft(ed);
+          assert(editor===ed);assert.equal(ed.kept.revision,2);assert.equal(server.posts.length,0);
+          assert(say.some(words=>words.includes('Recover its file from Help')));
+        ''')
+
     def test_kept_private_substitution_draft_stays_recoverable_until_explicit_download(self):
         self.run_js(r'''
           const ed=full();await flush();
@@ -82,8 +144,14 @@ class KeptDraftUiTests(unittest.TestCase):
 
           device();ed=full();await flush();               // the other device, same profile
           assert(text().includes('A draft kept for later'));assert(text().includes('Kept on iPad at'));assert.equal(server.posts[0].device,'iPad');
-          assert(text().includes('as it\'s saved now (revision 4)'));
-          button(main,'Resume it').click();await flush();
+          assert(!text().includes('earlier save'));
+          const offer = main.querySelector('.edit-kept-offer');
+          assert.equal(offer.getAttribute('open'), null);
+          assert.equal(offer.querySelector('summary').textContent, 'A draft kept for later');
+          offer.setAttribute('open', '');
+          drawBanners();
+          assert.equal(main.querySelector('.edit-kept-offer').getAttribute('open'), '', 'the same expanded offer is still open');
+          button(main,'Resume draft').click();await flush();
           ed=editor;assert.equal(ed.lists.Deck[0].qty,6);assert(ed.dirty);
           same([ed.kept.ours,ed.kept.resumed,ed.kept.revision],[1,true,1]);
           assert(text().includes('You picked up the draft kept for later'));
@@ -101,7 +169,7 @@ class KeptDraftUiTests(unittest.TestCase):
           server.draft.content.lists.Deck[0].qty=7;
           device();let ed=full();await flush();
           assert(text().includes('Kept on iPad'));assert(text().includes('started from revision 2 of the deck, which is at revision 4 now'));
-          button(main,'Resume it').click();await flush();
+          button(main,'Resume draft').click();await flush();
           ed=editor;assert.equal(ed.notice.kind,'draft-changed');assert.equal(ed.lists.Deck[0].qty,7);assert.equal(ed.sha256,'a'.repeat(64));
         ''')
 
@@ -140,7 +208,7 @@ class KeptDraftUiTests(unittest.TestCase):
         self.run_js(r'''
           server.rev=1;server.draft={saved_at:'2026-10-29T01:00:00+00:00',device:'iPad',started:{revision:4,current:true},
             content:{...draftRecord(full()),lists:{Deck:[{...draftRecord(full()).lists.Deck[0],qty:6}]}}};
-          device();let ed=full();await flush();button(main,'Resume it').click();await flush();ed=editor;
+          device();let ed=full();await flush();button(main,'Resume draft').click();await flush();ed=editor;
           assert.equal(ed.kept.ours,1);
           const draftWrite=apiWrite,saves=[],sent=[];let release;
           apiWrite=async(path,body)=>{
@@ -160,7 +228,7 @@ class KeptDraftUiTests(unittest.TestCase):
           // A refused discard never fails the save: the draft is offered again, to discard by hand.
           server.rev=3;server.draft={...server.draft||{},saved_at:'2026-10-29T01:00:00+00:00',device:'iPad',
             started:{revision:4,current:true},content:draftRecord(editor)};
-          device();ed=full();await flush();button(main,'Resume it').click();await flush();ed=editor;
+          device();ed=full();await flush();button(main,'Resume draft').click();await flush();ed=editor;
           apiWrite=async(path,body)=>{
             if(path==='/api/deck/save')return {id:ed.id,title:ed.title,changed:true,deck:view()};
             server.posts.push(body);throw new ApiError(503,'down');
@@ -223,7 +291,7 @@ class KeptDraftUiTests(unittest.TestCase):
           assert.equal(server.rev,1);assert.equal(server.posts[0].draft.lists.Deck[0].qty,6);assert.equal(ed.kept.ours,1);
 
           device();ed=startQuick();await flush();             // another phone, the same profile
-          assert(text().includes('A draft kept for later'));button(main,'Resume it').click();await flush();
+          assert(text().includes('A draft kept for later'));button(main,'Resume draft').click();await flush();
           ed=editor;assert(ed.quick);assert.equal(ed.lists.Deck[0].qty,6);assert(!ed.dom.barParts.saveMore.hidden);
 
           // A server without the migration: the ▾ never shows, as before.
@@ -263,8 +331,8 @@ class KeptDraftUiTests(unittest.TestCase):
           assert.equal(posts[0].draft.fields.title,'New Elves');assert.equal(ed.kept.ours,1);
 
           device();startEditor({mode:'new',kind:'casual'});ed=editor;await flush();     // the other device
-          assert(text().includes('A new deck kept for later'));assert(text().includes("It hasn't been created yet."));
-          button(main,'Resume it').click();await flush();ed=editor;
+          assert(text().includes('A new deck kept for later'));
+          button(main,'Resume draft').click();await flush();ed=editor;
           assert.equal(ed.mode,'new');assert.equal(ed.fields.title,'New Elves');assert.equal(ed.lists.Deck[0].qty,4);
           same([ed.kept.ours,ed.kept.resumed],[1,true]);assert(text().includes('Creating the deck publishes it'));
 
@@ -275,7 +343,7 @@ class KeptDraftUiTests(unittest.TestCase):
           assert(!text().includes('kept for later'));
 
           // Creating the resumed deck clears it from every device.
-          device();startEditor({mode:'new',kind:'casual'});await flush();button(main,'Resume it').click();await flush();
+          device();startEditor({mode:'new',kind:'casual'});await flush();button(main,'Resume draft').click();await flush();
           ed=editor;await doSave(null,ed.dom.barParts.save);await flush();await flush();
           same(posts.at(-1),{space:'home',expect:1,draft:null});same(kept['home|'],{revision:2,draft:null});
           assert.equal(editor.mode,'edit');
@@ -284,7 +352,7 @@ class KeptDraftUiTests(unittest.TestCase):
     def test_new_deck_drafts_follow_only_the_current_profile_and_collection(self):
         self.run_js(r"""
           const reads=[];
-          api=async path=>{reads.push(path);return {available:true,space:'x',source:null,revision:0,draft:null};};
+          api=async path=>{reads.push(path);return {available:true,space:new URLSearchParams(path.split('?')[1]).get('space'),source:null,revision:0,draft:null};};
           for (const profile of [state.profiles[1],state.profiles[2]]) {
             state.profile=profile; state.may={...state.may,create:[{space:profile.space}]};
             startEditor({mode:'new',kind:'casual',space:'elsewhere',restoreDraft:false});await flush();

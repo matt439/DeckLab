@@ -7,7 +7,7 @@ The body is {"profile", "space"?, "photo"}: photo is the picture's base64 bytes,
 at most 4 MiB (the page shrinks a phone's photo on a canvas to at most 2000 pixels on its long side
 and sends it as a JPEG, decklab/design/scanning-spike.md). It needs collection.edit on the space
 (guard.require_space_write, as the Collection page's other edits and its import: only the space's
-own people, home's Matt and User1, a member's only that member, and no admin override), so the
+collector, with no admin override), so the
 refusal for anyone else is the same 403 a hidden collection gets, before the photo is looked at.
 
 The photo is written to a temporary folder only while OCR reads it (lib/scan.py: on Windows its
@@ -22,7 +22,8 @@ The answer is {ok, space, lines (what was read, at most MAX_LINES lines of MAX_L
 read ({name, name_exact, numbers, sets, foil, language}, or null when nothing could be read), proposals
 [{name, canonical_name, set, collector_number, set_name, finish, finishes, language, how, img_small, owned}] best
 first (scan.propose's, with the printing's paper finishes, its small picture and the copies of that
-printing and finish the space's collection has now), message (one plain sentence) and unread (true when the OCR engine
+printing and finish the space's collection has now, or null when counts are unavailable), message (one plain sentence)
+and unread (true when the OCR engine
 couldn't read the photo at all: missing on this host, too slow, or not a picture it can open;
 the page then offers the card's name typed in instead)}. read.name_exact means the first nonblank
 OCR line resolved directly to the card. Unknown condition stays blank: it's the
@@ -38,7 +39,7 @@ import tempfile
 import threading
 from pathlib import Path
 
-from decklab.lib import accessory_fetch, accessory_upload, cards, scan
+from decklab.lib import accessory_fetch, accessory_upload, cards, inventory, scan
 from decklab.lib.inventory import rules
 
 from . import guard
@@ -101,20 +102,35 @@ def cut_lines(lines):
     return lines if len(lines) <= MAX_LINES else lines[:HEAD_LINES] + lines[HEAD_LINES - MAX_LINES:]
 
 
-def _proposals(found, space):
-    """scan.propose's proposals with each printing's finishes, small picture and the copies the space has."""
-    rows, _ = _read(space)
+def _owned_counts(space):
+    try:
+        rows, _ = _read(space)
+    except ApiError as error:
+        if error.status == 409 or error.extra.get("reason") == "database":
+            return None
+        raise
+    if inventory.pinned_stale():
+        return None
     owned = {}
     for row in rows:
         key = rules.ident(row)
         owned[key] = owned.get(key, 0) + int(row["quantity"] or 0)
+    return owned
+
+
+def _proposals(found, space):
+    """scan.propose's proposals with each printing's finishes, small picture and available owned counts."""
+    if not found:
+        return []
+    owned = _owned_counts(space)
     out = []
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) or {}
         finishes = [f for f in printing.get("finishes") or [] if f in rules.FINISHES]
+        key = (p["set"], p["collector_number"], p["finish"])
         out.append({**p, "finishes": finishes or [f for f in (p["finish"],) if f], "img_small": image_url(p["set"], p["collector_number"], "small")
                     if printing.get("image_small") else None,
-                    "owned": owned.get((p["set"], p["collector_number"], p["finish"]), 0)})
+                    "owned": owned.get(key, 0) if owned is not None else None})
     return out
 
 

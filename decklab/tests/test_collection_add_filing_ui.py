@@ -115,6 +115,121 @@ class CollectionAddFilingUiTests(unittest.TestCase):
           assert(!guide().textContent.includes('Row 2, B'));assert.equal(guide().querySelectorAll('input').length,0);
         ''')
 
+    def test_name_change_and_find_button_share_the_lookup_and_keep_the_choice(self):
+        self.run_js(r'''
+          const {cv}=await openAdd();colCloseSheets();
+          const ctx=openCollectionSheet(cv), name=ctx.inputs.name;
+          const find=button(ctx.form,'Find its printings'), requests=[];
+          api=path=>new Promise(resolve=>requests.push({path,resolve}));
+          name.value='llanowar elves';name.fire('input');
+          name.fire('change');find.click(); // Pointer navigation can fire change before click.
+          assert.equal(requests.length,1);
+          requests[0].resolve({name:'Llanowar Elves',printings:[
+            {set:'fdn',collector_number:'227',finishes:['nonfoil','foil']},
+            {set:'m19',collector_number:'314',finishes:['nonfoil']}]});await flush();
+          const tile=ctx.strip.querySelector('.col-strip-tile');tile.focus();tile.click();
+          const marked=ctx.strip.querySelector('[aria-pressed=true]');
+          assert(marked.isConnected);assert(document.activeElement===marked,'Keyboard focus should stay on the chosen printing');
+          button(ctx.finishBox,'Foil').click();find.click();await flush();
+          assert.equal(requests.length,1);assert.equal(ctx.chosen,0);
+          assert.equal(ctx.finishBox.querySelector('[aria-pressed=true]').dataset.value,'foil');
+        ''')
+
+    def test_collection_large_picker_requires_an_exact_basic_printing(self):
+        self.run_js(r'''
+          const {cv}=await openAdd();colCloseSheets();
+          api=async path=>path.startsWith('/api/printings?') ? {name:'Forest',printings:[
+            {set:'fdn',collector_number:'281',finishes:['nonfoil','foil']}]}
+            : {basic:true,printings:[{set:'fdn',number:'281',finish:'foil'}]};
+          const ctx=openCollectionSheet(cv,null,{name:'Forest'});await flush();
+          button(ctx.strip,'Bigger pictures…').click();await flush();
+          const picker=openDialog();assert.notEqual(picker,ctx.sheet.dialog);
+          assert(!button(picker,'Any printing'),'Collection must pick an exact printing of a basic');
+          picker.querySelector('.card-tile-open').click();await flush();
+          assert.equal(ctx.finishBox.querySelector('[aria-pressed=true]').dataset.value,'foil');
+          assert.equal(ctx.printings[ctx.chosen].collector_number,'281');
+        ''')
+
+    def test_printing_lookup_failure_keeps_unchanged_recorded_identity_in_an_edit(self):
+        self.run_js(r'''
+          const {cv}=await openAdd();colCloseSheets();
+          api=async()=>{throw new ApiError(503,'Card index unavailable');};
+          const ctx=openCollectionSheet(cv,original);await flush();
+          assert(ctx.printingNote.textContent.includes('recorded printing'));
+          const save=button(ctx.sheet.foot,'Save');assert(!save.disabled);
+          const calls=[];apiWrite=async(path,body)=>{calls.push(body);return filed();};
+          ctx.inputs.quantity.value='5';await saveCollectionSheet(ctx);
+          assert.equal(calls.length,1);same(calls[0].row,{...original,quantity:5});
+        ''')
+
+    def test_set_filter_finds_the_printing_by_its_displayed_code_and_number(self):
+        self.run_js(r'''
+          const {cv}=await openAdd();colCloseSheets();
+          api=async()=>({name:'Llanowar Elves',printings:Array.from({length:13},(_,n)=>({
+            set:'fdn',set_name:'Foundations',collector_number:String(227+n),finishes:['nonfoil']}))});
+          const ctx=openCollectionSheet(cv,null,{name:'Llanowar Elves'});await flush();
+          ctx.stripFilter='FDN 227';drawColStrip(ctx);
+          same(ctx.strip.querySelectorAll('.col-strip-tile').map(tile=>tile.getAttribute('aria-label')),['FDN 227, Foundations']);
+        ''')
+
+    def test_uncertain_add_shows_latest_exact_quantity_before_allowing_another_add(self):
+        self.run_js(r'''
+          const {cv,ctx}=await openAdd(),calls=[];
+          apiWrite=async(path,body)=>{calls.push(body);throw new ApiError(0,'The reply was lost');};
+          await saveCollectionSheet(ctx);assert.equal(calls.length,1);
+          assert(ctx.sheet.body.textContent.includes('may already have been added'));
+          await saveCollectionSheet(ctx);assert.equal(calls.length,1);
+          const check=()=>button(ctx.sheet.foot,'Check recorded copies').click();
+          api=async()=>({space:'home',inventory_stale:'cached',sha256:'s1',rows:[original]});
+          check();await flush();assert(!button(ctx.sheet.foot,'Retry this addition'));
+          assert(ctx.message.textContent.includes('could not be checked'));
+          api=async path=>{assert.equal(path,'/api/collection/rows');return {space:'home',sha256:'s2',rows:[
+            {...original,quantity:6},{...original,finish:'foil',quantity:8}]};};
+          check();await flush();assert.equal(cv.sha256,'s2');assert.equal(calls.length,1);
+          assert(ctx.message.textContent.includes('6 copies recorded now'));
+          assert(!ctx.message.textContent.includes('8 copies'));assert(!button(ctx.sheet.foot,'Retry this addition'));
+          assert(button(ctx.sheet.foot,'Open Card list'));
+        ''')
+
+    def test_uncertain_add_can_retry_against_its_original_revision_without_rebasing(self):
+        self.run_js(r'''
+          const {ctx}=await openAdd(),calls=[];
+          apiWrite=async(path,body)=>{calls.push(body);if(calls.length===1)throw new ApiError(200,'The response was not JSON');
+            throw new ApiError(409,'Collection changed',{sha256:'s2',rows:[{...original,quantity:6}]});};
+          await saveCollectionSheet(ctx);
+          api=async()=>({space:'home',sha256:'s1',rows:[original]});
+          button(ctx.sheet.foot,'Check recorded copies').click();await flush();
+          assert.equal(calls.length,1);
+          const retry=button(ctx.sheet.foot,'Retry this addition');assert(retry);retry.click();await flush();
+          assert.equal(calls.length,2);same(calls[0],calls[1]);
+          assert(ctx.sheet.body.textContent.includes('may already have been added'));
+          assert(!button(ctx.sheet.foot,'Load the latest and add my card'));
+          retry.fire('click');await flush();assert.equal(calls.length,2);
+        ''')
+
+    def test_dismissing_an_unchecked_addition_keeps_visible_rows_until_the_refresh_finishes(self):
+        self.run_js(r'''
+          for(const offline of [false,true]){
+            const {cv,ctx}=await openAdd();
+            apiWrite=async()=>{throw new ApiError(0,'Reply lost');};
+            await saveCollectionSheet(ctx);
+            let finish;
+            api=path=>{assert.equal(path,'/api/collection/rows');return new Promise((resolve,reject)=>{
+              finish=()=>offline ? reject(new ApiError(0,'Offline')) :
+                resolve({space:'home',sha256:'s2',rows:[{...original,quantity:6}]});
+            });};
+            if(offline)ctx.sheet.dismiss();else button(ctx.sheet.foot,'Close').click();
+            await flush();assert(ctx.sheet.closed);assert.equal(cv.rows[0].quantity,4);
+            cv.search='Elves';drawColRowList(cv);assert(!cv.count.hidden);
+            finish();await flush();
+            assert.equal(cv.rows[0].quantity,offline?4:6);assert.equal(cv.sha256,offline?'s1':'s2');
+            assert(!cv.count.hidden);assert.equal(cv.search,'Elves');
+            if(offline)assert(cv.message.textContent.includes('last loaded copies'));
+            api=async()=>({name:original.name,printings:[]});
+            colEditSelected(cv,colKey(original));await flush();assert(openDialog());colCloseSheets();
+          }
+        ''')
+
     def test_unknown_and_legacy_responses_preserve_success_without_guessing_storage(self):
         self.run_js(r'''
           for(const mode of ['unknown','legacy']){

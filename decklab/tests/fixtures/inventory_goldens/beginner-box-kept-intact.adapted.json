@@ -1184,7 +1184,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -1421,7 +1422,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -1446,9 +1447,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -1933,7 +1934,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -2185,7 +2187,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -2210,9 +2212,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -2748,7 +2750,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -3007,7 +3010,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -3032,9 +3035,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -3483,7 +3486,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -3704,7 +3708,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -3729,9 +3733,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -4154,7 +4158,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -4397,7 +4402,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -4422,9 +4427,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -4779,7 +4784,8 @@
       "A land whose search costs mana (Myriad Landscape's {2}) is a source only of the colours it makes itself until it can be used: paying {2} takes two other lands, so the lands it finds count from turn 4 (Karsten's full source is for searches that cost no mana, like Evolving Wilds).",
       "A spell // land modal card is 0.8 of a source (1 if its land can enter untapped).",
       "Mana creatures: 0.5 of a source from the turn after they're cast (turn 2 at the earliest). Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can cast the card itself consistently.",
-      "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+      "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count and only for later spells.",
+      "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen commanders' combined colour identity.",
       "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
       "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours)."
      ],
@@ -4971,7 +4977,7 @@
     },
     "sources": {
      "banned-list": {
-      "date": "Commander entry edited 2026-04-03; fetched 2026-09-29",
+      "date": "Commander entry checked 2026-12-03",
       "title": "Banned and Restricted List, Commander entry (Wizards of the Coast)",
       "url": "https://magic.wizards.com/en/banned-restricted-list"
      },
@@ -4996,9 +5002,9 @@
       "url": "https://commanderspellbook.com/"
      },
      "comp-rules": {
-      "date": "effective 2026-09-25",
+      "date": "effective 2026-11-06",
       "title": "Magic: The Gathering Comprehensive Rules, 903 (Commander)",
-      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020260925.txt"
+      "url": "https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt"
      },
      "edhrec-lands": {
       "date": "2024-11-25",
@@ -6895,6 +6901,7 @@
       "toughness": "3",
       "type_line": "Creature — Bird Wizard"
      },
+     "expect": "5c75a62c160f3403b0e2c057a7a584710364bba61383ce15b4b58665ac4843e5",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -6928,6 +6935,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -6961,6 +6969,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 2
@@ -6994,6 +7003,7 @@
       "toughness": null,
       "type_line": "Sorcery"
      },
+     "expect": "fb70ca1f72030c458714afa89b978c90032237b9a79bdbd64bc93b7d195e7808",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7033,6 +7043,7 @@
       "toughness": "3",
       "type_line": "Creature — Bird Wizard"
      },
+     "expect": "5c75a62c160f3403b0e2c057a7a584710364bba61383ce15b4b58665ac4843e5",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7066,6 +7077,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7099,6 +7111,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 2
@@ -7132,6 +7145,7 @@
       "toughness": null,
       "type_line": "Sorcery"
      },
+     "expect": "fb70ca1f72030c458714afa89b978c90032237b9a79bdbd64bc93b7d195e7808",
      "have": {
       "on_the_way": 0,
       "owned": 1

@@ -53,8 +53,8 @@ class WatchlistMixedUndoPgTests(rows_pg.WatchlistRowsUndoPgTests):
 
     def test_add_many_that_added_and_raised_is_undone_and_a_tampered_proof_rolls_back(self):
         self.queue(self.first()[:2], "Fixture queue")
-        inventory.apply(Op("watchlist.add_many", {"rows": [{"name": "Sol Ring", "quantity": "1"}, {"name": "Fixture card 3"}],
-                                                   "repo": str(config.REPO)}), existing.ACTOR, "Fixture add many")
+        added = [row("Sol Ring", quantity="1"), row("Fixture card 3", quantity="1")]
+        inventory.apply(Op("watchlist.add_many", {"rows": added, "repo": str(config.REPO)}), existing.ACTOR, "Fixture add many")
         source = self.source("watchlist_item")
         self.assertEqual(self.ops(source), ["INSERT", "UPDATE"])
         before = self.persisted()

@@ -52,9 +52,13 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
     from .inventory_views import named_holder
     sees = guard.deck_reader() if sees is None else sees
     records = guard.sees_home_records() if records is None else records
+    counted_holders = {deck.id for deck in p.in_use}
+    unreadable_holders = any(named_holder(deck_id, sees, records)
+                             for deck_id in set(p.warning_decks.values()) - counted_holders)
     use, holding, unresolved = {}, {}, {}
     for name in names:
         holds, held = [], 0
+        provisional = False
         for deck in p.in_use:
             copies = deck.cards[name]
             if not copies:
@@ -63,11 +67,14 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
             holding.setdefault(name, set()).add(deck.id)
             if named_holder(deck.id, sees, records):
                 holds.append({"id": deck.id, "title": deck.title, "why": deck.why, "copies": copies})
+                provisional = provisional or deck.provisional
         holds.sort(key=lambda d: (d["why"] != "built", d["title"].casefold(), d["id"]))
         incoming = sum(qty for _, qty in p.on_the_way.get(name, []))
         owned = max(0, p.owned[name] - incoming)
         use[name] = {"holds": holds, "wants": [], "owned": owned, "incoming": incoming,
                      "free": max(0, owned - held)}
+        if provisional or unreadable_holders:
+            use[name]["free_estimated"] = True
     order = {"building": 0, "idea": 1}
     decks_complete = True
     for summary in summaries:
@@ -100,7 +107,7 @@ def deck_use(p, summaries, names, space, sees=None, records=None):
 def card_decks(name, space=None):
     """{"name" (exact), "space", "basic", "holds": [{"id", "title", "why" ("built" or "intact product"),
     "copies"}], "wants": [{"id", "title", "status", "copies"}], "more" (a list was cut at MAX_DECKS),
-    "owned", "incoming", "free",
+    "owned", "incoming", "free", "free_estimated" (when a visible box count is provisional or unreadable),
     "decks_complete" (all eligible visible lists could be read)}.
 
     holds: the decks whose physical copies are the card's (built decks first, then intact products, each by
@@ -135,4 +142,6 @@ def card_decks(name, space=None):
                   decks_complete=found["decks_complete"],
                   more=len(holds) > MAX_DECKS or len(wants) > MAX_DECKS,
                   owned=found["owned"], incoming=found["incoming"], free=found["free"])
+    if found.get("free_estimated"):
+        answer["free_estimated"] = True
     return answer

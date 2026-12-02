@@ -101,7 +101,9 @@ function homeProfiles() {
 
 /** Every global sheet family closes before leaving its page or profile, in the existing order. */
 function closeAllSheets() {
+  closeGlobalSearch();
   shopCloseQueueSheets();
+  closeDeckExportSheets();
   colCloseSheets();
   closeDeckOpponentSheets();
   closeVariantTestSheets();
@@ -117,6 +119,7 @@ function closeAllSheets() {
 
 async function chooseProfile(profile) {
   closeAllSheets();
+  clearWishlistNotices();
   state.profile = profile;
   resetVersionAudience();
   session.set("profile", profile.id);
@@ -221,16 +224,16 @@ function viewerDownload(label, title, path, receive) {
   const button = el("button", { class: "btn btn-quiet", type: "button", text: label, onclick: download });
   const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
   async function download() {
-    if (button.disabled || !current()) return;
-    button.disabled = true;
+    if (button.getAttribute("aria-disabled") === "true" || !current()) return;
+    button.setAttribute("aria-disabled", "true");
     message.textContent = `Reading ${title.toLowerCase()}…`;
     try {
-      const data = await api(path);
+      const data = await api(path, { wakeHop: current });
       if (current()) message.textContent = receive(data);
     } catch (error) {
       if (current()) message.textContent = `${title} couldn't be downloaded. ${error.message}`;
     } finally {
-      if (current()) button.disabled = false;
+      if (current()) button.removeAttribute("aria-disabled");
     }
   }
   return el("div", {}, button, message);
@@ -251,6 +254,7 @@ function downloadJsonFile(data, filename) {
 
 function drawWho() {
   closeAllSheets();
+  clearWishlistNotices();
   stopMatchupRefresh();
   routeToken += 1;
   setTitle("Who are you?");
@@ -341,6 +345,7 @@ function route() {
   if (path === "accessories") return mayDo("see_accessories") ? showAccessories(token) : showNoAccessories();
   if (path === "tokens") return showTokens(token, params);
   if (path === "collection") return showCollection(params, token);
+  if (path === "box-review") return showBoxReview(params.get("id"), token);
   if (path === "assembly") {
     if (canPackCollection()) return showAssembly(params, token);
     clear($("#main")).append(...pageHead({ crumb: ["#/collection", routeH1("collection")], title: routeH1("assembly") }).filter(Boolean),

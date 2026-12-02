@@ -130,7 +130,7 @@ def read_kit(holder, sections=None, *, owners=False, **kwargs):
 def _short(row, users):
     """Sleeves missing for the neediest holder, or deck boxes missing for their holders."""
     if row["kind"] == "sleeves":
-        return max([0, *(h["need"] - row["quantity"] for h in users)])
+        return max([0, *(h["need"] - row["quantity"] for h in users if h["need"] is not None)])
     if row["kind"] == "deck_box":
         return max(0, len(users) - row["quantity"])
     return 0
@@ -155,7 +155,8 @@ def accessories_view():
             snapshot = inventory.current()
             inv = accessories.read()
             found, _ = accessories._scan(warnings)
-            options = _holder_rows(h for h in found if accessories.visible(h["owner"], owners))
+            options = _holder_rows(h for h in found
+                                   if h["sections"] is not None and accessories.visible(h["owner"], owners))
     except OSError as e:
         raise ApiError(500, f"The accessories list can't be read: {_public(e)}") from None
     usage = accessories._usage(found, inv)
@@ -169,8 +170,8 @@ def accessories_view():
                       "image_url": accessories.image_url(row, snapshot), "used_by": _shown_users(users, readers),
                       "short": _short(row, users)})
     products = [{"file": f"{o['id'].split('/', 1)[1]}.csv", "holder": o["id"], "title": o["title"],
-                 "sleeves": accessories.resolve(o["sleeves"], "sleeves", inv),
-                 "deck_box": accessories.resolve(o["deck_box"], "deck_box", inv),
+                 "sleeves": accessories.resolve(o["sleeves"], "sleeves", inv, owners=readers),
+                 "deck_box": accessories.resolve(o["deck_box"], "deck_box", inv, owners=readers),
                  "need": o["need"], "holder_sha256": o["holder_sha256"]}
                 for o in options if o["kind"] == "product"]
     exists = snapshot.accessories.exists if owners is None else any(i["editable"] for i in items)
@@ -534,9 +535,11 @@ def assign_accessory(body):
     its reason; _require_holder_rights for a product).
     Sleeves other holders use are chosen as they are, and both keep them
     (one design may sleeve several decks; move_from takes them off that
-    holder instead). A deck box held by as many holders as there are boxes
-    is 409 with "taken_by" unless move_from names one of them. Only the deck's header line (or the status.csv row)
-    changes. Returns {data (accessories_view), holder (accessories.kit of the
+    holder instead). A move whose source no longer holds the accessory is a
+    409 with conflict reason "source_changed". A deck box held by as many holders
+    as there are boxes is 409 with "taken_by" unless move_from names one of them.
+    Only the deck's header line (or the status.csv row) changes.
+    Returns {data (accessories_view), holder (accessories.kit of the
     holder), warnings}."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)

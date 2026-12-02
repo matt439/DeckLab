@@ -31,22 +31,30 @@ MAX_REASON = 200
 
 
 def _row_json(i, row):
+    try:
+        quantity = dice_rules.quantity(row.text("quantity"))
+    except ValueError:
+        quantity = None
     return {"key": f"d{i}", "index": i, **{k: row.text(k) for k in dice_rules.DICE_FIELDS},
-            "quantity": int(row.text("quantity") or 0) if row.text("quantity").isdigit() else 0,
-            "label": dice_rules.label(row.as_dict())}
+            "quantity": quantity, "label": dice_rules.label(row.as_dict())}
 
 
-def _view(space):
-    """dice_view(space) without the read check (a write that passed tokens.edit sees its list)."""
-    with common.state_errors():
-        inv = inventory.current()
+def _view(space, inv=None):
+    """The dice list from one inventory snapshot, after checking access to its space."""
+    if inv is None:
+        with common.state_errors():
+            inv = inventory.current()
     sheet = inv.dice_set(space)
-    problems = [] if sheet.error is None else [f"The dice and counters can't be read: {common._public(sheet.error)}"]
-    problems += [common._public(p) for p in sheet.problems]
+    issues = dict.fromkeys((*sheet.problems, sheet.strict_error, sheet.csv_error))
+    problems = [common._public(issue) for issue in issues if issue]
+    if sheet.error is not None:
+        problems.insert(0, f"The dice and counters can't be read: {common._public(sheet.error)}")
     rows = [] if sheet.error is not None else [_row_json(i, row) for i, row in enumerate(sheet.rows)]
+    counts = [row["quantity"] for row in rows]
+    items = sum(counts) if not problems and None not in counts else None
     return {"space": space, "ready": bool(inv.dice_ready),
-            "sha256": inventory_files.rendered_sha256(sheet) if sheet.exists and sheet.error is None else None,
-            "rows": rows, "items": sum(r["quantity"] for r in rows), "problems": problems,
+            "sha256": inventory_files.rendered_sha256(sheet) if sheet.exists and not problems else None,
+            "rows": rows, "items": items, "problems": problems,
             "types": list(dice_rules.TYPES), "sizes": list(dice_rules.SIZES),
             "note": None if inv.dice_ready else dice_rules.DICE_REQUIRED}
 
@@ -54,8 +62,8 @@ def _view(space):
 def dice_view(space=None):
     """GET /api/dice[?space=<id>]: one space's dice and counters (home's by default): {space, ready
     (False before migration 0020), sha256 (None before the space has any), rows [{key "d<i>",
-    index, type, size, kind, design, quantity (an int), notes, label}], items (their quantities in
-    all), problems (rows that can't be read), types, sizes, note}. 403 for a space whose
+    index, type, size, kind, design, quantity (null when unreadable), notes, label}], items (their
+    total quantity, null if unknown), problems, types, sizes, note}. 403 for a space whose
     inventory the visitor may not see."""
     space = _space(space)
     guard.require_sees_inventory(space)
@@ -82,7 +90,13 @@ def _base_input(value):
     missing = [key for key in dice_rules.DICE_FIELDS if key not in value]
     if missing:
         raise ApiError(400, f"base needs every column; it lacks {missing[0]}")
-    return {key: str(value[key]) for key in dice_rules.DICE_FIELDS}
+    try:
+        quantity = dice_rules.quantity(value["quantity"])
+    except ValueError as e:
+        raise ApiError(400, str(e)) from None
+    base = {key: str(value[key]) for key in dice_rules.DICE_FIELDS}
+    base["quantity"] = str(quantity)
+    return base
 
 
 def save_dice(body):
@@ -126,12 +140,12 @@ def save_dice(body):
     message = f"{action} dice {dice_rules.label(shown)}{whose}"
     try:
         with saving.inventory_write_lock():
-            _, summary = inventory.apply(Op(f"dice.{action}", params), _web_actor(profile), message,
-                                         reason=reason or None)
+            after, summary = inventory.apply(Op(f"dice.{action}", params), _web_actor(profile), message,
+                                             reason=reason or None)
     except ops_dice.SameItem as e:
-        raise ApiError(409, str(e), same_index=e.index, latest=_view(space)) from None
-    except ops_dice.Stale as e:
-        raise ApiError(409, str(e), latest=_view(space)) from None
+        raise ApiError(409, str(e), same_index=e.index, latest=_view(space, e.inv)) from None
+    except ops_dice.DiceConflict as e:
+        raise ApiError(409, str(e), latest=_view(space, e.inv)) from None
     except inventory.Unavailable:
         raise ApiError(503, common.DATABASE_DOWN, reason="database") from None
     except inventory.Invalid as e:
@@ -139,5 +153,5 @@ def save_dice(body):
             raise ApiError(409, str(e), reason="migration") from None
         raise ApiError(400, str(e)) from None
     except inventory.Conflict as e:
-        raise ApiError(409, str(e), latest=_view(space)) from None
-    return {"saved": True, "index": (summary.extra or {}).get("index"), "text": summary.text, "data": _view(space)}
+        raise ApiError(409, str(e)) from None
+    return {"saved": True, "index": (summary.extra or {}).get("index"), "text": summary.text, "data": _view(space, after)}

@@ -34,6 +34,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
             checks: [{component: "cards", checks: ["Check the art"]}],
             watchlist_reduced: [{name: "Alpha", for: "Otters", quantity: 2, left: 1}],
             changes: ["Record pending cards"], warnings: []};
+          const savedAnswer = {saved: true, order: previewAnswer.order};
           toast = () => {};
         """ + scenario)
 
@@ -51,6 +52,9 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".shop-order-add"), null);
           clear(main); const sheet = openOrder();
           assert.equal(field(sheet, "ordered_on").value, "", "Don't guess the date of an existing order");
+          assert(field(sheet, "notes").closest("details"));
+          assert(field(sheet, "cards_checks").closest("details").hidden, "Card options only apply after adding a card");
+          assert.equal(sheet.body.querySelector("[data-order-fulfils=1]").closest("details").getAttribute("open"), null);
           assert.equal(sheet.foot.querySelectorAll("button").some(button => button.textContent === "Save order"), false);
         """)
 
@@ -96,6 +100,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           action(sheet, "Preview order").click(); await settle();
           assert.equal(writes.length, 0);
           assert(sheet.body.textContent.includes("Choose the ordered printing of Alpha"));
+          assert.equal(document.activeElement, button(sheet.body, "Printing…"));
           pickPrinting = async () => ({set: "tst", number: "3", finish: "foil"});
           button(sheet.body, "Printing…").click(); await settle();
           const copies = sheet.body.querySelector("[data-order-card-quantity=0]");
@@ -129,7 +134,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
         self.order_js("""
           const writes = [], messages = []; let refreshes = 0;
           route = () => {refreshes++;}; toast = words => messages.push(words);
-          apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? previewAnswer : {saved: true};};
+          apiWrite = async (path, body) => {writes.push([path, body]); return path.endsWith("/preview") ? previewAnswer : savedAnswer;};
           const sheet = openOrder(); paste(sheet);
           type(sheet, "seller", "Shop"); type(sheet, "id", "2026-10-15-shop");
           const tokenCSV = "front,back,set,front_collector_number,back_collector_number,finish,quantity,front_details,back_details,notes\\nDog,Beast,,,,,2,,3/3,";
@@ -175,6 +180,28 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           assert.equal(sheet.foot.querySelectorAll("button").some(button => button.textContent === "Save order"), false);
         """)
 
+    def test_order_items_keep_keyboard_focus_when_rows_are_redrawn(self):
+        self.order_js("""
+          const sheet = openOrder();
+          const printingButton = index => sheet.body.querySelector(`[data-order-card-printing=${index}]`);
+          let pickedOptions;
+          pickPrinting = async (name, options) => {
+            pickedOptions = options; return {set: "fdn", number: "2", finish: "foil"};
+          };
+          paste(sheet, "2 Alpha\\n1 Alpha (FDN) 2 nonfoil");
+          assert.equal(document.activeElement, printingButton(0));
+          printingButton(0).click(); await settle();
+          assert.equal(pickedOptions.exact, true);
+          assert.equal(document.activeElement, printingButton(0));
+          const presses = sheet.body.querySelectorAll("button").filter(item => item.textContent === "Remove");
+          assert.notEqual(presses[0].getAttribute("aria-label"), presses[1].getAttribute("aria-label"));
+          presses[0].focus(); presses[0].click();
+          const lastRemove = button(sheet.body, "Remove");
+          assert.equal(document.activeElement, lastRemove);
+          lastRemove.click();
+          assert.equal(document.activeElement, field(sheet, "card_name"));
+        """)
+
     def test_late_preview_and_profile_changes_cannot_save(self):
         self.order_js("""
           let resolve, writes = 0;
@@ -191,11 +218,11 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
 
     def test_failed_apply_keeps_fields_and_requires_new_preview_conflict_blocks_writes(self):
         self.order_js("""
-          for (const code of [503, 409]) {
+          for (const code of [400, 409]) {
             clear(main); const writes = [];
             apiWrite = async (path, body) => {writes.push([path, body]);
               if (path.endsWith("/preview")) return previewAnswer;
-              throw new ApiError(code, code === 409 ? "Inventory changed" : "Database unavailable");};
+              throw new ApiError(code, code === 409 ? "Inventory changed" : "Order could not be recorded");};
             const sheet = openOrder(); paste(sheet); type(sheet, "notes", "Don't discard this");
             action(sheet, "Preview order").click(); await settle(); action(sheet, "Save order").click(); await settle();
             assert(!sheet.closed); assert.equal(field(sheet, "notes").value, "Don't discard this");
@@ -218,6 +245,49 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           main.querySelector(".shop-order-add").click(); assert(!latest().closed);
         """)
 
+    def test_order_with_unconfirmed_apply_checks_fresh_records_before_retrying(self):
+        self.order_js("""
+          for (const [failure, found] of [[null, true], [200, false], [0, true], [503, false]]) {
+            clear(main); const writes = [], reads = [], messages = [];
+            toast = words => messages.push(words);
+            apiWrite = async (path, body) => {
+              writes.push([path, body]);
+              if (path.endsWith("/preview")) return previewAnswer;
+              if (failure !== null) throw new ApiError(failure, "The save reply could not be read");
+              return {saved: true, order: "another-order"};
+            };
+            api = async (path, options) => {
+              reads.push(path); assert.equal(options.wakeHop, false);
+              const answer = {...empty, orders: found ? [{id: previewAnswer.order, components: []}] : [],
+                queue_revision: "revision-2", to_buy: [row("Alpha", {quantity: 3, queue_row: 2})]};
+              return reads.length === 1 ? {...answer, inventory_stale: "Temporarily unavailable"} : answer;
+            };
+            const sheet = openOrder(); paste(sheet); type(sheet, "notes", "Keep these delivery notes");
+            action(sheet, "Preview order").click(); await settle();
+            assert.equal(document.activeElement.textContent, "Confirm this order");
+            action(sheet, "Save order").click(); await settle();
+            assert(!sheet.closed);
+            assert(sheet.body.textContent.includes("save could not be confirmed"));
+            assert(!sheet.foot.textContent.includes("Preview order"));
+            assert.deepEqual(messages, []);
+            action(sheet, "Check saved order").click(); await settle();
+            assert(!sheet.foot.textContent.includes("Preview order")); assert.equal(writes.length, 2);
+            action(sheet, "Check saved order").click(); await settle();
+            assert.equal(field(sheet, "notes").value, "Keep these delivery notes");
+            if (found) {
+              assert(sheet.body.textContent.includes(previewAnswer.order));
+              assert(!sheet.foot.textContent.includes("Preview order"));
+              action(sheet, "Review recorded order").click();
+              assert.equal(location.hash, "#/receipt?order=" + previewAnswer.order);
+            } else {
+              action(sheet, "Preview order").click(); await settle();
+              assert.equal(writes.length, 3); assert.equal(writes[2][1].expect, "revision-2");
+              sheet.close();
+            }
+            location.hash = "#/shopping?view=orders";
+          }
+        """)
+
     def test_dismiss_during_confirmed_save_waits_for_the_delivery_and_queue_reload(self):
         self.order_js("""
           let finish; const writes = [];
@@ -237,7 +307,7 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
           action(sheet, "Save order").click();
           assert(sheet.dialog.querySelector(".sheet-close").disabled);
           sheet.dismiss(); assert(!sheet.closed);
-          finish({saved: true}); await settle();
+          finish(savedAnswer); await settle();
           assert(sheet.closed);
           assert.equal(replaced, "#/shopping?view=orders");
           assert.equal(writes.length, 2);
@@ -298,6 +368,56 @@ class ShoppingOrderInteractionTests(unittest.TestCase):
             assert(sheet.body.querySelector("[role=status]").hidden);
             sheet.close();
           }
+        """)
+
+    def test_published_order_search_discards_results_after_the_query_changes(self):
+        self.order_js("""
+          const sheet = openOrder(), requests = [];
+          const results = sheet.body.querySelector(".shop-order-published");
+          api = path => new Promise(resolve => requests.push({path, resolve}));
+          const product = {file: "Example_TST", name: "Example product", code: "tst"};
+          type(sheet, "product_find", "Example"); button(sheet.body, "Find").click();
+          type(sheet, "product_find", "Another");
+          requests[0].resolve({decks: [product]}); await settle();
+          assert(results.hidden); assert(!results.querySelector("[data-order-published]"));
+          button(sheet.body, "Find").click();
+          requests[1].resolve({decks: [product]}); await settle();
+          assert.equal(requests[1].path, "/api/precons?q=Another&products=1");
+          assert(!results.hidden); assert(results.querySelector("[data-order-published]"));
+          type(sheet, "product_find", "");
+          assert(results.hidden); assert(!results.querySelector("[data-order-published]"));
+        """)
+
+    def test_late_published_order_fill_preserves_edited_csv_and_restores_keyboard_focus(self):
+        self.order_js("""
+          const sheet = openOrder(), loads = [];
+          const product = {file: "Example_TST", name: "Example product", code: "tst"};
+          const manual = "name,set,collector_number,finish,quantity\\nCustom,tst,8,foil,1";
+          const csv = "name,set,collector_number,finish,quantity\\nAlpha,tst,2,nonfoil,1";
+          const answer = {deck: product, stem: "example-tst", name: product.name, format: "Commander", csv,
+            checks: ["Check the bonus"], bonus: [{card: {count: 1}, words: "Beta"}]};
+          api = path => path.startsWith("/api/precons?") ? Promise.resolve({decks: [product]})
+            : new Promise(resolve => loads.push(resolve));
+          type(sheet, "product_find", "Example"); button(sheet.body, "Find").click(); await settle();
+          const choice = sheet.body.querySelector("[data-order-published]");
+          choice.focus(); choice.click(); type(sheet, "product_csv", manual);
+          loads[0](answer); await settle();
+          const productCSV = field(sheet, "product_csv");
+          assert.equal(productCSV.value, manual);
+          assert.equal(field(sheet, "product_stem").value, "");
+          assert(sheet.body.textContent.includes("The product list changed"));
+          choice.focus(); choice.click(); loads[1](answer); await settle();
+          assert.equal(productCSV.value, csv);
+          assert.equal(document.activeElement, productCSV);
+          const bonus = sheet.body.querySelector("[data-order-bonus]");
+          bonus.focus(); bonus.checked = false; bonus.fire("change");
+          loads[2]({...answer, csv: csv + "\\nForest,tst,4,nonfoil,1", checks: []}); await settle();
+          const replacement = sheet.body.querySelector("[data-order-bonus]");
+          assert.equal(document.activeElement, replacement);
+          type(sheet, "product_csv", manual); replacement.checked = true; replacement.fire("change");
+          assert.equal(loads.length, 3);
+          assert(!replacement.checked);
+          assert.equal(productCSV.value, manual);
         """)
 
     def test_csv_quoted_names_details_and_unclosed_quotes(self):

@@ -47,7 +47,9 @@ class FakeCrosscheck:
     def plan(self, base, opponent, **options):
         if base["kind"] != opponent["kind"]:
             raise ValueError("Choose decks of the same format.")
-        frozen = {"schema": 1, "decks": {"baseline": deepcopy(base), "opponent": deepcopy(opponent)}, **options}
+        frozen = {"schema": 1, "decks": {"baseline": deepcopy(base), "opponent": deepcopy(opponent)}, **options,
+                  "engine_identities": {name: hashlib.sha256(name.encode()).hexdigest() if self.ready else None
+                                        for name in options["engines"]}}
         frozen["id"] = hashlib.sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest()
         return frozen
 
@@ -205,7 +207,7 @@ Deck
             opened = page.check_view(BASE, opponent=OTHER, test=saved["id"])
         for answer in (listed, opened):
             self.assertEqual(answer["result"]["decks"]["baseline"]["version"], "owned")
-            self.assertFalse(answer["result"]["current"])
+            self.assertIs(answer["result"]["current"], False)
             self.assertTrue(all(row["version"] == "target" for row in answer["choices"]))
 
     def test_hidden_decks_are_missing_before_readiness_and_simulation_permissions(self):
@@ -222,6 +224,14 @@ Deck
         with mock.patch.object(simulations, "mode", return_value="paused"):
             error = self.error("matt", page.run_check, self.request_body())
         self.assertEqual(error.status, 403)
+        self.assertFalse(self.runner.active())
+
+    def test_a_missing_saved_list_is_reported_before_the_simulation_policy(self):
+        for missing in ({"id": "casual/no-such-deck"}, {"opponent": "casual/no-such-deck"}):
+            valid = {**json.loads(self.request_body()), **missing}
+            with mock.patch.object(simulations, "mode", return_value="paused"):
+                error = self.error("matt", page.run_check, json.dumps(valid).encode())
+            self.assertEqual(error.status, 404)
         self.assertFalse(self.runner.active())
 
     def test_both_fingerprints_are_required_and_checked(self):
@@ -251,6 +261,83 @@ Deck
         self.assertEqual(self.error("matt", page.run_check, self.request_body()).status, 503)
         self.assertEqual(self.core.runs, [])
 
+    def test_a_missing_engine_identity_in_the_frozen_plan_never_starts(self):
+        plan = self.core.plan
+
+        def leaves_during_preflight(*args, **kwargs):
+            self.core.ready = False
+            return plan(*args, **kwargs)
+
+        with mock.patch.object(self.core, "plan", side_effect=leaves_during_preflight):
+            failure = self.error("matt", page.run_check, self.request_body())
+        self.assertEqual(failure.status, 503)
+        self.assertFalse(self.runner.active())
+
+    def test_cached_decks_keep_history_for_reference_but_cannot_start(self):
+        saved, request = self.saved(), self.request_body()
+        snapshot = replace(page.inventory.current(), stale="Database is unavailable")
+        with page.inventory.pinned(snapshot), self.as_():
+            shown = page.check_view(BASE, opponent=OTHER)
+            self.assertEqual(shown["result"]["id"], saved["id"])
+            self.assertIsNone(shown["result"]["current"])
+            self.assertFalse(shown["may_start"])
+            self.assertIn("saved", shown["why_not"])
+            reads = self.core.status_reads
+            self.assertEqual(self.error("matt", page.run_check, request).status, 503)
+            self.assertEqual(self.core.status_reads, reads)
+        self.assertFalse(self.runner.active())
+
+    def test_unreadable_opponent_keeps_the_receipt_with_unknown_list_freshness(self):
+        saved = self.saved()
+        original = page._entry
+
+        def read(deck_id, version):
+            if deck_id == OTHER:
+                raise api.ApiError(500, "The deck cannot be read.")
+            return original(deck_id, version)
+
+        with mock.patch.object(page, "_entry", side_effect=read), self.as_():
+            shown = page.check_view(BASE, test=saved["id"])
+        self.assertEqual(shown["result"]["id"], saved["id"])
+        self.assertIsNone(shown["result"]["current"])
+
+    def test_hidden_deck_bookmark_is_refused_before_a_history_failure(self):
+        with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"user2"})):
+            private = self.saved(opponent=MEMBER)
+        with mock.patch.object(self.core, "results_for", side_effect=OSError("private folder")) as history:
+            self.assertEqual(self.error("matt", page.check_view, BASE, test=private["id"]).status, 404)
+            history.assert_not_called()
+
+    def test_unreadable_history_keeps_start_and_direct_receipt_recovery_available(self):
+        saved = self.saved()
+        self.core.gate.clear()
+        with mock.patch.object(self.core, "results_for", side_effect=OSError("private folder")), self.as_():
+            shown = page.check_view(BASE, test=saved["id"])
+            self.assertEqual(shown["result"]["id"], saved["id"])
+            self.assertIn("cannot be read", shown["history_problem"])
+            self.assertNotIn("private folder", json.dumps(shown))
+            started = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            self.assertIn(started["status"], page.WAITING)
+            self.assertIn("cannot be read", started["history_problem"])
+            self.assertEqual(started["job"]["games_per_engine"], 10)
+
+    def test_single_engine_result_preserves_not_run_and_real_build_version(self):
+        saved = self.saved()
+        del saved["view"]["engines"]["forge"]
+        version = "1.4.63-dev (2026-10-31 09-42)"
+        saved["view"]["engines"]["xmage"]["version"] = version
+        current = self.core.status()
+        current["engines"]["xmage"]["version"] = version
+        with mock.patch.object(self.core, "status", return_value=current), self.as_():
+            shown = page.check_view(BASE, test=saved["id"])
+        self.assertEqual(shown["engines"]["xmage"]["version"], version)
+        result = shown["result"]["engines"]
+        self.assertEqual(result["xmage"]["version"], version)
+        self.assertEqual(result["forge"]["status"], "not-run")
+        self.assertIsNone(result["forge"]["version"])
+        self.assertIsNone(result["forge"]["baseline"])
+
     def test_activity_can_follow_a_crosscheck_from_either_deck_and_never_exposes_a_hidden_pair(self):
         self.core.gate.clear()
         with self.as_():
@@ -261,6 +348,7 @@ Deck
             self.assertEqual((row["kind"], row["key"], row["status"]), ("crosscheck", "crosscheck:" + key, "running"))
             self.assertEqual(row["link"], f"#/deck?id=casual%2Fgruul-test&v=target&tab=analysis&part=crosscheck&check={key}")
             self.assertTrue(row["may_stop"])
+            self.assertEqual(row["stop_handle"], started["job"]["stop_handle"])
             for side in (BASE, OTHER):
                 self.assertEqual(api.forge_runs._running_items("a" * 64, (side, "target")), [row])
             self.assertEqual(api.forge_runs._running_items("b" * 64, (MEMBER, "target")), [])
@@ -292,6 +380,56 @@ Deck
         self.assertEqual(shown["result"]["engines"]["forge"]["baseline"]["completed"], 8)
         self.assertNotIn("private", json.dumps(shown))
         self.assertNotIn('"raw":', json.dumps(shown))
+
+    def test_queued_repeat_that_is_stopped_never_reports_an_earlier_receipt_as_its_own(self):
+        earlier = self.saved()
+        self.core.gate.clear()
+        with self.as_():
+            page.run_check(self.request_body(games=20))
+            self.assertTrue(self.core.started.wait(WAIT))
+            queued = page.run_check(self.request_body())
+            self.assertEqual(queued["status"], "queued")
+            self.assertIsNone(queued["result"])
+            stopped = page.stop_check(body(test=queued["test"]))
+        self.assertEqual(stopped["test"], queued["test"])
+        self.assertEqual(stopped["job"]["error"], "stopped")
+        self.assertIsNone(stopped["result"])
+        self.assertEqual([row["id"] for row in stopped["history"]], [earlier["id"]])
+
+    def test_job_that_finishes_while_reading_readiness_includes_its_new_receipt(self):
+        self.core.gate.clear()
+        with self.as_():
+            started = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            ready = page._engine_state()
+
+            def finish_during_read():
+                self.core.gate.set()
+                self.assertTrue(self.runner.join(WAIT))
+                return ready
+
+            with mock.patch.object(page, "_engine_state", side_effect=finish_during_read):
+                answer = page.check_view(BASE, opponent=OTHER, test=started["test"])
+        self.assertEqual(answer["status"], "done")
+        self.assertEqual(answer["result"]["plan_id"], started["test"])
+        self.assertEqual(answer["test"], answer["result"]["id"])
+
+    def test_unreadable_completed_receipt_is_not_substituted_with_same_plan_history(self):
+        earlier = self.saved()
+        self.core.gate.clear()
+        with self.as_():
+            started = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            self.core.gate.set()
+            self.assertTrue(self.runner.join(WAIT))
+            lost = self.runner.snapshot(self.runner.get(started["test"]))["result"]["id"]
+            self.core.saved.pop(lost)
+            shown = page.check_view(BASE, test=started["test"])
+        self.assertEqual(shown["status"], "done")
+        self.assertEqual(shown["test"], started["test"])
+        self.assertIsNone(shown["result"])
+        self.assertIn("could not be read", shown["result_problem"])
+        self.assertEqual([row["id"] for row in shown["history"]], [earlier["id"]])
 
     def test_changed_opponent_marks_history_old_even_without_a_selection(self):
         saved = self.saved()
@@ -371,6 +509,25 @@ Deck
         self.assertEqual(error.status, 404)
         self.assertNotIn(BASE, error.message)
         self.assertFalse(self.runner.get(started["test"])._cancelled.is_set())
+
+    def test_old_stop_handle_cannot_cancel_a_new_submission_of_the_same_plan(self):
+        self.core.gate.clear()
+        with self.as_():
+            first = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            self.core.gate.set()
+            self.assertTrue(self.runner.join(WAIT))
+            self.core.started.clear()
+            self.core.gate.clear()
+            second = page.run_check(self.request_body())
+            self.assertTrue(self.core.started.wait(WAIT))
+            self.assertEqual(first["test"], second["test"])
+            old_handle = first["job"]["stop_handle"]
+            self.assertNotEqual(old_handle, second["job"]["stop_handle"])
+            self.assertEqual(self.error("matt", page.stop_check, body(test=second["test"], stop_handle=old_handle)).status, 409)
+            self.assertFalse(self.runner.get(second["test"])._cancelled.is_set())
+            stopped = page.stop_check(body(test=second["test"], stop_handle=second["job"]["stop_handle"]))
+        self.assertEqual(stopped["job"]["error"], "stopped")
 
     def test_admin_stop_of_a_hidden_check_is_anonymous(self):
         self.core.gate.clear()

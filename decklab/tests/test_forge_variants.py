@@ -569,6 +569,16 @@ class CoordinatorTests(CoordinatorCase):
         self.assertEqual(self.runs.calls[0]["games"], 200)          # the base to 400
         self.assertEqual(self.runs.calls[1]["numbers"], list(range(200, 400)))
 
+    def test_play_more_refuses_to_shrink_the_recorded_opponents(self):
+        with mock.patch.object(forge.field, "opponents", return_value=[self.red, self.blue]):
+            summary = self.run_test("field", mode=20)
+        self.runs.calls.clear()
+        with mock.patch.object(forge.field, "opponents", return_value=[self.red]):
+            with self.assertRaisesRegex(common.ForgeError, "opponents have changed"):
+                self.run_test("field", mode=20, extend=summary["test"])
+        self.assertEqual(self.runs.calls, [])
+        self.assertEqual(variants.load_summary(summary["test"], self.tmp), summary)
+
     def test_the_field_drops_an_opponent_that_cant_be_played(self):
         self.runs.fail[self.blue["card_sha"]] = "Forge doesn't know this card, so the matchup can't be played: X."
         with mock.patch.object(forge.field, "opponents", return_value=[self.red, self.blue]):

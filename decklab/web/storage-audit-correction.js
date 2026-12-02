@@ -67,7 +67,7 @@ function restoreStorageAuditCorrection(cv) {
   }
   for (let details = trigger.closest("details"); details && cv.mapContent.contains(details);
     details = details.parentNode?.closest("details")) details.setAttribute("open", "");
-  openStorageMapSection(cv, section, trigger);
+  openStorageMapSection(cv, section, trigger, { auditOpen: true });
 }
 
 function storageAuditPageCorrection(view, kind) {

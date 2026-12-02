@@ -137,7 +137,7 @@ class EditorGameChangerUiTests(unittest.TestCase):
 
     def test_wishlist_ideas_carry_the_chip(self):
         self.run_js(r"""
-          const row = {name: 'Study Hall', set: 'wot', number: '25', status: 'to_buy', aud_each: 9.5, card: {...study}};
+          const row = {name: 'Study Hall', set: 'wot', number: '25', finish: 'nonfoil', status: 'to_buy', aud_each: 9.5, card: {...study}};
           const item = editorWishlistItem(row, true, {rate: 1.5});
           const mine = commanderEditor({check: {bracket: bracket()}});
           const [first] = show(mine, [item]);

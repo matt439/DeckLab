@@ -52,7 +52,7 @@ SETUP = """
     return structuredClone(record);
   };
   const drawChecklist = (data, resume=false) =>
-    drawAssembly(data, routeToken, null, false, null, structuredClone(record), resume);
+    drawAssembly(data, routeToken, null, false, structuredClone(record), resume);
   const mockApi = handler => {
     apiWrite = async (path,body) => path === '/api/assembly/checklist' ? storeChecklist(body) : handler(path,body);
   };

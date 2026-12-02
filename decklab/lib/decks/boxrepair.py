@@ -9,8 +9,8 @@ further copies are written without a printing, since a count never establishes o
 from collections import Counter
 from dataclasses import replace
 
-from . import assembled, standins
-from .decklist import SECTIONS, DeckLine
+from . import assembled, printings, standins
+from .decklist import SECTIONS, DeckFileError, DeckLine
 
 
 class BoxRepairError(ValueError):
@@ -123,3 +123,41 @@ def reservations(before, after):
         return counts
     old, new = real(before), real(after)
     return old - new, new - old
+
+
+def retain_printings(deck, freed):
+    """Keep only exact printing quantities a name-only correction can still support."""
+    if not freed:
+        return []
+    try:
+        recorded = printings.printings(deck)
+    except DeckFileError:
+        return []
+    held = printings.held_counts(deck)
+    by_name, by_printing = Counter(), Counter()
+    classified = []
+    for line in recorded:
+        name = printings.canonical(line.name)
+        classified.append((line, name))
+        if name in freed:
+            by_name[name] += line.quantity
+            by_printing[name, line.key] += line.quantity
+    remaining = {}
+    for (name, key), count in by_printing.items():
+        # Any of the missing copies may have been this printing. A previously
+        # impossible count supplies no evidence about which copies remain.
+        remaining[name, key] = (max(0, count - freed[name]) if by_name[name] <= held[name] + freed[name] else 0)
+    kept, kept_counts = [], Counter()
+    for line, name in classified:
+        if name not in freed:
+            kept.append(line)
+            continue
+        key = name, line.key
+        take = min(line.quantity, remaining[key])
+        if take:
+            kept.append(replace(line, quantity=take))
+            remaining[key] -= take
+            kept_counts[name] += take
+    if kept != recorded:
+        printings.set_printings(deck, kept)
+    return sorted(name for name, count in by_name.items() if kept_counts[name] < min(count, held[name]))

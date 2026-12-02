@@ -311,6 +311,7 @@ TOKEN_FIELDS = ["front", "back", "set", "front_collector_number", "back_collecto
 TOKEN_ID_FIELDS = tuple(field for field in TOKEN_FIELDS if field not in ("quantity", "notes"))
 UNVERIFIED = re.compile(r"reverse face unconfirmed|reverse.*(?:unknown|unconfirmed)|"
                         r"pairing.*(?:unknown|unconfirmed)|check physical pairing", re.I)
+_SINGLE_SIDED_VERIFIED = "single-sided verified"
 # The order tokens.csv is kept in, shared by receipts and Deck Lab's Tokens page
 # so that neither writer reorders the other's rows.
 TOKEN_SORT = ("set", "front_collector_number", "back_collector_number", "front", "back",
@@ -328,14 +329,15 @@ def token_identity(row):
 
 def token_uncertain(row):
     """Whether the notes or details say something about the card is unconfirmed."""
-    return bool(re.search(r"\b(?:unconfirmed|unknown|unspecified)\b", " ".join(
+    return bool(UNVERIFIED.search(row["notes"]) or re.search(r"\b(?:unconfirmed|unknown|unspecified)\b", " ".join(
         row[key] for key in ("notes", "front_details", "back_details")), re.I))
 
 
 def token_known(row):
-    """Whether the printing and both faces are identified, so equal rows may merge."""
-    return (all(row[key] for key in ("set", "front_collector_number", "finish")) and (
-        not row["back"] or bool(row["back_collector_number"])) and not token_uncertain(row))
+    """Whether the printing and both faces, or a checked blank reverse, are identified."""
+    back_checked = (bool(row["back_collector_number"]) if row["back"]
+                    else _SINGLE_SIDED_VERIFIED in row["notes"].lower())
+    return back_checked and all(row[key] for key in ("set", "front_collector_number", "finish")) and not token_uncertain(row)
 
 
 def validate_token_row(row, where, *, incoming=False):
@@ -353,7 +355,7 @@ def validate_token_row(row, where, *, incoming=False):
         raise ValueError(f"{where}: invalid token collector number")
     if incoming and UNVERIFIED.search(row["notes"]):
         raise ValueError(f"{where}: unresolved token pairing; edit the CSV to verified facts first")
-    if incoming and not row["back"] and "single-sided verified" not in row["notes"].lower():
+    if incoming and not row["back"] and _SINGLE_SIDED_VERIFIED not in row["notes"].lower():
         raise ValueError(f"{where}: blank token reverse requires the note 'single-sided verified'")
 
 
@@ -364,7 +366,7 @@ def merge_tokens(existing, incoming):
         # Unidentified printing or incomplete physical face identity stays separate.
         known = token_known(row)
         old = next((old for old in rows if known and token_identity(old) == token_identity(row)
-                    and not token_uncertain(old)), None)
+                    and token_known(old)), None)
         if old is None:
             rows.append(dict(row))
             added += 1

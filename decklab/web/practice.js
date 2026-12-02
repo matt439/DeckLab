@@ -28,7 +28,7 @@ function practiceSection(data) {
     } else if (data.practice?.status === "done") {
       drawPractice(body, data.practice.result, data);
     } else if (data.practice?.status === "error") {
-      practiceError(body, data, current, new ApiError(0, data.practice.error));
+      practiceError(body, data, current, new ApiError(0, data.practice.error), data.practice.retryable !== false);
     } else {
       runPractice(body, data, current, false);
     }
@@ -59,7 +59,7 @@ async function runPractice(body, data, current, retry) {
       return;
     }
     if (answer.status === "error") {
-      keepPlace(() => practiceError(body, data, current, new ApiError(0, answer.error)));
+      keepPlace(() => practiceError(body, data, current, new ApiError(0, answer.error), answer.retryable !== false));
       return;
     }
     keepPlace(() => progress.update(answer));
@@ -106,13 +106,19 @@ function practiceProgress() {
   };
 }
 
-function practiceError(body, data, current, error) {
+function practiceError(body, data, current, error, retryable = true) {
   const code = error.status ? ` (error ${error.status})` : "";
+  let action = null;
+  if (retryable) {
+    action = el("button", { type: "button", class: "btn btn-primary", text: "Try again",
+      onclick: () => runPractice(body, data, current, true) });
+  } else if (canEditDeck(data.summary)) {
+    action = el("a", { class: "btn btn-primary", href: editHref(data.summary.id, data.version), text: "Edit cards" });
+  }
   clear(body).append(el("div", { class: "box box-crit", role: "alert" },
     el("h3", { text: "The practice games couldn't be played" }),
     el("p", { text: error.message + code }),
-    el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-primary", text: "Try again",
-      onclick: () => runPractice(body, data, current, true) }))));
+    action ? el("div", { class: "actions" }, action) : null));
 }
 
 /** A setup's button: its name, and a few words under it (a Commander deck's two-player games are 1v1). */

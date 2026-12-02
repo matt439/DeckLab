@@ -154,6 +154,12 @@ function colViewerLink(href, text) {
   } });
 }
 
+/** Collection editing stays visible on a phone when the rules panel is closed. */
+function colViewerEdit(cv, go) {
+  return cv.editable ? [el("button", { type: "button", class: "viewer-btn col-viewer-edit", text: "Edit copies",
+    onclick: () => { if (colActive(cv) && cv.editable && !cv.busy) colAfterViewer(go); } })] : [];
+}
+
 /** First · Previous · "Page 3 of 30" · Next · Last, or null for a single page. go(page) shows a page. */
 function colPager(page, pages, go, label) {
   if (!(pages > 1)) return null;
@@ -204,7 +210,8 @@ function showCollection(params, token) {
   const open = params.get("open");
   const precon = open === "precon" ? params.get("precon") : null;
   return load(colPath("/api/collection", space, asked), token,
-    data => colOpenAsked(drawCollection(data, query, space, token), open, precon));
+    data => colOpenAsked(drawCollection(data, query, space, token), open, precon),
+    { back: query.size ? [colHash(space), "Clear the filters"] : undefined });
 }
 
 /** #/collection?open=precon or ?open=import, the empty library's ways to start (E11-S56): that sheet, once, where the
@@ -328,40 +335,46 @@ function colHead(cv, query) {
       "aria-current": s.id === cv.space ? "page" : null }))) : null;
   cv.views = el("nav", { class: "segmented col-views", "aria-label": "Collection view" },
     el("a", { href: colHash(cv.space, "find", query), text: "Find cards", "aria-current": cv.kind === "find" ? "page" : null }),
-    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }));
+    el("a", { href: colHash(cv.space, "rows"), text: "Card list", "aria-current": cv.kind === "rows" ? "page" : null }),
+    cv.kind === "map" ? el("a", { href: colHash(cv.space, "map"), text: "Storage map", "aria-current": "page" }) : null);
   const owner = cv.space === HOME_SPACE ? "the people of the home collection" : spaceName(cv.space);
   const canAdd = cv.editable && !cv.unsupported;
-  const tools = el("nav", { class: "actions col-tools", "aria-label": "Collection tools" },
-    canAdd && canPackCollection(cv.space) ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null,
-    canAdd ? el("a", { class: "btn", href: colHash(cv.space, "map"), text: "Storage map",
-      "aria-current": cv.kind === "map" ? "page" : null }) : null,
-    !cv.unsupported && seesInventory(cv.space) ? el("a", { class: "btn", href: tokHash(cv.space), text: routeH1("tokens") }) : null,
-    cv.space === ownSpace() && mayDo("see_accessories")
-      ? el("a", { class: "btn", href: "#/accessories", text: routeH1("accessories") }) : null);
+  const pack = canAdd && canPackCollection(cv.space)
+    ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
-  const action = (text, open) => el("button", { type: "button", class: "btn btn-primary col-mutate", text,
-    "data-focus": "add", "aria-haspopup": "dialog", onclick: event => {
-      if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
-    } });
-  const primary = canAdd ? action(cv.kind === "map" ? "Storage setup" : "Add cards",
-    cv.kind === "map" ? openStorageSetup : openCollectionAddSheet) : null;
+  const edit = open => event => {
+    if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
+  };
+  const primary = canAdd && cv.kind !== "map"
+    ? el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
+      "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }) : null;
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
-  const manage = cv.kind === "map" || cv.unsupported ? null : menuButton(canExplore ? "Explore collection" : "Manage collection", [
-    canExplore ? { label: "Find commanders…", onclick: explore(openCommanderCandidates) } : null,
-    canExplore ? { label: "Find precons…", onclick: explore(openCoverageSheet) } : null,
-    canExplore ? "sep" : null,
+  const physicalTools = [
+    canAdd ? (cv.kind === "map" ? { label: "Storage setup", onclick: edit(openStorageSetup) }
+      : { label: "Storage map", href: colHash(cv.space, "map") }) : null,
+    cv.space === ownSpace() && mayDo("see_accessories")
+      ? { label: routeH1("accessories"), href: "#/accessories" } : null,
+    canAdd && cv.kind !== "map" ? { label: "Scan or import…", onclick: edit(openCollectionAddSheet) } : null,
+    seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
+  ].filter(Boolean);
+  const exploreItems = canExplore && cv.kind !== "map" ? [
+    { label: "Find commanders…", onclick: explore(openCommanderCandidates) },
+    { label: "Find precons…", onclick: explore(openCoverageSheet) },
+  ] : [];
+  const downloads = cv.kind === "map" ? [] : [
     { label: "Download collection (CSV)", onclick: () => downloadCollection(cv) },
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
-  ], { buttonClass: "btn btn-quiet" });
+  ];
+  const tools = [...physicalTools, physicalTools.length && exploreItems.length ? "sep" : null, ...exploreItems,
+    (physicalTools.length || exploreItems.length) && downloads.length ? "sep" : null, ...downloads];
+  const manage = cv.unsupported || !tools.some(Boolean) ? null
+    : menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" });
   return [
-    ...pageHead({ title: colTitle(cv.space),
-      description: cv.kind === "rows" ? "Every recorded printing and finish." : null,
-      primary: primary || manage ? [primary, manage] : null }),
-    cv.switches = el("div", { class: "col-switches" }, picker, cv.views),
-    tools.children.length ? tools : null,
+    ...pageHead({ title: colTitle(cv.space), primary: primary || manage ? [primary, manage] : null }),
+    cv.switches = el("div", { class: "col-switches" }, picker, cv.views, pack),
     cv.unsupported ? el("p", { class: "box box-info",
       text: `${spaceName(cv.space)}'s collection can't be shown until Deck Lab's server is updated.` })
       : !cv.editable && cv.data.space !== undefined ? el("p", { class: "sub col-read-only",
@@ -458,11 +471,20 @@ function colChanged(cv, answer, words, filing = null) {
   invalidateLibrary();               // the library's missing-card counts come from the collection
   if (!colActive(cv)) { if (words && state.profile?.id === cv.profile) toast(words); return; }
   if (cv.kind === "rows") {
+    const focused = document.activeElement;
+    const previewEdit = cv.preview?.contains(focused) && focused.matches(".col-preview-edit");
+    const casualKey = cv.list?.contains(focused) && focused.closest(".col-casual-row")?.getAttribute("data-key");
     drawColRowList(cv);
     colSay(cv, words);
     if (words) colChangeLink(cv);
     if (filing) add(cv.message, [colFilingGuide(cv, filing)]);
     setCollectionBusy(cv, false);
+    if ((previewEdit || casualKey) && document.activeElement === document.body && !document.querySelector("dialog[open]")) {
+      const replacement = previewEdit ? cv.preview.querySelector(".col-preview-edit")
+        : [...cv.list.querySelectorAll(".col-casual-open")].find(button =>
+          button.closest(".col-casual-row")?.getAttribute("data-key") === casualKey);
+      (replacement || cv.rowSearch)?.focus();
+    }
     return;
   }
   colReload(cv, words, filing, true);
@@ -497,7 +519,6 @@ function drawCollection(data, query, space = HOME_SPACE, token = null) {
   cv.root = root;
   if (!cv.unsupported) {
     cv.results = el("div", { class: "col-results" });
-    // While a search is fetched: a small spinner and words over the dimmed old results.
     cv.findLoading = el("div", { class: "col-find-loading" });
     cv.filters = colFilters(cv);
     add(root, [cv.filters, cv.findLoading, cv.results]);
@@ -525,36 +546,37 @@ function colFilters(cv) {
   const search = el("input", { id: id("q"), type: "search", maxlength: 160, autocomplete: "off", spellcheck: "false",
     placeholder: "Name or rules text", value: q.get("q") || "",
     title: 'Name or rules text. o: searches rules, t: searches type; -o: and -t: leave matches out. Mana value: mv<=2, mv>=5 or mv=3.' });
-  // Each typed filter has its own timer, so changing one doesn't drop the other's pending change.
-  let searchTimer = 0, mvTimer = 0;
-  search.addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => colFilter(cv, "q", search.value.trim()), COL_TYPE_MS); });
+  search.addEventListener("input", () => colFilter(cv, "q", search.value.trim(), COL_TYPE_MS));
   search.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || !colKeyboardReady(cv, event) || event.target !== search
         || document.activeElement !== search) return;
     event.preventDefault();
     if (event.repeat) return;
-    clearTimeout(searchTimer); colFilter(cv, "q", search.value.trim());
+    colFilter(cv, "q", search.value.trim());
   });
   const mv = el("input", { id: id("mv"), type: "number", inputmode: "decimal", min: "0", step: "0.5", placeholder: "Any",
     value: q.get("mv") || "" });
-  mv.addEventListener("input", () => { clearTimeout(mvTimer); mvTimer = setTimeout(() => colFilter(cv, "mv", mv.value.trim()), COL_TYPE_MS); });
+  mv.addEventListener("input", () => colFilter(cv, "mv", mv.value.trim(), COL_TYPE_MS));
   const field = (key, label, input) => el("label", { class: `field col-filter-${key}`, for: input.id }, el("span", { text: label }), input);
   const availability = colSegmented(COL_AVAILABILITY, q.get("availability") || "all",
     (v) => colFilter(cv, "availability", v === "all" ? "" : v), "Show");
   availability.classList.add("col-availability");
   cv.filterControls = { q: search, mv };
-  // Casual widths keep the card filters folded; the button's count follows the current query. The colour
-  // filter matches colour identity, as the result pips show it (E11-S30 question 6, Matt 2026-10-31).
+  const type = select("type", []), role = select("role", []);
+  cv.findFacets = { type, role };
+  colFindFacets(cv, data);
+  // Keep the card filters folded until requested. A saved query still shows its active filter count.
   const form = el("form", { class: "filters col-filters", role: "search", "aria-label": "Filter the collection",
     onsubmit: (event) => event.preventDefault() });
   cv.filterCount = el("span", { class: "col-filter-count", "aria-hidden": "true" });
   const toggle = el("button", { type: "button", class: "btn col-filter-toggle", "aria-expanded": "false",
     "aria-controls": "col-filter-extra col-filter-help", onclick: () => {
       if (colActive(cv)) toggle.setAttribute("aria-expanded", String(form.classList.toggle("is-open")));
-    } }, el("span", { class: "sr-only", text: "Filter cards" }),
+    } },
     svgEl("svg", { viewBox: "0 0 20 20", width: 20, height: 20, "aria-hidden": "true", focusable: "false" },
       svgEl("path", { d: "M3 4h14l-5.5 6.5V16l-3-1.5v-4L3 4Z", fill: "none", stroke: "currentColor",
-        "stroke-width": 1.6, "stroke-linejoin": "round" })), cv.filterCount);
+        "stroke-width": 1.6, "stroke-linejoin": "round" })),
+    el("span", { text: "Filter cards" }), cv.filterCount);
   cv.filterToggle = toggle;
   colFindFilterCount(cv);
   add(form, [
@@ -563,13 +585,26 @@ function colFilters(cv) {
     el("div", { class: "col-filter-row" }, availability),
     el("div", { id: "col-filter-extra", class: "col-filter-extra" },
       field("color", "Colour identity", select("color", colIdentityChoices())),
-      field("type", "Type", select("type", [["", "Any"], ...(data.types || []).map((v) => [v, v])])),
-      field("role", "Role", select("role", [["", "Any"], ...(data.roles || []).map((v) => [v, capitalise(v)])])),
+      field("type", "Type", type),
+      field("role", "Role", role),
       field("mv", "Mana value", mv)),
     el("div", { id: "col-filter-help", class: "col-filter-help" },
       el("p", { class: "sub col-find-colour-note", text: "Colour identity matches cards within the chosen colours, including colourless cards." }),
       el("p", { class: "sub col-find-search-note", text: 'Search terms include o:"draw a card", t:creature, -o:discard and -t:land. For mana value, use mv<=2, mv>=5 or mv=3.' }))]);
   return form;
+}
+
+/** The readable pool's choices can arrive after an unavailable Spare view. Preserve bookmarked selections. */
+function colFindFacets(cv, data, previous = null) {
+  for (const [key, node] of Object.entries(cv.findFacets)) {
+    const choices = data[`${key}s`] || [];
+    if (previous && choices.join("\n") === (previous[`${key}s`] || []).join("\n")) continue;
+    const value = cv.query.get(key) || "";
+    const values = value && !choices.includes(value) ? [...choices, value] : choices;
+    clear(node).append(el("option", { value: "", text: "Any" }), ...values.map(value =>
+      el("option", { value, text: key === "role" ? capitalise(value) : value })));
+    node.value = value;
+  }
 }
 
 /** The colour identity choices: any, "within" each of the 31 colour sets (singles first, WUBRG order) and
@@ -608,22 +643,29 @@ function colPageSize() {
 }
 
 /** One filter changed: back to page 1, the address follows (no new history entry), and the cards load. */
-function colFilter(cv, key, value) {
+function colFilter(cv, key, value, delay = 0) {
   if (!colActive(cv)) return;
   const next = new URLSearchParams(cv.query);
   if (value) next.set(key, value); else next.delete(key);
+  const unchanged = next.toString() === cv.query.toString();
+  if (unchanged && (delay || !cv.findDelayed)) return;
   if (key !== "page") next.delete("page");
-  if (next.toString() === cv.query.toString()) return;
-  colLoadFind(cv, next, key === "page");
+  colLoadFind(cv, next, key === "page", delay);
 }
 
-async function colLoadFind(cv, query, paging) {
+async function colLoadFind(cv, query, paging, delay = 0) {
   cv.query = query;
   colFindFilterCount(cv);
   history.replaceState(history.state, "", colHash(cv.space, "find", query));
   const seq = ++cv.findSeq;
   cv.results.setAttribute("aria-busy", "true");
+  // The visible filters already describe a different list. Hide the old cards before the debounce.
+  cv.results.hidden = true;
   if (cv.findLoading && !cv.findLoading.firstChild) cv.findLoading.append(loadingBox("Loading cards…", { small: true }));
+  cv.findDelayed = Boolean(delay);
+  if (delay) await sleep(delay);
+  if (!colActive(cv) || seq !== cv.findSeq) return;
+  cv.findDelayed = false;
   try {
     const asked = new URLSearchParams(query);
     asked.set("limit", String(colPageSize()));
@@ -635,30 +677,43 @@ async function colLoadFind(cv, query, paging) {
       if (data.page > 1) cv.query.set("page", String(data.page)); else cv.query.delete("page");
       history.replaceState(history.state, "", colHash(cv.space, "find", cv.query));
     }
+    colFindFacets(cv, data, cv.data);
     cv.data = { ...cv.data, ...data };
     colTakeLocations(cv, data);
     drawCollectionResults(cv, data);
-    if (paging) cv.results.scrollIntoView({ block: "start", behavior: scrollBehaviour() });
   } catch (error) {
     if (!colActive(cv) || seq !== cv.findSeq) return;
-    clear(cv.results).append(errorBox("The cards couldn't be loaded", error, () => colLoadFind(cv, query, paging)));
+    clear(cv.results).append(error.status === 400
+      ? errorBox("The cards couldn't be loaded", error, null, [colHash(cv.space), "Clear the filters"])
+      : errorBox("The cards couldn't be loaded", error, () => colLoadFind(cv, query, paging), null));
   } finally {
     if (colActive(cv) && seq === cv.findSeq) {
+      cv.results.hidden = false;
       cv.results.removeAttribute("aria-busy");
       if (cv.findLoading) clear(cv.findLoading);
+      if (paging) {
+        const count = cv.results.querySelector(".result-count");
+        count?.focus({ preventScroll: true });
+        (count || cv.results).scrollIntoView({ block: "center", behavior: scrollBehaviour() });
+      }
     }
   }
 }
 
 /** The count, the pagers and the grid of one page of cards. */
 function drawCollectionResults(cv, data) {
+  cv.findStale = Boolean(data.inventory_stale);
   const cards = data.cards || [];
   const filtered = COL_FILTER_KEYS.some((key) => key !== "page" && cv.query.get(key));
   const empty = !filtered && data.total === 0 && !cards.length;
   cv.filters.hidden = cv.views.hidden = empty;
-  cv.switches.hidden = empty && !cv.switches.querySelector(".col-spaces");
+  cv.switches.hidden = [...cv.switches.children].every(node => node.hidden);
+  const notices = [
+    cv.findStale ? el("p", { class: "box box-warn", role: "status",
+      text: "The database is unreachable. These are the last recorded counts." }) : null,
+    warningsBox(data.warnings, "Collection counts need attention")];
   if (empty) {
-    add(clear(cv.results), [warningsBox(data.warnings, "Collection counts need attention"), colFindEmpty(cv, false)]);
+    add(clear(cv.results), [...notices, colFindEmpty(cv, false)]);
     return;
   }
   const go = (page) => colFilter(cv, "page", page > 1 ? String(page) : "");
@@ -666,9 +721,9 @@ function drawCollectionResults(cv, data) {
     : filtered ? `${plural(data.total || 0, "card name")} match` : plural(data.total || 0, "card name");
   clear(cv.results);
   add(cv.results, [
-    warningsBox(data.warnings, "Collection counts need attention"),
+    notices,
     el("div", { class: "col-result-head" },
-      el("p", { class: "result-count", role: "status", text: counted }),
+      el("p", { class: "result-count", role: "status", tabindex: "-1", text: counted }),
       data.spares?.ready && data.spares.copy?.text && ownSpace() === cv.space && seesInventory(cv.space) ? el("button", {type: "button", class: "btn btn-quiet col-spare-copy", text: "Copy list",
         onclick: event => colCopySpares(cv, data, event.currentTarget)}) : null,
       colPager(data.page, data.pages, go, "Pages, top")),
@@ -700,7 +755,7 @@ function colFindCounts(cv, row) {
   const short = held > owned;
   const counts = {
     all: `${owned} owned`,
-    free: !row.basic && free > 0 ? `${free} free now` : null,
+    free: !row.basic && free > 0 ? `${free} ${cv.findStale ? "recorded free" : "free now"}` : null,
     incoming: row.incoming > 0 ? `${row.incoming} on the way` : null,
     held: !row.basic && held > 0 ? `${held} ${short ? "reserved" : "held"}` : null,
     spare: row.spares?.spare > 0 ? `${row.spares.spare} spare` : null,
@@ -722,7 +777,7 @@ function colSpareCalculation(row) {
     el("p", {text: row.spares.reason + (row.spares.printing_uncertain ? " Check the deck boxes." : "")}));
 }
 
-/** The viewer adds holder links, the spare calculation and the permitted edit action. */
+/** The viewer's rules panel can show holder links and the spare calculation. */
 function colFindCaption(cv, row) {
   const { lead, facts } = colFindCounts(cv, row);
   return el("div", { class: "col-viewer-words" },
@@ -730,9 +785,11 @@ function colFindCaption(cv, row) {
     facts.length ? el("span", { class: "col-viewer-note", text: facts.join(" · ") }) : null,
     colSpareCalculation(row),
     row.holders && row.holders.length ? el("span", { class: "col-viewer-decks" }, "Reserved copies: ",
-      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null,
-    cv.editable && row.owned ? el("button", { type: "button", class: "btn col-viewer-edit", text: "Edit copies",
-      onclick: () => colAfterViewer(() => openCopiesSheet(cv, row.name)) }) : null);
+      row.holders.map((h, i) => [i ? ", " : "", `${h.quantity} in `, h.id ? colViewerLink(deckHref(h.id), h.title) : h.title])) : null);
+}
+
+function colFindViewerActions(cv, row) {
+  return row.owned ? colViewerEdit(cv, () => openCopiesSheet(cv, row.name)) : [];
 }
 
 /** Identity markers show the colour identity Find cards' colour query matches. */
@@ -745,6 +802,7 @@ function colTile(cv, row) {
   const { lead, facts, label } = colFindCounts(cv, row);
   const tile = cardTile(row.card || null, { name: row.name, chips: row.card ? [] : [status("warn", "Name not matched")],
     viewerGroup: "collection", caption: colFindCaption(cv, row), label,
+    viewerStatus: () => colFindViewerActions(cv, row),
     onclick: row.card ? null : (cv.editable ? () => openCopiesSheet(cv, row.name) : null) });
   add(tile.querySelector(".card-tile-open"), [
     el("span", {class: "col-find-count", text: lead}),
@@ -769,7 +827,7 @@ function colFindRows(cv, cards) {
       facts.length ? el("span", { class: "col-find-meta", text: facts.join(" · ") }) : null,
       row.card?.type_line ? el("span", { class: "col-find-type", text: row.card.type_line })
         : el("span", { class: "col-find-type" }, row.card ? "Type not recorded" : status("warn", "Name not matched")));
-    if (row.card) viewerItem(node, row.card, "collection-find", caption);
+    if (row.card) viewerItem(node, row.card, "collection-find", caption, () => colFindViewerActions(cv, row));
     return el("li", { class: "col-find-row" }, node, colSpareCalculation(row));
   }));
 }
@@ -864,224 +922,4 @@ function colRowFacts(row) {
   const language = COL_LANGUAGES.find(([v]) => v === row.language);
   return [row.condition || "Condition ?", row.language ? (language ? language[1] : row.language) : "Language ?",
     row.notes || null].filter(Boolean).join(" · ");
-}
-
-
-// ------------------------------------------------------------------ import
-
-/** Export locations link to the source app; no export or external request happens here. */
-function colImportHelp(cv, sheet) {
-  const sources = [
-    ["ManaBox", "Collection tab → top-right menu → export CSV; a binder can be exported from its own menu.", "https://manabox.app/guides/collection/import-export/"],
-    ["Moxfield", "Open Collection and use its Export CSV control, rather than a deck export.", "https://moxfield.com/help"],
-    ["Deckbox", "Open your Inventory and use Export for a collection CSV.", "https://deckbox.org/help/exports_and_imports"],
-    ["Archidekt", "Open Collection and choose Export with quantity, name, set code and collector number included.", "https://archidekt.com/"],
-    ["Dragon Shield", "Open the collection folder and use its export option for a CSV.", "https://mtg.dragonshield.com/"],
-    ["Delver Lens", "Use Export's CSV/site preset with set and collector number; see Exporting to sites in its tutorial.", "https://www.delverlab.com/"],
-    ["TCGplayer", "Account → Settings → Sharing: choose CSV and identifying output columns, then share/export the collection list.", "https://help.tcgplayer.com/hc/en-us/articles/115010308788-Choosing-Your-Settings"]
-  ];
-  const guide = el("p", {class: "col-import-guide", role: "status"});
-  const picker = el("select", {"aria-label": "Export source", onchange: () => {
-    clear(guide);
-    const source = sources.find(([name]) => name === picker.value);
-    if (source) guide.append(source[1], " ", el("a", {href: source[2], target: "_blank",
-      rel: "noopener noreferrer", text: `${source[0]} help`}));
-  }}, el("option", {value: "", text: "Choose an app"}), sources.map(([name]) => el("option", {value: name, text: name})));
-  return el("details", {class: "col-import-help"}, el("summary", {text: "Where to export, or start a CSV"}),
-    el("label", {class: "field"}, el("span", {text: "Export source"}), picker), guide,
-    el("p", {class: "sub", text: "Keep the card name, quantity, set code, collector number and finish. A name-only list needs its set and number first. Use Add one card to choose a printing. Unknown condition and language stay blank. Spending and location columns are ignored."}),
-    el("button", {type: "button", class: "btn", text: "Download blank collection CSV", onclick: event => {
-      if (sheet.closed || !event.currentTarget.isConnected || !colActive(cv)) return;
-      const url = URL.createObjectURL(new Blob([COL_FIELDS.join(",") + "\n"], {type: "text/csv;charset=utf-8"}));
-      const link = el("a", {href: url, download: "decklab-collection-template.csv"});
-      document.body.append(link); link.click(); link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
-    }}));
-}
-
-/** The text of a chosen file (FileReader, read here in the browser). */
-function readImportFile(file) {
-  if (file && typeof file.text === "function") return file.text();
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ""));
-    reader.onerror = () => reject(new Error("The file couldn't be read."));
-    reader.readAsText(file);
-  });
-}
-
-/** "Import cards": choose a .csv or .txt export, see what it adds (and its problems), then add it. */
-function openImportSheet(cv) {
-  if (!colActive(cv) || cv.busy || !cv.editable) return null;
-  const sheet = colOpenSheet(`Import cards into ${colWhose(cv.space)}`, { wide: true });
-  const ctx = { cv, sheet, preview: null, busy: false, seq: 0 };
-  const input = el("input", { id: `col-file-${sheet.heading.id}`, type: "file", accept: ".csv,.txt,text/csv,text/plain",
-    class: "col-file" });
-  ctx.input = input;
-  ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
-  ctx.area = el("div", { class: "col-import-preview" });
-  input.addEventListener("change", async () => {
-    if (ctx.busy) return;
-    const selection = ++ctx.seq;
-    ctx.preview = null;
-    ctx.groupReview = null;
-    clear(ctx.area);
-    clear(ctx.message);
-    sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() }]);
-    const file = input.files && input.files[0];
-    if (!file) return;
-    if (file.size > COL_IMPORT_MAX) {
-      clear(ctx.area);
-      clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" },
-        el("p", { text: "That file is more than 4 MB (about 20,000 rows of cards), too big to import at once. Check it's the right export, or split it into smaller files." })));
-      return;
-    }
-    let text;
-    try { text = await readImportFile(file); }
-    catch (e) {
-      if (selection === ctx.seq && !sheet.closed && colActive(cv)) clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: e.message })));
-      return;
-    }
-    if (selection !== ctx.seq || sheet.closed || !colActive(cv)) return;
-    previewImport(ctx, file.name, text);
-  });
-  sheet.body.append(
-    el("label", { class: "field col-file-field", for: input.id }, el("span", { text: "Collection file (.csv or .txt)" }), input,
-      el("small", { class: "field-hint", text: "Include the exact printing, e.g. 4 Lightning Bolt (M11) 149. Review the cards before importing." })),
-    ctx.message, ctx.area, colImportHelp(cv, sheet));
-  sheetActions(sheet, [{ text: "Cancel", value: "cancel", onclick: () => sheet.dismiss() }]);
-  return ctx;
-}
-
-/** Send the file's text for a preview and show it. */
-async function previewImport(ctx, filename, text, scanStartedAt = null) {
-  const cv = ctx.cv;
-  if (ctx.busy || ctx.sheet.closed || !colActive(cv)) return;
-  const seq = ++ctx.seq;
-  ctx.source = { filename, text, scanStartedAt };
-  ctx.preview = null;
-  ctx.groupReview = null;
-  clear(ctx.area);
-  clear(ctx.message).append(loadingBox(`Reading ${filename}…`));
-  sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)]);
-  try {
-    const preview = await apiWrite("/api/collection/import/preview", { space: cv.space, filename, text });
-    if (seq !== ctx.seq || ctx.sheet.closed || !colActive(cv)) return;
-    ctx.preview = preview;
-    clear(ctx.message);
-    drawImportPreview(ctx);
-  } catch (error) {
-    if (seq !== ctx.seq || ctx.sheet.closed || !colActive(cv)) return;
-    clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-    sheetActions(ctx.sheet, [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)]);
-  }
-}
-
-function drawImportPreview(ctx) {
-  const p = ctx.preview;
-  if (colImportHasGroups(p)) return drawImportGroups(ctx);
-  ctx.groupReview = null;
-  const problems = p.problems || [];
-  const bad = new Map(problems.map((x) => [x.line, x.message || "Problem row"]));
-  const rows = p.rows || [];
-  const adds = p.adds || { rows: 0, cards: 0 };
-  const skip = rows.filter((r) => bad.has(r.line)).length || problems.length;
-  clear(ctx.area);
-  add(ctx.area, [
-    colRepeatImportWarning(p.repeat_imports),
-    el("p", { class: "col-import-summary" }, p.format ? `Read as ${p.format}. ` : "",
-      `${plural(adds.cards || 0, "card")} to add, in ${plural(adds.rows || 0, "row")}.`,
-      p.dropped_basics ? ` ${plural(p.dropped_basics, "plain basic land")} left out (they aren't recorded).` : ""),
-    problems.length ? el("div", { class: "box box-warn col-import-problems" },
-      el("h3", { text: `${plural(problems.length, "problem")}` }),
-      el("ul", {}, problems.map((x) => el("li", { text: x.line ? `Line ${x.line}: ${x.message}` : x.message })))) : null,
-    rows.length ? colImportPreviewTable(rows.map(row => ({row, line: row.line, problem: bad.get(row.line) ?? null}))) : null]);
-  const cards = adds.cards || 0;
-  const actions = [{ text: "Cancel", value: "cancel", onclick: () => ctx.sheet.dismiss() }, colScanBack(ctx)];
-  if (cards > 0 && !problems.length) {
-    actions.push({ text: `Import ${plural(cards, "card")}`, kind: "primary", value: "import", onclick: () => applyImport(ctx, false) });
-  } else if (cards > 0) {
-    actions.push({ text: `Skip ${plural(skip, "row")} with problems and import ${plural(cards, "card")}`, kind: "primary",
-      value: "import", onclick: () => applyImport(ctx, true) });
-    ctx.area.append(el("p", { class: "sub", text: ctx.scanned ? "Or go back to the scanned list to fix them and import every card."
-      : "Or fix the file and choose it again to import every row." }));
-  } else {
-    ctx.area.append(emptyBox("There's nothing in this file to add.", el("button", { type: "button", class: "btn",
-      text: "Choose another file", onclick: () => { if (!ctx.busy && !ctx.sheet.closed) ctx.input.click(); } })));
-  }
-  sheetActions(ctx.sheet, actions);
-}
-
-/** Only the successful import knows how many physical copies were saved. The scan's clock
- * includes setup, recognition, corrections, review, retries and the write itself. */
-function colScanImportRate(startedAt, answer) {
-  const copies = answer.added?.cards;
-  const elapsed = Date.now() - startedAt;
-  if (!Number.isFinite(startedAt) || !(elapsed > 0) || answer.ok !== true ||
-      !Number.isSafeInteger(copies) || copies < 1) return "";
-  const perHour = copies * 3600000 / elapsed;
-  const pace = perHour < 1 ? "under 1 saved copy" : plural(Math.round(perHour), "saved copy", "saved copies");
-  return ` Scan to import took ${durationWords(elapsed / 1000)} (${pace}/hour).`;
-}
-
-async function applyImport(ctx, skipProblems) {
-  const cv = ctx.cv;
-  if (ctx.busy || ctx.sheet.closed || !ctx.preview || !colActive(cv)) return;
-  const groups = colImportGroupRequest(ctx);
-  if (groups?.blocked) return;
-  const reviewed = ctx.preview, selection = ctx.seq;
-  ctx.busy = true;
-  ctx.input.disabled = true;
-  colImportGroupBusy(ctx, true, reviewed);
-  for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = true;
-  clear(ctx.message).append(loadingBox("Importing…"));
-  try {
-    await colEnsureRows(cv);
-    if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed
-      || (groups && (!ctx.groupReview || !colImportGroupsHere(ctx, ctx.groupReview)))) {
-      ctx.busy = false; ctx.input.disabled = false; colImportGroupBusy(ctx, false, reviewed); return;
-    }
-    const body = { space: cv.space, token: reviewed.token, sha256: cv.sha256 };
-    if (groups) body.skip_groups = groups.ids;
-    else if (skipProblems) body.skip_problems = true;
-    const answer = await apiWrite("/api/collection/import/apply", body);
-    const added = answer.added || { rows: 0, cards: 0 };
-    const scanRate = colScanImportRate(ctx.source?.scanStartedAt, answer);
-    const here = !ctx.sheet.closed && colActive(cv) && selection === ctx.seq && ctx.preview === reviewed;
-    ctx.busy = false;
-    ctx.sheet.close();
-    cv.rows = null;                     // the next write fetches rows for its own current view
-    if (answer.sha256) cv.sha256 = answer.sha256;
-    invalidateLibrary();
-    const words = `Imported ${plural(added.cards || 0, "card")} (${plural(added.rows || 0, "row")}).`
-      + (answer.skipped ? ` ${plural(answer.skipped, "row")} with problems skipped.` : "") + colImportExcludedWords(answer) + scanRate;
-    if (here && !document.querySelector("dialog[open]")) colReload(cv, words, colFilingSnapshot(answer, cv), true);
-    else if (state.profile?.id === cv.profile) toast(words);
-  } catch (error) {
-    if (ctx.sheet.closed || !colActive(cv) || selection !== ctx.seq || ctx.preview !== reviewed) return;
-    ctx.busy = false;
-    ctx.input.disabled = false;
-    colImportGroupBusy(ctx, false, reviewed);
-    if (error.status === 409 && error.data?.repreview_required) {
-      ctx.preview = null;
-      ctx.groupReview = null;
-      clear(ctx.area);
-      clear(ctx.message).append(el("p", { class: "box box-warn", text: error.message }));
-      sheetActions(ctx.sheet, [{ text: "Cancel", onclick: () => ctx.sheet.dismiss() },
-        { text: "Preview again", kind: "primary", onclick: () => previewImport(ctx, ctx.source.filename, ctx.source.text, ctx.source.scanStartedAt) }]);
-      return;
-    }
-    if (error.status === 409 && error.data && error.data.sha256) {
-      // Someone changed the collection meanwhile: the import only adds, so it can go on top of the latest.
-      cv.sha256 = error.data.sha256;
-      if (Array.isArray(error.data.rows)) colTakeRows(cv, error.data);
-      clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: error.message }),
-        el("p", { text: "Nothing was imported yet. The import only adds cards, so it can go on top of the latest list." })));
-      sheetActions(ctx.sheet, [{ text: "Cancel", onclick: () => ctx.sheet.dismiss() }, { text: "Import into the latest list",
-        kind: "primary", value: "import", onclick: () => applyImport(ctx, skipProblems) }]);
-      return;
-    }
-    clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-    for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = false;
-  }
 }

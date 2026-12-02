@@ -273,6 +273,20 @@ class PageTests(unittest.TestCase):
           same(categoryChanges(base, base), []);
         """)
 
+    def test_the_editors_review_checks_category_totals_for_a_split_printing(self):
+        self.run_js("""
+          const copy = (qty, category) => ({qty, category, name: 'Forest', set: 'fdn', number: '273', finish: 'nonfoil'});
+          const base = {Deck: [copy(2, 'Ramp'), copy(1, 'Draw'), copy(1, '')]};
+          const reordered = {Deck: [...base.Deck].reverse(), Sideboard: [{qty: 1, name: 'Opt'}]};
+          same(categoryChanges(base, reordered), []);
+          same(categoryChanges(base, {Deck: [copy(3, 'Ramp'), copy(1, 'Draw'), copy(1, '')]}), []);
+          same(categoryChanges(base, {Deck: [copy(2, 'Ramp'), copy(1, '')]}), []);
+          same(categoryChanges(base, {Deck: [copy(1, 'Ramp'), copy(1, 'Ramp'), copy(1, 'Draw'), copy(1, '')]}), []);
+          const relabelled = {Deck: [copy(1, 'Ramp'), copy(2, 'Draw'), copy(1, '')]};
+          same(categoryChanges(base, relabelled).map(categoryChangeWords),
+            ['Forest: 1 uncategorised + 1 Draw + 2 Ramp → 1 uncategorised + 2 Draw + 1 Ramp']);
+        """)
+
     def test_category_text_as_a_line_holds_it(self):
         self.run_js("""
           same(['  #Card   draw ', '', 'Ramp'].map(cleanCategory), ['Card draw', '', 'Ramp']);

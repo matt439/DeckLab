@@ -72,13 +72,14 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(!node.textContent.includes('may be out of date'));
         """)
 
-    def test_named_raising_cards_and_effects_open_the_existing_viewer(self):
+    def test_named_raising_cards_and_effects_count_then_open_the_existing_viewer(self):
         self.run_js("""
           const node = showReadiness(readinessPage({minimum:4, game_changers:[{name:'Elf',qty:1}],
             mass_land_denial:[{name:'Bolt',qty:1}], extra_turns:[{name:'Elf',qty:1}]}));
           assert(summaryText(node).includes('Detected minimumBracket 4 or higher'));
           assert(!summaryText(node).includes('Elf'));
-          assert.equal(node.querySelector('details').open, true);
+          assert(!node.querySelector('details').open);
+          assert.equal(node.querySelector('.commander-effect-counts').textContent, '1 Game Changer · 1 mass land denial card · 1 extra-turn card');
           let opened;
           openCardViewer = (items, start) => { opened = [items.map(i => i.card.name), start]; };
           const link = node.querySelector('details').querySelector('button');
@@ -133,7 +134,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(summaryText(node).includes('Detected minimumBracket 3 or higherAssumes the two-card combo is intended.'));
           assert(!summaryText(node).includes('Elf'));
           const effects = node.querySelector('details');
-          assert.equal(effects.open, true);
+          assert(!effects.open);
+          assert.equal(effects.querySelector('.commander-effect-counts').textContent, '1 two-card combo');
           assert(effects.textContent.includes('Two-card combos: the list holds both pieces of this combo ' +
             "(Commander Spellbook's two-card combos, list of 2026-10-14)."));
           const item = effects.querySelector('.commander-combos').children[0];
@@ -169,7 +171,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           same(items, ['Elf + Bolt: Infinite damage, Infinite lifegain, …. Needs a payoff. Commander Spellbook',
             'Wurm + Elf: Lock. Commander Spellbook']);
           assert(node.textContent.includes('the list holds both pieces of these 2 combos'));
-          assert.equal(node.querySelector('details').open, true);
+          assert(!node.querySelector('details').open);
+          assert.equal(node.querySelector('.commander-effect-counts').textContent, '2 two-card combos');
         """)
 
     def test_an_unreadable_combo_list_is_not_checked_and_incomplete(self):
@@ -177,12 +180,73 @@ class CommanderReadinessUiTests(unittest.TestCase):
           for (const combos of [{checked:false, reason:'no list'}, undefined]) {
             const node = showReadiness(readinessPage({combos}));
             assert(node.children[1].textContent.startsWith('Bracket checks are incomplete'));
+            assert.equal(node.children[1].querySelector('a').textContent, 'Review bracket findings');
+            assert(!node.querySelector('details').open);
             assert(node.textContent.includes('Two-card combos: not checked (combo list unavailable).'));
             assert(!node.textContent.includes('none found in Commander Spellbook'));
           }
           const note = commanderDataNote({data:{cards_date:'2026-10-14',tags_date:'2026-10-13',combos_date:null,stale:true}});
           assert(note.textContent.includes("Commander Spellbook's two-card combos: date unknown."));
           assert(note.textContent.includes('may be out of date'));
+        """)
+
+    def test_detected_minimum_qualifies_incomplete_or_outdated_evidence(self):
+        self.run_js("""
+          const incomplete = readinessPage({combos:{checked:false}});
+          assert(summaryText(showReadiness(incomplete)).includes('Detected minimumPartly checked'));
+          const proved = readinessPage({minimum:3, game_changers:[{name:'Elf',qty:1}], extra_turns:null});
+          const known = summaryText(showReadiness(proved));
+          assert(known.includes('Detected minimumAt least Bracket 3'));
+          assert(known.includes('Above the declared aim'));
+          const stale = readinessPage();
+          stale.stats.commander.bracket.data.cards_older_than_announcement = true;
+          assert(summaryText(showReadiness(stale)).includes('Commander data may be out of date'));
+          const fresh = showReadiness(readinessPage());
+          assert(!summaryText(fresh).includes('Commander data may be out of date'));
+        """)
+
+    def test_flagged_commander_verdict_opens_and_focuses_the_rules_disclosure(self):
+        self.run_js("""
+          for (const [ok, checked] of [[false, true], [true, false], [true, true]]) {
+            const data = readinessPage();
+            data.stats.curve = {creatures: 0, noncreatures: 0, buckets: []};
+            data.stats.lands = {effective: 34, recommended: 34, band: 1, verdict: 'ok'};
+            Object.assign(data.stats.commander, {ok, checked, size:{cards:99,expected:100,ok}, commanders:['Elf'],
+              eligibility:{ok:true,problems:[]}, singleton:{ok:true,duplicates:[],allowed:[]},
+              identity:{checked:true,ok:true,outside:[]}, colour_identity:'G',
+              legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[]});
+            const section = statsSection(data);
+            main.append(section);
+            const rules = section.querySelector('.commander-rules');
+            const shortcut = buttonText(section.querySelector('.verdict-strip'), 'Deck rules');
+            assert(!rules.open);
+            if (ok && checked) { assert(!shortcut); continue; }
+            assert(shortcut);
+            shortcut.click();
+            assert(rules.open);
+            assert.equal(document.activeElement, rules.querySelector('summary'));
+            assert(rules.scrolled > 0);
+          }
+        """)
+
+    def test_rules_show_the_supported_size_exception_and_construction_notes(self):
+        self.run_js("""
+          const data = readinessPage();
+          const note = 'The deck may include the named off-colour cards.';
+          Object.assign(data.stats.commander, {checked:true, notes:[note],
+            size:{cards:101,expected:100,maximum:null,ok:true,note:'At least 100 cards.'},
+            commanders:['Elf'], eligibility:{ok:true,problems:[]}, singleton:{ok:true,duplicates:[],allowed:[]},
+            identity:{checked:true,ok:true,outside:[],chosen:'R'}, colour_identity:'RG',
+            legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[]});
+          const rules = commanderPanel(data.stats, data.summary);
+          assert(rules.textContent.includes('101 cards'));
+          assert(rules.textContent.includes('At least 100 cards.'));
+          assert(!rules.textContent.includes('101 of 100 cards'));
+          assert(!rules.textContent.includes('every card must be too'));
+          assert(rules.querySelector('[aria-label="red, green"]'));
+          assert(rules.textContent.includes(note));
+          assert(!statsVerdict(data.stats, data.summary).textContent.includes('100 cards, one of each, in colour'));
+          assert(commanderPrintPart(data).some(node => node.textContent.includes(note)));
         """)
 
     def test_the_stats_panel_lists_combos_too(self):
@@ -223,6 +287,18 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(broken.querySelector('.checks').textContent.includes('99 of 100 cards'));
           assert(broken.textContent.includes('Breaks a deck rule'));
           assert(statsVerdict(unknown.stats,unknown.summary).textContent.includes('Broken'));
+          const unchecked = readinessPage();
+          const uncheckedText = 'The chosen companion’s deck-building condition could not be checked.';
+          const unverified = panelFor(unchecked, {checked:false, unchecked:[uncheckedText]});
+          assert(unverified.textContent.includes('could only be checked in part'));
+          assert(unverified.textContent.includes(uncheckedText));
+          assert(statsVerdict(unchecked.stats,unchecked.summary).textContent.includes('Not fully checked'));
+          assert(showReadiness(unchecked).textContent.includes('Deck rules are only partly checked'));
+          assert(!commanderPrintPart(unchecked).some(node => node.textContent.includes('before this list can be played')));
+          assert(commanderPrintPart(unchecked).some(node => node.textContent.includes(uncheckedText)));
+          const withViolation = panelFor(unchecked, {ok:false});
+          assert(withViolation.textContent.includes('Breaks a deck rule'));
+          assert(withViolation.textContent.includes(uncheckedText));
         """)
 
     def test_wizards_latest_announcement_is_shown_and_never_called_current_unless_checked(self):
@@ -308,9 +384,10 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(!summaryText(node).includes('Tutors'));
           const effects = node.querySelector('details');
           assert(effects.textContent.includes('Tutors: Elf, Bolt.'), effects.textContent);
-          assert(effects.textContent.includes("searches for lands only aren't counted, and tutors don't change the bracket"));
+          assert(node.querySelector('.commander-about').textContent.includes("searches for lands only aren't counted, and tutors don't change the bracket"));
           assert(!effects.textContent.includes('Rampant Growth'));
-          assert(!effects.open, 'tutors alone inform; they do not open the disclosure');
+          assert(!effects.open);
+          assert.equal(effects.querySelector('.commander-effect-counts').textContent, '2 tutors');
           let opened;
           openCardViewer = (items, start) => { opened = items.map(i => i.card.name); };
           node.querySelector('[role=button]').click();
@@ -339,6 +416,8 @@ class CommanderReadinessUiTests(unittest.TestCase):
           const line = node.querySelector('.tutor-rules').textContent;
           assert.equal(line, `Wizards' bracket text sets no limit on tutors at Bracket 2. Its update of 2025-10-21 ` +
             `says: “${says}” (Wording read 2026-11-05.)`);
+          assert.equal(node.querySelector('details').querySelector('.tutor-rules'), null);
+          assert(node.querySelector('.commander-about').querySelector('.tutor-rules'));
           assert(!summaryText(node).includes('limit'), 'the lead sentence is unchanged');
           assert(!node.querySelector('details').open);
           const four = readinessPage({tutor_rules:rules}); four.summary.target_bracket = 4;

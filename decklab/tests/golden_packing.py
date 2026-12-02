@@ -116,7 +116,7 @@ def _named(value):
 def _default_box_check(deck):
     """Named physical rows only after both default receipts match the checklist."""
     check, physical = deck.get("box_check"), deck.get("take_apart")
-    if (not isinstance(check, dict) or set(check) - {"resume_key"} not in (BOX_KEYS, BOX_PRINTINGS_KEYS)
+    if (not isinstance(check, dict) or set(check) - {"resume_key", "scan"} not in (BOX_KEYS, BOX_PRINTINGS_KEYS)
             or check.get("printings", {}) != {} or check["checked_on"] is not None
             or check["editable"] is not True or check["why_not"] is not None
             or not _hash(check["expect"]) or not _hash(check["recipe_sha256"])
@@ -126,6 +126,10 @@ def _default_box_check(deck):
             or physical.get("reason") is not None or physical.get("source") not in ("assembled", "built-list")
             or physical.get("sha256") != check["expect"] or physical.get("version") not in ("target", "owned")):
         return None
+    if "scan" in check:
+        scan = check["scan"]
+        if not isinstance(scan, dict) or set(scan) != {"available"} or type(scan["available"]) is not bool:
+            return None
     sections = physical.get("sections")
     if not isinstance(sections, dict) or set(sections) - set(SECTIONS) or not sections.get("Deck"):
         return None

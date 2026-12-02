@@ -13,6 +13,8 @@ and changes any list.
 validated_entry() is the one check of a new entry, shared with the command
 line (python -m decklab.db wishlist ..., decklab/db/wishlist_cli.py).
 """
+from contextlib import nullcontext
+
 from decklab.lib import access, cards, inventory, spaces, state
 from decklab.lib.inventory import paths
 from decklab.lib.state import rules
@@ -20,10 +22,14 @@ from decklab.lib.state import rules
 from . import common, guard, wishlist_short
 from .card_lookup import _card_json, _pickable, _shown_printing
 from .carddata import _INDEX_ERRORS, _require_cards
-from .common import (MAX_BODY, MAX_NAME, NUMBER_RE, SET_RE, _CONTROL_RE, ApiError,
+from .common import (MAX_NAME, NUMBER_RE, SET_RE, _CONTROL_RE, ApiError,
                      _keys, _parse_body, _scrub, _unique)
 from .library import _load_pool
 from .settings import _config_profiles, _require_profile, _writer
+
+
+STOCK_UNAVAILABLE = "Collection counts are unavailable right now."
+MAX_WISHLIST_BODY = 32 * 1024  # fits all character-limited fields even when Unicode is escaped in JSON
 
 
 def _name(value):
@@ -73,8 +79,7 @@ def validated_entry(name, set="", number="", notes="", source="", check_cards=Tr
 def _source_deck(source, inv):
     """{id, title} of the deck a wishlist entry's source names by its old file path
     (magic/decks/<kind>/<slug>.md, magic/people/<id>/decks/...), when that deck is in Deck Lab;
-    None for any other source (a buylist) or a deck that's gone. Deck lists and titles are
-    shown to everyone, so the title says nothing private."""
+    None for another source (such as a buylist) or a deck the viewer cannot see."""
     if not source or inv is None:
         return None
     try:
@@ -111,17 +116,18 @@ def _view(profile_id, entries, warnings):
         ready = False
         warnings.append(f"Card pictures, details and collection counts are unavailable. {error.message}")
     profile = next((p for p in _config_profiles() if p["id"] == profile_id), None)
-    p = _load_pool(warnings, profile["space"] if profile else spaces.HOME) if ready else None
-    try:
-        inv = inventory.current() if any(entry.get("source") for entry in entries) else None
-    except Exception as error:          # the decks can't be read: sources show as written
-        common._log(f"Can't read the decks for wishlist sources: {error}")
-        inv = None
     short_warnings = []
-    short = _short(profile, entries, p, short_warnings) if ready else None
+    with nullcontext() if inventory.is_pinned() else inventory.pinned():
+        p = _supply(profile, warnings) if ready and entries else None
+        try:
+            inv = inventory.current() if any(entry.get("source") for entry in entries) else None
+        except Exception as error:          # the decks can't be read: sources show as written
+            common._log(f"Can't read the decks for wishlist sources: {error}")
+            inv = None
+        short = _short(profile, entries, p, short_warnings) if p is not None else None
     out = []
     for entry in entries:
-        item = dict(entry, card=None, have={"owned": None, "on_the_way": None},
+        item = dict(entry, expect=rules.wishlist_expect(entry), card=None, have={"owned": None, "on_the_way": None},
                     source_deck=_source_deck(entry.get("source"), inv), short_in=None)
         if ready:
             try:
@@ -133,9 +139,10 @@ def _view(profile_id, entries, warnings):
                     shown = None
                     if entry["set"]:
                         printed = cards.printing_card(entry["set"], entry["number"])
-                        if printed and printed["name"] == card["name"]:
+                        saved_printing = cards.printing(entry["set"], entry["number"])
+                        if printed and printed["name"] == card["name"] and _pickable(saved_printing):
                             card = printed
-                            shown = cards.printing(entry["set"], entry["number"])
+                            shown = saved_printing
                         else:
                             warnings.append(f"The saved printing for {entry['name']} is unavailable; showing another.")
                     item["card"] = _card_json(card, shown or _shown_printing(card))
@@ -153,6 +160,22 @@ def _view(profile_id, entries, warnings):
             "short_warnings": _unique(short_warnings)}
 
 
+def _supply(profile, warnings):
+    """Use current readable inventory for availability, independent of the saved entries."""
+    space = profile.get("space") if profile else None
+    if not space or not guard.sees_inventory(space, profile):
+        return None
+    try:
+        supply = _load_pool(warnings, space)
+    except inventory.Unavailable:
+        warnings.append(STOCK_UNAVAILABLE)
+        return None
+    if inventory.pinned_stale() or supply is not None and supply.space != space:
+        warnings.append(STOCK_UNAVAILABLE)
+        return None
+    return supply
+
+
 def _short(profile, entries, p, warnings):
     """wishlist_short.short_decks for the entries' exact names, worked out for the list's owner;
     None (nothing said) when it can't be."""
@@ -160,7 +183,8 @@ def _short(profile, entries, p, warnings):
         names = {exact for exact in (cards.resolve(entry["name"]) for entry in entries) if exact}
         return wishlist_short.short_decks(profile, names, p, warnings)
     except inventory.Unavailable:
-        raise
+        warnings.append(wishlist_short.UNCOUNTED)
+        return None
     except Exception as error:  # noqa: BLE001 - the list and its counts stay available
         common._log(f"Wishlist: the decks short of its cards couldn't be worked out: {error}")
         warnings.append(wishlist_short.UNCOUNTED)
@@ -186,10 +210,11 @@ def change_wishlist(profile_id, body):
     "source"?, "at"?} (notes and source put back what a Remove took, and at,
     the index it had, puts it back there, for its Undo; the end without), {"action": "remove", "name"} or {"action": "set", "name",
     "notes"?, "source"?, "set"?, "number"?} (the given fields of a listed
-    card; set and number go together, both "" for no printing). The permission is
+    card; set and number go together, both "" for no printing). Set and remove accept
+    "expect", the saved card's token as shown in the list. The permission is
     checked before the id is looked up, so a profile that doesn't exist is refused as
     someone else's is (E10-S38)."""
-    data = _parse_body(body, MAX_BODY)
+    data = _parse_body(body, MAX_WISHLIST_BODY)
     profile = _writer(data)
     guard.require(profile, "wishlist.edit", profile_id)
     if profile["id"] != profile_id:
@@ -198,17 +223,20 @@ def change_wishlist(profile_id, body):
     action = data.get("action")
     if action not in ("add", "remove", "set"):
         raise ApiError(400, "action must be add, remove or set")
-    optional = {"add": ("set", "number", "notes", "source", "at"), "remove": (),
-                "set": ("set", "number", "notes", "source")}[action]
+    optional = {"add": ("set", "number", "notes", "source", "at"), "remove": ("expect",),
+                "set": ("set", "number", "notes", "source", "expect")}[action]
     _keys(data, ("profile", "action", "name"), optional)
     name = _name(data["name"])
+    expect = data.get("expect")
+    if "expect" in data and (not isinstance(expect, str) or not common._SHA_RE.fullmatch(expect)):
+        raise ApiError(400, "Give the wishlist card's saved revision before changing it.")
     for key in ("notes", "source"):
         if key in data and not isinstance(data[key], str):
             raise ApiError(400, f"{key} must be text")
     actor = state.Actor(profile["id"], profile["name"], "tunnel" if access.current() is not None else "home")
     store = state.store()
     if action == "set":
-        return _set_entry(profile, profile_id, name, data, actor, store)
+        return _set_entry(profile, profile_id, name, data, actor, store, expect)
     if action == "add":
         at = data.get("at")
         if at is not None and (isinstance(at, bool) or not isinstance(at, int) or not 0 <= at <= rules.MAX_ENTRIES):
@@ -225,23 +253,26 @@ def change_wishlist(profile_id, body):
             i = rules.find(saved, name)
             shown = saved[i]["name"] if i is not None else name
             changed, entries = store.wishlist_remove(profile_id, name, actor,
-                                                     f"Remove {shown} from {profile['name']}'s wishlist")
+                                                     f"Remove {shown} from {profile['name']}'s wishlist", expect=expect)
     return dict(_view(profile_id, entries, []), saved=True, changed=changed)
 
 
-def _set_entry(profile, profile_id, name, data, actor, store):
+def _set_entry(profile, profile_id, name, data, actor, store, expect):
     """change_wishlist's "set": the notes, source or printing of a listed card (the store's
     wishlist_set, one audited change). A printing must be one of that card's paper printings
     (validated_entry's check); 404 for a card that isn't on the list."""
     with common.state_errors():
         saved = store.wishlist(profile_id)
-    i = rules.find(saved, name)
+        i = rules.find(saved, name)
+        rules.check_wishlist_expect(saved[i] if i is not None else None, expect)
     if i is None:
         raise ApiError(404, f"{name} isn't on {profile['name']}'s wishlist")
     current = saved[i]
     fields = {}
     if "set" in data or "number" in data:
-        set_code, number = _printing(data.get("set", ""), data.get("number", ""))
+        if "set" not in data or "number" not in data:
+            raise ApiError(400, "Give both set and number to change a printing")
+        set_code, number = _printing(data["set"], data["number"])
         if set_code:
             validated_entry(current["name"], set_code, number)       # that card's paper printing
         fields.update(set=set_code, number=number)
@@ -252,5 +283,6 @@ def _set_entry(profile, profile_id, name, data, actor, store):
         raise ApiError(400, "Give notes, source or a printing to change")
     with common.state_errors():
         changed, entries = store.wishlist_set(profile_id, current["name"], actor,
-                                              f"Change {current['name']} on {profile['name']}'s wishlist", **fields)
+                                              f"Change {current['name']} on {profile['name']}'s wishlist", expect=expect,
+                                              **fields)
     return dict(_view(profile_id, entries, []), saved=True, changed=changed)

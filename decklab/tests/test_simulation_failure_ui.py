@@ -38,7 +38,7 @@ SETUP = PAGE + """
     const data={summary:{id:deck.id,title:deck.title,kind:'commander',trial:'precon-fixture'},version:'target'};
     const section=gauntletSection(data);
     main.append(section);await settle();
-    const playText='Play them';
+    const playText='Start benchmark';
     const play=buttonText(section,playText);assert(play&&!play.disabled);
     assert.equal(calls.length,1);assert.equal(writes.length,0);
     play.click();await settle();

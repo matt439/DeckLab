@@ -23,11 +23,13 @@ or writes the inventory, a decklist or a table.
 import re
 
 from decklab.lib import cards
+from decklab.lib.decks import is_basic_land
 
 NOTE = ("Read from the cards' rules text, types and keywords, so it's approximate: a card may only "
         "check for a counter, or put it on an opponent's permanent. Whether your dice and counters cover "
         "them is approximate too (a die or a counter with no kind stands for any kind), and Deck Lab never "
         "says how many a game needs.")
+NEEDS_INCOMPLETE = "Some cards couldn't be checked, so their counter and dice needs are incomplete."
 GROUPS = ("permanent", "player", "die")         # also the order shown
 PLAYER_KINDS = frozenset({"poison", "energy", "experience", "rad", "ticket"})
 
@@ -109,12 +111,17 @@ def card_kinds(card):
 
 def deck_counters(played):
     """{needs: [{key, name, group, made_by: [{name, quantity, section}], sideboard_only}], note} for
-    played, [(card name, quantity, section)] of a decklist's cards in the card index. key is the kind
-    ("+1/+1", "loyalty", "d20"); needs are in GROUPS' order, then by name."""
+    played, [(card name, quantity, section)] of a decklist's cards. key is the kind
+    ("+1/+1", "loyalty", "d20"); needs are in GROUPS' order, then by name. Adds incomplete=True
+    if a nonbasic card cannot be checked against the card index."""
     needs = {}
+    incomplete = False
     for name, quantity, section in played:
+        if is_basic_land(name):
+            continue
         card = cards.card(name)
         if card is None:
+            incomplete = True
             continue
         for kind in card_kinds(card):
             need = needs.setdefault(kind, {"key": kind, "name": _kind_name(kind), "group": _group(kind),
@@ -130,4 +137,4 @@ def deck_counters(played):
         need["sideboard_only"] = all(m["section"] == "Sideboard" for m in need["made_by"])
     out.sort(key=lambda n: (GROUPS.index(n["group"]), n["key"][:1] not in "+-",
                             int(n["key"][1:]) if n["group"] == "die" else 0, cards.fold(n["name"])))
-    return {"needs": out, "note": NOTE}
+    return {"needs": out, "note": NOTE, **({"incomplete": True} if incomplete else {})}

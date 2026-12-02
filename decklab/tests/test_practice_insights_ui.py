@@ -63,7 +63,7 @@ class PracticeInsightUiTests(unittest.TestCase):
             let draws = 0;
             drawPractice = (body, value) => { draws++; body.textContent = value.games + ' games'; };
             api = () => { throw Error('A saved opening result never needs another request'); };
-            clear(main).append(statsSection(page, [practiceSection(page)]));
+            clear(main).append(statsSection(page, {opening: practiceSection(page)}));
             const fold = main.querySelector('#sec-practice');
             assert(!fold.open);
             assert.equal(draws, 0);
@@ -72,6 +72,28 @@ class PracticeInsightUiTests(unittest.TestCase):
             assert(fold.textContent.includes('20 games'));
             fold.open = false; fold.fire('toggle'); openModel(fold);
             assert.equal(draws, 1);
+          }
+        ''')
+
+    def test_short_list_opens_the_editor_only_for_an_editable_deck(self):
+        self.run_js(r'''
+          const reply = {status: 'error', error: 'The simulation needs at least 8 cards.', retryable: false};
+          for (const loadedWithDeck of [true, false]) {
+            for (const editable of [true, false]) {
+              const page = makePage();
+              state.may = {deck_spaces: editable ? ['home'] : ['user2']};
+              page.practice = loadedWithDeck ? reply : null;
+              api = async () => reply;
+              const fold = practiceSection(page); clear(main).append(fold);
+              openModel(fold); await flush();
+              assert(fold.textContent.includes('at least 8 cards'));
+              assert(!buttonText(fold, 'Try again'));
+              const edit = fold.querySelector('a');
+              if (editable) {
+                assert.equal(edit.textContent, 'Edit cards');
+                assert.equal(edit.getAttribute('href'), editHref(page.summary.id, page.version));
+              } else assert.equal(edit, null);
+            }
           }
         ''')
 

@@ -104,9 +104,11 @@ class TokensUiTests(unittest.TestCase):
           const view = drawTokens(tokensData, routeToken);
           const sections = Array.from(view.root.children);
           assert(sections.indexOf(view.tools) < sections.indexOf(view.lists));
-          assert(sections.indexOf(view.lists) < sections.indexOf(view.panels));
+          assert(sections.indexOf(view.panels) < sections.indexOf(view.lists));
+          assert.equal(view.panels.querySelector('.tok-missing').getAttribute('open'), null);
+          assert.equal(view.panels.querySelector('.tok-incoming').getAttribute('open'), null);
           const text = main.textContent;
-          for (const words of ['Tokens', 'Add a token card', "Tokens your decks make that you don't have",
+          for (const words of ['Tokens', 'Add a token card', 'Tokens still needed (2)',
                                'Missing (1)', 'On the way (1)',
                                'Raccoon', 'Finneas Rabbits', 'Axe', '5 on the way', '17 cards', 'order 2026-10-07-shop-a',
                                'Receive this order', '×8', 'Gandalf and the Valley', 'To check (2)',
@@ -349,6 +351,137 @@ class TokensUiTests(unittest.TestCase):
           assert(main.textContent.includes('Already removed.'));
         """)
 
+    def test_token_editor_duplicate_choice_keeps_submitted_values_and_stays_open_while_saving(self):
+        self.run_js(self.TOKENS + """
+          clear(main);
+          drawTokens(tokensData, routeToken);
+          button(main, 'Add a token card').click();
+          const sheet = sheets()[0];
+          const input = (key) => sheet.querySelectorAll('input').find(i => i.id && i.id.startsWith('tok-' + key + '-'));
+          const writes = [];
+          let reply;
+          apiWrite = (path, body) => {
+            writes.push(body);
+            if (writes.length === 1) {
+              return Promise.reject(new ApiError(409, 'That card is already listed.',
+                {same_row: {index: 0, row: tokBase(zombie), separate_allowed: true}}));
+            }
+            return new Promise(resolve => { reply = resolve; });
+          };
+          input('front').value = 'Zombie';
+          input('back').value = 'Zombie Knight';
+          input('quantity').value = '2';
+          button(sheet, 'Save').click(); await settle();
+          const merge = button(sheet, 'Add 2 to that card');
+          assert(document.activeElement === merge, 'Focus should move to the reviewed merge');
+          merge.click(); merge.click();
+          assert.equal(writes.length, 2, 'Only one reviewed merge can be pending');
+          assert.equal(input('quantity').disabled, true);
+          labelled(sheet, 'Close').click();
+          assert(sheets()[0] === sheet, 'Dismissing must not interrupt the pending save');
+          reply({saved:true, index:0, data:tokensData, warnings:[]}); await settle();
+          assert.equal(sheets().length, 0);
+          assert.equal(writes[1].row.quantity, 10);
+        """)
+
+    def test_token_editor_checks_incomplete_reply_before_retrying_an_add(self):
+        self.run_js(self.TOKENS + """
+          for (const changed of [false, true]) {
+            clear(main);
+            drawTokens(tokensData, routeToken);
+            button(main, 'Add a token card').click();
+            const sheet = sheets()[0];
+            sheet.querySelectorAll('input').find(i => i.id && i.id.startsWith('tok-front-')).value = 'Spirit';
+            const writes = [], reads = [];
+            const committed = row(3, 'Spirit', '', 1);
+            const latest = changed ? {...tokensData, sha256:'b'.repeat(64), rows:[...tokensData.rows, committed]}
+              : tokensData;
+            apiWrite = async (path, body) => {
+              writes.push(body);
+              return writes.length === 1 ? {index:3} : {saved:true, index:3, data:latest, warnings:[]};
+            };
+            button(sheet, 'Save').click(); await settle();
+            assert(sheets().includes(sheet), 'Incomplete acknowledgement should keep the editor open');
+            assert(sheet.textContent.includes('could not be confirmed'));
+            assert(!button(sheet, 'Save'));
+            api = async () => ({...tokensData, inventory_stale: 'Last recorded list'});
+            button(sheet, 'Check the tokens list').click(); await settle();
+            assert(sheet.textContent.includes("couldn't be checked"));
+            assert(!button(sheet, 'Retry this save'));
+            api = async (path, opts) => {
+              reads.push([path, opts]); return latest;
+            };
+            button(sheet, 'Check the tokens list').click(); await settle();
+            same(reads, [['/api/tokens', {wakeHop:false, cache:'no-store'}]]);
+            assert.equal(writes.length, 1, 'Checking inventory never writes');
+            if (changed) {
+              assert(!button(sheet, 'Retry this save'));
+              button(sheet, 'Open current tokens').click(); await settle();
+              assert.equal(writes.length, 1);
+              assert(main.textContent.includes('Spirit'));
+            } else {
+              assert(sheet.textContent.includes('unchanged'));
+              button(sheet, 'Retry this save').click(); await settle();
+              assert.equal(writes.length, 2);
+              same(writes[1], writes[0]);
+            }
+            assert.equal(sheets().length, 0);
+          }
+        """)
+
+    def test_token_editor_never_posts_a_draft_after_its_profile_changes(self):
+        self.run_js(self.TOKENS + """
+          let reply;
+          const writes = [];
+          api = () => new Promise(resolve => { reply = resolve; });
+          apiWrite = async (path, body) => { writes.push(body); return {saved:true}; };
+          const edit = openTokenSheet({space:'home'});
+          const sheet = sheets()[0];
+          sheet.querySelectorAll('input').find(i => i.id && i.id.startsWith('tok-front-')).value = 'Spirit';
+          button(sheet, 'Save').click(); await settle();
+          colCloseSheets();
+          state.profile = {id:'user2', name:'User2'};
+          reply(tokensData); await settle();
+          assert.equal(writes.length, 0, 'A pending list read must never submit for the next profile');
+          assert.equal(edit.closed, true);
+          assert.equal(sheets().length, 0);
+        """)
+
+    def test_token_editor_does_not_link_to_a_withheld_holder_or_claim_unverified_use_is_empty(self):
+        self.run_js(self.TOKENS + """
+          const held = {...zombie, uses: [
+            {deck: null, title: 'A private deck', token: 'Zombie', side: 'front', state: 'ready'},
+            {deck: 'commander/gandalf', title: 'Gandalf', token:'Zombie', side: 'front', state: 'ready'}
+          ]};
+          const edit = openTokenSheet({ row: held, usesComplete: false });
+          const uses = edit.body.querySelector('.tok-sheet-uses');
+          assert(uses.textContent.includes('A private deck'));
+          same(uses.querySelectorAll('a').map(link => link.textContent), ['Gandalf']);
+          assert(uses.textContent.includes('may be incomplete'));
+          edit.close();
+          const unchecked = openTokenSheet({ row: {...zombie, uses: []}, usesComplete: false });
+          assert(unchecked.body.textContent.includes("Deck use couldn't be checked"));
+          assert(!unchecked.body.textContent.includes('Not used by a deck'));
+          unchecked.close();
+        """)
+
+    def test_token_editor_unticking_single_sided_restores_the_unsaved_back(self):
+        self.run_js(self.TOKENS + """
+          const pairing = {...zombie, back_details:'2/2; black', back_collector_number:'27'};
+          const edit = openTokenSheet({row:pairing});
+          const input = key => edit.body.querySelectorAll('input').find(i => i.id?.startsWith('tok-'+key+'-'));
+          const back = ['back', 'back_details', 'back_collector_number'].map(input);
+          const single = input('single');
+          single.checked = true; single.fire('change');
+          same(back.map(i => [i.value, i.disabled]), [['',true],['',true],['',true]]);
+          const swap = button(edit.body, 'Swap front and back');
+          swap.click();
+          assert.equal(input('front').value, 'Zombie');
+          single.checked = false; single.fire('change');
+          same(back.map(i => [i.value, i.disabled]), [['Zombie Knight',false],['2/2; black',false],['27',false]]);
+          edit.close();
+        """)
+
     def test_token_conflict_on_a_row_someone_else_changed(self):
         # Review findings 4/9 and 8: a row edited meanwhile (no exact match in the latest list) is found
         # again and rebased onto, never treated as removed or turned into an add.
@@ -405,9 +538,9 @@ class TokensUiTests(unittest.TestCase):
           sheet.querySelector('[data-action="save"]').click(); await settle();
           assert(sheet.textContent.includes("can't be told for sure"));
           same(sheet.querySelectorAll('button').map(b => b.textContent).filter(t => t !== '×'), ['Discard my changes']);
-          // The server's base_state and current pick the changed row.
+          // An older server may suggest one candidate without proving which physical row changed.
           assert.equal(tokLocate([zombie7, {...zombie, quantity: 5}], tokBase(zombie),
-            {base_state: 'changed', current: {index: 0, row: tokBase(zombie7)}}, [zombie]).row, zombie7);
+            {base_state: 'changed', current: {index: 0, row: tokBase(zombie7)}}, [zombie]).state, 'unsure');
           // tokLocate on its own: same, changed, unsure, gone, and "changed" with nothing found is never gone.
           assert.equal(tokLocate([zombie], tokBase(zombie), null, null).state, 'same');
           assert.equal(tokLocate([zombie7], tokBase(zombie), {reason: 'deleted'}, [zombie]).state, 'changed');
@@ -670,11 +803,11 @@ class TokensUiTests(unittest.TestCase):
           const theirs = need('Spirit', 'ready', 'Have it: 1 card', {side: 'opponent', cards: [card('Spirit', '', 1, 'front', 'exact')]});
           const maybe = need('Insect', 'ready', 'Have it: 1 card', {side: 'either', cards: [card('Insect', '', 1, 'front', 'exact')]});
           const gone = need('Clue', 'none', 'None owned', {side: 'opponent'});
-          const hint = 'Anything will do: a spare token, a die or a scrap of paper.';
+          const hint = 'Bring the token cards you want to use. Markers work too.';
           const items = assemblyTokenItems({needs: [maybe, needs[4], theirs, gone]});
           same(items.map(item => item.caption), ['Grab Insect ×1 for Insect', 'Grab Zombie / Zombie Knight ×8 (Zombie side only, can be sleeved) for Zombie',
                                                  'For your opponent: Grab Spirit ×1 for Spirit',
-                                                 `For your opponent: No Clue token. ${hint}`]);
+                                                 'For your opponent: No Clue token card is available to pack.']);
           const parts = assemblyTokenTasks({needs: [theirs, gone, maybe, needs[4]]});
           assert.equal(parts[0].textContent, hint);
           same(parts[1].querySelectorAll('.card-tile-name').map(n => n.textContent), ['Insect', 'Zombie']);
@@ -759,7 +892,9 @@ class TokensUiTests(unittest.TestCase):
           assert(merged.textContent.includes('Grab Zombie ×8'));
           assert.equal(merged.querySelector('.token-row-count').textContent, 'Packed 4');
           const sent = [];
-          apiWrite = async (path, body) => { sent.push([path, body]); return {saved: true}; };
+          apiWrite = async (path, body) => { sent.push([path, body]); return {
+            saved: true, id: 'casual/zed', revision: 2, token_cards: '3 Zombie // Zombie Knight'
+          }; };
           route = () => {};
           button(section, 'Change packed token cards…').click();
           const sheet = sheets()[sheets().length - 1];
@@ -898,11 +1033,12 @@ class TokensUiTests(unittest.TestCase):
             decks:[deck('casual/a','Otters',deckTokensResult), deck('casual/b','Gandalf',null),
                    deck('casual/c','Other',{unavailable:'Token data is being rebuilt; refresh in a minute.'})]},routeToken);
           const text = main.textContent;
-          for (const words of ['Tokens (optional)', 'Anything will do: a spare token, a die or a scrap of paper.',
+          for (const words of ['Tokens (optional)', 'Bring the token cards you want to use. Markers work too.',
                                'Check by hand (2 cards)', 'Gandalf, Westward Voyager, Elrond',
                                'Token data is being rebuilt', 'Shared tokens', 'Both decks can use these cards.',
-                               'Zombie / Zombie Knight ×8: Otters, Gandalf',
-                               'All your token cards (1)', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
+                               'Zombie / Zombie Knight · 8 copies recorded', 'Otters · front: Zombie',
+                               'Gandalf · back: Zombie Knight',
+                               'Token collection', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
             assert(text.includes(words), words);
           }
           // The long words are the viewer's, never the tile's.
@@ -913,7 +1049,7 @@ class TokensUiTests(unittest.TestCase):
           for (const words of ['Grab Zombie / Zombie Knight ×8 (Zombie side only, can be sleeved) for Zombie',
                                'Grab Elf Warrior / Cat ×1 (Cat side only, can be sleeved) for Cat (details not recorded)',
                                "Stand-in for Insect: Insect / Goblin ×1 (your card says no deathtouch; Hornet Queen's Insect has deathtouch; Insect side only, can be sleeved; tell your opponent)",
-                               'No Raccoon token. Anything will do: a spare token, a die or a scrap of paper.',
+                               'No Raccoon token card is available to pack.',
                                'No Fish token yet: 2 on the way']) {
             assert(captions.includes(words), words);
           }

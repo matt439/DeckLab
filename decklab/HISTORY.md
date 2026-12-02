@@ -1,5 +1,207 @@
 # Deck Lab: history
 
+## Branch review fixes (2026-12-03)
+
+A public deck reader gets a general warning when archived deck text cannot be read. The owning collection can still see the diagnostic. Draft recovery checks that the signed-in account matches the account that opened Help, and History can replace an unreadable device draft after the collector confirms.
+
+Receipt drafts keep the arrival date originally selected. An interrupted order edit needs a fresh order read before Deck Lab confirms its outcome. Box-review links follow deck renames, and a box correction checks for conflicting printing records during preview. Card search labels estimated availability, and the editor loads the selected printing’s rules and artwork together.
+
+New Forge benchmark and paired-test samples identify the opponents and exact lists reviewed before starting. After a catalogue rebuild, historical results count only opponents whose original lists can be verified. Commander mana-source checks use the commander's chosen colour, and casual deck analysis keeps confirmed rule failures visible when another card is unrecognised.
+
+The four guarded Windows fixture shards passed 13,303 tests and skipped 1,143. Eleven strict-console Chromium suites passed on the same application source using disposable fixtures.
+
+## Review exports, printing and older records (2026-12-03)
+
+**Export & print** keeps the latest copy request and closes with its deck view. It keeps success and recovery messages alongside the controls. If the clipboard is unavailable, the selected fallback keeps the requested categories and printing marks. Failed downloads clean up temporary resources and leave the sheet available to try again.
+
+Missing-card proxies use the active Planned list, apply the Cards section order to shared copies, and check that the viewer can still read the confirmed shortage. Unavailable art falls back to the ordinary image and then to the correct card face’s text at card size. Closing the export sheet cancels an unfinished print. Box labels keep readable colour codes when symbol images fail.
+
+**History** distinguishes earlier revisions and offers **View saved history** when a visible deck’s current list cannot be read and its history is available. Earlier lists and archive notes stay readable when the current list is absent. Older Alternative notes stay with the archive, and detailed diagnostics for unreadable raw records stay within the owning collection. [Export and older lists](design/feature-inventory.md#checking-comparing-and-exporting-lists)
+
+**Download game history** keeps focus during the read and allows a retry. It orders games and plans by their actual timestamps while preserving the recorded dates and offsets. A historical game or plan can still be exported when an opponent’s collection is removed from configuration, with that opponent’s list hidden. [Download game history](README.md#download-game-history)
+
+Strict-console Chromium passed **deck-evaluation** and **draft-recovery** from the same source with complete cleanup. It recovered the selected categorized text after a clipboard refusal, checked the downloaded plain list and offline play sheet, and verified seven 63 × 88 mm text proxies after image failures. The saved-history walkthrough recovered the earlier list after one expected Cards error. The Help download retried a malformed reply and verified different archived records for the household and a participant. Receipts are `data/ui-review/20261202T201420Z-e9a0b054` and `data/ui-review/20261202T201420Z-21da820f`. Native printing and the household device and assistive-technology checks remain open. [Household and live acceptance](../TODO.md#now)
+
+The final guarded run completed 694 tests with 11 skips. A second guarded run refreshed the affected fixtures for workflows 2–9 and completed 1,910 tests with 44 skips. Both runs used the same Git configuration for the runner and its child processes and finished without failures.
+
+## Review four-player pods and XMage cross-checks (2026-12-03)
+
+The Commander **Four-player and XMage tests** panel reopens at its saved address. Opening the panel leaves both tools idle until selected. Pod reviews check all four frozen lists and the remaining games before enabling **Start**. An uncertain start keeps the chosen setup and refreshes the exact reviewed pod. Polling shows the final checkpoint when a run finishes. A failed engine setup appears as a failed attempt, and a pod stopped before its first game can still be reviewed for a restart.
+
+The XMage comparison checks the chosen pair and its saved lists. After an uncertain start, **Refresh check** looks for that pair. **Stop check** stays tied to the same run while its progress updates. Each engine keeps its own completed games and failure reasons, including if readiness changes during play. An unavailable or unreadable receipt is reported without substituting the previous attempt. [Published precon pods](README.md#four-player-commander-pods) · [XMage comparison](design/cross-simulator.md)
+
+Strict-console Chromium passed 13 **forge-pods** and 18 **crosscheck** cases from the same source with complete cleanup. Both recovered a start through a read after one original write. The published-precon case checked the sources and time estimate, then stopped the run and confirmed its partial results. The Commander comparison reopened from the saved panel address, kept Stop active across a progress update, and showed separate scores. Simulator replies were intercepted in the browser, and the local engine code was verified with guarded fixtures. Receipts are `data/ui-review/20261202T195248Z-207aae07` and `data/ui-review/20261202T195248Z-75262776`. Household Safari and touch acceptance, the published-precon run on installed Forge, and the corrected installed XMage bridge remain open.
+
+The broad guarded run completed 2,025 tests with 37 skips. A stale coordinator fixture now checks the submission's Stop handle, and a stale card-viewer fixture now checks the existing Home and End behaviour in the reading panes. The successful Windows run preserved the inherited Git configuration for child processes when test cleanup would otherwise drop its empty values.
+
+## Review selective sharing and Activity Undo (2026-12-03)
+
+**Who sees what** checks the active profile on its read, preview and save replies. A preview with unreadable records reports unavailable counts. The confirmation stays with the switch and closes on navigation or profile changes. **Check saved sharing** verifies the current setting after an unconfirmed save.
+
+Activity ignores superseded reads, preserves filter focus and loads older changes without repeating rows. Undo cancels a dismissed preview read and keeps its sheet open while saving. The server requires current inventory for a collection Undo and confirms the saved rows and locations before reporting success. Other supported undo families check the matching source and receipt. A new reversal leaves the original audit entry available. [Sharing and Activity walkthrough](design/feature-inventory.md#sharing-personal-spaces-and-changes)
+
+Strict-console Chromium passed all 111 **families** cases and 13 **collection-undo** cases from the same source with complete cleanup. The disposable fixture saved sharing changes, and a second profile gained read-only access and lost it again. The in-memory Undo walkthrough kept its sheet open through Escape during Save and showed the reversal beside the original Activity entry. The guarded run completed 1,658 tests with 36 skips and no failures. The first disposable PostgreSQL 18 run passed 96 of 97 Undo tests. The remaining case passed with 21 related tests after its setup supplied a valid purchase state, exercising the transaction rollback and saved inverse. Both temporary clusters were removed. Browser receipts are `data/ui-review/20261202T193750Z-8d584e1d` and `data/ui-review/20261202T193750Z-c788daa9`. Native Safari, touch and VoiceOver checks on household devices remain open.
+
+## Review checklists for partially recorded collections (2026-12-03)
+
+Shopping uses the selected deck's readable Planned list for its checklist picker, including cards already covered by the collection. **Check copies at home** remains available when the buying calculation cannot count a list. A linked checklist follows the canonical deck through a rename and verifies the deck's identity with the stored checklist.
+
+Checklist saves check the profile, requested deck and revision. After an unconfirmed save, **Check saved checklist** checks the recorded choices and offers a retry when the original revision still matches. A newer checklist can be loaded explicitly. Standalone and linked lists remain private to the chosen profile. [Check copies at home](design/feature-inventory.md#check-copies-at-home)
+
+Strict-console Chromium passed **buying-list** with complete cleanup. The browser recovered a saved **Set aside** choice after one write, reopened the separate deck checklist, verified privacy between two home profiles, and used both standalone and deck-linked checklists while counting was unavailable. Guarded fixtures passed 745 tests with 110 skips. The focused store suite passed 15 tests against an isolated PostgreSQL 18 cluster, including eight database integration cases. The browser receipt is `data/ui-review/20261202T192736Z-d3caac6e`. The household trial during a physical deck change remains open. [Workflow 15](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Review deck history, drafts and private wishlists (2026-12-03)
+
+**View saved list** verifies the deck and revision before showing the earlier printing, finish and quantity. History identifies redistribution between printings even when the combined quantity stays the same. Opening an earlier revision is one draft edit that Undo can reverse. A newer draft saved in another tab stays available when the replacement prompt is open.
+
+Kept draft saves verify the profile and saved revision, and checking the current draft resolves unconfirmed saves. Draft recovery binds downloads to the profile, draft slot and deck lineage. Help can still export a recoverable payload that needs manual review before it can open in the editor.
+
+Wishlist edits check the reviewed entry to catch changes from another tab. An unconfirmed edit or conflict offers **Check current wishlist** before another attempt, and Undo and private notices are scoped to the account session. Saved notes remain available when collection counts are unknown. The editor uses verified printing finishes and evaluates wishlist suggestions against the current draft commander. [History, draft and wishlist walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **draft-recovery**, **deck-evaluation** and the standalone **wishlist-checks** suite from the same source with complete cleanup. The browser restored a prior printing and quantity as a draft and undid it. It recovered local and kept drafts with profile isolation, and recovered a committed wishlist edit after one write. The read-only **capture** smoke check also passed. Guarded fixtures passed 731 tests with 14 skips, and all 11 inventory contract checks passed. Receipts are `data/ui-review/20261202T192013Z-bd34d419`, `data/ui-review/20261202T192013Z-db402e1a`, `data/ui-review/20261202T192013Z-d916871e` and `data/ui-review/20261202T192034Z-f8de3f2e`. Household device and cross-device usability checks remain open.
+
+## Review commander and published-precon discovery (2026-12-03)
+
+The commander and precon rankings keep physical stock and incoming copies separate when a box reservation exceeds recorded stock. Incomplete, estimated or cached evidence qualifies the coverage. The commander search folds accents and can find an eligible named partner beyond the browse shortlist. Pregame colour choices have their own note. Precon details show matching copies held elsewhere without identifying hidden holders, and complete published lists rank ahead of partial ones.
+
+Changing a filter or leaving a detail cancels its old read. On return the ranking restores the selected result's focus. Both pickers verify that replies belong to the current collection and selection. Deck Lab validates the complete published list before using it in a draft or creating an idea. If precon idea creation cannot be confirmed, **Check saved idea** looks for the requested deck before offering another attempt. [Discovery walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **deck-evaluation** and **precon-ideas** from the same source with complete cleanup. The browser started a commander idea and a published-precon idea in both disposable collections and verified each collection's original stock. The home precon flow recovered its saved idea after the fixture withheld confirmation and counted one write. Guarded fixtures passed 549 tests with six skips. Receipts are `data/ui-review/20261202T190719Z-b294f825` and `data/ui-review/20261202T190719Z-69caca13`. Household touch and VoiceOver checks remain open.
+
+## Review physical tokens and take-along kit (2026-12-03)
+
+Tokens search and editing identify the physical pairing. A stand-in stays labeled when a deck uses it, and same-named pairs distinguish the recorded printing. Unknown token backs stay separate from verified single sides when received. Scan review confirms uncertain faces and preserves the batch and its quantity when a save cannot be confirmed.
+
+Packing reserves exact printings before assigning copies to older name-only entries. A packed-token edit checks the reviewed inventory inside the deck write, and the deck shows each saved line's own allocation. Shared-token guidance identifies the faces each deck uses and distinguishes already packed cards from missing ones. Incomplete records are called out, with private holders and their warnings kept private.
+
+Dice and counter edits use the saved list revision. An interrupted response asks the collector to check the current list. Unknown quantities and incomplete counter coverage are labeled, and the take-along list keeps the recorded physical token card and counter reminders together. [Tokens and counters guide](README.md#tokens)
+
+Strict-console Chromium passed 110 **families** and 31 **assembly-counters** cases with complete cleanup. The browser found one physical Dog / Beast card by either face and verified personal collection isolation. A separate case recovered a saved counter after a missing confirmation and read one packed Dog / Beast and four +1/+1 counters in the built deck’s take-along list. The families receipt records 18 expected native diagnostics for its injected 503 responses. Guarded fixtures passed 1,080 tests with 19 skips, and all 11 inventory contract cases passed. Receipts are `data/ui-review/20261202T185619Z-4fd41393` and `data/ui-review/20261202T185619Z-ff117660`. Physical token photography, household touch and native printing remain open. [Workflow 12](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Review card search, printings and rulings (2026-12-03)
+
+Global search waits for text composition to finish, clears obsolete results on navigation or lock, and keeps an interrupted search retryable. A late **See all** response yields when the user opens a specific result. Closing the card viewer returns keyboard focus to its search result.
+
+**Rulings** uses the displayed printing, including same-name variants with distinct Oracle identities. Rulings and copy details can be retried in place. The viewer identifies cached or estimated counts and distinguishes unknown locations from blank ones. Long deck-use text scrolls separately at enlarged text sizes. Flip keeps open details and their scroll position, and arrow navigation and image retries preserve keyboard focus.
+
+The printing shortlist keeps all eligible finishes together. **Find printing** uses set and collector number to reach an edition outside that shortlist. The picker stays open when a read fails and can show printings when collection counts are unavailable. [Card lookup and viewing](design/feature-inventory.md#find-and-inspect-a-card-from-anywhere)
+
+Strict-console Chromium passed 60 **shell-layout** and 27 **card-viewer-details** cases with complete cleanup. Browser checks confirmed exact rulings and focus return from global search on phone and desktop. At 320 px with doubled root text size, the long deck-use section scrolled by keyboard and the card image remained about 260 × 362 px. The **buying-list** regression also passed with the shared picker. Guarded fixtures passed 513 tests with one skip. Receipts are `data/ui-review/20261202T183514Z-2722dc89`, `data/ui-review/20261202T183514Z-7cdf5520` and `data/ui-review/20261202T183529Z-7286539a`. Household Safari, touch and screen-reader checks remain open. [Workflow 11](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Review collection scanning and file imports (2026-12-03)
+
+Scan review keeps the batch open when printing lookup loses contact. Late replies can no longer reopen a skipped photo, and ambiguous set evidence calls for choosing the printing. Known printings offer their supported finishes. Live capture waits for current video and recovers after a camera disconnect. Grid capture cancels an interrupted read and keeps the other slots available for review.
+
+File import preserves UTF-8 upload bytes and accepts headerless text starting at line one. It handles quoted tab- and semicolon-separated exports, and reports extra cells, ambiguous headers, mismatched set names and impossible copy notes. Source exclusions retain their open review and keyboard focus. Saving is bound to the reviewed collection revision. After an unconfirmed save, **Check import history** looks for a newly recorded matching upload before offering a new review.
+
+Strict-console Chromium passed all 26 **first-use** cases with complete cleanup. At phone width it saved an OCR fixture and a manually selected printing at home, then imported a headerless file in a separate collection. The fixture withheld the second save's confirmation, and the browser recovered through import history after a single write. Guarded fixtures passed 1,007 tests with 18 skips. Evidence is in `data/ui-review/20261202T181852Z-76187d76`. Physical recognition accuracy, throughput and camera or touch use on household devices remain open. [Workflow 10](design/feature-inventory.md#walk-through-the-18-workflows) · [Physical scan trial](design/scanning-spike.md#compare-cards-per-hour)
+
+## Review order entry and exact and partial receipts (2026-12-03)
+
+Order and receipt previews require current inventory. After an unconfirmed order save, **Check saved order** looks up the reviewed reference. Corrections, splits and cancellations check the current revision before retrying. After an unconfirmed receipt save, **Check current delivery** shows the current order or restores the retained review when its inventory revision matches. A successful receipt stays recorded if cleaning up its preview file fails.
+
+**Split copies** takes a typed quantity, distributes uniform counted notes across the pieces and asks the collector to verify mixed notes. Undo preserves later changes elsewhere on the board. Bulk confirmation identifies hidden copies and warns when it includes a draft split or correction. Receipt drafts can resume from saved checks, an arrival date or a product choice alone. Keyboard focus follows reviews and row changes.
+
+Receipt validation checks the token face against a corrected printing. Queue fulfilment assigns generic and exact token requests to distinct physical copies. A compatible corrected card can satisfy generic demand on arrival, and the received claim is carried with it. The receipt can review an older large component and the extra rows produced by splitting a valid order. The pending remainder stays available for the next delivery. [Order and receipt guide](README.md#record-and-correct-an-order)
+
+Strict-console Chromium passed **buying-list** and all 24 **receipt-layout** cases with complete cleanup. The fixture recorded an exact delivery and a partial delivery, verified the home member's read-only board, then withheld the partial save's confirmation. Checking the current delivery showed the corrected printing in inventory and one unchecked copy still pending after a single write. Guarded fixtures passed 581 tests with 95 skips. Receipts are `data/ui-review/20261202T180033Z-a5265103` and `data/ui-review/20261202T180033Z-c8d8fbb7`. Touch and physical arrival checks on household devices remain open. [Workflow 9](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Review kit assignment and storage counts (2026-12-03)
+
+Explicit kit moves check that the source still holds the selected sleeves or box when the change is saved. Clearing or replacing kit removes duplicate legacy headers. The catalogue counts known reservations even when a deck’s physical list cannot be read and keeps another collection’s private kit details out of product views.
+
+Kit forms stay open while saving and keep the draft available after a rejection. When a save reply is missing, the catalogue checks its current revision before offering a retry. The picker refreshes a box that was taken while it was open, and a new item created there keeps the requested kind. Storage setup also verifies interrupted saves and keeps keyboard focus with the container being moved or removed.
+
+The Card list, Storage map and storage setup preview use the same per-printing allocation. The map marks allocations from ambiguous list hints or provisional boxes as estimates, keeps the distinction on a matching audit, and identifies cached or unavailable counts. Search accepts exact printing references, finishes, locations and either side of a printed token. An unconfirmed audit save reloads the section and keeps the reviewed count when its revision still matches.
+
+Source-stable Chromium passed **packing-checklist** and **ui-priorities** with strict console checks and completed fixture cleanup. The browser assigned both sleeves and boxes in disposable home and personal collections, then saved and reopened an exact-printing discrepancy in each at 393 px and verified that the inventory rows and hash stayed the same. Guarded fixtures passed 478 tests with three skips. Receipts are `data/ui-review/20261202T174912Z-94f359ae` and `data/ui-review/20261202T174912Z-ae4a1de0`. Physical kit fit, stock counts and camera or touch use on household devices remain separate. [Workflow 8](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Review Commander legality and pregame disclosures (2026-12-03)
+
+A flagged **Deck rules** verdict or **Review rules** opens and focuses the detailed Commander checks. The check covers supported companion conditions and published Rulebreaker exceptions, commander eligibility and pregame colour choices. Unchecked conditions appear alongside any proven violations, and saved sideboard cards stay available for reference. [Current Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt) · [Commander ban list](https://magic.wizards.com/en/banned-restricted-list)
+
+**At the Commander table** keeps known bracket findings visible when one effect category is unavailable, qualifies its floor with evidence and freshness, and flags a floor above the recorded venue range. **What opponents will face** links to the cards and **About these checks** shows the data dates and official guidance. The bracket rules were reviewed on December 3 against the current official material, including the February 9 update. [Commander format and brackets](https://magic.wizards.com/en/formats/commander) · [February bracket update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026)
+
+Bracket replacement candidates must have verified Commander legality. The preview checks the same section and quantity the editor will replace, and a card written by its front-face name can open the reviewed swap. Replacement warnings wrap within the page at enlarged text sizes. [Commander walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **bracket-fixes** and **deck-evaluation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T174022Z-d9da6595` and `data/ui-review/20261202T174022Z-bf1cfee8`.
+
+## Review combined buying lists and the purchase queue (2026-12-03)
+
+Shopping keeps reviewed quantities when the same confirmed deck selection is submitted again or the active **What to buy** tab is selected. An older deck link keeps its renamed deck selected. Queue updates preserve focus on the active shopping quantity, and a new calculation updates the buying list in place. Copy operations use the list that was selected when the action began.
+
+Combined counts affected by provisional boxes or by reservations that exceed the recorded copies appear as estimates. **Check copies at home** comes before the reference rows so quantities can be checked before buying. Home's independently managed **Purchase queue** stays available. Reviewed queue additions follow deck IDs through renames and distinguish same-title decks. An unconfirmed save asks the collector to review the latest queue before trying again. [Shopping walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **buying-list** and **shopping-navigation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T172813Z-820d17ee` and `data/ui-review/20261202T172813Z-fc23ad34`.
+
+## Review Forge benchmarks and paired change tests (2026-12-03)
+
+**Deck tests** restores the open section on return from the editor or a saved result. Benchmark and paired setup verify the reviewed opponent sample at Start, and queued work uses its verified opponent lists. The saved benchmark archive retains its original opponent labels. Polling keeps open result sections and keyboard focus in place. If a benchmark briefly loses contact with the server, it keeps the last progress visible and retries.
+
+The Stop confirmation applies to the submission shown, including in **Active and unfinished runs**. When the editor cannot confirm a Start reply, it opens a path to run activity so the collector can check whether the test started. Recovery keeps a journal claimed by an overlapping Resume. Saved results show only live progress the reader may see.
+
+Paired results report the games from their saved checkpoint. **Tested proposed list** shows the cards captured for that test, and **Review tested change in editor** checks that the current playable base still matches before preparing the draft. [Forge walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **deck-evaluation** and **hierarchy-simulation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T171817Z-6d42fd89` and `data/ui-review/20261202T171817Z-f5779819`.
+
+## Review deck analysis and proposed list comparisons (2026-12-03)
+
+**Analysis** opens flagged land, colour and casual-rule findings from the verdict. Each result states when missing card data or an unsupported mana cost limits the check. Land chart labels fit narrow screens, and resizing the mana curve keeps focus on the selected cost. The colour check accounts for which lands contribute by the relevant turn and uses the commander’s identity for abilities that depend on it. Opening model version 7 keeps distinct same-name printings and mana pools separate. Opening hands and land drops calculates a fresh estimate under this model the next time it opens.
+
+**Propose in editor** opens a suggested dual-land swap as a draft when its analysed saved list is still current. **Compare lists** reads the current saved list and shows weighted turn-two land sources by colour, card quantities, printings and category changes. Narrow screens show both amounts under each card. Testing a change or keeping it as a separate idea comes after the results in the scrollable sheet. Cached inventory pauses free-card suggestions until availability can be checked again.
+
+Standalone comparisons keep the selected revision while switching the opposing list and show changes in known land sources even for a colour with no spell requirements. Shared-copy counts from cached inventory or provisional boxes are marked for checking. The published-precon picker clears results that belong to a superseded search. [Deck analysis walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **deck-evaluation** and **compare-baselines** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T170825Z-59746f94` and `data/ui-review/20261202T170627Z-64121137`.
+
+## Review packing and physical box corrections (2026-12-03)
+
+**Pack decks** keeps checked pulls when a preview fails and asks for a fresh review when the physical plan changes. An older bookmark for a renamed deck can resume its saved checklist. Reopening in the same tab reads back the previous view’s outstanding save before restoring its selections and checks. Undo restores only checks that still belong to the same plan and have been left alone since clearing them.
+
+Packing can show last recorded numbers during a database outage. Finishing requires current inventory and a physical check of any older estimated box whose reservations affect the copies being pulled. Repacks reconcile obsolete printing assignments before saving, and the picker leaves blocked printings out of its choices.
+
+**Pause count** keeps each deck’s count in the current tab. After an interrupted or stale correction, reload to verify the box record. If it still matches, the count can continue. A name-only loss keeps the exact printing quantities the count supports, with a prompt to recheck uncertain printings. Selecting exact printings during a check is limited to the copies actually found. The correction preview and save keep keyboard focus on their results. [Packing walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **packing-checklist** and **phone-workflows** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T165306Z-e6ade2ca` and `data/ui-review/20261202T165306Z-2ecb6ffb`.
+
+## Review collection search and exact-printing corrections (2026-12-03)
+
+**Find cards** hides superseded results while a search is pending. The Type filter includes back faces, and Type and Role recover after opening an unavailable Spare bookmark. Cached counts are labelled as recorded, and the spare list requires current inventory. Paging moves focus to the result count.
+
+**Add a card** keeps the chosen printing and finish when the same lookup runs again. The printing picker keeps keyboard focus and finds displayed set codes and numbers. If a save reply is interrupted, review the current count for that printing and finish before retrying. A retry is available while the same collection revision can still be confirmed.
+
+**Edit copies** is available beside the card picture on a phone. A successful correction restores keyboard focus to the edited row’s action. Edits and removals check the revision the collector reviewed. Concurrent changes to a filing location get an explicit choice, and a quantity-only correction preserves the wording and spacing of existing notes. A failed retry keeps the reviewed edit in view. Bulk condition and language retries keep their original scope and apply filters that still hold after refresh. [Collection walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+At 320 px with enlarged text, the edit button stays visible and long deck names in the shared card viewer can leave the picture too small to inspect. The card-reference walkthrough includes that layout for review.
+
+Strict-console Chromium passed **deck-evaluation** and **shell-layout** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T164227Z-0d2d1823` and `data/ui-review/20261202T164227Z-a387181d`.
+
+## Review the saved deck workflow (2026-12-03)
+
+Decks keeps the desktop preview selection and keyboard focus in sync with the visible rows. Preview data follows the current viewer, and the availability bar counts a separate Companion section. On Cards, the availability filters and display controls keep keyboard focus. Narrow list rows give card names more room, and a card listed in several sections shows its holder next to the first shortage it causes.
+
+Saved decks label cached collection counts as out of date. The library and editor withhold a confirmed readiness result until the database is reachable, and Find substitutes asks for a fresh count. A proposed substitute fills only the selected section’s shortage and applies to the chosen line. Suggestions use the format’s card-specific copy limits and Commander restrictions.
+
+The editor keeps quantity controls available during the pre-save checks and pauses editing while the save is in flight. Reapplying changes after a concurrent save carries over a category change when it can identify the line and flags ambiguous matches for review. Older matchup results keep their tested list labels and use the current saved lists for card references. [Saved deck walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+## Give higher-ranked workflows the direct path (2026-12-02)
+
+Deck rows open the saved list directly. **Edit cards** takes the primary position, and checking missing cards offers substitutes on request. Collection opens the exact-printing form from **Add a card**, with scanning and imports under Collection tools. Packing puts available card work before equipment and groups box labels with printing. Shopping preserves the selected decks when checking deliveries and moves the private checklist under More when Deck Lab can count the collection. Analysis runs from core checks to Forge tests and then Commander disclosures. Global search can still find visible decks when card data is unavailable. The [feature ranking](design/feature-inventory.md#features-by-importance) sets the order where workflows compete.
+
+## Simplify the 18 ranked workflows (2026-12-02)
+
+Decks leads with the list, Collection puts search and single-card intake first, and Shopping surfaces the combined list and exact receipts. Packing keeps the physical tasks ahead of display options and can pause an unfinished box count in the same tab. Analysis leads with the verdict, the curve and Commander readiness, with advanced diagnostics and secondary simulators in named disclosures. The card viewer puts rulings ahead of related links. Tokens exposes shortages and table kit, and Changes & undo makes reversals easier to find. The [workflow walkthroughs](design/feature-inventory.md#walk-through-the-18-workflows) cover entry points and the controls that open when needed.
+
+## Resolve deck-box scan findings and save the check (2026-12-02, E7-S21)
+
+Open **Scan for differences** on a built deck and scan its physical sections separately. Each scan shows missing and extra cards and carries its count into **Review box**. If you put the cards right, **Physical box fixed — save check** records a matching check. If the counted contents are what you want to keep, preview and save **Correct the recorded box** to update the box and its reservations. [Box scan guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
+## Put the card list and physical box check first (2026-12-02)
+
+Opening a built deck shows its saved list first. **Review box** goes straight to counting the cards recorded in the box, including basic lands and the sideboard. Review differences before saving the check or correcting the recorded contents. Access collection counts through **More → Collection availability** and packing through **More → Pack or take apart**.
+
+In **Pack decks**, tokens and reminders sit below the packing tasks in closed optional sections. Counter suggestions appear once across the selected decks. The full token inventory lives on **Tokens**.
+
 ## Retire the automatic deck builder, specialist swaps, trades and loans (2026-12-01)
 
 Choose a commander or pair, search your collection by role and build the list in the editor. The full-list generator, casual small-swap suggestions and precon early-interaction suggestions have retired. Decks keep their saved cards, drafts and test results. Older commander links open the editor, and cards in Considering can still be moved into the deck and tested.
@@ -5677,7 +5879,7 @@ Sixteen synthetic Chromium Editor interactions passed: List Plus/More/card and b
 
 The source audit still flags only pre-existing tokens.js at 1,516 lines among 798 owned files. editorGuard, draftBody, runCheck, saveNow and doSave remain byte-identical after newline normalization. No actual Save/conflict, live database, download, Forge, full-suite or Linux acceptance. Real IME, speech, touch, Safari and physical-device acceptance remain open. No new binding or global search was added; help and fast routes are separate stages.
 
-Known source-only Save limit: main input arriving after doSave captures draftBody can still be replaced by the successful answer. This pre-existing post-request race is not fixed by blocking Undo, and must not be hidden by dropping precheck text. An explicit freeze/flush or retain-dirty policy belongs to the remaining bar/Save-state work. No real save or lost household edit was exercised here.
+This review identified a post-request race where the successful save could replace newer input. The [saved deck workflow review](#review-the-saved-deck-workflow-2026-12-03) fixed it by pausing editing during the request.
 
 ## Page and menu keyboard reliability (2026-10-26; approved desktop shortcut plan, step 1)
 

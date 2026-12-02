@@ -45,7 +45,11 @@ class CollectionStartTests(unittest.TestCase):
             return node;
           };
           addScanCard(ctx,proposal('Llanowar Elves','fdn','227','name',{language:''}));
-          foot(ctx,'download').click();
+          assert(ctx.batchPanel.hidden);
+          ctx.downloadBatch.click();
+          assert.equal(click,0);
+          showBatch(ctx);
+          ctx.downloadBatch.click();
           assert.equal(click,1);assert.equal(writes,0);assert(!ctx.sheet.closed);
           assert.equal(ctx.pending.length,1);
           assert.equal(exported,colScanCsv(ctx.pending));
@@ -83,6 +87,6 @@ class CollectionStartTests(unittest.TestCase):
           await previewImport(importing,'pending-collection.csv',csv);
           assert.equal(previews,1);assert.equal(applies,0);
           applyImport(importing,false);applyImport(importing,false);await flush();
-          assert.equal(applies,1);release({added:{rows:1,cards:1},sha256:'s2'});await flush();
+          assert.equal(applies,1);release({ok:true,added:{rows:1,cards:1},sha256:'s2'});await flush();
           assert(importing.sheet.closed);await applyImport(importing,false);assert.equal(applies,1);
         ''')

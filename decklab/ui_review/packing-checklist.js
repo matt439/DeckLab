@@ -33,7 +33,11 @@ async function printedLabel(review, page, deckId, title, decks, profile) {
     window.printCalled = false;
     window.print = () => { window.printCalled = true; };
   });
-  await page.getByRole('button', {name: 'Print box label', exact: true}).click();
+  await page.getByRole('button', {name: 'More for this deck'}).click();
+  await page.getByRole('menuitem', {name: 'Export & print'}).click();
+  const exports = page.getByRole('dialog', {name: 'Export & print'});
+  await exports.getByText('Printing and other formats', {exact: true}).click();
+  await exports.getByRole('button', {name: 'Print box label', exact: true}).click();
   await page.waitForFunction(() => window.printCalled);
   await page.emulateMedia({media: 'print'});
   const label = page.locator('.label-sheet .box-label');
@@ -100,14 +104,13 @@ async function openFromCollection(review, context, result, checkStorage = false)
   page.setDefaultTimeout(8500);
   review.observe(page, result.page_errors, result.http_errors);
   await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
-  const tools = page.getByRole('navigation', {name: 'Collection tools'});
-  for (const name of ['Storage map', 'Tokens', 'Sleeves & boxes']) {
-    await tools.getByRole('link', {name, exact: true}).waitFor();
-  }
+  const tools = page.getByRole('button', {name: 'Collection tools', exact: true});
+  const menu = page.getByRole('menu');
   if (checkStorage) {
     const home = result.profile === 'matt';
     const container = home ? 'Household box' : 'Personal box';
-    await tools.getByRole('link', {name: 'Sleeves & boxes', exact: true}).click();
+    await tools.click();
+    await menu.getByRole('menuitem', {name: 'Sleeves & boxes', exact: true}).click();
     const box = page.locator(`[data-id="${home ? 'home' : 'user2'}-packing-box"]`);
     await box.getByRole('button', {name: 'Edit Packing box'}).click();
     const sheet = page.locator('dialog[open]');
@@ -122,7 +125,8 @@ async function openFromCollection(review, context, result, checkStorage = false)
     await capacity.getByText('Storage capacity · Over capacity', {exact: true}).click();
     assert((await capacity.innerText()).toLowerCase().includes(container.toLowerCase()));
     assert((await capacity.innerText()).includes(`about ${home ? 3 : 4} cards for about 2 places`));
-    await tools.getByRole('link', {name: 'Storage map', exact: true}).click();
+    await tools.click();
+    await menu.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
     const map = page.locator('.col-map-capacity.box-warn');
     await map.waitFor();
     result.storageCapacity = await map.innerText();
@@ -130,10 +134,220 @@ async function openFromCollection(review, context, result, checkStorage = false)
       ? 'Household box · About 6 of 2 places, including 3 loose token cards · 4 over capacity'
       : 'Personal box · About 4 of 2 places · 2 over capacity');
   }
-  await tools.getByRole('link', {name: 'Pack decks', exact: true}).click();
+  await page.getByRole('link', {name: 'Pack decks', exact: true}).click();
   await page.locator('.pack-choose').waitFor();
   await page.locator('[data-route="collection"][aria-current="page"]:visible').first().waitFor();
   return page;
+}
+
+async function reviewStorageAudit(review, result) {
+  const context = await review.context({width: 393, height: 852, coarse: true});
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8500);
+    review.observe(page, result.page_errors, result.http_errors);
+    const home = result.profile === 'matt';
+    const collection = '/api/collection/rows?space=' + (home ? 'home' : result.profile);
+    const before = await review.readFixture(context, collection);
+    await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
+    await page.getByRole('button', {name: 'Collection tools', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    const section = page.locator('.col-map-row .col-map-section').filter({hasText: home ? 'Household box' : 'Personal box'});
+    await section.click();
+    const dialog = page.getByRole('dialog');
+    const expected = dialog.locator('.col-map-contents');
+    await expected.getByRole('searchbox', {name: 'Find in this section'}).fill('SFT #11');
+    assert.equal(await expected.getByRole('listitem').count(), 1);
+    assert.match(await expected.getByRole('listitem').innerText(), /Synthetic spare Elf[\s\S]*SFT 11/);
+    await dialog.locator('.col-map-check > summary').click();
+    await dialog.getByRole('button', {name: 'Count by hand', exact: true}).click();
+    await dialog.getByRole('button', {name: 'Unentered counts match', exact: true}).click();
+    await dialog.getByRole('textbox', {name: /^Counted for Synthetic spare Elf, SFT 11/}).fill('0');
+    await dialog.getByRole('button', {name: 'Review count', exact: true}).press('Enter');
+    const discrepancy = dialog.getByText('1 card missing', {exact: false});
+    await discrepancy.waitFor();
+    const answer = await submitted(page, '/api/collection/storage-map', () =>
+      dialog.getByRole('button', {name: 'Save audit', exact: true}).press('Enter'));
+    const audit = answer.section.audit;
+    assert.equal(audit.revision, 1);
+    assert.equal(audit.missing, 1);
+    assert.deepEqual(audit.differences.map(row => [row.name, row.collector_number, row.finish, row.expected, row.observed]),
+      [[CARD, '11', 'nonfoil', 1, 0]]);
+    const after = await review.readFixture(context, collection);
+    assert.deepEqual([after.sha256, after.rows], [before.sha256, before.rows], 'An audit changes observations only');
+    const history = dialog.getByRole('heading', {name: /^Last audited /});
+    await history.waitFor();
+    assert(await history.evaluate(node => node === document.activeElement), 'Focus must move to the saved audit');
+    await page.screenshot({path: path.join(review.out, result.profile + '-storage-audit.png'), animations: 'disabled'});
+    await dialog.getByRole('button', {name: 'Keep for later', exact: true}).click();
+    assert.match(await section.innerText(), /Needs review/);
+    await section.click();
+    await dialog.locator('.col-map-check > summary').click();
+    await history.waitFor();
+    await discrepancy.waitFor();
+    result.savedStorageAuditWithoutChangingCopies = true;
+  } finally {
+    await context.close();
+  }
+}
+
+async function reviewBuiltBox(review, result, deckId, packingSelections) {
+  const context = await review.context({width: 393, height: 852, coarse: true});
+  try {
+    const page = await context.newPage();
+    review.observe(page, result.page_errors, result.http_errors);
+    const packingPath = '/api/assembly/checklist';
+    const original = await review.readFixture(context, packingPath);
+    assert.deepEqual(original.checklist.decks.map(({id}) => id), packingSelections);
+    const packingRequests = [];
+    page.on('request', request => {
+      const pathname = new URL(request.url()).pathname;
+      if ([packingPath, '/api/assembly/preview'].includes(pathname)) packingRequests.push(pathname);
+    });
+    await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
+    const entry = page.getByRole('link', {name: 'Review box', exact: true});
+    await entry.waitFor();
+    const cards = page.locator('#deck-panel-cards');
+    const order = await cards.evaluate(node => {
+      const list = node.querySelector('#sec-cards');
+      return ['.deck-assembly', '.deck-avail'].map(selector =>
+        list.compareDocumentPosition(node.querySelector(selector)) & Node.DOCUMENT_POSITION_FOLLOWING);
+    });
+    assert.deepEqual(order, [4, 0], 'The saved cards follow compact availability and precede the full box details');
+    assert.doesNotMatch(await cards.innerText(), /Planned list/);
+    const availability = cards.locator('.deck-avail-fold');
+    assert.equal(await availability.getAttribute('open'), null);
+    assert.match(await availability.locator('summary').textContent(), /^Collection availability\s+·\s+.+/);
+    await availability.locator('summary').click();
+    await availability.getByRole('link', {name: 'Find and buy cards', exact: true}).waitFor();
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    await page.getByRole('button', {name: 'More for this deck', exact: true}).click();
+    const repack = page.getByRole('menuitem', {name: 'Pack or take apart', exact: true});
+    assert.equal(await repack.getAttribute('href'), '#/assembly?deck=' + encodeURIComponent(deckId) + '&version=target');
+    await page.getByRole('menuitem', {name: 'Collection availability', exact: true}).click();
+    await availability.locator('section').waitFor();
+    assert.notEqual(await availability.getAttribute('open'), null);
+
+    const box = page.locator('.box-check-page');
+    const found = box.getByRole('spinbutton', {name: 'Deck: found physical quantity for ' + CARD});
+    async function openBox() {
+      await entry.click();
+      await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId));
+      await box.waitFor();
+      assert.equal(await page.locator('.pack-chooser-launcher, .pack-takealong, .pack-built, .pack-counters').count(), 0);
+      assert.equal(await page.locator('dialog[open]').count(), 0);
+      await page.locator('[data-route="library"][aria-current="page"]:visible').first().waitFor();
+    }
+    await openBox();
+    await found.waitFor();
+    const visibleFirst = await found.evaluate(input => {
+      const rect = input.getBoundingClientRect();
+      const actions = document.querySelector('.box-check-bar').getBoundingClientRect();
+      return rect.top >= 0 && rect.bottom <= actions.top && scrollY === 0
+        && document.documentElement.scrollWidth <= innerWidth;
+    });
+    assert(visibleFirst, 'The first count is available in the initial phone viewport');
+    const progress = box.locator('.box-check-bar').getByRole('status');
+    assert.equal(await progress.innerText(), '0 of 1 entry counted');
+    await page.screenshot({path: path.join(review.out, result.profile + '-review-box.png'), animations: 'disabled'});
+
+    await found.fill('0');
+    assert.equal(await progress.innerText(), '1 of 1 entry counted');
+    await box.getByRole('button', {name: 'Pause count', exact: true}).click();
+    await openBox();
+    assert.equal(await found.inputValue(), '0', 'Pausing before review preserves the explicit count');
+    await box.getByText('Your paused count is ready to continue.', {exact: true}).waitFor();
+    await found.fill('0');
+    await box.getByRole('button', {name: 'Cancel', exact: true}).click();
+    await openBox();
+    await found.waitFor();
+    assert.equal(await found.inputValue(), '', 'Cancelling discards an unfinished count');
+    await box.getByRole('checkbox', {name: 'Deck: all 1 ' + CARD + ' found', exact: true}).check();
+    await box.getByRole('button', {name: 'Review count', exact: true}).click();
+    await box.getByRole('button', {name: 'Pause count', exact: true}).click();
+    await openBox();
+    await box.getByRole('button', {name: 'Back to counts', exact: true}).click();
+    assert.equal(await found.inputValue(), '1', 'Keeping a count restores it on the next visit');
+    await box.getByRole('button', {name: 'Review count', exact: true}).click();
+    const saved = await submitted(page, '/api/deck/box-check', () =>
+      box.getByRole('button', {name: 'Save check date', exact: true}).click());
+    assert.equal(saved.id, deckId);
+    assert.equal(saved.expected_cards, 1);
+    assert.equal(saved.found_cards, 1);
+    assert.deepEqual([saved.missing, saved.extra], [[], []]);
+    await box.getByRole('button', {name: 'Done', exact: true}).click();
+    await entry.waitFor();
+
+    await cards.getByRole('link', {name: 'Scan for differences', exact: true}).click();
+    await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
+    await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
+    const scan = page.locator('dialog[open]');
+    await scan.getByRole('button', {name: 'Finish audit', exact: true}).click();
+    await scan.getByRole('heading', {name: 'Missing (1)', exact: true}).waitFor();
+    await scan.getByRole('button', {name: 'Use this count', exact: true}).click();
+    await scan.waitFor({state: 'hidden'});
+    const findings = box.getByRole('button', {name: 'Review scan findings', exact: true});
+    await findings.waitFor();
+    assert.equal(await found.inputValue(), '0');
+    await findings.click();
+    await box.getByRole('button', {name: 'Review collection copies: ' + CARD + ' (Deck, missing)'}).waitFor();
+    const fixed = await submitted(page, '/api/deck/box-check', () =>
+      box.getByRole('button', {name: 'Physical box fixed — save check', exact: true}).click());
+    assert.deepEqual([fixed.expected_cards, fixed.found_cards, fixed.missing, fixed.extra], [1, 1, [], []]);
+    await box.getByRole('button', {name: 'Done', exact: true}).click();
+    await entry.waitFor();
+    assert.deepEqual(packingRequests, [], 'Box review must be independent of the saved packing checklist');
+    const updatedDeck = await review.readFixture(context, '/api/deck?id=' + encodeURIComponent(deckId));
+    assert.equal(updatedDeck.box_checked_on, saved.checked_on);
+    assert.deepEqual(await review.readFixture(context, packingPath), original);
+    result.reviewedBoxOnPhone = true;
+    result.reviewedScanFindingsOnPhone = true;
+  } finally {
+    await context.close();
+  }
+}
+
+async function reviewCorrectedBox(review, context, page, result, deckId) {
+  const readDeck = () => review.readFixture(context, '/api/deck?id=' + encodeURIComponent(deckId));
+  const space = result.profile === 'matt' ? 'home' : 'user2';
+  async function held() {
+    const collection = await review.readFixture(context, '/api/collection/rows?space=' + space);
+    assert(collection.rows.some(row => row.name === CARD && row.collector_number === '11' && Number(row.quantity) === 1));
+    return collection.storage.rows['sft|11|nonfoil']?.held || 0;
+  }
+  await page.goto(review.pageUrl('/#/deck?id=' + encodeURIComponent(deckId)), {waitUntil: 'domcontentloaded'});
+  const before = await readDeck();
+  assert.equal(await held(), 1);
+  await page.getByRole('link', {name: 'Review box', exact: true}).click();
+  const box = page.locator('.box-check-page');
+  await box.getByRole('spinbutton', {name: 'Deck: found physical quantity for ' + CARD}).fill('0');
+  await box.getByRole('button', {name: 'Add extra card', exact: true}).click();
+  await box.getByRole('textbox', {name: 'Extra card exact canonical name'}).fill('Forest');
+  await box.getByRole('spinbutton', {name: 'Extra physical quantity'}).fill('1');
+  await box.getByRole('button', {name: 'Review count', exact: true}).click();
+
+  const preview = await submitted(page, '/api/deck/box-repair', () =>
+    box.getByRole('button', {name: 'Preview corrected box', exact: true}).press('Enter'));
+  const heading = box.getByRole('heading', {name: 'The corrected box record', exact: true});
+  await heading.waitFor();
+  assert(await heading.evaluate(node => node === document.activeElement), 'Keyboard focus was lost after previewing the correction');
+  assert.deepEqual(preview.freed.map(row => [row.name, row.quantity]), [[CARD, 1]]);
+  assert.equal(preview.sections.Deck[0].name, 'Forest');
+  assert.equal(await held(), 1, 'Preview must leave the existing reservation in place');
+
+  const saved = await submitted(page, '/api/deck/box-repair', () =>
+    box.getByRole('button', {name: 'Save corrected box', exact: true}).press('Enter'));
+  const status = box.locator('.box-repair-saved');
+  await status.waitFor();
+  assert(await status.evaluate(node => node === document.activeElement), 'Keyboard focus was lost after saving the correction');
+  assert.equal(saved.saved, true);
+  assert.equal(saved.result_sha256, preview.result_sha256);
+  const after = await readDeck();
+  assert.deepEqual(after.sections, before.sections, 'Correcting a physical box must preserve the intended deck list');
+  assert.equal(after.assembled.remaining_count, 1);
+  assert.equal(after.box_checked_on, saved.checked_on);
+  assert.equal(await held(), 0, 'The corrected box must release the copy for other decks');
+  result.correctedBoxAndReleasedCopy = true;
 }
 
 run('packing-checklist', async review => {
@@ -147,6 +361,7 @@ run('packing-checklist', async review => {
     let context = await review.context(WIDTH);
     let page = await openFromCollection(review, context, result, true);
     try {
+      await reviewStorageAudit(review, result);
       // Each selection goes through the normal chooser and real preview API.
       await choose(page, a, true);
       const both = await choose(page, b, true);
@@ -156,11 +371,16 @@ run('packing-checklist', async review => {
       await choose(page, b, false);
       assert.equal(await page.locator('[data-pack-control="version:owned"]').count(), 0);
 
-      const kit = page.getByRole('button', {name: 'Choose a deck box', exact: true});
-      await kit.click();
-      await submitted(page, '/api/accessories/assign', () =>
-        page.locator('dialog[open] .acc-pick-tile').filter({hasText: 'Packing box'}).click());
-      await page.locator('.pack-kit-row').filter({hasText: 'Deck box: Packing box'}).waitFor();
+      assert.match(await page.locator('.pack-step:visible h3').first().innerText(), /Pull from storage/);
+      for (const [choice, item, assignment] of [
+        ['Choose sleeves', 'Packing sleeves', 'Sleeves: Packing sleeves'],
+        ['Choose a deck box', 'Packing box', 'Deck box: Packing box'],
+      ]) {
+        await page.getByRole('button', {name: choice, exact: true}).click();
+        await submitted(page, '/api/accessories/assign', () =>
+          page.locator('dialog[open] .acc-pick-tile').filter({hasText: item}).click());
+        await page.locator('.pack-kit-row').filter({hasText: assignment}).waitFor();
+      }
       const pull = '[data-pack-tick="pull|' + CARD + '"]';
       const saved = page.waitForResponse(async response => {
         if (new URL(response.url()).pathname !== '/api/assembly/checklist' || response.request().method() !== 'POST') return false;
@@ -178,6 +398,7 @@ run('packing-checklist', async review => {
       assert(await page.locator('[data-pack-control="choose"][data-pack-id="' + a + '"]').isChecked());
       assert.equal(await page.locator('[data-pack-control="choose"]:checked').count(), 1);
       assert(await page.locator('.pack-kit-row').filter({hasText: 'Deck box: Packing box'}).isVisible());
+      assert(await page.locator('.pack-kit-row').filter({hasText: 'Sleeves: Packing sleeves'}).isVisible());
       result.resumed = true;
       await page.locator('.pack-built[aria-disabled="false"]').click();
       const built = await submitted(page, '/api/assembly/built', () =>
@@ -187,10 +408,15 @@ run('packing-checklist', async review => {
       await choose(page, a, false);
       counts(await choose(page, b, true), [1, 1, 0, 1]);
       await page.getByText('Held in another deck', {exact: true}).waitFor();
+      await page.getByText('Packing checklist saved.', {exact: true}).waitFor();
+      await reviewBuiltBox(review, result, a, [b]);
       await choose(page, b, false);
       await choose(page, a, true);
       await page.getByText('Packing checklist saved.', {exact: true}).waitFor();
-      await page.getByRole('button', {name: 'Packing deck A: review taking apart the packed cards'}).click();
+      const takeApart = page.getByRole('button', {name: 'Packing deck A: review taking apart the packed cards'});
+      assert.equal(await takeApart.isVisible(), false, 'The destructive action stays out of the packing steps');
+      await page.getByText('Take this deck apart', {exact: true}).click();
+      await takeApart.click();
       const dialog = page.locator('dialog[open]');
       for (const check of await dialog.getByRole('checkbox').all()) await check.check();
       const release = await submitted(page, '/api/deck/save', () =>
@@ -206,6 +432,7 @@ run('packing-checklist', async review => {
         await printedLabel(review, page, 'product/fixture-pair/second-deck', 'Fixture Pair',
           ['First deck', 'Second deck'], profile);
       }
+      await reviewCorrectedBox(review, context, page, result, a);
       assert.deepEqual(result.page_errors, []);
       assert.deepEqual(result.http_errors, []);
     } catch (error) {

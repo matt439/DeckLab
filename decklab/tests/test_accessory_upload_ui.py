@@ -25,7 +25,7 @@ SETUP = r"""
   const flush = async () => { for (let n = 0; n < 12; n++) await Promise.resolve(); };
   const held = () => { let resolve, reject; const promise = new Promise((yes, no) => {resolve = yes; reject = no;});
     return {promise, resolve, reject}; };
-  let respond = async () => ({ok: true, changed_id: 'photo', data: {sha256: 'after', items: []}});
+  let respond = async (path, body) => ({saved: true, changed_id: body?.id || 'photo', data: {sha256: 'after', items: []}});
   api = async (path, options = {}) => {
     const body = options.body ? JSON.parse(options.body) : null;
     requests.push({path, body}); return respond(path, body);
@@ -220,7 +220,7 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
           assert(!sheet.closed); assert(ctx.message.textContent.includes('Try the save again'));
           assert.equal(ctx.inputs.notes.value, 'A note I typed'); assert(!button(sheet.foot, 'Save').disabled);
           const first = posts()[0].body;
-          respond = async () => ({ok: true, data: {items: []}});
+          respond = async () => ({saved: true, changed_id:'photo', data: {items: []}});
           button(sheet.foot, 'Save').click(); await flush();
           same(posts()[1].body.image, first.image); assert.equal(posts()[1].body.row.crop, first.row.crop);
           assert.equal(posts()[1].body.row.notes, first.row.notes); assert.equal(readers.length, 1);
@@ -260,7 +260,7 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
           const {sheet, ctx} = opened(); choose(ctx); readers[0].finish(); await flush();
           button(sheet.foot, 'Save').click(); await flush(); assert.equal(posts().length, 1);
           state.profile = user1; routeToken += 1; state.library = {currentViewer: 'user1'};
-          sheet.close(); answer.resolve({ok: true, data: {items: []}}); await flush();
+          sheet.close(); answer.resolve({saved: true, changed_id:'photo', data: {items: []}}); await flush();
           assert.equal(saved.length, 0); assert.equal(toasts.length, 0);
           same(state.library, {currentViewer: 'user1'});
         """)
@@ -273,7 +273,7 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
             error.data = {latest}; throw error;};
           button(sheet.foot, 'Save').click(); await flush();
           assert(!sheet.closed); assert(sheet.body.textContent.includes('Your changes are still here'));
-          respond = async () => ({ok: true, data: latest});
+          respond = async () => ({saved: true, changed_id:existing.id, data:latest});
           button(sheet.foot, /re-apply my changes/).click(); await flush();
           assert.equal(posts().length, 2); same(posts()[1].body.image, {upload: 'AQID'});
           assert.equal(posts()[1].body.row.image_source, ''); assert.equal(posts()[1].body.row.quantity, 200);
@@ -305,7 +305,7 @@ class AccessoryUploadInteractionTests(unittest.TestCase):
             assert(parent.closed && child.closed);
             assert.equal(document.querySelectorAll('dialog').length, 0);
             assert.equal(ctx.pic, null);
-            answer.resolve({changed_id: 'new', data: {...data, items: [{...existing, id: 'new'}]}});
+            answer.resolve({saved: true, changed_id: 'new', data: {...data, items: [{...existing, id: 'new'}]}});
             await flush(); await saveFromSheet(ctx);
             assert.equal(posts().length, sent, 'a closed nested draft cannot send another save');
             assert.equal(requests.filter(item => item.path === '/api/accessories/assign').length, 0);

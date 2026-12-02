@@ -76,6 +76,18 @@ class BoxCheckPrintingsUiTests(unittest.TestCase):
           pick(elfCount(sheet,'FDN 227'),'1.5');assert(reviewButton(sheet).disabled);
         ''')
 
+    def test_printing_changes_cannot_claim_more_than_the_copies_found(self):
+        self.run_js(r'''
+          const {sheet}=await openPrintings();allFound(sheet);found(sheet,2,'1');
+          pick(elfCount(sheet,'M19 314'),'1');reviewButton(sheet).click();
+          assert(dateButton(sheet).disabled);
+          assert(sheet.body.textContent.includes('Recorded Elf: printings chosen for 2 copies, found 1.'));
+          let writes=0;apiWrite=async()=>{writes++;throw Error('Should not write');};
+          dateButton(sheet).fire('click');assert.equal(writes,0);
+          button(sheet.dialog,'Back to counts').click();extraCard(sheet,'Recorded Elf','1','Sideboard');
+          reviewButton(sheet).click();assert(!dateButton(sheet).disabled);
+        ''')
+
     def test_receipt_must_agree_about_printings(self):
         self.run_js(r'''
           for(const [change,answer,ok] of [[true,{printings_changed:false,saved:true},false],[false,{printings_changed:true},false],

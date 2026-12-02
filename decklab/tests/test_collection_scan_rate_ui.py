@@ -17,7 +17,7 @@ class ScanRateTests(unittest.TestCase):
           const applied = {ok:true, added:{cards:4, rows:1}, skipped:1, sha256:'s2'};
           let lastImport;
           const makeImport = openImportSheet;
-          openImportSheet = view => (lastImport = makeImport(view));
+          openImportSheet = (view, scanned) => (lastImport = makeImport(view, scanned));
         """ + scenario)
 
     def test_start_survives_review_back_and_stale_preview_retry(self):
@@ -50,14 +50,19 @@ class ScanRateTests(unittest.TestCase):
           assert(receipt.includes('1 row with problems skipped'), receipt);
         """)
 
-    def test_replacing_scan_with_file_does_not_report_scanner_pace(self):
+    def test_file_import_opens_separately_and_does_not_report_scanner_pace(self):
         self.run_js(r"""
           apiWrite = async path => path.endsWith('/preview') ? preview : applied;
-          const ctx = openScanSheet(draw());
+          const view = draw(), ctx = openScanSheet(view);
           drawScanResult(ctx, ELVES);
           reviewScan(ctx); await flush();
-          const input = lastImport.input;
-          input.files = [{name:'scan-2026-11-20.csv', size:16, text:async () => 'a different source'}];
+          assert.equal(lastImport.sheet.body.querySelector('input[type=file]'), null);
+          assert.equal(lastImport.sheet.body.querySelector('.col-import-help'), null);
+          lastImport.sheet.dialog.querySelector('.sheet-close').click();
+          button(lastImport.sheet.dialog,'Discard batch').click();
+          const input = openImportSheet(view).input;
+          input.files = [{name:'scan-2026-11-20.csv', size:16,
+            arrayBuffer:async () => new TextEncoder().encode('a different source').buffer}];
           input.fire('change'); await flush();
           now += 60000;
           await applyImport(lastImport, false);

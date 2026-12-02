@@ -4,10 +4,7 @@
 "use strict";
 
 const GT_POLL_MS = 1500;          // how often a gauntlet run's progress is asked for while it waits or plays
-const GT_BUDGETS = [["fixed:50", "Quick look"], ["fixed:100", "Settle it"], ["fixed:200", "Precise"]];
-const GT_BUDGET_SUB = { "fixed:50": "A first idea: 50 games against each deck.",
-  "fixed:100": "100 games against each deck: each one's rate to about ±10 points.",
-  "fixed:200": "200 games against each deck, so the groups are closer." };
+const GT_BUDGETS = [50, 100, 200];
 const GT_STYLES = { aggro: "Aggro", midrange: "Midrange", control: "Control", combo: "Combo", ramp: "Ramp" };
 const GT_TIERS = { core: "Core", upgraded: "Upgraded", precon: "Precons", easy: "Easy", medium: "Medium",
   hard: "Hard", "very hard": "Very hard" };
@@ -19,13 +16,14 @@ const GT_GROUPS = [["colour", "Colour"], ["identity_size", "Colours"], ["style",
 function gauntletSection(data) {
   const s = data.summary;
   if (s.id.startsWith(BOX_PREFIX)) return null;
+  const pollNotice = el("p", { class: "sub", role: "status", hidden: true });
   const content = el("div", { class: "gt-content" }, loadingBox("Loading how this list does against popular decks…"));
   const section = el("section", { class: "deck-section gt-section", id: "sec-gauntlet", "aria-labelledby": "h-gauntlet" },
     el("h2", { id: "h-gauntlet", text: "Test this deck" }),
-    el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), content);
+    el("p", { class: "sub", text: `${listName(data.version)} · Forge 1v1 against outside opponents.` }), pollNotice, content);
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const named = params.get("gsample");
-  const ctx = { section, content, token: routeToken, id: s.id, version: data.version, answer: null,
+  const ctx = { section, content, pollNotice, token: routeToken, profile: state.profile?.id, id: s.id, version: data.version, answer: null,
     sample: named && GT_SAMPLE_RE.test(named) ? named : null, lost: false, budget: null, by: "colour",
     timer: 0, busy: false, asked: 0 };
   section.append(gtArchiveDetails(ctx, "Earlier outside tests", { archive: "samples" }, answer =>
@@ -83,14 +81,14 @@ function gtArchivedSample(ctx, sample) {
       `Saved results unavailable for ${plural(answer.unavailable, "recorded matchup")}.` }) : null]);
 }
 
-function gtHere(ctx) { return ctx.token === routeToken; }
+function gtHere(ctx) { return ctx.token === routeToken && ctx.profile === state.profile?.id; }
 function gtPlaying(a) { return !!a && (a.status === "queued" || a.status === "running"); }
 
 /** Read the standard benchmark or an archived sample named by its original bookmark. */
 function gtUrl(ctx) {
   const q = new URLSearchParams({ id: ctx.id, version: ctx.version });
   if (ctx.sample) q.set("sample", ctx.sample);
-  if (state.profile) q.set("profile", state.profile.id);
+  if (ctx.profile) q.set("profile", ctx.profile);
   return `/api/gauntlet?${q}`;
 }
 
@@ -102,7 +100,7 @@ async function gtRefresh(ctx, { timer = false } = {}) {
   try {
     const answer = await api(gtUrl(ctx), timer ? { wakeHop: false } : {});
     if (!gtHere(ctx) || ctx.busy || asked !== ctx.asked) return;
-    gtKeepPlace(() => gtDraw(ctx, answer));
+    gtDraw(ctx, answer);
   } catch (e) {
     if (!gtHere(ctx) || ctx.busy || asked !== ctx.asked) return;
     if (ctx.sample && e && e.status === 404) {
@@ -111,7 +109,18 @@ async function gtRefresh(ctx, { timer = false } = {}) {
       gtRefresh(ctx);
       return;
     }
-    gtKeepPlace(() => clear(ctx.content).append(loadFailed("How this list does against popular decks", e,
+    if (timer && gtPlaying(ctx.answer) && (e?.status === 0 || e?.status === 429 || e?.status >= 500)) {
+      if (ctx.pollNotice.hidden) {
+        ctx.pollNotice.hidden = false;
+        ctx.pollNotice.textContent = "Showing the last update while Deck Lab retries the connection.";
+      }
+      gtSchedule(ctx);
+      return;
+    }
+    ctx.answer = null;
+    ctx.pollNotice.hidden = true;
+    ctx.pollNotice.textContent = "";
+    gtReplace(ctx, () => clear(ctx.content).append(loadFailed("How this list does against popular decks", e,
       () => gtRefresh(ctx))));
     return;
   }
@@ -119,6 +128,10 @@ async function gtRefresh(ctx, { timer = false } = {}) {
 }
 
 function gtKeepPlace(change) { return typeof keepPlace === "function" ? keepPlace(change) : change(); }
+
+function gtReplace(ctx, draw) {
+  gtKeepPlace(() => replaceMatchupContent(ctx.content, draw, ctx.section.querySelector("h2")));
+}
 
 function gtSchedule(ctx) {
   clearTimeout(ctx.timer);
@@ -131,11 +144,10 @@ function gtSchedule(ctx) {
 /** The sample in the address: &gsample=<id> for a saved one that isn't the standard sample, nothing otherwise (a
  * sample drawn from the choices isn't saved until it's played, so its id wouldn't come back). */
 function gtAddress(ctx, a) {
-  if (!gtHere(ctx) || typeof parseHash !== "function") return;
+  if (!gtHere(ctx) || !a.catalogue || typeof parseHash !== "function") return;
   const { path, params } = parseHash();
   if (path !== "deck" || params.get("id") !== ctx.id) return;
-  const id = gtSavedSampleId(a);
-  if (id) params.set("gsample", id); else params.delete("gsample");
+  if (ctx.sample) params.set("gsample", ctx.sample); else params.delete("gsample");
   const hash = `#/deck?${params.toString()}`;
   if (hash !== location.hash) history.replaceState(history.state, "", hash);
 }
@@ -146,9 +158,17 @@ function gtSavedSampleId(a) {
 }
 
 function gtDraw(ctx, a) {
+  if (ctx.answer?.deck?.card_sha !== a.deck?.card_sha || ctx.answer?.sample?.id !== a.sample?.id) ctx.history = null;
   ctx.answer = a;
+  if (a.catalogue) ctx.sample = gtSavedSampleId(a);
+  ctx.pollNotice.hidden = true;
+  ctx.pollNotice.textContent = "";
   gtAnnounce(ctx, a);
   gtAddress(ctx, a);
+  gtReplace(ctx, () => gtDrawResults(ctx, a));
+}
+
+function gtDrawResults(ctx, a) {
   clear(ctx.content);
   if (!a.catalogue) {
     ctx.content.append(el("div", { class: "empty gt-empty" },
@@ -164,28 +184,32 @@ function gtDraw(ctx, a) {
   const stale = !played && (a.before || a.older);
   const canStart = a.is_standard === true;
   add(ctx.content, [
-    el("p", { class: "sub", text: "The result covers best-of-one games against these opponents using Forge's AI."
-      + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
     gtStandardLine(ctx, a),
-    // Results first at every width (E3-S33); from 1,600 px the play box sits to their right.
+    // Keep the result and run controls above the optional opponent breakdown.
     played || gtPlaying(a)
       ? el("div", { class: "gt-layout" },
         played ? el("div", { class: "gt-main" }, gtHeadline(a), gtClock(a), gtBeforeLine(a),
-          gtOlderLine(a, { note: true }), gtGroups(ctx, a), gtRows(a)) : null,
+          gtOlderLine(a, { note: true })) : null,
         canStart || gtPlaying(a) || a.notice || a.error ? el("div", { class: "gt-side" },
           stale ? [gtBeforeLine(a), gtOlderLine(a)] : null, gtPlayBox(ctx, a)) : null)
       // E3-S34: the list changed, or its results are from an older Forge: the old figure muted, then Play as usual.
       : stale ? el("div", { class: "gt-empty gt-stale" }, gtBeforeLine(a), gtOlderLine(a),
         el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to test this list ` +
           "with today's Forge." }),
-        gtPlayBox(ctx, a, { inEmpty: true }))
+        gtPlayBox(ctx, a))
       : el("div", { class: "empty gt-empty" },
         el("p", { text: "No games against popular decks yet." }),
-        canStart ? el("p", { class: "sub", text: `Play ${plural((a.sample || {}).decks || 0, "popular deck")} to see how this ` +
-          "list does by colour and by style." }) : null,
-        gtPlayBox(ctx, a, { inEmpty: true })),
-    !played ? gtWaitingOpponents(a.opponents || []) : null,
-    gtHistory(ctx, a), gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening)]);
+        gtPlayBox(ctx, a)),
+    played ? el("details", { class: "more gt-breakdown" },
+      el("summary", { text: "Results by group and opponent" }), gtGroups(ctx, a), gtRows(a))
+      : gtWaitingOpponents(a.opponents || []),
+    gtHistory(ctx, a),
+    el("details", { class: "more" }, el("summary", { text: "About these opponents" }),
+      el("p", { class: "gt-small", text: "Forge's AI plays best-of-one games."
+        + (a.deck?.card_sha ? ` List ID ${a.deck.card_sha.slice(0, 8)}.` : "") }),
+      a.is_standard ? el("p", { class: "gt-small", text: "Decks of this format use the same opponents so their results compare."
+        + (a.standard?.tiers?.length ? ` Opponent tiers are ${a.standard.tiers.map(tier => GT_TIERS[tier] || tier).join(", ")}.` : "") }) : null,
+      gtCredit(a), gtBuiltLine(a.catalogue), gtScreening(a.catalogue?.screening))]);
 }
 
 /** Whether this is the standard sample: a line saying so (after "That sample isn't saved on the PC." when the
@@ -195,10 +219,8 @@ function gtStandardLine(ctx, a) {
   const std = a.standard;
   if (!std) return null;
   if (a.is_standard) {
-    const tiers = (std.tiers || []).map((t) => (GT_TIERS[t] || t).toLowerCase()).join(" and ");
     return el("p", { class: "gt-small gt-standard", text: `${ctx.lost ? "That sample isn't saved on the PC. " : ""}` +
-      `The standard sample: the same ${std.size} ` +
-      `${tiers ? `${tiers} ` : ""}opponents for every ${GT_FORMATS[a.format] || ""} deck, so their results compare.` });
+      `Standard sample · ${plural(std.size, `${GT_FORMATS[a.format] || "Forge"} opponent`)}` });
   }
   if (gtPlaying(a)) {
     return el("p", { class: "gt-small gt-standard",
@@ -439,12 +461,16 @@ function gtHistory(ctx, a) {
   const box = el("div", { class: "gt-history" });
   const h = ctx.history;
   if (!h) {
-    box.append(el("button", { type: "button", class: "btn btn-quiet", text: "Show earlier lists",
+    box.append(el("button", { type: "button", class: "btn btn-quiet", text: "Show earlier lists", "data-refresh-key": "gt-history",
       onclick: () => gtHistoryLoad(ctx) }));
   } else if (h.loading) {
-    box.append(loadingBox("Loading this deck's earlier lists…", { small: true }));
+    const pending = loadingBox("Loading this deck's earlier lists…", { small: true });
+    pending.setAttribute("tabindex", "-1"); pending.setAttribute("data-refresh-key", "gt-history");
+    box.append(pending);
   } else if (h.error) {
-    box.append(loadFailed("The earlier lists", h.error, () => gtHistoryLoad(ctx)));
+    const failure = loadFailed("The earlier lists", h.error, () => gtHistoryLoad(ctx));
+    failure.querySelector("button").setAttribute("data-refresh-key", "gt-history");
+    box.append(failure);
   } else {
     add(box, gtHistoryBody(h.answer));
   }
@@ -452,15 +478,19 @@ function gtHistory(ctx, a) {
 }
 
 async function gtHistoryLoad(ctx) {
+  if (!gtHere(ctx) || !ctx.answer?.is_standard || ctx.history?.loading) return;
   const q = new URLSearchParams({ id: ctx.id, version: ctx.version });
-  if (state.profile) q.set("profile", state.profile.id);
-  const token = ctx.token;
-  ctx.history = { loading: true };
-  const redraw = () => { if (gtHere(ctx) && ctx.token === token && ctx.answer) gtKeepPlace(() => gtDraw(ctx, ctx.answer)); };
+  if (ctx.profile) q.set("profile", ctx.profile);
+  const pending = { loading: true };
+  ctx.history = pending;
+  const redraw = () => gtReplace(ctx, () => ctx.content.querySelector(".gt-history")?.replaceWith(gtHistory(ctx, ctx.answer)));
   redraw();
   try {
-    ctx.history = { answer: await api(`/api/gauntlet/history?${q}`) };
+    const answer = await api(`/api/gauntlet/history?${q}`);
+    if (!gtHere(ctx) || ctx.history !== pending) return;
+    ctx.history = { answer };
   } catch (e) {
+    if (!gtHere(ctx) || ctx.history !== pending) return;
     ctx.history = { error: e };
   }
   redraw();
@@ -469,7 +499,7 @@ async function gtHistoryLoad(ctx) {
 function gtHistoryBody(h) {
   const lists = h.lists || [], steps = h.steps || [];
   const earlier = lists.filter((r) => !r.current);
-  const out = [el("h3", { text: "Earlier lists" })];
+  const out = [el("h3", { text: "Earlier lists", tabindex: "-1", "data-refresh-key": "gt-history" })];
   if (h.state === "no_catalogue" || !earlier.length) {
     out.push(el("p", { class: "gt-small", text: "No earlier list of this deck has results against the standard sample." }));
   } else {
@@ -612,7 +642,7 @@ function gtRows(a) {
 function gtWaitingOpponents(rows) {
   if (!rows.length) return null;
   return el("details", { class: "more" },
-    el("summary", { text: `Opponents awaiting games (${rows.length})` }),
+    el("summary", { text: `Opponents awaiting games (${rows.length})`, "data-refresh-key": "gt-waiting-opponents" }),
     el("ul", {}, rows.map(row => el("li", { text: row.title }))));
 }
 
@@ -649,8 +679,7 @@ function gtBuiltLine(c, cls = "gt-built") {
 
 // ------------------------------------------------------------------ choices and play
 
-/** inEmpty: inside the empty state, whose lines already say what to do, so no heading. */
-function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
+function gtPlayBox(ctx, a) {
   const box = el("div", { class: "gt-play" });
   if (a.notice) box.append(el("p", { class: "gt-small", text: a.notice }));
   if (a.error) box.append(el("div", { class: "box box-crit" }, el("p", { text: a.error })));
@@ -660,35 +689,32 @@ function gtPlayBox(ctx, a, { inEmpty = false } = {}) {
   }
   if (!a.is_standard) return a.notice || a.error ? box : null;
   const ready = !a.forge || a.forge.ready;
-  const options = GT_BUDGETS.map(([id, title]) => ({ id, title, sub: GT_BUDGET_SUB[id],
-    time: gtBudgetWords((a.budgets || {})[id]) || null }));
+  const none = !a.sample?.decks;
+  const disabled = () => !ready || !state.profile || !a.deck?.card_sha || !GT_SAMPLE_RE.test(a.sample?.review_id || a.sample?.id || "")
+    || none || gtBudgetComplete(a, ctx.budget);
+  const start = el("button", { type: "button", class: "btn btn-primary", text: "Start benchmark",
+    disabled: disabled(), "data-run": true, onclick: () => gtPlay(ctx) });
+  const options = GT_BUDGETS.map(n => ({ id: `fixed:${n}`, title: String(n) }));
   const time = el("div", { class: "gt-time-part", "aria-live": "polite" });
-  const showTime = () => clear(time).append(...gtRunTime(a, ctx.budget).filter(Boolean));
+  const showTime = () => {
+    clear(time).append(...gtRunTime(a, ctx.budget).filter(Boolean));
+    if (start.dataset.runBlocked === undefined) start.disabled = disabled();
+    else start.dataset.runBlocked = String(disabled());
+  };
   const choice = runChoiceControl(options, ctx.budget, (budget) => { ctx.budget = budget; showTime(); },
-    { label: "Games a deck" });
+    { label: "Games per opponent" });
   const allowed = runsAllowed();
   choice.node.hidden = !allowed;
   time.hidden = !allowed;
-  const none = !((a.sample || {}).decks);
   showTime();
-  add(box, [inEmpty ? null : el("h3", { text: "Play popular decks" }),
-    choice.node,
+  add(box, [choice.node,
     none ? el("p", { class: "gt-small", text: "The standard sample has no playable opponents." }) : time,
     ready ? null : el("p", { class: "gt-small", text: (a.forge && a.forge.problem) || "Forge isn't ready on the PC." }),
-    el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Play them",
-      disabled: !ready || !state.profile || !a.deck?.card_sha || none, "data-run": true, onclick: () => gtPlay(ctx) }))]);
+    el("div", { class: "actions" }, start)]);
   return box;
 }
 
-/** "about 100 games a deck, about 25–40 minutes" for a budget (the answer's budgets). */
-function gtBudgetWords(b) {
-  if (!b) return "";
-  const parts = [`about ${thousands(b.games)} games a deck`];
-  if (b.new_games === 0) parts.push("nothing new to play");
-  else if (b.minutes) parts.push(gtMinutesWords(b.minutes));
-  else if (b.new_games) parts.push(`${thousands(b.new_games)} new games, time not yet measured`);
-  return parts.join(", ");
-}
+function gtBudgetComplete(a, budget) { return a.budgets?.[budget]?.new_games === 0; }
 
 /** [low, high] minutes in words: "under a minute", "about 3–5 minutes", "about 4–7 hours" (hours from 90 minutes). */
 function gtMinutesWords(span) {
@@ -736,7 +762,7 @@ function gtLive(ctx, a) {
       `${thousands(job.done || 0)} of ${thousands(job.total || 0)} games · ${words}`),
     job.by ? el("p", { class: "gt-small", text: `Started by ${job.by}` }) : null,
     mayStopRuns(job) ? el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-danger", text: "Stop",
-      onclick: () => gtStop(ctx) })) : null];
+      "data-refresh-key": "gt-stop", onclick: event => gtStop(ctx, event.currentTarget) })) : null];
 }
 
 function gtAnnounce(ctx, a) {
@@ -769,18 +795,34 @@ async function gtWrite(ctx, path, body) {
 function gtPlay(ctx) {
   const a = ctx.answer;
   if (!gtHere(ctx) || ctx.busy || !state.profile || !runsAllowed() || !a?.is_standard || gtPlaying(a)
-      || !a.sample?.decks || a.forge?.ready === false || !a.deck?.card_sha) return;
-  const body = { budget: ctx.budget, expected_card_sha: a.deck.card_sha };
+      || !a.sample?.decks || a.forge?.ready === false || !a.deck?.card_sha || gtBudgetComplete(a, ctx.budget)) return;
+  const expected = a.sample.review_id || a.sample.id;
+  if (!GT_SAMPLE_RE.test(expected || "")) return;
+  const body = { budget: ctx.budget, expected_card_sha: a.deck.card_sha, expected_sample: expected };
   return gtWrite(ctx, "/api/gauntlet/run", body);
 }
 
 /** Stop asks first, as every Stop does; every game that finished is kept. */
-async function gtStop(ctx) {
-  if (!gtHere(ctx) || !gtPlaying(ctx.answer) || !mayStopRuns(ctx.answer?.job)) return null;
-  const profile = state.profile?.id;
+async function gtStop(ctx, trigger = null) {
+  if (!gtHere(ctx) || ctx.busy || !gtPlaying(ctx.answer) || !mayStopRuns(ctx.answer?.job)) return null;
+  const original = ctx.answer.job, handle = original?.stop_handle;
+  const ownedFocus = trigger && trigger === document.activeElement;
   const choice = await ask("Stop playing popular decks?", ["Every game that finished is kept."],
     [{ value: "stop", text: "Stop it", kind: "danger" }, { value: "keep", text: "Keep playing", kind: "primary" }]);
-  if (choice !== "stop" || !gtHere(ctx) || state.profile?.id !== profile || !gtPlaying(ctx.answer) ||
-      !mayStopRuns(ctx.answer?.job)) return null;
-  return gtWrite(ctx, "/api/gauntlet/stop", {});
+  if (!gtHere(ctx) || ctx.busy) return null;
+  const active = ctx.answer?.job;
+  const same = gtPlaying(ctx.answer) && (handle ? active?.stop_handle === handle : active === original);
+  if (ownedFocus && (!document.activeElement?.isConnected || document.activeElement === document.body)) {
+    const next = same && ctx.content.querySelector('[data-refresh-key="gt-stop"]');
+    const target = next || ctx.section.querySelector("h2");
+    if (!next) target.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  }
+  if (choice !== "stop") return null;
+  if (!same) {
+    toast("This benchmark changed. Review the current run before stopping it.");
+    return null;
+  }
+  if (!mayStopRuns(active)) return null;
+  return gtWrite(ctx, "/api/gauntlet/stop", handle ? { stop_handle: handle } : {});
 }

@@ -25,7 +25,7 @@ from .deck_aliases import metadata
 from .common import _jsonable, _public, _scrub, _unique
 from .forge_runs import _deck_matchups
 from .guide import departed_cards, playing_guide
-from .library import (_deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
+from .library import (_deck_read_message, _deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
                       viewer_decks_revision)
 from .practice import _deck_practice
 
@@ -148,8 +148,7 @@ def _index_counts(summary, p, warnings):
             warnings.append(f"{inventory_paths.place(summary['source'])}: {_public(e)}")
             result = None
         missing[version] = result["totals"]["missing"] if result else None
-        confirmed[version] = bool(result is not None and not result["unresolved"] and not result["warnings"]
-                                  and not result.get("provisional_box"))
+        confirmed[version] = pool.availability_confirmed(result)
         waiting[version] = (sum(qty for r in result["rows"] for _, qty in pool.row_labels(r)["on_the_way"])
                             if result else None)
         if version == "target":
@@ -265,6 +264,8 @@ def _index_tokens():
         if found is None:
             return None
         inv, inc, holds = found
+        if holds is None or any(hold.get("error") for hold in holds.values()):
+            return None
         if deck_id.startswith("product/") or summary.get("status") == "building":
             version = "target"
         elif summary.get("status") == "built":
@@ -321,11 +322,14 @@ def _view_tokens(summary, version, sections, info):
         info.append(f"A token cards row {found[1]} couldn't be read; see the Tokens page" if found
                     else _scrub([problem])[0])
     holds = held_tokens(inv, summary.get("space", spaces.HOME))
+    from decklab.lib.tokens import products as product_tokens
+    holder = product_tokens.holder_id(summary["id"])
+    if holds is None or any(item.get("error") for key, item in holds.items() if key != holder):
+        return {"error": TOKEN_FAILED}
     result = _deck_tokens(summary["id"], version, sections, inv, inc,
                           tokens.reserve.held_elsewhere(holds, summary["id"]))
     result = _with_shared(_with_examples(result), summary, inv, inc, holds)
     result = _with_dice(result, summary.get("space", spaces.HOME))
-    from decklab.lib.tokens import products as product_tokens
     product = product_tokens.for_route(summary["id"]) if guard.sees_home_records() \
         and summary["id"].startswith("product/") else None
     if isinstance(result, dict) and "needs" in result and (product is not None or
@@ -342,11 +346,19 @@ def _with_dice(result, space):
     readers) get here, so the owned counts are told only to them."""
     if not isinstance(result, dict) or not isinstance(result.get("counters"), dict):
         return result
-    from decklab.lib import inventory as inventory_store
-    from decklab.lib.tokens import dice_cover
-    snapshot = inventory_store.current()
-    rows = [row.as_dict() for row in snapshot.dice_set(space).rows] if snapshot.dice_set(space).error is None else []
-    return dict(result, counters=dice_cover.cover(result["counters"], rows, snapshot.dice_ready))
+    from decklab.lib.tokens import counters, dice_cover
+    from . import assembly_counters
+
+    estimate = result["counters"]
+    if estimate.get("incomplete"):
+        estimate = dict(estimate, owned={"ready": False, "words": counters.NEEDS_INCOMPLETE})
+        return dict(result, counters=estimate)
+    source = assembly_counters.read_sources(space)
+    if source.failed:
+        estimate = dict(estimate, owned={"ready": False, "words": assembly_counters.COVER_UNAVAILABLE})
+    else:
+        estimate = dice_cover.cover(estimate, source.rows, source.ready)
+    return dict(result, counters=estimate)
 
 
 def _packed(summary, inv, holds, result, product=None):
@@ -379,14 +391,14 @@ def _packed(summary, inv, holds, result, product=None):
             lines = decks.token_cards(parsed) if parsed is not None else []
             written = parsed is not None and decks.has_token_cards(parsed)
         except decks.DeckFileError as e:
-            return {**base, "written": True, "lines": [], "choices": [], "error": _scrub([str(e)])[0]}
+            message = _deck_read_message(stored.space, e, "This deck's packed token cards can't be read")
+            return {**base, "written": True, "lines": [], "choices": [], "error": message}
     hold = holds.get(holder, {"rows": {}, "unmatched": []})
     out = []
-    for line in lines:
-        rows = [i for i in sorted(hold["rows"]) if tokens.reserve.matches(line, inv.rows[i])]
+    for line, assigned in zip(lines, hold.get("lines", [{} for _ in lines])):
         out.append({"text": line.text(), "quantity": line.quantity,
                     "rows": [{"row": i, "front": inv.rows[i]["front"], "back": inv.rows[i]["back"],
-                              "quantity": hold["rows"][i]} for i in rows]})
+                              "quantity": qty} for i, qty in sorted(assigned.items())]})
     elsewhere = tokens.reserve.held_elsewhere(holds, holder)
     # A product shares one box across all its generated deck routes, so its picker
     # may choose any owned token row, even when this subdeck does not make that token.
@@ -620,7 +632,17 @@ def deck_view(deck_id, version="target", omit=()):
     owned, tokens or matchups.
     """
     requested_id = deck_id
-    summary, sections = _deck_sections(deck_id, version)
+    try:
+        summary, sections = _deck_sections(deck_id, version)
+    except ApiError as error:
+        # _deck_sections checks visibility before reporting an unreadable saved deck.
+        if error.status == 500 and spaces.split_deck_id(deck_id)[1] in decks.KINDS:
+            try:
+                if inventory.last_revision(inventory.resolve_deck_id(deck_id)) is not None:
+                    error.extra["history_available"] = True
+            except inventory.Unavailable:
+                pass
+        raise
     deck_id = summary["id"]             # a pairing's halves in the library's order
     summary["edited"] = edited_at(deck_id)
 
@@ -632,7 +654,7 @@ def deck_view(deck_id, version="target", omit=()):
         try:
             deck_file = decks.read_deck_file(decks.find_deck_file(kind, slug, space), space=space)
         except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError) as e:
-            warnings.append(f"The deck can't be read: {_public(e)}")
+            warnings.append(_deck_read_message(space, e, "The deck can't be read"))
     # Basic lands (lines with no printing) show a printing from the deck's own sets.
     sets = Counter()
     for section in sections.values():
@@ -656,9 +678,7 @@ def deck_view(deck_id, version="target", omit=()):
         else:
             try:
                 result = pool.owned_vs_needed(deck_id, version, pool=p)
-                confirmed = not result["unresolved"] and not result["warnings"] and not result.get("provisional_box")
                 owned = _owned_json(result, p)
-                owned["availability_confirmed"] = confirmed
                 _saved_shop_prices(owned, space, requested_id)
             except (decks.DeckNotFound, decks.DeckFileError, OSError) as e:
                 warnings.append(f"Owned vs needed can't be worked out: {_public(e)}")

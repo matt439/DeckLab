@@ -25,7 +25,7 @@ SETUP = """
     const data = liveData(true), page = {token: routeToken, data, test: 'test:opaque'};
     const stop = el('button', {text: 'Stop'}); main.append(stop);
     if (kind === 'matchup') return {rights: data.job, call: () => stopRun(page, stop)};
-    if (kind === 'gauntlet') return {rights: data.job, call: () => gtStop({token: routeToken,
+    if (kind === 'gauntlet') return {rights: data.job, call: () => gtStop({token: routeToken, profile: state.profile.id,
       id: sides[0].id, version: 'target', answer: data})};
     if (kind === 'variant') return {rights: data.job, call: () => vtStop(page)};
     const run = hiddenRun();
@@ -117,6 +117,18 @@ class ForgeStopUiTests(unittest.TestCase):
           noteRuns([]);
           assert(trigger.hidden);
           assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+        """)
+
+    def test_analysis_activity_stop_sends_the_visible_runs_submission_handle(self):
+        self.run_js("""
+          const run = {...hiddenRun(), hidden: false, stop_handle: 'stop:' + 'a'.repeat(32)};
+          const stop = el('button', {text: 'Stop'}); main.append(stop);
+          const calls = [];
+          ask = async () => 'stop';
+          apiWrite = async (path, body) => { calls.push([path, body]); };
+          syncRunsPill = () => {};
+          await stopListedRun(run, stop);
+          same(calls, [['/api/matchup/stop', {key: run.key, stop_handle: run.stop_handle}]]);
         """)
 
     def test_the_details_are_a_popover_from_1000_px(self):
@@ -241,9 +253,11 @@ class ForgeStopUiTests(unittest.TestCase):
           assert.equal(stop.getAttribute('aria-label'),'Stop the simulator check');stop.click();await flush();
           same(writes,[['/api/matchup/stop',{key}]]);
           const test='b'.repeat(64);
-          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck'}]);
+          const handle='stop:'+'c'.repeat(32);
+          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck',
+            stop_handle:handle}]);
           button(details).click();await flush();
-          same(writes[1],['/api/crosscheck/stop',{test}]);
+          same(writes[1],['/api/crosscheck/stop',{test,stop_handle:handle}]);
         """)
 
     def test_stop_rechecks_rights_person_and_route_after_confirmation(self):

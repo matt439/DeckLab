@@ -3,35 +3,47 @@
 annotate() adds box_check["printings"] to each Build decks deck offering a box check:
 {name: {"held", "recorded", "options": [{set, set_name, collector_number, finish, label, free,
 recorded}]}} for every non-basic card the box physically holds that the collection has in two or
-more printings (a card with one printing can only be that one). free is the copies other decks'
-records leave; recorded is what this deck's Printings in box line already says (only the parts
-that can still be true, as the deck page shows them).
+more printings (a card with one printing can only be that one). free is the number of copies a
+review can assign without increasing an existing conflict; recorded is what this deck's Printings
+in box line already says (only the parts that can still be true, as the deck page shows them).
 
 chosen() reads a box check's optional printings ({name: [{set, collector_number, finish,
 quantity}]}); apply() replaces those cards' parts of the deck's Printings in box line and keeps
 every other card's that can still be true. The deck.save's own checks (inventory/ops_decks.py check_printings) refuse a
 record the box or the collection can't hold, so a choice is never written unchecked.
 """
+from collections import Counter
+
 from decklab.lib import cards, decks
-from decklab.lib.decks import printings
+from decklab.lib.decks import boxrepair, printings
+from decklab.lib.inventory.ops_decks import space_printings
 
 from .common import ApiError, _keys
 
 MAX_NAMES = printings.MAX_LINES
 
 
-def _offers(stored, p):
+def _offers(stored, p, owned, reserved, lines):
     from . import deck_printings
     parsed = decks.parse_deck(stored.data, stored.slug, stored.kind, space=stored.space)
     info = deck_printings.view(parsed, stored, p)
     if info is None:
         return {}
+    mine = Counter()
+    for line in lines:
+        mine[line.key] += line.quantity
     out = {}
     for card in info["cards"]:
         if len(card["options"]) < 2:
             continue
-        options = [{**option, "set_name": (cards.printing(option["set"], option["collector_number"]) or {})
-                    .get("set_name") or ""} for option in card["options"]]
+        options = []
+        for option in card["options"]:
+            key = option["set"], option["collector_number"], option["finish"]
+            capacity = owned.get(key, ("", 0))[1]
+            # The write checks stored totals, including claims the pool couldn't use as evidence.
+            limit = max(mine[key], capacity - reserved[key] + mine[key])
+            set_name = (cards.printing(option["set"], option["collector_number"]) or {}).get("set_name") or ""
+            options.append({**option, "set_name": set_name, "free": min(option["free"], limit)})
         out[card["name"]] = {"held": card["held"], "recorded": sum(o["recorded"] for o in options),
                              "options": options}
     return out
@@ -39,13 +51,21 @@ def _offers(stored, p):
 
 def annotate(answer, p, current):
     """Add the printing offers to each deck's box_check (optional: a failure offers none)."""
+    by_space = {}
     for item in answer.get("decks", []):
         meta = item.get("box_check")
         if meta is None:
             continue
         try:
             stored = current.deck(item["id"])
-            meta["printings"] = _offers(stored, p) if stored is not None and p is not None else {}
+            meta["printings"] = {}
+            if stored is not None and p is not None:
+                if stored.space not in by_space:
+                    records = space_printings(current, stored.space)
+                    owned = printings.capacity(current.collection(stored.space).rows)
+                    by_space[stored.space] = owned, records, printings.totals(records)
+                owned, records, reserved = by_space[stored.space]
+                meta["printings"] = _offers(stored, p, owned, reserved, records.get(stored.id, ()))
         except Exception:       # the choice is optional: a box check without it still counts
             meta["printings"] = {}
     return answer
@@ -81,6 +101,19 @@ def chosen(value):
                 lines.append(printings.PrintingLine(qty, name, pick["set"].lower(), pick["collector_number"], pick["finish"]))
         out[name] = printings.merged(lines)
     return out
+
+
+def require_observed(picks, sections, rows, extras):
+    """Only assign an exact printing to copies actually counted in the box."""
+    if not picks:
+        return
+    found = Counter()
+    for counts in boxrepair.observed(sections, rows, extras).values():
+        for (_kind, name, _target), quantity in counts.items():
+            found[name] += quantity
+    for name, lines in picks.items():
+        if sum(line.quantity for line in lines) > found[name]:
+            raise ApiError(400, f"The box count for {name} is {found[name]}. Reduce the total across the printings chosen.")
 
 
 def apply(deck, picks, owned):

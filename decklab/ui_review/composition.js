@@ -16,6 +16,9 @@ async function checkListShortages(review, page, context, spec) {
   await page.route('**/api/deck?*', route => route.fulfill({json:current}));
   await page.route('**/api/deck/swaps?*', route => route.fulfill({json:{cards:[]}}));
   await page.goto(review.pageUrl('/#/deck?id='+encodeURIComponent(id)+'&tab=cards&filter=missing',spec.theme));
+  const collapsed = page.locator('.deck-avail-fold > summary');
+  await page.locator('#sec-cards').waitFor();
+  if (await collapsed.isVisible()) await collapsed.click();
   const buy = page.getByRole('link', {name:'Find and buy cards', exact:true});
   await buy.waitFor();
   const target = '#/shopping?deck=' + encodeURIComponent(id);
@@ -25,6 +28,32 @@ async function checkListShortages(review, page, context, spec) {
   await buy.click();
   await page.waitForURL(url => url.hash === target);
   await page.getByRole('heading', {name:'Shopping', exact:true}).waitFor();
+}
+
+async function checkLibraryFilters(page, narrow) {
+  const results = page.locator('#library-results');
+  const quick = page.locator('.lib-quick-filters');
+  const disclosure = page.locator('.lib-advanced-filters > summary');
+  const title = page.getByRole('searchbox', {name: 'Find a deck by title'});
+  assert(await title.isVisible());
+  assert.equal(await quick.isVisible(), !narrow);
+  const basic = narrow ? page.getByRole('button', {name: /^Filter(?: \(\d+\))?$/}) : disclosure;
+  await basic.click();
+  const colour = page.locator(narrow ? '#sheet-filter-color' : '#filter-color');
+  await colour.selectOption('G');
+  if (narrow) await page.getByRole('button', {name: /^Show \d+ decks?$/}).click();
+  else {
+    assert.equal(await disclosure.innerText(), 'More filters (1)');
+    await disclosure.click();
+    assert(!(await colour.isVisible()));
+  }
+  await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('color') === 'G');
+  assert(await results.isVisible());
+  await basic.click();
+  await colour.selectOption('');
+  if (narrow) await page.getByRole('button', {name: /^Show \d+ decks?$/}).click();
+  else await disclosure.click();
+  await page.waitForURL(url => !new URLSearchParams(url.hash.split('?')[1]).has('color'));
 }
 
 async function measure(page) {
@@ -129,11 +158,52 @@ run('composition', async review => {
       result.metrics = await measure(page);
       result.png = spec.name + '.png';
       await page.screenshot({ path:path.join(review.out,result.png), fullPage:false, animations:'disabled' });
+      if (['library-393-light', 'library-1470-light'].includes(spec.name)) {
+        await checkLibraryFilters(page, spec.width < 600);
+        result.checkedLibraryFilters = true;
+      }
+      if (spec.name === 'library-1470-light') {
+        const wrapped = await page.locator('.deck-row .deck-owned-words').first().evaluate(line => {
+          const facts = [...line.querySelectorAll('.fact')].map(fact => ({
+            top: fact.getBoundingClientRect().top,
+            separatorEnd: fact.querySelector('.fact-sep').getBoundingClientRect().right,
+          }));
+          return facts.slice(1).filter((fact, i) => fact.top > facts[i].top)
+            .map(fact => fact.separatorEnd <= line.getBoundingClientRect().left + 0.5);
+        });
+        assert(wrapped.length && wrapped.every(Boolean), 'Wrapped availability lines clip their leading separators');
+      }
       if(spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
-        await page.locator('a.deck-row').filter({hasText:'Synthetic home woodland deck'}).click();
+        const preview = page.getByRole('button', {name:'Preview Synthetic home woodland deck', exact:true});
+        await preview.click();
         await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
+        assert.equal(await preview.getAttribute('aria-pressed'), 'true');
+        assert(await preview.evaluate(node => node === document.activeElement), 'Preview keeps its keyboard focus');
         assert(new URLSearchParams((await page.evaluate(() => location.hash)).split('?')[1]).get('deck') === 'casual/safari-fixture');
         result.selection = { selected:'casual/safari-fixture', originalControls:true };
+      }
+      if (['library-393-light', 'library-1470-light'].includes(spec.name)) {
+        const open = spec.width < 600 ? page.locator('a.deck-card').filter({hasText: 'Synthetic home woodland deck'})
+          : page.locator('a.deck-row').filter({hasText: 'Synthetic home woodland deck'});
+        assert.doesNotMatch(await open.getAttribute('href'), /filter=/);
+        await open.click();
+        await page.locator('#sec-cards').waitFor();
+        const edit = page.locator('.deck-head-actions').getByRole('link', {name: /^Edit cards/});
+        await edit.waitFor();
+        assert.doesNotMatch(new URL(page.url()).hash, /filter=/);
+        result.opensFullList = true;
+        if (spec.width >= 1000) {
+          await page.locator('.shell-crumb a').click();
+          await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
+          const first = page.locator('a.deck-row').first();
+          const firstId = await first.getAttribute('data-id');
+          await page.locator('.lib-preview').first().click();
+          await page.locator('#main').focus();
+          await page.keyboard.press('k');
+          assert(await first.evaluate(node => node === document.activeElement), 'K at the first deck focuses its open link');
+          assert.equal(await page.locator('.lib-detail').getAttribute('data-id'), firstId);
+          result.returnsToPreviewAndRestoresKeyboardFocus = true;
+        }
       }
       result.savedDeck = { before, after:digest(await review.readFixture(context,deckPath)) };
       assert.equal(result.savedDeck.before,result.savedDeck.after,'Read-only composition changed the saved deck');
@@ -175,9 +245,21 @@ run('composition', async review => {
         const curve = page.locator('#h-curve');
         result.analysisCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
         assert(result.analysisCurveY < 1600, 'Analysis buries the mana curve');
-        assert(await page.locator('#sec-stats .passed-checks > summary').isVisible());
+        const analysisOrder = await page.evaluate(() => ['#h-curve', '#sec-practice', '#h-lands', '#h-colours',
+          '#h-types', '.deck-tests', '#h-commander-table'].map(selector => document.querySelector(selector))
+          .every((node, i, nodes) => node && (!i ||
+            nodes[i - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
+        assert(analysisOrder, 'Mana and card-role analysis must come before optional testing and pregame details');
+        assert.equal(await page.locator('.deck-tests').evaluate(node => node.open), false);
+        const commanderRules = page.locator('.commander-rules > summary');
+        const passed = page.locator('#sec-stats .passed-checks > summary');
+        assert.equal(await passed.isVisible(),false);
+        await commanderRules.click();
+        assert(await passed.isVisible());
+        await commanderRules.click();
         await page.setViewportSize({ width: 320, height: spec.height });
         await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const rules = page.locator('#sec-stats .verdict').filter({ hasText: 'Deck rules' });
         result.enlargedVerdict = await rules.evaluate(tile => ({
           label: tile.querySelector('.verdict-value').textContent,
@@ -185,9 +267,13 @@ run('composition', async review => {
           pageWidth: document.documentElement.scrollWidth, viewport: document.documentElement.clientWidth,
         }));
         const v = result.enlargedVerdict;
+        if (v.pageWidth > v.viewport) result.overflowingAnalysis = await page.evaluate(() => [...document.querySelectorAll('#main *')]
+          .map(node => [node.tagName, node.getAttribute('class'), Math.round(node.getBoundingClientRect().right)])
+          .filter(([, , right]) => right > innerWidth).slice(0, 12));
         assert.equal(v.label, 'Followed');
         assert(v.scrollWidth <= v.clientWidth && v.pageWidth <= v.viewport,
           'Commander verdict overflows at 320px with doubled text');
+        await page.locator('summary').filter({hasText: /^Colour sources$/}).click();
         await page.locator('.colour-list details > summary').first().click();
         assert(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
           'Expanded colour requirements overflow at 320px with doubled text');

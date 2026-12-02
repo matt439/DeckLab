@@ -201,7 +201,7 @@ class Local:
         else:
             found = self.scan_status()
         return {"ready": "ocr_ready", "missing": "ocr_missing", "no_language": "ocr_no_language",
-                "unusable": "ocr_unusable"}.get(found.get("reason"), "probe_unverified")
+                "no_limiter": "ocr_no_limiter", "unusable": "ocr_unusable"}.get(found.get("reason"), "probe_unverified")
 
     def _timezone(self):
         """config.json's "timezone" against this PC's own UTC offset (lib/hometime.py); reads

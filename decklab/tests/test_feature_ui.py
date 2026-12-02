@@ -79,20 +79,6 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(seen.at(-1),'popular'); same(replaced,['#/library?sort=popular']);
         """)
 
-    def test_assembly_verified_single_sided_token_label(self):
-        self.run_js("""
-          window.matchMedia('(min-width: 1000px)').matches = true;
-          clear(main);
-          const deck = {id:'casual/a',title:'A',version:'target',sleeves:null,kit:null,sleeves_need:null,steps:[],
-            basics:[],returns:[],tokens:null};
-          drawAssembly({choices:[],decks:[deck],rows:[],ready:false,counts_confirmed:true,unresolved:[],warnings:[],
-            note:'',token_note:'',totals:{waiting:0,missing:0},token_plan:[],token_problems:[],
-            tokens:[{quantity:1,front:'The Monarch',back:'',notes:'single-sided verified'}]},routeToken);
-          const caption = viewerGroup(main.querySelector('.assembly-token-list').querySelector('.card-tile-open')).items[0].caption;
-          assert(caption.includes('single-sided (verified)'));
-          assert(!caption.includes('reverse not recorded'));
-        """)
-
     def test_assembly_notes_decks_in_the_same_sleeves(self):
         # E8-S20: decks chosen together in one design of sleeves get a note, never a warning box.
         self.run_js("""
@@ -109,6 +95,8 @@ class FeatureUiTests(unittest.TestCase):
             decks:[deck('casual/a','A'), deck('casual/b','B')]},routeToken);
           const shown = main.querySelector('.pack-sleeve-notes');
           assert(shown); assert.equal(shown.textContent, words);
+          const ordered = [...main.querySelector('.pack-results').children];
+          assert(ordered.indexOf(shown) > ordered.indexOf(main.querySelector('.pack-decks')));
           assert.equal(shown.querySelectorAll('.box-warn').length, 0);
           assert.equal(main.querySelectorAll('.box-warn').length, 0);
           clear(main);
@@ -217,8 +205,8 @@ class FeatureUiTests(unittest.TestCase):
           assert(steps.every(s => s.querySelector('.pack-step-n').getAttribute('aria-hidden') === 'true'));
           same(steps.map(s => s.querySelector('.pack-step-spoken').textContent),
             ['Step 1. ', 'Step 2. ', 'Step 3. ', 'Step 4. ', 'Step 5. ']);
-          const titles = ['Sleeves and deck box', 'Pull from storage (2 cards)', 'Move from other decks (1 card)',
-            'Basic lands (20 cards)', 'Return to storage (1 card)'];
+          const titles = ['Pull from storage (2 cards)', 'Move from other decks (1 card)', 'Basic lands (20 cards)',
+            'Return to storage (1 card)', 'Sleeves and deck box'];
           assert(steps.every((s, i) => s.querySelector('h3').textContent.endsWith(titles[i])));
           // Kept and still-waiting cards are folded, never ticks.
           const folds = main.querySelectorAll('.pack-fold');
@@ -389,7 +377,7 @@ class FeatureUiTests(unittest.TestCase):
           const shock = {name:'Shock', type_line:'Instant', mana_cost:'{R}', img_small:'/img/m19/156/small'};
           const gnaw = {name:'Rabid Gnaw', type_line:'Instant', mana_cost:'{1}{R}', img_small:'/img/woe/147/small'};
           const none = {kind:'none', cards:[], more:0, fields:[], size:{target:60, owned:null}, lists:[]};
-          const data = {id:'casual/a', title:'A', revisions:[
+          const data = {id:'casual/a', title:'A', may_save:true, revisions:[
             {revision:5, date:'2026-10-07T08:21:15+10:00', op:'D', actor:'matt', author:'Matt', subject:'Retire A',
              commit:null, change:{...none, kind:'deleted', size:null}},
             {revision:4, date:'2026-10-06T09:00:00+10:00', op:'M', actor:'user1', author:'User1', subject:null,
@@ -403,11 +391,11 @@ class FeatureUiTests(unittest.TestCase):
              commit:null, change:none},
             {revision:1, date:'2026-10-01T09:00:00+10:00', op:'A', actor:'claude', author:'Claude', subject:'Add A',
              commit:'abcdef1', change:{...none, kind:'created'}}]};
-          const old = {sections:{Deck:[]}, current:{lists:{target:{Deck:[]}}}, fields:{}, warnings:[]};
+          const old = {sections:{Deck:[]}, current:{id:'casual/a',lists:{target:{Deck:[]}}}, fields:{}, warnings:[]};
           let asked = null;
           const settle = async () => { for (let i = 0; i < 30; i++) await null; };
           load=(path,token,draw)=>draw(data); canBuildDecks=()=>true;
-          api = async (path) => { asked = path; return old; };
+          api = async (path) => { asked = path; return {...old, id:'casual/a', revision:1, version:'target'}; };
           showHistory(new URLSearchParams('id=casual/a'), routeToken);
           assert.equal(main.querySelector('h1').textContent, 'History');
           const heads = main.querySelectorAll('.history-headline');
@@ -511,7 +499,7 @@ class FeatureUiTests(unittest.TestCase):
     def test_history_opens_draft_against_current_hash_and_respects_existing_draft(self):
         self.run_js("""
           clear(main); state.profile={id:'matt'};
-          const old = {sections:{Deck:[{qty:4,name:'Alpha'}]},current:{editable:true,id:'casual/a',sha256:'current',
+          const old = {id:'casual/a',revision:7,version:'target',sections:{Deck:[{qty:4,name:'Alpha'}]},current:{editable:true,id:'casual/a',sha256:'current',
             lists:{target:{Deck:[{qty:3,name:'Alpha'}]}},fields:{status:'built'}}};
           let opened=0,saved=0,checked=0;
           load=(path,token,draw)=>draw(old); local.get=()=>null;
@@ -519,11 +507,11 @@ class FeatureUiTests(unittest.TestCase):
             editor={...opts,hasFileList:true,fields:{...opts.view.fields},base:{lists:opts.view.lists.target,fields:opts.view.fields}}; };
           syncSections=()=>{}; isDirty=()=>true; drawEditor=()=>{}; saveDraft=()=>{saved++;}; scheduleCheck=()=>{checked++;}; toast=()=>{};
           apiWrite=()=>{throw new Error('Restoring must not write a deck');};
-          showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
           assert.equal(opened,1); assert.equal(editor.lists.Deck[0].qty,4); assert.equal(editor.fields.status,'built');
           assert.equal(saved,1); assert.equal(checked,1);
           clear(main); local.get=()=>'{existing draft}';
-          showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
           assert.equal(opened,1); assert(main.textContent.includes('Keep my existing draft'));
           main.querySelector('button').fire('click'); assert.equal(opened,2);
         """)
@@ -531,7 +519,7 @@ class FeatureUiTests(unittest.TestCase):
     def test_history_recovers_substitution_notes_without_creating_a_draft(self):
         self.run_js("""
           clear(main); state.profile = {id:'matt'};
-          const old = {title:'Elf deck', id:'casual/a', revision:7, current:{lists:{target:{}}},
+          const old = {title:'Elf deck', id:'casual/a', revision:7, version:'target', current:{id:'casual/a', lists:{target:{}}},
             sections:{}, warnings:[], archived_table:'Prices pulled 2026-09-21. Handwritten shelf note.',
             legacy_alternative:{list:null, substitutes:'Compare Elf and Scout.'}};
           const read = path => { assert(path.includes('version=target&revision=7')); return old; };

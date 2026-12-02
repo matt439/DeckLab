@@ -64,7 +64,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("accChoose(view, product, field, ref)", _function(script, "accProductsPanel"))
         self.assertNotIn('el("select"', _function(script, "accProductsPanel"))
         self.assertIn("kitPicker(", _function(script, "accChoose"))
-        self.assertIn("Decks needing sleeves (", _function(script, "accUnsleevedPanel"))
+        self.assertIn("Decks missing kit (", _function(script, "accMissingKitPanel"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "accSheetFoot"))
         # The accessories page's field-by-field rebase is core.js's, which the Tokens page shares.
         self.assertIn("rebaseFields(mine, base, theirs, ACC_ROW_KEYS)", _function(script, "rebaseAccessory"))
@@ -123,7 +123,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn('"Printing not recorded"', _function(script, "tokTileParts"))
         self.assertIn('"Remove…", kind: "danger btn-quiet"', _function(script, "openTokenSheet"))
         missing = _function(script, "tokMissingPanel")
-        for words in ("Tokens your decks make that you don't have", '"Missing"', '"On the way"'):
+        for words in ("Tokens still needed", '"Missing"', '"On the way"'):
             self.assertIn(words, missing)
         # 16 px inputs wherever there's no fine pointer, so iOS doesn't zoom (DensityTokenTests checks the token).
         self.assertIn("font-size: var(--fs-input)", _text("base.css"))
@@ -133,7 +133,7 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn('id: "sec-tokens"', _function(_text("deck-tokens.js"), "tokensSection"))
         # The shell's navigation (core.js's routes table) and the packing plan link to it.
         self.assertIn('{ path: "tokens", label: "Tokens"', _text("core.js"))
-        self.assertIn('href: "#/tokens"', _text("assembly.js"))
+        self.assertIn('href: "#/tokens"', _text("assembly-tokens.js"))
 
     def test_the_activity_page(self):
         # The Activity page (activity.js, activity.css): its route and nav place for everyone, the endpoint,
@@ -146,16 +146,17 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("/api/activity?", path)
         self.assertIn('query.set("before", before)', path)
         older = _function(script, "activityOlder")
-        self.assertIn("api(activityPath(view.filter, view.next))", older)
+        self.assertIn("api(activityPath(view.filter, before)", older)
         self.assertIn("const seq = ++view.seq", older)
-        self.assertIn("view.token !== routeToken || seq !== view.seq", older)
+        self.assertIn("view.token === routeToken", older)
+        self.assertIn("view.seq === seq", older)
         self.assertNotIn("apiWrite", script)
         names = re.findall(r"(?m)^(?:async )?function (\w+)\(", script) + re.findall(r"(?m)^const (\w+)", script)
         self.assertEqual([n for n in names if n != "showActivity" and not n.lower().startswith("activity")], [])
         css = _text("activity.css")
         self.assertNotRegex(re.sub(r"/\*.*?\*/", "", css, flags=re.S), r"#[0-9a-fA-F]{3,8}\b|rgb|hsl")
-        for width in ("600px", "1600px"):
-            self.assertIn(f"@media (min-width: {width})", css)
+        self.assertIn('el("summary", { text: "Filter changes" })', _function(script, "activityDraw"))
+        self.assertIn('el("summary", { text: "Affected records" })', _function(script, "activityRows"))
         self.assertIn("@media (forced-colors: active)", css)
         self.assertIn("min-height: 44px", css)
         self.assertIn("overflow-wrap: anywhere", css)
@@ -163,7 +164,7 @@ class PageSourceTests(unittest.TestCase):
     def test_the_collection_page_edits_a_space(self):
         # The Collection page (collection.js, with precon-add.js): spaces, the endpoints of the accounts milestone, writes tied to
         # the page that started them, conflicts put back on top field by field, and a phone-first layout.
-        script = "\n".join(_text(name) for name in ("collection.js", "collection-import-groups.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
+        script = "\n".join(_text(name) for name in ("collection.js", "collection-import-sheet.js", "collection-import-groups.js", "collection-rows.js", "collection-cards.js", "collection-bulk.js",
                                                      "collection-guards.js", "collection-scan.js",
                                                      "precon-add.js", "precon-coverage.js"))
         self.assertIn('if (path === "collection") return showCollection(params, token);', _function(_text("app.js"), "route"))
@@ -174,8 +175,10 @@ class PageSourceTests(unittest.TestCase):
                      "/api/precons/coverage?", "/api/precons/coverage/deck?", '"/api/precons/start"'):
             with self.subTest(path=path):
                 self.assertIn(path, script)
-        for choice in ("openPreconSheet", "openImportSheet", "openScanSheet", "openCollectionSheet"):
+        for choice in ("openPreconSheet", "openImportSheet", "openScanSheet"):
             self.assertIn(choice, _function(script, "openCollectionAddSheet"))
+        self.assertIn("onclick: edit(openCollectionSheet)", _function(script, "colHead"))
+        self.assertNotIn("openCollectionSheet", _function(script, "openCollectionAddSheet"))
         self.assertNotIn("Record a trade", _function(script, "colHead"))
         self.assertIn("openStorageSetup", _function(script, "colHead"))       # E8-S25 slice 4: storage-setup.js
         self.assertIn("seq !== ctx.seq", _function(script, "searchPrecons"))
@@ -209,8 +212,10 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("cardTile(", tile)
         self.assertIn('viewerGroup: "collection"', tile)
         self.assertIn("colFindCaption(cv, row)", tile)
-        self.assertIn("Edit copies", _function(script, "colFindCaption"))
-        self.assertIn('viewerItem(node, row.card, "collection-find", caption)', _function(script, "colFindRows"))
+        self.assertIn("viewerStatus: () => colFindViewerActions(cv, row)", tile)
+        self.assertIn("Edit copies", _function(script, "colViewerEdit"))
+        self.assertIn('viewerItem(node, row.card, "collection-find", caption, () => colFindViewerActions(cv, row))',
+                      _function(script, "colFindRows"))
         self.assertIn('colFilter(cv, key, node.value)', _function(script, "colFilters"))
         self.assertIn("history.replaceState(", _function(script, "colLoadFind"))
         self.assertEqual(_function(script, "drawCollectionResults").count("colPager("), 2)
@@ -251,7 +256,10 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("have.owned ? ", _function(script, "wishlistAvailability"))
         # Undo sends its own add for the captured profile: the toast outlives the page.
         undo = _function(script, "undoWishlistRemove")
-        self.assertIn("apiWrite(`/api/profiles/${encodeURIComponent(view.profile.id)}/wishlist`", undo)
+        self.assertIn("apiWrite(wishlistPath(view.profile), body)", undo)
+        self.assertIn("/api/profiles/${encodeURIComponent(profile.id)}/wishlist", _function(script, "wishlistPath"))
+        self.assertIn("state.profile === view.profile", undo)
+        self.assertIn("wishlistSession === session", undo)
         self.assertIn("wishlistActive(view)", undo)
 
     def test_no_nodelist_is_used_as_an_array(self):

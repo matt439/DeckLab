@@ -17,7 +17,7 @@ function side(baseline=false,version='target'){
   return {summary:{id:ID,title:baseline?'Synthetic earlier list':'Synthetic current deck',kind:'commander',format:'Commander',colors:['G']},
     version,versions:baseline?['target','owned']:['target'],sections,stats_unknown:false,stats_kind:'commander',warnings:[],stats:{
       curve:{average_mv:baseline?181/61:123/63,creatures:60+one,noncreatures:0,buckets:bucket,outside:[],x_spells:null},
-      lands:{effective:forest,recommended:37,verdict:'ok'},colours:{colours:[{colours:'G',name:'green',land_sources:forest,
+      lands:{effective:forest,recommended:37,verdict:'ok'},colours:{land_sources_by_colour:{G:forest,U:baseline?1:4},colours:[{colours:'G',name:'green',land_sources:forest,
         ok:true,hardest:{have:forest,needed:20}}]},types:[{type:'creature',count:61+one,cards:[]},{type:'land',count:forest,cards:[]}],
       roles:[{role:'ramp',count:one,cards:[]}],commander:{bracket:{label:baseline?'3 – Upgraded':'2 – Core'}},unresolved:[],warnings:[]}};
 }
@@ -63,7 +63,14 @@ run('compare-baselines',async review=>{
           {revision:3,date:'2026-10-06T12:00:00+00:00',op:'M',author:'Matt',subject:null,
             change:{kind:'cards',cards:[],fields:[],lists:['target'],size:{target:100,owned:100},more:0}}]}}));
       await page.route('**/api/decks',route=>route.fulfill({status:200,json:{decks:[{...side().summary,versions:['target']}]}}));
-      await page.route('**/api/precons?*',route=>route.fulfill({status:200,json:{decks:[{file:FILE,name:'Synthetic published precon with a long release name'}],more:false}}));
+      let releaseSearch;
+      const pendingSearch=new Promise(resolve=>{releaseSearch=resolve;});
+      await page.route('**/api/precons?*',async route=>{
+        const query=new URL(route.request().url()).searchParams.get('q');
+        if(query)await pendingSearch;
+        const name=query?'Synthetic published precon with a long release name':'Initial published list';
+        return route.fulfill({status:200,json:{decks:[{file:FILE,name}],more:false}});
+      });
       const q=new URLSearchParams({a:ID});
       if(spec.mode==='precon'||spec.mode==='picker')q.set('bp',FILE);else{q.set('b',ID);q.set('br','3');}
       await page.goto(review.pageUrl(spec.mode==='history'?`/#/history?id=${encodeURIComponent(ID)}`:`/#/compare?${q}`,spec.theme),{waitUntil:'domcontentloaded'});
@@ -78,7 +85,12 @@ run('compare-baselines',async review=>{
         await page.getByRole('menuitem',{name:'Compare with another deck…',exact:true}).click();
         await page.getByRole('button',{name:'Compare with a published precon…',exact:true}).click();
         const sheet=page.locator('dialog[open]').last();
-        await sheet.getByRole('searchbox',{name:'Find a published precon',exact:true}).fill('Synthetic');
+        const initial=sheet.getByRole('link',{name:'Initial published list',exact:true});
+        await initial.waitFor({state:'visible'});
+        try{
+          await sheet.getByRole('searchbox',{name:'Find a published precon',exact:true}).fill('Synthetic');
+          assert.equal(await initial.count(),0,'Prior results must clear while the new search is pending');
+        }finally{releaseSearch();}
         const link=sheet.getByRole('link',{name:'Synthetic published precon with a long release name',exact:true});
         await link.waitFor({state:'visible'});
         result.pickerPng=`picker-search-${spec.width}-${spec.theme}.png`;
@@ -98,7 +110,10 @@ run('compare-baselines',async review=>{
         headings:[...document.querySelectorAll('#main h2')].map(node=>node.innerText)}));
       assert.equal(result.metrics.overflow,false,'Baseline comparison expands the viewport');
       if(spec.mode==='unknown')assert((await page.locator('#main').innerText()).includes('Stat changes are unknown'));
-      else assert((await page.locator('#main').innerText()).includes("today's lists"));
+      else{
+        assert((await page.locator('#main').innerText()).includes("today's lists"));
+        assert.equal(await page.getByRole('row',{name:'Blue land sources +3',exact:true}).count(),1);
+      }
       result.png=`${spec.mode}-${spec.width}-${spec.theme}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       await page.locator('#h-compare-deltas').scrollIntoViewIfNeeded();

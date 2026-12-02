@@ -1,7 +1,7 @@
 """The Stats tab's free dual lands for a short colour (E3-S25, deck-swaps.js shortColourLands) under Node: shown under
 the colour sources only when a colour is short, on an ordinary deck whose collection the visitor may see, it asks
-GET /api/deck/dual-lands once when opened, lists each land with the basic it would replace, and its Test this swap
-saves the swap as the editor's draft and opens the editor's Test this change sheet.
+GET /api/deck/dual-lands once when opened, lists each land with the basic it would replace, and opens the swap
+as a proposed edit tied to the analysed saved list.
 
 Runs the real page scripts in tests/fixtures/workspace_ui_runner.js; nothing is sent to a server.
 """
@@ -25,9 +25,9 @@ SETUP = PAGE + """
     rate: 1.43, rate_date: '2026-10-12', price_date: '2026-10-12', more: 2,
     lands: [{name: 'Rootbound Crag', card: crag, default: {set: 'xln', number: '256', finish: 'nonfoil', why: 'owned'},
       free: 3, here: 3, max_qty: 2, makes: ['R', 'G'], fixes: ['R'], replaces: {name: 'Forest', qty: 20},
-      tapped: 'maybe', basic: false, aud: 0.4,
+      tapped: 'maybe', basic: false, aud: 0.4, expected_sha256: 'a'.repeat(64),
       note: {severity: 1, words: 'A little weaker', text: 'A little weaker: makes red mana, which the deck is short of.'}}]};
-  const editView = {id: 'casual/test', title: 'Test Deck', sha256: 'abc', fields: {status: 'building', player: 'user'},
+  const editView = {id: 'casual/test', title: 'Test Deck', sha256: 'a'.repeat(64), fields: {status: 'building', player: 'user'},
     lists: {target: {Deck: [{qty: 3, name: 'Bolt', set: 'fdn', number: '3', card: bolt},
       {qty: 20, name: 'Forest', card: forest}]}, owned: null}};
   const stored = {};
@@ -69,8 +69,8 @@ class DualLandsUiTests(unittest.TestCase):
           assert(text.includes('A little weaker: makes red mana, which the deck is short of.'), text);
           assert(text.includes('2 more lands fit; these fix the most.'), text);
           assert(!text.includes('On the way'), text);
-          const test = part.querySelectorAll('button').find((b) => b.textContent === 'Test this swap');
-          assert.equal(test.getAttribute('aria-label'), 'Test Rootbound Crag for Forest');
+          const propose = part.querySelectorAll('button').find((b) => b.textContent === 'Propose in editor');
+          assert.equal(propose.getAttribute('aria-label'), 'Propose Rootbound Crag for Forest in the editor');
           // Closing and opening again reuses this list's candidates.
           part.open = false; part.fire('toggle'); await openPart(part);
           same(asked().length, 1);
@@ -136,18 +136,35 @@ class DualLandsUiTests(unittest.TestCase):
           assert(!late.isConnected);
         """)
 
-    def test_test_this_swap_saves_the_land_for_its_basic(self):
+    def test_proposing_a_swap_opens_an_edit_with_the_land_in_place_of_its_basic(self):
         self.run_js("""
           location.hash = '#/deck?id=casual%2Ftest&tab=analysis';
           const part = shortColourLands(shortPage()); main.append(part);
           await openPart(part);
-          part.querySelectorAll('button').find((b) => b.textContent === 'Test this swap').click();
+          buttonText(part, 'Propose in editor').click();
           await settle();
-          assert.equal(location.hash, '#/edit?id=casual%2Ftest&v=target&test=change');
+          assert.equal(location.hash, '#/edit?id=casual%2Ftest&v=target');
           const draft = JSON.parse(local.get('draft.matt.casual/test.target'));
           same(draft.lists.Deck.map((l) => [l.qty, l.name, l.set || null]),
                [[3, 'Bolt', 'fdn'], [18, 'Forest', null], [2, 'Rootbound Crag', 'xln']]);
           same(draft.base.lists, editView.lists.target);
+        """)
+
+    def test_a_changed_deck_or_read_only_view_cannot_start_the_swap(self):
+        self.run_js("""
+          const hash = '#/deck?id=casual%2Ftest&tab=analysis';
+          location.hash = hash;
+          editView.sha256 = 'b'.repeat(64);
+          const messages = []; toast = message => messages.push(message);
+          const part = shortColourLands(shortPage()); main.append(part); await openPart(part);
+          buttonText(part, 'Propose in editor').click(); await settle();
+          assert.equal(location.hash, hash);
+          assert.equal(local.get('draft.matt.casual/test.target'), null);
+          assert(messages.some(message => message.includes('The deck changed')));
+          state.may = {see_inventory: ['home'], deck_spaces: ['user2']};
+          const readOnly = shortColourLands(shortPage()); main.append(readOnly); await openPart(readOnly);
+          assert(readOnly.textContent.includes('Rootbound Crag'));
+          assert(!readOnly.textContent.includes('Propose in editor'));
         """)
 
 

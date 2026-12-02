@@ -12,7 +12,7 @@ import re
 from decklab.lib import cards, decks, inventory
 from decklab.lib.decks import assembled, boxcheck, printings
 
-from . import assembly_takeapart, guard
+from . import assembly_takeapart, collection, guard
 from .carddata import _require_cards
 from .commits import _conflict, _deck_file, _parse_file, _stored
 from .common import ApiError, _keys, _parse_body, _public
@@ -53,6 +53,7 @@ def project(deck, stored, checklist, profile=False):
     recipe = recipe_sha256(checklist["version"], checklist["sections"]) if available else None
     return {"expect": stored.sha256, "checked_on": boxcheck.checked_on(deck), "editable": bool(editable),
             **({"provisional": True} if available and assembled.provisional(deck) else {}),
+            **({"scan": collection.scan_flag()} if editable else {}),
             "why_not": reason or (None if editable else "You cannot record a box check for this deck."),
             "recipe_sha256": recipe, "resume_key": resume_key(deck, stored, recipe) if available else None}
 
@@ -129,8 +130,7 @@ def scan_audit(deck, warnings):
                 markers[row["for"]] += row["quantity"]
             else:
                 names[row["name"]] += row["quantity"]
-    from .collection import scan_flag
-    return {"scan": scan_flag(), "rows": [{"name": name, "quantity": qty} for name, qty in sorted(names.items())]
+    return {"scan": collection.scan_flag(), "rows": [{"name": name, "quantity": qty} for name, qty in sorted(names.items())]
             + [{"name": f"Unspecified stand-in for {target}", "quantity": qty, "manual": True}
                for target, qty in sorted(markers.items())]}
 
@@ -147,9 +147,10 @@ def save_box_check(body):
     data = _parse_body(body)
     profile = _writer(data)
     _keys(data, ("profile", "id", "expect", "recipe_sha256", "rows", "extras"), ("printings",))
-    stored, deck, _version, _sections, recipe, result = checked(data, profile)
+    stored, deck, _version, sections, recipe, result = checked(data, profile)
     from . import box_check_printings
     picks = box_check_printings.chosen(data.get("printings"))
+    box_check_printings.require_observed(picks, sections, data["rows"], data["extras"])
     try:
         checked_on = _box_check_today()
         boxcheck.record_date(deck, checked_on)

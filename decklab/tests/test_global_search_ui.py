@@ -134,6 +134,27 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert(box().results.textContent.includes("database can't be reached"));
         ''')
 
+    def test_unavailable_cards_leave_deck_links_first_and_can_retry(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          const unavailable = { ...ANSWER.groups[2], items: [], more: false, total: 0,
+            error: "Card data is still loading.", retry: true };
+          await answer({ q: "elv", groups: [ANSWER.groups[0], unavailable] });
+          const deck = box().results.querySelector(".gs-item");
+          assert.equal(deck.getAttribute("href"), "#/deck?id=user2%2Fcasual%2Fr-elves&v=target");
+          assert(box().status.textContent.includes("Unavailable: Card catalogue."));
+          box().input.fire("keydown", { key: "ArrowDown" });
+          assert.equal(document.activeElement, deck);
+          const retry = box().results.querySelector(".gs-cards").querySelector("button");
+          assert.equal(retry.textContent, "Retry card search");
+          retry.click(); flushTimers(); await flush();
+          assert.equal(document.activeElement, box().input);
+          same(searches, ["/api/search?q=elv", "/api/search?q=elv"]);
+          await answer();
+          assert.equal(box().results.querySelectorAll(".gs-card").length, 2);
+          assert(!box().status.textContent.includes("Unavailable"));
+        ''')
+
     def test_new_query_removes_previous_targets_and_cancels_pending_browse(self):
         self.run_js(r'''
           start(); box().input.focus(); await type("elv"); await answer();
@@ -272,6 +293,94 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert.equal(gsSheet.box.results.querySelectorAll("h3").length, 3);
           gsSheet.close();
           assert.equal(gsSheet, null);
+        ''')
+
+    def test_navigation_and_away_lock_discard_old_search_results(self):
+        self.run_js(r'''
+          start();
+          await type("elv"); await answer();
+          box().input.focus(); assert(!box().results.hidden);
+          closeAllSheets();
+          assert(box().results.hidden);
+          assert(!box().results.querySelector(".gs-item"));
+          box().input.focus(); flushTimers(); await flush();
+          assert.equal(searches.length, 2);
+          await answer();
+          const sheet = openGlobalSearchSheet();
+          sheet.box.input.value = "elv";
+          sheet.box.input.fire("input"); flushTimers(); await flush(); await answer();
+          assert(sheet.box.results.querySelector(".gs-item"));
+          closeAllSheets();
+          assert.equal(gsSheet, null);
+          assert(!sheet.dialog.isConnected);
+          hideShell();
+          assert.equal(box().input.value, "");
+          assert(!box().results.querySelector(".gs-item"));
+        ''')
+
+    def test_catalogue_browse_ignores_repeat_and_yields_to_an_individual_card(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv"); await answer();
+          const browse = box().results.querySelectorAll(".gs-all").at(-1);
+          browse.focus(); browse.click(); browse.click(); await flush();
+          assert.equal(searches.length, 2);
+          assert.equal(browse.getAttribute("aria-busy"), "true");
+          box().results.querySelector(".gs-card").click();
+          assert.equal(inspections.at(-1).card.name, "Llanowar Elves");
+          assert.equal(browse.getAttribute("aria-busy"), null);
+          await answer({q: "elv", groups: [{id: "cards", items: [{card: MYSTIC}]}]});
+          assert.equal(viewed.length, 0);
+        ''')
+
+    def test_composition_waits_for_confirmation_and_cancels_the_previous_read(self):
+        self.run_js(r'''
+          start(); box().input.focus();
+          let previous, requests = 0;
+          api = async (path, options) => {
+            if (!path.startsWith("/api/search")) return realApi(path);
+            assert.equal(options.wakeHop, false);
+            if (++requests === 1) {
+              previous = options.signal;
+              return new Promise(() => {});
+            }
+            return {q: box().input.value, groups: []};
+          };
+          await type("elv");
+          assert.equal(previous, box().request?.signal);
+          box().input.fire("compositionstart");
+          assert(previous.aborted);
+          box().input.value = "ド"; box().input.fire("input", {isComposing: true});
+          const navigation = box().input.fire("keydown", {key: "ArrowDown", isComposing: true});
+          assert(!navigation.defaultPrevented);
+          flushTimers(); await flush(); assert.equal(requests, 1);
+          box().input.value = "ドラゴン"; box().input.fire("compositionend");
+          box().input.fire("input"); flushTimers(); await flush(); assert.equal(requests, 2);
+        ''')
+
+    def test_incomplete_response_is_retryable_and_cached_counts_are_marked(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          await answer({q: "elv", groups: [{id: "cards"}]});
+          assert.equal(box().results.querySelector("button").textContent, "Try again");
+          await type("elv"); await answer({...ANSWER, inventory_stale: "Database is unavailable"});
+          assert(box().results.textContent.includes("Last recorded collection counts"));
+          assert(!box().results.textContent.includes("free now"));
+        ''')
+
+    def test_free_counts_label_provisional_reservations_in_both_card_groups(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          const found = structuredClone(ANSWER);
+          for (const group of found.groups.filter(group => group.id !== "decks")) {
+            Object.assign(group.items[0], {free: 1, free_estimated: true});
+          }
+          await answer(found);
+          const results = box().results.querySelectorAll(".gs-card");
+          assert.equal(results.length, 2);
+          for (const card of results) {
+            assert(card.textContent.includes("1 estimated free"), card.textContent);
+            assert(!card.textContent.includes("free now"));
+          }
         ''')
 
     def test_the_who_are_you_screen_hides_it(self):

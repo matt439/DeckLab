@@ -116,21 +116,23 @@ function watchMatchupUpdates({ token, host, url, active, interval = POLL_MS * LI
 }
 
 /** Refreshing a list must keep keyboard focus and any expanded statistics in place. */
-function replaceMatchupContent(host, draw) {
-  const label = (node) => `${node.tagName}|${node.getAttribute("href") || ""}|${node.textContent}`;
+function replaceMatchupContent(host, draw, fallbackFocus = null) {
+  const label = (node) => node.getAttribute("data-refresh-key") || `${node.tagName}|${node.getAttribute("href") || ""}|${node.textContent}`;
   const focused = document.activeElement;
   const inside = focused && host.contains(focused);
   const key = inside ? label(focused) : null;
   const href = inside ? focused.getAttribute("href") : null;
-  const opened = new Set([...host.querySelectorAll("details[open]")].map((node) => node.querySelector("summary")?.textContent));
+  const disclosureKey = detail => { const summary = detail.querySelector("summary"); return summary && label(summary); };
+  const opened = new Set([...host.querySelectorAll("details[open]")].map(disclosureKey));
   draw();
   for (const detail of host.querySelectorAll("details")) {
-    if (opened.has(detail.querySelector("summary")?.textContent)) detail.open = true;
+    if (opened.has(disclosureKey(detail))) detail.open = true;
   }
   if (inside) {
-    const next = [...host.querySelectorAll("a, button, select, summary, [tabindex]")].find((node) => label(node) === key)
+    const next = [...host.querySelectorAll("a, button, select, summary, [tabindex]")]
+      .find((node) => !node.disabled && !node.hidden && label(node) === key)
       || (href && [...host.querySelectorAll("a")].find(node => node.getAttribute("href") === href));
-    const target = next || host.querySelector("h2, h3") || host;
+    const target = next || fallbackFocus || host.querySelector("h2, h3") || host;
     if (!next) target.setAttribute("tabindex", "-1");
     target.focus({ preventScroll: true });
     return !!next;

@@ -182,6 +182,60 @@ class PodApiTests(PermissionTestCase):
         self.assertNotIn("dck", json.dumps(answer))
         json.dumps(answer, allow_nan=False)
 
+    def test_pod_reads_and_review_use_the_read_only_engine_identity(self):
+        with mock.patch.object(self.box.forge, "status", side_effect=AssertionError("Setup during pod read")):
+            self.assertTrue(self.call("matt", forge_pods.pods_view)["forge"]["ready"])
+            reviewed = self.plan()
+            self.assertTrue(reviewed["forge"]["ready"])
+            self.assertEqual(self.pods.runs, [])
+        with mock.patch.object(self.pods, "engine_identity", side_effect=real_pods.common.ForgeError("Check Forge setup.")):
+            answer = self.call("matt", forge_pods.pods_view)
+            self.assertEqual((answer["forge"]["ready"], answer["forge"]["problem"]), (False, "Check Forge setup."))
+            error = self.error("matt", forge_pods.plan_pods, body(decks=seats()))
+            self.assertEqual((error.status, error.message), (503, "Check Forge setup."))
+
+    def test_invalid_launch_settings_are_reported_before_starting_a_reviewed_pod(self):
+        key = self.plan()["key"]
+        with mock.patch.object(self.pods, "engine_identity", real_pods.engine_identity), \
+                mock.patch.object(real_pods.install, "_setup") as setup:
+            for name, value in (("forge_workers", 0), ("forge_clock_s", "invalid"), ("forge_decision_log", 7)):
+                settings = {"forge_workers": 1, "forge_clock_s": 120, name: value}
+                with self.subTest(setting=name), mock.patch.object(real_pods.common, "_settings", return_value=settings):
+                    readiness = self.call("matt", forge_pods.pods_view)["forge"]
+                    self.assertFalse(readiness["ready"])
+                    self.assertIn(name, readiness["problem"])
+                    review = self.error("matt", forge_pods.plan_pods, body(decks=seats()))
+                    start = self.error("matt", forge_pods.run_pods, body("matt", decks=seats(), expected_key=key))
+                    for error in (review, start):
+                        self.assertEqual((error.status, error.message), (503, readiness["problem"]))
+            setup.assert_not_called()
+        run_recovery.submit.assert_not_called()
+
+    def test_checkpoint_captured_before_completion_cannot_produce_old_terminal_reply(self):
+        self.pods.gate.clear()
+        key = self.start()["key"]
+        self.assertTrue(self.pods.started.wait(5))
+        job = self.runner.get("pods:" + key)
+        entries = list(job.fn.sides)
+        self.pods._save(entries, 16, 4, "Matt", key)
+        original_load = self.pods.load
+
+        def finish_after_read(address):
+            saved = original_load(address)
+            self.pods.gate.set()
+            self.assertTrue(job.wait(5))
+            return saved
+
+        with mock.patch.object(self.pods, "load", side_effect=finish_after_read):
+            racing = self.call("matt", forge_pods.pods_view, key)
+        self.assertEqual((racing["status"], racing["result"]["completed"]), ("running", 4))
+        with mock.patch.object(self.pods, "load", side_effect=OSError("checkpoint unavailable")):
+            failed = self.call("matt", forge_pods.pods_view, key)
+        self.assertEqual((failed["status"], failed["result"]), ("error", None))
+        self.assertIn("Refresh", failed["error"])
+        final = self.call("matt", forge_pods.pods_view, key)
+        self.assertEqual((final["status"], final["result"]["completed"]), ("done", 16))
+
     def test_deck_scope_matches_any_seat_for_live_and_saved_runs(self):
         self.pods.gate.clear()
         key = self.start()["key"]
@@ -344,6 +398,41 @@ class PodApiTests(PermissionTestCase):
         self.assertEqual(stopped["result"]["summary"]["pods"], 4)
         self.assertIn("stopped", stopped["notice"])
         self.assertNotIn("dck", json.dumps(stopped))
+
+    def test_pod_stop_handle_is_bound_to_the_requested_submission(self):
+        self.pods.gate.clear()
+        key = self.start()["key"]
+        self.assertTrue(self.pods.started.wait(5))
+        first = self.runner.get("pods:" + key)
+        view = self.call("matt", forge_pods.pods_view, key)
+        handle = view["job"]["stop_handle"]
+        self.assertEqual(handle, first.stop_handle)
+        stopped = self.call("matt", forge_pods.stop_pods, body("matt", key=key, stop_handle=handle))
+        self.assertIn("stopped", stopped["notice"])
+        self.pods.started.clear()
+        resumed = self.start(key=key)
+        self.assertTrue(self.pods.started.wait(5))
+        self.assertNotEqual(resumed["job"]["stop_handle"], handle)
+        error = self.error("matt", forge_pods.stop_pods, body("matt", key=key, stop_handle=handle))
+        self.assertEqual((error.status, error.message), (409, forge_runs.RUN_CHANGED))
+        self.assertEqual(self.call("matt", forge_pods.pods_view, key)["status"], "running")
+
+    def test_queued_receipt_keeps_the_reviewed_budget_even_after_stop_without_a_checkpoint(self):
+        self.pods.gate.clear()
+        for number in range(self.runner.max_running):
+            self.runner.submit(f"held-fixture-{number}", lambda progress: self.pods.gate.wait(5))
+        request = {"decks": seats(), "games": 64}
+        reviewed = self.call("matt", forge_pods.plan_pods, body(**request))
+        key = reviewed["key"]
+        started = self.call("matt", forge_pods.run_pods, body("matt", **request, expected_key=key))
+        self.assertEqual((started["status"], started["games"], started["job"]["done"], started["job"]["total"]),
+                         ("queued", 64, 0, 64))
+        handle = started["job"]["stop_handle"]
+        stopped = self.call("matt", forge_pods.stop_pods, body("matt", key=key, stop_handle=handle))
+        self.assertEqual((stopped["status"], stopped["games"], stopped["result"], stopped["job"]),
+                         ("stopped", 64, None, None))
+        self.assertIn("stopped", stopped["notice"])
+        self.assertEqual(self.pods.runs, [])
 
     def test_privacy_change_hides_saved_and_running_runs_and_masks_names(self):
         selected = seats([*IDS[:3], OTHER])

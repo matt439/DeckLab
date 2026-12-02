@@ -344,7 +344,11 @@ def _opponent_entries(base_entry, against, opponents, field_options=None):
     can't be read (a field test fails closed, as a field run does). A gauntlet sample's against
     ("gauntlet:<sample id>", E3-S30) is the sample's decks (field_options' "exclude_ids" left out)."""
     if gauntlet_tests.is_gauntlet(against):
-        return gauntlet_tests.opponents(base_entry, against, (field_options or {}).get("exclude_ids") or ())
+        options = field_options or {}
+        if options.get("opponent_entries") is not None:
+            return options["opponent_entries"]
+        return gauntlet_tests.opponents(base_entry, against, options.get("exclude_ids") or (),
+                                        allow_rebuilt=options.get("allow_rebuilt", False))
     if against != "field":
         return [against]
     try:
@@ -713,17 +717,16 @@ def _observation(pair, results_dir, target=None):
     if not paired or paired.get("kind") != "paired" or paired["paired"]["base_key"] != base_key:
         return 0, None
     paired_games = _games(paired)
-    count = len(paired_games)
     base = saved.load(base_key, results_dir)
     if base is None:
-        return count, None
+        return len(paired_games) if target is None else 0, None
     base_games = _games(base)
     if target is not None:
         base_games = sorted(base_games, key=lambda game: game["g"])[:target]
         numbers = {game["g"] for game in base_games}
         paired_games = [game for game in paired_games if game["g"] in numbers]
     seats = paired["paired"]
-    return count, seqstats.paired_diff(base_games, paired_games, seats["base_side"], seats["variant_side"])
+    return len(paired_games), seqstats.paired_diff(base_games, paired_games, seats["base_side"], seats["variant_side"])
 
 
 def _look_numbers(state, summary, opponents, target):
@@ -864,16 +867,15 @@ def _run_test(tid, summary, base_entry, variant, against, field_test, fmt, mode,
         summary = _new_summary(tid, base_entry, variant, against, mode, opponent_entries, margin, by, limited,
                                (field_options or {}).get("space"))
         if gauntlet_tests.is_gauntlet(against):
-            gauntlet_tests.tag(summary)
+            gauntlet_tests.tag(summary, opponent_entries)
     else:
         opponent_entries = [o for o in opponent_entries if _opponent_record(summary, o) is not None]
         if not opponent_entries:
             raise ForgeError(NO_OPPONENTS)
-        if summary.get("needs_recheck") and not variant_evidence.recheck_covers(
-                summary, (_opponent_record(summary, o) for o in opponent_entries)):
-            raise ForgeError("The saved test's opponents have changed. Start a new test with the current opponents.")
         if extend is None and _final(summary):
             return summary      # already played to a verdict
+        if not variant_evidence.recheck_covers(summary, (_opponent_record(summary, o) for o in opponent_entries)):
+            raise ForgeError("The saved test's opponents have changed. Start a new test with the current opponents.")
         if extend is not None and not _keys_today(summary, base_entry, opponent_entries):
             raise ForgeError(ENGINE_CHANGED_MORE)
     if extend is not None:
@@ -1072,12 +1074,14 @@ def visible_summary(summary, visible=None):
 def view(test, results_dir=None, *, visible=None):
     """A test's view (sections 14.3 and 15), or None when there's no such test: {"test": the summary,
     "opponents": [{id, version, title, card_sha, base_key, paired_key, dropped, games, paired:
-    paired_diff()'s numbers over every game both arms have, or None}], "field": {delta, low, high}
+    paired_diff()'s numbers through the saved look, or None}], "field": {delta, low, high}
     over the field's opponents (None against one deck or without numbers), "margin", "verdict" (the
     outcome, or None), "words" (verdict_words)}."""
     summary = load_summary(test, results_dir)
     if summary is None:
         return None
+    # Another test can extend these same paired files. Use this test's own look for its breakdown.
+    target = _games_per_opponent(summary) or None
     summary = visible_summary(summary, visible)
     rows, by_group, diffs = [], [], []
     distinct_matchups = 0
@@ -1085,7 +1089,7 @@ def view(test, results_dir=None, *, visible=None):
     for record in summary["opponents"]:
         pair = variant_evidence.key(record)
         if pair is not None and pair not in observations:
-            observations[pair] = _observation(pair, results_dir)
+            observations[pair] = _observation(pair, results_dir, target)
         games, diff = observations.get(pair, (0, None))
         shared = False
         if record.get("dropped") is None:

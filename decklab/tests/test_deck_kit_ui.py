@@ -187,6 +187,72 @@ class DeckKitUiTests(unittest.TestCase):
           sheet.close();
         """)
 
+    def test_an_assignment_keeps_the_picker_open_and_restores_focus_on_failure(self):
+        self.run_js("""
+          document.body.append(el('div', {id: 'toast'}));
+          api = async () => ({items: [{id: 'black', label: 'Black', kind: 'deck_box',
+            quantity: 1, capacity: 100, used_by: []}],
+            holders_options: [{id: 'casual/test', editable: true, holder_sha256: 'loaded'}]});
+          let resolveWrite, rejectWrite, picked;
+          apiWrite = () => new Promise((resolve, reject) => { resolveWrite = resolve; rejectWrite = reject; });
+          const sheet = kitPicker({holder: 'casual/test', field: 'deck_box', onPicked: answer => { picked = answer; }});
+          await settle();
+          const tile = sheet.body.querySelector('.acc-pick-tile');
+          const cancel = buttonText(sheet.foot, 'Cancel');
+          tile.focus(); tile.click();
+          assert(document.activeElement === sheet.body.querySelector('.acc-sheet-message'));
+          cancel.click();
+          sheet.dialog.querySelector('.sheet-close').click();
+          assert(sheet.dialog.fire('cancel').defaultPrevented);
+          sheet.dialog.click();
+          sheet.dismiss();
+          assert(accDialogHere(sheet), 'cancel, close, and browser dismissal keep a pending assignment visible');
+          rejectWrite(Object.assign(new Error('Save failed'), {status: 400}));
+          await settle();
+          assert(sheet.body.textContent.includes('Save failed'));
+          assert(document.activeElement === tile);
+          assert(!cancel.disabled);
+          tile.click();
+          const answer = {holder: {deck_box: 'black'}};
+          resolveWrite(answer);
+          await settle();
+          assert(sheet.closed);
+          assert.equal(picked, answer);
+        """)
+
+    def test_a_box_taken_since_opening_can_refresh_without_retrying_the_write(self):
+        self.run_js("""
+          let loads = 0, writes = 0;
+          const other = {holder: 'casual/other', title: 'Other deck'};
+          api = async () => {
+            loads += 1;
+            return {items: [{id: 'black', label: 'Black', kind: 'deck_box', quantity: 1, capacity: 100,
+                used_by: loads === 1 ? [] : [other]}],
+              holders_options: [{id: 'casual/test', editable: true}, {id: other.holder, editable: true}]};
+          };
+          apiWrite = async (path, body) => {
+            writes += 1;
+            assert.equal(path, '/api/accessories/assign');
+            assert.equal(body.holder_sha256, 'on-page');
+            throw Object.assign(new Error('Every box is in use.'), {status: 409, data: {taken_by: [other]}});
+          };
+          const sheet = kitPicker({holder: 'casual/test', field: 'deck_box', holderSha: 'on-page'});
+          await settle();
+          const tile = sheet.body.querySelector('.acc-pick-tile');
+          tile.focus(); tile.click();
+          await settle();
+          const refresh = buttonText(sheet.body, 'Refresh accessories');
+          assert(refresh, 'a rejected assignment offers to refresh availability');
+          assert(document.activeElement === refresh);
+          refresh.click();
+          await settle();
+          assert.equal(loads, 2);
+          assert.equal(writes, 1, 'refresh does not retry the save');
+          assert(sheet.body.querySelector('.acc-pick-other').textContent.includes('Requires moving a box'));
+          assert(document.activeElement === sheet.body.querySelector('.acc-sheet-message'));
+          sheet.close();
+        """)
+
 
 if __name__ == "__main__":
     unittest.main()

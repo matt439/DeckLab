@@ -189,19 +189,24 @@ def _deck_list(entry, lines):
     return {"kind": kind, "title": title[:saving.MAX_TITLE], "sections": sections}
 
 
+def _published_draft(entry, read):
+    """Build the editor's published list and collect its validation problems."""
+    deck = _deck_list(entry, read["lines"])
+    problems = list(read["problems"])
+    if not deck["sections"] and not problems:
+        problems.append("The published list has no playable cards.")
+    draft = drafts._read_draft({"lists": {"target": deck["sections"]}}, deck["kind"])
+    problems.extend(block["problem"] for block in draft.blocks)
+    return deck, problems
+
+
 def published_list(file):
     """A complete, editor-valid stock list. Every non-basic carries its published printing."""
     entry = _entry(file)
-    read = precons.cards_of(_source_data(entry))
-    deck = _deck_list(entry, read["lines"])
-    problems = [{"line": None, "message": problem} for problem in read["problems"]]
-    if not deck["sections"] and not problems:
-        problems.append({"line": None, "message": "The published list has no playable cards."})
-    draft = drafts._read_draft({"lists": {"target": deck["sections"]}}, deck["kind"])
-    problems.extend({"line": None, "message": block["problem"]} for block in draft.blocks)
+    deck, problems = _published_draft(entry, precons.cards_of(_source_data(entry)))
     if problems:
-        raise ApiError(400, f"{entry['name']} couldn't be loaded as a complete deck. {problems[0]['message']}",
-                       problems=problems)
+        raise ApiError(400, f"{entry['name']} couldn't be loaded as a complete deck. {problems[0]}",
+                       problems=[{"line": None, "message": problem} for problem in problems])
     return entry, deck
 
 

@@ -21,7 +21,9 @@ class VisibilityApiTests(PermissionTestCase):
         for profile, expected in (("matt", {"home"}),
                                   ("user1", set()), ("user2", {"user2"})):
             with self.subTest(profile=profile), access.viewing(profile):
-                rows = api.view()["switches"]
+                result = api.view()
+                self.assertEqual(result["profile"], profile)
+                rows = result["switches"]
                 self.assertEqual({row["owner"] for row in rows}, expected)
                 self.assertFalse(any(row["public"] for row in rows))
         self.box.state.down = True
@@ -103,12 +105,29 @@ class VisibilityApiTests(PermissionTestCase):
             self.assertEqual(guard.public_deck_spaces(), frozenset())
         self.assertApiError(503, self.change)
 
+    def test_owner_save_check_refuses_a_cached_or_default_value_during_an_outage(self):
+        with access.viewing("matt"):
+            self.change()
+            self.assertTrue(next(r["public"] for r in api.view()["switches"] if r["thing"] == "decks"))
+            self.box.state.down = True
+            with visibility.pinned():
+                # Public readers still use the bounded fallback. The owner's
+                # dashboard cannot use it as confirmation of a save.
+                self.assertEqual(guard.public_deck_spaces(), {"home"})
+                self.assertApiError(503, api.view)
+            self.box.state._clock = lambda: float("inf")
+            with visibility.pinned():
+                self.assertEqual(guard.public_deck_spaces(), frozenset())
+                self.assertApiError(503, api.view)
+        with access.viewing("user1"):
+            self.assertEqual(api.view(), {"profile": "user1", "switches": []})
+
     def test_unpicked_home_reader_sees_only_public_and_gets_no_owner_controls(self):
         self.change()
         with access.answering(False), access.viewing(None):
             self.assertTrue(guard.sees_deck("casual/one"))
             self.assertFalse(guard.sees_deck("user2/casual/one"))
-            self.assertEqual(api.view(), {"switches": []})
+            self.assertEqual(api.view(), {"profile": None, "switches": []})
 
     def test_public_does_not_widen_write_rights_and_orphan_switches_never_grant_access(self):
         self.change()
@@ -134,6 +153,7 @@ class VisibilityApiTests(PermissionTestCase):
             handler.command = "PUT"
             handler._route()
             handler._write_body.assert_called_once_with(4096)
+            self.assertEqual(handler._send_json.call_args.args[1]["profile"], "matt")
             self.assertTrue(any(row["public"] for row in handler._send_json.call_args.args[1]["switches"]))
             handler.command = "POST"
             self.assertApiError(405, handler._route)

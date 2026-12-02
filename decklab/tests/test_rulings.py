@@ -207,6 +207,34 @@ class EndpointTests(FixtureIndex):
                           "rulings": [{"date": "2004-10-04", "source": "wotc", "text": "A ruling."}]})
         self.assertEqual(card_rulings("Fire // Ice")["rulings"], [])
 
+    def test_rulings_follow_the_viewed_printing_of_a_same_name_variant(self):
+        default, other = (cards.printing_card("ust", number)["oracle_id"] for number in ("49a", "49d"))
+        rulings._write({default: [["2020-01-01", "wotc", "Default printing"]],
+                        other: [["2020-01-01", "wotc", "Other printing"]]}, NEWER, rulings.index_path())
+        self.assertEqual(card_rulings("Very Cryptic Command")["rulings"][0]["text"], "Default printing")
+        self.assertEqual(card_rulings("Very Cryptic Command", "ust", "49d")["rulings"][0]["text"], "Other printing")
+        for args, status in ((('ust', None), 400), (('', ''), 400), (('fdn', '227'), 404)):
+            with self.subTest(args=args), self.assertRaises(ApiError) as caught:
+                card_rulings("Very Cryptic Command", *args)
+            self.assertEqual(caught.exception.status, status)
+
+    def test_timestamp_and_rulings_come_from_one_snapshot(self):
+        before = {"updated_at": OLDER, "rulings": {LLANOWAR: [["2020-01-01", "wotc", "Old ruling"]]}}
+        after = {"updated_at": NEWER, "rulings": {LLANOWAR: [["2021-01-01", "wotc", "New ruling"]]}}
+        with mock.patch.object(rulings, "_data", side_effect=(before, after)) as read:
+            answer = card_rulings("Llanowar Elves")
+        self.assertEqual((answer["updated"], answer["rulings"][0]["text"]), ("2026-10-01", "Old ruling"))
+        read.assert_called_once()
+
+    def test_bad_local_rulings_catalog_or_rows_are_unavailable(self):
+        path = rulings.index_path()
+        for bad in ([], {"format": rulings.FORMAT, "rulings": {LLANOWAR: [["no text", "wotc"]]}}):
+            with self.subTest(bad=bad):
+                with gzip.open(path, "wt", encoding="utf-8") as f:
+                    json.dump(bad, f)
+                self.assertEqual(card_rulings("Llanowar Elves"),
+                                 {"name": "Llanowar Elves", "available": False, "updated": None, "rulings": []})
+
     def test_bad_and_unknown_names(self):
         for name, status in (("", 400), ("x" * 151, 400), ("a\nb", 400), (None, 400), ("Nonsense Card", 404)):
             with self.subTest(name=name), self.assertRaises(ApiError) as caught:
@@ -253,7 +281,8 @@ const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
   run('stepViewer')(1); await settle();
   assert.equal(rulingsBox().children.length, 0, 'a card with no rulings shows nothing extra');
   run('stepViewer')(1); await settle();
-  assert.equal(text(rulingsBox()), "Rulings aren't available yet.");
+  assert.equal(text(rulingsBox().children[0]), "Rulings aren't available yet.");
+  assert.equal(text(rulingsBox().children[1]), "Try rulings again");
   run('stepViewer')(1); await settle();
   assert.equal(rulingsBox().children.length, 0, 'a name that is not a card shows nothing');
   run('stepViewer')(1); await settle();

@@ -12,10 +12,13 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_comma
 """
 import json
 import unittest
+from collections import Counter
 from unittest import mock
 
+from decklab.lib import pool
 from decklab.lib.api import commander_candidates as api
 from decklab.lib.api import guard
+from decklab.lib.api.common import ApiError
 from decklab.lib.decks import commander_pool
 from decklab.lib.stats import role_targets
 from decklab.tests import test_role_cards as roles
@@ -23,6 +26,7 @@ from decklab.tests import test_swaps_api as base
 from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import ROLES
 from decklab.tests.test_deck_privacy_readers import _as
+from decklab.tests.test_public_collection_games import publish
 
 COLLECTION = roles.COLLECTION + ('"Ghalta, Primal Hunger",rix,130,nonfoil,1,NM,en,\n'
                                  "Abaddon the Despoiler,40k,319,nonfoil,1,NM,en,\n")
@@ -81,6 +85,52 @@ class CandidatesApiTests(CandidatesTestCase):
         self.assertApiError(400, api.candidates_view, None, "0")
         self.assertApiError(400, api.candidates_view, None, "201")
 
+    def test_name_search_folds_accents_in_available_and_held_rows(self):
+        lead = {**api.cards.card("Ghalta, Primal Hunger"), "name": "Élan"}
+        stock = pool.Pool(Counter({"Élan": 1}), {}, [])
+        with mock.patch.object(api.cards, "card", return_value=lead), mock.patch.object(api, "_pool", return_value=stock):
+            self.assertEqual(api.candidates_view(q="Elan")["candidates"][0]["name"], "Élan")
+            stock.in_use.append(pool.InUse("commander/holder", "Holder", "built", Counter({"Élan": 1})))
+            self.assertEqual(api.candidates_view(q="Elan")["held"][0]["name"], "Élan")
+
+    def test_reservations_cannot_absorb_incoming_copies(self):
+        name = "Ghalta, Primal Hunger"
+        stock = pool.Pool(Counter({name: 1, "Llanowar Elves": 1}),
+                          {name: [("Fixture order", 1)], "Llanowar Elves": [("Fixture order", 1)]},
+                          [pool.InUse("commander/holder", "Holder", "built",
+                                      Counter({name: 1, "Llanowar Elves": 1}))])
+        with mock.patch.object(api, "_pool", return_value=stock):
+            ranking = api.candidates_view()
+            row = ranking["candidates"][0]
+            self.assertEqual((row["name"], row["free"], row["faces"][0]["incoming"]), (name, 0, 1))
+            self.assertEqual(self.counts(row)["ramp"], 1)
+            detail = api.candidate_view(name)
+            ramp = next(role for role in detail["categories"] if role["category"] == "ramp")
+            self.assertEqual([(card["name"], card["free"], card["incoming"]) for card in ramp["cards"]],
+                             [("Llanowar Elves", 0, 1)])
+        self.assertTrue(ranking["collection_incomplete"])
+        self.assertTrue(detail["collection_incomplete"])
+        self.assertNotIn("Fixture order", json.dumps([ranking, detail]))
+
+    def test_provisional_counts_and_pregame_colour_choices_are_qualified(self):
+        name = "Workshop Elsewhere"
+        lead = {**api.cards.card("Ghalta, Primal Hunger"), "name": name, "oracle_text":
+                f"If {name} is your commander, choose a color before the game begins. "
+                f"{name} is the chosen color."}
+        stock = pool.Pool(Counter({name: 1, "Llanowar Elves": 1}), {}, [
+            pool.InUse("commander/holder", "Holder", "built", Counter({"Llanowar Elves": 1}), provisional=True),
+        ])
+        actual_card, actual_resolve = api.cards.card, api.cards.resolve
+        with (mock.patch.object(api, "_pool", return_value=stock),
+              mock.patch.object(api.cards, "card", side_effect=lambda n: lead if n == name else actual_card(n)),
+              mock.patch.object(api.cards, "resolve", side_effect=lambda n: name if n == name else actual_resolve(n))):
+            rank = api.candidates_view()
+            detail = api.candidate_view(name)
+            self.assertTrue(rank["candidates"][0]["colour_choice"])
+            self.assertTrue(detail["colour_choice"])
+            self.assertTrue(rank["collection_incomplete"])
+            self.assertTrue(detail["collection_incomplete"])
+
     def test_the_route(self):
         from decklab.lib import feature_routes
         handler = mock.Mock(command="GET")
@@ -111,6 +161,19 @@ class CandidatesPrivacyTests(CandidatesTestCase):
             with self.subTest(profile), _as(profile):
                 self.assertApiError(403, api.candidates_view, "user2")
                 self.assertEqual(api.candidates_view()["total"], 2)
+
+    def test_private_source_problems_do_not_surface_in_public_coverage(self):
+        publish(self.box.state, "home", "collection")
+        name = "Ghalta, Primal Hunger"
+        stock = pool.Pool(Counter({name: 1, "Llanowar Elves": 1}), {}, [
+            pool.InUse("commander/private", "Secret holder", "built", Counter({"Llanowar Elves": 1}), provisional=True),
+        ], warnings=["Secret holder is provisional"], warning_decks={"Secret holder is provisional": "commander/private"})
+        with mock.patch.object(api, "_pool", return_value=stock):
+            for profile, expected in (("user2", False), ("matt", True)):
+                with self.subTest(profile=profile), _as(profile):
+                    for answer in (api.candidates_view(), api.candidate_view(name)):
+                        self.assertIs(answer["collection_incomplete"], expected)
+                        self.assertNotIn("Secret holder", json.dumps(answer))
 
 
 def _card(name, identity="", roles=(), legality="legal", type_line="Creature", leads=False):
@@ -194,6 +257,13 @@ class CandidateCardsApiTests(CandidatesTestCase):
         self.assertApiError(404, api.candidate_view, "Pick Your Poison")    # owned, but may not lead
         error = self.assertApiError(404, api.candidate_view, "Nobody At All")
         self.assertNotIn("Secret Holder", error.message)
+
+    def test_detail_checks_readiness_before_resolving_card_names(self):
+        with (mock.patch.object(api, "_require_cards", side_effect=ApiError(503, "Card data is unavailable.")),
+              mock.patch.object(api.cards, "resolve", side_effect=FileNotFoundError) as resolve):
+            self.assertApiError(400, api.candidate_view, None)
+            self.assertApiError(503, api.candidate_view, "Ghalta, Primal Hunger")
+            resolve.assert_not_called()
 
     def test_the_route(self):
         from decklab.lib import feature_routes

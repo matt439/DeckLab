@@ -35,7 +35,7 @@ function shopOrderRowsSheet(order, component, view) {
       : "Correct the physical token cards, keeping each front/back pairing together. Keep the same total number of physical cards; use Another row to split pairings. Leave unknown printings and characteristics blank."}),
     el("p", {class: "sub", text: `Order total: ${expectedTotal} physical copies. This correction does not add or remove ordered cards.`}));
   const list = el("div", {class: "shop-order-form"}); form.append(list);
-  function draw() {
+  function draw(focusRow = null) {
     clear(list); controls.length = 0;
     rows.forEach((row, index) => {
     const removable = rows.length > 1 && (component.kind === "tokens" || rows.filter(other => other.name === row.name).length > 1);
@@ -84,15 +84,16 @@ function shopOrderRowsSheet(order, component, view) {
       el("button", {type: "button", class: "btn btn-quiet", text: component.kind === "cards" ? "Another printing…" : "Another row…",
         onclick: () => {
           if (!edit.available()) return;
-          sync(); rows.splice(index + 1, 0, {...row, quantity: 1}); edit.invalidate(); draw();
+          sync(); rows.splice(index + 1, 0, {...row, quantity: 1}); edit.invalidate(); draw(index + 1);
         }}), el("button", {type: "button", class: "btn btn-quiet", text: "Remove row", "aria-label": `Remove row ${index + 1}`,
         disabled: !removable, "data-order-locked": removable ? "false" : "true",
         onclick: () => {
           if (!edit.available() || !removable) return;
-          sync(); rows.splice(index, 1); edit.invalidate(); draw();
+          sync(); rows.splice(index, 1); edit.invalidate(); draw(Math.min(index, rows.length - 1));
         }})));
     list.append(section);
     });
+    if (focusRow !== null) list.querySelector(`[data-order-row=${focusRow}][data-order-row-field=quantity]`)?.focus();
   }
   draw();
   edit.bind();

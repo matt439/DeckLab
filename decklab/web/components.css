@@ -995,7 +995,6 @@ table.data tr.group-row .group-count { font-family: var(--font-mono); font-weigh
 
 
 .page-head-title { display: flex; align-items: center; flex-wrap: wrap; gap: var(--s-2) var(--s-3); }
-.simulation-policy { font-size: var(--fs-meta); color: var(--ink-3); }
 
 /* Keyboard help keeps its keys readable at every width; decorative .kbd hints keep their mouse-only rule. */
 .keyboard-character-choice { display: flex; align-items: center; gap: var(--s-3); min-height: 44px; font-weight: var(--fw-semibold); }

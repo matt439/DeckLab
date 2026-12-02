@@ -11,7 +11,7 @@ from decklab.lib.inventory.model import QUEUE_FIELDS
 
 from . import saving
 from .activity_watchlist_undo import MAX_ROWS, MIXED, UNCONFIRMED, _queue_row
-from .common import ApiError
+from .common import ApiError, _SHA_RE
 
 CHANGES = ("updated", "added", "removed")
 KEY = ("name", "printing", "set", "collector_number", "finish", "for")
@@ -34,7 +34,7 @@ def project(plan):
     count, rows = plan.get("row_count"), plan.get("rows")
     if plan.get("kind") != "watchlist" or plan.get("space") != spaces.HOME or plan.get("action") != MIXED \
             or type(count) is not int or not 2 <= count <= MAX_ROWS or not isinstance(rows, list) or len(rows) != count \
-            or not isinstance(plan.get("expect"), str) or len(plan["expect"]) != 64 \
+            or not isinstance(plan.get("expect"), str) or not _SHA_RE.fullmatch(plan["expect"]) \
             or plan.get("label") != f"Changes to {count} purchase-queue rows":
         raise ApiError(503, UNCONFIRMED)
     counts = _counts(plan, rows)
@@ -88,7 +88,7 @@ def apply(data, plan, profile, change_id, refused, changed):
     elif "reason" in data:
         raise ApiError(400, "Undoing these purchase-queue changes removes no row, so it takes no reason.")
     expect = data["expect"]
-    if not isinstance(expect, str) or len(expect) != 64 or any(c not in "0123456789abcdef" for c in expect):
+    if not isinstance(expect, str) or not _SHA_RE.fullmatch(expect):
         raise ApiError(400, "expect must be the full review receipt from Undo")
     if expect != plan["expect"]:
         raise changed(plan["label"])
@@ -116,8 +116,9 @@ def saved(after, plan, expect, summary, reason):
             or (extra.get("undo_reason") != reason if counts["added"] else "undo_reason" in extra) \
             or extra.get("restored_watch_row_ids") != [item["watch_row_id"] for item in updated] \
             or extra.get("removed_watch_row_ids") != removed \
-            or not isinstance(new, list) or len(new) != len(back) or len(set(new)) != len(new) \
-            or any(type(rid) is not int or not 1 <= rid < 10 ** 18 or rid in known for rid in new):
+            or not isinstance(new, list) or len(new) != len(back) \
+            or any(type(rid) is not int or not 1 <= rid < 10 ** 18 or rid in known for rid in new) \
+            or len(set(new)) != len(new):
         raise ApiError(503, UNCONFIRMED)
     now = {}
     for row in after.watchlist.rows:

@@ -37,52 +37,105 @@ function editorWriteOwner(ed, sheet = null) {
 /** Compare the proposed list on this device with a fresh read of the saved list. The source
  * may have changed since this draft started, including on a second device. */
 async function compareEditorLists(ed) {
-  const sheet = openSheet("Saved list and proposed edit", { wide: true });
+  const sheet = openSheet("Compare lists", { wide: true });
   const frame = keyboardEditorFrame(ed), proposed = sendList(ed.lists);
   const current = () => editorKeyboardCurrent(ed) && !ed.leaving && keyboardEditorFrame(ed) === frame
     && !sheet.closed && keyboardDialog() === sheet.dialog;
-  const back = { text: "Keep editing", onclick: () => sheet.close() };
+  sheetActions(sheet, [{ text: "Keep editing", kind: "primary", onclick: () => sheet.close() }]);
   async function loadSaved() {
-    clear(sheet.body).append(loadingBox("Loading the saved list…"));
-    sheetActions(sheet, [back]);
-    let view;
+    if (!current()) return;
+    const retrying = sheet.body.contains(document.activeElement);
+    const progress = loadingBox("Loading the saved list…");
+    progress.setAttribute("tabindex", "-1");
+    clear(sheet.body).append(progress);
+    if (retrying) progress.focus({ preventScroll: true });
+    let comparison;
     try {
-      view = await api(`/api/deck/edit?id=${encodeURIComponent(ed.id)}`);
+      comparison = await apiWrite("/api/deck/check", { id: ed.id, lists: { target: proposed }, compare_lists: true });
+      if (!proposalComparisonValid(comparison)) throw new Error("The saved list comparison couldn't be read. Try again.");
     } catch (e) {
-      if (current()) clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+      if (current()) {
+        const progressFocused = document.activeElement === progress;
+        clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+        if (progressFocused) sheet.body.querySelector("button")?.focus({ preventScroll: true });
+      }
       return;
     }
     if (!current()) return;
-    const saved = view.lists.target || {};
+    const { saved, mana, sha256, status } = comparison;
     const cards = listChanges(saved, proposed), categories = categoryChanges(saved, proposed);
+    const progressFocused = document.activeElement === progress;
     clear(sheet.body);
-    if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
+    if (sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
       text: "The deck changed since this draft started. The comparison uses the latest saved list. Reload the editor to reapply your draft before testing it." }));
-    if (cards.length) {
-      const cell = (count, printing) => el("td", { class: "num" }, String(count),
-        printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
-      sheet.body.append(el("table", { class: "data proposal-differences" },
-        el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
-        el("thead", {}, el("tr", {}, ["Section", "Card", "Saved list", "Proposed edit"].map(
-          (label, i) => el("th", { scope: "col", class: i >= 2 ? "num" : null, text: label })))),
-        el("tbody", {}, cards.map(c => el("tr", {}, el("td", { text: c.section }), el("th", { scope: "row", text: c.name }),
-          cell(c.before, c.from), cell(c.after, c.to))))));
+    if (cards.some(card => card.section !== "Sideboard")) {
+      add(sheet.body, [proposalManaChanges(mana.saved, mana.proposed)]);
     }
+    if (cards.length) sheet.body.append(proposalDifferences(cards));
     if (categories.length) sheet.body.append(el("h3", { text: "Changed categories" }),
       el("ul", {}, categories.map(c => el("li", { text: `${c.section} · ${categoryChangeWords(c)}` }))));
     if (!cards.length && !categories.length) sheet.body.append(el("p", { text: listSignature(saved) === listSignature(proposed)
       ? "The two lists match." : "The card quantities, printings and categories match. The lines are arranged differently." }));
-    if (view.fields?.status === "built") sheet.body.append(el("p", { class: "sub",
+    if (status === "built") sheet.body.append(el("p", { class: "sub",
       text: "The cards recorded in the box stay reserved until you confirm a physical change." }));
     const canCreate = () => createTargets().some(t => t.space === ownSpace());
-    const test = view.sha256 === ed.sha256 && vtTestState(ed);
+    const test = sha256 === ed.sha256 && vtTestState(ed);
     if (test?.why) sheet.body.append(el("p", { class: "sub", text: test.why }));
-    sheetActions(sheet, [back, test?.show ? { text: "Test this change", disabled: !test.ok,
-      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } } : null,
-      canCreate() ? { text: "Keep as separate idea",
-      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } } : null]);
+    const simulate = test?.show ? el("button", { type: "button", class: "btn", text: "Test this change",
+      disabled: !test.ok, "aria-haspopup": "dialog",
+      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } }) : null;
+    const separate = canCreate() ? el("button", { type: "button", class: "btn", text: "Keep as separate idea",
+      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } }) : null;
+    if (simulate || separate) sheet.body.append(el("div", { class: "actions" }, simulate, separate));
+    if (progressFocused) {
+      sheet.heading.setAttribute("tabindex", "-1");
+      sheet.heading.focus({ preventScroll: true });
+    }
   }
   await loadSaved();
+}
+
+function proposalComparisonValid(comparison) {
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const stats = value => value === null || (record(value) && Number.isFinite(value.lands)
+    && (value.average === null || Number.isFinite(value.average)) && record(value.land_sources)
+    && Object.keys(COLOUR_WORDS).every(colour => Number.isFinite(value.land_sources[colour])));
+  return typeof comparison?.sha256 === "string" && record(comparison.saved)
+    && Object.values(comparison.saved).every(lines => Array.isArray(lines) && lines.every(line => record(line)
+      && typeof line.name === "string" && Number.isSafeInteger(line.qty) && line.qty > 0
+      && [line.set, line.number, line.finish, line.category].every(field => field == null || typeof field === "string")))
+    && record(comparison.mana) && stats(comparison.mana.saved) && stats(comparison.mana.proposed);
+}
+
+/** The narrow layout places both amounts under their card. Keep the table's header associations. */
+function proposalDifferences(cards) {
+  const columns = ["Section", "Card", "Saved list", "Proposed edit"];
+  const cell = (label, count, printing) => el("td", { class: "num", role: "cell" },
+    el("span", { text: String(count) }),
+    printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null,
+    el("span", { class: "proposal-side-label", "aria-hidden": "true", text: label }));
+  const rows = cards.map(c => el("tr", { role: "row" }, el("td", { role: "cell", text: c.section }),
+    el("th", { scope: "row", role: "rowheader", text: c.name }),
+    cell(columns[2], c.before, c.from), cell(columns[3], c.after, c.to)));
+  return el("table", { class: "data proposal-differences", role: "table" },
+    el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
+    el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, columns.map(
+      (label, i) => el("th", { scope: "col", role: "columnheader", class: i >= 2 ? "num" : null, text: label })))),
+    el("tbody", { role: "rowgroup" }, rows));
+}
+
+function proposalManaChanges(saved, proposed) {
+  if (!saved || !proposed) return el("p", { class: "sub", text: "Mana changes couldn't be worked out for one of these lists." });
+  const average = stats => stats.average === null ? "no spells" : num(stats.average);
+  const changes = [saved.lands !== proposed.lands ? `Lands ${saved.lands} to ${proposed.lands}` : null,
+    saved.average !== proposed.average ? `average mana value ${average(saved)} to ${average(proposed)}` : null].filter(Boolean);
+  for (const colour of Object.keys(COLOUR_WORDS)) {
+    const before = saved.land_sources[colour], after = proposed.land_sources[colour];
+    if (Number.isFinite(before) && Number.isFinite(after) && before !== after) {
+      changes.push(`${COLOUR_WORDS[colour]} land sources ${num(before)} to ${num(after)}`);
+    }
+  }
+  return changes.length ? el("p", { class: "note proposal-mana", text: capitalise(changes.join(" · ")) }) : null;
 }
 
 /** Reuse ordinary deck creation with the proposed cards and their format. A separate idea
@@ -302,6 +355,7 @@ function drawCheck() {
   } else {
     const summary = empty ? "Nothing to check yet." : a.warnings.length || availability?.totals.missing
       ? "No blocking list problems." : availability
+        && availability.availability_confirmed !== false && !a.inventory_stale
         && !availability.provisional_box ? "Every card is here or on the way, and the list follows the deck-building rules."
         : "The list follows the deck-building rules.";
     host.append(el("p", { class: "check-summary", text: summary }));
@@ -311,7 +365,10 @@ function drawCheck() {
       el("h3", { text: `${plural(a.warnings.length, "advisory", "advisories")} about the list` }),
       warningList(a)));
   }
-  if (!empty && (availability?.provisional_box || availability?.totals.missing)) host.append(ownedPreview(availability, version));
+  if (!empty && availability && (a.inventory_stale || availability.availability_confirmed === false
+    || availability.provisional_box || availability.totals.missing)) {
+    host.append(ownedPreview(availability, version, a.inventory_stale));
+  }
   if (a.bracket) host.append(bracketBox(a.bracket));
   showRowAvailability(availability);
   drawSideTabs();
@@ -322,6 +379,9 @@ function drawCheck() {
 function showRowAvailability(availability) {
   const ed = editor;
   if (!ed || !ed.dom.lines) return;
+  if (ed.check?.inventory_stale || (availability?.availability_confirmed === false && !availability.provisional_box)) {
+    availability = null;
+  }
   for (const row of ed.dom.lines.querySelectorAll(".edit-row[data-uid]")) {
     const previous = row.querySelector(".edit-availability");
     if (previous) previous.remove();
@@ -457,16 +517,22 @@ function bracketBox(b) {
     reasons.map((r) => el("p", { class: "sub", text: r })));
 }
 
-function ownedPreview(o, version = "target") {
+function ownedPreview(o, version = "target", inventoryStale = false) {
   const t = o.totals;
   const missing = o.rows.filter((r) => r.missing > 0).sort((a, b) => b.missing - a.missing || a.name.localeCompare(b.name));
   const coming = o.rows.filter((r) => r.labels && r.labels.on_the_way && r.labels.on_the_way.length).length;
+  if (inventoryStale) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Collection availability is out of date" }),
+    el("p", { text: `Last saved collection counts showed ${plural(t.missing, "missing copy", "missing copies")} for this draft.` }));
   if (o.provisional_box) return el("div", { class: "box box-warn" },
     el("h3", { text: "Provisional availability" }),
     el("p", { text: "Some copies are counted in a box that still needs a physical check." }),
     missing.length ? el("details", { class: "more" },
       el("summary", { text: `${plural(t.missing, "copy", "copies")} possibly missing` }),
       el("ul", { class: "sources-list" }, missing.map(r => el("li", { text: `${r.missing} × ${r.name}` })))) : null);
+  if (o.availability_confirmed === false) return el("div", { class: "box box-warn" },
+    el("h3", { text: "Collection availability needs checking" }),
+    el("p", { text: "Current collection coverage could not be confirmed for this draft." }));
   if (!o.rows.length) {
     return el("div", { class: "box" }, el("h3", { text: "Owned vs needed" }),
       el("p", { class: "sub", text: "Only basic lands so far: they aren't counted." }));
@@ -496,12 +562,21 @@ function editorPriceSign(o) { return ansSign(o); }
 
 // ------------------------------------------------------------------- saving
 
+/** Zero removes a row on leaving its quantity input. A keyboard save can leave that input focused. */
+function finishSaveQuantity(ed) {
+  const input = document.activeElement;
+  if (ed.dom.lines?.contains(input) && input.matches(".qty-input") && !input.editorComposing && typedQty(input.value) === 0) {
+    input.blur();
+  }
+}
+
 /** Save (the bar, Ctrl/Cmd+S): check the draft, then save at once and stay in the editor, unless something
  * blocks it, the deck changed since, or the check failed: the review sheet says so then. viewAfter: open
  * the deck once it's saved ("Save & view deck"). */
 async function saveNow({ viewAfter = false } = {}) {
   const ed = editor;
-  if (!ed || ed.readOnly || ed.saving || ed.promoting || ed.leaving || ed.profile !== state.profile?.id || ed.consideringUnavailable || ed.promotionUnavailable) return;
+  if (!ed || ed.readOnly || ed.saving || ed.committing || ed.promoting || ed.asking || ed.leaving || ed.profile !== state.profile?.id
+    || ed.consideringUnavailable || ed.promotionUnavailable) return;
   const current = editorWriteOwner(ed);
   ed.viewAfter = viewAfter;
   const button = ed.dom.barParts && ed.dom.barParts.save;
@@ -511,10 +586,15 @@ async function saveNow({ viewAfter = false } = {}) {
   if (button) busy(button, ed.mode === "new" ? "Creating…" : "Saving…");
   try {
     let answer = null;
+    finishSaveQuantity(ed);
     // A check replaced by a newer one (a quantity typed while it ran) isn't a failed check: check again.
     for (let tries = 0; tries < 3 && editor === ed; tries += 1) {
       const info = {};
       answer = await runCheck(ed, info);
+      if (!current() || ed.asking) return;
+      const seq = ed.checkSeq;
+      finishSaveQuantity(ed);
+      if (seq !== ed.checkSeq) { answer = null; info.superseded = true; }
       if (answer || !info.superseded) break;
     }
     if (!current()) return;
@@ -708,7 +788,7 @@ function drawReview(sheet, a) {
   sheetActions(sheet, [
     { text: isNew ? "Create" : "Save", kind: "primary", disabled: blocks.length > 0 || promotionAck, value: "save",
       onclick: (e) => doSave(sheet, e.currentTarget, { viewAfter: !!ed.viewAfter }) },
-    { text: "Keep editing", onclick: () => sheet.close() }]);
+    { text: "Keep editing", onclick: () => sheet.dismiss() }]);
 }
 
 /** Save the draft. sheet: the review sheet it was asked from, or null (saved straight from the bar). After a
@@ -716,17 +796,42 @@ function drawReview(sheet, a) {
 async function doSave(sheet, button, { viewAfter = false } = {}) {
   const ed = editor;
   const current = editorWriteOwner(ed, sheet);
-  if (!current() || ed.consideringUnavailable || ed.promotionUnavailable || ed.promoting || editorPromotionReviewNeeded(ed)) return;
-  if (button) busy(button, "Saving...");
-  let answer;
+  if (!current() || ed.committing || ed.asking || ed.consideringUnavailable || ed.promotionUnavailable
+    || ed.promoting || editorPromotionReviewNeeded(ed)) return;
+  if (ed.keptBusy) { toast("Wait for the kept draft check before saving this deck."); return; }
+  const page = ed.dom.page, focus = document.activeElement, beforeDismiss = sheet?.beforeDismiss;
+  const body = ed.mode === "new" ? { title: norm("title", ed.fields.title), ...draftBody() } : draftBody();
+  // The pre-save check stays editable. Once the submitted list is frozen, keep edits out
+  // until the server replies with the list that will replace this editor.
+  ed.committing = true;
+  page?.setAttribute("inert", "");
+  if (sheet) {
+    sheet.beforeDismiss = () => false;
+    sheet.body.setAttribute("inert", "");
+  }
+  if (button) busy(button, "Saving…");
+  let answer, failure;
   try {
-    answer = ed.mode === "new"
-      ? await apiWrite("/api/decks", { title: norm("title", ed.fields.title), ...draftBody() })
-      : await apiWrite("/api/deck/save", draftBody());
+    answer = await apiWrite(ed.mode === "new" ? "/api/decks" : "/api/deck/save", body);
   } catch (e) {
     if (!(e instanceof ApiError)) throw e;
+    failure = e;
+  } finally {
+    if (ed.undo) await Promise.race([ed.undo.promise, sleep(1500)]);
+    ed.committing = false;
+    page?.removeAttribute("inert");
+    if (sheet) {
+      sheet.beforeDismiss = beforeDismiss;
+      sheet.body.removeAttribute("inert");
+    }
     if (button) unbusy(button);
+    if (!sheet && current() && document.activeElement === document.body && page?.contains(focus)) {
+      focus.focus({ preventScroll: true });
+    }
+  }
+  if (failure) {
     if (!current()) return;
+    const e = failure;
     if (!sheet) {
       // Saved from the bar: the review sheet says what went wrong.
       sheet = openSheet(ed.mode === "new" ? "Create this deck?" : `Save ${ed.title}?`, { wide: true });
@@ -749,10 +854,8 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   // A stale save response belongs to the page and profile that requested it.
   if (!current()) {
     ed.confirmedSave = answer;
-    if (button) unbusy(button);
     return;
   }
-  if (button) unbusy(button);
   invalidateLibrary();               // the library's counts changed
   // The draft kept for later that this editor resumed or kept is published now: gone from every device.
   // Never waited for: the editor started below reads its kept draft once the discard has settled.
@@ -781,7 +884,7 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   clearTimeout(ed.draftTimer);
   ed.leaving = true;
   startEditor({ mode: "edit", view: answer.deck, version, restoreDraft: false, pendingDraftKey: oldKey,
-    keptAfter: published });
+    keptAfter: published, deviceDrafts: ed.deviceDrafts });
   Object.assign(editor, keep);
   drawEditor();
   if (!removed) {

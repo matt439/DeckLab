@@ -24,6 +24,7 @@ function bracketFixesPart(data, level = 3) {
     && (!control || control.isConnected && root.contains(control) && !document.querySelector("dialog[open]") && keyboardShown(control));
   const editable = () => Boolean(profile && fixes.receipt && seesInventory(space) && canEditDeck(summary));
   let index = 0, selected = new Set(), sequence = 0;
+  const requests = new WeakMap();
   const content = el("div", { class: "bracket-fix-options" }), output = el("div", { class: "bracket-fix-replacements" });
   const select = el("select", { "aria-label": "Minimum-cut option", onchange: () => {
     if (!current(select)) return;
@@ -38,12 +39,21 @@ function bracketFixesPart(data, level = 3) {
     && plan.fixed.every(name => selected.has(name)) && (!plan.choose || chosen().filter(name => !plan.fixed.includes(name)).length === plan.choose.count); };
   const askReplacements = async (name, button) => {
     if (!current(button) || !editable() || !choiceValid() || !selected.has(name) || button.disabled) return;
-    const own = ++sequence, cutKey = JSON.stringify(chosen()); button.disabled = true;
+    const own = ++sequence, cutKey = JSON.stringify(chosen());
+    const focus = document.activeElement === button || output.contains(document.activeElement);
+    button.disabled = true;
+    requests.set(button, own);
+    const focusResult = node => {
+      if (focus && (document.activeElement === button || document.activeElement === document.body
+          || !document.activeElement?.isConnected)) node?.focus();
+    };
     clear(output).append(loadingBox("Checking free replacements against these cuts…", { small: true }));
     try {
       const answer = await apiWrite("/api/deck/bracket-replacements", { id, version, sha256: fixes.receipt, target, cuts: chosen(), card: name });
       if (!current() || own !== sequence || cutKey !== JSON.stringify(chosen()) || !editable()) return;
-      clear(output).append(el(`h${level + 1}`, { text: `Free replacements for ${name}` }), el("p", { class: "sub", text: answer.note }),
+      if (!Array.isArray(answer?.candidates)) throw new Error("No bracket replacement results were returned.");
+      const heading = el(`h${level + 1}`, { tabindex: "-1", text: `Free replacements for ${name}` });
+      clear(output).append(heading, el("p", { class: "sub", text: answer.note }),
         answer.candidates?.length ? el("ul", { class: "swap-list" }, answer.candidates.map(candidate => {
           const safe = candidate.fit === "safe", legal = candidate.one_swap_legal === true;
           const button = el("button", { type: "button", class: "btn", text: "Test this swap", disabled: !safe || !legal || null, onclick: () => {
@@ -57,6 +67,7 @@ function bracketFixesPart(data, level = 3) {
             !legal ? el("p", { class: "sub", text: "Check the commander and deck rules before testing this slot." }) : null, button);
         })) : el("p", { class: "sub", text: "No free replacement fits this slot. Choose one in the editor and check the full list." }));
       if (answer.more) output.append(el("p", { class: "sub", text: `${plural(answer.more, "more card fits", "more cards fit")}; the closest replacements are shown.` }));
+      focusResult(heading);
     } catch (error) {
       if (current() && own === sequence && cutKey === JSON.stringify(chosen())) {
         if (error.status === 409) {
@@ -64,9 +75,16 @@ function bracketFixesPart(data, level = 3) {
             if (current(refresh) && editable()) route();
           } });
           clear(output).append(el("p", { text: "The deck or its checked counts changed. Reload the deck counts before choosing replacements." }), refresh);
-        } else clear(output).append(loadFailed("Bracket-safe replacements", error, () => askReplacements(name, button)));
+          focusResult(refresh);
+        } else {
+          const failed = loadFailed("Bracket-safe replacements", error, () => askReplacements(name, button));
+          clear(output).append(failed);
+          focusResult(failed.querySelector("button"));
+        }
       }
-    } finally { if (current() && button.isConnected && editable() && choiceValid() && selected.has(name)) button.disabled = false; }
+    } finally {
+      if (requests.get(button) === own && current() && button.isConnected && editable() && choiceValid() && selected.has(name)) button.disabled = false;
+    }
   };
   function draw() {
     const plan = fixes.plans[index]; selected = new Set(plan.fixed);

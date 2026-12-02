@@ -42,36 +42,40 @@ class AccessoriesUiTests(unittest.TestCase):
           const text = main.textContent;
           for (const words of ['60 sleeves', 'Izzet Otters', '15 sleeves short', '2 boxes',
                                'Products kept intact', 'Lightning Aggro', 'None chosen',
-                               'Decks needing sleeves (1)', 'Gruul']) {
+                               'Decks missing kit (2)', 'Gruul']) {
             assert(text.includes(words), words);
           }
-          const issues = main.querySelector('.acc-unsleeved');
+          const issues = main.querySelector('.acc-missing-kit');
+          const products = main.querySelector('.acc-products');
           assert(issues.matches('details'));
           assert.equal(issues.getAttribute('open'), null);
-          assert.equal(issues.querySelector('summary').textContent, 'Decks needing sleeves (1)');
+          assert.equal(products.getAttribute('open'), null);
+          assert.equal(issues.querySelector('summary').textContent, 'Decks missing kit (2)');
           const parts = Array.from(view.root.children);
           assert(parts.indexOf(main.querySelector('.acc-filter')) < parts.indexOf(view.lists));
           assert(parts.indexOf(view.lists) < parts.indexOf(view.products));
           issues.open = true;
           // A deck being built may have no sleeves yet, so it isn't nagged (Gruul's option has no status: a built deck's).
-          assert(!main.querySelector('.acc-unsleeved').textContent.includes('Slow Build'));
+          assert(!issues.textContent.includes('Slow Build'));
           // Unused is the usual case, so it has no chip.
           for (const words of ['Free', 'Not in use', '“red” (not in the list)']) assert(!text.includes(words), words);
           const labelled = (label) => main.querySelectorAll('button').find(b => b.getAttribute('aria-label') === label);
+          assert(labelled('Choose a deck box for Izzet Otters'));
+          assert(!labelled('Choose sleeves for Izzet Otters'));
           assert.equal(main.querySelectorAll('button').filter(b => b.textContent === 'Remove').length, 0);
           assert(labelled('Edit Dragon Shield Matte'));
           // The sleeves in use: the deck a chip linking to it.
           assert(main.querySelectorAll('a').find(a => a.textContent === 'Izzet Otters'));
           // No select saves on change any more.
           assert.equal(main.querySelectorAll('select').length, 0);
-          assert(main.querySelectorAll('.acc-slot-none').length >= 2);
+          assert(products.querySelector('.acc-slot-none'));
           setAccessoriesBusy(view, true);
           assert.equal(view.root.getAttribute('aria-busy'), 'true');
           assert(view.root.querySelectorAll('.acc-mutate').every(c => c.disabled));
           setAccessoriesBusy(view, false);
           // The filter shows one kind.
           button(main, 'Deck boxes').click();
-          assert.equal(main.querySelector('.acc-unsleeved').getAttribute('open'), '');
+          assert.equal(main.querySelector('.acc-missing-kit').getAttribute('open'), '');
           assert(!main.textContent.includes('60 sleeves · black')); assert(main.textContent.includes('2 boxes'));
           // Remove sits at the bottom of the sheet, disabled with the reason while a deck uses it.
           button(main, 'All').click();
@@ -121,7 +125,7 @@ class AccessoriesUiTests(unittest.TestCase):
           for (const editable of [true, false]) {
             clear(main);
             drawAccessories({...data, holders_options: [{...data.holders_options[1], editable}]}, routeToken);
-            const issues = main.querySelector('.acc-unsleeved');
+            const issues = main.querySelector('.acc-missing-kit');
             assert(issues.querySelector('a'));
             assert.equal(Boolean(issues.querySelector('button')), editable);
           }
@@ -182,6 +186,42 @@ class AccessoriesUiTests(unittest.TestCase):
           sheet.close();
         """)
 
+    def test_picker_prioritizes_boxes_that_fit_and_keeps_moves_and_clear_available(self):
+        self.run_js(self.ACCESSORIES + """
+          const chosen = {...box, id:'chosen', label:'Chosen box', capacity:75};
+          const fitting = {...box, id:'fitting', label:'Ready box', capacity:100};
+          const small = {...box, id:'small', label:'Small box', capacity:40};
+          const taken = {...box, id:'taken', label:'Taken box', capacity:100, quantity:1,
+            used_by:[{holder:'casual/izzet-otters',title:'Izzet Otters',kind:'deck',need:75}]};
+          data.holders_options[1].deck_box = chosen.id;
+          data.items = [small, fitting, taken, chosen];
+          api = async () => data;
+          let write;
+          apiWrite = async (path, body) => { write = {path, body}; return {data}; };
+          const sheet = kitPicker({holder:'casual/gruul', field:'deck_box'});
+          await settle();
+          const primary = sheet.dialog.querySelector('ul[aria-label="Deck box"]');
+          same(primary.querySelectorAll('.acc-pick-tile').map(tile => tile.querySelector('strong').textContent),
+            ['Chosen box', 'Ready box']);
+          const more = sheet.dialog.querySelector('.acc-pick-other');
+          assert.equal(more.getAttribute('open'), null);
+          assert(more.textContent.includes('Box too small'));
+          assert(more.textContent.includes('Requires moving a box'));
+          button(sheet.dialog, 'Clear deck box').click(); await settle();
+          same(write, {path:'/api/accessories/assign', body:{holder:'casual/gruul', field:'deck_box', id:null,
+            holder_sha256:'d'.repeat(64)}});
+          data.holders_options[1].deck_box = null;
+          const afterClear = kitPicker({holder:'casual/gruul', field:'deck_box'});
+          await settle();
+          const remaining = afterClear.dialog.querySelector('.acc-pick-other');
+          remaining.open = true;
+          remaining.querySelectorAll('.acc-pick-tile').find(tile => tile.textContent.includes('Taken box')).click();
+          await settle();
+          button(sheets()[1], 'Move it here').click(); await settle();
+          same(write, {path:'/api/accessories/assign', body:{holder:'casual/gruul', field:'deck_box', id:'taken',
+            holder_sha256:'d'.repeat(64), move_from:'casual/izzet-otters'}});
+        """)
+
     def test_saved_accessory_with_unavailable_list_refreshes_without_resending(self):
         self.run_js(self.ACCESSORIES + """
           const view = drawAccessories(data, routeToken), calls = [];
@@ -238,6 +278,137 @@ class AccessoriesUiTests(unittest.TestCase):
           assert.equal(again.image, 'keep');
           assert.equal(sheets().length, 0);
           assert(main.textContent.includes('Dragon Shield Matte Dual saved.'));
+        """)
+
+    def test_catalogue_keeps_open_playmats_and_focus_after_refresh(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const mat = {...box, id:'blue-mat', kind:'playmat', name:'Blue playmat'};
+          const catalogue = {...data, items:[...data.items, mat]};
+          const view = drawAccessories(catalogue, routeToken);
+          const playmats = () => view.lists.querySelector('details[aria-labelledby="acc-playmat-title"]');
+          playmats().open = true;
+          playmats().querySelector('summary').focus();
+          api = async () => catalogue;
+          await refreshAccessories(view);
+          assert.equal(playmats().getAttribute('open'), '');
+          assert.equal(document.activeElement, playmats().querySelector('summary'));
+          button(view.root, 'Deck boxes').click();
+          assert(!playmats());
+          button(view.root, 'All').click();
+          assert.equal(playmats().getAttribute('open'), '');
+        """)
+
+    def test_accessory_save_keeps_the_form_open_and_restores_focus_after_rejection(self):
+        self.run_js(self.ACCESSORIES + """
+          let rejectWrite, completeWrite, calls = 0, shown;
+          apiWrite = () => new Promise((resolve, reject) => { calls++; completeWrite = resolve; rejectWrite = reject; });
+          const sheet = openAccessorySheet({row: otterSleeves, sha256: data.sha256,
+            onSaved: answer => { shown = answer; }});
+          const save = sheet.foot.querySelector('[data-action="save"]');
+          const quantity = sheet.body.querySelector('[type="number"]');
+          const pack = sheet.body.querySelector('.acc-pack');
+          save.focus(); save.click();
+          const form = sheet.body.querySelector('form');
+          assert.equal(form.getAttribute('aria-busy'), 'true');
+          assert(quantity.disabled); assert(pack.disabled); assert(save.disabled);
+          sheet.dialog.querySelector('.sheet-close').click();
+          assert(sheet.dialog.fire('cancel').defaultPrevented);
+          sheet.dismiss();
+          assert(!sheet.closed); assert.equal(calls, 1);
+          rejectWrite(new ApiError(400, 'Check the quantity.')); await settle();
+          assert(!sheet.closed); assert(!quantity.disabled); assert(!pack.disabled);
+          assert(sheet.body.textContent.includes('Check the quantity.'));
+          assert.equal(document.activeElement, save);
+          save.click();
+          const answer = {saved: true, changed_id: otterSleeves.id, data, warnings: []};
+          completeWrite(answer); await settle();
+          assert(sheet.closed); assert.equal(shown, answer); assert.equal(calls, 2);
+        """)
+
+    def test_accessory_link_validation_reveals_the_field(self):
+        self.run_js(self.ACCESSORIES + """
+          const sheet = openAccessorySheet({row: otterSleeves, sha256: data.sha256});
+          const details = sheet.body.querySelector('.acc-photo-settings');
+          const link = details.querySelector('[type="url"]');
+          apiWrite = () => { assert.fail('An invalid link must not be saved'); };
+          link.value = 'broken link';
+          sheet.foot.querySelector('[data-action="save"]').click();
+          assert(details.open); assert.equal(document.activeElement, link);
+          assert(sheet.body.textContent.includes('The link must be a web address'));
+        """)
+
+    def test_unconfirmed_accessory_add_checks_the_catalogue_before_retrying(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const view = drawAccessories(data, routeToken);
+          addAccessory(view);
+          const sheet = sheets()[0];
+          const form = sheet.querySelector('form');
+          const name = form.querySelector('.acc-field-name').querySelector('input');
+          name.value = 'Blue sleeves';
+          form.querySelector('[type="number"]').value = '100';
+          const added = {...otterSleeves, id:'blue-sleeves', brand:'', name:name.value,
+            quantity:100, used_by:[]};
+          const committed = {...data, sha256:'b'.repeat(64), items:[...data.items, added]};
+          let writes = 0, reads = 0;
+          apiWrite = async () => {
+            if (++writes === 1) throw new ApiError(0, 'Connection lost');
+            throw new ApiError(409, 'Accessories changed.', {latest:committed});
+          };
+          api = async path => { assert.equal(path, '/api/accessories'); return ++reads === 1 ? data : committed; };
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert(sheet.textContent.includes('The save could not be confirmed'));
+          form.fire('submit'); await settle(); assert.equal(writes, 1);
+          button(sheet, 'Check latest accessories').click(); await settle();
+          assert.equal(name.value, added.name);
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert.equal(writes, 2);
+          assert(!button(sheet, 'Load the latest and re-apply my changes'));
+          button(sheet, 'Check latest accessories').click(); await settle();
+          button(sheet, 'Open current accessories').click(); await settle();
+          assert.equal(sheets().length, 0); assert.equal(writes, 2);
+          assert(view.root.textContent.includes(added.name));
+        """)
+
+    def test_first_accessory_can_be_retried_after_checking_an_empty_catalogue(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const empty = {...data, sha256: null, exists: false, items: []};
+          const view = drawAccessories(empty, routeToken);
+          addAccessory(view);
+          const sheet = sheets()[0];
+          const name = sheet.querySelector('.acc-field-name').querySelector('input');
+          name.value = 'First sleeves';
+          sheet.querySelector('[type="number"]').value = '100';
+          const first = {...otterSleeves, id: 'first-sleeves', name: name.value, label: name.value};
+          const saved = {...empty, sha256: 'c'.repeat(64), exists: true, items: [first]};
+          let writes = 0;
+          apiWrite = async (_path, body) => {
+            assert.equal(body.sha256, null);
+            assert.equal(body.row.name, first.name);
+            if (++writes === 1) throw new ApiError(0, 'Connection lost');
+            return {saved: true, changed_id: first.id, data: saved, warnings: []};
+          };
+          api = async () => empty;
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          button(sheet, 'Check latest accessories').click(); await settle();
+          assert.equal(writes, 1);
+          assert.equal(name.value, first.name);
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert.equal(sheets().length, 0);
+          assert.equal(writes, 2);
+          assert(view.root.textContent.includes(first.name));
+        """)
+
+    def test_add_from_one_kit_kind_keeps_the_kind_fixed(self):
+        self.run_js(self.ACCESSORIES + """
+          const sheet = openAccessorySheet({kind: 'deck_box', lockKind: true, sha256: data.sha256});
+          const kind = sheet.body.querySelector('select');
+          assert.equal(kind.value, 'deck_box'); assert(kind.disabled);
+          sheet.close();
+          const catalogue = openAccessorySheet({kind: 'deck_box', sha256: data.sha256});
+          assert(!catalogue.body.querySelector('select').disabled);
         """)
 
     def test_accessory_conflict_clash_and_removed_row(self):

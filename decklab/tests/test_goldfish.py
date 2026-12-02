@@ -32,6 +32,7 @@ import tempfile
 import unittest
 from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 from decklab.lib import cards, decks, goldfish, stats
 
@@ -122,6 +123,16 @@ def walk(value):
 # ------------------------------------------------------------------ payment
 
 class TestPayment(unittest.TestCase):
+
+    def test_a_mana_pool_id_is_not_reused_after_the_memo_is_cleared(self):
+        engine, _ = engine_for({"Forest": 8})
+        with mock.patch.object(goldfish.engine, "_POOL_MEMO_LIMIT", 1):
+            green = engine.pool_id([G])
+            engine.pool_id([U])
+            red = engine.pool_id([R])
+            self.assertEqual(engine.pool_ids, {(R,): red})
+            self.assertTrue(engine.payable([R], red, 0, (R,)))
+            self.assertFalse(engine.payable([G], green, 0, (R,)))
 
     def payable(self, pool, cost):
         """Can pool (colour masks) pay a mana cost written like "{1}{G}{W}"?"""
@@ -506,6 +517,21 @@ class TestManaSources(unittest.TestCase):
 
 
 class TestLands(unittest.TestCase):
+
+    def test_same_name_printings_keep_their_own_mana_in_the_model(self):
+        green = cards.card("Forest")
+        red = {**cards.card("Mountain"), "name": "Forest"}
+        printings = {"1": green, "2": red}
+
+        def compile_list(lines):
+            with mock.patch.object(cards, "printing_card", side_effect=lambda _set, number: printings[number]):
+                return goldfish.compile_deck(parse("Deck\n" + lines), "constructed")[0]
+
+        green_line = "4 Forest (SFT) 1\n"
+        red_line = "4 Forest (SFT) 2\n"
+        model = compile_list(green_line + red_line)
+        self.assertEqual(Counter(model["cards"][cid]["land"][0] for cid in model["deck"]), {G: 4, R: 4})
+        self.assertEqual(model, compile_list(red_line + green_line))
 
     def test_tapped_land_goes_first_when_it_costs_nothing(self):
         order = ["Temple of Abandon", "Forest", "Grizzly Bears", "Grizzly Bears"] + BLANKS

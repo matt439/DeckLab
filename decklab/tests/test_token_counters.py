@@ -17,7 +17,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from decklab.lib import access, cards, tokens
+from decklab.lib import access, cards, inventory, tokens
 from decklab.lib.api import deck_page, guard
 from decklab.lib.decks.decklist import DeckLine
 from decklab.lib.tokens import counters
@@ -133,6 +133,7 @@ class DeckCountersTests(fixture.IndexTestCase):
                          ("player", "Poison counters", True))
         self.assertEqual(next(n for n in needs if n["key"] == "loyalty")["made_by"][0]["name"], "Elspeth, Sun's Champion")
         self.assertEqual({n["key"]: n["group"] for n in needs if n["group"] == "die"}, {"d6": "die", "d20": "die"})
+        self.assertTrue(result["counters"]["incomplete"])
         self.assertIn("approximate", result["counters"]["note"])
 
     def test_counters_change_nothing_else_and_a_list_without_them_has_none(self):
@@ -188,6 +189,27 @@ class DeckPageCountersTests(token_fixture.TokensApiTestCase):
         serialized = json.dumps(answer)
         for private in ("Poison counters", counters.NOTE[:40], '"counters"'):
             self.assertNotIn(private, serialized)
+
+    def test_unreadable_kit_preserves_the_need_without_reporting_zero_owned(self):
+        estimate = {"needs": [{"key": "energy", "group": "player"}], "note": counters.NOTE}
+        snapshot = mock.Mock(dice_ready=True, stale=None)
+        snapshot.dice_set.return_value = mock.Mock(rows=[], error="private dice row contents",
+                                                  problems=(), strict_error=None, csv_error=None)
+        with mock.patch.object(inventory, "current", return_value=snapshot), mock.patch.object(deck_page.common, "_log"):
+            found = deck_page._with_dice({"counters": estimate}, "home")["counters"]
+        self.assertEqual(found["needs"], estimate["needs"])
+        self.assertFalse(found["owned"]["ready"])
+        self.assertNotIn("dice", found["owned"])
+        self.assertNotIn("private dice row contents", json.dumps(found))
+
+    def test_missing_card_metadata_suspends_coverage_before_reading_dice(self):
+        estimate = {"needs": [{"key": "energy", "group": "player"}], "note": counters.NOTE, "incomplete": True}
+        with mock.patch.object(inventory, "current") as read:
+            found = deck_page._with_dice({"counters": estimate}, "home")["counters"]
+        read.assert_not_called()
+        self.assertEqual(found["needs"], estimate["needs"])
+        self.assertFalse(found["owned"]["ready"])
+        self.assertIn("incomplete", found["owned"]["words"])
 
 
 if __name__ == "__main__":

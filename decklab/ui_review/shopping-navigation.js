@@ -4,7 +4,7 @@ const path = require('node:path');
 const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
-const PRIMARY = ['shop-combined', 'shop-to-buy', 'shop-waiting'];
+const PRIMARY = ['shop-to-buy', 'shop-waiting'];
 const SECONDARY = ['shop-by-shop'];
 
 function payload() {
@@ -74,8 +74,10 @@ async function checkSelectedList(page, review, spec) {
     decks: decks.map((deck, index) => ({...deck, need: 3 - index})),
     estimate: {aud: 1.25, currency: 'AUD', set: 'sft', collector_number: '4', finish: 'nonfoil',
       price_date: '2026-12-01'}}];
+  let confirmed = true;
   await page.route('**/api/shopping/combined?*', route => route.fulfill({json: {
-    ready: true, decks, rows, totals: {copies: 2, on_the_way: 1}
+    ready: true, decks, rows, totals: {copies: 2, on_the_way: 1},
+    ...(confirmed ? {} : {counts_confirmed: false, warnings: ['A fixture box needs a physical check.']}),
   }}));
   const ids = decks.map(deck => deck.id).join(',');
   await page.goto(review.pageUrl('/#/shopping?decks=' + encodeURIComponent(ids), spec.theme));
@@ -85,6 +87,20 @@ async function checkSelectedList(page, review, spec) {
   await quantity.waitFor();
   assert.equal(await quantity.inputValue(), '2');
   const copy = page.getByRole('button', {name: 'Copy list', exact: true});
+  assert.equal(await page.getByRole('menuitem', {name: 'Check copies at home…'}).isVisible(), false);
+  const tasks = page.getByRole('navigation', {name: 'Shopping tasks'});
+  await quantity.fill('1');
+  const selectedAddress = new URL(page.url()).hash;
+  await tasks.getByRole('link', {name: 'What to buy'}).press('Enter');
+  assert.equal(new URL(page.url()).hash, selectedAddress, 'Activating the current task reloaded the selected list');
+  assert.equal(await quantity.inputValue(), '1', 'Activating the current task lost the reviewed quantity');
+  await tasks.getByRole('link', {name: /^Orders & deliveries/}).click();
+  await page.getByRole('heading', {name: 'On the way', exact: true}).waitFor();
+  assert.equal(new URL(page.url()).hash, '#/shopping?view=orders&decks=' + encodeURIComponent(ids));
+  await tasks.getByRole('link', {name: 'What to buy'}).click();
+  await quantity.waitFor();
+  assert.equal(new URL(page.url()).hash, '#/shopping?view=buy&decks=' + encodeURIComponent(ids));
+  assert.equal(await quantity.inputValue(), '2');
   await quantity.fill('0');
   assert(await copy.isDisabled());
   await quantity.fill('1');
@@ -106,12 +122,27 @@ async function checkSelectedList(page, review, spec) {
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({path: path.join(review.out, `purchase-list-${spec.width}-${spec.theme}${spec.root200 ? '-root200' : ''}.png`), animations: 'disabled'});
   }
+  if (spec.width === 320 && spec.root200) {
+    confirmed = false;
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const section = page.locator('section[aria-labelledby="shop-combined"]');
+    const check = section.getByRole('button', {name: 'Check copies at home…', exact: true});
+    await check.waitFor();
+    assert.equal(await copy.count(), 0, 'Unconfirmed quantities must go through a physical check before Copy list');
+    assert.equal(await row.isVisible(), true, 'Keep the combined reference rows available to check');
+    assert(await check.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('[data-combined-card]'))
+      & Node.DOCUMENT_POSITION_FOLLOWING)), 'Offer the physical check before the reference rows');
+    await check.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(review.out, `purchase-reference-320-${spec.theme}-root200.png`), animations: 'disabled'});
+    bounds.reference_only = true;
+  }
   return bounds;
 }
 
 run('shopping-navigation', async review => {
   review.report.results = [];
-  review.report.scope = 'Invented Shopping sections only: grouped links, retained native disclosure and keyboard focus-to-section. All navigation is read-only. Root200 is CSS text stress, not browser zoom.';
+  review.report.scope = 'Invented Shopping sections only: primary buying action, filtered deck selection, folded purchase queue and keyboard focus-to-section. All navigation is read-only. Root200 is CSS text stress, not browser zoom.';
   const specs = [];
   for (const theme of ['light', 'dark']) {
     for (const width of (review.options.smoke ? [393, 1440] : [320, 393, 430, 600, 820, 1280, 1440]))
@@ -146,6 +177,28 @@ run('shopping-navigation', async review => {
       assert.equal(await page.locator('.shop-list-pane').isVisible(), false);
       await page.evaluate(() => document.fonts.ready);
       if (spec.root200) await page.evaluate(() => {document.documentElement.style.fontSize = '200%';});
+      const panel = page.locator('.shop-queue-panel'), queueSummary = panel.locator(':scope > summary');
+      assert.equal(await panel.evaluate(node => node.open), false, 'Queue starts folded on the buying page');
+      assert.equal(await nav.isVisible(), false);
+      assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
+      await page.getByRole('button', {name: 'Choose decks…'}).click();
+      const picker = page.getByRole('dialog', {name: 'Choose decks'});
+      const search = picker.getByRole('searchbox', {name: 'Search decks'});
+      await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).check();
+      await search.fill('does not exist');
+      await picker.getByText('No decks match that search.', {exact: true}).waitFor();
+      await search.fill('Deck 7');
+      await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).check();
+      assert.equal(await picker.getByRole('checkbox').count(), 1);
+      await search.fill('');
+      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 1', exact: true}).isChecked());
+      assert(await picker.getByRole('checkbox', {name: 'Synthetic deck 7', exact: true}).isChecked());
+      await picker.getByRole('button', {name: 'Cancel', exact: true}).click();
+      // The page menu is a second entrance when a selected purchase list is long.
+      await page.locator('.page-head').getByRole('button', {name: 'More', exact: true}).click();
+      await page.getByRole('menuitem', {name: 'Purchase queue', exact: true}).click();
+      assert.equal(await panel.evaluate(node => node.open), true);
+      assert(await queueSummary.evaluate(node => node === document.activeElement));
       await page.waitForTimeout(100);
       result.initial = await measure(page);
       result.document_overflow = result.initial.scrollWidth > result.initial.clientWidth;

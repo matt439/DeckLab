@@ -96,6 +96,40 @@ class QueueTheseTests(_Queue, unittest.TestCase):
         self.assertTrue(sqc.names_title("Beta + Gamma", "gamma"))
         self.assertFalse(sqc.names_title("Beta + Gamma", "Gam"))
 
+    def test_an_explicit_source_does_not_count_toward_an_unrelated_deck_with_the_same_title(self):
+        self.case.deck("alpha", "Beta", "idea", f"Deck\n4 {RIDER}\n")
+        rider = counts(self.review(["casual/alpha"]))[RIDER]
+        self.assertEqual(rider, (3, 0, 3))
+
+    def test_grouped_rows_follow_deck_identities_and_keep_the_original_row_after_a_rename(self):
+        self.save(self.review(BETA_GAMMA), BETA_GAMMA, state="long_term")
+        self.case.deck("beta", "Revised Beta", "idea", "Deck\n4 Llanowar Elves\n")
+        self.case.deck("gamma", "Revised Gamma", "idea",
+                       "Commander\n1 Ghalta, Primal Hunger\nDeck\n4 Llanowar Elves\n", kind="commander")
+        review = self.review(BETA_GAMMA)
+        elves = next(row for row in review["rows"] if row["name"] == "Llanowar Elves")
+        self.assertEqual((elves["queued"], elves["joins"]), (3, "long_term"))
+        self.save(review, BETA_GAMMA, selected={"Llanowar Elves": 1})
+        self.assertEqual([(row["quantity"], row["state"]) for row in self.queued("Beta + Gamma")], [("4", "long_term")])
+        self.assertEqual(self.queued("Revised Beta + Revised Gamma"), [])
+
+    def test_literal_deck_title_cannot_merge_into_a_different_deck_groups_queue_row(self):
+        self.save(self.review(BETA_GAMMA), BETA_GAMMA)
+        ids = ["casual/alpha"]
+        self.case.deck("alpha", "Beta + Gamma", "idea", "Deck\n12 Llanowar Elves\n")
+        review = self.review(ids)
+        missing, already, add = counts(review)["Llanowar Elves"]
+        self.assertEqual(already, 7, review)
+        self.assertEqual(add, missing - 7, review)
+        self.assertGreater(add, 0)
+        self.assertNotEqual(review["for"], "Beta + Gamma")
+        [grouped] = [row for row in self.overview()["to_buy"] if row["for"] == "Beta + Gamma"]
+        self.assertIsNone(grouped["deck"])
+        saved = self.save(review, ids, selected={"Llanowar Elves": 1})
+        self.assertEqual(self.queued("Beta + Gamma")[0]["quantity"], "3")
+        [[source, quantity]] = [(row["source"], row["quantity"]) for row in self.queued(saved["for"])]
+        self.assertEqual((source, quantity), ("magic/decks/casual/alpha.md", "1"))
+
     def test_an_identical_request_is_raised_and_keeps_its_state(self):
         review = self.review(BETA_GAMMA)
         self.save(review, BETA_GAMMA, state="long_term", cards=[{"name": "Llanowar Elves", "copies": 3, "joins": None}])
@@ -170,6 +204,21 @@ class QueueTheseTests(_Queue, unittest.TestCase):
         self.assertFalse(review["ready"])
         self.assertIn("Not A Card", review["reason"])
         self.assertNotIn("rows", review)
+
+    def test_uncertain_counts_cannot_produce_or_save_a_queue_proposal(self):
+        reviewed = self.review(ALPHA_BETA)
+        combined = shopping_combined._combined
+
+        def uncertain(ids):
+            return {**combined(ids), "counts_confirmed": False,
+                    "warnings": ["Check the packed copies before buying."]}
+
+        with mock.patch.object(shopping_combined, "_combined", side_effect=uncertain):
+            review = self.review(ALPHA_BETA)
+            self.assertFalse(review["ready"])
+            self.assertIn("Check the packed copies", review["reason"])
+            self.assertNotIn("rows", review)
+            self.refused(409, lambda: self.save(reviewed, ALPHA_BETA))
 
     def test_a_person_space_viewer_is_refused_before_any_read(self):
         for profile in ("user2", "user3"):

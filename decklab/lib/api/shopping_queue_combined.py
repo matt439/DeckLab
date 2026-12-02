@@ -6,7 +6,7 @@ link. Requests for several decks name the decks together in their purpose and re
 """
 import contextlib
 
-from decklab.lib import cards, config, inventory
+from decklab.lib import cards, config, inventory, spaces
 from decklab.lib.inventory import paths
 from decklab.lib.inventory.queue_many import MAX_ROWS
 from decklab.lib.shops.rows import is_token
@@ -19,6 +19,7 @@ from .settings import _web_actor, _writer
 
 STATES = ("ready", "long_term")
 SEPARATOR = " + "
+GROUP_NOTE = "Decks built together: "
 CHANGED = "The decks, the collection or the purchase queue changed since this review. Review what to buy again."
 
 
@@ -49,33 +50,64 @@ def _ids(value):
     return shopping_combined._chosen(",".join(value))
 
 
-def _queued_for(inv, chosen):
+def linked_deck_ids(inv, source, note):
+    """Stable deck links take precedence over the row's display label, including after renames."""
+    source = paths.classify(source)
+    if source is not None and source[0] == "deck":
+        return frozenset((inventory.resolve_deck_id(spaces.join_deck_id(*source[1]), inv),))
+    if note.startswith(GROUP_NOTE):
+        ids = [value.strip() for value in note.removeprefix(GROUP_NOTE).split(",")]
+        if len(ids) > 1 and all(value.partition("/")[0] in paths.DECK_KINDS for value in ids):
+            try:
+                return frozenset(inventory.resolve_deck_id(deck_id, inv) for deck_id in _ids(ids))
+            except ApiError:
+                pass   # Other notes with this wording are still free text.
+    return None
+
+
+def _queue_entries(inv):
+    for row in inv.watchlist.rows:
+        if not is_token({key: row.text(key) for key in ("name", "set", "collector_number")}):
+            yield row, linked_deck_ids(inv, row.text("source"), row.text("notes"))
+
+
+def _purpose(chosen, ids, entries):
+    """Give two different deck selections distinct queue keys if their display labels collide."""
+    title = label([deck["title"] for deck in chosen])
+    occupied = {row.text("for") for row, linked in entries if linked is not None and linked != ids}
+    if title not in occupied:
+        return title
+    linked_label = f"{title} ({', '.join(sorted(ids))})"
+    value, suffix = linked_label, 1
+    while value in occupied:
+        suffix += 1
+        value = f"{linked_label} #{suffix}"
+    return value
+
+
+def _queued_for(entries, chosen, ids):
     """{casefolded card name: copies} the queue already holds for any chosen deck, in every state.
     Each row counts once, however many chosen decks it names."""
-    ids = {deck["id"] for deck in chosen}
     queued = {}
-    for row in inv.watchlist.rows:
-        item = {key: row.text(key) for key in ("name", "set", "collector_number", "source", "for")}
-        if is_token(item):
-            continue
-        mine = any(names_title(item["for"], deck["title"]) for deck in chosen)
-        found = paths.classify(item["source"]) if item["source"] and not mine else None
-        if found is not None and found[0] == "deck":
-            space, kind, slug = found[1]
-            source_id = f"{kind}/{slug}" if space == paths.HOME else f"{space}/{kind}/{slug}"
-            mine = inventory.resolve_deck_id(source_id, inv) in ids
+    for row, linked in entries:
+        mine = bool(linked & ids) if linked is not None else any(
+            names_title(row.text("for"), deck["title"]) for deck in chosen)
         if mine:
-            key = (cards.resolve(item["name"]) or item["name"]).casefold()
+            name = row.text("name")
+            key = (cards.resolve(name) or name).casefold()
             queued[key] = queued.get(key, 0) + int(row.text("quantity") or 0)
     return queued
 
 
-def _joins(inv, for_label):
+def _joins(entries, for_label, ids):
+    """Match the storage key or an earlier label for the same explicit selection."""
     joins = {}
-    for row in inv.watchlist.rows:
-        if (row.text("printing"), row.text("set"), row.text("collector_number"), row.text("finish"),
-                row.text("for")) == ("any", "", "", "nonfoil", for_label):
-            joins[row.text("name")] = row.text("state")
+    for row, linked in entries:
+        if (row.text("printing"), row.text("set"), row.text("collector_number"), row.text("finish")) != ("any", "", "", "nonfoil"):
+            continue
+        name, purpose = row.text("name"), row.text("for")
+        if purpose == for_label or (linked == ids and name not in joins):
+            joins[name] = (row.text("state"), purpose)
     return joins
 
 
@@ -93,11 +125,13 @@ def _proposal(ids):
         raise ApiError(409, "Current inventory is unavailable. Reload and review when it is available.")
     answer = shopping_combined._combined(ids)
     chosen = [{"id": deck["id"], "title": deck["title"]} for deck in answer["decks"]]
-    if not answer["ready"]:
+    if not answer["ready"] or answer.get("counts_confirmed") is False:
         return {"ready": False, "decks": chosen, "reason": _reason(answer)}
-    for_label = label([deck["title"] for deck in chosen])
-    queued = _queued_for(inv, chosen)
-    joins = _joins(inv, for_label)
+    entries = list(_queue_entries(inv))
+    canonical_ids = frozenset(deck["id"] for deck in chosen)
+    for_label = _purpose(chosen, canonical_ids, entries)
+    queued = _queued_for(entries, chosen, canonical_ids)
+    joins = _joins(entries, for_label, canonical_ids)
     rows = []
     for card in answer["rows"]:
         if card["missing"] <= 0 or is_token({"name": card["name"]}):
@@ -105,22 +139,24 @@ def _proposal(ids):
         already = queued.get(card["name"].casefold(), 0)
         copies = max(card["missing"] - already, 0)
         rows.append({"name": card["name"], "missing": card["missing"], "queued": already, "copies": copies,
-                     "joins": (joins.get(card["name"]) or None) if copies else None,
+                     "joins": joins.get(card["name"], (None, None))[0] if copies else None,
                      "decks": [deck["title"] for deck in card["decks"]]})
     rows.sort(key=lambda row: (row["copies"] == 0, row["name"].casefold()))
     adding = [row for row in rows if row["copies"]]
     return {"ready": True, "decks": chosen, "for": for_label, "rows": rows, "revision": inv.revision,
+            "_join_labels": {name: purpose for name, (_, purpose) in joins.items()},
             "warnings": answer.get("warnings", []),
             "totals": {"cards": len(adding), "copies": sum(row["copies"] for row in adding)}}
 
 
 def _values(row, review, state):
     ids = ", ".join(deck["id"] for deck in review["decks"])
-    values = {"name": row["name"], "quantity": str(row["copies"]), "state": state, "for": review["for"],
+    purpose = review["_join_labels"].get(row["name"], review["for"])
+    values = {"name": row["name"], "quantity": str(row["copies"]), "state": state, "for": purpose,
               "printing": "any", "set": "", "collector_number": "", "finish": "nonfoil"}
     if len(review["decks"]) == 1:
         return {**values, "source": f"magic/decks/{ids}.md"}
-    return {**values, "source": "", "notes": f"Decks built together: {ids}"}
+    return {**values, "source": "", "notes": GROUP_NOTE + ids}
 
 
 def review_combined(body):
@@ -145,6 +181,7 @@ def review_decks(decks):
         raise ApiError(400, "What to buy could not be reviewed: " + _public(error)) from None
     if review["ready"]:
         from .shopping import _card_for
+        del review["_join_labels"]
         cache = {}
         for row in review["rows"]:
             row["card"] = _card_for(row["name"], cache=cache)

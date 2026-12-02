@@ -15,7 +15,7 @@ import io
 import json
 import re
 
-from . import Summary, backend, current, files, register, rules
+from . import Summary, Unavailable, backend, current, files, register, rules
 from .model import refuse_unreadable_tokens
 from decklab.lib.state import Conflict, Invalid
 
@@ -145,6 +145,11 @@ def _label(table, row):
 
 def _cells(row):
     return {**row, "quantity": str(row["quantity"])}
+
+
+def _require_current(snapshot):
+    if snapshot.stale or not snapshot.persisted:
+        raise Unavailable("Undo needs a current inventory snapshot.")
 
 
 def restored_row(snapshot, plan):
@@ -530,6 +535,7 @@ def _batch_delete_review(change_id, space, snapshot, store, raw):
     if any(row.get("table") != COLLECTION or row.get("op") != "DELETE" or not isinstance(row.get("before"), dict)
            or row["before"].get("space_id") != space or row.get("after") is not None for row in raw):
         raise UndoMissing()
+    _require_current(snapshot)
     rows, keys, ids = [], set(), set()
     for record in raw:
         source, _, restore = _source([record], space)
@@ -597,6 +603,7 @@ def _batch_insert_review(change_id, space, snapshot, store, raw):
     if any(row.get("table") != COLLECTION or row.get("op") != "INSERT" or row.get("before") is not None
            or not isinstance(row.get("after"), dict) or row["after"].get("space_id") != space for row in raw):
         raise UndoMissing()
+    _require_current(snapshot)
     rows, keys, ids = [], set(), set()
     for record in raw:
         source, wanted, _ = _source([record], space)
@@ -637,6 +644,7 @@ def _batch_review(change_id, space, snapshot, store):
            or not isinstance(row.get("before"), dict) or not isinstance(row.get("after"), dict)
            or row["before"].get("space_id") != space or row["after"].get("space_id") != space for row in raw):
         raise UndoMissing()
+    _require_current(snapshot)
     rows, keys, ids = [], set(), set()
     quantity_changed = False
     for record in raw:
@@ -764,6 +772,7 @@ def review(change_id, space, snapshot=None):
     if isinstance(raw, list) and len(raw) > 1:
         return _batch_review(change_id, space, snapshot, store)
     source, wanted, restore = _source(raw, space)
+    _require_current(snapshot)
     label = _label(source["table"], restore if wanted is None else wanted)
     if store.undo_latest(source["table"], source["key"]) != source["id"]:
         raise UndoConflict("This row was touched after the selected change. Nothing was undone.", label)

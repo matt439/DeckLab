@@ -85,10 +85,10 @@ def _checked(content, profile):
             current = assembly._preview(content["decks"], profile=profile)
         except (ValueError, OSError, csv.Error) as error:
             raise ApiError(409, f"The packing plan couldn't be read: {_public(error)}") from None
-        if current["plan_key"] != content["plan_key"]:
-            raise ApiError(409, PLAN_CHANGED)
         if inventory.pinned_stale():
             raise state.Unavailable("The collection could not be read.")
+        if current["plan_key"] != content["plan_key"]:
+            raise ApiError(409, PLAN_CHANGED)
         out = {"decks": current["selections"], "ticks": ticks, "plan_key": current["plan_key"]}
         if "kit" in content:
             out["kit"] = assembly_completion._kit_fields(current, content["kit"], profile)

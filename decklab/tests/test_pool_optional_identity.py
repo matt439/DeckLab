@@ -79,7 +79,7 @@ class BuiltPoolOptionalIdentityTests(ApiTestCase):
                 self.assertEqual((holder.cards, holder.printings, holder.printing_version),
                                  (Counter({source_fixtures.NAME: 1}), Counter({source_fixtures.hint(): 1}), "owned"))
                 with mock.patch.object(pool, "load_pool", return_value=actual):
-                    storage = ce._storage("home", rows, {"rows": {}})
+                    storage = ce._storage("home", rows)
                 self.assertEqual(storage, {"rows": {source_fixtures.KEY: {"held": 1, "guess": False, "unattributed": 0,
                     "listed_holders": [{"id": holder.id, "title": holder.title, "quantity": 1, "version": "owned"}]}}, "error": None})
                 self.assertEqual(read.call_count, 1)
@@ -98,7 +98,7 @@ class BuiltPoolOptionalIdentityTests(ApiTestCase):
             self.assertEqual((holder.cards, holder.printing_version), (Counter({source_fixtures.MYSTIC: 1}), "target"))
             self.assertEqual(next(item for item in actual.in_use if item.id == "casual/owned-color").planned_colors, ["B"])
             with mock.patch.object(pool, "load_pool", return_value=actual):
-                storage = ce._storage("home", rows, {"rows": {}})
+                storage = ce._storage("home", rows)
             self.assertEqual(storage["rows"]["cmm|648|nonfoil"]["listed_holders"],
                              [{"id": holder.id, "title": holder.title, "quantity": 1, "version": "target"}])
         self.assertEqual(read.call_count, 1)

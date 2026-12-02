@@ -12,8 +12,10 @@ Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_compa
 """
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
+from decklab.lib import inventory, pool
 from decklab.lib.api import compare
 from decklab.tests.test_api import ApiTestCase, _write
 from decklab.tests.test_deck_privacy_readers import R_DECK_ID, _as, _Hidden
@@ -67,6 +69,52 @@ class SharedTests(ApiTestCase):
                          {"a": 6, "b": 1, "need": 7, "free": 3, "short": 4})
         self.assertNotIn("Forest", rows(answer))                                  # basic lands aren't counted
 
+    def test_cached_pool_counts_are_reference_only(self):
+        self.box.magic.joinpath("decks/casual/broken.md").unlink()
+        current = self.shared()
+        self.assertNotIn("counts_confirmed", current)
+        with inventory.pinned(self.box.inventory.load().replace(stale="Synthetic private cache marker")):
+            answer = self.shared()
+        self.assertTrue(answer["counts"])
+        self.assertEqual(answer["cards"], current["cards"])
+        self.assertIs(answer.get("counts_confirmed"), False)
+        self.assertTrue(any("last recorded" in warning for warning in answer["warnings"]))
+        self.assertNotIn("Synthetic private cache marker", json.dumps(answer))
+
+    def test_provisional_box_only_qualifies_counts_for_competing_cards(self):
+        self.box.magic.joinpath("decks/casual/broken.md").unlink()
+        path = self.box.magic / "decks/casual/elf-box.md"
+        provisional = BUILT.replace("- **Status:** built\n", "- **Status:** built\n- **Built version:** owned-only\n") + """
+## Substitutes
+
+### Owned-only version
+
+```
+Deck
+1 {card}
+20 Forest
+```
+"""
+        _write(path, provisional.format(card="Llanowar Elves (FDN) 227"))
+        answer = self.shared()
+        self.assertIs(answer.get("counts_confirmed"), False)
+        self.assertEqual(rows(answer)["Llanowar Elves"]["free"], 2)
+        self.assertTrue(any("physical box" in warning for warning in answer["warnings"]))
+        self.assertNotIn("Elf Box", json.dumps(answer))
+
+        _write(path, provisional.format(card="Elvish Mystic"))
+        answer = self.shared()
+        self.assertIsNot(answer.get("counts_confirmed"), False)
+        self.assertEqual(rows(answer)["Llanowar Elves"]["free"], 3)
+
+    def test_pool_warning_qualifies_counts_without_exposing_hidden_records(self):
+        warned = replace(pool.load_pool(), warnings=["Synthetic private order marker"])
+        with mock.patch.object(pool, "load_pool", return_value=warned), \
+                mock.patch.object(compare.guard, "sees_home_records", return_value=False):
+            answer = self.shared()
+        self.assertIs(answer.get("counts_confirmed"), False)
+        self.assertEqual(answer["warnings"], ["The shared collection counts could not be confirmed."])
+
     def test_the_same_deck_compared_with_itself_counts_its_copies_once(self):
         answer = self.shared(b="casual/gruul-test")
         self.assertFalse(answer["together"])
@@ -78,6 +126,7 @@ class SharedTests(ApiTestCase):
                 mock.patch("decklab.lib.pool.load_pool", side_effect=AssertionError("the pool isn't read")):
             answer = self.shared()
         self.assertEqual((answer["counts"], answer["why_no_counts"], answer["warnings"]), (False, None, []))
+        self.assertNotIn("counts_confirmed", answer)
         self.assertEqual(answer["cards"], [{"name": "Llanowar Elves", "a": 6, "b": 1, "need": 7},
                                            {"name": "Sol Ring", "a": 1, "b": 1, "need": 2}])
 

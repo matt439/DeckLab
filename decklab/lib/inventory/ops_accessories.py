@@ -375,8 +375,9 @@ class _Holder:
 
     def value(self, field):
         if self.product:
-            return self.row.text(field).strip()
-        return (self.parsed.get_field(_HEADER[field]) or "").strip()
+            return self.row.text(field).strip() or None
+        value = self.parsed.get_field(_HEADER[field])
+        return value.strip() if value is not None else None
 
     def set(self, field, value):
         from decklab.lib import decks
@@ -400,8 +401,8 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
     kit.status_sha256() for a product, as read; None: not checked, allowed only for a holder
     whose every change has expect (one only taken from); Invalid otherwise}], each holder a change names listed once. changes, made in order:
     [{holder: one of the holders' ids; field: "sleeves" or "deck_box"; value: an accessory id of
-    that kind, or None to clear; expect (optional): apply it only while the holder still holds
-    this value, so a move takes sleeves from a holder only if it still has them; loose (optional):
+    that kind, or None to clear; expect (optional): refuse the move if the holder can no longer
+    hold kit or no longer holds this value; loose (optional):
     a deck editor's header value, checked as a deck save checks one (ops_decks.check_kit): older
     free text that isn't an accessory id is kept as written, unchecked, and a deck box short of
     boxes is left to the warnings (AGENTS.md's "warns rather than blocks")}]. owners: whose
@@ -437,6 +438,7 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
     if len({holder.owner for holder in loaded.values()}) > 1:
         raise AccessoryRefused("Choose holders from one collection.", 403)
     chosen = []
+    stale_move = None
     for change in changes:
         holder = loaded.get(change.get("holder")) if isinstance(change, dict) else None
         if holder is None:
@@ -446,7 +448,9 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
             raise Invalid(f"a holder's kit has no field {field!r}")
         if value is not None and not isinstance(value, str):
             raise Invalid("a kit value is an accessory id, or None")
-        if "expect" in change and holder.value(field) != (change["expect"] or ""):
+        if "expect" in change and (not holder.can_hold or (holder.value(field) or "") != (change["expect"] or "")):
+            # Validate the destination choice before reporting that the move's source changed.
+            stale_move = (holder, field)
             continue
         what = _KIND_WORDS[field]
         loose = bool(change.get("loose"))
@@ -467,8 +471,13 @@ def set_kit(inv, *, holders, changes, owners=frozenset(), editor=None):
                                        ids=[holder.id])
             else:
                 chosen.append((holder, field, row))
-        if holder.value(field) != (value or ""):
+        if holder.value(field) != value:
             holder.set(field, value)
+    if stale_move is not None:
+        source, field = stale_move
+        raise AccessoryRefused(f"{source.title} no longer holds the selected {_KIND_WORDS[field]}. "
+                               "Your move wasn't saved.", 409, "source_changed", [source.id],
+                               conflict={"reason": "source_changed"})
     out, done = inv, {}
     status_rows = None
     for holder in loaded.values():

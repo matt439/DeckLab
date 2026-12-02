@@ -72,7 +72,9 @@ class CardViewerCombosUiTests(unittest.TestCase):
         self.run_js(r'''
           answer={name:'Rhystic Study',game_changer:true,checked:false,reason:"Combos weren't checked: the list can't be read."};
           show();await flush();assert(part().textContent.includes("Combos weren't checked: the list can't be read."));
-          assert.equal(part().querySelector('details'),null);assert(!part().textContent.includes('None'));
+          const fold=part().querySelector('details');assert(fold);assert(!fold.open);
+          assert.equal(fold.querySelector('summary').textContent,'Commander combos');
+          assert(!part().textContent.includes('None'));
           assert(part().querySelector('.viewer-gc'));
           answer={available:true,rulings:[]};show();await flush();assert(part().textContent.includes("Combos weren't checked."));
         ''')

@@ -26,8 +26,10 @@ SETUP = PAGE + """
   const cardsPanel = () => main.querySelector('.deck-cards');
   const finder = () => cardsPanel().querySelector('.deck-card-substitutes');
   const substitutes = () => buttonText(cardsPanel(), '1 substitute');
-  const showMissing = (page) => { clear(main); location.hash = '#/deck?id=casual%2Ftest&tab=cards&filter=missing';
-    drawDeck(page, deckViewOf(parseHash().params)); };
+  const findSubstitutes = () => buttonText(cardsPanel(), 'Find substitutes');
+  const showMissing = (page, open = true) => { clear(main); location.hash = '#/deck?id=casual%2Ftest&tab=cards&filter=missing';
+    drawDeck(page, deckViewOf(parseHash().params));
+    if (open) findSubstitutes()?.click(); };
 """
 
 
@@ -41,7 +43,10 @@ class DeckSwapsUiTests(unittest.TestCase):
 
     def test_substitutes_are_a_separate_target_on_the_missing_card(self):
         self.run_js("""
-          showMissing(makePage());
+          showMissing(makePage(), false);
+          assert(!finder());
+          same(calls, []);
+          findSubstitutes().click();
           assert(finder());
           await settle();
           same(calls, ['/api/deck/swaps?id=casual%2Ftest&version=target']);
@@ -56,6 +61,8 @@ class DeckSwapsUiTests(unittest.TestCase):
           // Asked for once: back to All and Missing again uses the same answer.
           buttonText(main, 'All').click(); assert.equal(finder(), null);
           main.querySelectorAll('button').find((b) => b.textContent.startsWith('Missing')).click();
+          assert(!finder());
+          findSubstitutes().click();
           await settle();
           same(calls.length, 1);
           // See them: the stand-ins, with the way into the editor's proposed change.
@@ -63,7 +70,7 @@ class DeckSwapsUiTests(unittest.TestCase):
           const sheet = document.body.querySelectorAll('dialog').pop();
           assert(sheet.textContent.includes('Close to even: the same job.'));
           assert(sheet.textContent.includes('On the way'));
-          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Propose a substitute');
+          const link = sheet.querySelectorAll('a').find((a) => a.textContent === 'Propose in editor');
           const href = link.getAttribute('href'), params = new URLSearchParams(href.split('?')[1]);
           assert(href.startsWith('#/edit?')); same([...params.keys()], ['id', 'v', 'swap', 'swapSection', 'swapLine']);
           same([...params.values()], ['casual/test', 'target', 'Bolt', 'Deck', JSON.stringify(['fdn','3','nonfoil',''])]);
@@ -106,7 +113,7 @@ class DeckSwapsUiTests(unittest.TestCase):
           const previousApi = api;
           const linked = '/api/profiles/matt/deck-checklist?deck=casual%2Ftest';
           api = async path => path === linked
-            ? {revision: 1, title: '', rows: [{name: 'Forest', choice: 'set_aside'}]}
+            ? {profile: 'matt', deck: 'casual/test', revision: 1, title: '', rows: [{name: 'Forest', choice: 'set_aside'}]}
             : previousApi(path);
           apiWrite = async () => assert.fail('Choosing a stand-in must not save any lists');
           showMissing(makePage()); await settle();
@@ -119,6 +126,36 @@ class DeckSwapsUiTests(unittest.TestCase):
           assert(rows.textContent.includes('Shock'));
           same(rows.querySelectorAll('select').map(field => field.value), ['set_aside', 'check']);
           assert.equal(buttonText(checklist, 'Save checklist').disabled, false);
+        """)
+
+    def test_leaving_the_deck_closes_its_stand_in_checklist_entry_point(self):
+        self.run_js(r"""
+          showMissing(makePage()); await settle();
+          substitutes().click();
+          const standIns = document.body.querySelectorAll('dialog').pop();
+          const add = buttonText(standIns, 'Add one to checklist');
+          state.profile = {id: 'user1', space: 'home', name: 'User1'};
+          colCloseSheets(); // Called by route and profile changes.
+          assert(!standIns.isConnected);
+          add.click(); await settle();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+        """)
+
+    def test_stand_in_handoff_checks_the_page_again_after_native_close(self):
+        self.run_js(r"""
+          showMissing(makePage()); await settle();
+          substitutes().click();
+          const standIns = document.body.querySelectorAll('dialog').pop();
+          // Browsers dispatch close after closing the dialog, so a route can change first.
+          standIns.open = true;
+          standIns.close = () => { standIns.open = false; };
+          buttonText(standIns, 'Add one to checklist').click();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+          location.hash = '#/library';
+          routeToken++;
+          standIns.fire('close'); await settle();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+          assert.equal(document.body.querySelectorAll('dialog').length, 0);
         """)
 
     def test_no_match_exclusions_and_retry_are_distinct(self):

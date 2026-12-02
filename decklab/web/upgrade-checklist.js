@@ -8,6 +8,24 @@ function upgradeSingleLine(text) {
   return [...text].length <= 150 && !/[\u0000-\u001f\u007f-\u009f\u2028\u2029\ud800-\udfff]/u.test(text);
 }
 
+function verifiedChecklist(data, profile, deck) {
+  if (!data || (Object.hasOwn(data, "profile") && data.profile !== profile)
+      || (Object.hasOwn(data, "deck") && data.deck !== deck)
+      || !Number.isSafeInteger(data.revision) || data.revision < 0
+      || typeof data.title !== "string" || !upgradeSingleLine(data.title)
+      || !Array.isArray(data.rows) || data.rows.length > UPGRADE_MAX_COPIES
+      || data.rows.some(row => !row || typeof row.name !== "string" || !row.name.trim()
+        || !upgradeSingleLine(row.name) || typeof row.choice !== "string" || !Object.hasOwn(UPGRADE_CHOICES, row.choice))) {
+    throw new ApiError(502, "Deck Lab couldn't verify the saved checklist.");
+  }
+  return data;
+}
+
+function sameChecklist(left, right) {
+  return left.title === right.title && left.rows.length === right.rows.length &&
+    left.rows.every((row, index) => row.name === right.rows[index].name && row.choice === right.rows[index].choice);
+}
+
 function upgradeBuyText(rows) {
   const purchases = new Map();
   for (const row of rows) {
@@ -52,18 +70,27 @@ async function openUpgradeChecklist(currentPage = () => true, deck = null, seed 
   const route = parseHash().path;
   if (!profile?.id || (route !== "shopping" && route !== (deck ? "deck" : "library")) || !currentPage()) return null;
   if (deck && !deckUpgradeChecklistOffered(deck)) return null;
-  const sheet = colOpenSheet("Check copies at home");
-  const query = deck ? `?deck=${encodeURIComponent(deck.summary.id)}` : "";
+  let reading;
+  const sheet = colOpenSheet("Check copies at home", {onClose: () => reading?.abort()});
+  const deckId = deck?.summary.id ?? null;
+  const query = deckId ? `?deck=${encodeURIComponent(deckId)}` : "";
   const path = `/api/profiles/${encodeURIComponent(profile.id)}/deck-checklist${query}`;
-  const current = () => !sheet.closed && sheet.dialog.isConnected && state.profile === profile
+  const current = () => !sheet.closed && sheet.dialog.isConnected && sheet.dialog.getAttribute("open") !== null
+    && state.profile === profile
     && routeToken === token && location.hash === hash && currentPage();
-  const view = { sheet, path, current, deck, busy: false };
+  const verify = data => verifiedChecklist(data, profile.id, deckId);
+  const read = async () => {
+    reading = new AbortController();
+    return verify(await api(path, {signal: reading.signal, wakeHop: false, cache: "no-store"}));
+  };
+  const view = { sheet, path, current, deck, profile: profile.id, verify, read, busy: false };
+  sheet.heading.setAttribute("tabindex", "-1");
   async function loadChecklist() {
     if (view.busy || !current()) return;
     view.busy = true;
     clear(sheet.body).append(loadingBox("Loading your checklist…"));
     try {
-      const saved = await api(path);
+      const saved = await read();
       if (current()) {
         view.busy = false;
         drawUpgradeChecklist(view, saved, seed);
@@ -74,6 +101,7 @@ async function openUpgradeChecklist(currentPage = () => true, deck = null, seed 
           if (sheet.body.contains(event.currentTarget)) loadChecklist();
         } });
         clear(sheet.body).append(loadFailed("Your checklist", error), retry);
+        retry.focus({preventScroll: true});
       }
     } finally { view.busy = false; }
   }
@@ -86,22 +114,31 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   const root = el("div", { class: "upgrade-checklist" });
   const here = () => current() && sheet.body.contains(root);
   const active = node => here() && !view.busy && !confirming && sheet.dialog.contains(node);
-  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false;
+  let baseline = saved, rows = saved.rows.map(row => ({ ...row })), conflict = false, confirming = false, unconfirmed = null;
+  let returnFocus;
   const title = el("input", { type: "text", value: saved.title, maxlength: 300, autocomplete: "off" });
   const names = el("textarea", { rows: 3, placeholder: "Arcane Signet", spellcheck: "false" });
   const list = el("ul", { class: "upgrade-checklist-rows", "aria-label": "Cards to check" });
   const totals = el("p", { class: "sub", role: "status" });
-  const progress = el("p", { class: "sub", role: "status" });
+  const progress = el("p", { class: "sub", role: "status", tabindex: "-1" });
   const message = el("div", { role: "status" });
   const buyList = el("textarea", { readonly: true, rows: 3, spellcheck: "false" });
   const field = (label, control) => el("label", { class: "field" }, el("span", { text: label }), control);
   const buyField = field("Buy list", buyList);
+  buyField.hidden = true;
   const addButton = el("button", { type: "button", class: "btn", text: "Add cards", onclick: event => {
     if (active(event.currentTarget) && addNames()) names.focus();
   } });
   const deckPicker = deck ? upgradeDeckCards(deck, active, addCopies) : null;
+  const addSummary = el("summary", {text: deck ? "Add more copies" : "Add copies or edit name"});
+  const moreCopies = el("details", {class: "more upgrade-checklist-add", open: !rows.length && !seed.length}, addSummary,
+    deck && deckPicker ? el("p", {class: "sub", text: `Choose copies from the ${listName(deck.version, true)}.`}) : null,
+    deckPicker, deck ? null : field("Deck name (optional)", title), field("Card names, one copy per line", names),
+    el("div", {class: "actions"}, addButton));
   const reload = el("button", { type: "button", class: "btn", text: "Reload saved checklist", hidden: true,
     onclick: event => { if (active(event.currentTarget) && conflict) reloadSaved(); } });
+  const check = el("button", { type: "button", class: "btn", text: "Check saved checklist", hidden: true,
+    onclick: event => { if (active(event.currentTarget) && unconfirmed) checkSaved(); } });
   const copy = el("button", { type: "button", class: "btn", text: "Copy buy list", onclick: copyBuys });
   const save = el("button", { type: "button", class: "btn btn-primary", text: "Save checklist", onclick: saveChanges });
   const close = el("button", { type: "button", class: "btn", text: "Close", onclick: event => {
@@ -116,17 +153,20 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   function sync() {
     const counts = { check: 0, set_aside: 0, buy: 0 };
     for (const row of rows) counts[row.choice]++;
-    totals.textContent = rows.length
-      ? `${counts.check} to check · ${counts.set_aside} set aside · ${counts.buy} to buy` : "";
+    totals.textContent = [["check", "to check"], ["set_aside", "set aside"], ["buy", "to buy"]]
+      .filter(([choice]) => counts[choice]).map(([choice, text]) => `${counts[choice]} ${text}`).join(" · ");
     buyList.value = upgradeBuyText(rows);
-    buyField.hidden = copy.hidden = !counts.buy;
+    copy.hidden = !counts.buy;
+    if (!counts.buy) buyField.hidden = true;
     reload.hidden = !conflict;
+    check.hidden = !unconfirmed;
     title.disabled = names.disabled = addButton.disabled = view.busy;
     if (deckPicker) deckPicker.disabled = view.busy;
     for (const control of list.querySelectorAll("select,button")) control.disabled = view.busy;
-    save.disabled = view.busy || conflict || !dirty();
-    reload.disabled = copy.disabled = close.disabled = view.busy;
+    save.disabled = view.busy || conflict || Boolean(unconfirmed) || !dirty();
+    check.disabled = reload.disabled = copy.disabled = close.disabled = view.busy;
     progress.textContent = view.busy ? "Working…" : conflict ? "The saved checklist changed on another device. Reloading replaces your edits."
+      : unconfirmed ? "Check the saved checklist before trying to save again."
       : dirty() ? "Unsaved changes" : baseline.revision ? "Checklist saved" : "";
   }
   function drawRows() {
@@ -144,7 +184,9 @@ function drawUpgradeChecklist(view, saved, seed = []) {
           if (!active(event.currentTarget)) return;
           rows.splice(index, 1);
           clear(message); drawRows(); sync();
-          (list.children[Math.min(index, rows.length - 1)]?.querySelector("button") || names).focus();
+          const next = list.children[Math.min(index, rows.length - 1)]?.querySelector("button");
+          if (!next) moreCopies.open = true;
+          (next || names).focus();
         } });
       list.append(el("li", {}, el("strong", { text: row.name }), select, remove));
     }
@@ -173,44 +215,99 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     return true;
   }
   async function saveChanges(event) {
-    if (!active(event.currentTarget) || conflict || !dirty()) return;
+    if (!active(event.currentTarget) || conflict || unconfirmed || !dirty()) return;
     if (!upgradeSingleLine(title.value.trim())) {
       message.textContent = "Use a deck name of up to 150 characters. Remove any tabs or control characters.";
+      moreCopies.open = true;
       title.focus();
       return;
     }
-    if (names.value.trim() && !addNames()) return;
+    if (names.value.trim() && !addNames()) {
+      moreCopies.open = true;
+      names.focus();
+      return;
+    }
+    const attempt = {profile: view.profile, expect: baseline.revision, title: title.value.trim(),
+      rows: rows.map(row => ({ ...row }))};
+    const revision = attempt.expect + (sameChecklist(baseline, attempt) ? 0 : 1);
+    const focus = document.activeElement;
     view.busy = true;
     clear(message); sync();
     try {
-      const result = await apiWrite(path, { expect: baseline.revision, title: title.value.trim(), rows });
+      const result = view.verify(await apiWrite(path, attempt));
       if (!here()) return;
+      if (result.revision !== revision || !sameChecklist(result, attempt)) {
+        throw new ApiError(502, "Deck Lab couldn't verify this checklist save.");
+      }
       baseline = result;
-      title.value = result.title; rows = result.rows.map(row => ({ ...row }));
-      drawRows();
+      if (!deck) context.textContent = result.title;
     } catch (error) {
       if (!here()) return;
-      if (error.status === 409) conflict = true;
-      else message.textContent = `Your checklist couldn't be saved. ${pageFailure(error).message}`;
+      if (error.status === 409) {
+        conflict = true;
+        message.textContent = pageFailure(error).message;
+      } else if (error.data?.reason !== "migration" &&
+          (error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300))) {
+        unconfirmed = attempt;
+        message.textContent = `Your checklist save couldn't be confirmed. ${pageFailure(error).message}`;
+      } else message.textContent = `Your checklist couldn't be saved. ${pageFailure(error).message}`;
     } finally {
       view.busy = false;
-      if (here()) sync();
+      if (here()) {
+        sync();
+        if (focus === save || document.activeElement === document.body) {
+          (unconfirmed ? check : conflict ? reload : save.disabled ? progress : save).focus({preventScroll: true});
+        }
+      }
+    }
+  }
+  async function checkSaved() {
+    const attempt = unconfirmed;
+    view.busy = true;
+    clear(message); sync();
+    try {
+      const result = await view.read();
+      if (!here()) return;
+      if (result.revision < baseline.revision || (result.revision === baseline.revision && !sameChecklist(result, baseline))) {
+        throw new ApiError(502, "Deck Lab couldn't verify the latest checklist revision.");
+      }
+      if (result.revision > baseline.revision) {
+        if (sameChecklist(result, attempt)) {
+          baseline = result;
+          message.textContent = "The earlier change is saved.";
+        } else conflict = true;
+      } else {
+        message.textContent = "The saved checklist is unchanged. Review your edits before saving.";
+      }
+      unconfirmed = null;
+    } catch (error) {
+      if (here()) clear(message).append(loadFailed("Your saved checklist", error));
+    } finally {
+      view.busy = false;
+      if (here()) {
+        sync();
+        (unconfirmed ? check : conflict ? reload : save.disabled ? progress : save).focus({preventScroll: true});
+      }
     }
   }
   async function reloadSaved() {
     view.busy = true;
     clear(message); sync();
     try {
-      const result = await api(path);
+      const result = await view.read();
       if (here()) {
+        if (result.revision <= baseline.revision) {
+          throw new ApiError(502, "Deck Lab couldn't verify the latest checklist revision.");
+        }
         view.busy = false;
         drawUpgradeChecklist(view, result);
+        sheet.heading.focus({preventScroll: true});
       }
     } catch (error) {
       if (here()) clear(message).append(loadFailed("Your saved checklist", error));
     } finally {
       view.busy = false;
-      if (here()) sync();
+      if (here()) { sync(); reload.focus({preventScroll: true}); }
     }
   }
   async function copyBuys(event) {
@@ -218,9 +315,13 @@ function drawUpgradeChecklist(view, saved, seed = []) {
     const text = buyList.value;
     try {
       await navigator.clipboard.writeText(text);
-      if (here() && !confirming && buyList.value === text) message.textContent = "Buy list copied.";
+      if (here() && !confirming && buyList.value === text) {
+        buyField.hidden = true;
+        message.textContent = "Buy list copied.";
+      }
     } catch (_) {
       if (!here() || confirming || buyList.value !== text) return;
+      buyField.hidden = false;
       buyList.focus(); buyList.select();
       message.textContent = "Buy list selected. Use your device’s Copy action.";
     }
@@ -228,20 +329,20 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   function edit() { if (here()) { clear(message); sync(); } }
   title.addEventListener("input", edit);
   names.addEventListener("input", edit);
-  add(root, [deck ? el("p", { text: deck.summary.title }) : null,
-    el("p", { class: "sub", text: "Save to your private checklist and resume on another device. Each row tracks one physical copy." }),
-    deck && deckPicker ? el("p", { class: "sub", text: `Choose copies from the ${listName(deck.version, true)}.` }) : null,
-    deckPicker, deck ? null : field("Deck name (optional)", title), field("Card names, one copy per line", names),
-    el("div", { class: "actions" }, addButton), progress, message, reload, totals, buyField, list]);
+  const context = el("p", {class: "upgrade-checklist-title", text: deck?.summary.title || saved.title});
+  title.addEventListener("input", () => { context.textContent = title.value.trim(); });
+  add(root, [context, el("p", {class: "sub", text: "Each row is one copy. Save to resume on another device."}),
+    totals, list, moreCopies, buyField, progress, message, reload, check]);
   clear(sheet.body).append(root);
   clear(sheet.foot).append(close, copy, save);
   const discardPanel = el("div", { class: "sheet-body", hidden: true },
     el("p", { text: "Close without saving your checklist changes?" }));
-  const keep = el("button", { type: "button", class: "btn btn-primary", text: "Keep editing", onclick: () => {
+  const keepEditing = () => {
     if (!here() || !confirming) return;
     confirming = false; discardPanel.hidden = true; root.hidden = sheet.foot.hidden = false;
-    (deck ? names : title).focus();
-  } });
+    (returnFocus?.isConnected ? returnFocus : addSummary).focus();
+  };
+  const keep = el("button", { type: "button", class: "btn btn-primary", text: "Keep editing", onclick: keepEditing });
   discardPanel.append(el("div", { class: "actions" }, keep,
     el("button", { type: "button", class: "btn btn-discard", text: "Discard changes", onclick: event => {
       if (here() && confirming && discardPanel.contains(event.currentTarget)) sheet.close();
@@ -250,7 +351,9 @@ function drawUpgradeChecklist(view, saved, seed = []) {
   sheet.beforeDismiss = () => {
     if (!here()) return true;
     if (view.busy) return false;
+    if (confirming) { keepEditing(); return false; }
     if (!dirty()) return true;
+    returnFocus = document.activeElement;
     confirming = true; root.hidden = sheet.foot.hidden = true; discardPanel.hidden = false;
     keep.focus(); return false;
   };

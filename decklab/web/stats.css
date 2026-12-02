@@ -14,6 +14,11 @@
   padding: var(--s-2) var(--s-3); border-radius: var(--r-md); background: var(--surface); border: 1px solid var(--border);
 }
 .verdict-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
+.verdict-review {
+  min-height: var(--tap); padding: 0; border: 0; background: transparent; color: var(--link);
+  text-align: start; text-decoration: underline; text-underline-offset: 0.17em; cursor: pointer;
+}
+.analysis-detail, .commander-rules { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .verdict-value { font-size: var(--fs-lg); font-weight: var(--fw-bold); line-height: var(--lh-tight); font-variant-numeric: tabular-nums; }
 .verdict-hint { color: var(--ink-2); font-size: var(--fs-sm); line-height: var(--lh-tight); }
 .verdict .status { margin-top: var(--s-1); }
@@ -31,10 +36,9 @@ details.explain > p, details.explain > .formula { max-width: 72ch; }
   .verdict-strip:has(> :last-child:nth-child(4)) { max-width: calc(4 * 280px + 3 * var(--s-2)); }
   .verdict-strip:has(> :last-child:nth-child(5)) { max-width: calc(5 * 280px + 4 * var(--s-2)); }
 }
-/* A laptop or wider: the mana curve's tiles, chart and bar details keep a chart's width rather than the whole
-   page's, so the panel's stretched bars don't fill a short window. */
+/* A laptop or wider: the mana curve and bar details keep a chart's width rather than the whole page's. */
 @media (min-width: 1000px) {
-  .panel[aria-labelledby="h-curve"] > :is(.tiles, .chart, .chart-detail) { max-width: 900px; }
+  .panel[aria-labelledby="h-curve"] > :is(.chart, .chart-detail) { max-width: 900px; }
 }
 /* Chance to draw (drawOddsPanel): the turn and play/draw, the answer, then the ticked cards' list. */
 .odds-settings { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s-4); margin: var(--s-3) 0; }

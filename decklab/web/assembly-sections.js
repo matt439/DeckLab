@@ -118,54 +118,22 @@ function deckAssemblySection(data) {
   const summary = data.summary, space = summary.space || deckSpaceOf(summary.id);
   if (!("owned" in data) || !seesInventory(space) || /^(product|pairing)\//.test(summary.id)) return null;
   const info = data.assembled || summary.assembled;
-  const audit = data.scan_audit;
-  const scan = audit && space === ownSpace();
-  const packed = info || scan || summary.status === "built";
+  const packed = info || summary.status === "built";
   if (!packed) return deckStandinsSection(data);
-  const label = typeof offersBoxLabel === "function" && offersBoxLabel(data);
   const review = info && canPackCollection(space);
-  const token = routeToken, profile = state.profile?.id;
-  const current = () => {
-    const { path, params } = parseHash();
-    return token === routeToken && profile === state.profile?.id && seesInventory(space)
-      && deckScreen?.data === data && path === "deck" && addressDeckId(params.get("id")) === summary.id;
-  };
-  const checkAddress = review ? boxCheckAddress(summary.id) : null;
-  const scanButton = scan ? el("button", { type: "button", class: "btn", text: "Scan for differences", onclick: event => {
-    if (!current() || space !== ownSpace() || !event.currentTarget.isConnected) return;
-    const rows = audit.rows.map(row => row.manual ? { ...row,
-      manualLabel: row.name.replace(/^Unspecified stand-in for /, "Unnamed physical placeholder for ") } : row);
-    startCardAudit({ title: `Scan ${summary.title}`, space, mode: "deck", scan: audit.scan, rows,
-      current: () => current() && space === ownSpace(),
-      followUpText: "Recount the physical cards and check each section of the box. If something is missing, look in storage and other boxes before changing your collection.",
-      followUp: checkAddress ? { label: "Check packed cards by hand", run: () => {
-        if (!current() || !canPackCollection(space)) return;
-        requestBoxCheck(checkAddress, summary.id);
-        location.hash = checkAddress;
-      } } : null,
-      instructions: "Scan the main deck, commanders, companion and sideboard together. "
-        + "Set token cards aside. Copies count by physical card name across all printings."
-        + (audit.rows.some(row => row.manual) ? " Count unnamed physical placeholders by hand." : "") });
-  } }) : null;
-  const printLabel = label ? el("button", { type: "button", class: "btn btn-quiet", text: "Print box label", onclick: event => {
-    if (current() && event.currentTarget.isConnected) printBoxLabel(data);
-  } }) : null;
+  const checkAddress = review ? boxCheckAddress(summary.id, true) : null;
+  const scanLink = review && data.scan_audit && space === ownSpace()
+    ? el("a", { class: "btn", href: boxCheckAddress(summary.id, true, true), text: "Scan for differences" }) : null;
   return el("section", { class: "deck-section deck-assembly", "aria-label": "Physically assembled cards" },
     el("h2", { text: "Packed in this box" }),
-    info ? el("p", { text: `${listName(info.version)} · ${assembledCountWords(info)}` }) : null,
+    info ? el("p", { text: assembledCountWords(info) }) : null,
+    info?.provisional ? el("p", { class: "sub", text: "This count came from an older deck list. Check the cards in the box to confirm it." }) : null,
     boxCheckDateNote(data),
-    info?.changed ? el("p", { class: "box box-warn", text:
-      `The packed cards differ from the ${listName(info.intended_version, true)}.` }) : null,
+    info?.changed ? el("p", { class: "sub", text: "The recorded contents differ from the saved deck list." }) : null,
+    checkAddress || scanLink ? el("div", { class: "actions" },
+      checkAddress ? el("a", { class: "btn", href: checkAddress, text: "Check packed cards by hand" }) : null,
+      scanLink) : null,
     deckStandinsSection(data, true),
-    remainingIntentPart(info?.remaining, `Still on the ${listName(info?.intended_version, true)}`),
-    checkAddress || scanButton ? el("section", {}, el("h3", { text: "Check this box" }),
-      el("div", { class: "actions" }, checkAddress ? el("a", { class: "btn", href: checkAddress,
-        text: "Check packed cards by hand", onclick: event => {
-          if (current() && event.currentTarget.isConnected && !event.defaultPrevented && !event.metaKey && !event.ctrlKey
-              && !event.altKey && !event.shiftKey) requestBoxCheck(checkAddress, summary.id);
-        } }) : null, scanButton),
-      el("p", { class: "sub", text: [review ? "A hand count can record a check date or let you review a correction." : null,
-        scan ? "Scanning gives a temporary comparison with the recorded box." : null].filter(Boolean).join(" ") })) : null,
-    printLabel ? el("div", { class: "actions" }, printLabel) : null,
+    remainingIntentPart(info?.remaining, "Saved deck list cards outside the box"),
     deckPrintingsSection(data));
 }

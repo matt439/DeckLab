@@ -63,6 +63,8 @@ HOLDER_STATUSES = ("building", "built")  # the statuses that may hold them (deck
 NOT_A_HOLDER = "only a deck being built or built has sleeves or a deck box, not a deck idea."
 KIT_ONLY = ("{deck_id}: the Sleeves and Deck box lines are chosen on their own (kit.set), not in a save "
             "of the deck's text")
+TOKEN_CARDS_CHANGED = "The token cards changed since this page was read. Reload it and choose again."
+_UNCHECKED_TOKEN_SHEET = object()
 
 
 class DeckRefused(Conflict):
@@ -314,9 +316,15 @@ def _physical_save(deck_id, before, after, allow_assembled=False, confirm_box=Fa
 
 
 @register("deck.save")
-def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printings=False, confirm_box=False):
+def save(inv, *, deck_id, text, base_sha256, allow_assembled=False, defer_printings=False, confirm_box=False,
+         expected_token_sha256=_UNCHECKED_TOKEN_SHEET):
     """The deck's text replaced by text (see the module docstring)."""
     deck = _current(inv, deck_id, base_sha256)
+    if expected_token_sha256 is not _UNCHECKED_TOKEN_SHEET:
+        sheet = inv.token_set(deck.space)
+        sha256 = files.rendered_sha256(sheet) if sheet.exists else None
+        if sha256 != expected_token_sha256:
+            raise DeckRefused(TOKEN_CARDS_CHANGED, 409, "tokens_changed", [deck_id])
     before = parsed_deck(deck)
     parsed = _parse(deck_id, text, deck.space, deck.kind, deck.slug, before)
     text = _physical_save(deck_id, before, parsed, allow_assembled, confirm_box)

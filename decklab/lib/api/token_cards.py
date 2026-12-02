@@ -7,10 +7,11 @@ one inventory operation, deck.save, as the cover save is (cover.py): one change 
 trail and one revision in the deck's history, by the profile asking. Nothing is committed to git.
 """
 from decklab.lib import decks, inventory, spaces, tokens
+from decklab.lib.inventory.ops_decks import TOKEN_CARDS_CHANGED
 
 from . import guard
 from .commits import _conflict, _deck_file, _parse_file, _stored
-from .common import ApiError, _keys, _parse_body, _public
+from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .cover import _expected
 from .saving import _deck_refused, apply_op
 from .settings import _writer
@@ -69,11 +70,13 @@ def save_token_cards(body):
     guard.require_sees_inventory(space)
     if not _expected(stored, data["expect"]):
         raise _conflict(deck_id, deck.title, viewer=profile)
+    if inventory.pinned_stale():
+        raise ApiError(503, DATABASE_DOWN, reason="database")
     if deck.status != "built":
         raise ApiError(400, "Only a built deck packs token cards: mark it built first")
     inv = tokens.read(space=space)
     if data["tokens_sha256"] != inv.sha256:
-        raise ApiError(409, "The token cards changed since this page was read. Reload it and choose again.")
+        raise ApiError(409, TOKEN_CARDS_CHANGED, conflict=True)
     chosen = _chosen(data["cards"], inv)
     try:
         decks.set_token_cards(deck, chosen)
@@ -84,8 +87,16 @@ def save_token_cards(body):
     if out != stored.text:
         what = (f"pack token cards in {deck.title}: {decks.format_token_cards(chosen)}" if chosen
                 else f"pack no token cards in {deck.title}")
-        op = inventory.Op("deck.save", {"deck_id": deck_id, "text": out, "base_sha256": stored.sha256})
-        after, _ = apply_op(op, profile, what, _deck_refused(deck_id, deck.title, profile))
+        op = inventory.Op("deck.save", {"deck_id": deck_id, "text": out, "base_sha256": stored.sha256,
+                                        "expected_token_sha256": inv.sha256})
+        deck_refused = _deck_refused(deck_id, deck.title, profile)
+
+        def refused(error):
+            if getattr(error, "reason", None) == "tokens_changed":
+                return ApiError(409, TOKEN_CARDS_CHANGED, conflict=True)
+            return deck_refused(error)
+
+        after, _ = apply_op(op, profile, what, refused)
         held = after.deck(deck_id)
         revision = held.revision if held is not None else 0
     return {"saved": out != stored.text, "id": deck_id, "title": deck.title, "revision": revision,

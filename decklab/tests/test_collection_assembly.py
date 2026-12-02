@@ -9,7 +9,7 @@ from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import rules
 from decklab.tests import household_config
 from decklab.tests.test_pool import PoolTestCase, setUpModule, tearDownModule  # noqa: F401
-from decklab.tests.test_tokens import HEADER as TOKENS_HEADER, INSECT, MTGMATE, REAL_TOKENS
+from decklab.tests.test_tokens import HEADER as TOKENS_HEADER, INSECT, MTGMATE, REAL_TOKENS, deck_md
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -508,6 +508,13 @@ class AssemblyTokenTests(PreparationCase):
         self.assertIn({"deck": "casual/b", "title": "B", "token": "Zombie", "side": "front"}, monarch["wanted_by"])
         self.assertEqual([i["row"] for i in plan], sorted(i["row"] for i in plan))
         self.assertEqual(self.preview(("a", "target"))["token_plan"], [])                # one deck shares nothing
+
+    def test_shared_tokens_report_whats_available_after_other_boxes_take_their_copies(self):
+        self.write("decks/casual/keeper.md", deck_md("Keeper", status="built", deck="1 Army of the Damned\n")
+                   .replace("- **Status:** built", "- **Status:** built\n- **Token cards:** 1 Zombie // The Monarch"))
+        result = self.preview(("a", "target"), ("b", "target"))
+        row = next(i for i in result["token_plan"] if (i["front"], i["back"]) == ("Zombie", "The Monarch"))
+        self.assertEqual((row["quantity"], row["available"]), (2, 1))
 
     def test_cards_on_the_way_are_never_shared_out(self):
         self.order([row for row in MTGMATE if row["front"] == "Fish"])

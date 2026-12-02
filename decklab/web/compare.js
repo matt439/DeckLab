@@ -5,7 +5,7 @@
  * changes either deck. The way in is a deck page's More, "Compare with…" (openCompareChooser), which lists the
  * other decks the viewer sees (GET /api/decks), saved revisions and published precons.
  *
- * Below the stats, list differences count cards by name within each section and label listed printings separately.
+ * List differences count cards by name within each section and label listed printings separately.
  * Then the cards both lists use (compareShared: GET /api/compare/shared, whose copies the pool can
  * cover for both come only to a viewer who may see the space's collection) and the latest Forge simulation
  * between them (from the first deck's matchups), each fetched after the stats show, with its own Try again.
@@ -50,6 +50,11 @@ function compareLabels(sides) {
     ? ["List A", "List B"] : labels;
 }
 
+function compareDeckLink(data) {
+  const { summary: { id }, version } = data;
+  return data.comparison?.kind === "revision" ? `#/history?id=${encodeURIComponent(id)}&v=${version}` : deckHref(id, version);
+}
+
 function compareDraw(sides) {
   const [a, b] = sides;
   const labels = compareLabels(sides);
@@ -65,9 +70,8 @@ function compareDraw(sides) {
     || sides.find(side => side.comparison?.kind === "revision");
   const swap = compareAddress(compareSideOf(b), compareSideOf(a));
   add($("#main"), [
-    pageHead({ crumb: anchor ? [deckHref(anchor.summary.id, anchor.version), anchor.summary.title] : null, title: routeH1("compare"),
-      description: baseline ? "Compare the lists and their stats using current card data."
-        : "Compare stats, list differences, shared cards and the latest Forge result between these lists.",
+    pageHead({ crumb: anchor ? [compareDeckLink(anchor), anchor.summary.title] : null, title: routeH1("compare"),
+      description: baseline ? "Stats use current card data for both lists." : null,
       primary: el("button", { type: "button", class: "btn", text: "List differences",
         "aria-controls": "h-compare-differences", onclick: () => jumpTo("h-compare-differences") }),
       more: [{ label: "Swap sides", href: swap },
@@ -75,11 +79,11 @@ function compareDraw(sides) {
     el("div", { class: "compare-heads" }, sides.map((d, i) => compareHead(d, labels[i], sides, i))),
     warningsBox(compareNotes(sides, labels), "About these stats"),
     compareBrief(sides, labels),
+    compareDifferences(sides, labels),
     compareDeltaPart(sides, labels),
     compareCurves(sides, labels),
     compareColours(sides, labels),
     compareTypes(sides, labels),
-    compareDifferences(sides, labels),
     baseline ? null : compareShared(sides, labels),
     baseline ? null : compareHeadToHead(sides)]);
   drawCharts();
@@ -97,9 +101,7 @@ function compareHead(data, label, sides, index) {
   return el("div", { class: "compare-head" },
     label !== title ? el("strong", { text: label }) : null, colours ? colours.pips(20) : null,
     data.comparison?.kind === "precon" ? el("span", { class: "compare-title", text: title })
-      : el("a", { class: "compare-title", href: data.comparison?.kind === "revision"
-        ? `#/history?id=${encodeURIComponent(s.id)}&v=${data.version}` : deckHref(s.id, data.version),
-      text: title }),
+      : el("a", { class: "compare-title", href: compareDeckLink(data), text: title }),
     el("p", { class: "compare-facts", text: facts.join(" · ") }), compareVersionLinks(sides, index));
 }
 
@@ -401,28 +403,29 @@ function compareShared(sides, labels) {
 function compareSharedParts(answer, labels) {
   const cards = answer.cards || [];
   const counts = answer.counts === true;
+  const confirmed = counts && answer.counts_confirmed !== false;
   const notes = [answer.why_no_counts, ...(answer.warnings || [])].filter(Boolean);
   const box = notes.length ? warningsBox(notes, "About these counts") : null;
   if (!cards.length) return [box, emptyBox("No card is in both lists (basic lands aren't counted).")];
   const here = (c) => Math.max(0, c.free - (c.on_the_way || 0));
-  const short = counts ? cards.filter((c) => c.short > 0).length : 0;
-  const waiting = counts && cards.some((c) => here(c) < c.need);
+  const short = confirmed ? cards.filter((c) => c.short > 0).length : 0;
+  const waiting = confirmed && cards.some((c) => here(c) < c.need);
   const lead = !counts ? `${plural(cards.length, "card")} in both lists, excluding basic lands.`
     : answer.together === false
       ? `${plural(cards.length, "card")} in both lists. Either list uses the same collection. For each card the larger quantity is needed.`
       : `${plural(cards.length, "card")} in both lists. Building both at once requires both quantities, with each free copy counted once.`;
   const whom = answer.together === false ? "either list" : "both at once";
-  const verdict = !counts ? null : short ? status("warn", `${plural(short, "card")} short for ${whom}`)
+  const verdict = !confirmed ? null : short ? status("warn", `${plural(short, "card")} short for ${whom}`)
     : waiting ? status("info", `Enough shared cards for ${whom} after delivery`)
       : status("ok", `Enough shared cards for ${whom} now`);
   const cover = (c) => el("span", {}, `${num(here(c))} of ${num(c.need)}`,
-    c.short > 0 ? [" ", status("warn", `${num(c.short)} short`)] : null,
-    c.free > here(c) ? el("small", { class: "compare-hint", text: ` ${num(c.free - here(c))} on the way` }) : null);
+    confirmed && c.short > 0 ? [" ", status("warn", `${num(c.short)} short`)] : null,
+    c.free > here(c) ? el("small", { class: "compare-hint", text: ` ${num(c.free - here(c))} ${confirmed ? "on the way" : "recorded incoming"}` }) : null);
   const table = el("table", { class: "data compare-table compare-shared-table" },
     el("caption", { class: "sr-only", text: "Cards both lists use" }),
     el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Card" }),
       labels.map((label) => el("th", { scope: "col", class: "num", text: label })),
-      counts ? el("th", { scope: "col", class: "num", text: "Free now" }) : null)),
+      counts ? el("th", { scope: "col", class: "num", text: confirmed ? "Free now" : "Estimated free" }) : null)),
     el("tbody", {}, cards.map((c) => el("tr", {},
       el("th", { scope: "row" }, cardLink({ name: c.name }, "compare-shared")),
       el("td", { class: "num", text: num(c.a) }), el("td", { class: "num", text: num(c.b) }),
@@ -544,6 +547,7 @@ function compareChoiceList(choices, target) {
 
 function drawCompareChoices(sheet, data, answer) {
   const s = data.summary;
+  const first = compareSideOf(data);
   const choices = compareSorted(answer.decks).filter(d => d.id !== s.id);
   const token = routeToken, profile = state.profile;
   const precon = el("button", { type: "button", class: "btn", text: "Compare with a published precon…", onclick: () => {
@@ -553,6 +557,7 @@ function drawCompareChoices(sheet, data, answer) {
   add(clear(sheet.body), [el("p", { class: "sub", text: `Show ${s.title}'s stats beside another list's.` }), precon,
     /^(?:[a-z0-9-]+\/)?(?:casual|commander)\//.test(s.id) ? el("a", { class: "btn btn-quiet",
       href: `#/history?id=${encodeURIComponent(s.id)}&v=${data.version || "target"}`, text: "Choose a revision from History" }) : null,
-    choices.length ? compareChoiceList(choices, (d) => ({ href: compareHref(s.id, d.id) }))
+    choices.length ? compareChoiceList(choices, (d) => ({ href: first.revision
+      ? compareAddress(first, { id: d.id }) : compareHref(s.id, d.id) }))
       : emptyBox("There's no other saved deck to compare it with yet.")]);
 }

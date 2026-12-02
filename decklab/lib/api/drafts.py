@@ -507,8 +507,11 @@ def _rule_warnings(draft, deck):
         about = list(rules.get("problem_cards") or [])
         for i, problem in enumerate(rules["problems"]):
             draft.warn(problem, about[i] if i < len(about) else ())
-        if rules.get("commander"):
-            b = rules["commander"]["bracket"]
+        if commander := rules.get("commander"):
+            for text, names in zip(commander.get("unchecked", []), commander.get("unchecked_cards", [])):
+                draft.warn(text, names)
+            draft.warnings.extend(commander.get("notes", []))
+            b = commander["bracket"]
             bracket = {"minimum": b["minimum"], "label": b["label"], "target": bracket_target,
                        "game_changers": b["game_changers"], "reasons": b["reasons"],
                        "with_game_changer": b.get("minimum_with_game_changer")}

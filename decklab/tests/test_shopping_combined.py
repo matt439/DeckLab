@@ -32,6 +32,23 @@ def by_name(answer):
 
 
 class CombinedShortfallTests(_Combined, unittest.TestCase):
+    def test_single_deck_checklist_includes_the_saved_list_even_without_shortages_or_counts(self):
+        self.case.cards_csv("collection.csv", ("Elvish Mystic", "cmm", "648", "nonfoil", 1))
+        self.case.cards_csv("orders/incoming.csv")
+        self.case.deck("check", "Check the copies", "idea", "Deck\n1 Elvish Mystic\n3 Forest\n")
+        cards = [{"name": "Elvish Mystic", "qty": 1}, {"name": "Forest", "qty": 3}]
+
+        answer = self.combined("casual/check")
+        self.assertTrue(answer["ready"], answer)
+        self.assertEqual(answer["rows"], [])
+        self.assertEqual(answer["decks"][0]["checklist_cards"], cards)
+
+        with mock.patch.object(pool, "load_pool", side_effect=ValueError("The pool could not be read")):
+            answer = self.combined("casual/check")
+        self.assertFalse(answer["ready"], answer)
+        self.assertEqual(answer["rows"], [])
+        self.assertEqual(answer["decks"][0]["checklist_cards"], cards)
+
     def test_shared_pool_counts_selected_lists_once_and_never_uses_queued_copies_as_supply(self):
         before = self.backend.load()
         with mock.patch.object(inventory, "apply", side_effect=AssertionError("read only")), \
@@ -97,10 +114,41 @@ class CombinedShortfallTests(_Combined, unittest.TestCase):
                        owned=f"Deck\n1 {RIDER}\n", built_version="owned-only")
         answer = self.combined("casual/owned-only", "casual/beta")
         self.assertTrue(answer["ready"], answer)
+        self.assertIs(answer.get("counts_confirmed"), False)
         self.assertNotIn(RIDER, by_name(answer))
         self.assertTrue(answer["warnings"])
         self.assertEqual({r["name"]: r["missing"] for r in answer["rows"]},
                          {"Llanowar Elves": 2, "Elvish Mystic": 1})
+
+    def test_incoming_copies_cannot_hide_an_overbooked_box_in_the_selected_count(self):
+        name = "Elvish Mystic"
+        self.case.cards_csv("collection.csv", (name, "cmm", "648", "nonfoil", 1))
+        self.case.cards_csv("orders/incoming.csv", (name, "cmm", "648", "nonfoil", 2))
+        self.case.status(("fdn-beginner-box.csv", "owned", "no"), ("reference-only.csv", "preordered", ""))
+        self.case.deck("holding", "Holding", "built", f"Deck\n2 {name}\n", built_version="target")
+        self.case.deck("candidate", "Candidate", "building", f"Deck\n1 {name}\n")
+        answer = self.combined("casual/candidate")
+        self.assertTrue(answer["ready"], answer)
+        self.assertIs(answer.get("counts_confirmed"), False)
+        self.assertEqual(answer["totals"], {"cards": 0, "copies": 0, "on_the_way": 1})
+        self.assertIn("fewer physical copies", " ".join(answer["warnings"]))
+
+    def test_a_competing_provisional_box_keeps_its_reservation_as_an_estimate(self):
+        self.case.deck("unconfirmed", "Unconfirmed", "built", "Deck\n1 Forest\n",
+                       owned="Deck\n1 Elvish Mystic\n", built_version="owned-only")
+        answer = self.combined("casual/alpha")
+        self.assertTrue(answer["ready"], answer)
+        self.assertIs(answer["counts_confirmed"], False)
+        mystic = by_name(answer)["Elvish Mystic"]
+        self.assertEqual(mystic["held_elsewhere"], [{"title": "Unconfirmed", "copies": 1}])
+        self.assertEqual((mystic["available"], mystic["missing"]), (1, 2))
+
+    def test_unrelated_overbooked_box_does_not_qualify_an_independent_shortage(self):
+        self.case.deck("unrelated", "Unrelated", "built", "Deck\n2 Black Lotus\n", built_version="target")
+        answer = self.combined("casual/alpha")
+        self.assertTrue(answer["ready"], answer)
+        self.assertIs(answer["counts_confirmed"], True)
+        self.assertEqual(answer["warnings"], [])
 
     def test_basic_lands_are_left_out_and_the_pool_is_read_once_without_prices(self):
         with mock.patch.object(pool, "load_pool", wraps=pool.load_pool) as load, \

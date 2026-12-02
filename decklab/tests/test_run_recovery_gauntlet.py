@@ -26,8 +26,8 @@ class RecoveryGauntletTests(GauntletApiTestCase):
         for ref in record["manifest"]["refs"]:
             if recovery._is_sparring(ref["id"]):
                 self.g.have[ref["id"]] = 65
-        def checkpoint(entry, chosen, budget):
-            plan = original(entry, chosen, budget)
+        def checkpoint(entry, chosen, budget, **options):
+            plan = original(entry, chosen, budget, **options)
             for pair in plan["pairs"]:
                 pair["games"] = max(0, plan["per_opponent"] - self.g.have.get(pair["opponent"]["id"], 0))
             plan["new_games"] = sum(pair["games"] for pair in plan["pairs"])

@@ -135,8 +135,11 @@ def _prepare(forge, kind, run, profile, request):
         extras = {"pod_key": run.key, "target": run.games}
     elif kind == "gauntlet":
         base = run.entry
-        plan = run.g.plan(run.entry, run.sample, run.budget)
+        safety = {"allow_rebuilt": True} if _expected.get() is not None else {}
+        plan = run.g.plan(run.entry, run.sample, run.budget, **safety)
         opponents = [pair["opponent"] for pair in plan["pairs"]]
+        # The worker must use the lists checked here, even if the catalogue changes while it waits.
+        run.opponent_entries = copy.deepcopy(opponents)
         refs = _refs([run.entry, *opponents], forge, engine)
         keys = sorted(pair["key"] for pair in plan["pairs"])
         target = plan["per_opponent"]
@@ -147,7 +150,13 @@ def _prepare(forge, kind, run, profile, request):
         base = run.base
         from . import variant_page
         v = forge.variants
-        opponents = v._opponent_entries(run.base, run.against, run.opponents, run.field_options)
+        options = run.field_options
+        gauntlet = isinstance(run.against, str) and run.against.startswith("gauntlet:")
+        if gauntlet and _expected.get() is not None:
+            options = {**(options or {}), "allow_rebuilt": True}
+        opponents = v._opponent_entries(run.base, run.against, run.opponents, options)
+        if gauntlet:
+            run.field_options = {**(run.field_options or {}), "opponent_entries": copy.deepcopy(opponents)}
         refs = _refs([run.base, *opponents], forge, engine)
         field = isinstance(run.against, str)
         looks = list(v._looks("ahead" if run.extend else run.mode, field))
@@ -294,7 +303,7 @@ def _offer(record, profile):
             why = "The saved lists, engine or original participants changed. Dismiss this offer and start a new run if intended."
         elif prepared["remaining"] == 0:
             # Operational completion bookkeeping only; no run, inventory or state write.
-            _journal().store().transition(profile["id"], record["id"], "done")
+            _journal().store().discard_inactive(profile["id"], record["id"])
             return None
         else:
             may = True
@@ -361,7 +370,8 @@ def resume(body):
             if prepared["manifest"]["signature"] != record["manifest"].get("signature"):
                 raise ApiError(409, "The original saved lists, engine or participants changed. Start a new run instead.")
             if prepared["remaining"] == 0:
-                _journal().store().transition(profile["id"], record["id"], "done")
+                if not _journal().store().discard_inactive(profile["id"], record["id"]):
+                    raise ApiError(409, "This run is still active. Use its normal Stop control.")
                 return {"resumed": False, "complete": True}
             expected = _expected.set(record)
             try:
@@ -384,9 +394,8 @@ def dismiss(body):
     try:
         with _fresh_visibility():
             record = _owned(profile, data["id"])
-            if _journal().store().inactive(record) is False:
+            if not _journal().store().discard_inactive(profile["id"], record["id"], allow_unverified=True):
                 raise ApiError(409, "This run is still active. Use its normal Stop control.")
-            _journal().store().transition(profile["id"], record["id"], "dismissed")
         return {"dismissed": True}
     except ApiError:
         raise

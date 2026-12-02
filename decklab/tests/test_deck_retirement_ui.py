@@ -210,7 +210,8 @@ class DeckRetirementUiTests(unittest.TestCase):
           assert(!sheet.body.textContent.includes('Compare with the deck now'));
           assert(!sheet.foot.textContent.includes('Open planned list as a draft'));
           assert(sheet.body.textContent.includes('View saved list')||sheet.foot.textContent.includes('View saved list'));
-          answerRead=async()=>({current:null,sections:{Deck:[{qty:1,name:'Elf',card:elf}]},warnings:[]});
+          answerRead=async()=>({id:'casual/test',version:'target',revision:6,retired:true,
+            current:null,sections:{Deck:[{qty:1,name:'Elf',card:elf}]},warnings:[]});
           const saved=sheet.body.querySelector('details');saved.open=true;saved.fire('toggle');await settle();
           assert(sheet.body.textContent.includes('Elf'));assert(sheet.body.textContent.includes('Restore the deck from History'));
           assert.equal(editor,null);

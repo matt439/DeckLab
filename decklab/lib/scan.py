@@ -42,6 +42,7 @@ from decklab.lib import cards
 
 OCR_TIMEOUT = 60            # seconds; Windows' engine takes about one on a phone photo
 TESSERACT_MEMORY = 512 * 1024 * 1024  # Linux address-space cap, enforced without preexec_fn in server threads
+TESSERACT_LIMITER_HELP = "Install util-linux so prlimit can bound Tesseract's memory."
 MAX_NAME_ONLY = 12          # printings offered when only the name could be read
 NAME_LINES = 2              # the card's name is one of the first lines read (a type line may come first)
 TOKEN_CUTOFF = 0.8          # how close a misread token name must be to a face name to be proposed
@@ -86,7 +87,7 @@ def _clean(line):
 
 def _number(token):
     """A collector number as Scryfall writes it: confusions fixed, leading zeros dropped."""
-    fixed = token.translate(_DIGIT_FOR)
+    fixed = token.translate(_DIGIT_FOR).lower()
     digits = fixed.rstrip("abcdefghijklmnopqrstuvwxyz")
     if not digits.isdigit():
         return None
@@ -166,7 +167,7 @@ def propose(lines):
     card whose name was read; several of them when reprints share the number
     and no set code agreed, so none is certain),
     "number" (they name a printing, but the name wasn't read or differs) or
-    "name" (only the name was read: every paper printing, newest first).
+    "name" (the name suggests possibilities, but the printing needs review).
     Raises FileNotFoundError or RuntimeError without a usable card index."""
     lines = tuple(lines)
     read = read_lines(lines)
@@ -183,54 +184,72 @@ def propose(lines):
         # The name is the card's first line; OCR may misread a letter ("Éowynt Lady of Rohan").
         close = cards.close_names(read["names"][0], limit=1)
         name = close[0] if close else None
-    confirmed, numbered = [], []
+    confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         for variant in _set_variants(code):
+            matches_name = False
             for number in read["numbers"]:
                 printing = cards.printing(variant, number)
-                if not _paper(printing):
+                if not _paper(printing) or cards.printing_card(variant, number) is None:
                     continue
                 exact = cards.resolve(printing["name"])
-                (confirmed if name and exact == name else numbered).append(
-                    _proposal(printing, exact, "name and number" if name and exact == name else "number", read))
-            if confirmed:
+                agrees = name is not None and exact == name
+                matches_name |= agrees
+                key = (variant, number)
+                if key not in seen:
+                    seen.add(key)
+                    (confirmed if agrees else numbered).append(
+                        _proposal(printing, exact, "name and number" if agrees else "number", read))
+            if matches_name:
                 break       # this spelling named the card read: its look-alikes aren't wanted
+    preferred = confirmed
     if name and not confirmed:
         # No set code agreed with the name (or none was read): the name's printings,
         # those with a number read first ("322" alone picks Path of Ancestry's BLC printing).
-        shown = {(p["set"], p["collector_number"]) for p in numbered}
-        others = [p for p in cards.printings(name) if _paper(p) and (p["set"], p["collector_number"]) not in shown]
-        confirmed = [_proposal(p, name, "name and number", read) for p in others if p["collector_number"] in read["numbers"]]
+        others = [p for p in cards.printings(name) if _paper(p) and (p["set"], p["collector_number"]) not in seen]
+        how = "name and number" if name_exact and not read["sets"] else "name"
+        preferred = [_proposal(p, name, how, read) for p in others if p["collector_number"] in read["numbers"]]
         rest = [p for p in others if p["collector_number"] not in read["numbers"]]
         numbered += [_proposal(p, name, "name", read) for p in rest[:MAX_NAME_ONLY]]
-    proposals = confirmed + numbered
+    proposals = preferred + numbered
     return {"read": dict(read, name=name, name_exact=name_exact),
             "proposals": proposals, "message": _message(read, name, proposals)}
 
 
-def _token_name(read):
-    """The token, emblem or reminder face name read at the top of a token card, or None: one of its
-    first lines exactly (a double-faced token's full name gives its first face), else one close to
-    the first line (OCR may misread a letter)."""
-    name = None
+def _token_name(read, title):
+    """The possible face name and whether it matches the first printed line."""
     for line in read["names"][:NAME_LINES]:
         name = cards.token_face(line)
         if name:
-            break
-    if name is None and read["names"]:
+            return name.split(" // ")[0], line == title
+    if read["names"]:
         names = {cards.fold(n): n for n in cards.token_face_names()}
         close = difflib.get_close_matches(cards.fold(read["names"][0]), list(names), n=1, cutoff=TOKEN_CUTOFF)
-        name = names[close[0]] if close else None
-    return name.split(" // ")[0] if name else None
+        if close:
+            return names[close[0]].split(" // ")[0], False
+    return None, False
+
+
+def token_printed_faces(set_code, number):
+    """Ordered physical faces of the token printing, including names shared by both sides."""
+    found = cards.token_faces_at(set_code, number)
+    if found is None:
+        return []
+    oracle_id, names = found
+    token = cards.token(oracle_id)
+    faces = token.get("faces") if token else None
+    return [face["name"] for face in faces] if faces else names
 
 
 def _token_printing(code, number):
-    """(set code, face names) of the token printing the set code and number read name: a token card
+    """(printing, face names) of the token printing the set code and number read name: a token card
     prints its main set's code ("BLB"), which Scryfall files under "t" + the code ("tblb")."""
     for candidate in (f"t{code}", code):
-        found = cards.token_faces_at(candidate, number)
-        if found is not None:
-            return candidate, found[1]
+        printing = cards.printing(candidate, number)
+        if _paper(printing):
+            faces = token_printed_faces(candidate, number)
+            if faces:
+                return printing, faces
     return None, None
 
 
@@ -240,35 +259,40 @@ def propose_tokens(lines):
 
     Each proposal has front (a face name), faces (the printing's face names, or [front] without
     one), set and collector_number ("" when no printing was read), set_name and how: "name and
-    number" (the set code and number read name a token printing with the face read), "number"
-    (they name a token printing, but the face read isn't on it, or none was read) or "name" (only
-    the face was read: no printing is proposed, never one guessed from the name). Nothing about
+    number" (the set code and number name a physical printing and the title names its face),
+    "number" (a physical printing whose photographed face still needs checking), "name" (only
+    the title was read), or "possible name" (a similar name or a name from another line). Nothing about
     the back of the card is proposed: a double-faced printing's faces are only offered. Raises
     FileNotFoundError or RuntimeError without a usable card index."""
+    lines = tuple(lines)
     read = read_lines(lines)
-    name = _token_name(read)
+    title = next(filter(None, map(_clean, lines)), None)
+    name, name_exact = _token_name(read, title)
+    folded_name = cards.fold(name) if name else None
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         for variant in _set_variants(code):
+            matched_variant = False
             for number in read["numbers"]:
-                set_code, faces = _token_printing(variant, number)
-                if set_code is None or (set_code, number) in seen:
+                printing, faces = _token_printing(variant, number)
+                if printing is None or (printing["set"], number) in seen:
                     continue
+                set_code = printing["set"]
                 seen.add((set_code, number))
-                folded = [cards.fold(face) for face in faces]
-                matches = name is not None and cards.fold(name) in folded
-                front = faces[folded.index(cards.fold(name))] if matches else faces[0]
-                printing = cards.printing(set_code, number) or {}
-                (confirmed if matches else numbered).append(
+                preferred = next((face for face in faces if cards.fold(face) == folded_name), None)
+                matches = name_exact and preferred is not None
+                matched_variant |= matches
+                candidates = [preferred] if matches else sorted(dict.fromkeys(faces), key=lambda face: face != preferred)
+                (confirmed if matches else numbered).extend(
                     {"front": front, "faces": list(faces), "set": set_code, "collector_number": number,
                      "set_name": printing.get("set_name") or set_code.upper(),
-                     "how": "name and number" if matches else "number"})
-            if confirmed:
+                     "how": "name and number" if matches else "number"} for front in candidates)
+            if matched_variant:
                 break
     proposals = confirmed + numbered
     if name and not confirmed:
         proposals.insert(0, {"front": name, "faces": [name], "set": "", "collector_number": "", "set_name": "",
-                             "how": "name"})
+                             "how": "name" if name_exact else "possible name"})
     return {"read": dict(read, name=name), "proposals": proposals, "message": _token_message(read, name, proposals)}
 
 
@@ -279,9 +303,13 @@ def _token_message(read, name, proposals):
         return "No token name or set code could be read: try a sharper photo, or type the token's name."
     first = proposals[0]
     if first["how"] == "name and number":
+        if len(proposals) > 1 and proposals[1]["how"] == "name and number":
+            return f"More than one printing matches {first['front']}. Check the set and collector number."
         return f"Read {first['front']}, {first['set'].upper()} {first['collector_number']}."
     if first["how"] == "number":
-        return "The set code and number name a token printing, but not the name read: check it's this card."
+        return "The set code and number identify a printing. Choose the face in the photo."
+    if first["how"] == "possible name":
+        return "The token's name is uncertain. Check the face and printing before adding it."
     if len(proposals) > 1:
         return f"Read {name}, but the set code and number name another token: choose which this card is."
     return f"Read {name}; its printing wasn't read, so none is recorded unless you choose one."
@@ -299,7 +327,7 @@ def _message(read, name, proposals):
         return f"Read {name}, {proposals[0]['set'].upper()} {proposals[0]['collector_number']}."
     if proposals[0]["how"] == "number":
         return "The set code and number name a printing, but the name didn't match: check it's this card."
-    return f"Read {name}, but not its set code: choose the printing."
+    return f"Read {name}, but couldn't confirm its printing: choose the printing."
 
 
 # --- OCR engines -----------------------------------------------------------
@@ -353,7 +381,7 @@ def _run(command, env=None, explain=None, *, memory_limit=None):
         limiter = shutil.which("prlimit")
         if limiter is None:
             raise OcrUnavailable("Reading photos safely isn't set up on this server.",
-                                 detail="Install util-linux so prlimit can bound Tesseract's memory.")
+                                 detail=TESSERACT_LIMITER_HELP)
         command = [limiter, f"--as={memory_limit}", "--", *command]
     try:
         done = subprocess.run(command, capture_output=True, timeout=OCR_TIMEOUT, env=env,
@@ -498,17 +526,24 @@ def _tsv_lines(text):
 def tesseract_ocr(path):
     """The lines Tesseract reads in the photo at path, when it's installed: sparse text first,
     then, when that finds no collector number or no set line, uniform blocks, keeping the pass
-    that read more of the printing (the first on a tie)."""
+    that read more of the printing. Prefer the first pass's text on a tie and keep it if the
+    second pass fails."""
     exe = _tesseract()
     if exe is None:
         raise OcrMissing("Tesseract isn't installed.")
     lines = _tsv_lines(_run([exe, str(path), *TESSERACT_ARGS], env=_tesseract_env(), explain=_tesseract_error,
                           memory_limit=TESSERACT_MEMORY))
-    if _printing_found(lines) == 2:
+    printing_found = _printing_found(lines)
+    if printing_found == 2:
         return lines
-    again = _tsv_lines(_run([exe, str(path), *TESSERACT_FALLBACK], env=_tesseract_env(), explain=_tesseract_error,
-                          memory_limit=TESSERACT_MEMORY))
-    return again if _printing_found(again) > _printing_found(lines) else lines
+    try:
+        again = _tsv_lines(_run([exe, str(path), *TESSERACT_FALLBACK], env=_tesseract_env(), explain=_tesseract_error,
+                               memory_limit=TESSERACT_MEMORY))
+    except OcrUnavailable:
+        if not lines:
+            raise
+        return lines
+    return again if not lines or _printing_found(again) > printing_found else lines
 
 
 def _printing_found(lines):
@@ -528,20 +563,26 @@ def platform_engines(platform=None):
 
 def ocr(path, engine="auto"):
     """The lines read in the photo at path, by the engine named or the first one
-    that works. Raises OcrUnavailable naming each engine's problem when one is here
-    but failed; OcrMissing with NOT_SET_UP (its detail naming each) when none is."""
+    that reads text. Return an empty list if an engine ran but read nothing. Raise
+    OcrUnavailable if an installed engine failed, or OcrMissing if none was installed."""
     if not Path(path).is_file():
         raise OcrUnavailable(f"No photo at {path}.")
     names = platform_engines() if engine == "auto" else [engine]
-    problems, failed = [], False
+    problems = []
+    failed = read_empty = False
     for name in names:
         try:
-            return ENGINES[name](path)
+            lines = ENGINES[name](path)
+            if lines:
+                return lines
+            read_empty = True
         except OcrMissing as e:
             problems.append(str(e))
         except OcrUnavailable as e:
             problems.append(str(e))
             failed = True
+    if read_empty:
+        return []
     if not failed:
         raise OcrMissing(NOT_SET_UP, detail=" ".join(problems))
     raise OcrUnavailable(" ".join(problems) + " Type the card's name instead.")
@@ -577,6 +618,7 @@ def status_detail(reason, platform=None):
         "missing": ("Windows' OCR engine needs Windows PowerShell, and Tesseract isn't installed." if windows
                     else "Tesseract isn't installed: install the tesseract-ocr package (sudo apt install tesseract-ocr)."),
         "no_language": "Tesseract has no English language data: install the tesseract-ocr-eng package.",
+        "no_limiter": TESSERACT_LIMITER_HELP,
         "unusable": "Tesseract is installed but didn't answer: check that tesseract --list-langs runs.",
     }.get(reason, "The OCR engine couldn't be checked.")
 
@@ -596,6 +638,8 @@ def _probe():
             problem = problem or "unusable"
         elif "eng" not in languages:
             problem = problem or "no_language"
+        elif sys.platform.startswith("linux") and shutil.which("prlimit") is None:
+            problem = problem or "no_limiter"
         else:
             return {"engine": "tesseract", "available": True, "reason": "ready"}
     return {"engine": None, "available": False, "reason": problem or "missing"}
@@ -603,7 +647,7 @@ def _probe():
 
 def engine_status(refresh=False):
     """{engine ("windows", "tesseract" or None), available, reason ("ready", "missing",
-    "no_language" or "unusable"), detail (status_detail's, None when ready)}: whether "auto"
+    "no_language", "no_limiter" or "unusable"), detail (status_detail's, None when ready)}: whether "auto"
     has an engine to read photos with on this server. Cheap checks only (the PATH, and
     Tesseract's language list once), kept STATUS_TTL seconds; nothing is read or written.
     Only available is ever sent to a page: the rest names the PC's software."""

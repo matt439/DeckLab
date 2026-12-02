@@ -181,6 +181,17 @@ class TesseractEngineTests(unittest.TestCase):
         lines, run = self.run_with(completed(stdout=ELVES_TSV))
         self.assertEqual(run.call_count, 1)
 
+    def test_a_name_from_either_pass_survives_missing_printing_details(self):
+        title = tsv((1, 1, 1, 100, 90, 220, 56, 96.0, "Llanowar"),
+                    (1, 1, 1, 340, 90, 150, 56, 96.3, "Elves"))
+        for results in ([completed(stdout=HEADER + "\n"), completed(stdout=title)],
+                        [completed(stdout=title), subprocess.TimeoutExpired("tesseract", scan.OCR_TIMEOUT)],
+                        [completed(stdout=title), completed(stdout="unusable OCR output")]):
+            with self.subTest(results=results), \
+                    mock.patch.object(scan, "_tesseract", return_value="/usr/bin/tesseract"), \
+                    mock.patch.object(scan.subprocess, "run", side_effect=results):
+                self.assertEqual(scan.tesseract_ocr(self.photo), ["Llanowar Elves"])
+
     def test_the_synthetic_card_is_softened(self):
         hard, soft = scan_image.png(["FDN EN"], soften=0), scan_image.png(["FDN EN"])
         self.assertNotEqual(hard, soft)
@@ -255,6 +266,15 @@ class AutoEngineTests(unittest.TestCase):
             self.assertEqual(scan.ocr(self.photo), ["x"])
         self.assertEqual(calls, ["windows", "t"])
 
+    def test_auto_tries_the_next_engine_when_a_working_engine_reads_nothing(self):
+        windows = mock.Mock(return_value=[])
+        tesseract = mock.Mock(side_effect=[["Llanowar Elves"], scan.OcrMissing("Tesseract isn't installed.")])
+        with self.on("win32"), mock.patch.dict(scan.ENGINES, {"windows": windows, "tesseract": tesseract}):
+            self.assertEqual(scan.ocr(self.photo), ["Llanowar Elves"])
+            self.assertEqual(scan.ocr(self.photo), [])
+        self.assertEqual(windows.call_count, 2)
+        self.assertEqual(tesseract.call_count, 2)
+
     def test_an_engine_that_failed_says_why_and_windows_wording_is_unchanged(self):
         def failed(path):
             raise scan.OcrUnavailable("The OCR engine couldn't read the photo: it isn't a picture Windows can open (JPEG or PNG).")
@@ -283,10 +303,11 @@ class EngineStatusTests(unittest.TestCase):
         scan._status.update(at=None, value=None)
         self.addCleanup(scan._status.update, at=None, value=None)
 
-    def status(self, platform, powershell=None, tesseract=None, run=None):
+    def status(self, platform, powershell=None, tesseract=None, run=None, prlimit="/usr/bin/prlimit"):
         with mock.patch.object(scan, "sys", SimpleNamespace(platform=platform)), \
                 mock.patch.object(scan, "_powershell", return_value=powershell), \
                 mock.patch.object(scan, "_tesseract", return_value=tesseract), \
+                mock.patch.object(scan.shutil, "which", return_value=prlimit), \
                 mock.patch.object(scan.subprocess, "run", **({"return_value": run} if not isinstance(run, BaseException)
                                                             else {"side_effect": run})) as ran:
             return scan.engine_status(refresh=True), ran
@@ -324,6 +345,14 @@ class EngineStatusTests(unittest.TestCase):
         found, _ = self.status("win32")
         self.assertEqual(found["reason"], "missing")
         self.assertIn("Windows PowerShell", found["detail"])
+
+    def test_linux_does_not_advertise_ocr_without_its_memory_limiter(self):
+        english = completed(stdout="List of available languages (1):\neng\n")
+        found, _ = self.status("linux", tesseract="/usr/bin/tesseract", run=english, prlimit=None)
+        self.assertEqual((found["engine"], found["available"], found["reason"]), (None, False, "no_limiter"))
+        self.assertIn("util-linux", found["detail"])
+        found, _ = self.status("darwin", tesseract="/opt/homebrew/bin/tesseract", run=english, prlimit=None)
+        self.assertTrue(found["available"])
 
     def test_it_is_kept_a_minute(self):
         clock = [1000.0]
@@ -365,6 +394,7 @@ class DoctorScanCheckTests(unittest.TestCase):
     def test_each_status_is_a_fixed_optional_finding(self):
         for reason, code, status in (("ready", "ocr_ready", "ready"), ("missing", "ocr_missing", "needs_setup"),
                                      ("no_language", "ocr_no_language", "needs_setup"),
+                                     ("no_limiter", "ocr_no_limiter", "needs_setup"),
                                      ("unusable", "ocr_unusable", "unverified"), ("odd", "probe_unverified", "unverified")):
             with self.subTest(reason=reason):
                 local = preflight_local.Local(scan_status=lambda: {"reason": reason, "detail": "/private/path"})

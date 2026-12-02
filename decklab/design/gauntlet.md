@@ -129,7 +129,7 @@ Usage: `gauntlet build [--format commander|constructed|all] [--source edhrec,pre
 Defaults:
 - Commander: N=20 from `core` and `upgraded` (since 2026-11-03; it was `core` only). With seed `''` this is the standard sample (section 11).
 - 60-card: N=24 from medium and hard duels.
-- The sample id is `sample:<12 hex>`, a sha of the catalogue version, filters, N and seed. It's saved, so the page and the command line play the same set.
+- The sample id is `sample:<12 hex>`. It hashes the catalogue version, draw options and each selected opponent's ID and card fingerprint in order. A rank change that selects a different lineup gives the draw its own address. Earlier addresses still open their saved samples.
 
 ## 6. Running
 

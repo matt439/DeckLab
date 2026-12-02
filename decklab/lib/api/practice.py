@@ -61,7 +61,8 @@ def _practice_saved(module, sections, kind):
     try:
         key = module.cache_key(sections, kind, **GOLDFISH_SETTINGS)
     except ValueError as e:         # e.g. fewer than 8 cards to draw from
-        return None, {"status": "error", "error": f"This deck can't be dealt practice hands: {_public(e)}."}
+        return None, {"status": "error", "retryable": False,
+                      "error": f"This deck can't be dealt practice hands: {_public(e)}."}
     saved = module.saved_result(key)
     return key, ({"status": "done", "result": _goldfish_json(saved)} if saved is not None else None)
 
@@ -101,8 +102,9 @@ def goldfish(deck_id, version="target", retry=None):
       the same cards under two ids are one run), or is waiting behind ahead
       others. total is None until it has started. The page asks again about
       once a second; the server sends this with HTTP 202.
-    - {"status": "error", "error": "..."}: the deck can't be dealt a hand
-      (too few cards), or the run failed (RUN_FAILED, in plain words: the
+    - {"status": "error", "error": "...", "retryable": false}: the current
+      list can't be dealt a hand (too few cards).
+    - {"status": "error", "error": "..."}: a run failed (RUN_FAILED, in plain words: the
       page's box already says the games couldn't be played, and the server
       log has the Python error and its traceback). A failed run keeps
       answering this until retry=1 starts it again.

@@ -230,9 +230,11 @@ def deck_tokens(sections, inv=None, incoming_rows=None, held=None):
     for section in SECTIONS:
         for line in sections.get(section, []):
             name = pool._canonical(line.name, "deck", unresolved_cards)
-            if decks.is_basic_land(name) or cards.card(name) is None:
+            if decks.is_basic_land(name):
                 continue
             played.append((name, line.quantity, section))
+            if cards.card(name) is None:
+                continue
             made, unresolved = cards.tokens_for(name)
             makers.append((name, made, unresolved))
             for entry in made:
@@ -309,12 +311,15 @@ def deck_tokens(sections, inv=None, incoming_rows=None, held=None):
             for i, row in enumerate(inv.rows):
                 if i in taken:
                     continue
+                free = int(row["quantity"]) - sum(hold["quantity"] for hold in held.get(i, ()))
+                if free <= 0:
+                    continue
                 for side in ("front", "back"):
                     face = row[side]
                     if face and any(_close(face, n) for n in names):
                         need["stand_ins"].append({
                             "row": i, "front": row["front"], "back": row["back"], "side": side,
-                            "quantity": int(row["quantity"]),
+                            "quantity": free,
                             "why": [f"close name: {face}, not {need['name']}"], "close": True})
                         break
         order = ["P/T", "colour", *(k.lower() for k in need["keywords"])]
@@ -412,7 +417,7 @@ def gaps(inv, incoming_rows, warnings, space=spaces.HOME):
     all_holds = reserve.holds(inv, space, warnings)
     for deck_id, title, version, sections, link in _holders(warnings, space):
         result = _held_tokens(deck_id, version, sections, inv, incoming_rows,
-                              reserve.held_elsewhere(all_holds, deck_id))
+                              reserve.held_elsewhere(all_holds, deck_id), warnings)
         for need in result["needs"]:
             if need["state"] not in ("none", "incoming"):
                 continue
@@ -446,11 +451,13 @@ def plan_token_cards(space=spaces.HOME, warnings=None):
     return optimise.plan(inv, found, space, warnings, products=product_plans)
 
 
-def _held_tokens(deck_id, version, sections, inv, incoming_rows, held):
-    """cached_deck_tokens, with held only when other decks hold something."""
-    if held:
-        return cached_deck_tokens(deck_id, version, sections, inv, incoming_rows, held)
-    return cached_deck_tokens(deck_id, version, sections, inv, incoming_rows)
+def _held_tokens(deck_id, version, sections, inv, incoming_rows, held, warnings):
+    """Return the known token needs and report any incomplete deck to the whole-space view."""
+    result = cached_deck_tokens(deck_id, version, sections, inv, incoming_rows, held)
+    # The counter estimate checks every nonbasic card in the same list and marks missing index entries.
+    if result["counters"].get("incomplete"):
+        warnings.append(f"{deck_id} has cards the index couldn't identify, so its token needs are incomplete.")
+    return result
 
 
 _STATE_OF = {"exact": "ready", "agrees": "ready", "check": "check", "differs": "differs"}
@@ -467,7 +474,7 @@ def row_uses(inv, incoming_rows, warnings, space=spaces.HOME):
     all_holds = reserve.holds(inv, space, warnings)
     for deck_id, title, version, sections, link in _holders(warnings, space):
         result = _held_tokens(deck_id, version, sections, inv, incoming_rows,
-                              reserve.held_elsewhere(all_holds, deck_id))
+                              reserve.held_elsewhere(all_holds, deck_id), warnings)
         for need in result["needs"]:
             for u in need.get("in_use", []):
                 out[u["row"]].append({"deck": deck_id, "title": title, "link": link, "token": need["name"],

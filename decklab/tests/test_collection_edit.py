@@ -179,9 +179,8 @@ class RowsTests(CollectionEditTestCase):
                             printings=Counter({("Llanowar Elves", "fdn", "227", "foil"): 1,
                                                ("Elvish Mystic", "m19", "1", "nonfoil"): 1}))]
         fake = pool.Pool(Counter(), {}, decks)
-        prices = ce._prices(rows)
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertIsNone(storage["error"])
         self.assertEqual(storage["rows"], {
             "fdn|227|foil": {"held": 1, "guess": False},         # the printing the deck's list names
@@ -191,25 +190,25 @@ class RowsTests(CollectionEditTestCase):
         # Two rows with room for a copy no list names: the cheaper one gets it, as a guess.
         decks[0].printings.clear()
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"]["fdn|227|nonfoil"], {"held": 2, "guess": True})
         self.assertNotIn("fdn|227|foil", storage["rows"])
         # An unpriced row isn't known to be cheap: the priced one gets the copies first.
-        unpriced = {**prices, "rows": {k: v for k, v in prices["rows"].items() if k != "fdn|227|nonfoil"}}
-        with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, unpriced))
+        with (mock.patch.object(pool, "load_pool", return_value=fake),
+              mock.patch.object(ce.cards, "printing_usd", side_effect=lambda _s, _n, finish: 1 if finish == "foil" else None)):
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"]["fdn|227|foil"], {"held": 1, "guess": True})
         self.assertEqual(storage["rows"]["fdn|227|nonfoil"], {"held": 1, "guess": True})
         # Copies enough to fill every row: no choice, so no guess.
         decks[0].cards["Llanowar Elves"] = 3
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual((storage["rows"]["fdn|227|nonfoil"], storage["rows"]["fdn|227|foil"]),
                          ({"held": 2, "guess": False}, {"held": 1, "guess": False}))
         with mock.patch.object(ce, "_ready", return_value=False):
-            self.assertEqual(ce._storage("home", rows, prices), {"rows": {}, "error": "The card data isn't ready yet."})
+            self.assertEqual(ce._storage("home", rows), {"rows": {}, "error": "The card data isn't ready yet."})
         with mock.patch.object(pool, "load_pool", side_effect=ValueError("bad pool")):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"], {})
         self.assertIn("bad pool", storage["error"])
         # Through the rows view, against the sandbox's real built decks.
@@ -384,6 +383,13 @@ class SaveTests(CollectionEditTestCase):
         self.assertApiError(400, self.save, action="add",
                             row={"name": "Forest", "set": "fdn", "collector_number": "280", "finish": "nonfoil",
                                  "quantity": 5}, contains="basic lands")
+
+    def test_edit_to_an_ordinary_basic_still_validates_the_printing(self):
+        key = {"set": "lea", "collector_number": "232", "finish": "nonfoil"}
+        self.assertApiError(400, self.save, action="edit", original=key,
+                            row={"name": "Forest", **key, "quantity": 1}, contains="The card can't be saved")
+        self.assertEqual(self.writes, [])
+        self.assertTrue(any(row["name"] == "Black Lotus" for row in self.rows()["rows"]))
 
     def test_a_stale_sha_is_409_with_the_rows_now(self):
         error = self.assertApiError(409, self.save, action="add", sha256="0" * 64,
@@ -622,6 +628,34 @@ class ImportTests(CollectionEditTestCase):
         _write(self.box.magic / "imports" / "after-preview.csv", OWN_COLUMNS)
         self.assertTrue(self.apply(preview, "user2", sha256=preview["sha256"])["ok"])
 
+    def test_preview_refuses_cached_inventory(self):
+        stale = self.backend.load().replace(stale="The database is temporarily unavailable.")
+        with inventory.pinned(stale):
+            error = self.assertApiError(503, self.preview, OWN_COLUMNS)
+        self.assertEqual(error.extra["reason"], "database")
+        self.assertFalse(ce._preview_path({"id": "matt"}).exists())
+        self.assertEqual(self.writes, [])
+
+    def test_reloading_the_collection_requires_a_new_basic_land_review(self):
+        forest = "Forest,fdn,280,nonfoil,"
+        text = OWN_COLUMNS + forest + "7,,,\n"
+        preview = self.preview(text, "user2")
+        self.assertEqual(preview["dropped_basics"], 7)
+        _write(self.box.magic / "people" / "user2" / "collection.csv", USER2 + forest + "1,,,already tracked\n")
+        current = self.rows("user2")["sha256"]
+        for digest in (preview["sha256"], current):
+            error = self.assertApiError(409, self.apply, preview, "user2", sha256=digest)
+            self.assertTrue(error.extra["repreview_required"])
+        self.assertEqual(self.writes, [])
+        match = ce.match
+        # The guarded card index has no basic lands.
+        with mock.patch.object(ce, "match", side_effect=lambda row, set_name:
+                               (row, None) if row["name"] == "Forest" else match(row, set_name)):
+            fresh = self.preview(text, "user2")
+        self.assertEqual(fresh["dropped_basics"], 0)
+        self.assertEqual(fresh["problems"], [])
+        self.assertEqual(self.apply(fresh, "user2")["added"]["cards"], 10)
+
     def test_an_unknown_file_is_400(self):
         error = self.assertApiError(400, self.preview, "a,b,c\n1,2,3\n", contains="Accepted:")
         for layout in ("ManaBox", "Moxfield", "Deckbox", "Deck Lab", "Archidekt", "Dragon Shield", "Delver Lens", "TCGplayer", "plain text"):
@@ -651,6 +685,44 @@ class ImportTests(CollectionEditTestCase):
                           "magic/people/user2/imports/2026-10-10-my-cards-oct.csv"])
         # Applied once: the preview is gone.
         self.assertApiError(410, self.apply, preview, "user2")
+
+    def test_an_apply_does_not_remove_a_newer_preparation_in_another_tab(self):
+        earlier = self.preview(OWN_COLUMNS)
+        merge = ce.merge_upload
+        newer = []
+
+        def save_and_preview(*args, **kwargs):
+            answer = merge(*args, **kwargs)
+            newer.append(self.preview(MOXFIELD))
+            return answer
+
+        with mock.patch.object(ce, "merge_upload", side_effect=save_and_preview):
+            self.assertTrue(self.apply(earlier)["ok"])
+        self.assertApiError(410, self.apply, earlier)
+        self.assertTrue(self.apply(newer[0])["ok"])
+        self.assertEqual(len(self.writes), 2)
+
+    def test_post_save_read_and_preview_cleanup_do_not_hide_a_saved_import(self):
+        preview = self.preview(OWN_COLUMNS, "user2")
+        path = ce._preview_path({"id": "user2"})
+        unlink = type(path).unlink
+
+        def remove_file(target, **kwargs):
+            if target == path:
+                raise OSError("Preview is locked")
+            return unlink(target, **kwargs)
+
+        with (mock.patch.object(ce, "_extras", side_effect=RuntimeError("Optional response unavailable")),
+              mock.patch.object(type(path), "unlink", autospec=True, side_effect=remove_file),
+              mock.patch.object(ce.common, "_log")):
+            answer = self.call(ce.import_apply, "user2", space="user2", token=preview["token"],
+                               sha256=preview["sha256"])
+        self.assertTrue(answer["ok"])
+        self.assertEqual(answer["added"], {"rows": 1, "cards": 3})
+        self.assertEqual((self.box.root / answer["raw"]).read_bytes(), OWN_COLUMNS.encode())
+        self.assertEqual(len(self.writes), 1)
+        self.assertApiError(409, self.apply, preview, "user2")
+        self.assertEqual(len(self.writes), 1)
 
     def test_an_import_updates_live_availability_and_preserves_the_saved_deck(self):
         _write(self.box.magic / "people" / "user2" / "decks" / "casual" / "r-table.md",
@@ -727,12 +799,13 @@ class ImportTests(CollectionEditTestCase):
     def test_a_preview_keeps_only_what_the_apply_needs(self):
         preview = self.preview(MANABOX)
         record = json.loads((self.box.data / "collection-imports" / "matt.json").read_text(encoding="utf-8"))
-        self.assertEqual(set(record), {"version", "token", "space", "profile", "filename", "text", "format", "good",
+        self.assertEqual(set(record), {"version", "token", "space", "profile", "filename", "text", "format", "good", "sha256",
                                     "problems", "dropped_basics", "repeat_imports", "source_rows", "groups"})
         self.assertEqual(record["version"], 4)
         self.assertEqual(record["source_rows"], preview["source_rows"])
         self.assertEqual(record["groups"], preview["groups"])
         self.assertEqual(record["token"], preview["token"])
+        self.assertEqual(record["sha256"], preview["sha256"])
         self.assertTrue(all(set(r) == set(ce.FIELDS) for r in record["good"]))
         self.assertEqual(record["problems"], [{"line": 6, "message": "Scryfall has no card named 'Nonsense Card'"}])
 

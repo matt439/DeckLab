@@ -181,6 +181,18 @@ class ActivityUndoApiTests(ApiTestCase):
         self.refused(409, self.apply, expect="0" * 64)
         self.assertEqual(self.backend.writes, [])
 
+    def test_cached_or_preview_inventory_cannot_authorize_undo_review(self):
+        snapshot = self.backend.snapshot
+        expect = self.view()["expect"]
+        for unusable in (snapshot.replace(stale="Database unavailable"),
+                         snapshot.replace(revision=snapshot.revision + model.PREVIEW)):
+            with self.subTest(snapshot=unusable.revision, stale=unusable.stale), inventory.pinned(unusable):
+                self.assertEqual(self.refused(503, self.view).extra, {"reason": "database"})
+                self.assertEqual(self.refused(503, self.apply, expect=expect).extra, {"reason": "database"})
+                self.refused(404, self.view, id="99")
+        self.assertEqual(self.backend.snapshot, snapshot)
+        self.assertEqual(self.backend.writes, [])
+
     def test_later_touch_and_repeated_old_source_conflict_without_another_write(self):
         preview = self.view()
         self.apply(expect=preview["expect"])

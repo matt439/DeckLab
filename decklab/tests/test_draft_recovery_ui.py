@@ -33,8 +33,8 @@ class DraftRecoveryUiTests(unittest.TestCase):
             const key = isNew ? {space:"home", source: id || null} : {id, version: mode};
             const kept = {content: content(3), device: "iPad", saved_at: "2026-12-01"};
             api = async (url, options) => {
-              assert(!options); requests.push(url);
-              if (url === "/api/decks") return {decks: [{id:"casual/list", title:"List"}]};
+              same(options, {wakeHop: false}); requests.push(url);
+              if (url === "/api/decks?profile=user1") return {decks: [{id:"casual/list", title:"List"}]};
               assert.equal(url, path); return {profile:"user1", available:true, ...key, draft: kept};
             };
             showTerminology();
@@ -58,7 +58,7 @@ class DraftRecoveryUiTests(unittest.TestCase):
           downloadJsonFile = () => files++;
           const currentData = {profile:"user1", available: true, space:"home", source:null, draft:null};
           local.set("draft.user1.new.scratch", JSON.stringify({v:1, lists:{}, fields:{}, base:{}}));
-          api = async url => url === "/api/decks" ? {decks:[]} : (++requests, new Promise(resolve => {reply = resolve;}));
+          api = async url => url === "/api/decks?profile=user1" ? {decks:[]} : (++requests, new Promise(resolve => {reply = resolve;}));
           for (const change of [() => {state.profile = PROFILES[0];}, () => {routeToken++;},
               () => {location.hash = "#/library";}, () => clear(main)]) {
             as("user1", MAY.user1); location.hash = "#/help"; showTerminology();
@@ -89,7 +89,7 @@ class DraftRecoveryUiTests(unittest.TestCase):
           downloadJsonFile = data => files.push(data);
           const content = id => ({v:1, lists:{}, fields:{title:id}, base:{}});
           local.set(draftKey({profile:"user1", mode:"edit", id:old, version:"target"}), JSON.stringify(content(old)));
-          api = async url => url === "/api/decks" ? {decks:[{id:current, title:"New name"}]}
+          api = async url => url === "/api/decks?profile=user1" ? {decks:[{id:current, title:"New name"}]}
             : {profile:"user1", available:true, id:current, aliases:[old], requested_id:old, version:"target", draft:null};
           showTerminology(); button(main, "Recover a deck draft").click(); await flush();
           main.querySelector("select").value = "target"; main.querySelector("select").fire("change");
@@ -97,6 +97,40 @@ class DraftRecoveryUiTests(unittest.TestCase):
           button(main, "Download draft (JSON)").click(); await flush();
           assert.equal(files.length, 1); assert.equal(files[0].id, current);
           assert.equal(files[0].device, null); same(files[0].earlier_addresses, [{id:old, device:content(old)}]);
+        ''')
+
+    def test_kept_and_old_address_records_must_match_the_recovery_choice(self):
+        self.run_js(r'''
+          as("user1", MAY.user1); location.hash = "#/help";
+          const id = "casual/early-name", files = [];
+          const draft = {v:1, lists:{}, fields:{title:"My draft"}, base:{}};
+          const kept = {saved_at:"2026-12-01", device:"PC", content:draft};
+          const answer = {profile:"user1", available:true, id, version:"target", draft:kept};
+          downloadJsonFile = data => files.push(data);
+          api = async () => ({decks:[]});
+          showTerminology(); button(main, "Recover a deck draft").click(); await flush();
+          const kind = main.querySelector("select"), name = main.querySelector("input");
+          kind.value = "target"; kind.fire("change"); name.value = id;
+          const download = button(main, "Download draft (JSON)");
+          for (const bad of [
+            {...answer, available:false},
+            {...answer, draft:{...kept, content:"not a deck draft"}},
+            {...answer, draft:{...kept, content:{...draft, lists:[]}}},
+            {...answer, id:"user2/casual/new-name", requested_id:id, aliases:[id]},
+            {...answer, id:"commander/new-name", requested_id:id, aliases:[id]},
+            {...answer, aliases:["user2/casual/unrelated"]},
+            {...answer, aliases:[null]},
+            {...answer, aliases:[id]}
+          ]) {
+            api = async () => bad;
+            download.click(); await flush();
+            assert.equal(files.length, 0);
+            assert(main.textContent.includes("could not be verified"));
+          }
+          api = async () => answer;
+          download.click(); await flush();
+          assert.equal(files.length, 1);
+          same(files[0].kept, kept);
         ''')
 
     def test_original_accessory_notes_download_is_private_to_the_current_home_profile(self):

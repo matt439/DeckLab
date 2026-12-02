@@ -42,6 +42,7 @@ FIXTURE = SETUP + r"""
   const casualRows = () => main.querySelectorAll('.col-find-row');
   const opener = index => casualRows()[index].querySelector('.col-find-open');
   const captionFor = node => { const group = viewerGroup(node); assert(group); return group.items[group.index].caption; };
+  const actionsFor = node => { const group = viewerGroup(node); assert(group); return group.items[group.index].status(); };
 """
 
 
@@ -159,7 +160,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
             assert.equal(open.getAttribute('aria-haspopup'), 'dialog');
             open.click(); assert.equal(inspections.at(-1).card.name, found[index].name);
             assert.equal(inspections.at(-1).trigger, open);
-            assert(!captionFor(open).textContent.includes('Edit copies'));
+            assert.equal(actionsFor(open).length, 0);
           }
           assert.equal(opener(1).querySelector('img'), null);
           const unknown = opener(4); assert.equal(unknown.tag, 'div');
@@ -180,9 +181,12 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           const lab = main.querySelector('.col-find-lab').querySelector('.card-tile-open');
           assert.equal(captionFor(lab).textContent, caption.textContent);
           openCopiesSheet = (view, name) => opened.push([view, name]);
-          caption.querySelector('.col-viewer-edit').click();
+          const [edit] = actionsFor(open);
+          assert.equal(edit.textContent, 'Edit copies');
+          assert.equal(actionsFor(lab)[0].textContent, 'Edit copies');
+          edit.click();
           assert.equal(opened.length, 1); assert.equal(opened[0][0], cv); assert.equal(opened[0][1], 'Alpha');
-          assert.equal(captionFor(opener(1)).querySelector('.col-viewer-edit'), null);
+          assert.equal(actionsFor(opener(1)).length, 0);
           assert(captionFor(opener(3)).textContent.includes('Deck allocation not tracked'));
           assert.equal(opener(4).tag, 'button'); opener(4).click();
           assert.equal(opened.length, 2); assert.equal(opened[1][1], 'Unmatched name');
@@ -211,13 +215,13 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert.equal(open.tag, 'button'); assert.equal(open.getAttribute('aria-haspopup'), 'dialog');
           open.click(); assert.equal(inspections.length, 1); assert.equal(inspections[0].card.name, known.name);
           assert.equal(inspections[0].trigger, open);
-          assert.equal(captionFor(open).querySelector('.col-viewer-edit'), null);
-          assert.equal(button(main, 'Add cards'), null); assert.equal(changes, 0);
+          assert.equal(actionsFor(open).length, 0);
+          assert.equal(button(main, 'Add a card'), null); assert.equal(changes, 0);
         """)
 
     def test_existing_edit_and_active_page_guards_apply_to_casual_actions(self):
         self.run_js(r"""
-          const cv = drawFind(), known = opener(0), unknown = opener(4), edit = captionFor(known).querySelector('.col-viewer-edit');
+          const cv = drawFind(), known = opener(0), unknown = opener(4), [edit] = actionsFor(known);
           let reads = 0, writes = 0;
           api = async () => { reads++; throw new Error('blocked edit must not read'); };
           apiWrite = async () => { writes++; throw new Error('blocked edit must not write'); };
@@ -263,7 +267,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
             ['elf', null, 'Creature', 'ramp', '2', 'held', null, 'user2', '24']);
           assert.equal(replaced.length, 1); assert(replaced[0].startsWith('#/collection?'));
           assert.equal(new URLSearchParams(replaced[0].split('?')[1]).get('space'), 'user2');
-          // Each typed filter has its own debounce, and Enter commits the trimmed search.
+          // Both typed filters are retained, and Enter flushes the delayed search.
           search.value = '  new query  '; search.fire('input'); mv.value = '4'; mv.fire('input'); flushTimers();
           assert.equal(cv.query.get('q'), 'new query'); assert.equal(cv.query.get('mv'), '4');
           search.value = 'exact'; search.fire('input'); search.focus(); search.fire('keydown', {key: 'Enter'});
@@ -336,7 +340,9 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           same([query.get('q'), query.get('page'), query.get('space'), query.get('limit')], ['elf', '99', 'user2', '48']);
           assert.equal(cv.query.get('page'), '2'); assert.equal(replaced.length, 2);
           assert.equal(new URLSearchParams(replaced[1].split('?')[1]).get('page'), '2');
-          assert.equal(cv.results.scrolled, 1); assert.equal(cv.results.getAttribute('aria-busy'), null);
+          const focus = cv.results.querySelector('.result-count');
+          assert.equal(focus.scrolled, 1); assert.equal(document.activeElement, focus);
+          assert.equal(cv.results.getAttribute('aria-busy'), null);
           const nav = cv.results.querySelectorAll('.col-pager'); assert.equal(nav.length, 2);
           assert.equal(nav[0].getAttribute('aria-label'), 'Pages, top');
           assert.equal(nav[1].getAttribute('aria-label'), 'Pages, bottom');
@@ -367,6 +373,74 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           assert(!disconnected.results.textContent.includes('Removed page'));
         """)
 
+    def test_results_hide_at_input_and_remain_hidden_until_the_latest_filters_arrive(self):
+        self.run_js(r"""
+          const cv = drawFind(), calls = [];
+          api = path => new Promise(resolve => calls.push({path, resolve}));
+          const prior = colLoadFind(cv, new URLSearchParams('availability=free'), false);
+          const search = cv.filterControls.q;
+          search.value = 'beta'; search.fire('input');
+          assert.equal(cv.results.hidden, true);
+          assert.equal(cv.results.getAttribute('aria-busy'), 'true');
+          assert.equal(calls.length, 1);
+          calls[0].resolve(answer([record('Old free copy')])); await prior;
+          assert(!cv.results.textContent.includes('Old free copy'));
+          assert.equal(cv.results.hidden, true);
+          const incoming = cv.filters.querySelector('[data-value=incoming]');
+          incoming.click();
+          const query = new URLSearchParams(calls[1].path.split('?')[1]);
+          assert.equal(query.get('q'), 'beta');
+          assert.equal(query.get('availability'), 'incoming');
+          flushTimers(); await Promise.resolve();
+          assert.equal(calls.length, 2, 'The superseded debounce must not start another request');
+          calls[1].resolve(answer([record('Beta')])); await Promise.resolve(); await Promise.resolve();
+          assert.equal(cv.results.hidden, false);
+          assert(casualRows()[0].textContent.includes('Beta'));
+        """)
+
+    def test_public_spare_bookmark_recovers_readable_type_and_role_choices(self):
+        self.run_js(r"""
+          const cv = drawFind({editable:false, types:[], roles:[], cards:[], total:0,
+            spares:{ready:false, message:'Spare copies depend on private plans.'}}, 'availability=spare&type=Creature');
+          const type = cv.filters.querySelector('#collection-type'), role = cv.filters.querySelector('#collection-role');
+          same(type.querySelectorAll('option').map(node => node.value), ['', 'Creature']);
+          assert.equal(type.value, 'Creature');
+          api = async () => answer([record('Alpha')], {editable:false});
+          cv.filters.querySelector('[data-value=all]').click(); await Promise.resolve(); await Promise.resolve();
+          same(type.querySelectorAll('option').map(node => node.value), ['', 'Creature', 'Land']);
+          same(role.querySelectorAll('option').map(node => node.value), ['', 'ramp']);
+          assert.equal(type.value, 'Creature');
+          assert.equal(cv.editable, false);
+          assert.equal(actionsFor(opener(0)).length, 0);
+        """)
+
+    def test_find_labels_cached_availability_and_uses_current_words_after_recovery(self):
+        self.run_js(r"""
+          const cv = drawFind({inventory_stale:'Fixture last-read marker'}, 'availability=free');
+          assert(cv.results.textContent.includes('last recorded counts'));
+          assert(!cv.results.textContent.includes('Fixture last-read marker'));
+          assert.equal(opener(0).querySelector('.col-find-count').textContent, '3 recorded free');
+          assert(!captionFor(opener(0)).textContent.includes('free now'));
+          api = async () => answer([record('Alpha')]);
+          await colLoadFind(cv, new URLSearchParams('availability=free'), false);
+          assert(!cv.results.textContent.includes('last recorded counts'));
+          assert.equal(opener(0).querySelector('.col-find-count').textContent, '3 free now');
+        """)
+
+    def test_invalid_filter_links_back_to_the_same_collection(self):
+        self.run_js(r"""
+          api = async () => { throw new ApiError(400, 'Invalid filter'); };
+          await showCollection(new URLSearchParams('space=user2&q=bad:term'), routeToken);
+          const recovery = main.querySelector('a');
+          assert.equal(recovery.textContent, 'Clear the filters');
+          assert.equal(recovery.getAttribute('href'), colHash('user2'));
+          const cv = drawFind({}, '', 'user2');
+          await colLoadFind(cv, new URLSearchParams('q=bad:term'), false);
+          assert.equal(cv.results.querySelector('a').getAttribute('href'), colHash('user2'));
+          assert.equal(button(cv.results, 'Try again'), null);
+          assert.equal(cv.results.hidden, false);
+        """)
+
     def test_empty_results_preserve_clear_filters_and_first_page_actions(self):
         self.run_js(r"""
           const filtered = drawFind({cards: [], total: 0}, 'q=nothing', 'user2');
@@ -379,7 +453,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           button(beyond.results, 'Go to the first page').click();
           assert.equal(new URLSearchParams(asked[0].split('?')[1]).get('page'), null);
           drawFind({cards: [], total: 0, editable: false});
-          assert(main.textContent.includes('No cards recorded yet.')); assert.equal(button(main, 'Add cards'), null);
+          assert(main.textContent.includes('No cards recorded yet.')); assert.equal(button(main, 'Add a card'), null);
         """)
 
 
@@ -436,7 +510,7 @@ class CollectionFindDensityTests(unittest.TestCase):
                 self.assertEqual(self.style(".col-filter-q input", width)["min-height"], "48px")
                 toggle = self.style(".col-filter-toggle", width)
                 self.assertNotEqual(toggle.get("display"), "none")
-                self.assertEqual((toggle["width"], toggle["height"]), ("50px", "50px"))
+                self.assertEqual((toggle["min-width"], toggle["min-height"]), ("50px", "48px"))
                 self.assertEqual(self.style(".col-filter-extra", width)["display"], "none")
                 self.assertEqual(self.style(".col-filters.is-open .col-filter-extra", width)["display"], "grid")
                 self.assertEqual(self.style(".col-filter-help", width)["display"], "none")
@@ -450,16 +524,18 @@ class CollectionFindDensityTests(unittest.TestCase):
                 for selector in (".col-filters", ".col-row-tools"):
                     self.assertEqual(self.style(selector, width, height)["position"], position)
 
-    def test_lab_widths_show_original_tiles_and_all_filters_at_normal_density(self):
+    def test_lab_widths_show_tiles_and_fold_detailed_filters(self):
         for width in [1000, 1180, 1470, 2560]:
             with self.subTest(width=width):
                 self.assertEqual(self.style(".col-find-lab", width)["display"], "block")
                 self.assertEqual(self.style(".col-find-casual", width)["display"], "none")
                 self.assertEqual(self.style(".col-filters", width)["position"], "static")
-                self.assertEqual(self.style(".col-filter-toggle", width)["display"], "none")
-                self.assertEqual(self.style(".col-filter-extra", width)["display"], "grid")
+                self.assertNotEqual(self.style(".col-filter-toggle", width).get("display"), "none")
+                self.assertEqual(self.style(".col-filter-extra", width)["display"], "none")
+                self.assertEqual(self.style(".col-filters.is-open .col-filter-extra", width)["display"], "grid")
                 self.assertEqual(self.style(".col-filter-q input", width)["min-height"], "var(--input-h)")
-                self.assertEqual(self.style(".col-filter-help", width)["display"], "grid")
+                self.assertEqual(self.style(".col-filter-help", width)["display"], "none")
+                self.assertEqual(self.style(".col-filters.is-open .col-filter-help", width)["display"], "grid")
 
     def test_row_geometry_keeps_56px_art_count_and_wrappable_names(self):
         row = self.style(".col-find-open", 393)

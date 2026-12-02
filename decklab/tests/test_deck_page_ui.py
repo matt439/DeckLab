@@ -46,32 +46,23 @@ class DeckPageUiTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_scan_audit_uses_the_physical_list_and_stays_with_its_own_deck_and_viewer(self):
+    def test_scan_audit_opens_the_focused_review_for_an_editable_box(self):
         self.run_js(r"""
-          const data = makePage(), launched = [];
+          const data = makePage();
           data.summary.status = 'built';
+          data.assembled = {version: 'target', main_count: 12, sideboard_count: 0};
           data.scan_audit = {rows: [{name: 'Forest', quantity: 12}], scan: {available: true}};
-          globalThis.startCardAudit = options => launched.push(options);
           location.hash = '#/deck?id=casual%2Ftest&v=owned';
           drawDeck(data);
-          const item = buttonText(panel('cards'), 'Scan for differences');
-          assert(item.closest('.deck-assembly').textContent.includes('temporary comparison'));
-          item.click();
-          assert.equal(launched.length, 1);
-          const audit = launched[0];
-          same(audit.rows, data.scan_audit.rows); same(audit.scan, {available: true});
-          assert.equal(audit.mode, 'deck'); assert.equal(audit.space, 'home'); assert(audit.current());
-          location.hash = '#/deck?id=casual%2Fother';
-          assert(!audit.current()); item.click(); assert.equal(launched.length, 1);
-          location.hash = '#/deck?id=casual%2Ftest';
+          const scanLink = root => root.querySelectorAll('a').find(a => a.textContent === 'Scan for differences');
+          assert.equal(scanLink(panel('cards')).getAttribute('href'), '#/box-review?id=casual%2Ftest&scan=1');
           state.profile = {id: 'user2', space: 'user2'};
-          state.may = {see_inventory: ['user2']};
-          assert(!audit.current()); item.click(); assert.equal(launched.length, 1);
-          assert.equal(deckAssemblySection(data), null);
+          state.may = {see_inventory: ['home', 'user2'], spaces: ['user2']};
+          assert(!scanLink(deckAssemblySection(data)), 'Readers of another collection cannot scan its box');
           delete data.scan_audit;
           state.profile = state.profiles[0];
-          state.may = {see_inventory: ['home']};
-          assert(!buttonText(deckAssemblySection(data), 'Scan for differences'));
+          state.may = {see_inventory: ['home'], spaces: ['home']};
+          assert(!scanLink(deckAssemblySection(data)));
         """)
 
     def test_buying_link_selects_only_a_saved_deck_from_this_collection(self):
@@ -98,7 +89,7 @@ class DeckPageUiTests(unittest.TestCase):
           drawDeck(page, deckViewOf(parseHash().params));
           const path = '/api/profiles/matt/deck-checklist?deck=casual%2Ftest';
           const reads = [], writes = [];
-          let saved = {revision: 0, title: '', rows: []};
+          let saved = {profile: 'matt', deck: 'casual/test', revision: 0, title: '', rows: []};
           const previousApi = api;
           api = async requested => {
             if (requested !== path) return previousApi(requested);
@@ -107,16 +98,18 @@ class DeckPageUiTests(unittest.TestCase):
           };
           apiWrite = async (requested, body) => {
             assert.equal(requested, path);
+            assert.equal(body.profile, 'matt');
             assert.equal(body.expect, saved.revision);
             writes.push(structuredClone(body));
-            saved = {revision: saved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
+            saved = {...saved, revision: saved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
             return structuredClone(saved);
           };
           const banner = main.querySelector('.deck-avail');
           const link = banner.querySelectorAll('a').find(node => node.textContent === 'Find and buy cards');
           assert.equal(link.getAttribute('href'), '#/shopping?deck=casual%2Ftest');
-          const launch = buttonText(banner, 'Check copies at home');
-          assert(launch, 'Checklist should work without inventory data');
+          assert(!buttonText(banner, 'Check copies at home'));
+          const launch = buttonText(main.querySelector('.deck-head-actions'), 'Check copies at home');
+          assert(launch, 'More should offer a checklist without inventory data');
           assert.equal(reads.length, 0, 'Loading a deck must not read its private checklist');
           const openChecklist = async () => {
             launch.click(); await flush();
@@ -182,6 +175,70 @@ class DeckPageUiTests(unittest.TestCase):
           same(deckViewOf(new URLSearchParams('id=a&tab=nope&filter=nope')), {tab: 'cards', filter: 'all'});
           same(deckViewOf(new URLSearchParams('id=a&tab=overview')), {tab: 'cards', filter: 'all'});
           same(deckViewOf(new URLSearchParams('id=a&tab=stats')), {tab: 'analysis', filter: 'all'});
+        """)
+
+    def test_the_optional_tests_location_survives_reopening_the_deck(self):
+        self.run_js(r"""
+          const page = makePage();
+          page.summary.id = 'commander/test'; page.summary.kind = 'commander';
+          gauntletSection = deckMatchupsPart = () => null;
+          variantTestsVisible = () => false;
+          let activations = 0;
+          deckPodLink = () => el('section', {id: 'sec-pod'},
+            el('button', {text: 'Choose a pod', onclick: () => { activations++; }}));
+          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
+          const draw = hash => { clear(main); location.hash = hash; drawDeck(page, deckViewOf(parseHash().params)); };
+          const part = () => parseHash().params.get('part');
+          const toggle = (node, open) => { node.open = open; node.fire('toggle'); };
+          draw(deckHref(page.summary.id) + '&tab=analysis');
+          const tests = main.querySelector('.deck-tests');
+          toggle(tests, true); assert.equal(part(), 'gauntlet');
+          toggle(main.querySelector('.deck-other-tests'), true);
+          assert.equal(part(), 'advanced');
+          assert.equal(activations, 0);
+          draw(location.hash);
+          const advanced = main.querySelector('.deck-other-tests');
+          assert(main.querySelector('.deck-tests').open);
+          assert(advanced.open);
+          assert.equal(activations, 0);
+          toggle(advanced, false); assert.equal(part(), 'gauntlet');
+          toggle(advanced, true); assert.equal(part(), 'advanced');
+          toggle(main.querySelector('.deck-tests'), false); assert.equal(part(), null);
+          toggle(main.querySelector('.deck-tests'), true); assert.equal(part(), 'advanced');
+        """)
+
+    def test_opening_a_specific_test_bookmark_keeps_its_key_until_its_part_closes(self):
+        self.run_js(r"""
+          const page = makePage();
+          page.summary.id = 'commander/test'; page.summary.kind = 'commander';
+          gauntletSection = deckMatchupsPart = () => null;
+          variantTestsVisible = () => false;
+          deckPodLink = () => el('section', {id: 'sec-pod'});
+          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
+          const key = 'a'.repeat(64);
+          for (const [part, field] of [['pod', 'pod'], ['crosscheck', 'check']]) {
+            clear(main);
+            location.hash = `${deckHref(page.summary.id)}&tab=analysis&part=${part}&${field}=${key}`;
+            drawDeck(page, deckViewOf(parseHash().params));
+            const tests = main.querySelector('.deck-tests');
+            const advanced = main.querySelector('.deck-other-tests');
+            assert(tests.open && advanced.open);
+            tests.fire('toggle'); advanced.fire('toggle');
+            assert.equal(parseHash().params.get('part'), part);
+            assert.equal(parseHash().params.get(field), key);
+            advanced.open = false; advanced.fire('toggle');
+            assert.equal(parseHash().params.get('part'), 'gauntlet');
+            assert.equal(parseHash().params.get(field), null);
+          }
+          // The next deck can have a different format even though the navigation keeps this part.
+          clear(main); deckPodLink = () => null;
+          page.summary.id = 'casual/test'; page.summary.kind = 'casual';
+          location.hash = `${deckHref(page.summary.id)}&part=pod&pod=${key}`;
+          drawDeck(page, deckViewOf(parseHash().params));
+          assert(main.querySelector('.deck-other-tests').open);
+          assert(main.querySelector('#sec-crosscheck'));
+          assert.equal(parseHash().params.get('part'), 'advanced');
+          assert.equal(parseHash().params.get('pod'), null);
         """)
 
     def test_guide_destination_opens_cards_and_focuses_after_reading_restore(self):
@@ -282,11 +339,28 @@ class DeckPageUiTests(unittest.TestCase):
           assert(main.querySelector('#sec-cards').textContent.includes('Forest'));
         """)
 
+    def test_an_unreadable_current_deck_with_history_offers_recovery_from_cards(self):
+        self.run_js(r"""
+          location.hash = deckHref('casual/test');
+          for (const [status, data, expected] of [
+            [500, {history_available:true}, ['View saved history', deckHistoryHref('casual/test')]],
+            [500, {}, ['Back to the library', '#/library']],
+            [404, {}, ['Back to the library', '#/library']],
+          ]) {
+            api = async () => { throw new ApiError(status, 'Deck load failed', data); };
+            await showDeck(parseHash().params, routeToken);
+            await Promise.resolve();
+            const link = main.querySelector('a');
+            same([link.textContent, link.getAttribute('href')], expected);
+          }
+        """)
+
     def test_banner_answers_can_i_build_it(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
           const banner = main.querySelector('.deck-avail');
-          assert(banner.textContent.includes('Planned list · 3 missing from recorded copies'), banner.textContent);
+          assert(banner.textContent.includes('3 missing from recorded copies'), banner.textContent);
+          assert(!banner.textContent.includes('Planned list'));
           assert(banner.textContent.includes('Free now 4 · On the way 2 · Held in another deck or product 1'));
           assert(!main.querySelector('.deck-lists'));
           assert(!main.querySelector('#sec-legacy'));
@@ -309,15 +383,21 @@ class DeckPageUiTests(unittest.TestCase):
           const data = makePage(), view = {tab: 'cards'};
           data.summary.status = 'built';
           data.assembled = {version: 'owned', main_count: 29, sideboard_count: 0, changed: true, remaining_count: 1};
-          const banner = () => availabilityBanner(data, {view}).textContent;
-          assert(banner().includes('Planned list · 3 missing from recorded copies'));
-          assert(banner().includes('Packed in this box: 29 main-deck cards'));
+          const details = () => availabilityBanner(data, {view});
+          const banner = () => details().textContent;
+          assert.equal(details().querySelector('summary').textContent, 'Collection availability · 3 missing from recorded copies');
+          assert.equal(details().getAttribute('open'), null);
+          assert(banner().includes('3 missing from recorded copies'));
+          assert(!banner().includes('Packed in this box'));
+          const box = deckAssemblySection(data);
+          assert(box.textContent.includes('Packed in this box'));
+          assert(box.textContent.includes('29 main-deck cards'));
+          assert(box.textContent.includes('The recorded contents differ from the saved deck list.'));
           assert(banner().includes('Here for this list 4 · On the way 2 · Held in another deck or product 1'));
           assert(!banner().includes('Free now'));
           data.owned.availability_confirmed = false;
-          assert(banner().includes('To check · Availability could not be confirmed'));
+          assert(banner().includes('Availability could not be confirmed'));
           assert(!banner().includes('missing from recorded copies'));
-          assert(banner().includes('Packed in this box'));
         """)
 
     def test_incoming_commander_does_not_make_an_empty_main_deck_ready(self):
@@ -329,10 +409,34 @@ class DeckPageUiTests(unittest.TestCase):
           page.owned.rows = [row('Commander', 1, 0, [['order x', 1]])];
           page.owned.totals.missing = 0;
           const banner = availabilityBanner(page, {view: {tab: 'cards'}});
-          assert(banner.textContent.includes('Planned list · No main-deck cards yet'), banner.textContent);
+          assert(banner.textContent.includes('No main-deck cards yet'), banner.textContent);
           assert(banner.textContent.includes('On the way 1'));
           assert(buttonText(banner, 'Show on the way'));
           assert(!banner.textContent.includes('Ready'));
+        """)
+
+    def test_direct_missing_list_labels_stale_and_provisional_counts(self):
+        self.run_js("""
+          location.hash = '#/deck?id=casual%2Ftest&filter=missing';
+          const data = makePage(), view = deckViewOf(parseHash().params);
+          data.summary.status = 'built';
+          data.inventory_stale = 'The database is unreachable.';
+          data.owned.availability_confirmed = false;
+          drawDeck(data, view);
+          const cards = main.querySelector('#deck-panel-cards');
+          assert(cards.querySelector('.deck-avail-fold').querySelector('summary').textContent.includes('Collection counts are out of date'));
+          const list = cards.querySelector('#sec-cards');
+          assert(list.querySelector('.deck-avail-note').textContent.includes('last recorded availability'));
+          assert(list.textContent.includes('Bolt'), 'Keep the last recorded missing cards inspectable');
+          clear(main);
+          delete data.inventory_stale;
+          data.owned.provisional_box = true;
+          drawDeck(data, view);
+          assert(main.querySelector('#sec-cards').querySelector('.deck-avail-note').textContent.includes('still need checking'));
+          clear(main);
+          delete data.owned;
+          drawDeck(data, view);
+          assert(!main.querySelector('.deck-avail-note'), 'A private collection has no availability note');
         """)
 
     def test_empty_idea_directs_the_player_to_add_cards_for_the_selected_list(self):
@@ -359,18 +463,16 @@ class DeckPageUiTests(unittest.TestCase):
     def test_viewer_who_may_not_see_the_collection_gets_no_marks(self):
         self.run_js("""
           const page = makePage(); delete page.owned; delete page.tokens; delete page.table;
+          state.profile = {id: 'user2', space: 'user2'};
+          state.may = {spaces: ['user2'], see_inventory: ['user2']};
           clear(main); location.hash = '#/deck?id=casual%2Ftest&v=target&tab=cards';
           drawDeck(page, deckViewOf(parseHash().params));
-          const banner = main.querySelector('.deck-avail');
-          assert(banner.getAttribute('class').includes('deck-avail-plain'));      // only the list picker
-          assert(!banner.textContent.includes('missing'));
+          assert.equal(main.querySelector('.deck-avail'), null);
           assert(!main.textContent.includes('Show missing'));
           assert.equal(main.querySelector('.deck-filter'), null);
           assert.equal(main.querySelectorAll('.status').length, 0);
           assert.equal(main.querySelector('#sec-owned'), null);
-          // One list only: name the list without exposing inventory.
-          page.versions = ['target'];
-          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}).textContent, 'Planned list');
+          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}), null);
         """)
 
     def test_incoming_only_cards_name_each_source_in_banner_cards_and_prices(self):
@@ -429,7 +531,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(banner.querySelector('.deck-avail-sources').textContent, 'On the way: 3 from order x · ordered');
           delete page.owned;
           assert.equal(cardMarks(page).size, 0);
-          assert(!availabilityBanner(page, {view: {tab: 'cards'}}).textContent.includes('order x'));
+          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}), null);
         """)
 
     def test_cards_tab_marks_merges_and_filters(self):
@@ -616,6 +718,8 @@ class DeckPageUiTests(unittest.TestCase):
             commander: {ok: true, problems: [], bracket: {label: 'Bracket 2'}}};
           const strip = statsVerdict(st, {target_bracket: 2});
           const text = strip.textContent;
+          same(strip.querySelectorAll('.verdict-label').map(label => label.textContent),
+            ['Average mana value', 'Lands', 'Colour sources', 'Deck rules', 'Bracket']);
           for (const words of ['Average mana value', '2.5', 'Lands', '22', 'the formula says 24.7', 'Low', 'Red',
                                'Deck rules', 'Followed', 'Bracket 2', 'aims for Bracket 2']) assert(text.includes(words), words);
           // Chips only where something's off.
@@ -633,6 +737,74 @@ class DeckPageUiTests(unittest.TestCase):
           assert(fine.textContent.includes('Enough'));
           const unknown = statsVerdict({lands: {effective: 24}}, {});
           assert(!unknown.textContent.includes('Ok'));
+        """)
+
+    def test_stats_flags_incomplete_casual_and_colour_checks(self):
+        self.run_js("""
+          const data = makePage();
+          const rows = [{section: 'Deck', name: 'Unrecognised card', qty: 1}];
+          const st = {unresolved: rows, casual_problems: [],
+            colours: {ok: null, colours: [{name: 'green', ok: true}]}};
+          const verdict = statsVerdict(st, data.summary);
+          assert(!verdict.textContent.includes('Enough'));
+          assert(verdict.textContent.includes('Deck rulesPartly checked'));
+          assert(verdict.textContent.includes('Colour sourcesPartly checked'));
+          const rules = casualRulesPanel(st, data.summary);
+          assert(rules.textContent.includes('Card-specific copy limits'));
+          assert(!rules.textContent.includes('Meets the local 60-card rules'));
+          const broken = {...st, casual_problems: ['59 cards; a casual deck has at least 60.']};
+          const knownVerdict = statsVerdict(broken, data.summary);
+          assert(knownVerdict.textContent.includes('Deck rulesBroken'));
+          assert(knownVerdict.textContent.includes('Breaks a rule'));
+          const knownRules = casualRulesPanel(broken, data.summary);
+          assert(knownRules.textContent.includes('59 cards'));
+          assert(knownRules.textContent.includes('Card-specific copy limits'));
+          assert(landPanel({...st, lands: {effective: 20, lands: 20}}).textContent.includes('from recognised cards only'));
+          const colours = colourPanel({unresolved: rows, colours: {ok: null, colours: []}});
+          assert(colours.textContent.includes('among the recognised cards'));
+          const assessed = statsVerdict({colours: {ok: null, colours: [{name: 'green', ok: true}]}}, {});
+          assert(assessed.textContent.includes('Partly checked'));
+        """)
+
+    def test_analysis_verdict_opens_the_finding_with_keyboard_focus(self):
+        self.run_js("""
+          const data = makePage();
+          data.stats = {casual_problems: ['This draft has too few cards.'],
+            curve: {creatures: 0, noncreatures: 0, buckets: []},
+            lands: {effective: 12, recommended: 24, band: 1, verdict: 'low'},
+            colours: {ok: false, colours: [{colours: 'G', name: 'green', ok: false,
+              hardest: {cost_in_colours: 'G', turn: 1, needed: 14, have: 4, have_lands: 4, margin: -10}}]}};
+          const section = statsSection(data); main.append(section);
+          for (const [name, id] of [['Lands', 'h-lands'], ['Colour sources', 'h-colours'], ['Deck rules', 'h-casual-rules']]) {
+            const detail = section.querySelector('#'+id).closest('details');
+            assert(!detail.open);
+            buttonText(section.querySelector('.verdict-strip'), name).click();
+            assert(detail.open);
+            assert(document.activeElement === detail.querySelector('summary'), `Focus missing for ${name}`);
+            assert(detail.scrolled > 0);
+          }
+          assert(!statsVerdict(data.stats, data.summary).querySelector('button'), 'Library glance stays read-only');
+        """)
+
+    def test_land_chart_keeps_tick_labels_apart_on_a_narrow_screen(self):
+        self.run_js("""
+          const host = el('div');
+          drawLandChart(host, {effective: 92, recommended: 34, band: 2}, 240);
+          const positions = host.querySelectorAll('.axis-text').map(node => Number(node.getAttribute('x')));
+          assert(positions.length >= 3);
+          assert(positions.slice(1).every((x, i) => x - positions[i] >= 32), positions.join(', '));
+          drawLandChart(host, {effective: 0, recommended: 34, band: 2}, 240);
+          assert(host.querySelectorAll('.axis-text').every(node => Number(node.textContent) >= 0));
+        """)
+
+    def test_mana_curve_keeps_focus_on_the_same_bucket_after_resizing(self):
+        self.run_js("""
+          const host = el('div'); main.append(host);
+          const buckets = ['0', '1', '2'].map((mv, total) => ({mv, total, creatures: total, noncreatures: 0}));
+          drawCurve(host, {buckets}, 640, () => {});
+          host.querySelectorAll('.col')[1].focus();
+          drawCurve(host, {buckets}, 240, () => {});
+          assert(document.activeElement === host.querySelectorAll('.col')[1], 'Focus lost across curve redraw');
         """)
 
     def test_matchups_tab_one_row_per_opponent(self):
@@ -718,11 +890,15 @@ class DeckPageUiTests(unittest.TestCase):
           const rows = panel('cards').querySelectorAll('.card-row').filter((r) => r.textContent.includes('Bolt'));
           assert.equal(rows.length, 2);
           const [first, side] = rows;
-          assert(!first.textContent.includes('issing') && first.textContent.includes('1 held by Gruul Ramp'), first.textContent);
-          assert(side.textContent.includes('1 missing') && !side.textContent.includes('Gruul Ramp'), side.textContent);
+          assert(!first.textContent.includes('issing') && !first.textContent.includes('Gruul Ramp'), first.textContent);
+          assert(side.textContent.includes('1 missing') && side.textContent.includes('1 held by Gruul Ramp'), side.textContent);
           assert(side.classList.contains('is-missing')); assert(!first.classList.contains('is-missing'));
           same(panel('cards').querySelector('.deck-filter').querySelectorAll('button').map((b) => b.textContent),
                ['All', 'Missing1', 'Held elsewhere1']);
+          buttonText(panel('cards').querySelector('.deck-filter'), 'Held elsewhere1').click();
+          const held = panel('cards').querySelector('#sec-cards');
+          assert(held.textContent.includes('Sideboard') && held.textContent.includes('Gruul Ramp'));
+          assert.equal(held.querySelectorAll('.card-row').length, 1);
           // Some copies missing: "1 of 2 missing".
           const part = lineMarks([{lines: [{name: 'Bolt', qty: 2}]}], new Map([['Bolt', {need: 2, missing: 1, coming: 0, held: []}]]));
           const mark = [...part.values()][0];
@@ -767,15 +943,15 @@ class DeckPageUiTests(unittest.TestCase):
             return {head, build: head.querySelector('.deck-build'), edit: head.querySelector('.deck-actions')?.querySelector('a'),
               more: head.querySelectorAll('[role=menuitem]').map((i) => i.textContent)}; };
           const classes = (node) => node.getAttribute('class').split(' ');
-          // Not built yet: the head's one primary, in the row with Edit, with the deck and list in its address.
+          // Edit cards is primary. Packing stays beside it with the deck and list in its address.
           open('#/deck?id=casual%2Ftest&v=target');
           const headRow = main.querySelector('.deck-head-actions');
           const link = headRow.querySelector('.deck-build');
           assert.equal(link.textContent, 'Build deck');
           assert.equal(link.getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=target');
-          assert(classes(link).includes('btn-primary'));
+          assert(!classes(link).includes('btn-primary'));
           assert.equal(main.querySelector('.deck-page-head').querySelectorAll('.btn-primary').length, 1);
-          assert(!classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
+          assert(classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
           same(headRow.children.map((n) => classes(n)[0]), ['deck-actions', 'btn', 'menu-wrap']);
           // The head stays over every tab.
           tab('analysis').click();
@@ -796,6 +972,12 @@ class DeckPageUiTests(unittest.TestCase):
           page = makePage(); page.summary = {...page.summary, status: 'built'};
           seen = buttons(page);
           assert.equal(seen.build.textContent, 'Review box');
+          assert.equal(seen.build.getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          assert(seen.more.includes('Collection availability'));
+          assert(seen.more.includes('Pack or take apart'));
+          assert(seen.more.indexOf('Pack or take apart') < seen.more.indexOf('Compare with…'));
+          assert(seen.more.indexOf('Compare with…') < seen.more.indexOf('History'));
+          assert(seen.more.indexOf('History') < seen.more.indexOf('Check copies at home'));
           assert(!classes(seen.build).includes('btn-primary'));
           assert(classes(seen.edit).includes('btn-primary'));
           // A product keeps Save as a new deck as its primary.

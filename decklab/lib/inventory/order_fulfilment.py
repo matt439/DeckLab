@@ -7,7 +7,7 @@ operation-registration cycle.
 """
 import copy
 import json
-from collections import Counter
+from collections import Counter, deque
 from pathlib import Path
 
 from decklab.lib import purchases
@@ -201,6 +201,11 @@ def _matches(intent, slot):
             and intent["collector_number"] in numbers)
 
 
+def _claim(slot, request, quantity):
+    return {"component": slot["component"], "kind": slot["kind"], "row": slot["row"],
+            "quantity": quantity, "intent": copy.deepcopy(request["intent"])}
+
+
 def _take(claim, slots, accepts):
     """Allocate up to a claim's quantity against one globally shared set of capacities."""
     left, made = claim["quantity"], []
@@ -208,8 +213,7 @@ def _take(claim, slots, accepts):
         if not slot["left"] or not accepts(slot):
             continue
         qty = min(left, slot["left"])
-        made.append({"component": slot["component"], "kind": slot["kind"], "row": slot["row"],
-                     "quantity": qty, "intent": copy.deepcopy(claim["intent"])})
+        made.append(_claim(slot, claim, qty))
         slot["left"] -= qty
         left -= qty
         if not left:
@@ -217,11 +221,65 @@ def _take(claim, slots, accepts):
     return made, left
 
 
+def _available_slot_path(request, matches, allocations, slots):
+    """Find a free slot, moving earlier requests to other eligible slots when necessary."""
+    pending = deque([request])
+    from_slot = {request: None}
+    from_request = {}
+    while pending:
+        wanted = pending.popleft()
+        for slot in matches[wanted]:
+            if slot in from_request:
+                continue
+            from_request[slot] = wanted
+            if slots[slot]["left"]:
+                path = []
+                while slot is not None:
+                    wanted = from_request[slot]
+                    path.append((slot, wanted))
+                    slot = from_slot[wanted]
+                return path
+            for previous in allocations[slot]:
+                if previous not in from_slot:
+                    from_slot[previous] = slot
+                    pending.append(previous)
+    return []
+
+
+def _allocate(requests, slots):
+    """Satisfy the queue requests without using a physical copy for two intents."""
+    matches = [[index for index, slot in enumerate(slots) if _matches(request["intent"], slot)]
+               for request in requests]
+    allocations = [Counter() for _ in slots]
+    for index, request in enumerate(requests):
+        left = request["quantity"]
+        while left:
+            path = _available_slot_path(index, matches, allocations, slots)
+            if not path:
+                raise Invalid(f"watchlist: {request['intent']['name']}: the order has too few distinct physical copies "
+                              "for the fulfilled requests (exact printings must match)")
+            free, _ = path[0]
+            # Each link moves one earlier request out of a full slot to make room for the next.
+            moves = [(old_slot, earlier) for (_, earlier), (old_slot, _) in zip(path, path[1:])]
+            qty = min(left, slots[free]["left"], *(allocations[slot][earlier] for slot, earlier in moves))
+            slots[free]["left"] -= qty
+            for slot, earlier in moves:
+                allocations[slot][earlier] -= qty
+                if not allocations[slot][earlier]:
+                    del allocations[slot][earlier]
+            for slot, wanted in path:
+                allocations[slot][wanted] += qty
+            left -= qty
+    return [_claim(slot, request, allocation[index])
+            for index, request in enumerate(requests)
+            for slot, allocation in zip(slots, allocations) if index in allocation]
+
+
 def record(before, inv, order, fulfils):
     """Record allocations after installing new components, before reducing before's watchlist.
 
-    Exact requests reserve physical units first. Token front and paired-face names draw from
-    the same capacities, so one physical card can never fulfil both aliases.
+    Exact requests take priority. Token front and paired-face names draw from the same
+    capacities, so one physical card can never fulfil both aliases.
     """
     from .orders import _quantity as quantity, _queue_dicts, one_queue_row
     if read(order) is not None:
@@ -244,12 +302,8 @@ def record(before, inv, order, fulfils):
     slots = []
     for component in order.components:
         slots += _slots(_component_rows(inv, component), component.id, component.kind)
-    for request in sorted(requests, key=lambda r: r["intent"]["printing"] != "exact"):
-        made, left = _take(request, slots, lambda s: _matches(request["intent"], s))
-        if left:
-            raise Invalid(f"watchlist: {request['intent']['name']}: the order has too few distinct physical copies "
-                          "for the fulfilled requests (exact printings must match)")
-        ledger["claims"] += made
+    requests.sort(key=lambda request: request["intent"]["printing"] != "exact")
+    ledger["claims"] = _allocate(requests, slots)
     return write(order, ledger)
 
 
@@ -266,11 +320,13 @@ def _capacity(claims, rows, kind):
         raise _bad()
 
 
-def split(order, component, new_component, kept_rows, moved_rows, *, moved_first=False):
+def split(order, component, new_component, kept_rows, moved_rows, *, moved_first=False, source_rows=None):
     """Partition claims across exact physical rows, conserving every unit.
 
     Explicit splits allocate kept copies first. An atomic partial receipt opts into moved
-    copies first so the arrived copies satisfy recorded intent before the pending remainder.
+    copies first, then uses still unclaimed arrived copies to satisfy compatible
+    generic intent. The source rows retain the original evidence of each fragment
+    even if proportional counted notes change during the split.
     """
     ledger = read(order)
     if ledger is None:
@@ -279,18 +335,38 @@ def split(order, component, new_component, kept_rows, moved_rows, *, moved_first
     if not claims:
         return order
     kind = claims[0]["kind"]
-    _capacity(claims, [*kept_rows, *moved_rows], kind)
+    sources = [*kept_rows, *moved_rows] if source_rows is None else source_rows
+    _capacity(claims, sources, kind)
     kept = _slots(kept_rows, component, kind)
     moved = _slots(moved_rows, new_component, kind)
+    for slot, source in zip(kept + moved, sources, strict=True):
+        slot["source"] = _physical(source)
     slots = moved + kept if moved_first else kept + moved
     made = []
     for claim in claims:
-        allocated, left = _take(claim, slots, lambda s: s["row"] == claim["row"])
+        allocated, left = _take(claim, slots, lambda s: s["source"] == claim["row"])
         if left:
             raise _bad()
         made += allocated
+    if moved_first:
+        made = _prefer_arrived_generic(made, component, moved)
     ledger["claims"] = [c for c in ledger["claims"] if c["component"] != component] + made
     return write(order, ledger)
+
+
+def _prefer_arrived_generic(claims, pending, arrived_slots):
+    """Use compatible arrived copies that no physical claim already took."""
+    result = []
+    for claim in claims:
+        intent = claim["intent"]
+        if claim["component"] != pending or intent["printing"] != "any":
+            result.append(claim)
+            continue
+        moved, left = _take(claim, arrived_slots, lambda slot: _matches(intent, slot))
+        result.extend(moved)
+        if left:
+            result.append({**claim, "quantity": left})
+    return result
 
 
 def edit(order, component, old_rows, new_rows):

@@ -35,6 +35,8 @@ section.
 Candidates are ranked by rank_key (ranked picks and orders them for one slot), and swap_note says in plain words what a swap costs the deck
 (severity 0 "Close to even", 1-2 "A little weaker", 3 or more "Clearly weaker").
 """
+from decklab.lib.stats import _constructed_limit, _copies_allowed
+
 from .decklist import is_basic_land
 
 # A card's primary type: the first of these its front face's type line names.
@@ -127,9 +129,10 @@ def basics_for(missing, colours, kind):
     that the deck plays (Wastes for a colourless land in a Commander deck with no colours)."""
     if primary_type(missing) != "land":
         return []
-    wanted = colours_of(missing) & colours if colours else colours_of(missing)
-    if not colours_of(missing):
+    made = colours_of(missing)
+    if not made:
         return ["Wastes"] if kind == "commander" and not colours else []
+    wanted = made & colours if kind == "commander" or colours else made
     return [BASICS[c] for c in COLOURS if c in wanted]
 
 
@@ -166,13 +169,15 @@ def ranked(slot, spares, colours, kind, copies, in_list, here):
     first: [(rank_key, name, spare, take)]. spares is [(name, spare copies, card)], the free copies
     of the deck's space; each that fits slot (fits, castable in colours) is kept with take, the
     copies it could fill: at most copies (the slot's), its spare copies, and the room the list has
-    for it (in_list: name -> copies already there; a Commander deck one copy of a card, a casual
-    deck CASUAL_COPIES). here is name -> of its spare copies, those not on the way (rank_key)."""
+    for it (in_list: name -> copies already there), using the format's copy limit and the card's
+    text. here is name -> of its spare copies, those not on the way (rank_key)."""
+    copy_limit = _copies_allowed if kind == "commander" else _constructed_limit
     found = []
     for name, spare, other in spares:
         if not fits(slot, other, colours, kind):
             continue
-        room = (0 if in_list.get(name) else 1) if kind == "commander" else CASUAL_COPIES - in_list.get(name, 0)
+        limit = copy_limit({"oracle_text": other.get("oracle_text") or ""})
+        room = copies if limit is None else limit - in_list.get(name, 0)
         take = min(copies, spare, room)
         if take > 0:
             found.append((rank_key(slot, other, here.get(name, 0)), name, spare, take))

@@ -3,20 +3,20 @@ tile: its cover card's art (GET /api/decks "cover": the commander or the most-co
 Cover card line names; cover.js lets an editor choose it), its colours (ui.js deckColourPieces: a stripe
 across the top and pips by the title), a status pill, one meta line, one readiness chip in plain words (only
 when the viewer can see availability), and its token state on its own line.
-The whole tile opens its deck. A shortage or delivery count opens the matching list and Cards filter.
+The whole tile opens the deck's full card list. The selected deck can also link directly to a shortage or delivery.
 P1 (design/visual-design.md 4.1-4.6, E11-S30 slice 8): under 1000 px the tiles are casual (the art at the side
 with the pips over it, a status pill only for Building and Idea, and a single availability result;
 two across from 600 px). From 1000 px (LIB_LAB_QUERY) the lab: each deck a 54 px row under Built, Building
 and Ideas headings in a list pane, and the selected deck's overview in a detail pane beside it (libDetail). A
-click selects a row (kept in the address as ?deck=), Enter or Open deck opens it, and J and K move the
-selection. Products stay tiles in both.
+row opens the deck. Its Preview button selects the overview (kept in the address as ?deck=), and J and K
+move the selection. Products stay tiles in both.
 
 Decks are grouped by whose they are: the home decks first, then each person's (their own space, lib/spaces.py),
 by name, in a part that folds away; within each, Commander then 60-card (kind "casual"). Products (sealed decks, read only)
 come last, folded until opened (remembered on this device). The filters (collection, format, status,
 colour identity, archetype, availability) and the sort (Ready first, Recently changed, Strongest vs popular
-decks, Name) are kept in the address; on a phone they're
-behind a "Filter" sheet. Title search stays in sight, with its query in the address too. The collection switch appears when other collections have visible decks.
+decks, Name) are kept in the address. At wider widths, format, status and sort stay on the filter row.
+A phone uses the Filter sheet for every choice. Title search stays in sight, with its query in the address too.
 
 Loaded after core.js, whose helpers (el, load, state, deckHref, pairingId, warningsBox, ...) it uses, and
 library-glance.js (the detail pane's key cards, stats and play guide, libGlance), library-official.js (the Game Changer and ban changes, libOfficialPanel), library-gauntlet.js (the popular-decks line, E3-S36) and cover.js (openCoverPicker) after it. app.js's route() calls showLibrary(). Nothing here runs at load.
@@ -33,6 +33,7 @@ const LIB_READINESS = { ready: "All counted cards here", waiting: "Cards on the 
 const LIB_PRODUCTS_KEY = "library.products.open";      // "1" when the products part is open (folded by default)
 const LIB_LAB_QUERY = "(min-width: 1000px)";           // the lab: rows and the detail pane beside them
 const LIB_STATUS_GROUPS = [["built", "Built"], ["building", "Building"], ["idea", "Ideas"], ["trial", "Saved trials"]];
+const LIB_QUICK_FILTERS = new Set(["format", "status", "sort"]);
 const libStatusOf = (d) => d.trial ? "trial" : d.status;
 let libTitleSearchOwner = null;                    // the exact retained input of the current library draw
 
@@ -77,9 +78,11 @@ function filtersHash(filters) {
   return "#/library" + (query ? "?" + query : "");
 }
 
-/** How many select filters are set: the phone's "Filter (n)" (title and sort stay independent). */
-function libFilterCount(filters) {
-  return ["format", "status", "color", "archetype", "readiness"].filter((key) => filters[key]).length + (libBoxMode(filters.box_check) ? 1 : 0);
+/** Counts the choices that narrow results, either on the whole sheet or in More filters. */
+function libFilterCount(filters, moreOnly = false) {
+  const selected = ["format", "status", "color", "archetype", "readiness"]
+    .filter(key => filters[key] && (!moreOnly || !LIB_QUICK_FILTERS.has(key))).length;
+  return selected + Number(Boolean(libBoxMode(filters.box_check)));
 }
 
 /** A bookmarked identity choice: includes every chosen colour, or explicitly colourless/unknown. */
@@ -205,13 +208,15 @@ function drawLibrary(data, filters) {
     syncControls();
   };
   // The lab's selection: kept in the address, so "← Decks" comes back to it; the rows and the detail pane follow.
-  view.select = (id, focus = false) => {
-    if (!results.isConnected || filters.deck === id) return;
-    filters.deck = id;
-    syncAddress();
-    refresh();
+  view.select = (id, focus) => {
+    if (!view.current?.()) return;
+    if (filters.deck !== id) {
+      filters.deck = id;
+      syncAddress();
+      refresh();
+    }
     if (focus) {
-      const row = Array.from(results.querySelectorAll(".deck-row")).find((r) => r.getAttribute("data-id") === id);
+      const row = Array.from(results.querySelectorAll(focus)).find((r) => r.getAttribute("data-id") === id);
       if (row) row.focus();
     }
   };
@@ -231,9 +236,12 @@ function drawLibrary(data, filters) {
     onclick: () => set("all", false) });
   const all = el("button", { type: "button", text: "All collections", onclick: () => set("all", true) });
   const choices = libChoices(false, data, filters);
-  const selects = choices.map(([key, label, entries]) =>
-    libSelect(`filter-${key}`, label, entries, filters[key], (value) => set(key, value)));
+  const selectFor = ([key, label, entries]) => libSelect(`filter-${key}`, label, entries, filters[key], value => set(key, value));
+  const selects = choices.filter(([key]) => LIB_QUICK_FILTERS.has(key)).map(selectFor);
   const boxCutoff = libBoxCutoff("filter-checked-before", filters, set, false, () => view.current?.());
+  const moreFiltersLabel = el("summary");
+  const moreFilters = el("details", { class: "more lib-advanced-filters" }, moreFiltersLabel,
+    el("div", { class: "lib-selects" }, choices.filter(([key]) => !LIB_QUICK_FILTERS.has(key)).map(selectFor), boxCutoff.node));
   const filterButton = el("button", { type: "button", class: "btn lib-filter-button", "aria-haspopup": "dialog",
     onclick: () => { if (view.current?.()) libOpenFilterSheet(view, data, filters, set, setMany, syncAddress); } });
   let composing = false;
@@ -269,8 +277,10 @@ function drawLibrary(data, filters) {
       if (select) select.value = filters[key] || "";
     }
     const n = libFilterCount(filters);
+    const advanced = libFilterCount(filters, true);
     boxCutoff.sync();
     filterButton.textContent = n ? `Filter (${n})` : "Filter";
+    moreFiltersLabel.textContent = advanced ? `More filters (${advanced})` : "More filters";
     clearTitle.hidden = !titleInput.value;
   }
 
@@ -280,15 +290,21 @@ function drawLibrary(data, filters) {
     el("p", { text: "Choose a deck to change its picture." }),
     el("div", { class: "actions" }, el("button", { type: "button", class: "btn btn-primary", text: "Done",
       onclick: () => { view.picking = false; picking.hidden = true; refresh(); } })));
-  const more = pickable ? [{ label: "Choose deck pictures", onclick: () => {
+  const space = ownSpace();
+  const canDiscover = () => state.profile && seesInventory(space) && createTargets().some(target => target.space === space);
+  const more = [];
+  if (data.decks.filter(d => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
+  if (state.profile) more.push({ label: "Find and buy cards", href: "#/shopping" });
+  if (canDiscover()) more.push({ label: "Find a deck to build…", onclick: () => {
+    const here = () => view.current() && canDiscover();
+    if (here()) libDiscoverDeck(space, here);
+  } });
+  if (state.profile) more.push({ label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
+  if (pickable) more.push({ label: "Choose deck pictures", onclick: () => {
     view.picking = true; picking.hidden = false; refresh();
     const first = results.querySelector(".lib-pick");
     if (first) first.focus();
-  } }] : [];
-  const buying = findAndBuyLink();
-  if (state.profile) more.push({ label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
-  // Compare two decks (compare.js, E1-S13): choose the two from the decks shown here.
-  if (data.decks.filter((d) => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
+  } });
   // New deck is the page's one primary action for whoever may make a deck (on a phone it opens in the Quick
   // edit); without it, More ("⋯") sits at the end of the filter row instead of on a row of its own under the title.
   const primary = createTargets().length
@@ -298,20 +314,36 @@ function drawLibrary(data, filters) {
 
   // The warnings go first: they say when the missing-card counts can't be trusted.
   add(main, [
-    ...pageHead({ title: routeH1("library"),
-      primary: [primary, buying].filter(Boolean), more: rowMore ? [] : more }),
+    ...pageHead({ title: routeH1("library"), primary, more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
-    libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)
     titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
       otherCollections ? el("div", { class: "segmented", role: "group", "aria-label": "Collections" }, mine, all) : null,
-      el("div", { class: "lib-selects" }, selects, boxCutoff.node),
-      el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore)),
+      el("div", { class: "lib-selects lib-quick-filters" }, selects),
+      el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore),
+      moreFilters),
+    libOfficialPanel(data),
     picking,
     results]);
   syncControls();
   drawLibraryResults(results, data, filters, view, refresh);
   registerLibraryKeyboardHelp(results, keyboardToken, keyboardProfile);
+}
+
+/** Open either ranking for the current collector, without opening or replacing an editor draft. */
+function libDiscoverDeck(space, here) {
+  const sheet = colOpenSheet("Find a deck to build");
+  const choice = (title, words, open) => el("button", { type: "button", class: "choice-item", onclick: event => {
+    if (!here() || sheet.closed || keyboardDialog() !== sheet.dialog || !sheet.body.contains(event.currentTarget)) return;
+    open();
+  } }, el("strong", { text: title }), el("small", { text: words }));
+  sheet.body.append(el("ul", { class: "choice-list" },
+    el("li", {}, choice("Find commanders", "See which commanders and roles your cards can cover.", () => {
+      const ranking = colOpenSheet("Commanders we could build", { wide: true });
+      commanderCandidatesSheet(space, ranking, here);
+    })),
+    el("li", {}, choice("Find precons", "See how many cards from each published list you have.", () => coverageSheet(space, here)))));
+  return sheet;
 }
 
 /** The phone's filter sheet: the same choices with their words, applied as they change. The fields stay put
@@ -422,14 +454,14 @@ function libCounts(d, version) {
   return { missing: missing || 0, waiting: waiting || 0, known };
 }
 
-/** One result and a link to the list it describes. Ready first sorts built decks ahead of all other ranks. */
+/** One result and an optional Cards filter. Ready first sorts built decks ahead of all other ranks. */
 function deckReadiness(d) {
   const built = d.status === "built";
-  if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0, href: deckHref(d.id) };
+  if (!("missing" in d) || d.error) return { rank: built ? 0 : 4, chip: null, missing: 0 };
   const counts = libCounts(d, "target");
   const result = (rank, kind, text, filter = "") => ({
     rank: built ? 0 : rank, chip: status(kind, text), missing: counts.known ? counts.missing : 0,
-    href: deckHref(d.id, "target") + (filter ? `&tab=cards&filter=${filter}` : ""),
+    filter,
   });
   if (!counts.known) return result(4, "plain", LIB_READINESS.unknown);
   if (counts.missing) return result(3, "warn", `${num(counts.missing)} missing from records`, "missing");
@@ -495,7 +527,11 @@ function statusRows(decks, ctx) {
     words ? el("p", { class: `lib-status-head lib-status-${status}` }, words,
       el("span", { class: "lib-status-count", text: String(group.length) })) : null,
     el("ul", { class: "deck-rows", "aria-label": words || "Other decks" },
-      sortDecks(group, ctx.sort).map((d) => el("li", {}, deckRow(d, ctx))))));
+      sortDecks(group, ctx.sort).map((d) => el("li", { class: ctx.picking ? null : "lib-deck-row" }, deckRow(d, ctx),
+        ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview", text: "Preview",
+          "data-id": d.id, "aria-label": `Preview ${d.title}`, "aria-controls": "lib-selected-deck",
+          "aria-pressed": String(ctx.selected === d.id),
+          onclick: () => ctx.select(d.id, ".lib-preview") }))))));
 }
 
 /** A person's decks: a part that folds away (remembered on this device), named for them. */
@@ -700,7 +736,7 @@ function deckStatusPill(d, always = false) {
 function libOwnedCounts(d) {
   if (d.error || !("missing" in d)) return null;
   const counts = libCounts(d, "target");
-  const total = (d.card_count || 0) + (d.sideboard_count || 0);
+  const total = (d.card_count || 0) + (d.sideboard_count || 0) + (d.companion_count || 0);
   if (!counts.known || !total) return null;
   return { owned: Math.max(0, total - counts.missing - counts.waiting), waiting: counts.waiting, missing: counts.missing, total };
 }
@@ -722,6 +758,7 @@ function deckOwned(d, lab = false) {
 function deckMeta(d) {
   const parts = [];
   if (d.card_count) parts.push(d.sideboard_count ? `${num(d.card_count)} + ${num(d.sideboard_count)} sideboard` : plural(d.card_count, "card"));
+  if (d.companion_count) parts.push(plural(d.companion_count, "companion"));
   if (d.target_bracket) parts.push(`Bracket ${d.target_bracket}`);
   // Each fact stays on one line ("Bracket 2", "60 + 15 sideboard"), and a wrapped line never starts with a "·"
   // (core.js factLine).
@@ -767,7 +804,7 @@ function deckCard(d, product, compact, kitShown = false, ctx = {}) {
     if (libCoverEditable(d)) banner.append(el("span", { class: "deck-pick-badge", "aria-hidden": "true", text: "Change picture" }));
     return libPickButton(d, title, body, "deck-card", ctx);
   }
-  return el("a", { class: "deck-card" + (compact ? " is-compact" : ""), href: ready.href }, body);
+  return el("a", { class: "deck-card" + (compact ? " is-compact" : ""), href: deckHref(d.id) }, body);
 }
 
 /** The picture picker's button for a deck the visitor may change (while choosing deck pictures), or a dimmed
@@ -801,9 +838,7 @@ function deckArtThumb(d, colours = libColours(d), cls = "deck-row-art") {
   return thumb;
 }
 
-/** A deck's row in the lab (4.2): a 56 x 38 art thumbnail with a 3 px stripe under it, the title with 16 px
- * pips and the meta line, and the owned bar with mono words. It's a link to the deck page: a click selects it
- * (the detail pane shows it), Enter (a click with no pointer) or a click with a modifier opens it. */
+/** The row is a direct link. Preview, including when the user navigates with J or K, is a separate action. */
 function deckRow(d, ctx) {
   const colours = libColours(d);
   const thumb = deckArtThumb(d, colours);
@@ -821,13 +856,8 @@ function deckRow(d, ctx) {
     strength ? null : libGauntletRowCell(d)];
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
-  return el("a", { class: "deck-row", href: ready.href,
-    "data-id": d.id, "aria-current": selected ? "true" : null,
-    onclick: (event) => {
-      if (event.detail === 0 || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      ctx.select(d.id);
-    } }, body);
+  return el("a", { class: "deck-row", href: deckHref(d.id),
+    "data-id": d.id, "aria-current": selected ? "true" : null }, body);
 }
 
 /** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status,
@@ -838,10 +868,12 @@ function libDetail(d, ctx) {
   const ready = deckReadiness(d);
   const owned = d.error ? null : deckOwned(d);
   const chip = owned ? null : ready.chip;
-  const open = ready.href;
+  const open = deckHref(d.id);
+  const availability = ready.filter ? el("a", { class: "btn btn-quiet btn-inline",
+    href: `${open}&tab=cards&filter=${ready.filter}`, text: ready.filter === "missing" ? "Missing cards" : "Incoming cards" }) : null;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const glance = libGlance(d);                                  // library-glance.js
-  return el("section", { class: "lib-detail", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
+  return el("section", { class: "lib-detail", id: "lib-selected-deck", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
     el("div", { class: "lib-detail-card" },
       colours ? colours.stripe() : null,
       deckCover(d, colours, true),
@@ -855,6 +887,7 @@ function libDetail(d, ctx) {
         owned,
         d.error ? el("p", { class: "deck-error", text: `Can't be read: ${d.error}` })
           : chip ? el("div", { class: "deck-missing" }, chip) : null,
+        availability,
         libBoxMismatch(d),
         d.assembled && "missing" in d
           ? el("p", { class: "deck-assembled", text: assembledStateWords(d.assembled) }) : null,
@@ -899,12 +932,17 @@ function libKeys(results, view) {
     if ((key !== "j" && key !== "k") || !keyboardCharactersEnabled(profile)) return;
     const target = event.target;
     if ((target && target.isConnected === false) || keyboardEditing(target)) return;
-    const rows = Array.from(results.querySelectorAll(".deck-row"));
+    const rows = Array.from(results.querySelectorAll(".deck-row")).filter(row => {
+      if (!row.getAttribute("href")) return false;
+      const collection = row.closest(".space-person");
+      return !collection || collection.open || collection.getAttribute("open") !== null;
+    });
     if (!rows.length) return;
-    const at = rows.findIndex((r) => r.getAttribute("aria-current") === "true");
-    const next = rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))];
+    const current = rows.findIndex((r) => r.getAttribute("aria-current") === "true");
+    const next = current < 0 ? (key === "j" ? rows[0] : rows.at(-1))
+      : rows[Math.max(0, Math.min(rows.length - 1, current + (key === "j" ? 1 : -1)))];
     event.preventDefault();
-    view.select(next.getAttribute("data-id"), true);
+    view.select(next.getAttribute("data-id"), ".deck-row");
   };
   document.addEventListener("keydown", keys);
 }

@@ -3,6 +3,7 @@ import contextlib
 import json
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest import mock
 
@@ -285,6 +286,18 @@ class OrderChangeApiTests:
         self.assertEqual(caught.exception.status, 503)
         self.assertFalse(api._previews[preview]["busy"])
         self.assertEqual(files.render(self.backend.load()), files.render(before))
+        self.assertTrue(self.save(preview)["saved"])
+
+    def test_cached_inventory_cannot_preview_or_save_an_order_change(self):
+        before = self.backend.load()
+        preview = self.preview()["preview"]
+        with inventory.pinned(replace(before, stale="Synthetic database outage")):
+            self.refused(503, self.request())
+            with self.assertRaises(ApiError) as caught:
+                self.save(preview)
+        self.assertEqual(caught.exception.status, 503)
+        self.assertEqual(caught.exception.extra["reason"], "database")
+        self.assertEqual(self.backend.load().revision, before.revision)
         self.assertTrue(self.save(preview)["saved"])
 
 

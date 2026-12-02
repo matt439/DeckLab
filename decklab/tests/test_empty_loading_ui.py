@@ -86,6 +86,31 @@ class EmptyLoadingUiTests(unittest.TestCase):
           check(cls(gone.querySelector("a"), "btn-primary"), "so the way back is the primary");
         """)
 
+    def test_bad_or_missing_matchup_links_lead_back_to_decks_without_retry(self):
+        self.run_js(r"""
+          state.profile = {id: "user1"};
+          const reads = [];
+          api = async path => { reads.push(path); throw new ApiError(404, "No such matchup"); };
+          function checkWayBack(message) {
+            const box = main.querySelector(".box-crit");
+            assert(box && box.textContent.includes(message), main.textContent);
+            const link = box.querySelector("a");
+            assert.equal(link.textContent, "Back to Decks");
+            assert.equal(link.getAttribute("href"), "#/library");
+            assert.equal(box.querySelector("button"), null);
+          }
+          showMatchup(new URLSearchParams({key: "incomplete"}), routeToken);
+          checkWayBack("That link isn't a matchup's address");
+          assert.equal(reads.length, 0);
+
+          const key = "a".repeat(64);
+          showMatchup(new URLSearchParams({key}), routeToken);
+          await Promise.resolve();
+          checkWayBack("No such matchup");
+          assert.equal(reads.length, 1);
+          assert.equal(new URL(reads[0], location.href).searchParams.get("key"), key);
+        """)
+
 
 class EmptyLoadingCssTests(unittest.TestCase):
     def test_styles_use_the_p1_tokens(self):

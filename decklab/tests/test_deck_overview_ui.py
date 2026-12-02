@@ -26,6 +26,14 @@ class DeckAnalysisEvidenceUiTests(unittest.TestCase):
           same(evidenceReads(), []);
           tab('analysis').click();
           same(evidenceReads(), []);
+          const details = panel('analysis').querySelector('.deck-tests');
+          details.open = true;
+          details.fire('toggle');
+          assert.equal(evidenceReads().filter(path => path.startsWith('/api/gauntlet?')).length, 1);
+          assert(!evidenceReads().some(path => path.startsWith('/api/variants?')));
+          assert(!reads.some(path => /^\/api\/(?:forge\/pods|crosscheck|deck\?)/.test(path)));
+          same(writes, []);
+          reads.length = 0;
           open('#/deck?id=casual%2Ftest&v=target&tab=analysis&part=tests');
           const variants = evidenceReads().filter(path => path.startsWith('/api/variants?'));
           assert.equal(variants.length, 1);
@@ -46,6 +54,37 @@ class DeckAnalysisEvidenceUiTests(unittest.TestCase):
           await Promise.resolve();
           assert(tests.textContent.includes('No tests of changes yet'));
           page.summary.read_only = true; assert.equal(variantTestsSection(page), null);
+        """)
+
+    def test_manually_opened_tests_stay_in_the_deck_address(self):
+        self.run_js(r"""
+          api = async () => ({tests: []});
+          open('#/deck?id=casual%2Ftest&tab=analysis');
+          const visiblePart = () => parseHash().params.get('part');
+          const toggle = (details, value) => { details.open = value; details.fire('toggle'); };
+          const tests = panel('analysis').querySelector('.deck-tests');
+          assert.equal(visiblePart(), null);
+          toggle(tests, true);
+          assert.equal(visiblePart(), 'gauntlet');
+          const changes = tests.querySelectorAll('summary').find(node => node.textContent === 'Saved change tests').parentNode;
+          toggle(changes, true);
+          assert.equal(visiblePart(), 'tests');
+          toggle(changes, false);
+          assert.equal(visiblePart(), 'gauntlet');
+          toggle(tests, false);
+          assert.equal(visiblePart(), null);
+        """)
+
+    def test_a_late_history_read_stays_with_its_original_viewer(self):
+        self.run_js(r"""
+          let answer;
+          api = () => new Promise(resolve => { answer = resolve; });
+          const section = variantTestsSection(makePage());
+          main.append(section);
+          state.profile = {id: 'user2'};
+          answer({tests: [{test: 'a'.repeat(64), running: true, changes: {remove: [[1, 'Elf']]}}]});
+          await Promise.resolve();
+          assert.equal(section.querySelector('.vt-test-list'), null);
         """)
 
     def test_incoming_all_tests_link_jumps_only_while_its_deck_remains(self):

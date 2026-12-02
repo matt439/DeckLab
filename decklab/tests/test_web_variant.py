@@ -6,7 +6,7 @@ a few of the page's functions under Node.js when it's installed.
   differs from the saved list, disabled with its visible reason for a size change or sideboard-only change.
 - The test page while it plays: progress, the next check, the dashed live range and Stop, and no
   verdict words; it stops asking once its page is left.
-- "Save this change" asks before replacing another unsaved draft of that list.
+- "Review tested change in editor" asks before replacing another unsaved draft of that list.
 - Every class variant.js and variant.css make starts with "vt-".
 
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_web_variant
@@ -162,14 +162,14 @@ class VariantScriptTests(unittest.TestCase):
                                            self.NAMES)
         self.assertIn("Better against the field", verdict)
         self.assertIn("Pairing the games saved about 50%", verdict)
-        self.assertIn("didn't get the same games (30 of 1,800", verdict)
+        self.assertIn("30 of 1,800 matching game numbers had different or unknown starters and were excluded", verdict)
         self.assertNotIn("Simulate more games", verdict)
-        self.assertIn("Save this change", verdict)
+        self.assertIn("Review tested change in editor", verdict)
         self.assertIn("1,800 of up to 14,400 games", playing)
         self.assertIn("Next check at 400 games a deck", playing)
         self.assertIn("Live range: −3.0 to +7.0 points", playing)
         self.assertNotIn("Better", playing)
-        self.assertIn("played out the same in 64% of games", rows)
+        self.assertIn("same outcome and length in 64% of pairs", rows)
         self.assertIn("couldn't be played: no.", rows)
         self.assertIn("−10 · worse0better · +10", rows)          # one shared scale with its axis (MU-10)
 
@@ -250,7 +250,7 @@ class VariantScriptTests(unittest.TestCase):
                 self.assertEqual(row["unit"][1], "true")
         self.assertEqual([(r["count"], r["unit"][0]) for r in tables[0]["rows"]], [("1", " deck"), ("2", " decks")])
 
-    def test_shared_rows_keep_their_labels_and_do_not_weight_the_pairing_savings(self):
+    def test_pairing_savings_use_one_estimate_per_matchup_with_usable_pairs(self):
         opp, other = self.POPULAR["opponents"]
         rows = [dict(opp, title="Red", paired={"saved_share": 0.8, "n": 200}),
                 dict(opp, id="gauntlet:forge/precons/red", title="Red", shared_evidence=True,
@@ -264,8 +264,30 @@ class VariantScriptTests(unittest.TestCase):
         for label in ("Red (forge/duels/red-burn)", "Red (forge/precons/red)", "200 paired games · shared matchup",
                       "0 paired games"):
             self.assertIn(label, rendered)
-        self.assertIn("saved about 50%", how)
+        self.assertIn("saved about 80%", how)
         self.assertIn("Simulate more games", verdict)
+
+    def test_pairing_copy_distinguishes_nonpositive_savings_from_unavailable_savings(self):
+        wider, unknown = _run_page([
+            "vtHowItWorks({opponents: [{paired: {saved_share: -0.2, n: 20}}]})",
+            "vtHowItWorks({opponents: [{paired: {saved_share: 0.8, n: 0}}]})",
+        ], self.NAMES)
+        self.assertIn("matching game numbers and starting order", wider)
+        self.assertIn("estimated range as wide or wider", wider)
+        self.assertNotIn("go differently from the start", wider)
+        self.assertIn("Pairing savings are still unknown for these matchups", unknown)
+        self.assertNotIn("saved about", unknown)
+
+    def test_tested_proposal_shows_the_saved_counts_by_playable_section(self):
+        shown, missing, partial, invalid = _run_page([
+            "vtTestedList({variant: {cards: {Commander: [[1, 'Old Leader']], Main: [[33, 'Forest'], [1, 'Opt']]}}})",
+            "String(vtTestedList({variant: {changes: {add: [[1, 'Opt']]}}}))",
+            "String(vtTestedList({variant: {cards: {Main: [[33, 'Forest']]}}}))",
+            "String(vtTestedList({variant: {cards: {Commander: [], Main: [[0, 'Forest']]}}}))",
+        ], self.NAMES)
+        for text in ("Tested proposed list", "Commander", "1 × Old Leader", "Main deck", "33 × Forest", "1 × Opt"):
+            self.assertIn(text, shown)
+        self.assertEqual((missing, partial, invalid), ("null", "null", "null"))
 
     def test_one_scale_coloured_by_verdict(self):
         # Every difference bar on the page shares one span (the widest end, rounded up to 5 points) and its axis;
@@ -284,7 +306,8 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, r'''
           const requests=[],writes=[];
-          const estimate=(opponents,extra={})=>({against:'gauntlet',opponents,available:opponents>0,...extra});
+          const estimate=(opponents,extra={})=>({against:'gauntlet',opponents,available:opponents>0,
+            sample:opponents>0?'sample:0123456789ab':null,...extra});
           let read=async()=>estimate(2), launch=async()=>({test:{test:'a'.repeat(64)}});
           api=async path=>{
             if(!path.startsWith('/api/variant/estimate?'))return {};
@@ -328,7 +351,7 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
           assert.equal(writes[0].body.expected_card_sha,fingerprint);
           assert.equal(writes[0].body.id,ed.id);assert.equal(writes[0].body.version,'target');
           assert.equal(JSON.stringify(draftBody()),draft);
-          assert(dialog.textContent.includes('The test has started'));
+          assert(dialog.textContent.includes('Your test was submitted'));
           const see=button(dialog,'See the test'),hash=location.hash;
           start.fire('click');await drain();assert.equal(writes.length,1);
           closeAllSheets();see.fire('click');assert.equal(location.hash,hash);
@@ -337,7 +360,7 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
     def test_unavailable_standard_opponents_never_start_another_workflow(self):
         self.run_js(r'''
           for(const reply of [estimate(0,{problem:'Build the outside catalogue first.'}),
-              {available:true,opponents:3,against:'field'}]) {
+              {available:true,opponents:3,against:'field'}, estimate(3,{sample:null})]) {
             read=async()=>reply;
             const {ed,draft,dialog,start}=openTest();await drain();
             assert(dialog.textContent.includes(reply.problem || 'did not confirm'));
@@ -345,7 +368,7 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
             assert.equal(editor,ed);assert.equal(JSON.stringify(draftBody()),draft);
             button(dialog,'Cancel').click();
           }
-          same(requests.map(r=>r[2]),['gauntlet','gauntlet']);same(writes,[]);
+          same(requests.map(r=>r[2]),['gauntlet','gauntlet','gauntlet']);same(writes,[]);
         ''')
 
     def test_policy_changes_while_the_estimate_is_loading_and_while_ready(self):
@@ -382,6 +405,33 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
           assert.equal(editor,ed);assert.equal(JSON.stringify(draftBody()),draft);
           location.hash='#/library';routeToken++;
           start.fire('click');await drain();assert.equal(writes.length,1);
+        ''')
+
+    def test_start_uses_the_reviewed_sample_and_does_not_retry_an_unconfirmed_launch(self):
+        self.run_js(r'''
+          const sample='sample:'+'c'.repeat(12);
+          read=async()=>estimate(2,{sample});
+          let finish;
+          launch=()=>new Promise(resolve=>{finish=resolve;});
+          const {ed,draft,dialog,start}=openTest();await drain();
+          start.focus(); start.click(); await drain();
+          assert.equal(writes.length,1); assert.equal(writes[0].body.expected_sample,sample);
+          const sheet = [...vtTestSheets].find(s => s.dialog === dialog);
+          sheet.dismiss(); button(dialog,'Cancel').fire('click'); assert(!sheet.closed);
+          finish({}); await drain();
+          assert(dialog.textContent.includes('could not confirm whether the test started'));
+          assert(!dialog.textContent.includes('Your test was submitted'));
+          assert(start.disabled); start.fire('click'); await drain(); assert.equal(writes.length,1);
+          assert.equal(editor,ed); assert.equal(JSON.stringify(draftBody()),draft);
+          sheet.dismiss(); assert(sheet.closed);
+        ''')
+
+    def test_draft_changes_after_the_preview_require_review_before_start(self):
+        self.run_js(r'''
+          const {ed,dialog,start}=openTest();await drain();assert(!start.disabled);
+          setQty(ed.lists.Deck[0].uid,2); setQty(ed.lists.Deck[1].uid,58);
+          start.click();await drain();same(writes,[]);
+          assert(dialog.textContent.includes('The draft changed'));
         ''')
 
 

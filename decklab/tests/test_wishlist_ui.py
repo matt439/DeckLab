@@ -20,7 +20,7 @@ class WishlistInteractionTests(unittest.TestCase):
             card, have: {owned: 0, on_the_way: 0}, notes: "A useful recommendation.",
             source: "magic/buylists/2026-10-01-user1-suggestions.md", ...extra});
           const saved = (cards, extra = {}) => ({profile: state.profile.id,
-            entries: cards.map(card => entry(card)), warnings: [], ...extra});
+            entries: cards.map(card => entry(card)), warnings: [], saved: true, changed: true, ...extra});
           const show = (cards = []) => drawWishlist(saved(cards), state.profile, routeToken);
           const flush = async (n = 40) => { for (let i = 0; i < n; i++) await Promise.resolve(); };
           const button = (root, text) => root.querySelectorAll("button").find((b) => b.textContent.trim() === text) || null;
@@ -63,16 +63,21 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".desktop-handoff"), null);
         """)
 
-    def test_zero_counts_are_hidden_and_a_deck_source_shows_its_title(self):
+    def test_zero_counts_are_hidden_and_the_card_sheet_shows_the_source_deck(self):
         self.run_js("""
           const view = drawWishlist(saved([alpha], {entries: [entry(alpha, {source: "magic/decks/casual/gruul-ramp.md",
             source_deck: {id: "casual/gruul-ramp", title: "Gruul Ramp"}})]}), state.profile, routeToken);
           assert(!view.cards.textContent.includes("0 owned"));
           assert(!view.cards.textContent.includes("0 on the way"));
           assert(view.cards.textContent.includes("None in your collection yet"));
-          const link = view.cards.querySelectorAll("a").find((a) => a.textContent === "Gruul Ramp");
+          assert(!view.cards.textContent.includes("Gruul Ramp"));
+          view.cards.querySelector(".card-tile-open").click();
+          const sheet = openDialog();
+          const link = sheet.querySelectorAll("a").find((a) => a.textContent === "Gruul Ramp");
           assert(link); assert.equal(link.getAttribute("href"), deckHref("casual/gruul-ramp"));
-          assert(!view.cards.textContent.includes("gruul-ramp.md"));
+          const source = sheet.querySelector(".wishlist-source-edit");
+          assert.equal(source.getAttribute("open"), null);
+          assert.equal(source.querySelector("input").value, "magic/decks/casual/gruul-ramp.md");
         """)
 
     def test_unknown_zero_and_positive_availability_in_tiles_and_sheets_and_recovery(self):
@@ -250,12 +255,13 @@ class WishlistInteractionTests(unittest.TestCase):
             source: "magic/buylists/2026-10-01-user1-suggestions.md"}]);
           assert.equal(main.textContent, "Deck library");
           assert(document.getElementById("toast").textContent.includes("Alpha is back on your wishlist."));
-          // A failed Undo says so.
+          // A lost Undo reply asks for the current list.
           const again = show([alpha]);
           await removeWishlist(again, again.data.entries[0]);
           apiWrite = async () => { throw new ApiError(0, "Connection lost"); };
           button(document.getElementById("toast-undo"), "Undo").click(); await flush();
-          assert(document.getElementById("toast").textContent.includes("couldn't be put back"));
+          assert(again.message.textContent.includes("The undo could not be confirmed"));
+          assert(button(again.message, "Check current wishlist"));
         """)
 
     def test_the_sheet_says_why_a_save_was_not_sent(self):
@@ -295,6 +301,92 @@ class WishlistInteractionTests(unittest.TestCase):
           same(writes[1], {profile: "user1", action: "set", name: "Alpha", source: "", set: "m19", number: "314"});
         """)
 
+    def test_wrong_profile_read_never_displays_its_entries(self):
+        self.run_js("""
+          api = async () => saved([alpha], {profile: 'matt'});
+          await showWishlist(routeToken);
+          assert(!main.textContent.includes('Alpha'));
+          assert(main.textContent.includes("Your wishlist couldn't be loaded"));
+        """)
+
+    def test_unconfirmed_edit_freezes_the_form_and_checks_the_saved_entry(self):
+        self.run_js("""
+          const before = entry(alpha, {expect: 'a'.repeat(64)});
+          const view = drawWishlist(saved([], {entries: [before]}), state.profile, routeToken);
+          view.cards.querySelector('.card-tile-open').click();
+          const modal = openDialog();
+          const notes = modal.querySelector('textarea');
+          notes.value = 'A revised private note';
+          let complete, reads = 0, writes = 0;
+          apiWrite = (path, body) => {
+            writes++; assert.equal(body.expect, before.expect);
+            return new Promise(resolve => { complete = resolve; });
+          };
+          api = async (path, options) => {
+            reads++;
+            assert.equal(path, '/api/profiles/user1/wishlist');
+            assert.equal(options.wakeHop, false);
+            return saved([], {entries:[{...before, notes:'A revised private note', expect:'b'.repeat(64)}]});
+          };
+          button(modal, 'Save').click(); await flush();
+          assert(notes.disabled);
+          modal.querySelector('.sheet-close').click(); assert(modal.isConnected);
+          complete({saved:true}); await flush();
+          assert(modal.isConnected); assert.equal(notes.value,'A revised private note');
+          assert(!button(modal,'Save'));
+          button(modal,'Check current wishlist').click(); await flush();
+          assert.equal(reads,1); assert.equal(writes,1);
+          button(modal,'Open current entry').click(); await flush();
+          assert(!modal.isConnected);
+          assert.equal(openDialog().querySelector('textarea').value,'A revised private note');
+        """)
+
+    def test_undo_cannot_act_or_leave_a_private_notice_after_profile_changes(self):
+        self.run_js("""
+          const view = show([alpha]);
+          let writes = 0;
+          apiWrite = async () => { writes++; return saved([], {saved:true, changed:true}); };
+          await removeWishlist(view, view.data.entries[0]);
+          const toastBox = document.getElementById('toast-undo');
+          const undo = button(toastBox, 'Undo');
+          assert(undo && toastBox.textContent.includes('Alpha'));
+          closeEditor = () => {}; stopMatchupRefresh = () => {}; noteVisit = () => {};
+          drawShell = () => {}; loadSimulations = () => {}; loadArrivalNotices = () => {};
+          state.remote = true; state.forcedTheme = true;
+          api = async () => saved([]);
+          await chooseProfile(state.profiles[1]);
+          assert(!toastBox.textContent.includes('Alpha'));
+          undo.click(); await flush();
+          assert.equal(writes,1);
+          assert(!document.getElementById('toast').textContent.includes('Alpha'));
+        """)
+
+    def test_current_entry_check_returns_an_uncommitted_edit_to_explicit_save(self):
+        self.run_js("""
+          const before = entry(alpha, {expect: 'a'.repeat(64)});
+          const view = drawWishlist(saved([], {entries:[before]}), state.profile, routeToken);
+          view.cards.querySelector('.card-tile-open').click();
+          const modal = openDialog();
+          const notes = modal.querySelector('textarea');
+          notes.value = 'Still in this editor';
+          const writes = [];
+          apiWrite = async (path, body) => {
+            writes.push(body);
+            if (writes.length === 1) throw new ApiError(0, 'Connection lost');
+            return saved([], {entries:[{...before, notes:body.notes, expect:'b'.repeat(64)}]});
+          };
+          api = async () => saved([], {entries:[before]});
+          button(modal, 'Save').click(); await flush();
+          button(modal, 'Check current wishlist').click(); await flush();
+          assert.equal(writes.length,1);
+          assert.equal(notes.value,'Still in this editor');
+          assert(button(modal,'Save')); assert(!notes.disabled);
+          button(modal,'Save').click(); await flush();
+          assert.equal(writes.length,2); assert.equal(writes[1].expect,before.expect);
+          assert(!modal.isConnected);
+          assert.equal(view.data.entries[0].notes,'Still in this editor');
+        """)
+
     def test_add_and_remove_confirm_the_save(self):
         self.run_js("""
           const view = show();
@@ -309,15 +401,28 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(view.busy, false);
         """)
 
-    def test_loading_shows_saved_cards_and_says_changes_save(self):
+    def test_loading_shows_saved_cards_and_says_the_list_is_private(self):
         self.run_js("""
           api = async () => saved([alpha]);
           await showWishlist(routeToken);
           assert(main.textContent.includes("Alpha"));
-          assert(main.textContent.includes("changes save at once"));
+          assert(main.textContent.includes("Only you can see this wishlist."));
           assert(!main.textContent.includes("history"));
           assert.equal(main.querySelector(".box-warn"), null);
           assert.equal(main.querySelector(".wishlist-mutate").disabled, false);
+        """)
+
+    def test_navigation_may_wake_only_while_the_wishlist_and_profile_are_current(self):
+        self.run_js("""
+          let mayWake;
+          openWakeGate = async current => { mayWake = current; return current(); };
+          await showWishlist(routeToken);
+          assert.equal(mayWake(), true);
+          location.hash = "#/library";
+          assert.equal(mayWake(), false);
+          location.hash = "#/wishlist";
+          state.profile = state.profiles[1];
+          assert.equal(mayWake(), false);
         """)
 
     def test_typing_invalidates_results_and_late_search_cannot_replace_new_query(self):
@@ -377,7 +482,7 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(main.textContent, "Deck library");
         """)
 
-    def test_failed_write_preserves_cards_reenables_actions_and_allows_retry(self):
+    def test_failed_write_preserves_cards_until_a_current_list_check(self):
         self.run_js("""
           const view = show([alpha]); let rejectWrite, writes = 0;
           apiWrite = () => {writes++; return new Promise((resolve, reject) => {rejectWrite = reject;});};
@@ -387,8 +492,12 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(writes, 1);
           rejectWrite(new ApiError(0, "Connection lost")); await pending;
           assert.equal(view.data.entries.length, 1);
-          assert.equal(view.cards.querySelector(".wishlist-mutate").disabled, false);
+          assert(view.cards.querySelector(".wishlist-mutate").disabled);
           assert(view.message.textContent.includes("Connection lost"));
+          api = async () => saved([alpha]);
+          button(view.message, "Check current wishlist").click(); await flush();
+          assert.equal(view.cards.querySelector(".wishlist-mutate").disabled, false);
+          assert.equal(writes, 1);
           apiWrite = async () => saved([]);
           await changeWishlist(view, {action: "remove", name: "Alpha"}, "Alpha removed.");
           assert.equal(view.data.entries.length, 0);

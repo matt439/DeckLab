@@ -817,7 +817,8 @@ def split_order(inv, *, order, component, new_id, take, move_checks=(), copy_che
         raise Invalid(f"{paths.title(paths.component_words(o.id, new_id, c.kind))} are already in another order")
     if not isinstance(take, (list, tuple)) or not take:
         raise Invalid("Say which rows (and how many of each) go to the new component")
-    moved = []
+    originals = [dict(row) for row in rows]
+    moved, moved_sources = [], []
     seen = set()
     for item in take:
         n = item.get("row") if isinstance(item, dict) else None
@@ -831,6 +832,7 @@ def split_order(inv, *, order, component, new_id, take, move_checks=(), copy_che
         if qty > have:
             raise Invalid(f"{paths.row_of(c.path, n, owners)} has {have}, not {qty}")
         moved_row = {**row, "quantity": str(qty)}
+        moved_sources.append(dict(moved_row))
         if c.kind == "cards" and qty < have:
             from . import copy_notes
             try:
@@ -868,7 +870,10 @@ def split_order(inv, *, order, component, new_id, take, move_checks=(), copy_che
     inv = inv.with_order(Order(o.file, record))
     inv = inv.set_component_rows(order, component, kept).set_component_rows(order, new_id, moved)
     from . import order_fulfilment
+    kept_sources = [dict(original, quantity=row["quantity"]) for original, row in zip(originals, rows, strict=True)
+                    if row["quantity"] != "0"]
     inv = inv.with_order(order_fulfilment.split(inv.order(order), component, new_id, kept, moved,
+                                              source_rows=kept_sources + moved_sources,
                                               moved_first=_arrived_first))
     qty = sum(int(r["quantity"]) for r in moved)
     text = f"Split {_plural(qty, 'card')} of order {order} {component} into {new_id}"

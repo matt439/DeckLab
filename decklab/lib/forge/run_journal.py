@@ -212,6 +212,18 @@ class Journal:
                 record["session"] = self._session().token
             self._write(record)
 
+    def discard_inactive(self, starter, record_id, *, allow_unverified=False):
+        """Remove an offer only while another request has not claimed it."""
+        with self._lock, self._mutation(starter):
+            record = self.get(starter, record_id)
+            if record is None:
+                return True
+            inactive = self.inactive(record)
+            if inactive is False or (inactive is None and not allow_unverified):
+                return False
+            self._path(starter, record_id).unlink(missing_ok=True)
+            return True
+
     def claim(self, starter, record_id, manifest):
         """Atomically reuse one interrupted request, after the caller revalidated its complete plan."""
         with self._lock, self._mutation(starter):

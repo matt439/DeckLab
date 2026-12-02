@@ -12,7 +12,7 @@ import json
 import unittest
 from unittest import mock
 
-from decklab.lib import cards
+from decklab.lib import cards, inventory
 from decklab.lib.api import guard, role_cards
 from decklab.lib.decks import role_pool
 from decklab.tests import test_swaps_api as base
@@ -49,6 +49,12 @@ class RoleCardsTestCase(base.SwapsTestCase):
 
 
 class RoleCardsTests(RoleCardsTestCase):
+    def test_cached_pool_cannot_certify_role_cards_as_free(self):
+        with mock.patch.object(inventory, "pinned_stale", return_value="Private backing-store detail"):
+            error = self.assertApiError(503, role_cards.role_cards, GHALTA_ID,
+                                        contains="The collection can't be checked")
+            self.assertNotIn("Private backing-store detail", error.message)
+
 
     def test_free_cards_in_the_commanders_colours_for_each_role(self):
         answer = role_cards.role_cards(GHALTA_ID)

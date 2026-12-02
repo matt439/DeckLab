@@ -9,7 +9,6 @@ a received delivery's follow-up check done; shopping_queue.py edits purchase-que
 import contextlib
 import csv
 import json
-import re
 import zlib
 
 from decklab.lib import cards, decks, inventory, purchases, spaces
@@ -18,12 +17,11 @@ from decklab.lib.inventory import orders as order_ops       # registers order.ch
 from decklab.lib.inventory import rules
 from decklab.lib.shops.rows import flag_tokens
 
-from . import common, guard, shopping_combined
+from . import common, guard, shopping_combined, shopping_queue_combined
 from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .settings import _web_actor, _writer
 
 MAX_CHECK = 2000                # characters of a check's text in a request
-_DECK_SOURCE = re.compile(r"magic/(?:people/([a-z0-9-]+)/)?decks/([a-z]+)/([a-z0-9-]+)\.md")
 
 
 def shopping_overview():
@@ -222,20 +220,19 @@ def _compact_decks(summaries, *, colors=True):
 
 
 def _link_decks(queue, summaries):
-    """Each queued card's "deck": the home deck its source names (magic/decks/<kind>/<slug>.md, a
-    deck's old path), else the one whose title its "for" names, else None."""
+    """Link a visible single-deck request by its ID, or by title when there is no explicit link."""
+    inv = inventory.current()
     summaries = [item for item in summaries if guard.sees_deck(item)]
     by_id = {s["id"]: s for s in summaries}
     by_title = {}
     for s in summaries:
         by_title.setdefault((s.get("title") or "").casefold(), s)
     for row in queue:
-        found = None
-        match = _DECK_SOURCE.fullmatch(row.get("source") or "")
-        if match and not match.group(1):
-            found = by_id.get(inventory.resolve_deck_id(f"{match.group(2)}/{match.group(3)}"))
-        if found is None:
+        linked = shopping_queue_combined.linked_deck_ids(inv, row.get("source") or "", row.get("notes") or "")
+        if linked is None:
             found = by_title.get((row.get("for") or "").strip().casefold())
+        else:
+            found = by_id.get(next(iter(linked))) if len(linked) == 1 else None
         row["deck"] = {"id": found["id"], "title": found["title"]} if found else None
         if found is not None and found.get("colors") is not None:
             row["deck"]["colors"] = list(found["colors"])

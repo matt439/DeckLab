@@ -112,6 +112,30 @@ class CompareTests(EngineCase):
 
 class NotesTests(EngineCase):
 
+    def test_legacy_sample_rebuild_keeps_only_recorded_matchups_in_its_archive(self):
+        opponent_id = IDS[0]
+        sample = dict(self.sample, decks=[opponent_id], size=1)
+        self.samples[sample["id"]] = sample
+        original = self.games(self.alpha, opponent_id, 12, 0.5, eng=OLD)
+        field._append_note(self.alpha, self.gauntlet_dir,
+                           {"sample": sample["id"], "deck": {"id": self.alpha["id"], "version": "target"},
+                            "when": "2026-11-02", "played": 12, "per_opponent": {original["key"]: 12}})
+        changed = dict(CATALOGUE["decks"][0], card_sha="e" * 64, cards={"Main": [[20, "Mountain"]]})
+        rebuilt = dict(CATALOGUE, sha="b" * 64, decks=[changed, *CATALOGUE["decks"][1:]])
+        self.gfake.add_games(self.alpha, gauntlet._to_entry(changed), 40, rate=0.6)
+        current = gauntlet.view(self.alpha, sample, cat=CATALOGUE)
+        self.assertEqual((current["of"], current["games"]), (1, 12))
+        found = gauntlet.view(self.alpha, sample, cat=rebuilt)
+        self.assertEqual((found["of"], found["games"], found["opponents"]), (0, 0, []))
+        self.assertIn("could not be verified", found["notes"][0])
+        self.assertIsNone(gauntlet.older(self.alpha, sample, cat=rebuilt))
+        with mock.patch.object(inventory, "deck_lineage", return_value=(self.alpha["id"],)), \
+                mock.patch.object(inventory, "deck_revisions", return_value=[]):
+            archive = gauntlet_archive.view(gauntlet, self.alpha, "constructed", sample["id"], self.alpha["card_sha"])
+        row, = archive["opponents"]
+        self.assertEqual((row["title"], row["card_sha"], row["games"]),
+                         ("Red Burn", self.opponent(opponent_id)["card_sha"], 12))
+
     def test_custom_receipts_follow_the_recorded_deck_and_list_without_a_catalogue(self):
         sid = self.sample["id"]
         result = self.games(self.beta, IDS[1], 100, 0.4, eng=OLD)
@@ -160,6 +184,33 @@ class NotesTests(EngineCase):
             self.assertEqual(gauntlet_archive._recreated_at(GRUUL), captured[0].at.timestamp())
             captured[0] = revision(GRUUL, 3, "Old deck", op="A")
             self.assertIsNone(gauntlet_archive._recreated_at(GRUUL))
+
+    def test_archived_opponent_label_comes_from_the_saved_sample(self):
+        original = self.opponent(IDS[1])
+        result = self.games(self.alpha, original["id"], 50, 0.4, eng=OLD)
+        opponent = next(side for side in result["sides"] if side["card_sha"] != self.alpha["card_sha"])
+        newer = dict(original, id="gauntlet:forge/duels/new-blue", title="Later blue list")
+        # Another public catalogue entry reused this same saved matchup under its own identity.
+        runner._seen(opponent, newer, "2026-11-04T10:00:00")
+        self.samples[self.sample["id"]] = self.sample
+        field._append_note(self.alpha, self.gauntlet_dir, {
+            "sample": self.sample["id"], "deck": {"id": self.alpha["id"], "version": "target"},
+            "when": "2026-11-02T10:00:00", "played": 50, "per_opponent": {result["key"]: 50},
+        })
+        with mock.patch.object(inventory, "deck_lineage", return_value=(self.alpha["id"],)), \
+             mock.patch.object(inventory, "deck_revisions", return_value=[]), \
+             mock.patch.object(gauntlet, "catalogue", side_effect=AssertionError("catalogue read")):
+            def archived():
+                rows = gauntlet_archive.view(gauntlet, self.alpha, "constructed", self.sample["id"], self.alpha["card_sha"])
+                self.assertEqual(rows["unavailable"], 0)
+                return rows["opponents"][0]
+
+            row = archived()
+            self.assertEqual((row["title"], row["games"], row["card_sha"]),
+                             (original["title"], 50, original["card_sha"]))
+            # Run notes and the frozen list still prove the matchup if its old label is absent.
+            opponent["seen_as"] = opponent["seen_as"][-1:]
+            self.assertEqual(archived()["title"], "Outside opponent")
 
     def test_newest_runs_first_within_the_limit_and_this_space_only(self):
         self.note(self.alpha, ["k1", "k2"])

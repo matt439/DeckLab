@@ -44,6 +44,8 @@ function answersPanel(found, rolePool = null) {
     panel.append(el("p", { class: "note note-warn answers-gaps", text: `No answer to: ${found.gaps.join(", ")}.` }));
     if (rolePool) panel.append(el("button", { type: "button", class: "btn", text: "Find cards by role in the collection",
       onclick: () => {
+        const section = rolePool.closest(".analysis-detail");
+        if (section) section.open = true;
         rolePool.open = true;
         rolePool.querySelector("summary").focus();
       } }));

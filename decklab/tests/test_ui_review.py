@@ -71,6 +71,54 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST','https://example.com/api/collection/save'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST',review.origin+'/api/collection/bulk'), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.evaluation_requests,1);
+  assert.deepEqual(await request('POST',review.origin+'/api/deck/box-repair'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/storage-map'), [['abort','blockedbyclient']]);
+  review.suite='packing-checklist';
+  assert.deepEqual(await request('POST',review.origin+'/api/deck/box-repair'), [['continue']]);
+  assert.deepEqual(await request('POST','https://example.com/api/deck/box-repair'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/storage-map'), [['continue']]);
+  assert.deepEqual(await request('POST','https://example.com/api/collection/storage-map'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.packing_requests,2);
+  const intakePaths=['/api/collection/scan','/api/collection/import/preview','/api/collection/import/apply'];
+  for(const path of intakePaths)
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  review.suite='first-use';
+  for(const path of intakePaths) {
+    assert.deepEqual(await request('POST',review.origin+path), [['continue']]);
+    assert.deepEqual(await request('POST','https://example.com'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','http://127.0.0.1:18644'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('PUT',review.origin+path), [['abort','blockedbyclient']]);
+  }
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/import/apply/extra'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.first_use_requests,3);
+  assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['abort','blockedbyclient']]);
+  review.suite='assembly-counters';
+  assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['continue']]);
+  assert.deepEqual(await request('POST','https://example.com/api/dice/save'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/tokens/save'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.dice_requests,1);
+  const wishlists=['/api/profiles/matt/wishlist','/api/profiles/user1/wishlist'];
+  review.suite='capture';
+  for (const path of wishlists)
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  review.suite='wishlist-checks';
+  for (const path of wishlists) {
+    assert.deepEqual(await request('POST',review.origin+path), [['continue']]);
+    assert.deepEqual(await request('PUT',review.origin+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','https://example.com'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','http://127.0.0.1:18644'+path), [['abort','blockedbyclient']]);
+  }
+  for (const path of ['/api/profiles/user2/wishlist','/api/profiles/matt/wishlist/extra','/api/decks'])
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.wishlist_requests,2);
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility'), [['abort','blockedbyclient']]);
+  review.suite='families';
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility'), [['continue']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/visibility'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('PUT','https://example.com/api/visibility'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility/preview'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.sharing_requests,1);
   assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
@@ -87,17 +135,25 @@ const {Review} = require('./decklab/ui_review/common.js');
 const assert = require('node:assert/strict');
 const {Review, argumentsFor} = require('./decklab/ui_review/common.js');
 for (const strictConsole of [false, true]) {
-  const handlers = {}, errors = [];
+  const handlers = {}, errors = [], consoleErrors = [];
   const page = {on:(name, callback) => {handlers[name] = callback;}};
-  const review = {options:{strictConsole}, safeText: value => value};
-  Review.prototype.observe.call(review, page, errors, []);
+  const review = {options:{strictConsole}, safeText: value => value, origin:'http://127.0.0.1:18643',
+    safeUrl:Review.prototype.safeUrl};
+  Review.prototype.observe.call(review, page, errors, [], {consoleErrors});
   handlers.pageerror({message:'Uncaught synthetic failure'});
   assert.deepEqual(errors, ['Uncaught synthetic failure']);
+  assert.deepEqual(consoleErrors, []);
   if (strictConsole) {
     handlers.console({type:() => 'warning', text:() => 'Warning'});
     assert.equal(errors.length, 1);
-    handlers.console({type:() => 'error', text:() => 'Synthetic resource or console failure'});
+    handlers.console({type:() => 'error', text:() => 'Synthetic resource or console failure',
+      location:() => ({url:review.origin+'/api/tokens?space=user2'})});
     assert.deepEqual(errors, ['Uncaught synthetic failure', 'Console error: Synthetic resource or console failure']);
+    assert.deepEqual(consoleErrors, [{index:1,url:'/api/tokens?space=user2',text:errors[1]}]);
+    for (const source of ['https://example.com/api/tokens?space=user2','/api/tokens?space=user2'])
+      handlers.console({type:() => 'error', text:() => 'Same diagnostic elsewhere', location:() => ({url:source})});
+    assert.deepEqual(consoleErrors.slice(1).map(entry=>entry.url), ['[external origin]','[invalid URL]']);
+    assert.equal(errors.length,4);
   } else assert.equal(handlers.console, undefined);
 }
 const args = ['--runtime','runtime','--output','output','--run-id','a'.repeat(32),'--browser','browser'];
@@ -486,6 +542,77 @@ class ReviewFixtureTests(unittest.TestCase):
             self.assertEqual(config.CONFIG_FILE, old_config)
             db.assert_not_called()
             download.assert_not_called()
+
+    def test_first_use_fixture_keeps_intake_inside_its_suite_and_collection(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        intake = ("/api/collection/scan", "/api/collection/import/preview", "/api/collection/import/apply")
+        for first_use in (False, True):
+            with self.subTest(first_use=first_use), tempfile.TemporaryDirectory() as parent:
+                runtime = self.runtime(parent)
+                with review_fixture(runtime, "unit-review-test-token", first_use=first_use) as fixture:
+                    for path in intake:
+                        # A 400 from the normal endpoint proves the intake allowlist delegated to it.
+                        actual = self.request(fixture, path, method="POST", payload={"profile": "matt"},
+                                              status=400 if first_use else 403)
+                        if first_use:
+                            self.assertIn("The request needs", actual["error"])
+                            denied = self.request(fixture, path, method="POST",
+                                                  payload={"profile": "matt", "space": "user2"}, status=403)
+                            self.assertEqual(denied["error"], "That collection isn't public.")
+                        self.request(fixture, path, method="PUT", payload={}, status=403)
+                    self.request(fixture, "/api/collection/save", method="POST", payload={}, status=403)
+
+    def test_sharing_fixture_delegates_only_the_visibility_put(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for sharing_review in (False, True):
+            with self.subTest(sharing_review=sharing_review), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token", sharing_review=sharing_review) as fixture:
+                    self.request(fixture, "/api/visibility", method="PUT", payload={}, status=400 if sharing_review else 403)
+                    self.request(fixture, "/api/visibility", method="POST", payload={}, status=403)
+                    self.request(fixture, "/api/visibility/preview", method="PUT", payload={}, status=403)
+
+    def test_counter_kit_fixture_delegates_only_the_dice_write(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for counter_kit in (False, True):
+            with self.subTest(counter_kit=counter_kit), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token", counter_kit=counter_kit) as fixture:
+                    self.request(fixture, "/api/dice/save", method="POST", payload={"profile": "matt"},
+                                 status=400 if counter_kit else 403)
+                    self.request(fixture, "/api/dice/save", method="PUT", payload={}, status=403)
+                    self.request(fixture, "/api/tokens/save", method="POST", payload={}, status=403)
+                    if counter_kit:
+                        self.assertEqual(self.request(fixture, "/api/dice")["space"], "home")
+                        self.request(fixture, "/api/dice/save", method="POST",
+                                     payload={"profile": "matt", "space": "user2"}, status=403)
+
+    def test_wishlist_fixture_limits_writes_and_keeps_normal_profile_permissions(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for wishlist_checks in (False, True):
+            with self.subTest(wishlist_checks=wishlist_checks), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token",
+                                    wishlist_checks=wishlist_checks) as fixture:
+                    login = Path(fixture.ready["profile_control"])
+                    for owner, other in (("matt", "user1"), ("user1", "matt")):
+                        login.write_text(owner, encoding="utf-8")
+                        own = f"/api/profiles/{owner}/wishlist"
+                        foreign = f"/api/profiles/{other}/wishlist"
+                        body = {"profile": owner, "action": "add", "name": "Opt", "notes": f"{owner} fixture note"}
+                        self.request(fixture, foreign, method="POST", payload=body, status=403)
+                        self.request(fixture, own, method="PUT", payload=body, status=403)
+                        self.request(fixture, own + "/extra", method="POST", payload=body, status=403)
+                        self.request(fixture, foreign, status=403)
+                        self.request(fixture, own, method="POST", payload=body, status=200 if wishlist_checks else 403)
+                        entries = self.request(fixture, own)["entries"]
+                        self.assertEqual([row["notes"] for row in entries if row["name"] == "Opt"],
+                                         [body["notes"]] if wishlist_checks else [])
+                    login.write_text("user2", encoding="utf-8")
+                    self.request(fixture, "/api/profiles/user2/wishlist", method="POST",
+                                 payload={"profile": "user2", "action": "add", "name": "Opt"}, status=403)
+                    self.assertEqual(self.request(fixture, "/api/profiles/user2/wishlist")["entries"], [])
 
     def test_controlled_adapter_states_and_profile_stay_synthetic(self):
         from decklab.ui_review.fixture import HOME_TEST, MEMBER_TEST, review_fixture

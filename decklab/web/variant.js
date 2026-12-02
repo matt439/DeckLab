@@ -140,6 +140,10 @@ function vtLive(data) { return Boolean(data && VT_LIVE.includes(data.status)); }
 function vtDraw(page, data, focusPage = true) {
   if (page.token !== routeToken || !page.host || !page.host.isConnected) return;
   if (Object.hasOwn(page, "profile") && page.profile !== state.profile?.id) return;
+  const focused = document.activeElement;
+  const hadFocus = page.host.contains(focused);
+  const held = hadFocus ? focused.getAttribute("data-vt-focus") : null;
+  const open = [".vt-tested-list", ".vt-how"].filter(selector => page.host.querySelector(selector)?.open);
   page.refreshSeq = (page.refreshSeq || 0) + 1;
   page.data = data;
   const t = data.test || {};
@@ -151,9 +155,11 @@ function vtDraw(page, data, focusPage = true) {
   const baseId = /^[a-f0-9]{64}$/.test(base.card_sha || "") ? base.card_sha.slice(0, 8) : null;
   const changedId = /^[a-f0-9]{64}$/.test(t.variant?.card_sha || "") ? t.variant.card_sha.slice(0, 8) : null;
   const opponentList = typeof t.against === "object" && t.against?.version ? listName(t.against.version, true) : null;
+  const back = crumb(`${deckHref(base.id, "target")}&tab=analysis&part=tests`, base.title || "Deck analysis");
+  back.querySelector("a").setAttribute("data-vt-focus", "deck");
   clear(page.host);
   add(page.host, [
-    crumb(`${deckHref(base.id, "target")}&tab=analysis&part=tests`, base.title || "Deck analysis"),
+    back,
     el("h1", { class: "vt-title", text: `Your change to ${base.title || "the deck"} (${vtListWords(base.version)})` }),
     vtChips((t.variant || {}).changes),
     el("p", { class: "sub vt-by", text: ["Forge simulation · 1v1", `Against ${vtAgainst(t)}${opponentList ? ` (${opponentList})` : ""}`,
@@ -166,7 +172,21 @@ function vtDraw(page, data, focusPage = true) {
     vtLive(data) ? null : vtGroups(data, vtSpan(data)),
     vtBuyingSection(page, data),
   ]);
+  for (const selector of open) {
+    const detail = page.host.querySelector(selector);
+    if (detail) detail.open = true;
+  }
   if (focusPage) afterRender();
+  if (hadFocus) {
+    const target = held && [...page.host.querySelectorAll("[data-vt-focus]")]
+      .find(control => control.getAttribute("data-vt-focus") === held && !control.disabled);
+    if (target) target.focus({ preventScroll: true });
+    else {
+      const heading = page.host.querySelector(".vt-live h2") || page.host.querySelector(".vt-words");
+      heading?.setAttribute("tabindex", "-1");
+      heading?.focus();
+    }
+  }
   vtAnnounce(page, data);
   clearTimeout(page.timer);
   if (vtLive(data)) page.timer = setTimeout(() => vtRefresh(page, { timer: true }), POLL_MS);
@@ -185,7 +205,7 @@ async function vtRefresh(page, { timer = false } = {}) {
     const data = await api(`/api/variant?test=${page.test}`, timer ? { wakeHop: false } : {});
     if (!current()) return;
     if (page.problem) page.problem.textContent = "";
-    vtDraw(page, data, !timer || page.host.contains(document.activeElement));
+    vtDraw(page, data, !timer);
   } catch (e) {
     if (!current()) return;
     if (e.status === 403 || e.status === 404) {
@@ -432,6 +452,20 @@ function vtQueueSheet(page, data, section, row, trigger) {
   return sheet;
 }
 
+/** The card counts stored with the tested proposal. Older results may only have the change summary. */
+function vtTestedList(test) {
+  const cards = test?.variant?.cards;
+  if (!Array.isArray(cards?.Main) || !cards.Main.length) return null;
+  const sections = [["Commander", cards.Commander], ["Main deck", cards.Main]];
+  const valid = row => Array.isArray(row) && row.length === 2 && Number.isSafeInteger(row[0])
+    && row[0] > 0 && typeof row[1] === "string" && row[1].trim();
+  if (sections.some(([, rows]) => !Array.isArray(rows) || !rows.every(valid))) return null;
+  return el("details", { class: "vt-tested-list" },
+    el("summary", { text: "Tested proposed list", "data-vt-focus": "tested-list" }),
+    sections.filter(([, rows]) => rows.length).map(([title, rows]) => el("section", {},
+      el("h3", { text: title }), el("ul", {}, rows.map(([count, name]) => el("li", { text: `${count} × ${name}` }))))));
+}
+
 function vtLivePanel(page, data) {
   const job = data.job || {};
   const bar = progressBar("Games played");
@@ -468,25 +502,37 @@ function vtLivePanel(page, data) {
       vtDiffBar(live.delta, live.low, live.high, { dashed: true, span: vtSpan(data) }), vtAxis(vtSpan(data)),
       el("p", { class: "sub", text: `Live range: ${vtPoints(live.low)} to ${vtPoints(live.high)} points, wider while games are still being played` }))
       : null,
+    vtTestedList(data.test),
     mayStopRuns(job) ? el("div", { class: "actions" },
-      el("button", { type: "button", class: "btn btn-danger vt-stop", text: "Stop", onclick: () => vtStop(page) })) : null);
+      el("button", { type: "button", class: "btn btn-danger vt-stop", "data-vt-focus": "stop", disabled: page.stopBusy,
+        text: "Stop", onclick: (event) => vtStop(page, event.currentTarget) })) : null);
 }
 
-async function vtStop(page) {
-  if (page.token !== routeToken || !vtLive(page.data) || !mayStopRuns(page.data?.job)) return;
+async function vtStop(page, trigger = null) {
+  if (page.stopBusy || page.token !== routeToken || !vtLive(page.data) || !mayStopRuns(page.data?.job)
+      || (trigger && !trigger.isConnected)) return;
   const profile = state.profile?.id;
-  const answer = await ask("Stop this test?",
-    ["The games already played are kept, and the result shows them (\"Stopped early\")."],
-    [{ text: "Stop the test", kind: "danger", value: "stop" }, { text: "Keep playing", value: "keep" }]);
-  if (answer !== "stop" || page.token !== routeToken || state.profile?.id !== profile || !vtLive(page.data) ||
-      !mayStopRuns(page.data?.job)) return;
+  const handle = page.data.job?.stop_handle;
+  const current = () => page.token === routeToken && state.profile?.id === profile;
+  page.stopBusy = true;
   try {
-    const data = await apiWrite("/api/variant/stop", { test: page.test });
-    if (page.token !== routeToken || state.profile?.id !== profile) return;
+    const answer = await ask("Stop this test?",
+      ["The games already played are kept, and the result shows them (\"Stopped early\")."],
+      [{ text: "Stop the test", kind: "danger", value: "stop" }, { text: "Keep playing", value: "keep" }]);
+    if (answer !== "stop" || !current() || !vtLive(page.data) || !mayStopRuns(page.data?.job)) return;
+    if (page.data.job?.stop_handle !== handle) {
+      toast("This run changed while you were confirming. Check its current progress before stopping.");
+      return;
+    }
+    const data = await apiWrite("/api/variant/stop", { test: page.test, ...(handle ? { stop_handle: handle } : {}) });
+    if (!current()) return;
     vtDraw(page, data);
   } catch (e) {
-    if (page.token !== routeToken || state.profile?.id !== profile) return;
-    toast(e.message);
+    if (current()) toast(e.message);
+  } finally {
+    page.stopBusy = false;
+    const stop = page.host?.querySelector(".vt-stop");
+    if (stop && current() && mayStopRuns(page.data?.job)) stop.disabled = false;
   }
 }
 
@@ -494,25 +540,26 @@ function vtHowItWorks(data) {
   const t = data.test || {};
   const looks = t.looks || [];
   const last = looks[looks.length - 1];
-  const items = [el("li", { text: "Both versions get the same shuffles (Deck Lab's deck-order patch), so only games where the change mattered differ." })];
+  const items = [el("li", { text: "Forge reuses the game seeds for both lists. The paired estimate uses games with matching game numbers and starting order." })];
   if (t.outcome === "stopped") items.push(el("li", { text: "It was stopped before its next check: the result shows the games played so far." }));
   else if (last && last.decision === "not_settled") items.push(el("li", { text: `It played the most games it plays (${thousands(last.games_per_opponent)} a deck) without a clear answer.` }));
   else if (last) items.push(el("li", { text: `It stopped at a planned check (${thousands(last.games_per_opponent)} games a deck).` }));
-  const shares = (data.opponents || []).filter((o) => !o.dropped && !o.shared_evidence)
-    .map((o) => o.paired?.saved_share).filter((x) => x != null);
+  const shares = (data.opponents || []).filter(o => !o.dropped && !o.shared_evidence && o.paired?.n > 0)
+    .map(o => o.paired.saved_share).filter(Number.isFinite);
   if (shares.length) {
     const share = shares.reduce((a, b) => a + b, 0) / shares.length;
     items.push(el("li", { text: share > 0
-      ? `Pairing the games saved about ${pctShort(share)} of the games a test of two separate runs would need.`
-      : "Pairing the games saved nothing here: the change made the games go differently from the start." }));
+      ? `Pairing the games saved about ${pctShort(share)} of the games a test of two separate runs would need, on average across matchups with an estimate.`
+      : "On average, pairing left the estimated range as wide or wider across the matchups with an estimate." }));
   } else {
-    items.push(el("li", { text: "How much pairing the games saved can't be told yet." }));
+    items.push(el("li", { text: "Pairing savings are still unknown for these matchups." }));
   }
   const m = t.starter_mismatch || {};
   if (m.of && m.games > 0.01 * m.of) {
-    items.push(el("li", { class: "vt-warn", text: `The two versions didn't get the same games (${thousands(m.games)} of ${thousands(m.of)} had another starter); the comparison is weaker than it should be.` }));
+    items.push(el("li", { class: "vt-warn", text: `${thousands(m.games)} of ${thousands(m.of)} matching game numbers had different or unknown starters and were excluded.` }));
   }
-  return el("details", { class: "vt-how" }, el("summary", { text: "How this test works" }), el("ul", {}, items));
+  return el("details", { class: "vt-how" },
+    el("summary", { text: "How this test works", "data-vt-focus": "how" }), el("ul", {}, items));
 }
 
 function vtVerdictPanel(page, data) {
@@ -534,21 +581,36 @@ function vtVerdictPanel(page, data) {
       vtAxis(vtSpan(data))] : null,
     data.margin ? el("p", { class: "sub", text: `"Makes little difference" means within ${Math.round(data.margin * 100)} points of win rate` +
       (vtPopular(t) ? " against popular decks." : typeof t.against === "string" ? " against the field." : " against one deck.") }) : null,
+    vtTestedList(t),
     vtHowItWorks(data),
     el("div", { class: "actions vt-actions" },
       canMore ? el("button", { type: "button", class: "btn btn-primary", text: "Simulate more games", "data-run": true,
-        onclick: () => vtMore(page) }) : null,
-      vtMayEdit(data) ? el("button", { type: "button", class: "btn", text: "Back to the editor",
+        "data-vt-focus": "more", disabled: page.moreBusy, onclick: event => vtMore(page, event.currentTarget) }) : null,
+      vtMayEdit(data) ? el("button", { type: "button", class: "btn", text: "Back to the editor", "data-vt-focus": "edit",
         onclick: (event) => vtEditorHandoff(page, data, event.currentTarget) }) : null,
-      vtMayEdit(data) ? el("button", { type: "button", class: "btn", text: "Save this change",
+      vtMayEdit(data) && vtChangeWords(t.variant?.changes).length
+        ? el("button", { type: "button", class: "btn", text: "Review tested change in editor", "data-vt-focus": "apply",
         onclick: (event) => vtSaveChange(page, data, event.currentTarget) }) : null));
 }
 
-async function vtMore(page) {
+async function vtMore(page, trigger) {
+  if (page.moreBusy || !trigger?.isConnected || !page.host?.contains(trigger) || !runsAllowed()) return;
+  const profile = state.profile?.id;
+  const current = () => page.token === routeToken && state.profile?.id === profile;
+  page.moreBusy = true; trigger.disabled = true;
   try {
-    vtDraw(page, await apiWrite("/api/variant/more", { test: page.test }));
+    const data = await apiWrite("/api/variant/more", { test: page.test });
+    if (current()) vtDraw(page, data);
   } catch (e) {
-    toast(e.message);
+    if (current()) toast(e.message);
+  } finally {
+    page.moreBusy = false;
+    const more = page.host.querySelector('[data-vt-focus="more"]');
+    if (current() && more) {
+      delete more.dataset.runBlocked;
+      more.disabled = false;
+      syncRunControls(more);
+    }
   }
 }
 
@@ -565,7 +627,8 @@ function vtRows(data, span = vtSpan(data)) {
       const p = o.paired || {};
       const ambiguous = popular && o.title && rows.some((other) => other !== o && other.title === o.title);
       const name = ambiguous && o.id ? `${o.title} (${o.id.replace(/^gauntlet:/, "")})` : o.title || o.id || "Opponent";
-      const head = o.base_key && !popular ? el("a", { href: `#/matchup?key=${o.base_key}`, text: name }) : el("span", { text: name });
+      const head = o.base_key && !popular ? el("a", { href: `#/matchup?key=${o.base_key}`, text: name,
+        "data-vt-focus": `opponent:${o.base_key}` }) : el("span", { text: name });
       if (o.dropped) {
         return el("li", { class: "vt-row vt-row-dropped" }, el("div", { class: "vt-row-name" }, head),
           el("p", { class: "sub", text: o.dropped }));
@@ -576,8 +639,8 @@ function vtRows(data, span = vtSpan(data)) {
           el("span", { class: "vt-row-n", text: o.shared_evidence ? `${games} · shared matchup` : games })),
         vtDiffBar(p.delta, p.low, p.high, { label: `${name}: difference in win rate`, span }),
         el("p", { class: "sub", text: [
-          p.delta != null ? `${vtPoints(p.delta)} points (${vtPoints(p.low)} to ${vtPoints(p.high)})` : "No difference yet",
-          p.same != null ? `played out the same in ${pctShort(p.same)} of games` : null].filter(Boolean).join(" · ") }));
+          p.delta != null ? `${vtPoints(p.delta)} points (${vtPoints(p.low)} to ${vtPoints(p.high)})` : "No difference estimate yet",
+          p.same != null ? `same outcome and length in ${pctShort(p.same)} of pairs` : null].filter(Boolean).join(" · ") }));
     })), vtAxis(span));
 }
 
@@ -632,7 +695,7 @@ function vtDeckKind(id) {
 
 function vtMayEdit(data) { return data.may_edit === true && data.test?.base?.version !== "owned" && !!vtDeckKind(data.test?.base?.id); }
 
-/** "Save this change" prepares a local editor draft; it never saves the deck. */
+/** "Review tested change in editor" prepares a local editor draft. */
 async function vtSaveChange(page, data, trigger) { return vtEditorHandoff(page, data, trigger, true); }
 
 /** Both next actions check fresh editor permission. A late answer or Replace confirmation cannot change
@@ -651,11 +714,15 @@ async function vtEditorHandoff(page, data, trigger, apply = false) {
   const read = () => api(`/api/deck/edit?id=${encodeURIComponent(base.id)}`);
   const permitted = view => view?.id === base.id && view.kind === kind && view.editable === true
     && view.may_save === true && view.lists?.[version] != null;
+  const sameBase = view => !apply || !/^[a-f0-9]{64}$/.test(base.card_sha || "")
+    || view.forge_lists?.[version] === base.card_sha;
+  const changedList = "The current deck differs from the tested list. Open the editor to review your change.";
   page.handoffBusy = true; trigger.disabled = true;
   try {
     let view = await read();
     if (!current()) return;
     if (!permitted(view)) { toast("This deck can't be saved by you now. Reopen its page to check the available actions."); return; }
+    if (!sameBase(view)) { toast(changedList); return; }
     if (apply) {
       const previous = local.get(key);
       if (previous) {
@@ -666,12 +733,14 @@ async function vtEditorHandoff(page, data, trigger, apply = false) {
         view = await read();              // permissions or the saved list can change while the sheet is open
         if (!current()) return;
         if (!permitted(view)) { toast("This deck can't be saved by you now. Reopen its page to check the available actions."); return; }
+        if (!sameBase(view)) { toast(changedList); return; }
       }
       if (local.get(key) !== previous) { toast("Your draft changed. Open the editor to review it before replacing it."); return; }
       const lists = vtApplyChange(view.lists[version], (t.variant || {}).changes || {}, t.variant?.cards);
-      local.set(key, JSON.stringify({ v: 1, saved: Date.now(), sha256: view.sha256, starting: false,
+      const stored = local.set(key, JSON.stringify({ v: 1, saved: Date.now(), sha256: view.sha256, starting: false,
         base: { lists: view.lists[version], fields: pickFields(view.fields) },
         lists, fields: pickFields(view.fields), addSection: "Deck" }));
+      if (!stored) { toast("The tested change couldn't be kept on this device. Open the editor to make the change."); return; }
     }
     location.hash = editHref(base.id, version);
   } catch (e) {
@@ -741,19 +810,28 @@ function vtApplyChange(sections, changes, recipe = null) {
 
 // ------------------------------------------------------------------ the deck page's list
 
-/** Saved change tests and the editor entry for a deck the collector can change. */
-function variantTestsSection(data) {
+function variantTestsVisible(data) {
   const s = data && data.summary;
-  if (!s || s.read_only || !/^(?:[^/]+\/)?(?:casual|commander)\//.test(s.id)) return null;
+  return !!s && !s.read_only && /^(?:[^/]+\/)?(?:casual|commander)\//.test(s.id);
+}
+
+function variantEditLink(data) {
+  if (!variantTestsVisible(data) || !state.profile || !canEditDeck(data.summary)) return null;
+  return el("a", { class: "btn", href: editHref(data.summary.id, data.version), text: "Test a proposed change" });
+}
+
+/** Saved change tests, including paired results for earlier deck revisions. */
+function variantTestsSection(data) {
+  if (!variantTestsVisible(data)) return null;
+  const s = data.summary;
   const version = data.version === "owned" ? "owned" : "target";
   const body = el("div", { class: "vt-tests-body" }, loadingBox("Loading tests of changes…", { small: true }));
   const section = el("section", { id: "sec-tests", class: "vt-tests", "aria-labelledby": "h-tests" },
-    el("h2", { id: "h-tests", text: "Test this change" }),
-    el("p", { class: "sub", text: "Forge plays the saved list and your edit in paired 1v1 games against the standard outside opponents. Keep the same main deck size and number of commanders." }),
-    canEditDeck(s) && state.profile ? el("a", { class: "btn", href: editHref(s.id, version),
-      text: "Open proposed edit" }) : null, body);
+    el("h2", { id: "h-tests", class: "sr-only", text: "Saved change tests" }), body);
   const token = routeToken, viewer = state.profile?.id;
+  const current = () => token === routeToken && viewer === state.profile?.id && section.isConnected;
   const read = () => api(`/api/variants?id=${encodeURIComponent(s.id)}&version=${version}`).then((answer) => {
+    if (!current()) return;
     clear(body);
     const tests = answer.tests || [];
     if (!tests.length) {
@@ -762,9 +840,10 @@ function variantTestsSection(data) {
     }
     body.append(el("ul", { class: "vt-test-list" }, tests.map(test => vtTestItem(test, test.version || version))));
   }).catch((e) => {
+    if (!current()) return;
     if (e.status === 501) section.remove();
     else clear(body).append(loadFailed("The tests", e, () => {
-      if (token !== routeToken || viewer !== state.profile?.id || !section.isConnected) return;
+      if (!current()) return;
       clear(body).append(loadingBox("Loading tests of changes…", { small: true }));
       read();
     }));
@@ -894,22 +973,26 @@ function vtOpenTestSheet() {
     state.profile?.id === ed.profile;
   const kind = currentKind();
   const baseline = editorSavedForgeFingerprint(ed);
-  let estimate = null, mode = null, starting = false;
+  const proposal = sendList(ed.lists), signature = listSignature(proposal), changes = vtDraftChips(ed);
+  let estimate = null, mode = null, starting = false, unconfirmed = false;
+  sheet.beforeDismiss = () => !starting;
   const opponents = el("p", { class: "sub" });
   const howHost = el("div", { class: "vt-sheet-part" });
-  const problem = el("p", { class: "vt-error", role: "status", hidden: true });
-  add(sheet.body, [vtDraftChips(ed),
+  const problem = el("p", { class: "vt-error", role: "status", tabindex: "-1", hidden: true });
+  add(sheet.body, [changes,
     el("h3", { text: "Standard outside opponents" }), opponents,
     howHost, problem]);
-  const ready = () => baseline && !starting && estimate?.available && estimate.opponents > 0;
+  const ready = () => baseline && !starting && !unconfirmed && estimate?.available === true && estimate.opponents > 0;
   sheetActions(sheet, [{ text: "Start", kind: "primary", value: "start", onclick: start, disabled: true },
-    { text: "Cancel", onclick: () => sheet.close() }]);
+    { text: "Cancel", value: "cancel", onclick: () => sheet.dismiss() }]);
   const startButton = sheet.foot.querySelector('[data-action="start"]');
+  const cancelButton = sheet.foot.querySelector('[data-action="cancel"]');
   startButton.setAttribute("data-run", "");
   const syncStart = () => {
     if (!startButton.isConnected) return;
     delete startButton.dataset.runBlocked;
     startButton.disabled = !ready();
+    cancelButton.disabled = starting;
     syncRunControls(startButton);
   };
 
@@ -939,7 +1022,10 @@ function vtOpenTestSheet() {
     try {
       const answer = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}&against=${VT_POPULAR}`);
       if (!current()) return;
-      if (answer?.against !== VT_POPULAR) throw new Error("The PC did not confirm the standard outside opponents.");
+      if (answer?.against !== VT_POPULAR || !Number.isSafeInteger(answer.opponents) || answer.opponents < 0
+          || ((answer.available || answer.sample != null) && !/^sample:[a-f0-9]{12}$/.test(answer.sample || ""))) {
+        throw new Error("The PC did not confirm the standard outside opponents.");
+      }
       estimate = answer;
       if (answer.available && answer.opponents > 0) {
         const distinct = answer.distinct_matchups != null && answer.distinct_matchups < answer.opponents
@@ -961,26 +1047,53 @@ function vtOpenTestSheet() {
   refresh();
   async function start() {
     if (!current() || !startButton.isConnected || !ready() || !runsAllowed()) return;
+    if (editorSavedForgeFingerprint(ed) !== baseline || listSignature(ed.lists) !== signature) {
+      estimate = null;
+      showProblem("The draft changed after you opened this test. Reopen the test to review the latest draft.");
+      syncStart();
+      problem.focus();
+      return;
+    }
+    const focused = document.activeElement === startButton;
     starting = true;
     syncStart();
     showProblem(null);
     try {
-      const answer = await apiWrite("/api/variant/run", { id: ed.id, version: ed.version, list: sendList(ed.lists),
-        against: VT_POPULAR, expected_card_sha: baseline, mode: mode || estimate.default || (kind === "commander" ? "quick" : "ahead") });
-      const id = answer.test && answer.test.test;
+      const selected = estimate;
+      const answer = await apiWrite("/api/variant/run", { id: ed.id, version: ed.version, list: proposal,
+        against: VT_POPULAR, expected_card_sha: baseline, expected_sample: selected.sample,
+        mode: mode || selected.default || (kind === "commander" ? "quick" : "ahead") });
+      const id = answer?.test?.test;
+      if (!/^[a-f0-9]{64}$/.test(id || "")) throw new ApiError(0, "Missing test receipt.");
       if (typeof syncRunsPill === "function") syncRunsPill(true);     // runs-pill.js: the top bar's run activity
       if (!current()) return;
-      clear(sheet.body).append(el("p", { text: "The test has started. It goes on while you keep editing, and its page shows how it's going." }),
-        vtDraftChips(ed));
+      clear(sheet.body).append(el("p", { text: "Your test was submitted. Its page tracks progress while you keep editing." }), changes);
       sheetActions(sheet, [{ text: "Keep editing", kind: "primary", onclick: () => sheet.close() },
-        id ? { text: "See the test", onclick: () => {
+        { text: "See the test", onclick: () => {
           if (current()) { sheet.close(); location.hash = `#/variant?test=${id}`; }
-        } } : null]);
+        } }]);
     } catch (e) {
-      if (current()) showProblem(e.message);
+      unconfirmed = !Number.isInteger(e.status) || e.status < 400 || e.status >= 500;
+      if (unconfirmed && typeof syncRunsPill === "function") syncRunsPill(true);
+      if (current()) {
+        if (unconfirmed) {
+          showProblem("The PC could not confirm whether the test started. Check Active and unfinished runs before starting it again.");
+          if (typeof runActivityButton === "function") problem.append(" ", runActivityButton());
+        } else {
+          if (e.status === 409) estimate = null;
+          showProblem(e.message);
+        }
+      }
     } finally {
       starting = false;
-      if (current()) syncStart();
+      if (current()) {
+        syncStart();
+        const active = document.activeElement;
+        if (focused && (active === startButton || active === document.body || !active?.isConnected)) {
+          const focus = startButton.isConnected ? (startButton.disabled ? problem : startButton) : sheet.foot.querySelector("button");
+          focus?.focus({ preventScroll: true });
+        }
+      }
     }
   }
 }

@@ -95,7 +95,8 @@ def _card(row, fields):
 
 
 def _rows(part, fields):
-    if not isinstance(part, dict) or set(part) != {"removed", "reduced"}:
+    if not isinstance(part, dict) or set(part) != {"removed", "reduced"} \
+            or any(not isinstance(group, list) for group in part.values()):
         raise ApiError(503, UNCONFIRMED)
     removed = [_card(row, fields) for row in part["removed"]]
     reduced = []
@@ -111,7 +112,8 @@ def _rows(part, fields):
 
 def _returned(part):
     """A trade's given rows coming back: rows added again and rows going back to more copies."""
-    if not isinstance(part, dict) or set(part) != {"added", "raised"}:
+    if not isinstance(part, dict) or set(part) != {"added", "raised"} \
+            or any(not isinstance(group, list) for group in part.values()):
         raise ApiError(503, UNCONFIRMED)
     added = [_card(row, rules.FIELDS) for row in part["added"]]
     raised = []
@@ -130,10 +132,11 @@ def _returned(part):
 def _project(plan):
     if not isinstance(plan.get("label"), str) or not plan["label"].strip() or not isinstance(plan.get("expect"), str) \
             or not SHA.fullmatch(plan["expect"]) or plan.get("reason_required") is not True \
-            or type(plan.get("cards")) is not int or plan["cards"] < 0:
+            or type(plan.get("cards")) is not int or plan["cards"] < 0 \
+            or any(not isinstance(plan.get(field), list) for field in ("components", "products", "uploads")):
         raise ApiError(503, UNCONFIRMED)
     components, products = [], []
-    for item in plan.get("components") or ():
+    for item in plan["components"]:
         if not isinstance(item, dict) or set(item) != set(COMPONENT_FIELDS):
             raise ApiError(503, UNCONFIRMED)
         fixed = item["corrected"]       # rows corrected at the door going back as ordered, or None
@@ -142,11 +145,11 @@ def _project(plan):
             raise ApiError(503, UNCONFIRMED)
         components.append({field: (dict(fixed) if field == "corrected" and fixed else item[field])
                            for field in COMPONENT_FIELDS})
-    for item in plan.get("products") or ():
+    for item in plan["products"]:
         if not isinstance(item, dict) or set(item) != set(PRODUCT_FIELDS):
             raise ApiError(503, UNCONFIRMED)
         products.append({field: item[field] for field in PRODUCT_FIELDS})
-    uploads = plan.get("uploads") or []
+    uploads = plan["uploads"]
     if not all(isinstance(name, str) for name in uploads) or (plan["action"] == "import_undo") != bool(uploads) \
             or (plan["action"] == "receipt_undo") != bool(components):
         raise ApiError(503, UNCONFIRMED)
@@ -159,7 +162,7 @@ def _project(plan):
             raise ApiError(503, UNCONFIRMED)
     return {**trade, "available": True, "id": plan["change_id"], "expect": plan["expect"], "kind": "mixed", "space": plan["space"],
             "action": plan["action"], "label": plan["label"], "reason_required": True, "cards": plan["cards"],
-            "collection": _rows(plan["collection"], rules.FIELDS), "tokens": _rows(plan["tokens"], rules.TOKEN_FIELDS),
+            "collection": _rows(plan.get("collection"), rules.FIELDS), "tokens": _rows(plan.get("tokens"), rules.TOKEN_FIELDS),
             "components": components, "products": products, "uploads": list(uploads)}
 
 

@@ -28,7 +28,7 @@ SETUP = """
     const panel = vtVerdictPanel(page, data); page.host.append(panel); main.append(page.host);
     const actions = [...panel.querySelectorAll('button')];
     const back = actions.find(b => b.textContent === 'Back to the editor');
-    const save = actions.find(b => b.textContent === 'Save this change');
+    const save = actions.find(b => b.textContent === 'Review tested change in editor');
     const lists = {Deck: [{qty: 1, name: 'Shock', set: 'tst', number: '1'}, {qty: 59, name: 'Forest'}],
       Sideboard: [{qty: 1, name: 'Negate'}]};
     const view = {id, kind: vtDeckKind(id), editable: true, may_save: true, sha256: 'saved-sha', fields: {},
@@ -54,7 +54,7 @@ class VariantHandoffUiTests(unittest.TestCase):
               if (may === undefined) delete f.data.may_edit;
               const panel = vtVerdictPanel(f.page, f.data).textContent;
               assert.equal(panel.includes('Back to the editor'), may === true);
-              assert.equal(panel.includes('Save this change'), may === true);
+              assert.equal(panel.includes('Review tested change in editor'), may === true);
             }
           }
           for (const id of ['product/example', 'pairing/a+b', 'gauntlet:example', 'user2/product/example',
@@ -134,6 +134,33 @@ class VariantHandoffUiTests(unittest.TestCase):
             assert.equal(stored.size, 0); assert.equal(location.hash, originalHash); assert.equal(f.save.disabled, false);
           }
           assert.equal(writes, 0);
+        """)
+
+    def test_a_revised_saved_list_cannot_be_labelled_as_the_tested_change(self):
+        self.run_js("""
+          const f = fixture();
+          f.data.test.base.card_sha = 'a'.repeat(64);
+          // The old swap still applies mechanically. A different playable card in the list changed.
+          f.view.forge_lists = {target: 'b'.repeat(64)};
+          f.view.lists.target.Deck[1].qty -= 1;
+          f.view.lists.target.Deck.push({qty: 1, name: 'Llanowar Elves'});
+          api = async () => f.view;
+          stored.set(f.key, 'my draft');
+          await vtSaveChange(f.page, f.data, f.save);
+          assert.equal(stored.get(f.key), 'my draft'); assert.equal(prompts, 0);
+          assert.equal(location.hash, originalHash);
+          assert(notices.some(text => text.includes('tested list')));
+          await vtEditorHandoff(f.page, f.data, f.back);
+          assert.equal(location.hash, editHref(f.view.id, 'target'));
+        """)
+
+    def test_refused_browser_storage_does_not_open_an_empty_editor_draft(self):
+        self.run_js("""
+          const f = fixture(); api = async () => f.view;
+          local.set = () => false;
+          await vtSaveChange(f.page, f.data, f.save);
+          assert.equal(location.hash, originalHash); assert.equal(stored.size, 0);
+          assert(notices.some(text => text.includes('kept on this device')));
         """)
 
     def test_trading_the_command_zone_and_main_deck_keeps_both_printings(self):

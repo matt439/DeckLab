@@ -19,7 +19,10 @@ function tokensSection(data) {
   if (!t) return null;
   const section = el("section", { class: "deck-section token-part", id: "sec-tokens", "aria-labelledby": "h-tokens" },
     el("h2", { id: "h-tokens", text: "Tokens and reminders" }));
-  const edit = el("p", { class: "deck-tokens-edit" }, el("a", { href: "#/tokens", text: "Edit your tokens" }));
+  const space = data.summary?.space || (data.summary?.id ? deckSpaceOf(data.summary.id) : ownSpace());
+  const edit = el("p", { class: "deck-tokens-edit" }, el("a", { href: "#/tokens"
+    + (space !== ownSpace() ? "?space=" + encodeURIComponent(space) : ""),
+    text: canEditSpace(space) ? "Edit your tokens" : "View tokens" }));
   // Not for this viewer: a plain explanation. A failure is a notice (it came with the page: no Try again).
   if (t.unavailable || t.error) {
     section.append(t.unavailable ? el("p", { class: "sub", text: t.unavailable })
@@ -28,13 +31,13 @@ function tokensSection(data) {
   }
   const needs = t.needs || [];
   if (!needs.length) {
-    if (t.packed?.product) add(section, [deckPackedTokens(data)]);
+    if (t.packed) add(section, [deckPackedTokens(data)]);
     section.append(el("p", { class: "sub", text: "No tokens or reminders are linked to this list's cards on Scryfall." }));
   } else {
     const faces = tokFacesUsed(needs);
     // "Packed N" is worked out before merging: a merged line keeps only its first card's row.
     const packed = t.packed && !t.packed.product && !t.packed.error ? t.packed : null;
-    const merged = needs.map((n) => ({ ...mergedTokenCards(n), packed_here: tokPackedHere(n, packed) }));
+    const merged = needs.map((n) => ({ ...mergedTokenCards(n, faces), packed_here: tokPackedHere(n, packed) }));
     // E7-S23: a token the cards' text gives only to the opponent has its own group; "either" stays here.
     const theirs = merged.filter((n) => n.side === "opponent"), ours = merged.filter((n) => n.side !== "opponent");
     const main = ours.filter((n) => !n.sideboard_only), side = ours.filter((n) => n.sideboard_only);
@@ -131,10 +134,10 @@ function tokenNeed(need, faces = null, opts = {}) {
 
 /** The counters and dice a deck's cards call for (deck_tokens's "counters", lib/tokens/counters.py, E7-S24),
  * read-only and approximate: one closed disclosure whose summary lists the kinds, with a chip only when owned
- * dice and counters don't cover one. null when there are none. */
+ * dice and counters don't cover one. An incomplete estimate still gets a disclosure. */
 function tokenCountersPart(counters) {
   const needs = (counters && counters.needs) || [];
-  if (!needs.length) return null;
+  if (!needs.length && !counters?.incomplete) return null;
   const where = { player: " (on players)", die: "" };
   const usedBy = (madeBy) => {
     const names = (madeBy || []).map((m) => m.section === "Sideboard" ? `${m.name} (sideboard)` : m.name);
@@ -144,14 +147,14 @@ function tokenCountersPart(counters) {
   const uncovered = (need) => need.cover && need.cover.state === "none";
   const kinds = needs.map((need) => String(need.name || "").replace(/\s+counters?$/i, ""));
   return el("details", { class: "deck-counters deck-tokens-group" },
-    el("summary", {}, `Counters and dice: ${kinds.join(", ")}`,
+    el("summary", {}, kinds.length ? `Counters and dice: ${kinds.join(", ")}` : "Counters and dice",
       needs.some(uncovered) ? [" ", status("warn", "Not covered")] : null),
-    el("ul", { class: "token-counters" }, needs.map((need) => el("li", { class: `token-counter token-counter-${need.group}` },
+    needs.length ? el("ul", { class: "token-counters" }, needs.map((need) => el("li", { class: `token-counter token-counter-${need.group}` },
       el("b", { text: `${need.name}${where[need.group] || ""}` }),
       need.sideboard_only ? " (sideboard only)" : null,
       uncovered(need) ? [" ", diceCoverChip(need.cover)] : null,
       el("small", { class: "token-need-made", text: usedBy(need.made_by) }),
-      need.cover && need.cover.words ? el("small", { class: "token-need-cover", text: need.cover.words }) : null))),
+      need.cover && need.cover.words ? el("small", { class: "token-need-cover", text: need.cover.words }) : null))) : null,
     counters.owned && counters.owned.words ? el("p", { class: "sub dice-owned", text: counters.owned.words }) : null,
     counters.note ? el("p", { class: "sub token-note", text: counters.note }) : null);
 }
@@ -188,37 +191,64 @@ function deckPackedTokens(data, faces = null) {
     : p.written ? "Packed: no token cards." : "Packed token cards aren't recorded yet.";
   const sleeving = p.error ? [] : lines.filter((line) => line.rows.length && sides(line).length);
   const may = canEditDeck(data.summary) && (p.choices || []).length && !p.error;
-  return el("div", { class: "deck-tokens-packed" },
+  const root = el("div", { class: "deck-tokens-packed" },
     sleeving.length ? el("details", { class: "deck-tokens-packed-sides" }, el("summary", { class: "sub", text: words }),
       el("ul", { class: "token-grab" }, sleeving.map((line) => el("li", { text: `${line.text}: ${sides(line).join("; ")}` }))))
-      : el("p", { class: p.error ? "box box-warn" : "sub", text: words }),
-    may ? el("button", { type: "button", class: "btn btn-quiet", text: "Change packed token cards…",
-      onclick: () => openPackedTokens(data) }) : null);
+      : el("p", { class: p.error ? "box box-warn" : "sub", text: words }));
+  if (may) {
+    const ctx = { data, packed: p, root, profile: state.profile, token: routeToken, hash: location.hash, screen: deckScreen };
+    root.append(el("button", { type: "button", class: "btn btn-quiet", text: "Change packed token cards…",
+      onclick: () => {
+        if (deckTokenPackingOwner(ctx) && !document.querySelector("dialog[open]")) openPackedTokens(ctx);
+      } }));
+  }
+  return root;
+}
+
+function deckTokenPackingOwner(ctx) {
+  return !ctx.abandoned && ctx.profile && state.profile === ctx.profile && ctx.token === routeToken && ctx.hash === location.hash
+    && ctx.screen === deckScreen && ctx.root.isConnected && ctx.data.tokens.packed === ctx.packed
+    && canEditDeck(ctx.data.summary);
 }
 
 /** The sheet choosing a built deck's packed token cards: a count per token card it could use (at most what
  * other decks leave of it), saved as one change (POST /api/deck/token-cards). */
-function openPackedTokens(data) {
-  const p = data.tokens.packed, s = data.summary;
-  const sheet = openSheet({ title: "Packed token cards" });
+function openPackedTokens(ctx) {
+  const p = ctx.packed, s = ctx.data.summary;
+  let pending = false, reload = false;
+  const owned = () => deckTokenPackingOwner(ctx);
+  const sheet = openSheet("Packed token cards", { onClose: () => {
+    tokenPlanSheets.delete(sheet);
+    if (reload) tokenPackingAfterClose(sheet, owned, route);
+  } });
+  sheet.tokenPlanContext = ctx;
+  sheet.beforeDismiss = () => !pending;
+  tokenPlanSheets.add(sheet);
+  const here = () => !sheet.closed && owned() && [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
   const inputs = [];
   sheet.body.append(el("p", { class: "sub", text: "The token cards in this deck's box. Other decks count them as in use." }),
     el("ul", { class: "pack-plain deck-packed-choices" }, (p.choices || []).map((c) => {
       const id = `packed-${sheet.heading.id}-${c.row}`;
       const input = el("input", { id, type: "number", inputmode: "numeric", min: 0, max: c.free, step: 1,
-        value: String(Math.min(c.packed, c.free)) });
+        value: String(p.written ? c.packed : 0) });
       inputs.push([c, input]);
       const name = `${c.back ? `${c.front} / ${c.back}` : c.front}${c.set ? ` (${c.set.toUpperCase()} ${c.number})` : ""}`;
       const rest = c.free < c.quantity ? `, ${num(c.quantity - c.free)} in other decks` : "";
       return el("li", {}, el("label", { for: id, text: `${name}: ${plural(c.quantity, "card")}${rest}` }), " ", input);
     })));
-  const message = el("p", { class: "box box-crit", hidden: true });
+  const message = el("p", { class: "box box-crit", role: "alert", tabindex: "-1", hidden: true });
   sheet.body.append(message);
-  const save = () => {
+  const actions = () => sheetActions(sheet, reload
+    ? [{ text: "Close", onclick: () => sheet.dismiss() },
+      { text: "Reload deck", kind: "primary", onclick: () => { if (here() && !pending) sheet.close(); } }]
+    : [{ text: "Cancel", disabled: pending, onclick: () => sheet.dismiss() },
+      { text: pending ? "Saving…" : "Save", kind: "primary", value: "save", disabled: pending, onclick: save }]);
+  async function save(event) {
+    if (!here() || pending || reload || !event.currentTarget.isConnected || !sheet.foot.contains(event.currentTarget)) return;
     const cards = [];
     for (const [c, input] of inputs) {
-      const n = Number(input.value);
-      if (!Number.isInteger(n) || n < 0 || n > c.free) {
+      const value = String(input.value).trim(), n = Number(value);
+      if (!value || !Number.isSafeInteger(n) || !Number.isSafeInteger(c.free) || n < 0 || n > c.free) {
         message.textContent = `Choose 0 to ${c.free} for ${c.front}.`;
         message.hidden = false;
         input.focus();
@@ -226,33 +256,55 @@ function openPackedTokens(data) {
       }
       if (n) cards.push({ row: c.row, quantity: n });
     }
-    apiWrite("/api/deck/token-cards", { id: s.id, expect: p.expect, tokens_sha256: p.tokens_sha256, cards })
-      .then(() => {
-        sheet.close();
-        toast("Packed token cards saved");
-        const here = parseHash();
-        if (here.path === "deck" && addressDeckId(here.params.get("id") || "") === s.id) route();
-      })
-      .catch((e) => {
-        if (!(e instanceof ApiError)) throw e;
-        message.textContent = e.message;
-        message.hidden = false;
-      });
-  };
-  sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() },
-    { text: "Save", kind: "primary", value: "save", onclick: save }]);
+    const trigger = document.activeElement;
+    const expected = productTokenText(p.choices, cards);
+    const prior = (p.lines || []).map(line => line.text).join("; ");
+    pending = true; message.hidden = true;
+    for (const [, input] of inputs) input.disabled = true;
+    actions();
+    try {
+      const answer = await apiWrite("/api/deck/token-cards", { id: s.id, expect: p.expect, tokens_sha256: p.tokens_sha256, cards });
+      // An unchanged save may retain the original header formatting.
+      if (answer?.id !== s.id || typeof answer.saved !== "boolean" || !Number.isSafeInteger(answer.revision) || answer.revision < 0
+          || typeof answer.token_cards !== "string" || (answer.saved ? answer.token_cards !== expected : !p.written || expected !== prior)) {
+        throw new Error("The save result could not be confirmed.");
+      }
+      invalidateLibrary();
+      if (!here()) return;
+      reload = true;
+      toast(answer.saved ? "Packed token cards saved" : "Packed token cards already match");
+      sheet.close();
+    } catch (error) {
+      if (!here()) return;
+      reload = error.status !== 400;
+      if (reload) invalidateLibrary();
+      message.textContent = (error.status ? error.message : "The save result could not be confirmed.") +
+        (reload ? " Reload the deck and check what it packs before saving again." : "");
+      message.hidden = false;
+      if (document.activeElement === trigger || document.activeElement === document.body || !document.activeElement?.isConnected) {
+        message.focus();
+      }
+    } finally {
+      pending = false;
+      if (here()) {
+        if (!reload) for (const [, input] of inputs) input.disabled = false;
+        actions();
+      }
+    }
+  }
+  actions();
   return sheet;
 }
 
 /** A token need with its token cards to grab that read the same ("Dog / Beast ×1, Dog side", for two rows
  * whose printings aren't recorded) as one line with their copies added up. */
-function mergedTokenCards(need) {
+function mergedTokenCards(need, faces = null) {
   const cards = need.cards || [];
   if (cards.length < 2) return need;
   const byWords = new Map();
   for (const card of cards) {
     const key = JSON.stringify([card.front, card.back || "", card.side || "", card.verdict || "", card.why || [],
-      card.also_for || [], (card.shared || []).map((h) => h.deck || h.title)]);
+      tokSides(card, faces), card.also_for || [], (card.shared || []).map((h) => h.deck || h.title)]);
     const same = byWords.get(key);
     if (same) same.quantity = (Number(same.quantity) || 0) + (Number(card.quantity) || 0);
     else byWords.set(key, { ...card });

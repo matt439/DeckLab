@@ -274,6 +274,8 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
 .viewer-use {
   grid-area: use; justify-self: center; min-width: 0;
   margin: 0 0 var(--s-2); max-width: 40rem; padding: 0 var(--s-4);
+  max-block-size: min(25dvh, 7em); overflow: auto; overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   color: var(--on-scrim); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere;
 }
 .viewer-use.is-loading { visibility: hidden; }
@@ -321,8 +323,9 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
   padding: var(--s-2) var(--s-3); border-radius: var(--r-md);
   background: var(--badge-bg); color: var(--badge-ink); font-size: var(--fs-sm); text-align: center;
 }
-.viewer-retry { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); }
-.viewer-retry[hidden] { display: none; }
+.viewer-slide .viewer-retry { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); }
+.viewer-slide .viewer-retry[aria-disabled="true"] { cursor: progress; }
+.viewer-slide .viewer-retry[hidden] { display: none; }
 /* No picture: the card's words in its place. */
 .viewer-wordcard {
   overflow-y: auto; overscroll-behavior: contain;
@@ -366,10 +369,12 @@ dialog.viewer.show-text[open] {
 @media (hover: hover) and (pointer: fine) { .viewer-text .btn:not(.btn-primary):hover { background: var(--viewer-line); } }
 .viewer-text .btn:not(.btn-primary):active { background: var(--viewer-line); }
 .viewer-text:focus { outline: none; }
-.viewer-reference { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-4); margin: var(--s-4) 0; }
-.viewer-reference a, .viewer-copies summary { min-height: 44px; display: inline-flex; align-items: center; }
-.viewer-copies { border-top: 1px solid var(--viewer-line); margin-top: var(--s-3); }
-.viewer-copies summary { cursor: pointer; font-weight: var(--fw-semibold); }
+.viewer-reference { display: flex; flex-wrap: wrap; gap: 0 var(--s-4); padding-inline-start: var(--s-4); }
+.viewer-reference a { min-height: 44px; display: inline-flex; align-items: center; }
+.viewer-link-fold, .viewer-copies { border-top: 1px solid var(--viewer-line); margin-top: var(--s-2); }
+.viewer-link-fold > summary, .viewer-copies > summary, .viewer-rulings-fold > summary {
+  cursor: pointer; font-weight: var(--fw-semibold); line-height: var(--lh-body); padding-block: 11px; min-height: 44px;
+}
 .viewer-copies-body ul { margin: var(--s-2) 0; padding-left: var(--s-5); }
 .viewer-copies-body li { margin-bottom: var(--s-3); overflow-wrap: anywhere; }
 .viewer-copy-location { display: block; color: var(--on-scrim-2); }
@@ -396,14 +401,14 @@ dialog.viewer.show-text[open] {
 .viewer-caption { margin: 0 0 var(--s-3); color: var(--ink-2); font-size: var(--fs-sm); }
 /* The card's rulings (E1-S25): a fold under its words, each ruling's date over its text. */
 .viewer-rulings:empty { display: none; }
-.viewer-rulings { margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--viewer-line); }
-.viewer-rulings-fold > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; font-weight: var(--fw-semibold); }
+.viewer-rulings { margin-top: var(--s-3); border-top: 1px solid var(--viewer-line); }
+.viewer-rulings > .viewer-rulings-note { padding-top: var(--s-2); }
 .viewer-rulings-list { margin: var(--s-2) 0 0; padding: 0; list-style: none; }
 .viewer-ruling + .viewer-ruling { margin-top: var(--s-3); }
 .viewer-ruling-meta, .viewer-rulings-note { margin: 0; color: var(--on-scrim-2); font-size: var(--fs-sm); }
 .viewer-ruling-text { margin: var(--s-1) 0 0; }
 .viewer-rulings-fold .viewer-rulings-note { margin-top: var(--s-3); }
-/* A card's Game Changer chip and its known two-card combos (E9-S37): the rulings' fold, above the links. */
+/* A card's Game Changer chip and known two-card combos (E9-S37) follow its links. */
 .viewer-gc-slot:empty, .viewer-combos-body:empty { display: none; }
 .viewer-gc-slot { margin: var(--s-3) 0 0; }
 .viewer-combos-body { margin-top: var(--s-3); padding-top: var(--s-3); border-top: 1px solid var(--viewer-line); }

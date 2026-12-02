@@ -81,7 +81,7 @@ Scryfall's (so "+2 Mace" is fine).
 The preview is kept in IMPORTS_DIR as <profile>.json for IMPORT_TTL seconds,
 holding the upload's text, its file name and format, checked source rows and
 source-set groups before merging, the problems and basics left out, and the
-token that names it: one pending preview per profile, so a new
+collection hash the review used. The token names one pending preview per profile, so a new
 preview replaces the last (whose token then gets 410). Previews are read one
 at a time (_preview_lock): a second preview while one is being checked is
 refused at once with 429 ("another import is being checked"), rather than
@@ -277,7 +277,7 @@ def _prices(rows):
     return answer
 
 
-def _storage(space, rows, prices, *, sources=True):
+def _storage(space, rows, *, sources=True):
     """Card list allocation counts by printing (E7-S28, E7-S42). Held counts built decks and intact
     products and is null for untracked basics. For each card name, deck allocations follow Printings in box
     records first, then saved list hints, then the cheapest available printings (unpriced last).
@@ -285,8 +285,8 @@ def _storage(space, rows, prices, *, sources=True):
     A nonbasic row with no held copies has no entry. Collection sources adds visible,
     uncontested hints as listed_holders and leaves the remaining deck copies unattributed.
     The rows are already only for viewers who may see this space's inventory.
-    Error says why counts are unavailable, or is None. Without sources, callers get just the
-    allocation counts and a flag for deck warnings, without fetching any holder visibility."""
+    Error says why counts are unavailable, or is None. Without sources, return the allocation
+    counts and their uncertainty for the physical map without fetching any holder visibility."""
     answer = {"rows": {}, "error": None}
     if not rows:
         return answer
@@ -305,13 +305,15 @@ def _storage(space, rows, prices, *, sources=True):
                 by_name.setdefault(name, []).append(row)
                 capacity[key] = max(0, int(row["quantity"]))
         held, hinted, recorded = Counter(), Counter(), Counter()
+        estimated_names = set()
         for deck in p.in_use:
             held.update(deck.cards)
+            if not sources and deck.provisional:
+                estimated_names.update(deck.cards)
             # A Printings in box record says where a card's copies are; its saved list's hints don't.
             exact = {key[0] for key, copies in deck.recorded.items() if copies > 0}
             recorded.update(deck.recorded)
             hinted.update({key: copies for key, copies in deck.printings.items() if key[0] not in exact})
-        aud = {k: v["aud"] for k, v in prices["rows"].items()}
         for name, named in by_name.items():
             left = held[name]
             if not left:
@@ -327,14 +329,27 @@ def _storage(space, rows, prices, *, sources=True):
                         left -= take
                         if source is recorded:
                             exact[key] = take
+            if not sources and name not in estimated_names:
+                # Saved list hints choose where to display held copies. Only a box record
+                # can rule out other printings when distributing those copies.
+                slots = [capacity[key] - exact.get(key, 0) for key in map(_picture_key, named)]
+                unrecorded = held[name] - sum(exact.values())
+                if sum(slot > 0 for slot in slots) > 1 and 0 < unrecorded < sum(slots):
+                    estimated_names.add(name)
             room = [r for r in named if capacity[_picture_key(r)] > given.get(_picture_key(r), 0)]
             spare = sum(capacity[_picture_key(r)] - given.get(_picture_key(r), 0) for r in room)
             # A guess only when there's a choice: more rows with room, and fewer copies to place than room.
             choice = len(room) > 1 and left < spare
             guessed = set()
-            # Cheapest first; an unpriced row isn't known to be cheap, so it comes after the priced ones.
-            for row in sorted(room, key=lambda r: (aud.get(_picture_key(r)) is None, aud.get(_picture_key(r), 0),
-                                                   rules.sort_key(r))):
+            if left and choice:
+                # Use local source prices so currency conversion and rounding can't change
+                # which printing is estimated to be in storage. Unpriced printings go last.
+                def price_rank(row):
+                    usd = cards.printing_usd(row["set"], row["collector_number"], row["finish"])
+                    return (usd is None, usd or 0, rules.sort_key(row))
+
+                room.sort(key=price_rank)
+            for row in room:
                 if not left:
                     break
                 key = _picture_key(row)
@@ -351,7 +366,7 @@ def _storage(space, rows, prices, *, sources=True):
         return {"rows": {}, "error": "The copies in decks couldn't be worked out"
                 + ("." if space == spaces.HOME and not guard.sees_home_records() else f": {_public(error)}")}
     if not sources:
-        return {**answer, "estimate": bool(p.warning_decks)}
+        return {**answer, "estimate": bool(p.warning_decks), "estimated_names": estimated_names}
     from .collection_sources import VISIBILITY_READ_ERRORS, annotate, anonymous
     try:
         sees, records = guard.deck_reader(), guard.sees_home_records()
@@ -364,7 +379,7 @@ def _extras(space, shown):
     """The rows' prices, locations and current storage counts for this collection."""
     from . import collection_locations as places
     prices = _prices(shown)
-    storage = _storage(space, shown, prices)
+    storage = _storage(space, shown)
     setup = places.setup_view(space)        # the space's storage setup (E8-S25), read once
     box = places.storage_box(space, shown, storage, _picture_key, setup)
     locations = places.locations(space, _picture_key)
@@ -372,7 +387,7 @@ def _extras(space, shown):
             "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations)}
 
 
-def _stale(space, *, message=None):
+def _stale(space, *, message=None, repreview_required=False):
     """A 409 with the current rows, pictures, locations and their filing order from one snapshot."""
     with common.state_errors():
         fresh = inventory.backend().load()
@@ -380,7 +395,8 @@ def _stale(space, *, message=None):
         rows, now = _view(fresh.collection(space))
         shown = _rows_json(rows)
         return ApiError(409, message or ops.STALE.format(title=_title(space)), sha256=now, rows=shown,
-                        pictures=_pictures(shown), **_extras(space, shown))
+                        pictures=_pictures(shown), **_extras(space, shown),
+                        **({"repreview_required": True} if repreview_required else {}))
 
 
 def _request_sha(value):
@@ -409,7 +425,7 @@ def _apply(space, op, actor, reason=None, expected_revision=None, message=None, 
     except ops.RepeatsChanged as e:
         raise ApiError(409, str(e), repreview_required=True) from None
     except ops.Stale:
-        raise _stale(space) from None
+        raise _stale(space, repreview_required=op.kind == "collection.import") from None
     except ops.Missing as e:
         rows, now = _read(space, fresh=True)
         raise ApiError(409, str(e), sha256=now, rows=_rows_json(rows)) from None
@@ -472,7 +488,19 @@ def download_view(space=None):
 
 def _card_printings(exact):
     card = cards.card(exact)
-    return card["printings"] if card else []
+    if not card:
+        return []
+    found = list(card["printings"])
+    # Different rules under the same name (e.g. Very Cryptic Command) still
+    # make distinct physical printings when deciding whether a number is needed.
+    for variant in cards._get().data["variants"].values():
+        if variant["name"] == exact:
+            found.extend(variant["printings"])
+    return found
+
+
+def _set_name_matches(wanted, qualified, code, label):
+    return wanted == label or (qualified and qualified[2] == code and (not label or qualified[1] == label))
 
 
 def match(row, set_name=None):
@@ -483,22 +511,35 @@ def match(row, set_name=None):
     row = dict(row)
     exact = cards.resolve(row["name"]) if row["name"] else None
     number, set_code = row["collector_number"], row["set"]
-    if set_code and number:
-        p = cards.printing(set_code, number)
-        if p is not None and cards.printing_card(set_code, number) is not None:
+    wanted = (set_name or "").strip().casefold()
+    # TCGplayer appends the set code to some labels, e.g. "Magic 2011 (M11)".
+    qualified = re.fullmatch(r"(.+?)\s+\(([a-z0-9]{2,8})\)", wanted)
+    code = set_code or (qualified[2] if qualified else "")
+    if code and number:
+        p = cards.printing(code, number)
+        if p is not None and cards.printing_card(code, number) is not None:
             printed = cards.resolve(p["name"])
-            if printed == exact:
-                row["name"] = printed
+            if printed and printed == exact:
+                if qualified and not _set_name_matches(wanted, qualified, code, (p.get("set_name") or "").casefold()):
+                    return row, f"printing unknown: check the supplied set name for {exact}"
+                row["name"], row["set"] = printed, code
                 return row, _printing_problem(p, row)
     if exact is None:
         return row, f"Scryfall has no card named {row['name']!r}" if row["name"] else "No card name"
     row["name"] = exact
     found = _card_printings(exact)
-    if not set_code and set_name:
-        wanted = set_name.strip().lower()
-        codes = _unique(s for s, n in found
-                        if ((cards.printing(s, n) or {}).get("set_name") or "").lower() == wanted)
-        set_code = row["set"] = codes[0] if len(codes) == 1 else ""
+    if wanted and (not set_code or qualified):
+        named = [(s, n, ((cards.printing(s, n) or {}).get("set_name") or "").casefold())
+                 for s, n in found if not set_code or s == set_code]
+        matches = [(s, n) for s, n, label in named if _set_name_matches(wanted, qualified, s, label)]
+        codes = _unique(s for s, _ in matches)
+        if len(codes) > 1 and number:
+            codes = _unique(s for s, n in matches if n == number)
+        if len(codes) == 1:
+            set_code = row["set"] = codes[0]
+        elif qualified or matches or any(n == number and label for _, n, label in named):
+            # Only an older index with missing set names may fall back to the number.
+            return row, f"printing unknown: check the supplied set name for {exact}"
     if not set_code and number:
         # No set to go by: the one printing with that collector number, if only one has it.
         codes = _unique(s for s, n in found if n == number)
@@ -508,9 +549,9 @@ def match(row, set_name=None):
         return row, (f"printing unknown: {set_code.upper()} {number} isn't a printing of {exact}"
                      if in_set or not found else
                      f"printing unknown: {exact} wasn't printed in {set_code.upper()} with number {number}")
-    if len(in_set) == 1:
-        row["collector_number"] = in_set[0]
-        return row, _printing_problem(cards.printing(set_code, in_set[0]), row)
+    if number in in_set or len(in_set) == 1:
+        row["collector_number"] = number or in_set[0]
+        return row, _printing_problem(cards.printing(set_code, row["collector_number"]), row)
     if in_set:
         return row, f"printing unknown: {set_code.upper()} has {len(in_set)} printings of {exact}; give its number"
     where = f"in {set_code.upper()}" if set_code else "without a set"
@@ -621,7 +662,8 @@ def save_card(body):
     row as the page loaded it), "reason"? (up to 200 characters, for the
     audit trail), "confirm_in_use"? (the token returned with an in-use warning),
     "location"? (add, edit: the row's storage location, "" clears it; left out,
-    an edit keeps it: collection_locations.location_input, E8-S22)}.
+    an edit keeps it), "expected_location"? (an edit's reviewed location when changing
+    it, with "" for no location)}.
 
     With the card index ready, the name must be a card's exact Scryfall name
     (fixed to its spelling) and set and number one of its paper printings in
@@ -635,7 +677,7 @@ def save_card(body):
     Returns {ok, sha256, rows (the whole new list), pictures (_pictures of
     the row saved, for its thumbnail), prices and storage (_extras, of the whole list), merged}.
     Only an add also returns added {rows, cards} and informational filing advice for its actual added copies; 409 {error,
-    sha256, rows} when the file has changed since sha256."""
+    sha256, rows} when the file has changed since sha256 or the reviewed location has changed."""
     data = _parse_body(body, MAX_SAVE_BODY)
     profile = _writer(data)
     space = space_param(data.get("space"))
@@ -645,7 +687,8 @@ def save_card(body):
         raise ApiError(400, "action must be add, edit or remove")
     required = {"add": ("row",), "edit": ("row", "original"), "remove": ("original",)}[action]
     # A remove may send the row too (the page does); only original names it.
-    _keys(data, ("profile", "action", "sha256", *required), ("space", "reason", "row", "confirm_in_use", "location"))
+    _keys(data, ("profile", "action", "sha256", *required),
+          ("space", "reason", "row", "confirm_in_use", "location", "expected_location"))
     sha = _request_sha(data["sha256"])
     row = _row_input(data["row"]) if "row" in data and action != "remove" else None
     original = _key_input(data["original"]) if "original" in data else None
@@ -656,15 +699,21 @@ def save_card(body):
     confirmation = data.get("confirm_in_use")
     if confirmation is not None and (not isinstance(confirmation, str) or not common._SHA_RE.fullmatch(confirmation)):
         raise ApiError(400, "confirm_in_use must be the warning's 64-character review token")
-    if row is not None and _ready() and not rules.ordinary_basic(row):     # basics: the operation's
+    # An add can let the inventory refuse untracked ordinary basics. An edit would store the row.
+    if row is not None and _ready() and (action == "edit" or not rules.ordinary_basic(row)):
         row, problem = match(row)
         if problem:
             raise ApiError(400, f"The card can't be saved: {problem}")
     params = {"space": space, "sha256": sha, "whose": _whose(space)}
+    if "expected_location" in data and (action != "edit" or not all(
+            isinstance(data.get(key), str) for key in ("location", "expected_location"))):
+        raise ApiError(400, "expected_location must be text and accompany an edit to the storage location")
     if action != "remove" and "location" in data:
         from .collection_locations import location_input
         with common.state_errors():
             location = location_input(data["location"])
+            if "expected_location" in data:
+                params["expected_location"] = location_input(data["expected_location"])
         if location is not None:
             params["location"] = location
     if row is not None:
@@ -842,17 +891,21 @@ def import_preview(body):
     if not _preview_lock.acquire(blocking=False):
         raise ApiError(429, "Another import is being checked right now; try again in a moment.")
     try:
-        existing, sha = _read(space)
+        with common.state_errors():
+            snapshot = inventory.current()
+        if snapshot.stale:
+            raise ApiError(503, common.DATABASE_DOWN, reason="database")
+        existing, sha = _view(snapshot.collection(space))
         review = read_review(text, {rules.ident(r) for r in existing})
         fmt, rows, problems, dropped = (review[k] for k in ("format", "rows", "problems", "dropped_basics"))
         good = [r for r in rows if not r["problem"]]
-        repeats = ops.repeat_imports(inventory.current(), space, [(filename, text)])
+        repeats = ops.repeat_imports(snapshot, space, [(filename, text)])
         token = secrets.token_hex(16)
         _prune_previews()
         # Retain unmerged contributions so leaving out a source set never removes another
         # group's copies merely because matching gave them the same final printing identity.
         record = {"version": 4, "token": token, "space": space, "profile": profile["id"], "filename": filename,
-                  "text": text, "format": fmt, "good": [{k: r[k] for k in FIELDS} for r in good],
+                  "text": text, "format": fmt, "sha256": sha, "good": [{k: r[k] for k in FIELDS} for r in good],
                   "problems": problems, "dropped_basics": dropped, "repeat_imports": repeats,
                   "source_rows": review["source_rows"], "groups": review["groups"]}
         try:
@@ -876,7 +929,6 @@ def _load_preview(token, space, profile):
                          "upload the file again.")
     try:
         if time.time() - path.stat().st_mtime > IMPORT_TTL:
-            path.unlink(missing_ok=True)
             raise FileNotFoundError(token)
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -887,6 +939,22 @@ def _load_preview(token, space, profile):
     if record.get("space") != space or record.get("profile") != profile["id"]:
         raise ApiError(400, "That preview is for another collection or person; upload the file again.")
     return path, record
+
+
+def _discard_applied_preview(token, space, profile):
+    # A preview replacing this one may be in progress. The old token's reviewed
+    # collection and repeat evidence already prevent a second write.
+    if not _preview_lock.acquire(blocking=False):
+        return
+    try:
+        path, _ = _load_preview(token, space, profile)
+        path.unlink(missing_ok=True)
+    except ApiError:
+        pass
+    except OSError:
+        common._log("A saved collection import preview could not be removed.")
+    finally:
+        _preview_lock.release()
 
 
 def _selected_import(record, value):
@@ -938,7 +1006,10 @@ def import_apply(body):
     _keys(data, ("profile", "token", "sha256"), ("space", "skip_problems", "skip_groups"))
     sha = _request_sha(data["sha256"])
     skip = common._flag(data, "skip_problems")
-    preview_path, record = _load_preview(data["token"], space, profile)
+    token = data["token"]
+    _, record = _load_preview(token, space, profile)
+    if record.get("sha256") != sha:
+        raise ApiError(409, "Review the file again against the current collection before importing.", repreview_required=True)
     problems = record["problems"]
     if "skip_groups" in data:
         if "skip_problems" in data:
@@ -952,7 +1023,7 @@ def import_apply(body):
             raise ApiError(400, "There's nothing to import after leaving out those source sets.")
         raise ApiError(400, "There's nothing to import: every row has a problem or is an ordinary basic land.")
     answer = merge_upload(space, profile, sha, record, filing=True)
-    preview_path.unlink(missing_ok=True)
+    _discard_applied_preview(token, space, profile)
     return answer
 
 
@@ -980,10 +1051,14 @@ def merge_upload(space, profile, sha, record, message=None, filing=False):
     counts = summary.counts
     shown = _rows_json(rows)
     with inventory.pinned(result) if filing else contextlib.nullcontext():
-        answer = {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown),
+        answer = {"ok": True, "sha256": now, "rows": shown,
                   "added": {"rows": counts["added_rows"], "cards": counts["cards"]}, "skipped": len(problems),
                   "raw": summary.extra["raw"][0],
                   **({"excluded_groups": record["excluded_groups"]} if "excluded_groups" in record else {})}
+        try:
+            answer.update(_extras(space, shown))
+        except Exception:       # optional metadata must never hide a committed import
+            common._log("Saved collection import details could not be calculated.")
         if filing:
             facts = summary.extra.get("added_printings")
             try:

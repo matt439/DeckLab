@@ -6,7 +6,7 @@ from unittest import mock
 from decklab.lib import access, decks, inventory, pool
 from decklab.lib.api import box_repair
 from decklab.lib.api.common import ApiError
-from decklab.lib.decks import assembled, boxcheck, standins
+from decklab.lib.decks import assembled, boxcheck, printings, standins
 from decklab.lib.inventory import files
 from decklab.tests import test_pool as pool_fixture
 from decklab.tests.test_box_check_api import ELF, MYSTIC, POISON, WHEN, BoxCheckCase
@@ -105,6 +105,54 @@ class BoxRepairApiTests(BoxRepairCase):
         lines = [line for line in assembled.get(self.parsed())["sections"]["Deck"] if line.name == ELF]
         self.assertEqual([(line.quantity, line.set) for line in lines], [(3, "fdn")])
 
+    def test_name_only_shortage_keeps_only_certain_printing_counts(self):
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 3), (ELF, "m19", "314", "foil", 1),
+                       (MYSTIC, "cmm", "648", "nonfoil", 2))
+        deck = self.parsed()
+        fdn = printings.PrintingLine(1, ELF, "fdn", "227")
+        mystic = printings.PrintingLine(2, MYSTIC, "cmm", "648")
+        printings.set_printings(deck, [printings.PrintingLine(1, ELF, "m19", "314", "foil"),
+                                       fdn, fdn, fdn, mystic])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        preview = self.repair(body)
+        self.assertEqual(len(printings.printings(self.parsed())), 5)
+        self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+        self.assertEqual(printings.merged(printings.printings(self.parsed())),
+                         [printings.PrintingLine(2, ELF, "fdn", "227"), mystic])
+        self.assertEqual(preview["printings_to_check"], [ELF])
+        self.assertEqual(self.held()[ELF], 3)
+
+    def test_name_only_shortage_cannot_certify_the_last_partially_recorded_printing(self):
+        deck = self.parsed()
+        printings.set_printings(deck, [printings.PrintingLine(1, ELF, "fdn", "227")])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        preview = self.repair(body)
+        self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+        self.assertEqual(printings.printings(self.parsed()), [])
+
+    def test_preview_identifies_a_stale_printing_that_blocks_the_correction(self):
+        deck = self.parsed()
+        elf = printings.PrintingLine(1, ELF, "fdn", "227")
+        stale = printings.PrintingLine(1, MYSTIC, "m14", "169")
+        printings.set_printings(deck, [elf, stale])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        error = self.refused_repair(400, body)
+        self.assertIn("M14 169", error.message)
+        self.assertIn("Review Printings in box", error.message)
+        self.assertEqual(printings.printings(self.parsed()), [elf, stale])
+        self.assertEqual(self.held()[ELF], 4)
+
+        printings.set_printings(deck, [elf])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        preview = self.repair(body)
+        saved = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+        self.assertTrue(saved["saved"])
+        self.assertEqual(self.held()[ELF], 3)
+
     def test_missing_stand_in_marker_is_dropped_from_the_installed_recipe(self):
         deck = self.parsed()
         assembled.install(deck, "target", deck.target)
@@ -130,6 +178,16 @@ class BoxRepairApiTests(BoxRepairCase):
         body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 5}]
         preview = self.repair(body)
         self.assertEqual([(row["name"], row["owned"], row["short"]) for row in preview["held"]], [(POISON, 3, 2)])
+
+    def test_cached_inventory_does_not_certify_a_corrected_box_shortfall(self):
+        body = self.payload()
+        body["extras"] = [{"section": "Deck", "name": POISON, "quantity": 1}]
+        snapshot = self.inventory.load().replace(stale="Fixture database unavailable")
+        with inventory.pinned(snapshot):
+            preview = self.repair(body)
+        self.assertTrue(preview["pool_unknown"])
+        self.assertEqual(preview["held"], [{"name": POISON, "quantity": 1, "owned": None,
+                                            "elsewhere": None, "short": None}])
 
     def test_freeing_copies_preserves_the_other_decks_recorded_table(self):
         self.deck("b", "B", "building", f"Deck\n4 {MYSTIC}\n",

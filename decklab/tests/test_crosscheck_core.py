@@ -136,6 +136,7 @@ class CrosscheckCoreTests(unittest.TestCase):
         def play(name, request, identity, folder, tick):
             data = response(request, name)
             state = ("completed", "timeout", "completed", "failed")[request["game_number"] - 1]
+            data["status"] = state
             data["games"][0].update(status=state, winner="draw" if request["game_number"] == 3 else
                                      "subject" if state == "completed" else None)
             game, coverage = adapters.validate_response(data, name, request, identity)
@@ -190,6 +191,34 @@ class CrosscheckCoreTests(unittest.TestCase):
             self.assertEqual(receipt["status"], "partial")
             self.assertEqual(receipt["engines"]["forge"]["reason_code"], "engine_changed")
 
+    def test_unreadable_engine_during_a_game_leaves_the_other_engine_running(self):
+        for phase in ("starting", "confirming"):
+            with self.subTest(phase=phase), tempfile.TemporaryDirectory() as folder:
+                forge_reads = 0
+
+                def read_engine(name):
+                    nonlocal forge_reads
+                    if name == "forge":
+                        forge_reads += 1
+                        if forge_reads == (2 if phase == "starting" else 3):
+                            raise PermissionError("fixture engine lookup")
+                    return {**details(name), "command": [name]}
+
+                def execute(command, request, folder, timeout, tick):
+                    name, = command
+                    data = response(request, name)
+                    return data, model.digest(data)
+
+                with mock.patch.object(adapters, "details", side_effect=read_engine), \
+                        mock.patch.object(adapters, "_execute", side_effect=execute), \
+                        mock.patch.object(adapters, "_slot", return_value=contextlib.nullcontext()):
+                    receipt = crosscheck.run(self.plan(games=1), results_dir=folder)
+                self.assertEqual(receipt["status"], "partial")
+                forge = crosscheck.view(receipt)["engines"]["forge"]
+                self.assertEqual(forge["reason_code"], "bridge_unavailable")
+                self.assertEqual(forge["baseline"]["completed"], 0)
+                self.assertEqual(receipt["engines"]["xmage"]["status"], "complete")
+
     def test_job_stop_preserves_completed_games_and_attaches_receipt_id(self):
         def progress(done, total, detail):
             if done == 1:
@@ -201,6 +230,45 @@ class CrosscheckCoreTests(unittest.TestCase):
             self.assertEqual(receipt["status"], "cancelled")
             self.assertEqual(len(receipt["engines"]["forge"]["games"]), 1)
             self.assertEqual(crosscheck.view(receipt)["engines"]["forge"]["baseline"]["completed"], 1)
+
+    def test_stop_does_not_relabel_an_engine_that_already_stopped_attempting_games(self):
+        def progress(done, total, detail):
+            if detail["engine"] == "xmage":
+                raise jobs.Stopped()
+
+        for state in ("unavailable", "partial", "complete"):
+            with self.subTest(state=state), tempfile.TemporaryDirectory() as folder:
+                def available(name):
+                    if name == "forge" and state == "unavailable":
+                        raise crosscheck.CrosscheckError("Forge stopped being ready.")
+                    return details(name)
+
+                def play(name, request, identity, folder, tick):
+                    if name == "forge" and state == "partial":
+                        raise crosscheck.CrosscheckError("process-failed")
+                    return fake_play(name, request, identity, folder, tick)
+
+                with mock.patch.object(adapters, "details", side_effect=available), \
+                        mock.patch.object(adapters, "play", side_effect=play), \
+                        self.assertRaises(jobs.Stopped) as caught:
+                    crosscheck.run(self.plan(), results_dir=folder, progress=progress)
+                engines = crosscheck.view(caught.exception.receipt_id, folder)["engines"]
+                self.assertEqual(engines["forge"]["status"], state)
+                self.assertEqual(engines["forge"]["baseline"]["cancelled"], 0)
+                self.assertEqual(engines["xmage"]["baseline"]["cancelled"], 2)
+                reason = {"unavailable": "bridge_unavailable", "partial": "process_failed", "complete": None}
+                self.assertEqual(engines["forge"]["reason_code"], reason[state])
+
+    def test_stop_after_last_game_preserves_that_engines_completed_status(self):
+        def progress(done, total, detail):
+            if done == total:
+                raise jobs.Stopped()
+
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaises(jobs.Stopped) as caught:
+                self.run_plan(self.plan(games=1), folder, progress=progress)
+            receipt = crosscheck.load(caught.exception.receipt_id, folder)
+            self.assertEqual(receipt["engines"]["xmage"]["status"], "complete")
 
     def test_explicit_stop_is_not_swallowed_as_an_adapter_failure(self):
         event = threading.Event()
@@ -233,6 +301,7 @@ class CrosscheckCoreTests(unittest.TestCase):
                 lambda r: r.update(status="fake"),
                 lambda r: r["engines"]["forge"]["games"][0].update(seed=99),
                 lambda r: r["engines"]["forge"]["games"][0].update(starting_player=True),
+                lambda r: r["engines"]["xmage"]["games"][0].update(starting_player=1),
                 lambda r: r["engines"]["forge"]["games"][0].update(request_sha256="a" * 64),
                 lambda r: r["engines"]["forge"]["games"][0].update(response_sha256=None),
                 lambda r: r.update(finished="2000-01-01T00:00:00+00:00"),
@@ -243,6 +312,18 @@ class CrosscheckCoreTests(unittest.TestCase):
                 forged["id"] = model.digest(forged)
                 with self.subTest(mutate=mutate), self.assertRaises(crosscheck.CrosscheckError):
                     store.validate_receipt(forged)
+
+    def test_missing_evidence_is_empty_but_storage_errors_are_reported(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(crosscheck.load("0" * 64, folder))
+            self.assertEqual(crosscheck.results_for(self.a["id"], results_dir=folder), [])
+            receipt = self.run_plan(self.plan(games=1), folder)
+            with mock.patch.object(store.os, "scandir", side_effect=PermissionError("fixture history")):
+                with self.assertRaises(PermissionError):
+                    crosscheck.results_for(self.a["id"], results_dir=folder)
+            with mock.patch.object(Path, "read_bytes", side_effect=PermissionError("fixture receipt")):
+                with self.assertRaises(PermissionError):
+                    crosscheck.load(receipt["id"], folder)
 
 
 class ResponseTests(unittest.TestCase):
@@ -279,10 +360,26 @@ class ResponseTests(unittest.TestCase):
         with self.assertRaises(crosscheck.CrosscheckError):
             adapters.validate_response(value, "xmage", self.request, "a" * 64)
         value["games"] = []
+        value["status"] = "unsupported"
         self.assertIsNone(adapters.validate_response(value, "xmage", self.request, "a" * 64)[0])
         value["coverage"][0]["missing"] = ["A card outside the unchanged list"]
         with self.assertRaises(crosscheck.CrosscheckError):
             adapters.validate_response(value, "xmage", self.request, "a" * 64)
+
+    def test_outer_response_must_agree_with_game_or_preflight_outcome(self):
+        for top in (None, "timeout", "failed", "unsupported", "invalid"):
+            with self.subTest(top=top), self.assertRaises(crosscheck.CrosscheckError):
+                adapters.validate_response({**self.response, "status": top}, "xmage", self.request, "a" * 64)
+        value = deepcopy(self.response)
+        value["coverage"][0].update(status="unsupported", missing=["Elite Vanguard"])
+        value["games"] = []
+        with self.assertRaises(crosscheck.CrosscheckError):
+            adapters.validate_response(value, "xmage", self.request, "a" * 64)
+
+    def test_coverage_role_must_be_a_deck_name(self):
+        self.response["coverage"][0]["deck_id"] = ["baseline"]
+        with self.assertRaises(crosscheck.CrosscheckError):
+            adapters.validate_response(self.response, "xmage", self.request, "a" * 64)
 
 
 class ProcessBoundaryTests(unittest.TestCase):
@@ -314,7 +411,7 @@ class ProcessBoundaryTests(unittest.TestCase):
 
 
 class ForgeMirrorTests(unittest.TestCase):
-    def _play(self, captured, role):
+    def _play(self, captured, role, *, outcome=None):
         from decklab.lib.crosscheck import processes, worker
         from decklab.lib.forge import engine, install, runner
         current = {"kind": engine.KIND_DECKLAB, "ai_sha": {"Default": "d" * 64, "Zed": "e" * 64}}
@@ -324,21 +421,25 @@ class ForgeMirrorTests(unittest.TestCase):
             called.update(kwargs)
             ordered = runner._ordered(subject, opponent, current)
             subject_side = 0 if ordered[0] is subject else 1
+            game = {"r": "win", "w": subject_side, "first": subject_side, "turns": 9, "ai_to": 0}
+            game.update(outcome or {})
             return {"sides": ordered, "engine": {"fixture": True},
-                    "batches": [{"games": [{"r": "win", "w": subject_side, "first": subject_side,
-                                             "turns": 9, "ai_to": 0}]}]}
+                    "batches": [{"games": [game]}]}
         with mock.patch.object(adapters, "details", side_effect=details), mock.patch.object(install, "script_index", return_value={}), mock.patch.object(install, "_forge_card", return_value="supported"), mock.patch.object(engine, "today", return_value=current), mock.patch.object(runner, "run", side_effect=simulated), mock.patch.object(processes, "install_inherited_group_launch", side_effect=contextlib.nullcontext):
             result = worker.run(request, model.digest(request))
-        self.assertEqual(result["games"][0]["winner"], "subject")
         self.assertEqual(result["games"][0]["starting_player"], 0)
         self.assertEqual(called["seeds"]["flip"], 1)
+        game, coverage = adapters.validate_response(result, "forge", request, details("forge")["identity"])
+        self.assertEqual(len(coverage), 2)
+        self.assertEqual(result["status"], game["status"])
+        return game
 
     def test_mirror_cards_with_different_pilots_keep_subject_winner_and_seat(self):
         a, b = entry("casual/a"), entry("casual/b")
         a["pilot"]["profile"] = "Zed"
         with mock.patch.object(crosscheck, "status", side_effect=readiness):
             captured = crosscheck.plan(a, b, games=1)
-        self._play(captured, "baseline")
+        self.assertEqual(self._play(captured, "baseline")["winner"], "subject")
 
     def test_variant_that_becomes_opponents_list_keeps_its_own_pilot_and_winner(self):
         a, b = entry("casual/a"), entry("casual/b", "Savannah Lions")
@@ -346,7 +447,20 @@ class ForgeMirrorTests(unittest.TestCase):
         with mock.patch.object(crosscheck, "status", side_effect=readiness):
             captured = crosscheck.plan(a, b, games=1, remove=["4 Elite Vanguard"], add=["4 Savannah Lions"])
         self.assertEqual(captured["decks"]["variant"]["card_sha"], captured["decks"]["opponent"]["card_sha"])
-        self._play(captured, "variant")
+        self.assertEqual(self._play(captured, "variant")["winner"], "subject")
+
+    def test_forge_reports_failed_and_timed_out_games_consistently(self):
+        a, b = entry("casual/a"), entry("casual/b")
+        a["pilot"]["profile"] = "Zed"
+        with mock.patch.object(crosscheck, "status", side_effect=readiness):
+            captured = crosscheck.plan(a, b, games=1)
+        cases = [({"r": "error", "w": None}, "failed"), ({"r": "timeout", "w": None}, "timeout"),
+                 ({"ai_to": 1}, "timeout")]
+        for outcome, status in cases:
+            with self.subTest(outcome=outcome):
+                game = self._play(captured, "baseline", outcome=outcome)
+                self.assertEqual(game["status"], status)
+                self.assertIsNone(game["winner"])
 
 
 if __name__ == "__main__":

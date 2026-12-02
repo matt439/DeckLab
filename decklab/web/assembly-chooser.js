@@ -86,8 +86,10 @@ function packChooserFocus(view, saved) {
     node.getAttribute("data-pack-control") === saved.control && node.getAttribute("data-pack-id") === saved.id && !node.disabled) : null;
   const fallback = view.chooserState.sheet?.heading || view.chooserHeading;
   if (!target) { fallback.focus(); return; }
-  for (let node = target.parentNode; node && node !== view.chooser; node = node.parentNode) {
-    if (node.tagName === "DETAILS" || node.tag === "details") node.open = true;
+  if (saved.control !== "group") {
+    for (let node = target.parentNode; node && node !== view.chooser; node = node.parentNode) {
+      if (node.tagName === "DETAILS" || node.tag === "details") node.open = true;
+    }
   }
   target.focus({ preventScroll: true });
   if (view.chooserState.wide && !view.chooserState.sheet) packChooserReveal(view, target);

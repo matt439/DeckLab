@@ -35,9 +35,12 @@ class CollectionFilingUiTests(unittest.TestCase):
     def test_grouped_apply_uses_saved_manifest_and_one_profile_bound_reload_notice(self):
         self.run_js(r"""
           const {cv, ctx, preview} = await openGrouped(); readyGroups(ctx); const calls = [], answer = reply();
+          cv.rows = null; cv.sha256 = 'unreviewed-collection';
+          api = () => assert.fail('Saving the reviewed import must use its own revision');
           apiWrite = async (path, body) => { calls.push([path, body]); return answer; };
           await applyImport(ctx, false);
-          same(calls, [['/api/collection/import/apply', {space: 'home', token: preview.token, sha256: 's1', skip_groups: ['g1', 'g3']}]]);
+          same(calls, [['/api/collection/import/apply', {space: 'home', token: preview.token,
+            sha256: preview.sha256, skip_groups: ['g1', 'g3']}]]);
           assert.equal(reloads, 1); assert(ctx.sheet.closed); assert.equal(state.colNotice.profile, 'matt');
           assert(state.colNotice.words.includes('Imported 4 cards'));
           assert(state.colNotice.words.includes('2 source set groups left out'));

@@ -11,6 +11,7 @@ import math
 
 from decklab.lib import cards, decks, inventory, pool, spaces, state
 from decklab.lib.inventory import unreadable
+from decklab.lib.stats.cardtext import type_words
 from .carddata import _require_cards
 from . import card_terms, collection_spares
 from .card_lookup import _card_json, _shown_printing
@@ -185,7 +186,9 @@ def collection_view(q=None, color=None, type=None, role=None, mv=None,
         p = pool.load_pool() if space == spaces.HOME else pool.load_pool(space)
         special, special_incoming = _special_basics(space)
         spares = None
-        if availability == "spare":
+        if availability == "spare" and inventory.pinned_stale():
+            spares = collection_spares.unavailable("Reconnect to the collection before checking spare copies.")
+        elif availability == "spare":
             try:
                 wishlist = []
                 if same_space:
@@ -270,7 +273,7 @@ def _collection(p, special, special_incoming, q, color, type, role, mv, availabi
         free = max(0, owned - held) if held is not None else None
         if card:
             roles.update(card.get("roles", []))
-            types.update(card.get("type_line", "").split(" — ")[0].split())
+            types.update(type_words(card.get("type_line", "")))
         if q.casefold() not in (name + " " + (card or {}).get("oracle_text", "")).casefold():
             continue
         if not card_terms.matches(card, terms):

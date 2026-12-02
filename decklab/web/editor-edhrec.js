@@ -1,7 +1,7 @@
 /* Deck Lab's editor: EDHREC ideas as a scope of the Add panel (E9-S07; lib/api/edhrec.py).
 
 Loaded directly after editor-cards.js, whose search shows them: a Commander deck's Add panel (a saved deck's,
-or a new one's before its first save) has an "EDHREC ideas" tick beside My collection, and while it's on the results are the commander's commonly played
+or a new one's before its first save) has an "EDHREC ideas" tick under Other card sources. It lists the commander's commonly played
 cards from EDHREC (GET /api/deck/edhrec, the deck page's answer, asked once per editor, deck revision,
 profile and draft commander), in EDHREC's order, each with its share of decks. The typed name and the colour, type and mana value
 filters narrow them here, on the page; cards already in the draft (any section but the sideboard) are left

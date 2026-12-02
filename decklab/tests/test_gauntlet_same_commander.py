@@ -110,7 +110,8 @@ class ForgeSameCommanderTests(unittest.TestCase):
                          ("commander", 3, "", [GHALTA], "c" * 64))
         self.assertEqual(found["filters"], {"colours": None, "styles": None, "tiers": None})
         self.assertEqual(found["id"], sample.sample_id("c" * 64, found["filters"], 3, "",
-                                                       commander=sample.commander_key([GHALTA])))
+                                                       commander=sample.commander_key([GHALTA]),
+                                                       opponents=found["opponent_card_shas"]))
         self.assertEqual(self.saved, {found["id"]: found})
         self.assertNotIn("all", found)
 

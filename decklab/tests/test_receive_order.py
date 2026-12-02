@@ -437,7 +437,8 @@ class TokenHelperTests(unittest.TestCase):
                notes="single-sided verified (back is a manacat.com.au advertisement)"),
         _token(front="Insect", back="Goblin", set="ttdc", front_collector_number="23", finish="nonfoil",
                front_details="colour unknown"),
-        _token(front="The Monarch", set="tcmm", front_collector_number="1", finish="foil"),
+        _token(front="The Monarch", set="tcmm", front_collector_number="1", finish="foil",
+               notes="single-sided verified"),
         _token(front="Zombie", back="Faerie", set="tclb", front_collector_number="5", finish="nonfoil"),
     ]
 
@@ -447,10 +448,21 @@ class TokenHelperTests(unittest.TestCase):
         self.assertEqual(merged[2]["notes"], "second copy")
         self.assertEqual(counts, {"cards": 2, "added_rows": 1, "bumped_rows": 1})
 
+    def test_verified_receipt_does_not_verify_existing_copies_by_merging_them(self):
+        single = self.ROWS[6]
+        paired = self.ROWS[0]
+        for verified, notes in [(single, "Keep in the front row"), (paired, "Check physical pairing")]:
+            unverified = {**verified, "quantity": "3", "notes": notes}
+            with self.subTest(notes=notes):
+                merged, counts = rules.merge_tokens([unverified], [verified])
+                self.assertEqual(merged, [unverified, verified])
+                self.assertEqual(counts, {"cards": int(verified["quantity"]), "added_rows": 1, "bumped_rows": 0})
+                self.assertFalse(rules.token_known(unverified))
+
     def test_merge_tokens_output_is_unchanged(self):
         existing = [self.ROWS[0], self.ROWS[2], self.ROWS[4], self.ROWS[5]]
         for incoming in ([], self.ROWS, self.ROWS[1:2], self.ROWS[3:4], list(reversed(self.ROWS)),
-                         [dict(self.ROWS[6], notes="x")] * 2):
+                         [dict(self.ROWS[6], notes="single-sided verified; from this box")] * 2):
             with self.subTest(incoming=[r["front"] for r in incoming]):
                 self.assertEqual(rules.merge_tokens(existing, incoming), _old_merge_tokens(existing, incoming))
 
@@ -482,9 +494,10 @@ class TokenHelperTests(unittest.TestCase):
         for change, words in bad:
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, f"^here: .*{words}"):
                 rules.validate_token_row({**self.ROWS[0], **change}, "here")
+        unverified = dict(self.ROWS[6], notes="")
         with self.assertRaisesRegex(ValueError, "single-sided verified"):
-            rules.validate_token_row(self.ROWS[6], "here", incoming=True)
-        rules.validate_token_row(self.ROWS[6], "here")                # only an incoming row needs the note
+            rules.validate_token_row(unverified, "here", incoming=True)
+        rules.validate_token_row(unverified, "here")                # only an incoming row needs the note
         with self.assertRaisesRegex(ValueError, "edit the CSV"):
             rules.validate_token_row(dict(self.ROWS[0], notes="check physical pairing"), "here", incoming=True)
 

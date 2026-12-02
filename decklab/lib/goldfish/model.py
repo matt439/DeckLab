@@ -591,8 +591,10 @@ def compile_deck(sections, kind):
     copy_categories, commander_categories = [], []
     special, not_modelled = Counter(), Counter()
     deck, commander_ids = [], []
-    for e in commanders + library:
-        key = e.card["name"]
+    # Some printings share a name but have different Oracle text. Keep the
+    # identity used by resolve_entries, with ties independent of list order.
+    for e in sorted(commanders + library, key=lambda e: (e.section, e.name, e.card["oracle_id"] or "")):
+        key = (e.name, e.card["oracle_id"])
         if key not in ids:
             model, rules, notes = _card_model(e.card, identity)
             ids[key] = len(models)

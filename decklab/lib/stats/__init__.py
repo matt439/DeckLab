@@ -135,8 +135,8 @@ Colour check (Karsten, "How Many Sources Do You Need...?", 2022 update)
       ramp 0.75 from turn 3 and 3-mana land ramp 0.5 from turn 5, each only
       when the deck can cast the card itself consistently;
     - each cheap card draw spell (mana value 2 or less, castable) digs for
-      lands: (sources of the colour / deck size) rounded down to a quarter,
-      for spells cast after it, the first 10 only;
+      lands: (land sources of the colour by the spell's turn / deck size)
+      rounded down to a quarter, for spells cast after it, the first 10 only;
     - Exotic Orchard 0.75, Fellwar Stone 0.5 (unknown opponents).
     Not counted: Treasure, scry, a Verge land's condition (it counts fully
     for both colours), and any other nonland card: only creatures and
@@ -198,13 +198,14 @@ Result (every key is always there; None where it doesn't apply)
                     found_from_turn is the turn the colours a land's paid-for
                     search finds start counting (None for every other source)
         rules       [str]: how sources were counted
-        ok          all requirements met (None without a table)
+        ok          all requirements met (None when a complete verdict is unavailable)
         source      "karsten-sources"
     colour summary  {"colours": "G", or "WU" when sources of any of them count
                     (a gold card's colours together, or a hybrid symbol),
                     "name" ("green", "white or blue"), "land_sources": lands
-                    making it (weights applied), "ok" (None without a table),
-                    "hardest": check, "short": [check], "checks": [check]}
+                    making it (weights applied), "ok" (None when some requirements are
+                    unchecked and no shortage is known), "hardest": check,
+                    "short": [check], "checks": [check]}
     check           {"colours", "cost": Karsten's notation ("1CC": two symbols
                     of the colour and one other mana), "cost_in_colours": "1GG",
                     or "1{W/U}{W/U}" for hybrid symbols, or for a gold card's
@@ -371,8 +372,11 @@ def deck_stats(sections, kind):
 
     curve = _curve(library, outside)
     lands = _lands(library, sum(e.qty for e in by_section["Companion"]), kind, guidance)
-    colours, sideboard_checks = _colour_check(main, library, by_section["Sideboard"], guidance, lands, kind)
     commander = _commander_checks(by_section, sections, unresolved, warnings) if kind == "commander" else None
+    colours, sideboard_checks = _colour_check(
+        main, library, by_section["Sideboard"], guidance, lands, kind,
+        commander_identity=commander["colour_identity"] if commander else (),
+        complete=all(section == "Sideboard" for section, _ in unresolved))
     sources = {key: dict(value) for key, value in SOURCES.items()}
     if kind != "commander":       # the role targets' template is cited only where they show
         sources.pop(ROLE_TARGETS_SOURCE_ID, None)
@@ -403,7 +407,7 @@ def deck_stats(sections, kind):
         "sideboard": {"count": counts["sideboard"], "cards": card_list(by_section["Sideboard"]),
                       "checks": sideboard_checks},
         "commander": commander,
-        "casual_problems": _constructed_problems(sections, entries, unresolved)[0] if kind == "constructed" else None,
+        "casual_problems": _constructed_problems(sections, entries)[0] if kind == "constructed" else None,
         "sources": sources,
     }
 
@@ -452,13 +456,15 @@ def deck_rules(sections, kind):
         return {"kind": kind, "problems": list(checks["problems"]),
                 "problem_cards": [list(names) for names in checks["problem_cards"]], "commander": checks,
                 "warnings": warnings}
-    problems, problem_cards = _constructed_problems(sections, entries, unresolved)
+    problems, problem_cards = _constructed_problems(sections, entries)
+    if unresolved:
+        warnings.append("Card-specific copy limits require recognised names.")
     return {"kind": kind, "problems": problems, "problem_cards": problem_cards, "commander": None,
             "warnings": warnings}
 
 
-def _constructed_problems(sections, entries, unresolved):
-    """Local casual deck rules for the saved-list summary and editor review."""
+def _constructed_problems(sections, entries):
+    """Check the size of the full list and the copy limits of recognised cards."""
     problems, problem_cards = [], []
     size = decks.card_count(sections)
     if size < CONSTRUCTED_MIN_SIZE:
@@ -468,15 +474,12 @@ def _constructed_problems(sections, entries, unresolved):
     for e in entries:
         copies[e.name] += e.qty
         by_name[e.name] = e.card
-    for (_, name), qty in unresolved.items():
-        if not decks.is_basic_land(name):
-            copies[name] += qty
-    in_sideboard = {e.name for e in entries if e.section == "Sideboard"} | {n for s, n in unresolved if s == "Sideboard"}
+    in_sideboard = {e.name for e in entries if e.section == "Sideboard"}
     for name, n in sorted(copies.items()):
-        card = by_name.get(name)
-        if n < 2 or (card is not None and is_basic(card)):
+        card = by_name[name]
+        if n < 2 or is_basic(card):
             continue
-        limit = _constructed_limit(card) if card is not None else CONSTRUCTED_MAX_COPIES
+        limit = _constructed_limit(card)
         if limit is not None and n > limit:
             where = " (deck and sideboard together)" if name in in_sideboard else ""
             problems.append(f"{n} copies of {name}{where}; a deck can have at most {limit}.")

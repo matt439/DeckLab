@@ -100,6 +100,34 @@ class ScanApiTests(tce.CollectionEditTestCase):
         self.assertEqual(answer["proposals"][0]["owned"], 2)
         self.assertEqual(self.writes, [])
 
+    def test_a_token_with_the_same_name_is_not_a_playing_card_proposal(self):
+        self.lines = ["Llanowar Elves", "0012 T", "TTSR • EN"]
+        answer = self.scan()
+        self.assertEqual(answer["read"]["name"], "Llanowar Elves")
+        self.assertNotIn("ttsr", [proposal["set"] for proposal in answer["proposals"]])
+        self.assertTrue(all(proposal["how"] == "name" for proposal in answer["proposals"]))
+        self.assertIn("choose the printing", answer["message"])
+        self.assertEqual(self.writes, [])
+
+    def test_a_known_printing_still_returns_when_its_owned_count_cannot_be_read(self):
+        with mock.patch.object(cs, "_read", side_effect=cs.ApiError(503, "Database unavailable", reason="database")):
+            answer = self.scan()
+        self.assertFalse(answer["unread"])
+        first, = answer["proposals"]
+        self.assertEqual((first["set"], first["collector_number"]), ("fdn", "227"))
+        self.assertIsNone(first["owned"])
+        self.assertEqual(self.writes, [])
+
+    def test_old_inventory_counts_do_not_appear_in_proposals(self):
+        with mock.patch("decklab.lib.inventory.pinned_stale", return_value="Database unavailable"):
+            first, = self.scan()["proposals"]
+        self.assertIsNone(first["owned"])
+
+    def test_an_unknown_photo_does_not_need_to_read_inventory(self):
+        self.lines = []
+        with mock.patch.object(cs, "_read", side_effect=AssertionError("inventory wasn't needed")):
+            self.assertEqual(self.scan()["proposals"], [])
+
     def test_a_pending_card_s_other_printings_count_the_scanning_space_s_own_copies(self):
         # The pending list's "Other printings…" is the shared printing picker (GET /api/cards/printings): its copies
         # are the viewer's own space's, the one they scan into, as the scan's proposals are; never home's for a member.

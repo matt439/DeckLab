@@ -19,7 +19,7 @@ def _fingerprint(snapshot, selected, moves=None, reconciled=None):
     # The selections are part of the receipt: changing the chosen version must
     # never reuse the confirmation of another list at the same inventory revision.
     facts = [snapshot.revision, snapshot.decks_revision, selected]
-    if moves:
+    if moves or reconciled:
         facts.append([moves, reconciled])
     text = json.dumps(facts, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
@@ -60,8 +60,9 @@ def decorate(plan, selected, profile=False):
                 denied.append(item["title"])
     moves = [[step["name"], move] for deck in plan["decks"] for step in deck.get("steps", [])
              for move in step.get("transfers", [])]
-    reconciled = {deck["id"]: deck["reconciled_printings"] for deck in plan["decks"] if "reconciled_printings" in deck}
     changing = {item["id"] for item in changed}
+    reconciled = {deck["id"]: deck["reconciled_printings"] for deck in plan["decks"]
+                  if deck["id"] in changing and "reconciled_printings" in deck}
     unsaved_box = any(move["from"] not in changing or move["to"] not in changing for _, move in moves)
     reason = None
     if denied:
@@ -222,6 +223,8 @@ class _TokenPacking:
         if decks.has_token_cards(deck):
             return
         holds = tokens.reserve.holds(self.inv, self.space, extra=self.extra)
+        if any(hold.get("error") for hold in holds.values()):
+            return
         result = tokens.deck_tokens(sections, self.inv, self.inc,
                                     tokens.reserve.held_elsewhere(holds, deck.deck_id))
         rows = []

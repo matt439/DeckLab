@@ -11,9 +11,10 @@ import time
 import urllib.error
 import urllib.parse
 from collections import Counter
+from contextlib import nullcontext
 from datetime import date
 
-from decklab.lib import cards, currency, decks, edhrec, pool, spaces
+from decklab.lib import cards, currency, decks, edhrec, inventory, pool, spaces
 from decklab.lib.stats.category_suggest import suggest as _category_suggest
 from decklab.lib.stats.commander import _copies_allowed as _commander_copies
 
@@ -139,14 +140,19 @@ def reference_url(name, printing=None):
     return "https://scryfall.com/search?" + urllib.parse.urlencode({"q": f'!"{quoted}"'})
 
 
-def _line_json(line, section, warnings, deck_sets=()):
-    """One decklist line for the page, with its card's data and image.
-    deck_sets: the sets the deck's lines name, most used first, for lines that name none."""
+def _stored_line_json(line):
     out = {"qty": line.quantity, "name": line.name, "set": line.set, "number": line.number,
            "finish": line.finish, "card": None}
     category = getattr(line, "category", None)      # activity.row_cards passes a plain namespace
     if category:
         out["category"] = category          # the builder's own (E2-S24); absent when it has none
+    return out
+
+
+def _line_json(line, section, warnings, deck_sets=()):
+    """One decklist line for the page, with its card's data and image.
+    deck_sets: the sets the deck's lines name, most used first, for lines that name none."""
+    out = _stored_line_json(line)
     exact = _resolve(line.name)
     card = cards.card(exact) if exact else None
     if card is None:
@@ -179,7 +185,9 @@ def _owned_json(result, p=None):
     as labels.on_the_way. Source identity comes from the pool's snapshot, never
     from parsing its human labels; products with equal names stay distinct. p is the
     compared pool: public readers get counts without home's source identities or hidden
-    deck titles (inventory_views.owned)."""
+    deck titles (inventory_views.owned). The confirmation flag uses the complete
+    comparison and the request snapshot's freshness before any warning is hidden."""
+    result["availability_confirmed"] = pool.availability_confirmed(result)
     for row in result["rows"]:
         row["labels"] = pool.row_labels(row)
         row["labels"]["incoming_sources"] = [
@@ -204,7 +212,8 @@ def _pool_counts():
     User3), never another space's even once it can be public (E10-S29),
     so a member's printing picker and pasted list count and pick from their
     own cards; home's for a script naming nobody; none ({}) for anyone else
-    (a request naming nobody, a login that isn't set up)."""
+    (a request naming nobody, a login that isn't set up). None means the
+    viewer's own collection or its current snapshot could not be read."""
     from decklab.lib import permissions
     from . import guard
     try:
@@ -212,11 +221,24 @@ def _pool_counts():
     except ApiError:
         return {}
     if viewer is None:
-        return pool.printing_counts() if guard.script() else {}
-    own = permissions._space_of(viewer)
-    if not guard.sees_inventory(own, viewer):
-        return {}
-    return pool.printing_counts() if own == spaces.HOME else pool.printing_counts(own)
+        if not guard.script():
+            return {}
+        own = spaces.HOME
+    else:
+        own = permissions._space_of(viewer)
+        if not guard.sees_inventory(own, viewer):
+            return {}
+    with nullcontext() if inventory.is_pinned() else inventory.pinned():
+        try:
+            counts = pool.printing_counts() if own == spaces.HOME else pool.printing_counts(own)
+        except inventory.Unavailable:
+            return None
+        snapshot = inventory.pinned_snapshot()
+        if snapshot is not None:
+            sheet = snapshot.collection(own)
+            if snapshot.stale or sheet.error or sheet.strict_error or sheet.csv_error:
+                return None
+        return counts
 
 
 def _pickable(p):
@@ -256,6 +278,7 @@ def _default_printing(exact, counts):
     non-foil paper printing (one with no price yet), and only for a card
     printed in foil alone the cheapest foil, else the newest printing.
     {"set", "number", "finish", "why": "owned" | "cheapest" | "newest"} or None."""
+    counts = counts or {}
     card = cards.card(exact)
     best = cheapest = None
     for set_code, number in card["printings"]:          # newest first
@@ -287,10 +310,12 @@ def _default_printing(exact, counts):
     return None
 
 
-def _lines_json(sections, warnings):
+def _lines_json(sections, warnings, *, with_cards=True):
     """A decklist's lines for the page, as deck_view gives them (None stays None)."""
     if sections is None:
         return None
+    if not with_cards:
+        return {name: [_stored_line_json(line) for line in lines] for name, lines in sections.items()}
     sets = Counter()
     for lines in sections.values():
         for line in lines:
@@ -300,26 +325,61 @@ def _lines_json(sections, warnings):
     return {name: [_line_json(line, name, warnings, deck_sets) for line in lines] for name, lines in sections.items()}
 
 
-def printings(name):
-    """GET /api/cards/printings?name=<name>: the editor's printing picker.
+def _printing_shortlist(rows):
+    """Keep each admitted printing's finishes together under the response cap."""
+    if len(rows) <= MAX_PRINTINGS:
+        return rows
+    keys = [(row["set"], row["number"]) for row in rows]
+    admitted = set()
+    size = 0
+    for key, finishes in Counter(keys).items():
+        if size + finishes > MAX_PRINTINGS:
+            break
+        admitted.add(key)
+        size += finishes
+    return [row for row, key in zip(rows, keys) if key in admitted]
+
+
+def printings(name, set_code=None, number=None):
+    """GET /api/cards/printings?name=<name>[&set=<code>&number=<number>]: the printing picker.
 
     Returns name (exact), basic, default (_default_printing; None for basic
     lands, whose lines name no set), printings (one per paper printing and
     finish: set, number, finish, released, set_type, set_name (the code in
     capitals when the card data has no name), usd, aud (an estimate), owned,
     on_the_way, img_small and img (the normal picture); the ones the pool has first, then cheapest,
-    then newest; at most MAX_PRINTINGS; owned and on_the_way count home's
+    then newest; at most MAX_PRINTINGS finish rows, with all finishes for every included printing;
+    owned and on_the_way count home's
     pool, or for a visitor outside the home their own space's: _pool_counts), total, and rate, rate_date,
-    price_date and price_error, which go with every AUD figure."""
+    price_date and price_error, which go with every AUD figure. Supplying set and number selects only
+    that eligible printing, with all its finishes, their total, and no default."""
     if not isinstance(name, str) or not name.strip() or len(name) > MAX_NAME or _CONTROL_RE.search(name):
         raise ApiError(400, f"Give a card name of at most {MAX_NAME} characters")
+    requested = set_code is not None or number is not None
+    if requested:
+        set_code = set_code.strip().lower() if isinstance(set_code, str) else ""
+        number = number.strip() if isinstance(number, str) else ""
+        if not SET_RE.fullmatch(set_code) or not NUMBER_RE.fullmatch(number):
+            raise ApiError(400, "Choose a set and collector number together")
     _require_cards()
     exact = _resolve(name.strip())
     if exact is None:
         raise ApiError(404, f"No card named {name.strip()!r}")
+    if requested:
+        printing = cards.printing(set_code, number)
+        printed = cards.printing_card(set_code, number) if _pickable(printing) else None
+        if printed is None or printed["name"] != exact or not any(f in LINE_FINISHES for f in printing["finishes"]):
+            raise ApiError(404, "That paper printing isn't listed for this card")
+        sources = (printing,)
+    else:
+        sources = (cards.printing(s, n) for s, n in _card_printings(exact))
     counts = _pool_counts()
     answer = {"name": exact, "basic": decks.is_basic_land(exact), "default": None, "printings": [], "total": 0,
               "rate": None, "rate_date": None, "price_date": None, "price_error": None}
+    if counts is None:
+        answer["inventory_available"] = False
+    known = counts is not None
+    counts = counts or {}
     rate = None
     try:
         code = currency.code()      # one read: the rate and its label agree (E11-S53)
@@ -329,10 +389,10 @@ def printings(name):
     except RuntimeError as e:          # offline with no cached rate
         answer["price_error"] = _public(e)
     found = []
-    for set_code, number in _card_printings(exact):
-        p = cards.printing(set_code, number)
+    for p in sources:
         if not _pickable(p):
             continue
+        set_code, number = p["set"], p["collector_number"]
         for finish in p["finishes"]:
             if finish not in LINE_FINISHES:
                 continue
@@ -341,14 +401,15 @@ def printings(name):
             found.append({"set": set_code, "number": number, "finish": finish, "released": p["released_at"],
                           "set_type": p["set_type"], "usd": usd,
                           "aud": round(usd * rate, 2) if usd is not None and rate else None,
-                          "owned": have.get("owned", 0), "on_the_way": have.get("on_the_way", 0),
+                          "owned": have.get("owned", 0) if known else None,
+                          "on_the_way": have.get("on_the_way", 0) if known else None,
                           "set_name": p.get("set_name") or set_code.upper(),
                           "img_small": image_url(set_code, number, "small") if p["image_small"] else None,
                           "img": image_url(set_code, number, "normal") if p.get("image_normal") else None})
     found.sort(key=lambda e: e["released"] or "", reverse=True)
-    found.sort(key=lambda e: (-(e["owned"] + e["on_the_way"]), e["usd"] is None, e["usd"] or 0))
-    answer.update(printings=found[:MAX_PRINTINGS], total=len(found),
-                  default=None if answer["basic"] else _default_printing(exact, counts))
+    found.sort(key=lambda e: (-((e["owned"] or 0) + (e["on_the_way"] or 0)), e["usd"] is None, e["usd"] or 0))
+    answer.update(printings=found if requested else _printing_shortlist(found), total=len(found),
+                  default=None if requested or answer["basic"] else _default_printing(exact, counts))
     return answer
 
 
@@ -368,7 +429,9 @@ def search(q, limit=None, detail=None):
     "default" (that printing, _default_printing; None for basic lands, whose
     lines name no set) and "have" {"owned", "on_the_way"}: copies of any
     printing in the pool (home's, or a visitor's own outside the home:
-    _pool_counts), so the suggestions can say what's already there."""
+    _pool_counts), so the suggestions can say what's already there. When
+    the collection isn't available, have gives null counts and the answer
+    adds inventory_available:false."""
     q = (q or "").strip()
     if len(q) > MAX_SEARCH or _CONTROL_RE.search(q):
         raise ApiError(400, f"The search text must be at most {MAX_SEARCH} characters, with no control characters")
@@ -400,13 +463,16 @@ def search(q, limit=None, detail=None):
         card = cards.card(name)
         chosen = None if decks.is_basic_land(name) else _default_printing(name, counts)
         shown = cards.printing(chosen["set"], chosen["number"]) if chosen else None
-        have = {"owned": 0, "on_the_way": 0}
-        for set_code, number in card["printings"]:
-            for finish in LINE_FINISHES:
-                for key, qty in (counts.get((set_code, number, finish)) or {}).items():
-                    have[key] += qty
+        have = {"owned": None, "on_the_way": None}
+        if counts is not None:
+            have = {"owned": 0, "on_the_way": 0}
+            for set_code, number in card["printings"]:
+                for finish in LINE_FINISHES:
+                    for key, qty in (counts.get((set_code, number, finish)) or {}).items():
+                        have[key] += qty
         found.append(dict(_card_json(card, shown or _shown_printing(card)), default=chosen, have=have))
-    return {"names": names, "did_you_mean": did_you_mean, "cards": found}
+    return {"names": names, "did_you_mean": did_you_mean, "cards": found,
+            **({"inventory_available": False} if counts is None else {})}
 
 
 def image_file(set_code, number, size):

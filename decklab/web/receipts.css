@@ -9,11 +9,11 @@
 .rcpt-head-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-4); margin-bottom: var(--s-4); }
 .rcpt-head-details, .rcpt-head-progress { min-width: 0; }
 .rcpt-head-details .page-head { margin-bottom: var(--s-2); }
-.rcpt-order-details > summary, .rcpt-checking-help > summary { display: flex; align-items: center; min-height: var(--tap);
+.rcpt-order-details > summary { display: flex; align-items: center; min-height: var(--tap);
   color: var(--ink-2); font-size: var(--fs-meta); font-weight: var(--fw-medium); cursor: pointer; }
 .rcpt-order-details > .rcpt-head-grid { margin: var(--s-2) 0; }
 .rcpt-order-details .rcpt-notes { margin-top: var(--s-2); }
-.rcpt-checking-help > p { max-width: 72ch; margin: var(--s-2) 0; }
+.rcpt-check-guide { max-width: 72ch; margin: 0 0 var(--s-3); }
 .rcpt-order-meta { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-4); margin: 0;
   color: var(--ink-2); font: var(--fs-meta)/var(--lh-copy) var(--font-mono); overflow-wrap: anywhere; }
 .rcpt-head-progress { display: flex; flex-direction: column; justify-content: center; gap: var(--s-2); }
@@ -24,7 +24,7 @@
 /* This first frame preserves the existing board and Record bar; the aside is advice, not confirmation. */
 .rcpt-layout-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-5); margin-top: var(--s-3); }
 .rcpt-layout-frame .rcpt-board { min-width: 0; }
-.rcpt-layout-frame .rcpt-board > .rcpt-section:first-of-type { margin-top: 0; }
+.rcpt-parts > .rcpt-section:first-child { margin-top: 0; }
 .rcpt-guidance { min-width: 0; align-self: start; overflow-wrap: anywhere; }
 .rcpt-guidance > h2 { margin: 0 0 var(--s-4); font-size: var(--fs-lg); }
 .rcpt-guidance h3 { margin: 0 0 var(--s-2); font-size: var(--fs-body); }
@@ -85,18 +85,17 @@
 /* A part that hasn't arrived (with several parts): its cards dimmed, without ticks, tools or checks. */
 .rcpt-off-note { margin: var(--s-1) 0 0; }
 .rcpt-section.is-off .rcpt-body { opacity: .6; }
-.rcpt-section.is-off .rcpt-toolbar, .rcpt-section.is-off .rcpt-checks, .rcpt-section.is-off .rcpt-choices { display: none; }
+.rcpt-section.is-off :is(.rcpt-toolbar, .rcpt-checks, .rcpt-choices, .rcpt-check-guide) { display: none; }
 .rcpt-checks { margin: 0 0 var(--s-4); max-width: 900px; }
 .rcpt-checks h3 { margin: 0 0 var(--s-1); }
 .rcpt-check { align-items: flex-start; padding: var(--s-2) 0; }
 .rcpt-check input { margin-top: 3px; flex: none; }
 
-/* Filters occupy their own row on phones; delivery and per-part utilities stay beside the checking area.
+/* Filters occupy their own row on phones; per-part utilities stay beside the checking area.
    Relative container width also keeps enlarged labels from squeezing into a narrow shared track. */
 .rcpt-toolbar { container: receipt-tools / inline-size; display: flex; flex-direction: column; gap: var(--s-2); margin-bottom: var(--s-4); }
 .rcpt-toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
-.rcpt-toolbar-utilities { justify-content: space-between; }
-.rcpt-toolbar-utilities:not(:has(> .rcpt-everything-bar:not([hidden]))) { display: none; }
+.rcpt-toolbar-utilities { display: none; }
 .rcpt-fill { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .rcpt-fill-label { color: var(--ink-2); font-size: var(--fs-sm); font-weight: var(--fw-semibold); }
 .rcpt-fill select { width: auto; }
@@ -109,7 +108,7 @@
   .rcpt-toolbar { margin-bottom: var(--s-3); }
   .rcpt-toolbar-row { gap: var(--s-2); }
   .rcpt-filters { width: 100%; }
-  .rcpt-toolbar-utilities, .rcpt-toolbar-utilities:not(:has(> .rcpt-everything-bar:not([hidden]))) { display: flex; }
+  .rcpt-toolbar-utilities { display: flex; }
   .rcpt-wide, .rcpt-layout, .rcpt-tools { display: none; }
   .rcpt-narrow, .rcpt-tools-button { display: inline; }
   .rcpt-tools-button { display: inline-flex; flex: none; }
@@ -331,6 +330,7 @@
 .rcpt-blank-warn .box-head { margin: 0; font-size: var(--fs-sm); }
 .rcpt-changes { margin: var(--s-3) 0; }
 .rcpt-changes summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
+.rcpt-partial ul, .rcpt-changes ul { padding-inline-start: 1.25em; }
 .rcpt-blockers { list-style: none; padding: 0; margin: 0; }
 /* Each blocker is a link-like button to what it names (its own element, not a .btn). */
 .rcpt-blocker {

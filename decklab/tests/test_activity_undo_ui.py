@@ -58,9 +58,16 @@ class ActivityUndoUiTests(unittest.TestCase):
 
     def test_open_cancel_and_reopen_are_read_only_and_never_reuse_a_preview(self):
         self.run_js(r'''
-          const {view,trigger}=mount();let reads=0,writes=0;api=async()=>{reads++;return preview();};apiWrite=async()=>{writes++;};
-          trigger.click();await settle();const first=[...colSheets].at(-1);button(first.dialog,'Cancel').click();assert(!view.undoBusy);
-          trigger.click();await settle();const second=[...colSheets].at(-1);assert(first!==second);assert.equal(reads,2);assert.equal(writes,0);
+          const {view,trigger}=mount();let writes=0,resolveFirst;const requests=[];
+          api=(_path,options)=>{requests.push(options);return requests.length===1 ? new Promise(resolve=>resolveFirst=resolve) : Promise.resolve(preview());};
+          apiWrite=async()=>{writes++;};
+          trigger.click();const first=[...colSheets].at(-1);assert.equal(requests[0]?.wakeHop,false);
+          assert.equal(requests[0].cache,'no-store');button(first.dialog,'Cancel').click();assert(!view.undoBusy);
+          assert(requests[0].signal.aborted);
+          trigger.click();await settle();const second=[...colSheets].at(-1);
+          resolveFirst(preview({label:'An old preview'}));await settle();
+          assert(first!==second);assert.equal(requests.length,2);assert.equal(writes,0);
+          assert(!second.body.textContent.includes('An old preview'));assert(save(second));
         ''')
 
     def test_unsupported_reason_and_hidden_read_refusal_have_no_save_or_row_fallback(self):
@@ -193,7 +200,8 @@ class ActivityUndoUiTests(unittest.TestCase):
         self.run_js(r'''
           for(const failed of [false,true]){
             const {sheet,p}=await open();let resolve,reject;apiWrite=()=>new Promise((r,no)=>{resolve=r;reject=no;});save(sheet).focus();save(sheet).click();
-            const close=sheet.dialog.querySelector('.sheet-close');close.focus();if(failed)reject(Error('Lost response'));else resolve(accepted(p));await settle();assert.equal(document.activeElement,close);
+            const close=sheet.dialog.querySelector('.sheet-close');close.focus();close.click();assert(!sheet.closed);
+            if(failed)reject(Error('Lost response'));else resolve(accepted(p));await settle();assert.equal(document.activeElement,close);
           }
         ''')
 

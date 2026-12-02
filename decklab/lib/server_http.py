@@ -715,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._no_query(query)
                 if self.command == "POST":
                     self._own_profile_only(route[1])
-                    return self._send_json(200, api.change_wishlist(route[1], self._write_body(api.MAX_BODY)))
+                    return self._send_json(200, api.change_wishlist(route[1], self._write_body(api.MAX_WISHLIST_BODY)))
                 return self._send_json(200, api.get_wishlist(route[1]))
             if len(route) == 3 and route[0] == "profiles" and route[2] == "deck-checklist":
                 from decklab.lib.api import deck_checklist
@@ -735,9 +735,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, api.shopping_overview())
             if route == ["decks"]:
                 self._allow(*GET, "POST")
-                self._no_query(query)
                 if self.command == "POST":
+                    self._no_query(query)
                     return self._send_json(201, api.create_deck(self._write_body()))
+                expected = self._query(query, ("profile",), profile_precondition=True).get("profile")
+                if expected is not None:
+                    from decklab.lib.api import guard
+                    viewer = guard.viewer()
+                    if viewer is None or viewer["id"] != expected:
+                        raise api.ApiError(403, "Reopen Help under the account that made the draft.")
                 return self._send_json(200, api.decks_index())
             if route == ["deck"]:
                 self._allow(*GET)
@@ -805,11 +811,12 @@ class Handler(BaseHTTPRequestHandler):
                                                        params.get("detail")))
             if route == ["cards", "printings"]:
                 self._allow(*GET)
-                return self._send_json(200, api.printings(self._query(query, ("name",)).get("name", "")))
+                params = self._query(query, ("name", "set", "number"))
+                return self._send_json(200, api.printings(params.get("name", ""), params.get("set"), params.get("number")))
             if route == ["cards", "rulings"]:
                 self._allow(*GET)
                 from decklab.lib.api.card_rulings import card_rulings
-                return self._send_json(200, card_rulings(self._query(query, ("name",)).get("name", "")))
+                return self._send_json(200, card_rulings(**self._query(query, ("name", "set", "number"))))
             from decklab.lib.feature_routes import dispatch
             if dispatch(self, route, query):
                 return
@@ -920,8 +927,8 @@ class Handler(BaseHTTPRequestHandler):
         if query:
             raise api.ApiError(400, "This URL takes no query parameters")
 
-    def _query(self, query, allowed):
-        """{name: value} from the query string: only the allowed names, each once."""
+    def _query(self, query, allowed, *, profile_precondition=False):
+        """Parse allowed names once each. Preserve a profile precondition for comparison to the viewer."""
         try:
             pairs = urllib.parse.parse_qsl(query, keep_blank_values=True, errors="strict",
                                            max_num_fields=len(allowed) + 1)
@@ -935,7 +942,7 @@ class Handler(BaseHTTPRequestHandler):
             if name in params:
                 raise api.ApiError(400, f"Query parameter {name!r} is given twice")
             params[name] = value
-        if self.identity is not None and "profile" in allowed:
+        if self.identity is not None and "profile" in allowed and not profile_precondition:
             params["profile"] = self.identity["profile"]        # a visit through the tunnel is its login's
         self._home_only(params.get("profile"))
         return params

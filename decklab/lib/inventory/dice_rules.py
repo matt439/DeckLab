@@ -61,6 +61,18 @@ def clean_kind(value):
     return text
 
 
+def quantity(value):
+    """A whole count through QUANTITY_MAX, including decimal digits copied from another locale."""
+    text = str(value if value is not None else "").strip()
+    try:
+        count = int(text) if text.isdecimal() else -1
+    except ValueError:
+        count = -1
+    if not 0 <= count <= QUANTITY_MAX:
+        raise ValueError(f"The quantity must be a whole number from 0 to {QUANTITY_MAX}")
+    return count
+
+
 def clean_row(row):
     """row (a mapping of DICE_FIELDS, quantity text or a whole number) as it's kept: every field
     text, checked and tidied. ValueError with the words to show otherwise."""
@@ -81,15 +93,10 @@ def clean_row(row):
             raise ValueError("A die stands for any kind of counter: leave its kind blank")
     elif size:
         raise ValueError("Only a die has a size")
-    quantity = row.get("quantity")
-    if isinstance(quantity, bool):
-        raise ValueError("The quantity must be a whole number")
-    text = str(quantity if quantity is not None else "").strip()
-    if not text.isdigit() or int(text) > QUANTITY_MAX:
-        raise ValueError(f"The quantity must be a whole number from 0 to {QUANTITY_MAX}")
+    count = quantity(row.get("quantity"))
     return {"type": kind_of, "size": size, "kind": kind,
             "design": _line(row.get("design"), "The colour or design", DESIGN_MAX),
-            "quantity": str(int(text)), "notes": _line(row.get("notes"), "The notes", NOTES_MAX)}
+            "quantity": str(count), "notes": _line(row.get("notes"), "The notes", NOTES_MAX)}
 
 
 def identity(row):

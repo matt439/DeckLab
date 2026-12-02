@@ -155,7 +155,7 @@ class PlannedColorsPoolTests(ApiTestCase):
             self.assertEqual((product.printing_version, product.planned_colors), ("target", ["G"]))
             reads_before_projection = deck_read.call_count
             with mock.patch.object(pool, "load_pool", return_value=actual):
-                own = ce._storage("home", rows, {"rows": {}})
+                own = ce._storage("home", rows)
                 with self.as_("user2"):
                     outsider = ce.rows_view("home")["storage"]
             self.assertEqual(deck_read.call_count, reads_before_projection)
@@ -187,7 +187,7 @@ class PlannedColorsPoolTests(ApiTestCase):
                     use = next(item for item in actual.in_use if item.id == "casual/owned-color")
                     self.assertIsNone(use.planned_colors)
                     with mock.patch.object(pool, "load_pool", return_value=actual):
-                        result = ce._storage("home", rows, {"rows": {}})
+                        result = ce._storage("home", rows)
                 colors.assert_called_once()
                 self.assertEqual(read.call_count, 1)
                 self.assertEqual(result, {"rows": {fixtures.KEY: {"held": 1, "guess": False, "unattributed": 0,

@@ -4,6 +4,7 @@ A wished card is short in a deck when its Planned list is missing copies (pool.o
 counted in the wishlist owner's own space only, for decks the owner may see, and only when the
 owner may see that space's inventory; another space's decks are never named."""
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from unittest import mock
 
@@ -177,6 +178,29 @@ class WishlistShortTests(ApiTestCase):
         self.assertEqual(answer["short_warnings"], [wishlist_short.PARTIAL])
         self.assertNotIn("Elf Commander", json.dumps(answer))
 
+    def test_unavailable_individual_deck_still_preserves_the_proven_shortages(self):
+        self.seed("user1", [RIDER, "Ghalta, Primal Hunger"])
+        real = pool.owned_vs_needed
+
+        def counted(deck_id, *args, **kwargs):
+            if deck_id == "commander/elf-commander":
+                raise inventory.Unavailable("private database error")
+            return real(deck_id, *args, **kwargs)
+
+        with mock.patch.object(wishlist_short.pool, "owned_vs_needed", side_effect=counted):
+            answer = self.get("user1")
+        self.assertEqual(self.short(answer)[RIDER], [{"id": "casual/gruul-test", "title": "Gruul Test", "missing": 1}])
+        self.assertEqual(answer["short_warnings"], [wishlist_short.PARTIAL])
+        self.assertNotIn("private database error", json.dumps(answer))
+
+    def test_cached_inventory_cannot_confirm_a_shortage_even_with_a_pool(self):
+        supply = pool.load_pool()
+        self.assertFalse(supply.unresolved or supply.warnings)
+        warnings = []
+        with access.viewing("user1"), inventory.pinned(replace(inventory.current(), stale="fixture stale")):
+            self.assertIsNone(wishlist_short.short_decks(guard.viewer(), [RIDER], supply, warnings))
+        self.assertEqual(warnings, [wishlist_short.UNCOUNTED])
+
     def test_a_deck_with_unknown_cards_is_skipped_and_said(self):
         # Shopping skips a deck whose own count is incomplete; so does the wishlist, saying so.
         self.seed("user1", [RIDER, "Ghalta, Primal Hunger"])
@@ -194,6 +218,22 @@ class WishlistShortTests(ApiTestCase):
         self.assertEqual(short["Ghalta, Primal Hunger"], [])
         self.assertEqual(answer["short_warnings"], [wishlist_short.PARTIAL])
         self.assertNotIn("Not A Card", json.dumps(answer))
+
+    def test_provisional_box_counts_cannot_confirm_a_deck_shortage(self):
+        self.seed("user1", [RIDER, "Ghalta, Primal Hunger"])
+        real = pool.owned_vs_needed
+
+        def counted(deck_id, *args, **kwargs):
+            result = real(deck_id, *args, **kwargs)
+            if deck_id == "commander/elf-commander":
+                result["provisional_box"] = True
+            return result
+
+        with mock.patch.object(wishlist_short.pool, "owned_vs_needed", side_effect=counted):
+            answer = self.get("user1")
+        self.assertEqual(self.short(answer)["Ghalta, Primal Hunger"], [])
+        self.assertEqual(self.short(answer)[RIDER], [{"id": "casual/gruul-test", "title": "Gruul Test", "missing": 1}])
+        self.assertEqual(answer["short_warnings"], [wishlist_short.PARTIAL])
 
     def test_an_unreadable_own_deck_is_said_but_another_space_is_not(self):
         self.seed("user1", [RIDER])

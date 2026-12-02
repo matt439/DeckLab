@@ -9,18 +9,26 @@ from decklab.tests.test_workspace_ui import NODE
 SETUP = keyboard.FIXTURE + r'''
   const openDialog = () => document.querySelector('dialog[open]');
   const clicks = (root, label) => button(root, label).click();
-  async function compare(ed, latest) {
+  const comparisonAnswer = (latest, mana = {saved:null, proposed:null}) => ({
+    saved: structuredClone(latest.lists.target), sha256: latest.sha256, status: latest.fields.status, mana,
+  });
+  async function compare(ed, latest, mana) {
     const reads = [];
-    api = async path => {
-      reads.push(path);
-      return structuredClone(latest);
+    const write = apiWrite;
+    apiWrite = async (path, body) => {
+      reads.push([path, body]);
+      return comparisonAnswer(latest, mana);
     };
-    clicks(ed.dom.bar, 'Compare lists');
-    await settle();
-    same(reads, ['/api/deck/edit?id=' + encodeURIComponent(ed.id)]);
+    try {
+      clicks(ed.dom.bar, 'Compare lists');
+      await settle();
+    } finally { apiWrite = write; }
+    assert.equal(JSON.stringify(reads), JSON.stringify([['/api/deck/check', {
+      id:ed.id, lists:{target:sendList(ed.lists)}, compare_lists:true,
+    }]]));
     const dialog = openDialog();
     assert(dialog);
-    assert.equal(dialog.querySelector('h2').textContent, 'Saved list and proposed edit');
+    assert.equal(dialog.querySelector('h2').textContent, 'Compare lists');
     return dialog;
   }
 '''
@@ -100,15 +108,54 @@ class EditorProposalUiTests(unittest.TestCase):
           const ed = full();
           setQty(ed.lists.Deck[0].uid, 3);
           let finish;
-          api = () => new Promise(resolve => { finish = resolve; });
+          apiWrite = () => new Promise(resolve => { finish = resolve; });
           clicks(ed.dom.bar, 'Compare lists');
           assert(finish);
           state.profile = state.profiles[0];
           const previous = structuredClone(ed.view);
           previous.lists.target.Sideboard = [{name:'Former viewer card', qty:1}];
-          finish(previous);
+          finish(comparisonAnswer(previous));
           await settle();
           assert(!openDialog()?.textContent.includes('Former viewer card'));
+        ''')
+
+    def test_same_size_swap_reports_land_source_delta(self):
+        self.run_js(r'''
+          const ed = full();
+          setQty(ed.lists.Deck[0].uid, 3);
+          addCard(bolt, 'Deck', 1);
+          const sources = {W:0, U:0, B:0, R:0, G:20, C:0};
+          const dialog = await compare(ed, ed.view, {
+            saved:{lands:20, average:1, land_sources:sources},
+            proposed:{lands:20, average:1, land_sources:{...sources, U:1}},
+          });
+          assert.equal(dialog.querySelector('.proposal-mana').textContent, 'Blue land sources 0 to 1');
+        ''')
+
+    def test_keyboard_focus_stays_in_the_comparison_when_replies_replace_controls(self):
+        self.run_js(r'''
+          const ed = full(); setQty(ed.lists.Deck[0].uid, 3);
+          let finish;
+          apiWrite = () => new Promise(resolve => { finish = resolve; });
+          clicks(ed.dom.bar, 'Compare lists');
+          const dialog = openDialog();
+          button(dialog, 'Keep editing').focus();
+          finish(comparisonAnswer(ed.view));
+          await settle();
+          assert.equal(document.activeElement, button(dialog, 'Keep editing'));
+          clicks(dialog, 'Keep editing');
+
+          apiWrite = async () => ({saved:{Deck:[{name:'Forest', qty:1}]}, sha256:ed.sha256});
+          clicks(ed.dom.bar, 'Compare lists');
+          await settle();
+          const retryDialog = openDialog(), retry = button(retryDialog, 'Try again');
+          assert(retry);
+          apiWrite = () => new Promise(resolve => { finish = resolve; });
+          retry.focus(); retry.click();
+          assert(document.activeElement.isConnected && retryDialog.contains(document.activeElement));
+          finish(comparisonAnswer(ed.view));
+          await settle();
+          assert.equal(document.activeElement, retryDialog.querySelector('h2'));
         ''')
 
     def test_quick_edit_offers_an_eligible_change_test_and_respects_creation_access(self):
@@ -123,7 +170,10 @@ class EditorProposalUiTests(unittest.TestCase):
             const dialog = await compare(ed, ed.view);
             const test = dialog.querySelectorAll('button').find(b => b.textContent === 'Test this change');
             assert.equal(Boolean(test), home);
-            if (home) assert(!test.disabled);
+            if (home) {
+              assert(!test.disabled);
+              assert(dialog.querySelector('.sheet-body').contains(test));
+            }
             else assert(main.textContent.includes('Only its collector can save changes to this deck.'));
             assert.equal(dialog.querySelectorAll('button').some(b => b.textContent === 'Keep as separate idea'), collector);
             clicks(dialog, 'Keep editing');
@@ -142,6 +192,7 @@ class EditorProposalUiTests(unittest.TestCase):
           saveDraft(ed);
           const oldDraft = readDraft(ed), source = JSON.stringify(ed.view), proposal = sendList(ed.lists);
           const dialog = await compare(ed, ed.view);
+          assert(dialog.querySelector('.sheet-body').contains(button(dialog, 'Keep as separate idea')));
           clicks(dialog, 'Keep as separate idea');
           const form = openDialog(), title = form.querySelector('input');
           assert(title);

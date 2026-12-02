@@ -7,6 +7,9 @@ import shutil
 COMMANDER = "commander/woodland-council"
 LONG = "casual/river-research"
 EMPTY = "casual/unfinished-idea"
+MANA_REVIEW = "casual/mana-source-review"
+COMMANDER_REVIEW = "commander/table-rules-review"
+ARCHIVE_REVIEW = "casual/saved-list-recovery"
 
 
 def seed_role_tags(root):
@@ -53,7 +56,8 @@ Market estimates on 2000-01-15.
 | **Total to buy** | | | **1** | | **1.25** | |
 
 """
-    archived = path.read_text(encoding="utf-8").replace("## Notes\n", legacy + "## Notes\n", 1)
+    archived = (path.read_text(encoding="utf-8").replace("## Notes\n", legacy + "## Notes\n", 1)
+                .replace("1 Llanowar Elves (SFT) 1\n", "1 Llanowar Elves (SFT) 1 #Ramp\n", 1))
     deck = decks.parse_deck(archived.encode("utf-8"), "woodland-council", "commander")
     decks.set_field(deck, "Target bracket", "2")
     assembled.install(deck, "target", deck.target)
@@ -69,7 +73,67 @@ Market estimates on 2000-01-15.
         for row in recorded:
             writer.writerow([row.name, row.set, row.number, row.finish, row.quantity, "", "", ""])
         writer.writerow(["Synthetic spare Elf", "sft", "11", "nonfoil", "1", "", "", ""])
+        writer.writerow(["Synthetic woodland shore", "sft", "13", "nonfoil", "1", "", "", ""])
     (magic / "people/user2/collection.csv").write_text(HEADER, encoding="utf-8")
+    for source in (fixture.root / "decklab/data/images").glob("*/sft/11.jpg"):
+        for number in range(12, 18):
+            shutil.copyfile(source, source.with_name(f"{number}.jpg"))
+
+    mana_list = """# Mana source review
+
+- **Format:** Casual 60-card, 1v1
+- **Status:** idea
+
+## Decklist
+
+```
+Deck
+4 Opt (SFT) 3
+2 Llanowar Elves (SFT) 1
+53 Forest
+1 Island
+```
+"""
+    (magic / f"decks/{MANA_REVIEW}.md").write_text(mana_list, encoding="utf-8")
+    fixture.inventory._remember(MANA_REVIEW, mana_list, "matt", "Seed mana source fixture", "A")
+
+    commander_list = """# Commander table review
+
+- **Format:** Commander, multiplayer
+- **Status:** idea
+- **Target bracket:** 2
+
+## Decklist
+
+```
+Commander
+1 Synthetic venue commander (SFT) 14
+Deck
+1 Farewell (SFT) 15
+1 Black Lotus (SFT) 16
+97 Plains
+```
+"""
+    (magic / f"decks/{COMMANDER_REVIEW}.md").write_text(commander_list, encoding="utf-8")
+    fixture.inventory._remember(COMMANDER_REVIEW, commander_list, "matt", "Seed Commander table fixture", "A")
+
+    earlier = """# Saved list recovery
+
+- **Format:** Casual 60-card, 1v1
+- **Status:** idea
+
+## Decklist
+
+```
+Deck
+4 Llanowar Elves (SFT) 1
+56 Forest
+```
+"""
+    current = earlier.replace("## Decklist", "## Earlier plan", 1)
+    (magic / f"decks/{ARCHIVE_REVIEW}.md").write_text(current, encoding="utf-8")
+    fixture.inventory._remember(ARCHIVE_REVIEW, earlier, "matt", "Seed readable earlier fixture list", "A")
+    fixture.inventory._remember(ARCHIVE_REVIEW, current, "matt", "Seed fixture with no current list", "M")
 
 
 def card_rows(original, *, evaluation=False):
@@ -93,6 +157,30 @@ def card_rows(original, *, evaluation=False):
         for row in rows:
             if "{T}: Add" in row["oracle_text"]:
                 row["produced_mana"] = ["G"]
+        forest = next(row for row in rows if row["name"] == "Forest")
+        for number, name, kind, colours, text in (
+            (12, "Island", "Basic Land — Island", ["U"], "{T}: Add {U}."),
+            (13, "Synthetic woodland shore", "Land", ["U", "G"], "{T}: Add {G} or {U}."),
+        ):
+            row = copy.deepcopy(forest)
+            row.update(id=f"review-printing-{number}", oracle_id=f"review-card-{number}", name=name,
+                       collector_number=str(number), type_line=kind, color_identity=colours,
+                       produced_mana=colours, oracle_text=text)
+            rows.append(row)
+        for number, name, kind, cost, mv, colours, text in (
+            (14, "Synthetic venue commander", "Legendary Creature — Human", "{2}{W}", 3, ["W"], ""),
+            (15, "Farewell", "Sorcery", "{4}{W}{W}", 6, ["W"], "Exile cards of the chosen types."),
+            (16, "Black Lotus", "Artifact", "{0}", 0, [], "Synthetic card used to exercise the ban check."),
+            (17, "Plains", "Basic Land — Plains", "", 0, ["W"], "{T}: Add {W}."),
+        ):
+            row = copy.deepcopy(forest)
+            row.update(id=f"review-printing-{number}", oracle_id=f"review-card-{number}", name=name,
+                       collector_number=str(number), type_line=kind, mana_cost=cost, cmc=mv,
+                       color_identity=colours, colors=[] if not cost else colours, oracle_text=text,
+                       produced_mana=colours if name == "Plains" else [],
+                       power="2" if number == 14 else None, toughness="2" if number == 14 else None,
+                       game_changer=name == "Farewell", legalities={"commander": "banned" if name == "Black Lotus" else "legal"})
+            rows.append(row)
     return rows
 
 

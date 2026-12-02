@@ -19,6 +19,9 @@
 .lib-select { min-width: 0; max-width: 100%; }
 .lib-select select { width: auto; max-width: min(100%, 18rem); }
 .lib-filter-button { display: none; }
+details.more.lib-advanced-filters { margin: 0; }
+.lib-advanced-filters[open] { flex-basis: 100%; }
+.lib-advanced-filters > summary { min-height: var(--tap); align-content: center; }
 /* More, when there's no New deck beside the title: the filter row's last item, at its right end. */
 .lib-row-end { display: flex; align-items: center; gap: var(--s-2); margin-left: auto; }
 .lib-more .menu-button { width: var(--tap); min-width: var(--tap); padding-inline: 0; justify-content: center;
@@ -29,15 +32,12 @@
 .lib-sheet-fields { display: grid; gap: var(--s-3); }
 .lib-sheet-fields .field, .lib-sheet-fields select { min-width: 0; max-width: 100%; }
 @media (max-width: 599px) {
-  .lib-selects { display: none; }
+  .lib-quick-filters, .lib-advanced-filters { display: none; }
   .lib-filter-button { display: inline-flex; }
 }
 @media (min-width: 600px) {
   .lib-filters { justify-content: flex-start; }
-  /* "⋯" stays on the first line, at its right end, and the selects wrap under it on a tablet. */
-  .lib-row-end { order: 1; }
-  .lib-row-end:not(.has-more) { display: none; }      /* only the phone's Filter button in it */
-  .lib-selects { order: 2; }
+  .lib-row-end:not(.has-more) { display: none; }
 }
 
 /* Game Changer and ban changes (library-official.js, E9-S36): a quiet box, its cards a plain list. */
@@ -229,6 +229,7 @@ button.deck-card { cursor: pointer; }
    with a 1 px --accent-line edge. */
 .deck-rows { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .deck-rows > li { min-width: 0; }
+.lib-deck-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1); }
 .deck-row {
   display: grid; grid-template-columns: 56px minmax(0, 1fr) minmax(0, 120px) minmax(0, 112px); align-items: center; gap: var(--s-3);
   width: 100%; min-height: var(--list-row-h);
@@ -260,8 +261,6 @@ button.deck-row { cursor: pointer; }
 .deck-row-title > .deck-title { flex: 0 1 auto; min-width: 0; }
 .deck-row .deck-meta { color: var(--ink-3); }
 .deck-row-end { display: grid; gap: var(--s-1); justify-items: stretch; min-width: 0; }
-.deck-row-end .deck-owned-words { text-align: right; }
-.deck-row-end .deck-owned-words > .fact-line-in { justify-content: flex-end; }
 .deck-row-end .deck-missing { justify-content: flex-end; }
 /* The benchmark column shows the rate, range and freshness once the numbers load. */
 .deck-row-forge { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 2px var(--s-2); min-width: 0;
@@ -282,8 +281,7 @@ button.deck-row { cursor: pointer; }
   .deck-row-art { grid-row: 1 / span 2; }
   .deck-row-main { grid-column: 2 / -1; }
   .deck-row-end { grid-column: 2; grid-row: 2; }
-  .deck-row-end .deck-owned-words { text-align: left; }
-  .deck-row-end .deck-owned-words > .fact-line-in, .deck-row-end .deck-missing { justify-content: flex-start; }
+  .deck-row-end .deck-missing { justify-content: flex-start; }
   .deck-row-forge { grid-column: 3; grid-row: 2; }
   .lib-row-strength { grid-column: 2; grid-row: 2; }
   .lib-row-strength + .deck-row-end { grid-column: 3; }
@@ -447,6 +445,9 @@ button.deck-row { cursor: pointer; }
 .upgrade-checklist { display: grid; gap: var(--s-3); }
 .upgrade-checklist > :empty { display: none; }
 .upgrade-checklist > p, .upgrade-checklist-rows { margin: 0; }
+.upgrade-checklist-title { font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.upgrade-checklist-add[open] > :not(summary) { margin-top: var(--s-3); }
+.upgrade-checklist > [hidden] { display: none; }
 .upgrade-checklist-picker { min-width: 0; margin: 0; }
 .upgrade-checklist-picker .field { margin-block-end: var(--s-2); }
 .upgrade-checklist-picker > :empty { display: none; }

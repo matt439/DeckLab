@@ -295,6 +295,46 @@ class WorkspaceInteractionTests(unittest.TestCase):
           assert.equal(local.get(draftKey(editor)), null);
         """)
 
+    def test_clean_editor_leaving_preserves_a_draft_written_by_another_tab(self):
+        self.run_draft_js("""
+          editor.lists = {};
+          const key = draftKey(editor);
+          assert.equal(readDraft(editor), null);
+          const competing = JSON.stringify({...draftRecord(editor), lists:{Deck:[{name:"Beta",qty:2}]}});
+          local.set(key, competing);
+          closeEditor();
+          assert.equal(local.get(key), competing);
+        """)
+
+    def test_autosave_refuses_to_overwrite_a_competing_device_draft(self):
+        self.run_draft_js("""
+          assert(saveDraft(editor));
+          const key = draftKey(editor);
+          const competing = JSON.stringify({...draftRecord(editor), lists:{Deck:[{name:"Beta",qty:2}]}});
+          local.set(key, competing);
+          editor.lists.Deck[0].qty = 3;
+          assert.equal(saveDraft(editor), false);
+          assert.equal(local.get(key), competing);
+          assert.equal(editor.lists.Deck[0].qty, 3);
+          assert(editor.dom.banners.textContent.includes('A different draft is stored'));
+          ask = async () => "discard";
+          assert(await confirmLeave());
+          assert.equal(local.get(key), competing);
+        """)
+
+    def test_unreadable_draft_is_skipped_when_editing_and_kept_for_recovery(self):
+        self.run_draft_js("""
+          const key = draftKey(editor);
+          const malformed = {...draftRecord(editor), lists:{Deck:"malformed rows"}};
+          const text = JSON.stringify(malformed);
+          local.set(key, text);
+          assert.equal(readDraft(editor), null);
+          same(readRecoveryDraft(editor), JSON.parse(text));
+          editor.lists = {};
+          assert(saveDraft(editor));
+          assert.equal(local.get(key), text);
+        """)
+
     def test_unload_still_warns_and_successful_profile_switch_preserves_draft(self):
         self.run_draft_js("""
           failWrites = true;
@@ -354,7 +394,7 @@ class WorkspaceInteractionTests(unittest.TestCase):
           draftBody = () => ({});
           scheduleCheck = () => {};
           drawEditor = () => { editor.dom = {banners: el("div")}; main.append(editor.dom.banners); drawBanners(); };
-          const sheet = {closed: false, close() { this.closed = true; }};
+          const sheet = openSheet("Save the deck?", {history: false});
           await doSave(sheet, el("button", {text: "Save"}));
           assert.equal(writes, 1);
           assert.equal(editor.mode, "edit");
@@ -371,7 +411,8 @@ class WorkspaceInteractionTests(unittest.TestCase):
           // Saving again before cleanup succeeds must retain the original new-deck draft key.
           view.sha256 = "saved-again-sha";
           view.lists.target.Deck[0].qty = 2;
-          await doSave({closed: false, close() {}}, el("button", {text: "Save again"}));
+          const retrySheet = openSheet("Save the deck again?", {history: false});
+          await doSave(retrySheet, el("button", {text: "Save again"}));
           assert.equal(editor.pendingDraftKey, oldKey);
           assert.equal(editor.lists.Deck[0].qty, 2);
           editor.lists.Deck[0].qty = 3;

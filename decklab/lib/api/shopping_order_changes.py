@@ -17,7 +17,7 @@ from . import common
 from .carddata import _require_cards
 from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public
 from .shopping import _editable_product
-from .shopping_orders import MAX_ROWS, _authorize, _object, _rows, _strings, _text
+from .shopping_orders import MAX_ROWS, _authorize, _fresh_inventory, _object, _rows, _strings, _text
 
 CHANGED = "Shopping changed meanwhile. Refresh Shopping and preview your change again."
 PREVIEW_LIFETIME = 1800
@@ -242,7 +242,7 @@ def preview_order_change(body):
     _text(data["expect"], "expect", blank=False, limit=256)
     expect = data["expect"]
     try:
-        before = inventory.current()
+        before = _fresh_inventory()
         if before.revision != expect:
             raise ApiError(409, CHANGED)
         operation = orders.check_pending(_operation(data, before))
@@ -290,7 +290,7 @@ def apply_order_change(body):
     try:
         from .saving import inventory_write_lock
         operation = cached["operation"]
-        before = inventory.current()
+        before = _fresh_inventory()
         if before.revision != cached["revision"]:
             raise ApiError(409, CHANGED)
         with inventory_write_lock():

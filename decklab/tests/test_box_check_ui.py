@@ -35,6 +35,48 @@ class BoxCheckUiTests(unittest.TestCase):
             named.value=name;named.fire('input');const input=extraInput(sheet,'Extra physical quantity');input.value=quantity;input.fire('input');
             const choice=sheet.body.querySelectorAll('select').at(-1);choice.value=section;choice.fire('change');return{named,input,choice};
           };
+          const openBoxScan=async()=>{
+            reset();state.may=null;
+            const physical=contents({sections:{Deck:[real('Recorded Elf',2),real('Forest',1,true)],
+              Sideboard:[real('Recorded Elf',1)]},card_count:4});
+            const data=boxPlan(physical,boxMeta({scan:{available:false}}));
+            load=(path,token,draw)=>{
+              assert.equal(path,'/api/assembly?deck=casual%2Fa&version=target');
+              assert.equal(token,routeToken);draw(data);
+            };
+            const oldApi=api;
+            api=async path=>{
+              const prefix='/api/printings?name=';
+              if(!path.startsWith(prefix))return oldApi(path);
+              return {name:decodeURIComponent(path.slice(prefix.length)),
+                printings:[{set:'fdn',collector_number:'1',finishes:['nonfoil']}]};
+            };
+            location.hash='#/box-review?id=casual%2Fa&scan=1';
+            showBoxReview('casual/a',routeToken);await settle();
+            return main.querySelector('.box-check-page');
+          };
+          const countScan=async(page,section,names)=>{
+            button(page,'Scan '+section).click();
+            const dialog=document.querySelectorAll('dialog[open]').at(-1);
+            const field=dialog.querySelector('input[placeholder]');
+            for(const name of names){
+              field.value=name;field.fire('input');button(dialog,'Find card').click();await settle();
+              button(dialog,name).click();
+            }
+            button(dialog,'Finish audit').click();
+            return dialog;
+          };
+          const scanMove=async(page,extras=[])=>{
+            const mainScan=await countScan(page,'Main deck',['Recorded Elf','Forest']);
+            assert(mainScan.textContent.includes('Missing (1)'));
+            button(mainScan,'Use this count').click();await settle();
+            const sideScan=await countScan(page,'Sideboard',['Recorded Elf','Recorded Elf',...extras]);
+            assert(sideScan.textContent.includes(`Extra (${1+extras.length})`));
+            button(sideScan,'Use this count').click();await settle();
+            button(page,'Review scan findings').click();
+            assert(page.textContent.includes('Deck: 1 x Recorded Elf'));
+            assert(page.textContent.includes('Sideboard: 1 x Recorded Elf'));
+          };
         ''' + scenario)
 
     def test_every_recorded_section_basic_and_installed_marker_starts_unreviewed(self):
@@ -74,22 +116,178 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(nums(fresh).every(input=>input.value===''));assert.equal(localChecks(fresh).length,7);assert.equal(calls.length,0);
         ''')
 
-    def test_deck_link_opens_the_count_after_loading_the_checklist_and_only_for_that_arrival(self):
+    def test_deck_review_loads_the_box_count_without_the_packing_checklist_or_modal(self):
         self.run_js(r'''
-          const data=boxPlan(),address=boxCheckAddress('casual/a');
-          location.hash=address;requestBoxCheck(address,'casual/a');
-          let finish;
-          load=(paths,token,draw)=>{
-            same(paths,['/api/assembly?deck=casual%2Fa&version=target','/api/assembly/checklist']);
-            finish=()=>draw([data,{space:'home',revision:0,checklist:null}]);
+          reset();state.may=null;
+          let reads=0;
+          load=(path,token,draw)=>{
+            assert.equal(path,'/api/assembly?deck=casual%2Fa&version=target');
+            assert.equal(token,routeToken);reads++;
+            draw(boxPlan());
           };
-          showAssembly(parseHash().params,routeToken);assert.equal(assemblySheets.size,0);
-          finish();await settle();
-          assert.equal(assemblySheets.size,1);
-          const sheet=[...assemblySheets][0];assert(sheet.body.textContent.includes('Count the cards'));
-          button(sheet.dialog,'Cancel').click();packProgress(packingProgressView);await settle();assert.equal(assemblySheets.size,0);
-          const before=state.profile;requestBoxCheck(address,'casual/a');state.profile={...before};
-          assert.equal(takeRequestedBoxCheck(address),null);
+          location.hash=boxCheckAddress('casual/a',true);
+          showBoxReview('casual/a',routeToken);await settle();
+          assert.equal(reads,1);assert.equal(assemblySheets.size,0);
+          const page=main.querySelector('.box-check-page');
+          assert.equal(page.querySelectorAll('.box-check-row').length,7);
+          assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review count').disabled);
+          assert(!main.querySelector('.pack-choose'));
+          button(page,'Cancel').click();assert.equal(location.hash,deckHref('casual/a'));
+
+          state.profile={id:'user2',space:'user2'};
+          state.may={spaces:['user2'],see_inventory:['home','user2']};
+          showBoxReview('casual/a',routeToken);
+          assert.equal(reads,1);
+          assert(!main.querySelector('.box-check-page'));
+          assert(main.textContent.includes('your own collection'));
+        ''')
+
+    def test_renamed_box_link_reviews_and_saves_the_current_deck(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          const oldId='casual/old-name',data=boxPlan();
+          data.selections=[{id:'casual/a',version:'target'}];
+          load=(path,token,draw)=>{
+            assert.equal(path,'/api/assembly?deck=casual%2Fold-name&version=target');
+            draw(data);
+          };
+          const calls=[];
+          apiWrite=async(path,body)=>{calls.push([path,body.id]);return boxAnswer();};
+          location.hash=boxCheckAddress(oldId,true);
+          showBoxReview(oldId,routeToken);await settle();
+          const page={body:main.querySelector('.box-check-page')};
+          assert(page.body.querySelectorAll('.box-check-row').length);
+          allFound(page);button(page.body,'Review count').click();button(page.body,'Save check date').click();await settle();
+          same(calls,[['/api/deck/box-check','casual/a']]);
+          button(page.body,'Done').click();assert.equal(location.hash,deckHref('casual/a'));
+        ''')
+
+    def test_box_scan_finds_card_in_wrong_section_and_saves_only_once_physical_box_is_fixed(self):
+        self.run_js(r'''
+          const page=await openBoxScan(),calls=[];
+          apiWrite=async(path,body)=>{
+            calls.push([path,body]);return boxAnswer({expected_cards:4,found_cards:4});
+          };
+          await scanMove(page);
+          assert.equal(calls.length,0);
+          const fixed=button(page,'Physical box fixed — save check');
+          fixed.click();await settle();fixed.click();
+          same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
+            rows:[{section:'Deck',row:0,quantity:2},{section:'Deck',row:1,quantity:1},
+              {section:'Sideboard',row:0,quantity:1}],extras:[]}]]);
+          assert(page.textContent.includes('Last box check recorded: 2026-10-27'));
+          assert(button(page,'Done'));
+        ''')
+
+    def test_focused_count_can_pause_with_explicit_zero_blank_rows_and_an_unfinished_extra(self):
+        self.run_js(r'''
+          const page=await openBoxScan(), calls=[];
+          apiWrite=async(path,body)=>{calls.push([path,body]);throw Error('Pausing must not write');};
+          const counts=root=>root.querySelectorAll('.box-check-row').map(row=>row.querySelector('input[type="number"]'));
+          const status=root=>root.querySelector('.action-bar-status');
+          assert.equal(status(page).textContent,'0 of 3 entries counted');
+          const [first]=counts(page); first.value='0';first.fire('input');
+          extraCard({body:page},'','1','Sideboard');
+          assert.equal(status(page).textContent,'1 of 3 entries counted');
+          assert(button(page,'Review count').disabled);
+          button(page,'Pause count').click();
+          main.replaceChildren();location.hash=boxCheckAddress('casual/a',true);showBoxReview('casual/a',routeToken);await settle();
+          const resumed=main.querySelector('.box-check-page');
+          same(counts(resumed).map(input=>input.value),['0','','']);
+          assert.equal(extraInput({body:resumed},'Extra physical quantity').value,'1');
+          assert.equal(resumed.querySelector('select').value,'Sideboard');
+          assert(resumed.textContent.includes('Your paused count is ready to continue.'));
+          assert.equal(status(resumed).textContent,'1 of 3 entries counted');
+          assert(button(resumed,'Review count').disabled);
+          assert.equal(calls.length,0);
+        ''')
+
+    def test_pausing_two_focused_boxes_in_the_same_tab_keeps_both_counts(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          const open=async id=>{
+            const data=boxPlan();data.decks[0].id=id;data.selections=[{id,version:'target'}];
+            load=(path,token,draw)=>{clear(main);draw(data);};
+            location.hash=boxCheckAddress(id,true);showBoxReview(id,routeToken);await settle();
+            return {body:main.querySelector('.box-check-page')};
+          };
+          const a=await open('casual/a');found(a,0,'0');button(a.body,'Pause count').click();
+          const b=await open('casual/b');found(b,0,'2');button(b.body,'Pause count').click();
+          const first=await open('casual/a');assert.equal(nums(first)[0].value,'0');
+          button(first.body,'Cancel').click();
+          const second=await open('casual/b');assert.equal(nums(second)[0].value,'2');
+        ''')
+
+    def test_reload_after_a_save_conflict_keeps_the_count_for_the_same_physical_box(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          let expect='b'.repeat(64), resumeKey='f'.repeat(64), opened=[];
+          const id='casual/a';location.hash=boxCheckAddress(id,true);
+          load=(path,token,draw)=>{
+            clear(main);draw(boxPlan(contents({sha256:expect}),boxMeta({expect,resume_key:resumeKey})));
+            opened.push({body:main.querySelector('.box-check-page')});
+          };
+          showBoxReview(id,routeToken);let page=opened.at(-1);
+          allFound(page);found(page,3,'19');extraCard(page);
+          button(page.body,'Review count').click();const writes=[];
+          apiWrite=async(path,body)=>{writes.push({path,body});throw new ApiError(409,'The deck changed.',{});};
+          button(page.body,'Save check date').click();await settle();
+          assert.equal(writes.length,1);assert(!button(page.body,'Save check date'));
+          expect='c'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
+          assert.equal(writes.length,1,'Reload never retries the write');
+          assert(page.body.textContent.includes('The packed checklist still matches'));
+          button(page.body,'Back to counts').click();assert.equal(nums(page)[3].value,'19');
+          assert.equal(extraInput(page,'Extra card exact canonical name').value,'Mountain');
+          button(page.body,'Review count').click();button(page.body,'Save check date').click();await settle();
+          assert.equal(writes.length,2);assert.equal(writes[1].body.expect,expect);
+          resumeKey='e'.repeat(64);button(page.body,'Reload box').click();await settle();page=opened.at(-1);
+          assert(page.body.textContent.includes('The box changed since your saved count'));
+          assert(nums(page).every(input=>input.value===''));assert(button(page.body,'Review count').disabled);
+        ''')
+
+    def test_box_scan_can_keep_the_observed_sections_and_explicitly_correct_the_record(self):
+        self.run_js(r'''
+          const page=await openBoxScan(),calls=[];
+          apiWrite=async(path,body)=>{
+            calls.push([path,structuredClone(body)]);
+            const result={id:'casual/a',recipe_sha256:'d'.repeat(64),result_sha256:'e'.repeat(64),
+              freed:[],held:[],missing:[],extra:[]};
+            if(body.confirm)return{...result,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'};
+            return {...result,preview:true,version:'owned',card_count:5,pool_unknown:false,
+              sections:{Deck:[real('Recorded Elf',1),real('Forest',1,true)],Sideboard:[real('Recorded Elf',2),real('Opt',1)]},
+              tokens:{recorded:false,cards:[],no_longer_made:[],newly_made:[]}};
+          };
+          await scanMove(page,['Opt']);
+          assert.equal(calls.length,0);
+          button(page,'Preview corrected box').click();await settle();
+          const payload={id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
+            rows:[{section:'Deck',row:0,quantity:1},{section:'Deck',row:1,quantity:1},
+              {section:'Sideboard',row:0,quantity:2}],extras:[{section:'Sideboard',name:'Opt',quantity:1}]};
+          same(calls,[['/api/deck/box-repair',payload]]);
+          button(page,'Save corrected box').click();await settle();
+          same(calls[1],['/api/deck/box-repair',{...payload,confirm:true,result_sha256:'e'.repeat(64)}]);
+          assert(page.textContent.includes('The recorded box now matches this check'));
+          assert(button(page,'Done'));
+        ''')
+
+    def test_skipped_photo_cannot_supply_a_confirmable_box_count(self):
+        self.run_js(r'''
+          const page=await openBoxScan();
+          apiWrite=async()=>{throw Error('An incomplete scan must not write');};
+          let scan;
+          const start=startCardAudit;
+          globalThis.startCardAudit=target=>{scan=start(target);return scan;};
+          button(page,'Scan Main deck').click();
+          const dialog=scan.sheet.dialog;
+          drawScanResult(scan,{proposals:[],message:'Unreadable photo'});
+          button(dialog,'Skip this photo').click();
+          button(dialog,'Finish audit').click();
+          assert(dialog.textContent.includes('1 photo skipped'));
+          assert(!button(dialog,'Use this count'));
+          button(dialog,'Done').click();await settle();
+          const review=button(page,'Review scan findings');
+          assert(!review||review.disabled);
+          assert(!button(page,'Save check date'));
         ''')
 
     def test_paused_review_requires_same_physical_generation_and_uses_fresh_deck_hash(self):
@@ -106,14 +304,14 @@ class BoxCheckUiTests(unittest.TestCase):
           view.results.querySelector('.pack-box-check').click();
           const sheet=[...assemblySheets][0];assert(dateButton(sheet));
           for(const text of ['Deck: 1 x Recorded Elf','Sideboard: 2 x Opt','The packed checklist still matches']) assert(sheet.body.textContent.includes(text),text);
-          assert.equal(pausedBoxCheck,null);
+          assert.equal(packBoxCheckDraftFor(fresh.decks[0]),null);
           button(sheet.dialog,'Keep count for later').click();
           const changed=boxPlan(contents({sha256:newHash}),boxMeta({resume_key:'d'.repeat(64),expect:newHash}));
           clear(main);routeToken++;
           const after=drawAssembly(changed,routeToken);await settle();
           assert.equal(after.results.querySelector('.pack-box-check').textContent,'Count by hand');
           assert(after.results.textContent.includes('could not be matched to this box'));
-          state.profile={...profile};retireDepartedBoxChecks();assert.equal(pausedBoxCheck,null);
+          state.profile={...profile};retireDepartedBoxChecks();assert.equal(pausedBoxChecks.size,0);
         ''')
 
     def test_blur_change_of_last_extra_count_keeps_review_button_and_its_first_click(self):
@@ -322,6 +520,20 @@ class BoxCheckUiTests(unittest.TestCase):
           const {sheet,view}=await openBox();reviewed(sheet);let resolve,calls=0,refreshed=0;view.run=()=>{refreshed++;};
           apiWrite=()=>{calls++;return new Promise(r=>resolve=r);};dateButton(sheet).click();closeHeader(sheet).click();assert(sheet.closed);assert(view.saving);
           resolve(boxAnswer());await settle();assert.equal(calls,1);assert.equal(refreshed,1);assert(!view.saving);assert(!view.reviewing);
+        ''')
+
+    def test_count_sheet_cannot_be_dismissed_while_correcting_the_record(self):
+        self.run_js(r'''
+          const {sheet}=await openBox();allFound(sheet);found(sheet,0,'0');reviewButton(sheet).click();
+          const preview={id:'casual/a',recipe_sha256:'d'.repeat(64),result_sha256:'e'.repeat(64),
+            preview:true,version:'owned',card_count:28,sections:{Deck:[real('Recorded Elf',1)]},
+            freed:[],held:[],tokens:{recorded:false,cards:[]}};
+          let resolve;apiWrite=async(path,body)=>body.confirm ? new Promise(done=>resolve=done) : preview;
+          button(sheet.dialog,'Preview corrected box').click();await settle();
+          button(sheet.dialog,'Save corrected box').click();await settle();assert(resolve);
+          sheet.dismiss();closeHeader(sheet).click();button(sheet.dialog,'Cancel').fire('click');assert(!sheet.closed);
+          resolve({...preview,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'});await settle();
+          assert(button(sheet.dialog,'Done'));
         ''')
 
     def test_late_pending_result_and_later_history_event_cannot_take_over_changed_profile_page_or_recipe(self):

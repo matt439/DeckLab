@@ -84,6 +84,42 @@ class CollectionScanGridTests(unittest.TestCase):
           assert.equal(drawings.length, 0);
         """)
 
+    def test_cancelled_decode_clears_loading_notice_and_the_file_can_be_chosen_again(self):
+        self.run_js(r"""
+          let finish;
+          globalThis.createImageBitmap = () => new Promise(resolve => { finish = resolve; });
+          const grid = colScanGrid({isCurrent:()=>!document.hidden, canScan:()=>!document.hidden,
+                                    onStart:()=>{}, submit:()=>assert.fail('unused image read')});
+          main.append(grid.element);
+          await loadGridImage(grid);
+          assert(grid.element.textContent.includes('Opening the grid image'));
+          document.hidden = true;
+          finish(bitmap); await flush();
+          document.hidden = false;
+          grid.refresh();
+          assert.equal(bitmap.closes, 1);
+          assert.equal(grid.active, false);
+          assert(!grid.element.textContent.includes('Opening the grid image'));
+          assert(!grid.element.querySelector('input[type="file"]').disabled);
+          await loadGridImage(grid, []);
+          assert.equal(grid.active, false);
+        """)
+
+    def test_rejected_decode_returns_focus_to_the_file_choice(self):
+        self.run_js(r"""
+          let reject;
+          globalThis.createImageBitmap = () => new Promise((resolve, fail) => { reject = fail; });
+          const grid = colScanGrid({isCurrent:()=>true, canScan:()=>true,
+                                    onStart:()=>{}, submit:()=>assert.fail('unused image read')});
+          main.append(grid.element);
+          const picker = grid.element.querySelector('input[type="file"]');
+          picker.focus(); await loadGridImage(grid);
+          document.body.focus(); // A native file control blurs while it is disabled for decode.
+          reject(Error('Unreadable image')); await flush();
+          assert(grid.element.textContent.includes("This image couldn't be opened"));
+          assert.equal(document.activeElement === picker, true);
+        """)
+
     def test_binder_layout_offers_each_visible_pocket_and_excludes_an_empty_page(self):
         self.run_js(r"""
           const grid = colScanGrid({isCurrent:()=>true, canScan:()=>true, onStart:()=>{},
@@ -155,15 +191,23 @@ class CollectionScanGridTests(unittest.TestCase):
             }});
           main.append(grid.element);
           await loadGridImage(grid);
+          const start = button(grid.element, 'Scan selected slots');
+          const pause = button(grid.element, 'Stop after this slot');
+          start.focus();
           gridAction(grid, 'Scan selected slots'); await flush();
           assert.equal(submitted.length, 1);
+          assert.equal(document.activeElement === pause, true, 'focus moved off the hidden start button');
           gridAction(grid, 'Stop after this slot');
+          assert.equal(document.activeElement === pause, true);
+          assert.equal(pause.getAttribute('aria-disabled'), 'true');
           finish(); await flush(100);
           assert.equal(submitted.length, 1);
+          assert.equal(document.activeElement === start, true, 'focus returns to the resumable scan');
           assert.equal(grid.element.querySelector('[data-slot="1"]').dataset.state, 'added');
           gridAction(grid, 'Scan selected slots'); await flush(100);
           same(submitted, ['Page 1, row 1, column 1', 'Page 1, row 1, column 2',
                            'Page 1, row 2, column 1', 'Page 1, row 2, column 2']);
+          assert.equal(document.activeElement === button(grid.element, 'Finish page'), true);
           grid.stop();
         """)
 
@@ -179,7 +223,7 @@ class CollectionScanGridTests(unittest.TestCase):
             return {token:'a'.repeat(32), format:'collection', rows:[], problems:[],
                     adds:{rows:2,cards:3}, dropped_basics:0, sha256:'s1', repeat_imports:[]};
           };
-          await loadGridImage(ctx.grid);
+          showBatch(ctx); await loadGridImage(ctx.grid);
           const absent = ctx.grid.element.querySelector('[data-slot="1"]').querySelector('input');
           absent.checked = false; absent.fire('change');
           gridAction(ctx.grid, 'Scan selected slots'); await flush(100);
@@ -202,6 +246,24 @@ class CollectionScanGridTests(unittest.TestCase):
           assert(!csv.includes('Page 1') && !csv.includes('QUJD'));
         """)
 
+    def test_finishing_a_grid_keeps_the_focus_on_a_control_chosen_during_the_read(self):
+        self.run_js(r"""
+          let finish;
+          const grid = colScanGrid({isCurrent:()=>true, canScan:()=>true, onStart:()=>{},
+            submit:async () => new Promise(resolve => { finish = resolve; })});
+          const other = el('button', {text:'Another action'});
+          main.append(grid.element, other);
+          await loadGridImage(grid);
+          const layout = grid.element.querySelector('[aria-label="Grid layout"]');
+          layout.value = '1x1'; layout.fire('change');
+          button(grid.element, 'Scan selected slots').focus();
+          gridAction(grid, 'Scan selected slots'); await flush();
+          other.focus();
+          finish('added'); await flush();
+          assert.equal(document.activeElement === other, true);
+          assert(!button(grid.element, 'Finish page').hidden);
+        """)
+
     def test_late_crop_result_cannot_stage_cards_after_profile_switch_or_close(self):
         self.run_js(r"""
           for (const departure of ['switch', 'close']) {
@@ -211,7 +273,7 @@ class CollectionScanGridTests(unittest.TestCase):
               assert.equal(path, '/api/collection/scan'); calls++;
               return new Promise(resolve => { resolveRequest = resolve; });
             };
-            await loadGridImage(ctx.grid);
+            showBatch(ctx); await loadGridImage(ctx.grid);
             gridAction(ctx.grid, 'Scan selected slots'); await flush();
             assert.equal(calls, 1);
             if (departure === 'switch') as('user2', MAY.user2);
@@ -227,13 +289,18 @@ class CollectionScanGridTests(unittest.TestCase):
     def test_leaving_and_returning_to_tab_requires_a_fresh_read_for_the_interrupted_slot(self):
         self.run_js(r"""
           const ctx = openScanSheet(draw());
-          let calls = 0, finish;
-          apiWrite = async () => ++calls === 2 ? new Promise(resolve => { finish = resolve; }) : ELVES;
-          await loadGridImage(ctx.grid);
+          let calls = 0, finish, signal;
+          apiWrite = async (_path, _body, _method, options) => {
+            if (++calls !== 2) return ELVES;
+            signal = options.signal;
+            return new Promise(resolve => { finish = resolve; });
+          };
+          showBatch(ctx); await loadGridImage(ctx.grid);
           gridAction(ctx.grid, 'Scan selected slots'); await flush();
           assert.equal(calls, 2);
           assert.equal(ctx.pending[0].quantity, 1);
           document.hidden = true; document.fire('visibilitychange');
+          assert.equal(signal.aborted, true, 'leaving aborts the current crop immediately');
           document.hidden = false; document.fire('visibilitychange');
           finish(GHALTA); await flush(100);
           assert.equal(calls, 2);
@@ -242,6 +309,27 @@ class CollectionScanGridTests(unittest.TestCase):
           gridAction(ctx.grid, 'Scan selected slots'); await flush(100);
           assert.equal(calls, 5);
           assert.equal(ctx.pending[0].quantity, 4, 'first completed slot was not counted again');
+          ctx.sheet.close();
+        """)
+
+    def test_pagehide_aborts_a_scanner_file_read_before_more_files_start(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          const files = [file, {...file, name:'other.jpg'}];
+          let calls = 0, signal, finish;
+          apiWrite = async (_path, _body, _method, options) => {
+            calls++; signal = options.signal;
+            return new Promise(resolve => { finish = resolve; });
+          };
+          showBatch(ctx); await loadGridImage(ctx.grid, files);
+          gridAction(ctx.grid, 'Scan selected files'); await flush();
+          window.fire('pagehide');
+          assert.equal(signal.aborted, true);
+          finish(ELVES); await flush();
+          assert.equal(calls, 1);
+          assert.equal(ctx.pending.length, 0);
+          assert.equal(ctx.grid.element.querySelector('[data-slot="1"]').dataset.state, 'ready');
+          assert(!button(ctx.grid.element, 'Scan selected files').hidden);
           ctx.sheet.close();
         """)
 
@@ -302,7 +390,7 @@ class CollectionScanGridTests(unittest.TestCase):
             if (calls === 2) throw new ApiError(429, 'Scanner busy');
             return GHALTA;
           };
-          await loadGridImage(ctx.grid, files);
+          showBatch(ctx); await loadGridImage(ctx.grid, files);
           gridAction(ctx.grid, 'Scan selected files'); await flush();
           gridAction(ctx.grid, 'Stop after this file');
           release(ELVES); await flush(100);
@@ -327,7 +415,7 @@ class CollectionScanGridTests(unittest.TestCase):
           const ctx = openScanSheet(draw()), files = [file, {...file, name:'other.jpg'}];
           let calls = 0, finish;
           apiWrite = () => { calls++; return new Promise(resolve=>{ finish=resolve; }); };
-          await loadGridImage(ctx.grid, files);
+          showBatch(ctx); await loadGridImage(ctx.grid, files);
           gridAction(ctx.grid, 'Scan selected files'); await flush();
           assert.equal(calls, 1);
           ctx.sheet.close();

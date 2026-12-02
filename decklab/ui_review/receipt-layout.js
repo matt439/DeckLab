@@ -67,8 +67,26 @@ async function checkCase(review,page,result,context) {
   const api='/api/receipt?order='+encodeURIComponent(order);
   const savedBefore=await review.readFixture(context,api);
   const parts=page.locator('.rcpt-arrived input');
+  const exact=page.getByRole('button',{name:'Everything arrived as ordered',exact:true});
+  assert(await exact.evaluate(node=>node.closest('.rcpt-everything-bar')===node.closest('.rcpt-board').firstElementChild));
+  await click(exact,'open exact delivery shortcut');
+  const bulk=page.getByRole('dialog',{name:'Everything arrived as ordered?',exact:true});
+  await click(bulk.getByRole('button',{name:'Cancel',exact:true}),'close exact delivery shortcut');
+  assert.equal(await page.locator('.rcpt-tick:checked, .rcpt-arrived input:checked').count(),0);
   for(let n=0;n<await parts.count();n++) await click(parts.nth(n),`select arrived part ${n+1}`,'Space');
-  if(result.spec.parcel==='split_receipt') assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
+  if(result.spec.parcel==='split_receipt') {
+    assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
+    const toolbar=page.locator('.rcpt-toolbar').first();
+    await click(toolbar.locator('[data-filter=ticked]'),'filter out unchecked copies');
+    await click(exact,'open bulk action with unchecked copies hidden');
+    assert(await bulk.getByText('This includes copies hidden by the current filter.',{exact:true}).isVisible());
+    await click(bulk.getByRole('button',{name:'Cancel',exact:true}),'cancel bulk action with filtered copies');
+    await page.getByRole('button',{name:'Show all',exact:true}).first().press('Enter');
+    assert(await toolbar.locator('[data-filter=all]').evaluate(node=>node===document.activeElement),
+      'Resetting the empty filter should return focus to All');
+    assert.equal(await page.locator('.rcpt-tick:checked').count(),0);
+    result.filteredBulkScope=true;
+  }
   const first=page.locator('.rcpt-board .rcpt-tick').first();
   await click(first,'first card check','Space');
   assert(await first.isChecked(),'Initial local selection missing');
@@ -76,11 +94,17 @@ async function checkCase(review,page,result,context) {
     const count=await page.locator('.rcpt-board .rcpt-tick').count();
     await click(page.locator('.rcpt-picture-inspect').first(),'inspect copies before split');
     const sheet=page.locator('dialog[open]');
-    await click(sheet.getByRole('button',{name:'Split into a new tile',exact:true}),'split one copy locally');
+    await click(sheet.getByRole('button',{name:'Split copies',exact:true}),'split one copy locally');
     await page.keyboard.press('Escape');
     assert.equal(await page.locator('.rcpt-board .rcpt-tick').count(),count+1,'Split did not add one working tile');
     assert(await first.isChecked(),'Split lost the original checked part');
     assert(!await page.locator('.rcpt-board .rcpt-tick').nth(1).isChecked(),'Split marked pending copies arrived');
+    await click(page.getByRole('button',{name:'Check all remaining copies',exact:true}),'open bulk action after splitting copies');
+    const remaining=page.getByRole('dialog',{name:'Check all remaining copies?',exact:true});
+    assert(await remaining.getByText('Your split copies and corrections stay as entered.',{exact:true}).isVisible());
+    await click(remaining.getByRole('button',{name:'Cancel',exact:true}),'cancel bulk action to leave copies pending');
+    assert(!await page.locator('.rcpt-board .rcpt-tick').nth(1).isChecked(),'Cancel checked the pending split copies');
+    result.splitBulkScope=true;
     result.splitChecked=true;
   }
   await page.evaluate(()=>scrollTo(0,0));
@@ -161,17 +185,36 @@ async function checkCase(review,page,result,context) {
 
 function innerHeightFor(result) {return result.keyboardFocus.innerHeight;}
 
+async function openReceipt(review, page, spec) {
+  const target=review.config.ready.routes[spec.parcel];
+  await page.goto(review.pageUrl('/#/shopping?view=orders',spec.theme),{waitUntil:'domcontentloaded'});
+  if(spec.root200) await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
+  const href=target.slice(target.indexOf('#'));
+  const link=page.locator(`a.shop-receive[href="${href}"]`);
+  await link.waitFor({state:'visible'});
+  await link.scrollIntoViewIfNeeded();
+  const layout=await link.evaluate(node=>{
+    const {left,right,height}=node.getBoundingClientRect();
+    return {left,right,height,viewport:document.documentElement.clientWidth,
+      open:node.parentNode.querySelector('details').open};
+  });
+  assert(!layout.open,'Receive needed an expanded order');
+  assert(layout.height>=44&&layout.left>=0&&layout.right<=layout.viewport,'Receive left the viewport or lost its touch target');
+  await link.click();
+  await page.waitForURL(url=>url.hash===href);
+  return layout;
+}
+
 run('receipt-layout',async review => {
   const specs=matrix(review.options.smoke);review.report.results=[];review.report.expected_captures=specs.length;
-  review.report.scope='Ordinary pointer checks of receipt layout/date controls, first/last card selection, native Tab clearance, explicit reload/resume and larger/multipart parcels. CSS root-font stress and short landscape are synthetic; no preview, fill, Save or arrival recording.';
+  review.report.scope='Direct Receive from a collapsed order, receipt layout/date controls, first/last card selection, native Tab clearance, explicit reload/resume and larger/multipart parcels. CSS root-font stress and short landscape are synthetic. All checks are local.';
   for(const spec of specs) {
     let context,page;const result={spec,status:'failed',page_errors:[],http_errors:[],screenshots:[]};
     try {
       review.select();context=await review.context(spec);page=await context.newPage();
       review.observe(page,result.page_errors,result.http_errors);
-      await page.goto(review.pageUrl(review.config.ready.routes[spec.parcel],spec.theme),{waitUntil:'domcontentloaded'});
+      result.receiveLink=await openReceipt(review,page,spec);
       await page.waitForSelector('.rcpt-grid');await page.evaluate(()=>document.fonts.ready);
-      if(spec.root200) await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
       await page.waitForTimeout(250);
       await checkCase(review,page,result,context);
       assert.equal(result.pointerFailures.length,0,'Receipt controls could not receive pointer input');

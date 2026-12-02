@@ -98,7 +98,7 @@ saves them together and the server refuses more than the collection has. The pic
 `assembly-steps.js` follows the finish helper; its CSS follows `assembly.css`.
 One native details/summary/body retains original tasks across toggle, polling and
 resize. Done derives from a nonempty exact subset of existing ticks. Only casual
-auto-folds confirmed completed steps to 56px; lab starts expanded and permits
+auto-folds confirmed completed packing steps to 56px; lab starts those steps expanded and permits
 manual disclosure. Focus, owned viewer return, pending/errors and modal/busy work
 defer automatic collapse. Manual reopening persists for the same task scope;
 Undo/uncheck reopens without moving focus or participant selection. Guides/viewer
@@ -107,7 +107,8 @@ activation, and queued native toggle events read current desired state. Resize
 reveals the same focused current control through the existing guarded helper.
 
 `assembly-tokens.js` follows the steps helper; its CSS follows `assembly-steps.css`.
-Tokens are always optional: one unnumbered step of token tiles, each a picture (both
+An unnumbered **Tokens (optional)** step follows the packing tasks and starts closed
+at every width. Each token tile shows a picture (both
 faces, example art dimmed for a token with no card), name and at most one short line.
 Tiles are as big as the cards' (`.pack-token-tiles`, `PACK_TILE_SIZES`) and `tokenTile`
 offers the normal picture. Longer words are the caption in the `pack-tokens` viewer
@@ -117,6 +118,9 @@ opponent's sit under their own small headings. Ticks keep their saved ids and co
 but are class `pack-tick-optional`: `tick.optional`, never `tick.tile` (`tick.pictured`
 is either kind's tile). They look like card ticks and join Clear, yet never count in the bar, "All packed.", bulk ticks or
 finishing, and their own save or its failure doesn't hold the finish back.
+Open the folded **Take-along list** for packed decks, or the folded
+**Token and counter details** for the plan-wide counter estimate when the take-along list is unavailable.
+The **Manage token cards** link opens the collection’s full gallery.
 
 `assembly-finish.js` follows the switcher helper. A retained bar under the stable
 plan column counts global card copies and separate kit steps. The visual meter
@@ -255,6 +259,9 @@ reveal, with guarded hidden-header rescue and same-route history restoration.
 Consumed swap/Notes URLs refresh only the qualified original pane context at
 the existing canonicalization point; queued work keeps its invocation hash.
 Earlier-address draft recovery does not consume a link before an editor exists.
+An offer from another device stays collapsed under **A draft kept for later**.
+The finder keeps its search and collection filters directly accessible. **Other card sources**
+holds wishlist and EDHREC browsing and names the selected source while it is active.
 The side track reserves list width, and the named `editor-cards` container uses
 two-line full List rows at most 600px wide. At no more than `30em`, relative to the
 container's reading size, full List and Quick edit rows give the card identity
@@ -278,7 +285,8 @@ retained bar controls from live draft state, including Undo and Discard after
 blocked, failed or stale reviews. Save blockers precede the proposed changes in
 the review body, so the failure reason leads even a long diff. The same explicit
 empty-list confirmation and disabled final Save rules remain. A replacement editor or changed page/person
-cannot be redrawn by that completion. **Compare lists** shows the changes against the saved list.
+cannot be redrawn by that completion. **Compare lists** reads the latest saved list and shows changed cards,
+printings and categories, plus changes in main-deck land count or average mana value when the card data is available.
 Offer **Test this change** for eligible edits that keep the playable size. Starting a paired run
 is an explicit action. Saving the deck and viewing existing evidence start no games.
 
@@ -371,9 +379,9 @@ and original-viewer guards. The partial split, receipt, checks/provenance and ta
 refresh are one save.
 
 Receive delivery keeps seller identity visible and puts the order id/date,
-notes and detailed header progress under native **Order details**. Each card/token
-part has **Checking help** for general instructions; physical checks, unknown
-metadata and actionable blockers remain outside that help. Part headings omit
+notes and detailed header progress under native **Order details**. Part instructions
+say to tick the cards that arrived and point to **Split copies** when a row has
+several copies. Physical checks, unknown metadata and actionable blockers stay visible. Part headings omit
 the seller already shown above. The footer groups progress and blank-details
 recovery together, with arrival-date controls and Review arrival in its action
 row; relative container queries stack those groups when text or width needs it.
@@ -388,15 +396,11 @@ picture-column breakpoints and preview/apply contract are unchanged.
 Receipt filters use the shared `.segmented-quiet` variation: the same native
 pressed buttons and selected outline, with no enclosing track. Phone filters
 use the available toolbar width; relative container queries give constrained
-labels two equal columns, or one column under severe text/width constraint. Utilities follow together. A single card/token part
-holds the one delivery shortcut beside Tools; mixed orders and whole products
-keep it above the board, outside inactive parts. Rebuilding the board reparents
-that same shortcut node and retains its visibility and confirmation semantics.
+labels two equal columns, or one column under severe text/width constraint. Utilities follow together. The delivery shortcut stays above the individual checks, including mixed orders and whole products. Rebuilding the parts keeps that same shortcut and its confirmation semantics.
 
 `receipt-bulk.js` (E6-S27) holds the shortcuts for a delivery that came as ordered:
-**Everything arrived as ordered** with the single part's tools or above a mixed/product board, and each part's **All N checks
-done** and (tokens) **Backs as recorded or blank (N)…**. The delivery shortcut is
-quiet; each shortcut still uses one confirmation that sets exactly the state the by-hand ticks set, so preview and
+**Everything arrived as ordered** above the parts and each part's **All N checks
+done** and (tokens) **Backs as recorded or blank (N)…**. Each shortcut uses one confirmation that sets exactly the state the by-hand ticks set, so preview and
 apply bodies don't change. A shortcut shows only while it has work, and hides itself
 once done, so afterwards focus moves to the next shortcut still showing (that part's
 first), else Review arrival. The backs sheet's primary follows the can't-act-yet
@@ -412,6 +416,7 @@ Give the figure that answers the current filter, sort or workflow the strongest 
 - **Only tokens.** Page files may not contain font-size, radius, shadow or colour literals; `test_web.test_page_files_use_the_scales` fails if they do. The only colour definitions are in `tokens.css`, and the dark theme is written once, in `:root[data-theme="dark"]`. Never use `prefers-color-scheme` in CSS.
 - **Fonts come from `web/fonts/` only.** A preload in `index.html` must name exactly its `@font-face` URL in `base.css`, with no `?v=` (the server stamps only scripts and stylesheets), or the font downloads twice. Figtree's upright face and JetBrains Mono are preloaded (mono since slice 6, which put Forge's mono figures in Matchups' first view); Figtree's italic loads when it's used. A character outside the subset is drawn in the system font that follows (`decklab/fonts-licences/README.md` lists the gaps).
 - **One primary per view.** `.btn-primary` is the single main action on a screen, sheet or bar. Everything else is `.btn` (outlined) or `.btn-quiet`. A red fill (`.btn-danger.btn-primary`) is only for the last step of a confirm sheet.
+- **Give the higher-ranked workflow the easier path.** When workflows compete for the same entry point, use the [feature ranking](design/feature-inventory.md#features-by-importance) to decide the default view, main action and reading order. Place the lower-ranked action in a named secondary control or disclosure. An explicit link to either workflow opens its target directly.
 - **Use emphasis for the current task.** Primary actions use accent fill; secondary buttons use neutral borders and ink, and quiet utilities use secondary ink. Short selected segments use an outlined surface with inherited ink; page-view tabs and the main navigation use accent underlines. Accent still marks an on toggle chip, a selected or matching table row, a ticked box, and a line changed and not saved (a changed stepper). A delivery state ("Part received") is a neutral outline (`status("outline", …)`), and presence avatars keep their per-person colours. These shared-control rules supersede the original filled-segment and violet-secondary treatment in `design/visual-design.md` 4.5.
 - **Chips only for exceptions.** Show a chip for a state worth noticing ("2 missing", "On the way", "Condition ?"). Don't show one for "all fine", for zero, or for the normal case.
 - **Notes describe the item, not settings.** `.note` and `.box` are for the state of this thing, never for explaining a normal setting.
@@ -552,11 +557,11 @@ The pictures come from the server's `GET /sym/<code>.svg` (`lib/api/symbols.py`)
 
 How it behaves:
 
-- **Phone:** the card fills the screen on a dark background. A swipe follows the finger and snaps: it moves to the next card past 20% of the width, or on a flick. A "3 / 15" count sits between the Previous and Next buttons. Text opens the rules panel over the bottom of the card without shrinking the portrait image, and that choice is remembered from card to card within the current opening. A new opening starts with Text closed. Touch screens show ?Swipe left or right? beneath the count; touch capture covers the dialog, including the empty space beside the image. Flip appears for cards with a back picture. Back closes the viewer, through a history entry that carries its `pos`. Tapping the dark space around the card closes it too.
-- **A phone on its side** (landscape, at most 500px tall, under 1000px wide): Previous and Next run the screen's full height at its edges, the card fills the height, and the head and the words sit beside it, always shown (no Text button). A swipe on the card moves; an up-and-down swipe on the words scrolls them. Swipes are taken on the whole dialog, so on every layout a swipe that starts on the dark space beside the card moves too (a press on a button or link never starts one).
+- **Phone:** the card fills the screen on a dark background. A swipe follows the finger and snaps: it moves to the next card past 20% of the width, or on a flick. A "3 / 15" count sits between the Previous and Next buttons. **Rules** opens the rules panel over the bottom of the card without shrinking the portrait image, and that choice is remembered from card to card within the current opening. A new opening starts with this panel closed. Rulings appear directly after the card text. Copies, combos and Card links have their own disclosures. Touch screens show ?Swipe left or right? beneath the count; touch capture covers the dialog, including the empty space beside the image. Flip appears for cards with a back picture. Back closes the viewer, through a history entry that carries its `pos`. Tapping the dark space around the card closes it too.
+- **A phone on its side** (landscape, at most 500px tall, under 1000px wide): Previous and Next run the screen's full height at its edges, the card fills the height, and the head and the words sit beside it, with the Rules panel always visible. A swipe on the card moves; an up-and-down swipe on the words scrolls them. Swipes are taken on the whole dialog, so on every layout a swipe that starts on the dark space beside the card moves too (a press on a button or link never starts one).
 - **From 1000px:** the card with Previous and Next a fixed distance either side of it and the rules panel beside them, the group centred; the panel is as tall as its words, from the card's top. The panel is dark (`--viewer-panel`) on every screen, a one-face card's cost ends its type line, and there's no data-source footnote. The arrow keys, Home and End move between cards, and Escape closes.
 - The cards either side are always drawn and the next two are fetched ahead, so a swipe never waits for its picture. The small image shows at once and the normal one replaces it when it arrives; the viewer offers the `/img/` route's `large` (672px) too, through `srcset` (`viewerLargeUrl`, `viewerSrcset`, `VIEWER_SIZES`), so a big screen gets the sharper one.
-- **Game Changer and combos** (E9-S37, `card-viewer-details.js` `viewerCombosPart`): above the reference links, a `chip chip-outline chip-gc` "Game Changer" from the card's own flag or the answer of GET `/api/cards/combos`, and that answer's collapsed fold of known two-card combos, which reuses the rulings' fold classes. An unread list says "Combos weren't checked", never "None in the list."; a 404 (a token) shows nothing.
+- **Game Changer and combos** (E9-S37, `card-viewer-details.js` `viewerCombosPart`): after the reference links, a `chip chip-outline chip-gc` "Game Changer" from the card's own flag or the answer of GET `/api/cards/combos`, and that answer's collapsed fold of known two-card combos, which reuses the rulings' fold classes. An unread list says "Combos weren't checked", never "None in the list."; a 404 (a token) shows nothing.
 - **Accessibility:** it's a modal `<dialog>`. Focus goes to Close and returns to the trigger afterwards, the change of card is announced ("Card 3 of 15: Name"), and only the current slide is exposed to screen readers. Under `prefers-reduced-motion`, cards change without sliding.
 
 **Wiring a list.** Give every tile or row on the page the same `viewerGroup`. The group follows page order and skips elements that aren't shown (a folded section, for example), so filters work without extra code.
@@ -575,7 +580,7 @@ Groups wired so far:
 | Tokens | the token cards (`tokens`), the Missing and On the way tiles (`tokens-missing`) |
 | Wishlist | the cards (`wishlist`), the search results (`wishlist-search`) |
 | Shopping | a delivery's strip and its "+N" sheet (one group per delivery), the purchase queue |
-| Build decks | every card tile of the plan (`packing`), the plan's token tiles (`pack-tokens`), all your token cards (`pack-token-cards`) |
+| Build decks | every card tile of the plan (`packing`) and the plan's optional token tiles (`pack-tokens`) |
 | Activity, History | one group per change (`activity-<id>`), per revision, and the revision sheet (`history-sheet`) |
 
 ```js
@@ -609,9 +614,9 @@ The head uses a compact library-picture/title row on neutral ground (`deckHeadCo
 
 The header metadata's `<time>` reads `summary.edited` from `/api/deck`: the actual last recorded deck edit, ISO UTC seconds at the API, a local-device date on the page and a full date/time in its title. Null/invalid dates add no label, and metadata read failure does not block the deck. The timestamp is looked up only after the deck's visibility check, and matches the library's edit metadata.
 
-Analysis presents the selected list’s checks before optional work. Expanding **Opening hands and land drops** loads the model for that list. **Deck tests** opens the simulation tools. Keep ownership-dependent details with their inventory permission and show the list-quality findings to every viewer of the deck, including a collector who owns none of its cards.
+Analysis leads with the selected list’s verdicts and mana curve. **Opening hands and land drops**, land count, colour sources, card roles and answers come before **Deck tests**. Opening the hand model loads its data for that list. **At the Commander table** follows the tests and keeps the rules, bracket and pregame disclosures together. **More analysis** contains the specialist checks. Keep ownership-dependent details with their inventory permission and show list-quality findings to every reader of the deck, including a collector who owns none of its cards.
 
-Library tiles and the selected detail use neutral reading surfaces, semibold names and quieter status tags; art, pips and stripes carry deck colour. Detail Edit/Open actions sit immediately after identity. From 1000 to 1280px library row names use the full remaining first line and availability/results sit below; wider rows retain their aligned columns. The detail art is capped at `min(180px, 24dvh)`.
+Library tiles and rows open the decklist directly. A separate **Preview** beside each wide-screen row updates the detail pane and keeps keyboard focus on the corresponding preview control. Detail Edit/Open actions sit immediately after identity. From 1000 to 1280px library row names lead and availability/results sit below. Wider rows retain their aligned columns. The detail art is capped at `min(180px, 24dvh)`.
 
 More's **Retire deck…** opens a sheet for an editable unbuilt saved deck
 (`deck-retirement.js`). Read its current eligibility, SHA and revision first;
@@ -699,11 +704,11 @@ Use the saved list for editing and a proposed edit for comparison. The older ver
 
 ### Simulations
 
-On a saved deck, **Analysis → Deck tests** offers **Test this deck** against the standard outside opponents for its format. Identify Commander duels as **1v1**. Show the opponent sample, the number of games and the likely range with the result. A partial result needs its coverage. Label evidence from a previous list or engine where the reader sees its figure. A matched, same-size proposed change uses the same opponents and seeds on both sides.
+On a saved deck, **Analysis → Deck tests** offers **Test this deck** against the standard outside opponents for its format. Show the game count and expected run time above **Start benchmark**. Identify Commander duels as **1v1**. Show the opponent sample, completed games and likely range with the result. A partial result needs its coverage. Label evidence from a previous list or engine where the reader sees its figure. Keep per-group and per-opponent detail in **Results by group and opponent**. **Test a proposed change** goes to the deck editor. A matched, same-size proposed change uses the same opponents and seeds on both sides.
 
-The four-player Commander option identifies all four lists, the game count, win shares and the 25% equal-share reference. XMage cross-checks require a visible, compatible saved opponent. Keep the two engines’ outcomes and unfinished or unsupported games separate.
+The **Four-player and XMage tests** disclosure on Commander decks keeps the optional tests together. The pod chooser identifies the starting deck, opponents and game count. **Check this pod** reviews all four lists before **Start** appears. Pod results include the win shares and 25% equal-share reference. On 60-card decks, **XMage cross-check** opens the independent check. It requires a visible, compatible saved opponent. Keep the two engines’ outcomes and unfinished or unsupported games separate. At narrow widths, the score table shows the labelled metrics beneath each simulator without horizontal scrolling and retains its row and column headers for assistive technology.
 
-Keep earlier results reachable from the deck and from saved result links. Reading evidence never starts a run. A blocked start uses the reason returned by the simulations policy beside the action. **Administration** holds that policy and the worker limit. An admin’s anonymous stop control for a hidden run carries no deck or player identity.
+Keep earlier results reachable from the deck and from saved result links. **Saved change tests** and **Saved one-on-one matchups** load their results when opened. Reading evidence never starts a run. A blocked start uses the reason returned by the simulations policy beside the action. **Administration** holds that policy and the worker limit. An admin’s anonymous stop control for a hidden run carries no deck or player identity.
 
 ### Variant group evidence
 
@@ -777,13 +782,13 @@ Deliveries use native details/summary rows with a 54px minimum collapsed height,
 
 Receive uses `receipt-layout.js` for its order/date header, card-copy progress and loaded-data guidance. Products count separately. The board and a 452px named, focusable, sticky/scrollable aside sit together from 1000px; narrower views stack. Advice uses only selected/ticked rows and loaded needs/kit data, with capped split hints and explicit unknown/basic destinations. The Record bar remains the one existing action surface outside the frame. Its actual height is measured into `--rcpt-bar-height`; lab max-height and focus-scroll margins reserve the greater of that height and `--bar-h`. The scoped observer disconnects on stale/detached/done views; sync updates support the fallback. `test_receipt_layout_ui.py` covers copy units, uncertainty, unchanged preview/apply, lifecycle and clearance. Pre-record and success renderers share `rcptDestinationAdvice`: only the supplied selected/ticked or frozen recorded copies contribute. Unknown metadata and untracked basics remain separate from storage, with repeated split hints capped; known-empty nonbasic metadata permits storage advice. The API preserves per-row `null` for unresolved logical names and `[]` for known cards without a matching deck; missing printing/picture data alone does not remove logical destination confidence. Product/token scope and all preview/apply payloads remain unchanged. `test_receipt_destinations_ui.py` guards post-record uncertainty and frozen partial quantities. Attention and fill labels explicitly count rows; header/bar progress counts card copies, with whole products separate. Filtering and bulk-fill scope are unchanged, including hidden rows. List mode opts into `cardRow(card, {compact:true})` without changing other callers. Native checkboxes live in sibling labels, not inside inspection buttons. Lab ordinary rows are 44px including the divider with zero list gap; labels are 40px wide (44px coarse) with an 18px checkbox. Metadata, attention and pending split cues remain visible and may grow the row. Controls reference unique row details/part descriptions. Rejected changes restore accepted checked state, and sheet/filtered-row close focuses a fresh visible trigger. Read-only/products and the remembered layout choice stay unchanged. `test_receipt_compact_ui.py` guards native-change, scope, descriptions, attention and focus. Ticked is a view-only fourth filter, preserving Attention ordering and all hidden-row bulk/request scope. An optional validated filter field joins existing v1 drafts; older/malformed values restore All, and a filter alone creates no draft. Filter changes retain valid previews, with active/done guards and fresh visible check/Show all focus. Hidden-blocker navigation persists All. `test_receipt_ticked_ui.py` covers scope, draft compatibility, preview retention and both layouts. Active Pictures use the opt-in shared native label path with a sibling Inspect button as the sole per-row viewer trigger. `receipt-tiles.js` owns both layouts' rendering; runtime and fixture registries include it. Native changes roll back if rejected; descriptions and fresh filtered/sheet focus preserve split/attention scope. Casual checks are 28px in 52px cells, lab checks 18px in 44px cells, Inspect at least 44px. Casual checked card images use .42 opacity plus one decorative 40px disc, omitted/hidden for missing or failed art. `test_receipt_pictures_ui.py` guards native structure, scope, guards, defaults, tokens and focus. Component checks remain separate until an authoritative row association exists. The final bar keeps native date semantics and shared field sizing, with measured wrapping/clearance. `test_receipt_bar_ui.py` covers primary/blocker focus, partial blanks, exact review/apply, product/token choices, dates including malformed restored types, and stale/recovery guards. Receipt destination hints carry optional canonical Planned identity from the same already-read target sections, after home/kind/visibility checks. Unknown/null and known colourless/empty remain distinct; typed/local-index decoration faults preserve canonical rows, counts, fingerprints, provenance and read counts. Guidance, frozen success headings, inspection links and plain row-name chips use validated decorative swatches, without extra requests, forms or viewer triggers. Compact lab chips retain their existing hiding. `test_receipt_colors.py` and `test_receipt_colors_ui.py` cover privacy, shared identity, per-output copies, optional faults, unchanged scope/draft/preview and label phrasing. The retained Selected row facts/action resolve exact current component id/runtime key, preserving split identity, unknown details and explicit hidden-row recovery. Initial context is a visible selected-part row, never an arrival claim. The single Edit details action reuses the guarded inspector/form/viewer; edits, split/merge and draft restoration refresh current facts and close focus. Casual values use words and lab values use codes. No extra reads, canonical fields, checks, draft creation or preview invalidation come from context selection. `test_receipt_selected_ui.py` covers lifecycle/membership, uncertainty, hidden parts and current values. Inline component-check association remains a separate data-contract gate.
 
-Find cards keeps its name-level API/counts and lab card grid, with one panel of 56px-picture rows below 1000px. Names are semibold, and loading results retain readable ink beside the separate loading status. Collection's lab condition/language abbreviations stay in the reading font; numeric evidence remains tabular. Identity pips use `color_identity`, and so does the Colour identity selector (Matt's question 6 decision, 2026-10-31): Any, Within each of the 31 colour sets (a card fits when its identity is a subset, so colourless cards fit every choice) and Colourless only; older single-letter or reordered addresses load as the matching choice and anything else as Any. Owned/free/incoming/held/basic-land facts stay server-provided, and name-level rows do not invent per-printing prices. Separate viewer groups exclude the hidden density. Find cards and Card list search scroll with the results below 600px and in short windows under 1000px. The closed casual Find cards band has a 48px search and 50px filter button, a live active count and a scrolling availability row. The filter button reveals search syntax and colour identity help alongside the extra filters. Expanded filters scroll with the results. Query keys, space/paging limits, async sequencing and guarded Edit copies are retained.
+Find cards keeps its name-level API/counts and lab card grid, with one panel of 56px-picture rows below 1000px. Names are semibold. Only the current results are shown, with a loading status between searches. Collection's lab condition/language abbreviations stay in the reading font, with tabular numerals. Identity pips use `color_identity`, as does the Colour identity selector. Its choices are Any, Within each of the 31 colour sets, and Colourless only. Older single-letter or reordered addresses load as the matching choice, with Any as the fallback. The server supplies ownership and availability counts. Separate viewer groups exclude the hidden density. In the card viewer, **Edit copies** stays visible while **Rules** is closed. Find cards and Card list search scroll with the results below 600px and in short windows under 1000px. At every width, **Filter cards** shows the active count and opens the detailed filters and search syntax. The availability controls stay with the search. Expanded filters scroll with the results. In the Collection header, **Add a card** opens the printing form directly and **Pack decks** sits by the view switch. **Collection tools** orders storage and kit before batch intake, tokens and downloads. In Storage map, that menu contains **Storage setup** so the map opens on its locations. Read-only **Explore collection** puts permitted Tokens ahead of discovery and downloads.
 
 Collection storage answers add optional `listed_holders: [{id, title, quantity, version, colors?}]` and `unattributed` beside unchanged `held`/`guess`. These are visible, uncontested saved packing-list printing hints, not verified physical assignments. Source kind is `target`/`owned`; an assembly snapshot may retain older lines, so this is no historical-revision guarantee. Stand-in-affected names, competing/overcommitted claims and cheapest remainders remain anonymous. The existing deck/product visibility gate runs before identities are returned; expected visibility-read failures clear every optional name while retaining aggregate counts. Basics keep null allocation. Metadata stays outside canonical rows/hash and uses the existing pool/recipe read.
 
 The Card list consumes those hints only when the full identity/title/quantity/version list validates and named quantities plus anonymous remainder equal held copies. Malformed, overcommitted, basic, unsupported and older answers stay anonymous. A static table marker preserves density; full guarded links appear in the selected preview and both casual/lab viewer captions. Links identify the deck that holds the cards, open the deck, and revalidate the active route/person/root/current row and hint before and after viewer close. The copy explains that saved lists may differ from boxes/current lists. `colWithoutHints` clones retained legacy storage and strips named metadata when saves/conflicts omit fresh storage, even with the same hash; fresh answers restore it. Shared viewer links use `--viewer-link` on their always-dark panel, independent of page theme (7.17:1 measured); `test_viewer_contrast.py` guards the shared two-theme contrast requirement. Optional hint swatches describe canonical Planned/library identity, independently of source kind; viewed owned-hero colours may differ. Unknown/invalid colours draw nothing without discarding valid hints, while an explicit empty array means known colourless. Colours pass the same visibility gate and use already-read target sections; an expected local-index failure removes only the optional swatch. Viewer hint swatches reuse the existing dark stripe palette locally; normal previews retain their page-theme palette. Minimum decorative-cue contrast on the viewer panel is 4.20:1, separate from the link text requirement.
 
-Collection row editing and conflict recovery live in `collection-cards.js`; `collection-guards.js` owns optional reduction reasons, advisory held-copy confirmations and repeat-import warnings; `collection-bulk.js` owns the Card list's Set condition & language sheet (E7-S29). They use the shared sheet, field, button and warning components. Collection sheets open through `colOpenSheet`; the shared printing picker joins the same tracking set through its `onOpen` hook. They close on route/profile/away-lock changes via `colCloseSheets`; delayed work checks the original viewer before opening another sheet. Import apply captures the reviewed preview and disables file selection while it waits.
+Collection row editing and conflict recovery live in `collection-cards.js`. The single-card form starts with the name, printing, finish and copies. **Condition, language, notes & location** keeps the exact row values in the same form. `collection-guards.js` owns reduction reasons, held-copy confirmations and repeat-import warnings. `collection-bulk.js` owns the Card list's Set condition & language sheet (E7-S29). Collection sheets open through `colOpenSheet`, including the printing picker via its `onOpen` hook. They close on route/profile/away-lock changes via `colCloseSheets`. Delayed work checks the original viewer before opening another sheet. A regular scan starts on photo and name entry. **Batch tools** holds live camera, grid or scanner images, next-card defaults and the pending CSV. Active capture stays visible until stopped or finished. Scan review and file import use the same preview and import operation, with the file chooser and source help on the file-import screen. Import apply captures the reviewed preview and disables any file selection while it waits.
 
 Collection’s Card list shows current loose-card counts per container under **Storage capacity**. Its summary flags an over-capacity container while folded. The expanded view gives the configured capacity and identifies unplaced cards and exclusions.
 
@@ -817,7 +822,7 @@ Emulate them in Chrome over CDP (`Emulation.setDeviceMetricsOverride` with the w
 
 Rules added for these devices (the device pass of 2026-10-13), besides those above under the viewer, the editor and the offsets:
 
-- **iPad landscape and wider (1000px+):** a deck’s Analysis panels stack (deck.js `stackPanels`: each spans small 8px rows to its own height, with dense flow), so a short panel doesn't leave a hole beside a tall one. The editor's side panel raises itself and scrolls its search box to its top while searching on a touch or short screen, takes its height from `--vvh` (the visual viewport, which shrinks for the iPad's keyboard where `100dvh` doesn't), hides its tip and filters while the keyboard is up, and wraps result names to two lines. Sleeves & boxes' edit sheet focuses its heading, not Name, on a coarse pointer, so the keyboard doesn't cover the picture.
+- **iPad landscape and wider (1000px+):** opening-turn model panels stack (deck.js `stackPanels`: each spans small 8px rows to its own height, with dense flow). The editor's side panel raises itself and scrolls its search box to its top while searching on a touch or short screen, takes its height from `--vvh` (the visual viewport, which shrinks for the iPad's keyboard where `100dvh` doesn't), hides its tip and filters while the keyboard is up, and wraps result names to two lines. Sleeves & boxes' edit sheet focuses its heading, not Name, on a coarse pointer, so the keyboard doesn't cover the picture.
 - **MacBook (1400-1599):** the card peek is on from 1400px with a fine pointer (`--peek-w` 280px there, 240px in the editor), and Matchups has its side list (a 300-360px column) and pick buttons; the matrix's frame is capped at the screen's height with its column names sticky. The mana curve is capped at 900px from 1000px.
 - **1600px+:** search boxes and form controls keep a reading width (Tokens' search 720px, Collection's 760px, the Wishlist search 760px), and a button stays next to what it acts on.
 - **QHD (2200px+):** the Analysis verdict strip’s tiles are at most 280px each at any width from 600px; Build decks fits four decks across with smaller tiles; the Collection list is capped at 1400px.
@@ -845,10 +850,10 @@ Editor keyboard actions use the view-only `ed.dom.keyboardOwner` and
 `editorUndoFocus()`/`restoreEditorUndoFocus()` retain semantic row occurrence or
 stable bar-part addresses, with visible existing-control fallbacks and no stale
 focus reclamation. Main quantity callbacks require current mounted ownership,
-exact line/input, enabled control and no asking/leaving context. They deliberately
-retain typing during the pre-save check; post-request input retention remains
-a separate Save-state limit in HISTORY. No payload or save-path change is part
-of this reliability slice.
+the exact line and input, and an enabled control. Quantity input stays live
+during the pre-save check. A keyboard save finishes a typed zero as a removal.
+While the submitted list is saving, the editor and the save review wait for the
+response before accepting further edits or dismissal.
 
 `keyboard-help.js` owns current page command descriptors, `aria-keyshortcuts`
 and non-destructive hints. Registration requires the current mounted root and
@@ -858,8 +863,8 @@ focus only to its still-visible owned anchor. Help lists commands for after
 closing the sheet. Core menu Up/Down and overflow Home/End remain distinct.
 The browser-local per-profile character preference defaults on; storage failure
 keeps a session fallback with a notice. Turning it off leaves native controls,
-navigation and Ctrl/Cmd editing intact. Save entry/finally refresh metadata only;
-pre-save typing and the remaining post-request input limitation are unchanged.
+navigation and Ctrl/Cmd editing intact. Save entry and completion refresh the
+available commands.
 
 Current-page character routes use explicit descriptors: F focuses existing
 Editor/Collection search, M opens the exact eligible Editor row's retained More,

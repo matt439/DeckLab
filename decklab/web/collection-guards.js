@@ -56,7 +56,8 @@ function askCollectionReduction(row, next = null, title = null) {
  * keeps every copy; changing a name removes the old card's copies even if the new quantity is larger. */
 async function colReductionReason(ctx, body) {
   if (body.action !== "edit" || Object.hasOwn(body, "reason")) return body;
-  const old = ctx.cv.rows?.find(row => colKey(row) === colKey(body.original));
+  const key = colKey(body.original);
+  const old = ctx.base && colKey(ctx.base) === key ? ctx.base : ctx.cv.rows?.find(row => colKey(row) === key);
   if (!old || (old.name === body.row.name && Number(body.row.quantity) >= Number(old.quantity))) return body;
   const choice = await askCollectionReduction(old, body.row);
   return choice ? { ...body, reason: choice.reason } : null;

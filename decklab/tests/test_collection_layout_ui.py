@@ -117,7 +117,7 @@ class CollectionLayoutUiTests(unittest.TestCase):
           assert(open.getAttribute('aria-label').length < 160);
           open.click(); assert.equal(inspections.length, 1); assert.equal(inspections[0].card.name, 'Alpha');
           const group = viewerGroup(open); assert.equal(group.items.length, 4);
-          assert(group.items[group.index].caption.textContent.includes('Edit copies'));
+          assert.equal(group.items[group.index].status()[0].textContent, 'Edit copies');
           assert(group.items[group.index].caption.textContent.includes('1.25'));
           assert(!casualRows()[0].textContent.includes('1.25'));
           main.querySelector('.col-th-price').querySelector('button').click();
@@ -205,7 +205,7 @@ class CollectionLayoutUiTests(unittest.TestCase):
           assert.equal(preview().querySelector('.col-preview-edit'), null);
           assert(!main.querySelectorAll('button').some(node => /^(Edit copies|Remove)/.test(node.textContent)));
           const open = casualRows()[0].querySelector('.col-casual-open'), group = viewerGroup(open);
-          assert(!group.items[group.index].caption.textContent.includes('Edit copies'));
+          assert.equal(group.items[group.index].status().length, 0);
           open.click(); assert.equal(inspections.length, 1);
           const unknown = draw({pictures: {}, editable: true}), opened = [];
           openCollectionSheet = (view, record) => opened.push(record);

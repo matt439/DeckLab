@@ -142,12 +142,18 @@ def apply(data, plan, profile, change_id, refused):
             or any(extra.get(key) != value for key, value in (("undo_of", change_id), ("space", plan["space"]),
                 ("kind", "collection"), ("action", recovery.ACTION), ("row_count", plan["row_count"]), ("expect", data["expect"]), ("undo_reason", reason))):
         raise ApiError(503, UNCONFIRMED)
-    current = recovery._remaining_collection(after, plan["space"], plan["label"])
+    space = plan["space"]
+    try:
+        current = recovery._remaining_collection(after, space, plan["label"])
+        locations_sha = ops_collection.locations_sha256_of(after, space)
+        proof = plan["proof"]
+        matches = current == proof["collection"] and after.locations_of(space) == proof["locations"]
+    except (inventory.Invalid, inventory.Conflict, ValueError, TypeError, KeyError):
+        raise ApiError(503, UNCONFIRMED) from None
+    if after.stale or not after.persisted or not matches:
+        raise ApiError(503, UNCONFIRMED)
     shown = project(plan)
-    for item in shown["rows"]:
-        if current.get(rules.ident(item["key"])) != item["restored"]:
-            raise ApiError(503, UNCONFIRMED)
-    return {"saved": True, "source_id": change_id, "expect": data["expect"], "kind": "collection", "space": plan["space"],
+    return {"saved": True, "source_id": change_id, "expect": data["expect"], "kind": "collection", "space": space,
             "action": recovery.ACTION, "row_count": plan["row_count"], "rows": [{"key": item["key"], "row": item["restored"]} for item in shown["rows"]],
-            "sha256": files.rendered_sha256(after.collection(plan["space"])),
-            "locations_sha256": ops_collection.locations_sha256_of(after, plan["space"]), "summary": summary.text}
+            "sha256": files.rendered_sha256(after.collection(space)),
+            "locations_sha256": locations_sha, "summary": summary.text}

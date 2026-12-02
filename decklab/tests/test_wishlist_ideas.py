@@ -4,10 +4,12 @@ Only the signed-in profile's own wishlist is read; a Commander deck takes the wi
 commander's colour identity and legal in Commander; marks come only to a viewer who may see the deck's
 space's inventory; a hidden deck is the missing deck's 404."""
 import json
+from collections import Counter
+from dataclasses import replace
 from unittest import mock
 
-from decklab.lib import access, config, inventory
-from decklab.lib.api import guard
+from decklab.lib import access, cards, config, inventory, pool
+from decklab.lib.api import guard, wishlist_ideas
 from decklab.lib.api.common import ApiError
 from decklab.lib.api.wishlist_ideas import wishlist_ideas_view
 from decklab.lib.inventory.files import FileInventory
@@ -63,6 +65,20 @@ class WishlistIdeasTests(ApiTestCase):
         self.assertEqual(answer["identity"], "U")
         self.assertEqual(self.names(answer), ["Sol Ring"])
 
+    def test_an_explicitly_empty_draft_does_not_use_the_saved_commander(self):
+        answer = self.ask("user1", deck_id="commander/elf-commander", draft="1")
+        self.assertIsNone(answer["identity"])
+        self.assertEqual(self.names(answer), [n for n in WISHED if n not in ("Forest", "Black Lotus")])
+
+    def test_an_unknown_saved_commander_does_not_look_colourless(self):
+        path = self.box.magic / "decks" / "commander" / "elf-commander.md"
+        _write(path, path.read_text(encoding="utf-8").replace("1 Ghalta, Primal Hunger", "1 Unknown Fixture Commander"))
+        answer = self.ask("user1", deck_id="commander/elf-commander")
+        self.assertIsNone(answer["identity"])
+        self.assertTrue(answer["identity_unavailable"])
+        self.assertIn("Rhystic Study", self.names(answer))
+        self.assertNotIn("Black Lotus", self.names(answer))
+
     def test_a_casual_deck_takes_every_wished_card_but_basics(self):
         answer = self.ask("user1", deck_id="casual/gruul-test")
         self.assertIsNone(answer["identity"])
@@ -85,6 +101,58 @@ class WishlistIdeasTests(ApiTestCase):
         self.assertEqual([(c["name"], c["set"], c["number"]) for c in answer["cards"]],
                          [("Elvish Mystic", "cmm", "648")])
         self.assertEqual(answer["cards"][0]["card"]["name"], "Elvish Mystic")
+
+    def test_unusable_saved_printing_keeps_its_reference_but_is_marked_unavailable(self):
+        # An older index used this printing for a different name. Keep the preference in the
+        # list, but never tell the editor it can apply that printing to the card it adds.
+        self.box.state.seed_wishlist("matt", [entry("Elvish Mystic", "fdn", "227")])
+        row, = self.ask("matt", kind="casual")["cards"]
+        self.assertEqual((row["set"], row["number"]), ("fdn", "227"))
+        self.assertTrue(row["printing_unavailable"])
+        self.assertEqual(row["card"]["name"], "Elvish Mystic")
+
+    def test_foil_only_wished_printing_uses_its_supported_finish(self):
+        printing = cards.printing
+
+        def foil_only(code, number):
+            found = printing(code, number)
+            return {**found, "finishes": ["foil"]} if (code, number) == ("cmm", "648") else found
+
+        with mock.patch.object(cards, "printing", side_effect=foil_only):
+            row, = self.ask("matt", kind="casual")["cards"]
+        self.assertEqual(row["finish"], "foil")
+
+    def test_arrivals_are_not_loose_cards_or_another_purchase(self):
+        stock = pool.Pool(Counter({"Elvish Mystic": 2}), {"Elvish Mystic": [("Fixture order", 2)]}, [])
+        with mock.patch.object(wishlist_ideas, "_load_pool", return_value=stock):
+            row, = self.ask("matt", kind="casual")["cards"]
+        self.assertEqual((row["status"], row["free"], row["on_the_way"]), ("on_the_way", 0, 2))
+        self.assertIsNone(row["aud_each"])
+
+    def test_unavailable_and_stale_inventory_preserve_suggestions_without_marks(self):
+        snapshot = inventory.current()
+        with (inventory.pinned(replace(snapshot, stale="A private database location")),
+              mock.patch.object(wishlist_ideas, "_load_pool", return_value=pool.Pool(Counter(), {}, []))):
+            stale = self.ask("matt", kind="casual")
+        with mock.patch.object(wishlist_ideas, "_load_pool", side_effect=inventory.Unavailable("private detail")):
+            unavailable = self.ask("matt", kind="casual")
+        for answer in (stale, unavailable):
+            self.assertEqual(self.names(answer), ["Elvish Mystic"])
+            self.assertFalse(answer["marks"])
+            self.assertTrue(answer["collection_unavailable"])
+            self.assertNotIn("status", answer["cards"][0])
+            self.assertNotIn("private", json.dumps(answer))
+
+    def test_a_visible_provisional_box_cannot_confirm_wished_card_availability(self):
+        stock = pool.Pool(Counter({"Elvish Mystic": 1}), {}, [
+            pool.InUse("casual/gruul-test", "Fixture box", "built", Counter({"Elvish Mystic": 1}), provisional=True)
+        ])
+        with mock.patch.object(wishlist_ideas, "_load_pool", return_value=stock):
+            answer = self.ask("matt", kind="casual")
+        self.assertEqual(self.names(answer), ["Elvish Mystic"])
+        self.assertFalse(answer["marks"])
+        self.assertTrue(answer["collection_unavailable"])
+        self.assertNotIn("Fixture box", json.dumps(answer))
 
     def test_only_the_viewers_own_list_is_read(self):
         self.assertEqual(self.names(self.ask("matt", deck_id="casual/gruul-test")), ["Elvish Mystic"])

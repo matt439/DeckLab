@@ -52,6 +52,7 @@ from datetime import timezone
 from decklab.lib import cards, decks, inventory, spaces, tokens
 from decklab.lib.inventory import Op
 from decklab.lib.inventory import files as inventory_files
+from decklab.lib.inventory import paths as inventory_paths
 from decklab.lib.inventory import rules
 from decklab.lib.tokens import ops as token_ops
 
@@ -60,6 +61,7 @@ from .collection import scan_flag, space_param as _space
 from .commits import _when
 from .card_lookup import image_url
 from .common import ApiError, _keys, _parse_body, _public, _scrub, _unique
+from .library import _sees_deck_details
 from .settings import _web_actor, _writer
 
 MAX_SAVE_BODY = 16 * 1024           # bytes: a row and its base copy
@@ -145,16 +147,19 @@ def _face(row, side, index_ready):
 
 def _packed_rows(holds, sees):
     """{row index: [{deck, title, link, quantity}]}: the built decks whose Token cards lines hold
-    each row's cards (tokens.reserve.holds), as the viewer may see them (_seen_use's words)."""
+    each row's cards (tokens.reserve.holds). Anonymous holders share one quantity per space."""
     out = {}
     for deck_id in sorted(holds):
         for i, qty in holds[deck_id]["rows"].items():
             shown = _seen_use({"deck": deck_id, "title": holds[deck_id]["title"],
                                "link": holds[deck_id].get("link", deck_id),
                                "token": "", "side": "", "state": ""}, sees)
-            out.setdefault(i, []).append({"deck": shown["deck"], "title": shown["title"], "link": shown["link"],
-                                          "quantity": qty})
-    return out
+            group = out.setdefault(i, {})
+            entry = group.setdefault((shown["deck"], shown["title"]),
+                                     {"deck": shown["deck"], "title": shown["title"], "link": shown["link"],
+                                      "quantity": 0})
+            entry["quantity"] += qty
+    return {i: list(group.values()) for i, group in out.items()}
 
 
 def _row_json(i, row, uses, shared, packed, index_ready):
@@ -174,18 +179,18 @@ def _incoming_json(found):
             for item in found]
 
 
-def _deck_side(what, work, empty, info):
-    """work() for the decks' side of the view (row uses, missing tokens), or
-    empty with a line in info when the card index isn't ready or the work
-    fails; the page still lists the rows."""
+def _deck_side(what, work, empty, info, warnings):
+    """The deck facts and whether the calculation completed without skipping anything."""
+    before = len(warnings)
     try:
-        return work()
+        result = work()
+        return result, len(warnings) == before
     except RuntimeError:
         info.append("Which tokens the decks need isn't shown: card data is still loading")
     except Exception:
         common._log(f"Couldn't work out the decks' {what}:\n{traceback.format_exc()}")
         info.append(f"The decks' {what} couldn't be worked out; the server log says why")
-    return empty
+    return empty, False
 
 
 def tokens_view(space=None):
@@ -198,7 +203,8 @@ def tokens_view(space=None):
     shared [{deck, title, link, quantity}]: the built decks that want the row's cards, when they
     want more than it has (tokens.shared_rows; [] otherwise), packed [{deck, title, link,
     quantity}]: the built decks whose Token cards lines hold its cards (tokens.reserve.holds)}],
-    cards (physical cards in all), missing (tokens.gaps: the tokens built and
+    cards (physical cards in all), uses_complete and needs_complete (whether
+    it is safe to say there are no matching uses or needs), missing (tokens.gaps: the tokens built and
     building decks and intact products need with nothing owned), incoming
     (pending token orders: {order, component, path, cards, rows}),
     face_names (for the sheet's suggestions; [] while the card index isn't
@@ -223,15 +229,20 @@ def _tokens_view(space):
     try:
         with inventory.pinned() if not inventory.is_pinned() else contextlib.nullcontext():
             inv = tokens.read(space=space)
+            fresh = not inventory.pinned_stale() and not inv.problems
             # Token orders are home's only (lib/spaces.py).
             found, incoming_problems = (tokens.incoming() if space == spaces.HOME and guard.sees_home_records()
                                         else ([], []))
             index_ready = tokens._ready()
-            uses = _deck_side("token uses", lambda: tokens.row_uses(inv, found, warnings, space), {}, info)
-            holds = _deck_side("packed token cards", lambda: tokens.reserve.holds(inv, space, warnings), {}, info)
-            shared = _deck_side("shared token cards",
-                                lambda: tokens.shared_rows(inv, uses, tokens.built_ids(space), holds), {}, info)
-            missing = _deck_side("missing tokens", lambda: tokens.gaps(inv, found, warnings, space), [], info)
+            uses, uses_complete = _deck_side("token uses", lambda: tokens.row_uses(inv, found, warnings, space),
+                                            {}, info, warnings)
+            holds, holds_complete = _deck_side("packed token cards", lambda: tokens.reserve.holds(inv, space, warnings),
+                                              {}, info, warnings)
+            shared, _ = _deck_side("shared token cards",
+                                   lambda: tokens.shared_rows(inv, uses, tokens.built_ids(space), holds),
+                                   {}, info, warnings)
+            missing, needs_complete = _deck_side("missing tokens", lambda: tokens.gaps(inv, found, warnings, space),
+                                                [], info, warnings)
     except OSError as e:
         raise ApiError(500, f"The tokens list can't be read: {_public(e)}") from None
     except ValueError as e:
@@ -249,8 +260,18 @@ def _tokens_view(space):
     packed = _packed_rows(holds, sees)
     missing = [_seen_gap(gap, sees) for gap in missing]
     warnings = [text for text in warnings if _seen_text(text, sees, records)]
+    if warnings and not _sees_deck_details(space):
+        # Diagnostics from a visible holder can quote a private line of the deck file.
+        warnings = ["Some decks' token requirements or packed token cards need checking."]
+    from .inventory_views import named_holder
+    for deck_id, hold in holds.items():
+        if hold.get("unmatched") and named_holder(deck_id, sees, records):
+            warnings.append(f"{hold['title']} has packed token cards that don't match the Tokens list. "
+                            "Review its packed token cards.")
+    available = fresh and index_ready and holds_complete and not any(hold.get("error") for hold in holds.values())
     return {"space": space, "sha256": inv.sha256, "exists": inv.sha256 is not None, "sorted": inv.sorted,
-            "index_ready": index_ready,
+            "index_ready": index_ready, "uses_complete": available and uses_complete,
+            "needs_complete": available and needs_complete,
             "rows": [_row_json(i, row, uses, shared, packed, index_ready) for i, row in enumerate(inv.rows)],
             "cards": sum(int(row["quantity"]) for row in inv.rows),
             "missing": missing, "incoming": _incoming_json(found), "face_names": face_names,
@@ -313,8 +334,11 @@ def _seen_text(text, sees, records):
     word names a deck the viewer may see, or one of home's product files and it sees home's
     records, or no deck or file at all (library.visible_place)."""
     from .library import visible_place
+    if not records and text.startswith(("Product ", "A status row with no product", "The products' status list",
+                                        "An intact product's packed token record")):
+        return False
     first = str(text).split(" ", 1)[0].rstrip(":")
-    return visible_place(first, sees, records)
+    return (records or not first.startswith("product/")) and visible_place(inventory_paths.describe(first), sees, records)
 
 
 # ---- save
@@ -359,19 +383,14 @@ def _card(row):
 
 
 def _find_base(rows, base):
-    """(state, index): where the page's base row is in rows now. state is
-    "unchanged" (a row equal to base), "changed" (no equal row, but one
-    naming the same card: the same token_identity, else the same faces and
-    printing) or "deleted" (index None)."""
-    want = token_ops.match_key(base)
-    for i, row in enumerate(rows):
-        if token_ops.match_key(row) == want:
-            return "unchanged", i
-    for same in (rules.token_identity, _card):
+    """Locate an unambiguous equal row or the one row still naming the same card."""
+    for state, same in (("unchanged", token_ops.match_key), ("changed", rules.token_identity), ("changed", _card)):
         identity = same(base)
-        at = next((i for i, row in enumerate(rows) if same(row) == identity), None)
-        if at is not None:
-            return "changed", at
+        found = [i for i, row in enumerate(rows) if same(row) == identity]
+        if len(found) == 1:
+            return state, found[0]
+        if found:
+            return "ambiguous", None
     return "deleted", None
 
 
@@ -417,9 +436,9 @@ def _conflict_error(inv, sha, base=None, space=spaces.HOME):
     """The 409 for a list that changed since the page loaded it (or whose
     base row has gone), with the view as it is now. inv is tokens.read() of
     the inventory that refused the save. With a base, conflict also gets
-    base_state ("unchanged", "changed" or "deleted", from _find_base) and
-    current ({index, row} of that row now, quantity an int; None when
-    deleted), and reason is "deleted" only when the space's tokens or every
+    base_state ("unchanged", "changed", "ambiguous" or "deleted", from _find_base) and
+    current ({index, row} of that row now, quantity an int, or None when
+    unresolved), and reason is "deleted" only when the space's tokens or every
     row naming that card have gone. A base missing from a list that still
     has the page's sha is said as such, not as a change to the list."""
     file_deleted = sha is not None and inv.sha256 is None

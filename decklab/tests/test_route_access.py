@@ -51,7 +51,7 @@ class ProbeHandler:
         if self.command not in methods:
             raise ApiError(405, "Method not allowed")
 
-    def _query(self, query, names):
+    def _query(self, query, names, *, profile_precondition=False):
         return {key: value for key, value in self.params.items() if key in names}
 
     def _deck_id(self, params):

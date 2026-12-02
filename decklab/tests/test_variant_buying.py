@@ -76,7 +76,7 @@ class VariantBuyingTests(support.VariantApiCase):
         test.update(looks=[{}], outcome="better", against={"id": support.RED_ID})
         saved = {"test": test, "opponents": [], "verdict": "better", "words": "Fixture verdict"}
         seen = SimpleNamespace(space=viewer_space, deck=lambda deck_id: True, sides=lambda sides: True, mask=lambda answer: answer,
-                               coordinator=lambda job: True, can_stop=lambda job, visible: True)
+                               coordinator=lambda job: True, stop_controls=lambda job, visible: {"may_stop": visible})
         return saved, seen
 
     def test_additions_reserve_the_full_recipe_before_dividing_ready_incoming_and_missing(self):

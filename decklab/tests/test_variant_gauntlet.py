@@ -85,6 +85,15 @@ class OpponentTests(GauntletVariantCase):
         found = variants._opponent_entries(self.base, AGAINST, None, {"exclude_ids": [SAMPLE["decks"][0]]})
         self.assertEqual([e["id"] for e in found], [SAMPLE["decks"][1]])
 
+    def test_a_queued_change_uses_its_resolved_sample_after_the_catalogue_changes(self):
+        resolved = variants._opponent_entries(self.base, AGAINST, None)
+        changed = dict(CATALOGUE, sha="b" * 64)
+        with mock.patch.object(gauntlet, "_load_catalogue", return_value=changed):
+            with self.assertRaisesRegex(common.ForgeError, "opponent lists changed"):
+                variants._opponent_entries(self.base, AGAINST, None)
+            self.assertEqual(variants._opponent_entries(self.base, AGAINST, None, {"opponent_entries": resolved}),
+                             resolved)
+
     def test_refusals(self):
         for against, words in (("gauntlet:sample:ffffffffffff", "There's no saved gauntlet sample"),
                                ("gauntlet:sample:commander000", "That sample is of commander decks")):
@@ -250,11 +259,11 @@ class GroupTests(unittest.TestCase):
                          [("colourless", 1), ("unknown", 2)])
         self.assertEqual([(g["key"], g["opponents"]) for g in found["style"]], [("aggro", 1), ("unknown", 2)])
 
-    def test_tag_leaves_a_deck_the_catalogue_lacks_untagged(self):
+    def test_tag_uses_the_resolved_opponent_instead_of_a_new_catalogue(self):
+        opponent = {"id": "here", "gauntlet_group": {"identity": "", "style": "ramp", "tier": "easy"}}
         summary = {"base": {"kind": "casual"}, "opponents": [{"id": "gone"}, {"id": "here"}]}
-        cat = {"decks": [{"id": "here", "identity": "", "style": {"primary": "ramp"}, "tier": "easy"}]}
-        with mock.patch.object(gauntlet, "catalogue", return_value=cat):
-            variants_gauntlet.tag(summary)
+        with mock.patch.object(gauntlet, "catalogue", side_effect=AssertionError("should not reread the catalogue")):
+            variants_gauntlet.tag(summary, [opponent])
         self.assertNotIn("group", summary["opponents"][0])
         self.assertEqual(summary["opponents"][1]["group"], {"identity": "", "style": "ramp", "tier": "easy"})
 

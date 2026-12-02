@@ -394,16 +394,12 @@
   "user1": {
    "entries": [],
    "profile": "user1",
-   "warnings": [
-    "magic/products/words.csv can't be read: words.csv line 2: bad quantity 'one'"
-   ]
+   "warnings": []
   },
   "matt": {
    "entries": [],
    "profile": "matt",
-   "warnings": [
-    "magic/products/words.csv can't be read: words.csv line 2: bad quantity 'one'"
-   ]
+   "warnings": []
   },
   "user3": {
    "entries": [],

@@ -7,6 +7,12 @@ function deckSwapsOffered(data) {
   return data.version !== "owned" && !/^(product|pairing)\//.test(s.id) && Boolean(data.owned) && seesInventory(s.space || deckSpaceOf(s.id));
 }
 
+/** Availability covers the main deck before the sideboard, as the Cards filters do. */
+function swapSectionShortage(sections, section, name, missing) {
+  const sideboard = copies((sections.Sideboard || []).filter(line => resolvedLineName(line) === name));
+  return section === "Sideboard" ? Math.min(sideboard, missing) : Math.max(0, missing - sideboard);
+}
+
 /** Fill each displayed missing line in place. A single status line handles loading and retry. */
 function deckSwapFinder(screen, slots) {
   const data = screen.data, viewer = state.profile?.id;
@@ -38,10 +44,12 @@ function deckSwapFinder(screen, slots) {
     for (const {line, section, slot} of searchable) {
       const entry = byName.get(line.name);
       if (!entry) { slot.textContent = "No substitute result"; continue; }
+      const missing = swapSectionShortage(data.sections, section, entry.name, entry.missing);
+      if (!missing) { slot.textContent = "Enough copies for this section"; continue; }
       const count = entry.candidates.length + entry.more;
       if (count) slot.append(el("button", { type: "button", class: "btn btn-quiet", text: plural(count, "substitute"),
         "aria-label": `${plural(count, "substitute")} for ${line.name}`, "aria-haspopup": "dialog",
-        onclick: () => { if (current()) openDeckSwapSheet(data, entry, section, line.printings); } }));
+        onclick: () => { if (current()) openDeckSwapSheet(data, entry, section, line.printings, missing); } }));
       else slot.textContent = "No close substitute";
     }
     statusLine.hidden = true;
@@ -61,23 +69,27 @@ function swapLineKey(line) {
 }
 
 /** The stand-ins for one missing card, read-only, with the way into the editor for whoever may edit. */
-function openDeckSwapSheet(data, entry, section, printings) {
+function openDeckSwapSheet(data, entry, section, printings, missing) {
   const s = data.summary;
   const editable = canEditDeck(s);
   const canCheck = deckUpgradeChecklistOffered(data);
-  const sheet = openSheet({ title: `Substitute cards for ${entry.name}`, side: true });
+  const screen = deckScreen, profile = state.profile, token = routeToken, hash = location.hash;
+  const here = () => screen?.data === data && deckScreen === screen && state.profile === profile
+    && routeToken === token && location.hash === hash;
+  const sheet = colOpenSheet(`Substitutes for ${entry.name}`, { side: true, onClose: name => {
+    if (name && here()) openDeckUpgradeChecklist(data, [name]);
+  } });
   sheet.dialog.classList.add("swap-sheet");
   add(sheet.body, [
-    el("p", { class: "sub swap-head", text: `${plural(entry.missing, "copy", "copies")} missing · ${swapLooksFor(entry)}` }),
+    el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing in ${section === "Deck" ? "the main deck" : "the sideboard"} · ${swapLooksFor(entry)}` }),
     el("ul", { class: "swap-list" }, entry.candidates.map((c) => el("li", { class: "swap-row" },
       cardRow(c.card, { name: c.name, meta: swapCandidateMeta(c), viewerGroup: "deck-swaps",
         chips: !c.basic && !c.here ? [status("info", "On the way")] : [], caption: `${c.name} for ${entry.name}` }),
       el("p", { class: "sub swap-note", text: c.note.text }),
       canCheck ? el("button", { type: "button", class: "btn btn-quiet", text: "Add one to checklist",
         "aria-label": `Add one copy of ${c.name} to the checklist`, onclick: event => {
-          if (!event.currentTarget.isConnected || sheet.closed || deckScreen?.data !== data) return;
-          sheet.close();
-          openDeckUpgradeChecklist(data, [c.name]);
+          if (!event.currentTarget.isConnected || sheet.closed || !here()) return;
+          sheet.close(c.name);
         } }) : null))),
     entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
   if (editable) {
@@ -85,9 +97,9 @@ function openDeckSwapSheet(data, entry, section, printings) {
     const links = [...choices].map(([key, p]) => {
       const params = new URLSearchParams({swap: entry.name, swapSection: section, swapLine: key});
       return el("a", { class: "btn", href: `${editHref(s.id, "target")}&${params}`,
-        text: choices.size === 1 ? "Propose a substitute" : [printingText(p), p.category].filter(Boolean).join(" · ") });
+        text: choices.size === 1 ? "Propose in editor" : [printingText(p), p.category].filter(Boolean).join(" · ") });
     });
-    if (choices.size === 1) sheet.foot.append(el("span", { class: "sub", text: "Opens the editor to review the list change." }), ...links);
+    if (choices.size === 1) sheet.foot.append(...links);
     else sheet.body.append(el("h3", { text: "Choose a line to replace" }),
       el("div", { class: "actions" }, links));
   }
@@ -151,15 +163,18 @@ function drawReplacements(box, data, answer) {
     answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
 }
 
-/** "Test this swap": the editor opens with the swap as its draft (asking first when it already holds other
- * unsaved changes to that list, as the test page's Save this change does) and its Test this change sheet
- * open (variant.js vtOpenTestFromRoute). Copies the list no longer plays aren't swapped. Nothing more is done
- * once the person has left the page or switched profile, and the button waits while it works. */
-async function testReplacementSwap(data, card, candidate, button, ownership = null) {
+/** Open a proposed swap in the editor, with the test sheet open for the explicit testing action. */
+function testReplacementSwap(data, card, candidate, button, ownership = null) {
+  return openReplacementSwap(data, card, candidate, button, { ownership, test: true });
+}
+
+async function openReplacementSwap(data, card, candidate, button, { ownership = null, test = false } = {}) {
   if (data.version === "owned" || button?.disabled) return;
   const version = "target";
   const token = routeToken, hash = location.hash, profile = state.profile && state.profile.id;
-  const here = () => token === routeToken && hash === location.hash && (state.profile && state.profile.id) === profile && (!ownership || ownership());
+  const here = () => token === routeToken && hash === location.hash && (state.profile && state.profile.id) === profile
+    && (test || canEditDeck(data.summary)) && (!ownership || ownership());
+  if (!here() || (!test && !/^[a-f0-9]{64}$/.test(candidate.expected_sha256 || ""))) return;
   if (button) button.disabled = true;
   try {
     let view;
@@ -171,7 +186,7 @@ async function testReplacementSwap(data, card, candidate, button, ownership = nu
     }
     if (!here()) return;
     if (candidate.expected_sha256 && view.sha256 !== candidate.expected_sha256) {
-      toast("The deck changed. Reload its bracket counts before testing this swap.");
+      toast("The deck changed. Reload Analysis to check this swap against the latest list.");
       return;
     }
     const id = view.id || data.summary.id;
@@ -192,10 +207,11 @@ async function testReplacementSwap(data, card, candidate, button, ownership = nu
       base: { lists: sections, fields: pickFields(view.fields) },
       lists: swapped, fields: pickFields(view.fields), addSection: "Deck" }));
     if (!stored) {
-      toast("The swap couldn't be kept on this device, so it can't be tested. Make it in the editor instead.");
+      toast(test ? "The swap couldn't be kept on this device, so it can't be tested. Make it in the editor instead."
+        : "The swap couldn't be kept on this device. Make it in the editor instead.");
       return;
     }
-    location.hash = `${editHref(id, version)}&test=change`;
+    location.hash = editHref(id, version) + (test ? "&test=change" : "");
   } finally {
     if (button) button.disabled = false;
   }
@@ -209,10 +225,11 @@ function replacementSwapList(sections, name, candidate) {
   if (!["Deck", "Commander", "Companion"].includes(destination)) return null;
   const out = {};
   for (const [section, lines] of Object.entries(sections)) out[section] = (lines || []).map((l) => ({ ...l }));
-  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const matches = (line, name) => line.name.toLowerCase() === name.toLowerCase()
+    || resolvedLineName(line).toLowerCase() === name.toLowerCase();
   let left = Math.max(1, candidate.max_qty || 1), taken = 0;
   for (const line of out[destination] || []) {
-    if (left && same(line.name, name)) {
+    if (left && matches(line, name)) {
       const take = Math.min(left, line.qty);
       line.qty -= take; left -= take; taken += take;
     }
@@ -226,7 +243,7 @@ function replacementSwapList(sections, name, candidate) {
     if (printing.number) line.number = printing.number;
   }
   if (printing.finish && printing.finish !== "nonfoil") line.finish = printing.finish;
-  const existing = out[destination].find((l) => same(l.name, candidate.name) && (l.set || "") === (line.set || "")
+  const existing = out[destination].find((l) => matches(l, candidate.name) && (l.set || "") === (line.set || "")
     && (l.number || "") === (line.number || "") && (l.finish || "nonfoil") === (line.finish || "nonfoil"));
   if (existing) existing.qty += taken;
   else out[destination].push(line);
@@ -245,7 +262,7 @@ function shortColours(st) {
 /** "Free dual lands" under the Stats tab's colour sources (stats.js colourPanel), or null: only when a colour
  * is short, on an ordinary deck whose collection the visitor may see (as the free replacements). Opening it asks
  * GET /api/deck/dual-lands once; a refusal (400, 403, 404) takes the part away, any other failure says so with
- * Try again. Each land's Test this swap swaps it for the basic it would replace (testReplacementSwap). */
+ * Try again. An editor can propose a swap for the basic it would replace. */
 function shortColourLands(data) {
   const short = shortColours(data && data.stats);
   if (!short.length || !data.summary || !deckSwapsOffered(data)
@@ -288,8 +305,12 @@ function dualLandsBody(data, answer) {
         viewerGroup: "deck-dual-lands", chips: !c.here ? [status("info", "On the way")] : [],
         caption: `${c.name} for ${c.replaces.name}` }),
       el("p", { class: "sub swap-note", text: c.note && c.note.text }),
-      el("button", { type: "button", class: "btn swap-use", text: "Test this swap",
-        "aria-label": `Test ${c.name} for ${c.replaces.name}`,
-        onclick: (e) => testReplacementSwap(data, { name: c.replaces.name }, c, e.currentTarget) })))),
+      canEditDeck(data.summary) && /^[a-f0-9]{64}$/.test(c.expected_sha256 || "")
+        ? el("button", { type: "button", class: "btn swap-use", text: "Propose in editor",
+          "aria-label": `Propose ${c.name} for ${c.replaces.name} in the editor`,
+          onclick: event => {
+            const button = event.currentTarget;
+            openReplacementSwap(data, { name: c.replaces.name }, c, button, { ownership: () => button.isConnected });
+          } }) : null))),
     answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more land fits", "more lands fit")}; these fix the most.` }) : null];
 }

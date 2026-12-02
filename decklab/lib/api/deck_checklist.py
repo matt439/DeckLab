@@ -1,4 +1,9 @@
-"""The signed-in player's own list of physical cards to check, set aside or buy."""
+"""The signed-in player's own list of physical cards to check, set aside or buy.
+
+Reads and saves return the revision, title and rows with the profile and the
+requested deck parameter. The requested ID may be a rename alias; storage
+always uses the deck's canonical ID.
+"""
 from contextlib import contextmanager
 
 from decklab.lib import decks, permissions, spaces, state
@@ -42,7 +47,8 @@ def view(profile_id, deck_id=None):
     viewer = require_owner(profile_id)
     with _checklist_errors():
         linked = _linked_deck(deck_id, viewer) if deck_id is not None else None
-        return state.store().checklist(profile_id, deck_id=linked)
+        checklist = state.store().checklist(profile_id, deck_id=linked)
+    return {**checklist, "profile": profile_id, "deck": deck_id}
 
 
 def save(profile_id, body, deck_id=None):
@@ -53,4 +59,5 @@ def save(profile_id, body, deck_id=None):
     _keys(data, ("expect", "title", "rows"), ("profile",))
     with _checklist_errors():
         linked = _linked_deck(deck_id, viewer) if deck_id is not None else None
-        return state.store().checklist_put(profile_id, data["title"], data["rows"], data["expect"], deck_id=linked)
+        checklist = state.store().checklist_put(profile_id, data["title"], data["rows"], data["expect"], deck_id=linked)
+    return {**checklist, "profile": profile_id, "deck": deck_id}

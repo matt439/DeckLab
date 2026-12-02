@@ -94,7 +94,7 @@ class AccessoryActiveCropTests(unittest.TestCase):
             button(sheet.foot, 'Save').click(); await flush();
             const first = posts().at(-1).body; assert(first.row.crop); assert(!sheet.closed);
             assert.equal(ctx.activeCrop, null); assert.equal(ctx.pic.crop, first.row.crop);
-            respond = async () => ({ok: true, data: {items: []}});
+            respond = async () => ({saved: true, changed_id:existing.id, data: {items: []}});
             button(sheet.foot, conflict ? /re-apply my changes/ : 'Save').click(); await flush();
             assert.equal(posts().length, before + 2);
             const retry = posts().at(-1).body;

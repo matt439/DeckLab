@@ -217,6 +217,21 @@ class AssemblyChooserTests(unittest.TestCase):
           resolve();await next;await settle();assert(document.activeElement===outside);assert(outside.isConnected);
         """)
 
+    def test_selection_marks_previous_plan_busy_and_late_preview_keeps_focus_on_group_summary(self):
+        self.run_js("""
+          drawAssembly(chooserData(),routeToken);await settle();const v=current();let resolve;
+          mockApi((p,b)=>new Promise(r=>{resolve=()=>r({...chooserData(),selections:b.decks});}));
+          selectBox(v,'casual/d2',true);
+          assert.equal(v.results.getAttribute('aria-busy'),'true');
+          assert(v.message.textContent.includes('Working out the plan'));
+          flushTimers();await settle();
+          const group=()=>v.picks.querySelectorAll('details').find(n=>n.getAttribute('data-pack-group')==='idea');
+          const summary=group().querySelector('summary');summary.focus();assert(!group().open);
+          resolve();await settle();assert(!summary.isConnected);
+          assert.equal(v.results.getAttribute('aria-busy'),null);
+          assert(document.activeElement===group().querySelector('summary'));assert(!group().open);
+        """)
+
     def test_recipe_redraw_focus_and_validation_keep_exact_selected_object_guards(self):
         self.run_js("""
           width(true);drawAssembly(chooserData(),routeToken);await settle();const v=current();packRevealChooser(v);

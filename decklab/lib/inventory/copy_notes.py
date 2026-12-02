@@ -155,6 +155,15 @@ def has_counts(notes, quantity):
     return isinstance(notes, str) and len(_prose(row)) < len("; ".join(_parts(row)))
 
 
+def counts_exceed_quantity(row, quantity):
+    """Whether a recognized observation claims more copies than this row contains."""
+    for part in _parts(row):
+        parsed, flag = _breakdown(part), _FLAG.fullmatch(part)
+        if (parsed and sum(parsed[1].values()) > quantity) or (flag and int(flag[1]) > quantity):
+            return True
+    return False
+
+
 def split_notes(row, quantity):
     """Notes of a known uniform subset; refuse an unknowable physical allocation."""
     have = int(row["quantity"])

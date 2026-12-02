@@ -3,9 +3,10 @@ who made each change (the audit trail's actor, via and message)."""
 import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from unittest import mock
 
-from decklab.lib import access, api
+from decklab.lib import access, api, inventory, pool, state
 from decklab.lib.api import wishlists
 from decklab.lib.state import rules
 from decklab.tests.test_api import ApiTestCase
@@ -66,6 +67,66 @@ class WishlistTests(ApiTestCase):
         self.assertFalse(duplicate["changed"])
         self.assertEqual(duplicate["entries"][0]["notes"], "Suggested for Elves.")
         self.assertEqual(len(self.changes()), 1)
+
+    def test_stale_inventory_keeps_the_wishlist_without_confirming_availability(self):
+        self.seed()
+        with inventory.pinned(replace(inventory.current(), stale="Synthetic collection unavailable")):
+            answer = self.get()
+        item, = answer["entries"]
+        self.assertEqual(item["card"]["img"], "/img/fdn/227/normal")
+        self.assertEqual(item["notes"], "Suggested for Elves.")
+        self.assertEqual(item["have"], {"owned": None, "on_the_way": None})
+        self.assertIsNone(item["short_in"])
+        self.assertTrue(any("Collection counts are unavailable" in warning for warning in answer["warnings"]))
+
+    def test_unavailable_inventory_enrichment_does_not_hide_a_committed_wishlist_write(self):
+        self.seed()
+        with mock.patch.object(wishlists, "_load_pool", side_effect=inventory.Unavailable("Synthetic inventory failure")):
+            answer = api.change_wishlist("user1", body("set", notes="Changed wishlist note."))
+        self.assertTrue(answer["saved"])
+        self.assertEqual(answer["entries"][0]["notes"], "Changed wishlist note.")
+        self.assertEqual(answer["entries"][0]["have"], {"owned": None, "on_the_way": None})
+        self.assertEqual(len(self.changes()), 1)
+
+    def test_another_collections_stock_is_not_used_for_the_wishlist(self):
+        self.seed()
+        mismatched = pool.Pool({"Llanowar Elves": 12}, {}, [], {}, [], space="user2")
+        with mock.patch.object(wishlists, "_load_pool", return_value=mismatched):
+            answer = self.get()
+        self.assertEqual(answer["entries"][0]["have"], {"owned": None, "on_the_way": None})
+        self.assertIsNone(answer["entries"][0]["short_in"])
+
+    def test_optional_row_expect_conflicts_when_the_same_entry_changed(self):
+        self.seed()
+        expect = self.get()["entries"][0].get("expect")
+        self.assertRegex(expect or "", r"^[0-9a-f]{64}$")
+        api.change_wishlist("user1", body("set", notes="Other tab’s note."))
+        for action, extra in (("set", {"notes": "Stale edit."}), ("remove", {})):
+            with self.subTest(action=action):
+                error = self.assertApiError(409, api.change_wishlist, "user1", body(action, expect=expect, **extra))
+                self.assertNotIn("Other tab", error.message)
+        self.assertEqual(self.get()["entries"][0]["notes"], "Other tab’s note.")
+        self.assertEqual(len(self.changes()), 1)
+
+    def test_row_expect_allows_unrelated_changes_and_detects_a_write_race(self):
+        self.seed()
+        expect = self.get()["entries"][0].get("expect")
+        self.assertRegex(expect or "", r"^[0-9a-f]{64}$")
+        api.change_wishlist("user1", body(name="Elvish Mystic"))
+        answer = api.change_wishlist("user1", body("set", expect=expect, notes="Keep this."))
+        expect = answer["entries"][0]["expect"]
+        store = self.box.state
+        actual_set = store.wishlist_set
+
+        def change_after_read(*args, **kwargs):
+            actual_set("user1", "Llanowar Elves", state.Actor("user1", "User1", "home"),
+                       "Change wishlist entry in a competing tab", notes="Newest note.")
+            return actual_set(*args, **kwargs)
+
+        with mock.patch.object(store, "wishlist_set", side_effect=change_after_read):
+            self.assertApiError(409, api.change_wishlist, "user1", body("set", expect=expect, notes="Stale note."))
+        self.assertEqual(self.get()["entries"][0]["notes"], "Newest note.")
+        self.assertEqual(len(self.changes()), 3)
 
     def test_undo_puts_a_removed_card_back_at_its_place(self):
         # The page's Undo sends the removed card's index as "at".

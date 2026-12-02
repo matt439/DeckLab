@@ -2,7 +2,9 @@
 
 **1 December 2026 · The four workflows and the review of further candidates are complete.**
 
-Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
+Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) ranks the current workflows.
+
+The [18 workflow walkthroughs](feature-inventory.md#walk-through-the-18-workflows) map the ordinary entry points after the 2 December pass to the fixture-browser checks.
 
 | Destination | What the player comes here to do |
 |---|---|
@@ -99,7 +101,7 @@ The [buying walkthrough](../ui_review/buying-list.js) follows the one-copy case 
 
 ### Further candidates
 
-**Dedicated precon trials retired (1 December).** To test a stock list before buying it, open **New deck → Other ways to start → Use a published precon list**, save it as an idea and open **Analysis → Deck tests**. The picker checks the playable sections and their printings before filling the draft. An unreadable source line leaves the draft available to try again. In **Precons we could build**, **Start a deck from it** makes the same kind of idea. To record a box you physically own, use **Collection → Add cards → Add a precon**.
+**Dedicated precon trials retired (1 December).** To test a stock list before buying it, open **New deck → Other ways to start → Use a published precon list**, save it as an idea and open **Analysis → Deck tests**. The picker checks the playable sections and their printings before filling the draft. An unreadable source line leaves the draft available to try again. In **Precons we could build**, **Start a deck from it** makes the same kind of idea. To record a box you physically own, use **Collection tools → Scan or import → Add a precon**.
 
 Old trial bookmarks lead into the new-deck editor and respect an existing draft. A previously saved trial keeps its deck address, history, test results and exclusion from buying and packing. The collector can choose **Keep as a deck idea** or change its build status when they want to use that list. Adding the physical precon records its own built deck and cards. [Saved trial fixtures](../tests/test_precon_trial.py)
 

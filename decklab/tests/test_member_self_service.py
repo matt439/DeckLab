@@ -111,6 +111,18 @@ class MemberSelfServiceTests(PermissionTestCase):
         self.assertIn("recognized", answer["reason"])
         self.assertEqual([deck["id"] for deck in answer["check_decks"]], ["user2/casual/second"])
 
+    def test_all_decks_list_qualifies_estimates_from_overbooked_personal_boxes(self):
+        _write(self.box.magic / "people/user2/decks/casual/built.md",
+               R_DECK.replace("User2 Elves", "Built Elves").replace("**Status:** idea", "**Status:** built"))
+        _write(self.box.magic / "people/user2/collection.csv", "name,set,collector_number,finish,quantity,condition,language,notes\n"
+               "Llanowar Elves,fdn,227,nonfoil,1,,,\n")
+        with viewer("user2"):
+            answer = member.needed_view()
+        self.assertTrue(answer["ready"], answer)
+        self.assertIs(answer.get("counts_confirmed"), False)
+        self.assertIn("fewer physical copies", " ".join(answer["warnings"]))
+        self.assertEqual([(row["name"], row["quantity"]) for row in answer["rows"]], [("Llanowar Elves", 7)])
+
     def test_all_decks_list_covers_more_than_twelve_and_checks_an_unreadable_list(self):
         for number in range(12):
             _write(self.box.magic / f"people/user2/decks/casual/plan-{number}.md",

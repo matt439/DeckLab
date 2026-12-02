@@ -105,20 +105,26 @@ def apply(data, plan, profile, change_id, refused, changed):
         raise changed(plan["label"])
     operation = inventory.Op("inventory.undo_order_queue", {"change_id": change_id, "space": "home", "expect": data["expect"], "reason": reason})
     after, summary = saving.apply_op(operation, profile, f"Undo order and queue activity change {change_id}", refused, reason=reason)
-    receipt = (summary.extra or {}).get("order_queue_receipt")
+    extra, child = summary.extra, plan["queue"]
+    receipt = extra.get("order_queue_receipt") if isinstance(extra, dict) else None
     if not isinstance(receipt, dict) or receipt.get("order_id") != plan["order_id"] or receipt.get("source_action") != plan["source_action"] \
-            or summary.extra.get("undo_reason") != reason or receipt.get("queue_count") != plan["queue_count"]:
+            or extra.get("undo_reason") != reason or type(receipt.get("queue_count")) is not int \
+            or receipt["queue_count"] != plan["queue_count"] or receipt.get("queue_action") != child["action"] \
+            or not isinstance(receipt.get("queue_summary"), inventory.Summary):
         raise ApiError(503, UNCONFIRMED)
-    child, child_summary = plan["queue"], receipt["queue_summary"]
-    if child["action"] == queue_api.MIXED:
-        queue = mixed_api.saved(after, child, child["expect"], child_summary, reason)
-    elif child["action"] == queue_api.REMOVE:
-        queue = queue_api.removed(after, child, child["expect"], child_summary, reason)
-    elif child["action"] == queue_api.ADD:
-        queue = queue_api.added(after, child, child["expect"], child_summary)
-    else:
-        queue = queue_api.restored(after, child, child["expect"], child_summary)
-    actual = _order(order_undo._order_view(after, plan["order_id"]), plan["order_id"])
+    child_summary = receipt["queue_summary"]
+    try:
+        if child["action"] == queue_api.MIXED:
+            queue = mixed_api.saved(after, child, child["expect"], child_summary, reason)
+        elif child["action"] == queue_api.REMOVE:
+            queue = queue_api.removed(after, child, child["expect"], child_summary, reason)
+        elif child["action"] == queue_api.ADD:
+            queue = queue_api.added(after, child, child["expect"], child_summary)
+        else:
+            queue = queue_api.restored(after, child, child["expect"], child_summary)
+        actual = _order(order_undo._order_view(after, plan["order_id"]), plan["order_id"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        raise ApiError(503, UNCONFIRMED) from None
     if actual != plan["restore"]:
         raise ApiError(503, UNCONFIRMED)
     return {"saved": True, "source_id": change_id, "expect": data["expect"], "kind": order_undo.KIND, "space": "home",

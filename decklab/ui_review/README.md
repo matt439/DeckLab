@@ -63,22 +63,24 @@ python scripts/ui_review.py --suite variant-layout
 python scripts/ui_review.py --suite shell-layout
 python scripts/ui_review.py --suite task-layout
 python scripts/ui_review.py --suite receipt-layout
-python scripts/ui_review.py --suite families
+python scripts/ui_review.py --suite families --strict-console
+python scripts/ui_review.py --suite collection-undo --strict-console
 python scripts/ui_review.py --suite shopping-navigation
 python scripts/ui_review.py --suite shopping-queue-cards
 python scripts/ui_review.py --suite zoom
-python scripts/ui_review.py --suite crosscheck
+python scripts/ui_review.py --suite crosscheck --strict-console
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
-python scripts/ui_review.py --suite assembly-counters
+python scripts/ui_review.py --suite assembly-counters --strict-console
 python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite buying-list --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
+python scripts/ui_review.py --suite wishlist-checks --strict-console
 python scripts/ui_review.py --suite deck-evaluation --strict-console
 python scripts/ui_review.py --suite precon-ideas --strict-console
 python scripts/ui_review.py --suite precon-bonus
-python scripts/ui_review.py --suite first-use --smoke --strict-console
-python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
+python scripts/ui_review.py --suite first-use --strict-console
+python scripts/ui_review.py --suite card-viewer-details --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
 python scripts/ui_review.py --suite hierarchy-simulation --strict-console
@@ -91,13 +93,28 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+It also retries the game-history download after one invalid reply. A household collector and a participant in a separate collection download from the disposable state store, with different results and redacted notes or opponent lists according to access.
+
+The standalone `wishlist-checks` suite saves an addition and edits notes in a disposable private list. It withholds an edit's confirmation, verifies the current entry after one write, and opens the other profile in the same browser to check isolation. Its write allowlist applies only to the two fixture wishlists. The capture suite's imported Wishlist checks remain read-only.
+
+The `first-use` suite checks Help, empty Collection, and intake guidance across phone, tablet and desktop layouts. Its two phone-width save cases use a synthetic photo with a deterministic OCR result and a manually selected printing, then import a headerless text file in a separate collection. Only this suite can call the worker's scan and import endpoints. The file case withholds a committed save's confirmation, checks import history, and verifies the one saved copy and the unchanged home collection.
+
+The read-only `card-viewer-details` suite checks direct card addresses, rulings, copy disclosure and links. It opens a card from global search at phone and desktop widths, verifies that the ruling request matches the displayed printing, and checks focus on return. It also caps the disposable printing shortlist to exercise exact lookup through the fixture server and the selected finish back in Collection. The `shell-layout` suite checks that long deck-use text can scroll by keyboard while leaving the card image visible under CSS root-font stress.
 
 The `buying-list` walkthrough starts on a deck and compares two planned decks
 with one loose copy in each of two collections. Both collectors copy the missing
 card. At home it goes onto the queue, then into an order with the actual printing.
 The packing preview counts the copy when it arrives. A second order arrives in
-part with a different printing. The walkthrough checks the exact inventory rows,
-the pending copy and the saved revision of an unrelated older deck.
+part with a different printing. The browser receives an incomplete reply from
+that fixture write and uses **Check current delivery** to find the received part
+and its unchecked remainder. The walkthrough checks the exact inventory rows,
+the pending copy and the saved revision of an unrelated older deck. The second
+home profile can inspect the delivery read-only.
+
+The same suite saves a per-copy decision and checks the saved checklist after
+withholding the acknowledgement. It reopens progress in a fresh browser context,
+checks a separate deck checklist, and exercises Shopping's direct fallback
+when availability cannot be calculated. A second home profile sees its own checklist.
 
 The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
 Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
@@ -111,13 +128,21 @@ table. Adding one missing card to the personal collection reduces its deck's sho
 one on the next visit. The personal collector tests their first deck against the two
 outside opponents in the fixture. The same walkthrough at home follows the former
 Simulate bookmark back to the deck. Both collectors review the game estimate, start
-and stop the benchmark, read its retained results and open an interrupted request
-from **Active and unfinished runs**. Browser intercepts answer the engine requests.
+and stop the benchmark, read its retained results and tested list, and open an
+interrupted request from **Active and unfinished runs**. The paired walkthrough
+checks the launch request's saved list and sample, opens the matching saved result and
+tested proposal, then goes back to the open history. Browser intercepts answer the
+engine requests.
+
+The suite also checks the downloaded plain list and offline play sheet, copies a categorized list after withholding clipboard access, and opens saved history after an active fixture list fails to load. A separate collector prints proxies with unreadable fixture images. Chromium checks the card-size text fallback and print-sheet cleanup without opening a native print dialog.
 
 The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
 personal collector. Each saves a cached published list as an idea, opens **Analysis
 → Deck tests** and checks the collection before and after. Each then records an
-owned copy through the separate intake review. A personal collector can read an
+owned copy through the separate intake review. Each also searches for a commander
+from the library, saves an idea from the result and checks the collection again.
+The home precon ranking case checks for a saved idea after the fixture withholds
+its confirmation. A personal collector can read an
 older public home trial and its saved eight-game result. Its owner can cancel the
 conversion or keep its list as an ordinary idea at the same address. The saved
 opponent, tested cards and list ID remain readable after conversion.
@@ -143,6 +168,7 @@ without writing inventory. `assembly-counters` has 30 counter/dice and take-alon
 cases across the same widths/themes: ready/failed/unmigrated reminders and
 ready/failed take-along lists. Optional checks use intercepted in-memory replies;
 the guarded print action uses a stubbed system dialog and actual print CSS.
+One additional phone-width case records a counter through the real fixture API, checks the saved list after a missing confirmation, and reads the counter coverage and single paired token from the built deck's take-along list.
 
 The `shopping-navigation` suite checks the shortcuts for the purchase list, queue
 and shop references. It exercises keyboard and pointer heading jumps, opens
@@ -187,7 +213,10 @@ intercepted; no run is started or stopped and no household data is read.
 The opt-in `forge-pods` suite opens the pod chooser on a Commander deck, checks that
 the selected deck keeps its seat, and chooses three opponents. It checks reviewed
 Check and Start requests, global run progress, simulation-policy guidance and complete
-or partial win shares at phone, tablet and desktop widths in both themes. Every
+or partial win shares at phone, tablet and desktop widths in both themes. The
+published-precon case reviews three sourced opponents, the remaining games and
+the time estimate. It recovers that exact run after an unconfirmed Start, then
+stops it and checks the partial result. Every
 pod response is intercepted in the browser: no Forge game or inventory/state
 write reaches the fixture. Screenshots still need visual inspection, and this
 does not qualify real Forge or physical devices.
@@ -198,7 +227,9 @@ results, an unavailable engine, running and partial games, failed reads and
 loading states use explicitly intercepted synthetic responses. It checks that
 the collapsed section makes no request, the opponent picker remains usable and
 the two scores stay separate. Opening an earlier receipt shows its frozen opponent,
-list ID, completed games and unfinished games. No engine or database write is made; these
+list ID, completed games and unfinished games. One Commander case opens the tools
+by keyboard, reloads the same panel, recovers an unconfirmed Start with a read,
+and holds Stop open through a progress update before confirming. No engine or database write is made; these
 captures qualify rendering only, not native XMage behavior or device acceptance.
 
 The opt-in 58-case `shell-layout` suite measures header siblings, search form/input,
@@ -254,13 +285,15 @@ The opt-in `receipt-layout` suite qualifies ordinary pointer input, Tools layout
 switches, the last card, native date input, Record's pointer hit area without
 activating it, and keyboard clearance. It includes explicit CSS root-font stress,
 short landscape, a 24-copy parcel and a two-part parcel with a local copy split.
+It checks keyboard focus on clearing an empty filter, and reviews and cancels
+bulk actions with hidden or corrected copies.
 Reload requires explicit Resume and must retain exactly the local checking draft;
 the saved receipt response stays unchanged. No preview or arrival write is allowed.
 
 The opt-in `families` suite covers Collection Find/Card list, Shopping, Tokens,
 accessories, Activity, Settings and Wishlist in both themes at phone,
-tablet and desktop widths. Its 104 cases include empty primary lists, unavailable
-and pending GET responses. The smoke run captures 38 cases. Settings additionally covers
+tablet and desktop widths. Its 111 cases include empty primary lists, unavailable
+and pending GET responses. The smoke run captures 43 cases. Settings additionally covers
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
@@ -269,7 +302,9 @@ A round trip through the four sections preserves an unsaved form entry. The Card
 list walkthrough opens **Storage capacity** and reads the current count against the box’s limit.
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
-inventory. A token search preference is checked through browser reload.
+inventory. The Tokens walkthrough opens from Collection tools, finds the same physical card from either face, inspects its two faces and checks the missing-token entry and personal collection access. The known resource messages for injected 503 cases are recorded separately from unexpected console errors.
+
+One `families` case uses the account menu to preview a real sharing change in the disposable fixture. It checks the saved switch after withholding its reply, verifies a second profile can read the published collection, revokes the grant and checks that profile again. Only the fixture's visibility route accepts these writes. `collection-undo` uses an in-memory Activity feed and intercepted receipts to verify that a pending save keeps the sheet open, an uncertain reply asks for a reload, and a confirmed reversal appears beside its original entry.
 
 The opt-in `zoom` suite uses fresh owned Chrome profiles below the private runtime
 to compare 100% and 200% **actual browser page zoom** at fixed physical window sizes.
@@ -336,10 +371,15 @@ member identity transport are fixtures, not measured games or authentication.
   accident guards, not an OS sandbox or protection against malicious code.
 - The worker and browser permit dry-run deck checks. The dedicated
   `packing-checklist` suite also permits packing previews, checklist saves,
-  kit assignments, build confirmation and take-apart on its temporary inventory.
+  kit assignments, storage section audits, build confirmation, take-apart, box checks and corrections on
+  its temporary inventory. It previews and saves a physical box correction,
+  checks that the intended list still matches its earlier revision and verifies
+  the released printing in Collection.
   It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
   context and reserving and releasing the chosen card at home and in a personal collection.
-  Each collector opens their own deck box in Sleeves & boxes and checks its quantity and capacity.
+  Each collector opens their own deck box in Sleeves & boxes, checks its quantity and capacity,
+  and chooses sleeves and a box through Pack decks. At phone width they search for an exact printing
+  in the Storage map, save and reopen a count difference and verify that the inventory rows and hash are unchanged.
   Both collectors review the source, destination and recorded printing of a transfer,
   confirm it and check the same copy in its new box. Their Card list and Storage map show
   the current over-capacity container. Headless print media checks the card-size deck

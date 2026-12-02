@@ -12,7 +12,8 @@ SETUP = r'''
     counters:[{task:'take-along|counter|poison',context:'b'.repeat(64),title:'Poison counters',
       lines:['Used by Elves','A die or generic counter stands in']}],
     counter_note:'An estimate of kinds only.',counter_error:null,playmats:['My mat','Shared mat'],playmats_error:null});
-  const takePlan=()=>({...plan([item()]),take_along:takeModel()});
+  const takePlan=()=>({...plan([item()]),take_along:takeModel(),counters:{needs:[{key:'poison',name:'Poison counters',
+    decks:[{id:'casual/a',title:'Elves'}]}]}});
   const openTake=(data=takePlan(),resume=false)=>{drawChecklist(data,resume);return packingProgressView;};
   const takeTicks=()=>main.querySelector('.pack-takealong').querySelectorAll('input');
   let prints=0;window.print=()=>prints++;
@@ -27,6 +28,9 @@ class TakeAlongUiTests(unittest.TestCase):
     def test_optional_checks_are_saved_with_the_checklist_and_do_not_change_card_readiness(self):
         self.run_js(r'''
           const data=takePlan(),v=openTake(data);await settle();
+          assert(!v.takeAlong.section.open);
+          assert.equal(main.querySelector('.pack-counters'),null);
+          v.takeAlong.section.open=true;
           const oldCardId=v.ticks.find(tick=>tick.tile).id;
           assert.equal(v.ticks.filter(tick=>tick.optional).length,2);
           assert.equal(v.ticks.filter(tick=>tick.tile).length,1);
@@ -46,6 +50,7 @@ class TakeAlongUiTests(unittest.TestCase):
     def test_optional_tick_failure_never_holds_the_build_and_card_bulk_does_not_tick_it(self):
         self.run_js(r'''
           const v=openTake();await settle();
+          v.takeAlong.section.open=true;
           main.querySelector('.pack-bulk-tick').click();await settle();
           assert(takeTicks().every(check=>!check.checked));assert(packCanFinish(v));
           apiWrite=async()=>{throw new Error('Synthetic offline');};
@@ -57,6 +62,8 @@ class TakeAlongUiTests(unittest.TestCase):
     def test_print_uses_the_same_visible_reminders_and_current_tick_state_only(self):
         self.run_js(r'''
           const v=openTake();await settle();
+          v.takeAlong.button.click();assert.equal(prints,0);
+          v.takeAlong.section.open=true;
           takeTicks()[0].checked=true;takeTicks()[0].fire('change');await settle();
           v.takeAlong.button.click();assert.equal(prints,1);
           const sheet=document.querySelector('.print-sheet');
@@ -86,7 +93,7 @@ class TakeAlongUiTests(unittest.TestCase):
             clear(main);for(const dialog of document.querySelectorAll('dialog'))dialog.remove();
             state.profile={id:'matt',name:'Matt',space:'home',role:'admin',plays_as:'user'};
             state.profiles=[state.profile];state.may={spaces:['home'],see_home_records:true};location.hash='#/assembly';
-            const v=openTake();await settle();const button=v.takeAlong.button;
+            const v=openTake();await settle();const button=v.takeAlong.button;v.takeAlong.section.open=true;
             change(v);button.click();assert.equal(prints,0);
           }
         ''')
@@ -96,6 +103,7 @@ class TakeAlongUiTests(unittest.TestCase):
           const data=takePlan();data.take_along={available:false,reason:'Choose the built list.'};
           openTake(data);await settle();assert.equal(main.querySelector('.pack-takealong'),null);
           assert(main.querySelector('.pack-takealong-unavailable').textContent.includes('Choose the built list'));
+          assert(!main.querySelector('.pack-takealong-unavailable').open);
           assert.equal(main.querySelector('.pack-takealong-tick'),null);
           assert.equal(prints,0);
         ''')

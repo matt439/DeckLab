@@ -8,7 +8,7 @@
 .pack-message { margin: 0; color: var(--ink-2); }
 /* "Working out the plan…" with the small spinner (the .loading-small piece, on the one status line). */
 .pack-message:has(> .spinner) { display: flex; align-items: center; gap: var(--s-2); font-size: var(--fs-sm); }
-.pack-sort { gap: var(--s-3); }
+.pack-sort .toolbar { gap: var(--s-3); }
 .pack-sort[hidden] { display: none; }
 .pack-completion { margin-top: var(--s-4); }
 .pack-completion h2 { margin: 0; font-size: var(--fs-lg); }
@@ -128,8 +128,10 @@
 .pack-row { display: flex; align-items: center; gap: var(--s-3); min-height: var(--tap); padding: var(--s-2) 0; cursor: pointer; }
 .pack-row:has(input:checked) span { color: var(--ink-3); font-weight: var(--fw-medium); }
 .assembly-pending { padding: var(--s-2) 0; color: var(--ink-2); }
-.pack-fold > summary { display: flex; align-items: center; min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); }
-.pack-fold[open] > summary { margin-bottom: var(--s-2); }
+.pack-fold > summary { display: flex; align-items: center; }
+:is(.pack-fold, .pack-sort, .pack-take-apart-options) > summary { min-height: var(--tap); cursor: pointer; font-weight: var(--fw-semibold); }
+:is(.pack-fold, .pack-sort, .pack-take-apart-options)[open] > summary { margin-bottom: var(--s-2); }
+.pack-sort > summary, .pack-take-apart-options > summary { padding-block: var(--s-2); }
 .assembly-kit { display: grid; gap: var(--s-2); }
 .pack-kit-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); min-width: 0; }
 .pack-kit-row p { flex: 1 1 12em; margin: 0; overflow-wrap: break-word; }
@@ -190,6 +192,26 @@
 .box-check-printing-count { margin-top: var(--s-1); }
 .box-check-printing-count span { overflow-wrap: anywhere; }
 .box-check-printing .sub { margin: var(--s-1) 0 0; }
+
+.box-check-page { max-width: 800px; }
+.box-check-page h2[tabindex] { scroll-margin-top: calc(var(--shell-top) + var(--s-2)); }
+.box-check-guidance > p { margin: 0 0 var(--s-2); }
+.box-check-page section { margin-block: var(--s-4); }
+.box-check-rows { border-block-start: 1px solid var(--border); }
+.box-check-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 5rem; align-items: end;
+  gap: var(--s-1) var(--s-3); padding: var(--s-2) 0;
+  border-block-end: 1px solid var(--border);
+}
+.box-check-name { overflow-wrap: anywhere; }
+.box-check-found input { min-height: var(--tap); }
+.box-check-printing-option { grid-column: 1 / -1; }
+.box-check-printing-option > summary { width: fit-content; min-height: var(--tap); padding: var(--s-2) 0; cursor: pointer; }
+.box-check-bar .action-bar-status:has(> span:empty) { display: none; }
+.box-check-bar .actions { column-gap: var(--s-1); }
+@media (max-width: 599px) {
+  .box-check-bar .action-bar-status { flex-basis: 100%; }
+}
 
 .pack-order-help { flex-basis: 100%; margin: 0; }
 .pack-container-remaining { font-weight: var(--fw-semibold); margin: var(--s-1) 0 var(--s-3); }

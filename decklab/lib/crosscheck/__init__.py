@@ -82,7 +82,7 @@ def _now():
 
 
 _PROBLEMS = {
-    "bridge_unavailable": "This simulator is not ready; no games were started for it.",
+    "bridge_unavailable": "This simulator could not be reached or its installation verified. The win rate uses only verified games.",
     "engine_changed": "The simulator changed after planning; plan the cross-check again.",
     "unsupported_cards": "The simulator cannot play the unchanged lists because some cards are unsupported.",
     "invalid_list": "The simulator refused the unchanged deck list.",
@@ -112,6 +112,7 @@ def run(captured, *, by="crosscheck", progress=None, stop=None, results_dir=None
     model.text(by, "The run's actor", 80)
     arms = [arm for arm in ("baseline", "variant") if arm in captured["decks"]]
     total = len(captured["engines"]) * len(arms) * captured["games"]
+    unfinished = set(captured["engines"])
     receipt = {"schema": SCHEMA, "plan": deepcopy(captured), "created": _now(), "finished": None,
                "run_nonce": time.time_ns(), "by": by, "status": "partial", "engines": {}}
     for name in captured["engines"]:
@@ -138,11 +139,13 @@ def run(captured, *, by="crosscheck", progress=None, stop=None, results_dir=None
                 tick()
                 try:
                     found = adapters.details(name)
-                except (CrosscheckError, OSError, ValueError, RuntimeError, ImportError, KeyError):
+                except adapters.READINESS_ERRORS:
+                    unfinished.remove(name)
                     continue
                 engine["version"] = found.get("version")
                 if not engine["identity"] or found.get("identity") != engine["identity"]:
                     engine.update(reason_code="engine_changed", problem=_PROBLEMS["engine_changed"])
+                    unfinished.remove(name)
                     continue
                 engine.update(status="partial", reason_code=None, problem=None)
                 halted = False
@@ -181,7 +184,6 @@ def run(captured, *, by="crosscheck", progress=None, stop=None, results_dir=None
                         if game["status"] != "completed" and not engine.get("reason_code"):
                             code = "timeout" if game["status"] == "timeout" else "process_failed"
                             engine.update(reason_code=code, problem=_PROBLEMS[code])
-                        tick()
                         if halted:
                             break
                     if halted:
@@ -189,15 +191,17 @@ def run(captured, *, by="crosscheck", progress=None, stop=None, results_dir=None
                 if (len(engine["games"]) == captured["games"] * len(arms)
                         and all(g["status"] == "completed" for g in engine["games"])):
                     engine.update(status="complete", reason_code=None, problem=None)
+                unfinished.remove(name)
+                tick()
     except BaseException as error:
         from decklab.lib import jobs
         raised = error
         cancelled = isinstance(error, (KeyboardInterrupt, CrosscheckStopped, jobs.Stopped))
         receipt["status"] = "cancelled" if cancelled else "error"
         code = "cancelled" if cancelled else "internal_error"
-        for engine in receipt["engines"].values():
-            if engine["status"] not in ("complete", "unsupported", "invalid"):
-                engine.update(status="cancelled" if cancelled else "partial", reason_code=code, problem=_PROBLEMS[code])
+        for name in unfinished:
+            receipt["engines"][name].update(status="cancelled" if cancelled else "partial",
+                                            reason_code=code, problem=_PROBLEMS[code])
     receipt["finished"] = _now()
     if raised is None:
         receipt["status"] = "completed" if all(e["status"] == "complete" for e in receipt["engines"].values()) else "partial"

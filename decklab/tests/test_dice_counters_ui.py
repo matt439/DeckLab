@@ -63,6 +63,57 @@ class DiceUiTests(unittest.TestCase):
             {type: 'die', size: 'd20', kind: '', design: 'red', quantity: '2', notes: ''});
         """)
 
+    def test_uncertain_save_checks_current_list_before_another_write(self):
+        self.run_js(self.DICE + """
+          clear(main); drawTokens(tokensData, routeToken); await settle();
+          const panel = main.querySelector('.dice-panel');
+          button(panel, 'Add a die or counter').click();
+          const open = () => sheets().at(-1);
+          const sheet = open();
+          const [, design, quantity] = sheet.querySelectorAll('input');
+          sheet.querySelectorAll('select')[0].value = 'die';
+          sheet.querySelectorAll('select')[1].value = 'd6';
+          design.value = 'Blue glass'; quantity.value = '4';
+          let writes = 0, finish;
+          apiWrite = () => { writes++; return new Promise(resolve => { finish = resolve; }); };
+          button(sheet, 'Save').click(); await settle();
+          button(sheet, 'Close')?.click();
+          sheet.querySelector('.sheet-close').click();
+          assert(open() === sheet); assert(design.disabled);
+          finish({saved: true}); await settle();
+          assert(open() === sheet);
+          assert(sheet.textContent.includes('could not be confirmed'));
+          assert(!button(sheet, 'Save'));
+          button(sheet, 'Check current dice and counters').click(); await settle();
+          assert(open() === sheet); assert(button(sheet, 'Save'));
+          assert.equal(design.value, 'Blue glass'); assert.equal(quantity.value, '4');
+          assert.equal(writes, 1);
+          button(sheet, 'Save').click(); await settle();
+          finish({saved: true}); await settle();
+          diceAnswer = {...diceData, sha256: 'd'.repeat(64), items: 11,
+            rows: [...diceData.rows, {...d20, key:'d2', index:2, size:'d6', design:'Blue glass', quantity:4}]};
+          button(sheet, 'Check current dice and counters').click(); await settle();
+          assert(open() !== sheet);
+          assert(panel.textContent.includes('Blue glass'));
+          assert(panel.textContent.includes('Check the current list'));
+          assert.equal(writes, 2);
+        """)
+
+    def test_a_foreign_or_stale_dice_response_does_not_make_the_list_editable(self):
+        self.run_js(self.DICE + """
+          clear(main);
+          diceAnswer = {...diceData, space:'user2'};
+          drawTokens(tokensData, routeToken); await settle();
+          const panel = main.querySelector('.dice-panel');
+          assert(!panel.textContent.includes('in the green box'));
+          assert(button(panel, 'Add a die or counter').disabled);
+          diceAnswer = {...diceData, inventory_stale:'Database unavailable'};
+          button(panel, 'Try again').click(); await settle();
+          assert(panel.textContent.includes('Last recorded'));
+          assert(button(panel, 'Add a die or counter').disabled);
+          assert(!labelled(panel, 'Edit d20, red') || labelled(panel, 'Edit d20, red').disabled);
+        """)
+
     def test_read_only_and_before_the_migration(self):
         self.run_js(self.DICE + """
           clear(main);

@@ -9,7 +9,7 @@ write-ups mention orders or purchases. When the counts can't be worked out the a
 """
 import re
 
-from decklab.lib import inventory, permissions, state, visibility
+from decklab.lib import accessories, inventory, permissions, state, visibility
 from decklab.lib.decks import legacy_alternative
 from decklab.lib.state import visibility as values
 
@@ -52,34 +52,44 @@ def _title(deck):
 
 def _decks(snapshot, space):
     own = sorted((d for d in snapshot.decks.values() if d.space == space), key=lambda d: d.id)
+    if any(d.text is None for d in own):
+        raise ValueError("unreadable deck")
     mentioning = [{"id": d.id, "title": _title(d)} for d in own if mentions_purchases(d.text)]
-    return {"decks": len(own), "unreadable_decks": sum(1 for d in own if d.text is None)}, mentioning
+    return {"decks": len(own), "unreadable_decks": 0}, mentioning
 
 
-def _quantity(row):
-    qty = row.qty if hasattr(row, "qty") else None
-    return qty if isinstance(qty, int) else 0
+def _count_sheet(sheet):
+    if sheet is None:
+        return 0, 0
+    if sheet.error or sheet.problems or sheet.strict_error:
+        raise ValueError("unreadable inventory")
+    quantities = [row.qty for row in sheet.rows]
+    if any(qty is None or qty < 1 for qty in quantities):
+        raise ValueError("unknown inventory quantity")
+    return len(quantities), sum(quantities)
 
 
 def _collection(snapshot, space):
-    cards = snapshot.collections.get(space)
-    tokens = snapshot.tokens.get(space)
-    card_rows = list(cards.rows) if cards is not None else []
-    token_rows = list(tokens.rows) if tokens is not None else []
-    return {"collection_rows": len(card_rows), "collection_cards": sum(_quantity(r) for r in card_rows),
-            "token_rows": len(token_rows), "token_cards": sum(_quantity(r) for r in token_rows)}
+    card_rows, cards = _count_sheet(snapshot.collections.get(space))
+    token_rows, tokens = _count_sheet(snapshot.tokens.get(space))
+    return {"collection_rows": card_rows, "collection_cards": cards, "token_rows": token_rows, "token_cards": tokens}
 
 
 def _games(space):
-    from .play_records import _readable_ids
+    from .play_records import _readable_ids, _validate_record
     records = state.store().play_list("games")
-    return {"games": sum(1 for record in records if isinstance(record, dict) and any(
-        permissions._deck_space(deck_id) == space for deck_id in _readable_ids("games", record)))}
+    count = 0
+    for record in records:
+        if any(permissions._deck_space(deck_id) == space for deck_id in _readable_ids("games", record)):
+            _validate_record("games", record)
+            count += 1
+    return {"games": count}
 
 
 def _kit(snapshot, owner):
-    rows = [row for row in snapshot.accessories.rows if (row.owner or "").strip() == owner]
-    return {"kit_rows": len(rows), "kit_pictures": sum(1 for row in rows if (row.image or "").strip())}
+    kit = accessories.from_sheet(snapshot.accessories)
+    rows = [row for row in kit.rows_by_id.values() if row["owner"] == owner]
+    return {"kit_rows": len(rows), "kit_pictures": sum(1 for row in rows if accessories.image_url(row, snapshot))}
 
 
 def _counts(owner, thing):
@@ -96,7 +106,7 @@ def _counts(owner, thing):
 
 
 def preview(owner, thing):
-    """GET /api/visibility/preview: {"owner", "thing", "public", "available", "counts",
+    """GET /api/visibility/preview: {"profile", "owner", "thing", "public", "available", "counts",
     "mentions" (decks only, at most MENTION_LIMIT), "more_mentions", "message"}."""
     profile = guard.viewer()
     # Ownership before validation, readiness or any read: the same refusal for everyone else.
@@ -104,7 +114,7 @@ def preview(owner, thing):
         raise ApiError(403, OWNER_ONLY)
     if thing not in visibility.READY_THINGS:
         raise ApiError(409, NOT_READY)
-    answer = {"owner": owner, "thing": thing, "public": (owner, thing) in guard.visibility(),
+    answer = {"profile": profile["id"], "owner": owner, "thing": thing, "public": (owner, thing) in guard.visibility(),
               "available": True, "counts": {}, "mentions": [], "more_mentions": 0, "message": None}
     try:
         counts, mentions = _counts(owner, thing)

@@ -110,8 +110,8 @@ class DeviceLayoutFileTests(unittest.TestCase):
     def test_wide_search_boxes_capped(self):
         # On a 1,600 px+ window the Tokens and Collection search boxes stay at a reading width.
         self.assertIn(".tok-tools > .tok-search { flex: 0 1 720px; }", _block(_text("tokens-page.css"), "(min-width: 1600px)"))
-        self.assertIn(".col-filters { grid-template-columns: minmax(0, 760px) minmax(0, 960px); }",
-                      _block(_text("collection.css"), "(min-width: 1600px)"))
+        self.assertRegex(_block(_text("collection.css"), "(min-width: 1000px)"),
+                         r"\.col-filters\s*\{[^}]*max-width: 760px;")
 
 
 def _matches(query, device):

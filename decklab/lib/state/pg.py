@@ -551,9 +551,9 @@ class PgStore:
                     return False, self._entries(cur, pid)[0]
         return self._call(work)
 
-    def wishlist_remove(self, profile_id, name, actor, message, reason=None, *, allow_orphan=False):
+    def wishlist_remove(self, profile_id, name, actor, message, reason=None, *, allow_orphan=False, expect=None):
         """Remove the entry whose name is casefold-equal to name. Returns (changed, entries):
-        changed False (nothing written) when there's none."""
+        changed False (nothing written) when there's none. With expect, the saved values must still match."""
         pid = rules.profile_id(profile_id)
         rules.check_write(actor, message, reason)
         orphans = (pid,) if rules.wishlist_orphan(allow_orphan, actor) else ()
@@ -563,7 +563,7 @@ class PgStore:
                 with self._change(c, actor, message, reason, profile_ids=(pid,), orphan_profile_ids=orphans) as (cur, _):
                     self._lock(cur, f"wishlist:{pid}")
                     entries, positions = self._entries(cur, pid)
-                    changed, result = self._wishlist_remove_at(cur, pid, entries, positions, name)
+                    changed, result = self._wishlist_remove_at(cur, pid, entries, positions, name, expect=expect)
                     if not changed:
                         raise _Unchanged((False, result))
                     return changed, result
@@ -572,11 +572,11 @@ class PgStore:
         return self._call(work)
 
     def wishlist_set(self, profile_id, name, actor, message, *, notes=None, source=None, set=None,
-                     number=None, allow_orphan=False):
+                     number=None, allow_orphan=False, expect=None):
         """Change the given fields of the entry casefold-equal to name (None keeps a field; set
         and number go together, "" for both removes the printing). Returns (changed, entries):
         changed False when the values were already those. Invalid when there's no such entry.
-        The command line's write, and the Wishlist page's sheet (notes, printing and source)."""
+        With expect, the saved values must still match the Wishlist page's reviewed entry."""
         pid = rules.profile_id(profile_id)
         rules.check_write(actor, message)
         orphans = (pid,) if rules.wishlist_orphan(allow_orphan, actor) else ()
@@ -587,7 +587,7 @@ class PgStore:
                     self._lock(cur, f"wishlist:{pid}")
                     entries, positions = self._entries(cur, pid)
                     changed, result = self._wishlist_set_at(cur, pid, entries, positions, name,
-                                                          notes=notes, source=source, set=set, number=number)
+                                                          expect=expect, notes=notes, source=source, set=set, number=number)
                     if not changed:
                         raise _Unchanged((False, result))
                     return changed, result
@@ -611,18 +611,20 @@ class PgStore:
         return True, entries[:index] + [new] + entries[index:]
 
     @staticmethod
-    def _wishlist_remove_at(cur, pid, entries, positions, name):
+    def _wishlist_remove_at(cur, pid, entries, positions, name, *, expect=None):
         """Ordinary casefold removal on the same admitted/locked connection."""
         i = rules.find(entries, name)
+        rules.check_wishlist_expect(entries[i] if i is not None else None, expect)
         if i is None:
             return False, entries
         cur.execute("delete from wishlist_entry where profile_id=%s and position=%s", (pid, positions[i]))
         return True, entries[:i] + entries[i + 1:]
 
     @staticmethod
-    def _wishlist_set_at(cur, pid, entries, positions, name, **fields):
+    def _wishlist_set_at(cur, pid, entries, positions, name, *, expect=None, **fields):
         """The ordinary setter on an already admitted/locked cursor; never opens a connection."""
         i = rules.find(entries, name)
+        rules.check_wishlist_expect(entries[i] if i is not None else None, expect)
         if i is None:
             raise Invalid(f"{name} isn't on the wishlist")
         new = rules.edited(entries[i], **fields)

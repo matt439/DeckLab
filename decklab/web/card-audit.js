@@ -57,7 +57,7 @@ function startCardAudit(target) {
     return { row, input, node: el("label", { class: "field" },
       el("span", { text: label }), el("span", { class: "sub", text: `${num(row.quantity)} expected` }), input) };
   });
-  const persistence = target.review ? "Save the audit after reviewing the count." : CARD_AUDIT_TEMPORARY;
+  const persistence = target.persistence || (target.review ? "Save the audit after reviewing the count." : CARD_AUDIT_TEMPORARY);
   const instructions = [target.instructions, persistence].filter(Boolean).join(" ");
   const ctx = openAuditScan({ ...target, instructions, finish, manualDescription: () =>
     fields.some(({ input, row }) => input.value.trim() !== (row.quantity === 0 ? "0" : ""))
@@ -111,15 +111,15 @@ function showCardAuditResult(ctx, result, skipped, review) {
   const heading = el("h3", { text: review ? "Review your count" : "Audit results", tabindex: "-1" });
   const noDiff = !result.missing.length && !result.extra.length;
   clear(sheet.body);
-  add(sheet.body, [heading, ...(review ? review.content : [
+  add(sheet.body, [heading, ...(review?.content ?? [
     el("p", { text: `${num(result.observed)} counted · ${num(result.expected)} expected` }),
-    el("p", { class: "sub", text: CARD_AUDIT_TEMPORARY }),
+    el("p", { class: "sub", text: ctx.audit.persistence || CARD_AUDIT_TEMPORARY }),
     skipped ? el("p", { class: "box box-warn", text: `${plural(skipped, "photo")} skipped. Only identified cards and hand counts are included.` }) : null,
     result.estimated ? el("p", { class: "sub", text: "Some expected loose counts are estimates because the copies held elsewhere are uncertain." }) : null,
     noDiff ? el("p", { class: skipped || result.estimated ? "box box-info" : "box box-good",
       text: skipped || result.estimated ? "The counted quantities match the expected quantities shown." : "All expected cards accounted for. No extras." }) : null,
     cardAuditDifferences("Missing", result.missing), cardAuditDifferences("Extra", result.extra),
-    !noDiff && ctx.audit.followUpText ? el("p", { class: "sub", text: ctx.audit.followUpText }) : null]),
+    review?.message ? el("p", { class: "box box-warn", text: review.message }) : null]),
     result.outside.size ? el("section", {}, el("h3", { text: "Outside this audit" }),
       el("p", { class: "sub", text: "Loose quantities are unknown for these basic lands." }),
       el("ul", {}, [...result.outside].map(([name, qty]) => el("li", { text: `${num(qty)} × ${name}` })))) : null]);
@@ -137,11 +137,7 @@ function showCardAuditResult(ctx, result, skipped, review) {
       drawScanFoot(ctx);
       sheet.foot.querySelector('[data-action="finish"]')?.focus();
     } },
-    !noDiff && ctx.audit.followUp ? { text: ctx.audit.followUp.label, value: "follow-up", onclick: event => {
-      if (!here(event)) return;
-      boxCollectionAfterSheet(sheet, ctx.current, ctx.audit.followUp.run);
-    } } : null,
-    review?.save ? { text: "Save audit", value: "save-audit", kind: "primary", onclick: event => {
+    review?.save ? { text: review.label || "Save audit", value: "save-audit", kind: "primary", onclick: event => {
       if (here(event)) review.save();
     } } : { text: "Done", value: "done", kind: "primary", onclick: event => { if (here(event)) sheet.close(); } },
   ]);

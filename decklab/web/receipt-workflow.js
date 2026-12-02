@@ -78,9 +78,8 @@ function rcptBuildBar(view) {
   view.recordReason = el("strong", { id: "rcpt-record-reason", class: "rcpt-record-reason" });
   view.primary = el("button", { type: "button", class: "btn btn-primary", text: "Review arrival",
     "aria-describedby": "rcpt-record-reason", onclick: () => {
-      if (view.reloadRequired) {
-        if (receiptActive(view) && !view.busy && !view.done && mayDo("receipts")) route();
-      } else rcptRecord(view);
+      if (view.reloadRequired) rcptReloadDelivery(view);
+      else rcptRecord(view);
     } });
   view.progressRow = el("div", { class: "rcpt-progress-row" }, view.progress, view.stale, view.blanks);
   view.bar = actionBar({ status: [view.recordReason, view.progressRow],
@@ -112,7 +111,8 @@ function rcptSync(view) {
   const products = view.comps.filter((c) => c.selected && c.kind === "product").length;
   const checked = [p.copies ? `${p.ticked} of ${plural(p.copies, "copy", "copies")} checked` : "",
     products ? `${plural(products, "whole product")} selected` : ""].filter(Boolean).join(" · ");
-  view.recordReason.textContent = view.reloadRequired ? "Reload this delivery before recording. The order changed."
+  view.recordReason.textContent = view.reloadRequired
+    ? (view.verifyApply ? "Check the current delivery before recording again." : "Reload this delivery before recording. The order changed.")
     : blockers.length ? `${blockers[0].text}${blockers.length > 1 ? ` (${blockers.length} things to check.)` : ""}`
       : checked;
   const outstanding = p.copies - p.ticked;
@@ -122,7 +122,8 @@ function rcptSync(view) {
   const showBlanks = !view.reloadRequired && p.blanks > 0 && !p.checksLeft;
   view.blanks.hidden = !showBlanks;
   view.blanks.textContent = showBlanks ? `${p.blanks} with no condition or language` : "";
-  if (!view.busy) view.primary.textContent = view.reloadRequired ? "Reload the delivery" : "Review arrival";
+  if (!view.busy) view.primary.textContent = view.verifyApply ? "Check current delivery" :
+    view.reloadRequired ? "Reload the delivery" : "Review arrival";
   view.primary.disabled = view.busy || view.done || !receiptActive(view) || !mayDo("receipts");
   view.primary.setAttribute("aria-disabled", String(view.primary.disabled || (!view.reloadRequired && blockers.length > 0)));
   const changed = view.preview && view.preview.key !== rcptRequestKey(view);
@@ -294,9 +295,12 @@ async function previewDelivery(view) {
     const answer = await apiWrite("/api/receipt/preview", { profile: view.profile, order: view.data.order,
       fingerprint: view.data.fingerprint, ...request });
     if (!receiptActive(view) || seq !== view.seq || key !== rcptRequestKey(view)) return;
-    if (!answer.ready) {
-      rcptBlockerSheet(view, (answer.blockers || []).map((text) => rcptServerBlocker(view, text)));
+    if (answer?.ready === false && Array.isArray(answer.blockers) && answer.blockers.length) {
+      rcptBlockerSheet(view, answer.blockers.map(text => rcptServerBlocker(view, text)));
       return;
+    }
+    if (answer?.ready !== true || typeof answer.preview !== "string" || !answer.preview || !Array.isArray(answer.totals)) {
+      throw new ApiError(0, "The server did not return the arrival review.");
     }
     view.preview = { token: answer.preview, key, answer, received };
     rcptPreviewSheet(view, answer);
@@ -308,7 +312,7 @@ async function previewDelivery(view) {
       clear(view.message).append(rcptError("The preview couldn't be prepared", error),
         el("button", { type: "button", class: "btn", text: changed ? "Reload the delivery" : "Try again", onclick: () => {
           if (!receiptActive(view) || view.busy) return;
-          if (changed) route(); else previewDelivery(view);
+          if (changed) rcptReloadDelivery(view); else previewDelivery(view);
         } }));
     }
   } finally {
@@ -327,6 +331,7 @@ function rcptServerBlocker(view, text) {
 /** Review the receipt before recording the arrival. */
 function rcptPreviewSheet(view, answer) {
   const sheet = openReceiptSheet(view, { title: "Record this arrival?", wide: true, onClose: () => { if (view.previewSheet === sheet) view.previewSheet = null; } });
+  sheet.beforeDismiss = () => !view.busy;
   view.previewSheet = sheet;
   const p = rcptProgress(view);
   add(sheet.body, [el("p", { class: "rcpt-outcome", text: `Arrived ${rcptDate(answer.received_on)}.` }),
@@ -339,10 +344,12 @@ function rcptPreviewSheet(view, answer) {
   view.applyButton = null;
   sheetActions(sheet, [
     { text: "Record arrival", kind: "primary", value: "apply", onclick: () => applyDelivery(view) },
-    { text: "Back to checking", onclick: () => sheet.close() }]);
+    { text: "Back to checking", onclick: () => sheet.dismiss() }]);
   view.applyButton = sheet.foot.querySelector("[data-action=apply]");
   view.sheetError = el("div", { role: "alert" });
   sheet.body.append(view.sheetError);
+  sheet.heading.setAttribute("tabindex", "-1");
+  sheet.heading.focus();
 }
 
 function rcptFootnote(view) {
@@ -374,35 +381,98 @@ async function applyDelivery(view) {
     return;
   }
   const preview = view.preview.token, received = view.preview.received; receiptBusy(view, true);
-  if (view.applyButton) busy(view.applyButton, "Recording…");
+  const button = view.applyButton;
+  if (button) busy(button, "Recording…");
+  let answer;
   try {
-    const answer = await apiWrite("/api/receipt/apply", { profile: view.profile, preview });
+    answer = await apiWrite("/api/receipt/apply", { profile: view.profile, preview });
+    if (answer?.received !== true || !Array.isArray(answer.totals) || (answer.order && answer.order !== view.data.order)) {
+      throw new ApiError(0, "Deck Lab did not receive the saved arrival details.");
+    }
+  } catch (error) {
+    if (receiptActive(view)) rcptApplyError(view, error);
+    return;
+  } finally {
+    if (receiptActive(view)) {
+      if (button?.isConnected) unbusy(button);
+      receiptBusy(view, false);
+      rcptSync(view);
+    }
+  }
+  invalidateLibrary();
+  rcptDropDraft(view);
+  if (!receiptActive(view)) return;
+  view.received = received;
+  view.preview = null; view.done = true;
+  if (view.previewSheet) view.previewSheet.close();
+  rcptSuccess(view, answer);
+}
+
+function rcptApplyError(view, error) {
+  const retry = error.status === 503 && error.data?.reason === "database";
+  view.verifyApply = !retry && (error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300));
+  view.reloadRequired = view.verifyApply || error.status === 409;
+  if (!retry && !view.verifyApply) view.preview = null;
+  rcptApplyMessage(view, view.verifyApply ? "The arrival could not be confirmed" : "The arrival couldn't be recorded", error);
+  const sheet = view.previewSheet;
+  if (!sheet || sheet.closed) return;
+  const label = view.verifyApply ? "Check current delivery" :
+    retry ? "Retry recording arrival" : view.reloadRequired ? "Reload the delivery" : "Preview again";
+  sheetActions(sheet, [{ text: label, kind: "primary", value: "apply", onclick: () => {
+    if (!receiptActive(view) || view.busy || sheet.closed) return;
+    if (view.reloadRequired) return rcptReloadDelivery(view);
+    if (retry) return applyDelivery(view);
+    sheet.close();
+    return previewDelivery(view);
+  } }, { text: "Back to checking", onclick: () => sheet.dismiss() }]);
+  view.applyButton = sheet.foot.querySelector("[data-action=apply]");
+  view.applyButton?.focus();
+}
+
+function rcptApplyMessage(view, title, error) {
+  const where = view.previewSheet && !view.previewSheet.closed ? view.sheetError : view.message;
+  clear(where).append(rcptError(title, error));
+}
+
+async function rcptReloadDelivery(view) {
+  if (!receiptActive(view) || view.busy || view.done || !mayDo("receipts")) return;
+  if (!view.verifyApply) return route();
+  const trigger = document.activeElement;
+  const button = view.previewSheet ? view.applyButton : view.primary;
+  receiptBusy(view, true);
+  if (button) busy(button, "Checking…");
+  let latest;
+  try {
+    latest = await api(`/api/receipt?order=${encodeURIComponent(view.data.order)}`, { wakeHop: false, cache: "no-store" });
+    if (latest?.order !== view.data.order || !latest.fingerprint || !Array.isArray(latest.components) || latest.inventory_stale) {
+      throw new Error("Deck Lab could not read a current delivery. Try again when the database is available.");
+    }
+  } catch (error) {
+    if (receiptActive(view)) rcptApplyMessage(view, "The current delivery could not be checked", error);
+    return;
+  } finally {
+    if (receiptActive(view)) {
+      if (button?.isConnected) unbusy(button);
+      receiptBusy(view, false);
+      rcptSync(view);
+      if (trigger?.isConnected && document.activeElement === document.body) trigger.focus({ preventScroll: true });
+    }
+  }
+  if (!receiptActive(view)) return;
+  if (latest.fingerprint !== view.data.fingerprint) {
+    view.preview = null;
     invalidateLibrary();
     rcptDropDraft(view);
-    if (!receiptActive(view)) return;
-    view.received = received;
-    view.preview = null; view.done = true;
-    if (view.previewSheet) view.previewSheet.close();
-    rcptSuccess(view, answer);
-  } catch (error) {
-    if (receiptActive(view)) {
-      const retry = error.status === 503;
-      if (!retry) view.preview = null;
-      view.reloadRequired = error.status === 409;
-      const where = view.previewSheet && !view.previewSheet.closed ? clear(view.sheetError) : clear(view.message);
-      where.append(rcptError("The arrival couldn't be recorded", error),
-        el("button", { type: "button", class: "btn", text: "Reload the delivery", onclick: () => { if (receiptActive(view)) route(); } }));
-      if (view.previewSheet && !view.previewSheet.closed) sheetActions(view.previewSheet, [
-        { text: retry ? "Retry recording arrival" : view.reloadRequired ? "Reload the delivery" : "Preview again", kind: "primary", value: "apply", onclick: () => {
-          if (!receiptActive(view) || view.busy) return;
-          if (retry) { applyDelivery(view); return; }
-          view.previewSheet.close();
-          if (view.reloadRequired) route(); else previewDelivery(view);
-        } }, { text: "Back to checking", onclick: () => view.previewSheet.close() }]);
-      view.applyButton = view.previewSheet?.foot.querySelector("[data-action=apply]");
-    }
-  } finally {
-    if (receiptActive(view)) { if (view.applyButton && view.applyButton.isConnected) unbusy(view.applyButton); receiptBusy(view, false); rcptSync(view); }
+    return route();
+  }
+  const preview = view.preview;
+  view.verifyApply = view.reloadRequired = false;
+  clear(view.message);
+  view.previewSheet?.close();
+  rcptSync(view);
+  if (preview && preview.key === rcptRequestKey(view)) {
+    rcptPreviewSheet(view, preview.answer);
+    view.sheetError.append(el("p", { class: "note", text: "The delivery is unchanged. Review the arrival before recording it." }));
   }
 }
 
@@ -420,7 +490,10 @@ function receiptBusy(view, on) {
   view.busy = on;
   view.root.setAttribute("aria-busy", String(on));
   if (on) {
-    view.frozenControls = ["input", "select", "textarea", "button"].flatMap(tag => [...view.root.querySelectorAll(tag)]).map(control => [control, control.disabled]);
+    const scopes = [view.root, view.previewSheet?.dialog].filter(Boolean);
+    view.frozenControls = scopes.flatMap(scope =>
+      ["input", "select", "textarea", "button"].flatMap(tag => [...scope.querySelectorAll(tag)]))
+      .map(control => [control, control.disabled]);
     for (const [control] of view.frozenControls) control.disabled = true;
   } else {
     for (const [control, disabled] of view.frozenControls || []) if (control.isConnected) control.disabled = disabled;
@@ -575,16 +648,18 @@ function rcptLoadDraft(view) {
   } catch (e) { /* storage blocked: nothing to tidy */ }
   let draft;
   try { draft = JSON.parse(local.get(rcptDraftKey(view)) || "null"); } catch (e) { return null; }
-  if (!draft || draft.v !== 1 || typeof draft.comps !== "object") return null;
+  if (!draft || draft.v !== 1 || !draft.comps || typeof draft.comps !== "object" || Array.isArray(draft.comps)) return null;
   for (const comp of view.comps) {
     const saved = draft.comps[comp.c.id];
     if (!saved || !Array.isArray(saved.rows) || !Array.isArray(saved.checks) || saved.checks.length !== comp.checks.length) return null;
     if (comp.kind === "product") continue;
     const totals = new Map();
     for (const r of saved.rows) {
-      if (!r || !Number.isInteger(r.orig) || !comp.c.rows[r.orig] || typeof r.values !== "object"
+      if (!r || !Number.isInteger(r.orig) || !comp.c.rows[r.orig] || !r.values || typeof r.values !== "object"
         || comp.c.fields.some((f) => typeof r.values[f] !== "string") || r.values.name !== comp.c.rows[r.orig].name) return null;
-      totals.set(r.orig, (totals.get(r.orig) || 0) + (parseInt(r.values.quantity, 10) || 0));
+      const quantity = Number(r.values.quantity);
+      if (!/^[1-9]\d*$/.test(r.values.quantity) || !Number.isSafeInteger(quantity)) return null;
+      totals.set(r.orig, (totals.get(r.orig) || 0) + quantity);
     }
     if (comp.c.rows.some((row, i) => totals.get(i) !== (parseInt(row.quantity, 10) || 0))) return null;
   }
@@ -595,36 +670,44 @@ function rcptLoadDraft(view) {
  * printing was changed here. A changed printing without one is looked up again (its picture, set name and
  * finishes), and shows no picture meanwhile rather than the ordered printing's. */
 function rcptRestorePicture(view, comp, row, saved) {
-  const was = comp.c.rows[row.orig] || {}, v = row.values;
-  if (v.set === was.set && v.collector_number === was.collector_number) return;
+  const was = comp.c.rows[row.orig] || {}, { name, set, collector_number: number } = row.values;
+  if (set === was.set && number === was.collector_number) return;
   const url = (u) => u == null || (typeof u === "string" && u.startsWith("/img/"));
   const card = saved && typeof saved === "object" && saved.card && typeof saved.card === "object" ? saved.card : null;
-  if (card && card.name === v.name && url(card.img) && url(card.img_small)
+  if (card && card.name === name && url(card.img) && url(card.img_small)
     && (card.faces == null || (Array.isArray(card.faces) && card.faces.every((f) => f && url(f.img) && url(f.img_small))))) {
     row.pic = { card, exact: Boolean(saved.exact), why: typeof saved.why === "string" ? saved.why : null,
       set_name: typeof saved.set_name === "string" ? saved.set_name : null,
       finishes: Array.isArray(saved.finishes) ? saved.finishes.filter((f) => typeof f === "string") : null };
     return;
   }
-  const base = (rcptPicture(comp, { ...row, pic: null }) || {}).card || { name: v.name, mana_cost: "", type_line: "", oracle_text: "" };
-  row.pic = { card: { ...base, img: null, img_small: null, faces: base.faces ? base.faces.map((f) => ({ ...f, img: null, img_small: null })) : base.faces },
+  const base = (rcptPicture(comp, { ...row, pic: null }) || {}).card || { name, mana_cost: "", type_line: "", oracle_text: "" };
+  const loading = row.pic = { card: { ...base, img: null, img_small: null,
+    faces: base.faces ? base.faces.map((f) => ({ ...f, img: null, img_small: null })) : base.faces },
     exact: false, why: "no picture", set_name: null, finishes: null };
-  rcptLookupPrinting(view, v.name, v.set, v.collector_number).then((found) => {
-    if (!found.length || row.values.set !== v.set || row.values.collector_number !== v.collector_number || !receiptActive(view)) return;
-    row.pic = { card: rcptWithPicture(base, found[0]), exact: true, why: null,
-      set_name: found[0].set_name || v.set.toUpperCase(), finishes: found.map((p) => p.finish) };
-    if (row.tile) rcptRefreshTile(view, comp, row);
-    if (view.sheet && view.sheet.row === row) rcptFillSheet(view);
+  rcptLookupPrinting(view, name, set, number).then((found) => {
+    if (!found.length || !receiptActive(view)) return;
+    const rows = comp.rows.filter(r => r.pic === loading && r.values.set === set && r.values.collector_number === number);
+    if (!rows.length) return;
+    Object.assign(loading, { card: rcptWithPicture(base, found[0]), exact: true, why: null,
+      set_name: found[0].set_name || set.toUpperCase(), finishes: found.map(p => p.finish) });
+    rows.forEach(r => { if (r.tile) rcptRefreshTile(view, comp, r); });
+    const open = view.sheet;
+    if (open && rows.includes(open.row) && !open.sheet.body.contains(document.activeElement) &&
+      !open.sheet.foot.contains(document.activeElement)) rcptFillSheet(view);
+    rcptSaveDraft(view);
   });
 }
 
-/** "Resume your check (9 of 15 ticked)" when there's a saved check worth resuming. */
+/** Offer to resume any saved receipt choices or physical checks. */
 function rcptOfferDraft(view) {
   const draft = rcptLoadDraft(view);
   if (!draft) return;
-  let ticked = 0, copies = 0, edits = false;
+  let ticked = 0, copies = 0, edits = ["yesterday", "other"].includes(draft.date?.mode);
   for (const comp of view.comps) {
-    for (const r of draft.comps[comp.c.id].rows) {
+    const saved = draft.comps[comp.c.id];
+    if (saved.checks.some(Boolean) || saved.intact || Boolean(saved.selected) !== comp.selected) edits = true;
+    for (const r of saved.rows) {
       const q = parseInt(r.values.quantity, 10) || 0;
       copies += q; if (r.ticked) ticked += q;
       if (JSON.stringify(r.values) !== JSON.stringify(comp.c.rows[r.orig])) edits = true;
@@ -634,7 +717,7 @@ function rcptOfferDraft(view) {
   add(view.resume, [el("div", { class: "box box-info rcpt-resume-box" },
     el("p", { text: `You were part way through checking this delivery (${ticked} of ${copies} ticked).` }),
     el("div", { class: "actions" },
-      el("button", { type: "button", class: "btn", text: "Resume your check", onclick: () => rcptApplyDraft(view, draft) }),
+        el("button", { type: "button", class: "btn", text: "Resume your check", onclick: () => rcptApplyDraft(view, draft) }),
       el("button", { type: "button", class: "btn btn-quiet", text: "Start again", onclick: () => {
         if (!receiptEditable(view)) return;
         rcptDropDraft(view); clear(view.resume);
@@ -657,8 +740,9 @@ function rcptApplyDraft(view, draft) {
   }
   if (draft.date && /^\d{4}-\d{2}-\d{2}$/.test(draft.date.value || "") && ["today", "yesterday", "other"].includes(draft.date.mode)) {
     const today = view.data.today || rcptToday();
-    view.date = draft.date.mode === "today" ? { mode: "today", value: today }
-      : draft.date.mode === "yesterday" ? { mode: "yesterday", value: rcptDayBefore(today) } : { ...draft.date };
+    view.date = { ...draft.date };
+    if ((view.date.mode === "today" && view.date.value !== today) ||
+        (view.date.mode === "yesterday" && view.date.value !== rcptDayBefore(today))) view.date.mode = "other";
     view.dateSelect.value = view.date.mode;
     view.dateInput.hidden = view.date.mode !== "other";
     view.dateInput.value = view.date.value;

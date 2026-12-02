@@ -35,6 +35,15 @@ class CounterPlanSummaryTests(unittest.TestCase):
         empty = participant("casual/b")
         self.assertNotIn("error", counters.summary([empty], counters.Sources((), True)))
 
+    def test_partly_known_deck_keeps_its_known_needs_without_confirming_coverage(self):
+        a = participant("casual/a", ("energy", "player"))
+        b = participant("casual/b", ("poison", "player"))
+        b["tokens"]["counters"]["incomplete"] = True
+        found = counters.summary([a, b], counters.Sources((GENERIC,), True))
+        self.assertEqual(found["error"], counters.FAILED)
+        self.assertEqual([need["key"] for need in found["needs"]], ["energy", "poison"])
+        self.assertTrue(all("cover" not in need for need in found["needs"]))
+
     def test_historical_goldens_ignore_only_exact_empty_additive_defaults(self):
         from decklab.tests import golden_p4
         empty = counters.summary([], counters.Sources((), True))
@@ -91,8 +100,9 @@ class CounterPlanSummaryTests(unittest.TestCase):
                     self.assertFalse(found["owned"]["ready"])
 
     def test_dice_sources_read_only_the_plans_space_from_the_pinned_snapshot(self):
-        snapshot = mock.Mock(dice_ready=True)
-        snapshot.dice_set.return_value = mock.Mock(rows=[mock.Mock(as_dict=lambda: GENERIC)], error=None)
+        snapshot = mock.Mock(dice_ready=True, stale=None)
+        snapshot.dice_set.return_value = mock.Mock(rows=[mock.Mock(as_dict=lambda: GENERIC)], error=None,
+                                                  problems=(), strict_error=None, csv_error=None)
         for space in ("home", "user2"):
             with self.subTest(space=space), mock.patch.object(inventory, "current", return_value=snapshot) as current:
                 self.assertEqual(counters.read_sources(space), counters.Sources((GENERIC,), True))
@@ -102,6 +112,20 @@ class CounterPlanSummaryTests(unittest.TestCase):
         snapshot.dice_set.return_value.error = "private malformed row"
         with mock.patch.object(inventory, "current", return_value=snapshot), mock.patch.object(counters.common, "_log"):
             self.assertEqual(counters.read_sources(), counters.Sources(failed=True))
+
+    def test_cached_or_partly_unreadable_dice_rows_cannot_confirm_counter_coverage(self):
+        a = participant("casual/a", ("energy", "player"))
+        for stale, problems in (("Database unavailable", ()), (None, ("Another row could not be read",))):
+            with self.subTest(stale=stale, problems=problems):
+                snapshot = mock.Mock(dice_ready=True, stale=stale)
+                snapshot.dice_set.return_value = mock.Mock(rows=[mock.Mock(as_dict=lambda: GENERIC)], error=None,
+                                                          problems=problems, strict_error=None, csv_error=None)
+                with (mock.patch.object(inventory, "current", return_value=snapshot),
+                      mock.patch.object(counters.common, "_log")):
+                    found = counters.summary([a], counters.read_sources())
+                self.assertEqual(found["error"], counters.FAILED)
+                self.assertNotIn("cover", found["needs"][0])
+                self.assertNotIn("owned", found)
 
 
 class CountersNeverStopTheBuildTests(OptionalTokenCase):

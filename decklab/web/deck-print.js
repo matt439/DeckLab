@@ -13,47 +13,90 @@ too).
 
 const PRINT_WAIT_MS = 15000;         // the longest a sheet waits for its pictures before printing anyway
 const CARDS_PER_PAGE = 9;            // 3 × 3 cards of 63 × 88 mm fit A4 and US Letter inside a 6 mm margin
+let activeCardPrint = null;
 
 /** The decklist, its play sheet and the copies missing for this plan. */
 function openDeckExportSheet(data) {
   const profile = state.profile, token = routeToken, hash = location.hash;
-  const sheet = openSheet({ title: "Export & print" });
+  const sheet = trackDeckExportSheet(openSheet({ title: "Export & print", onClose: () => {
+    if (activeCardPrint && !activeCardPrint.current()) activeCardPrint.cancel();
+  } }));
   const current = () => !sheet.closed && sheet.dialog.isConnected && state.profile === profile
     && routeToken === token && location.hash === hash && deckScreen?.data === data;
-  const button = (label, action) => el("button", { type: "button", class: "btn", text: label,
+  const notice = el("p", { class: "sub deck-export-status", role: "status", "data-deck-export-status": "" });
+  const report = message => { if (current()) notice.textContent = message; };
+  const button = (label, action, kind = "") => el("button", { type: "button", class: `btn ${kind}`.trim(), text: label,
     onclick: event => { if (current() && sheet.dialog.contains(event.currentTarget)) action(event.currentTarget); } });
   add(sheet.body, [
-    el("h3", { text: "Decklist" }),
-    el("div", { class: "actions" }, button("Copy decklist", trigger => copyDeck(data, {}, trigger)),
-      button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger)),
-      button("Download decklist", () => downloadDeck(data))),
-    el("h3", { text: "Play sheet" }),
-    el("div", { class: "actions" }, button("Print play sheet", () => printDeck(data)),
-      button("Download play sheet", () => downloadPlaySheet(data))),
-    offersProxies(data) ? el("div", {}, el("h3", { text: "Missing cards" }),
-      button("Print proxies for the Planned list", () => printProxies(data, current))) : null]);
-  sheetActions(sheet, [{ text: "Done", onclick: () => sheet.close() }]);
+    el("div", { class: "actions" }, button("Copy decklist", trigger => copyDeck(data, {}, trigger, current), "btn-primary"),
+      button("Download decklist", trigger => downloadDeck(data, trigger))),
+    notice,
+    el("details", { class: "more" }, el("summary", { text: "Printing and other formats" }),
+      el("div", { class: "actions" },
+        button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger, current)),
+        button("Print play sheet", () => printDeck(data, current, report)),
+        button("Download play sheet", trigger => downloadPlaySheet(data, trigger)),
+        offersProxies(data) ? button("Print missing-card proxies", () => printProxies(data, current, report)) : null,
+        offersBoxLabel(data) ? button("Print box label", () => printBoxLabel(data, current, report)) : null))]);
   return sheet;
 }
 
-/** Show sheet (a .print-sheet) once its pictures have loaded (or PRINT_WAIT_MS has passed), print it, and
- * take it away after printing. An earlier sheet still there is replaced. */
-async function printCardSheet(sheet, current = () => true) {
+/** Wait for an actual decoded image. An error may still allow the ordinary image to load. */
+function waitForPrintPicture(image, fallback, signal) {
+  return new Promise(resolve => {
+    const ready = () => {
+      image.removeEventListener("load", ready);
+      image.removeEventListener("error", failed);
+      signal.removeEventListener("abort", unavailable);
+      resolve();
+    };
+    const unavailable = () => {
+      if (image.isConnected) fallback?.replace();
+      ready();
+    };
+    const failed = () => {
+      if (fallback?.normal && image.getAttribute("src") !== fallback.normal) image.setAttribute("src", fallback.normal);
+      else unavailable();
+    };
+    image.addEventListener("load", ready);
+    image.addEventListener("error", failed);
+    signal.addEventListener("abort", unavailable);
+    if (image.complete) image.naturalWidth > 0 ? ready() : failed();
+  });
+}
+
+/** Prepare a printable sheet, allowing one deadline for its pictures and their fallbacks. */
+async function printCardSheet(sheet, current = () => true, { pictures = new Map(), report } = {}) {
+  if (!current()) return;
+  activeCardPrint?.cancel();
   document.querySelector(".print-sheet")?.remove();
+  const controller = new AbortController();
+  let timer;
+  const job = { current, cancel: () => {
+    if (activeCardPrint === job) activeCardPrint = null;
+    window.removeEventListener("afterprint", job.cancel);
+    clearTimeout(timer);
+    sheet.remove();
+    controller.abort();
+  } };
+  activeCardPrint = job;
   document.body.append(sheet);
-  const pictures = [...sheet.querySelectorAll("img")].filter((img) => !img.complete);
-  if (pictures.length) {
-    await Promise.race([
-      Promise.all(pictures.map((img) => new Promise((done) => {
-        img.addEventListener("load", done, {once: true});
-        img.addEventListener("error", done, {once: true});
-      }))),
-      new Promise((done) => setTimeout(done, PRINT_WAIT_MS))]);
+  const images = [...sheet.querySelectorAll("img")].filter(image => !image.complete || !image.naturalWidth);
+  if (images.length) {
+    timer = setTimeout(() => controller.abort(), PRINT_WAIT_MS);
+    await Promise.all(images.map(image => waitForPrintPicture(image, pictures.get(image), controller.signal)));
+    clearTimeout(timer);
   }
-  if (!sheet.isConnected) return;           // a later sheet took its place
-  if (!current()) { sheet.remove(); return; }
-  window.addEventListener("afterprint", () => sheet.remove(), {once: true});
-  window.print();
+  if (activeCardPrint !== job) return;
+  if (!sheet.isConnected || !current()) { job.cancel(); return; }
+  window.addEventListener("afterprint", job.cancel, { once: true });
+  report?.("");
+  try {
+    window.print();
+  } catch {
+    job.cancel();
+    if (current()) (report || toast)("Your browser couldn't open the print dialog. Try printing the sheet again.");
+  }
 }
 
 /** pieces (card-size elements) as printed pages of CARDS_PER_PAGE, each its own page. */
@@ -71,8 +114,10 @@ function cardSizePages(pieces) {
  * back too, right after the front. null when the answer has no owned rows (the inventory isn't the
  * viewer's). */
 function proxyCopies(target) {
-  if (!target || !target.owned) return null;
-  const groups = Object.values(target.sections || {}).map((lines) => ({lines}));
+  if (!Array.isArray(target?.owned?.rows)) return null;
+  const sections = target.sections || {};
+  const groups = deckSectionOrder(sections).map(section => ({ lines: (sections[section] || [])
+    .map(line => ({ ...line, name: resolvedLineName(line) })) }));
   const marks = lineMarks(groups, cardMarks(target));
   const standins = deckStandinsOf(target);
   const covering = new Map();          // name -> the stand-ins left to cover, one entry per copy
@@ -95,22 +140,31 @@ function proxyCopies(target) {
   return copies;
 }
 
-/** One proxy: the card's large picture (the normal one when there's no large), or its words when it has no
- * picture. */
-function proxyPiece(copy) {
+/** One proxy, using the large picture when possible. The ordinary image and card text are fallbacks. */
+function proxyPiece(copy, pictures) {
   const picture = copy.card ? facePicture(copy.card, copy.face) : null;
   const local = typeof picture === "string" && picture.startsWith("/img/") ? picture : null;
-  if (local) {
-    return el("div", {class: "proxy-card"}, el("img", {src: viewerLargeUrl(local) || local, loading: "eager",
-      alt: copy.face ? `${copy.name} (back)` : copy.name}));
-  }
+  if (!local) return proxyText(copy);
+  const large = viewerLargeUrl(local);
+  const image = el("img", { src: large || local, loading: "eager", alt: copy.face ? `${copy.name} (back)` : copy.name });
+  const frame = el("div", { class: "proxy-card" }, image);
+  pictures.set(image, { normal: large ? local : null, replace: () => frame.replaceWith(proxyText(copy)) });
+  return frame;
+}
+
+function proxyText(copy) {
   const card = copy.card || {};
-  const stats = card.power != null ? `${card.power}/${card.toughness}` : card.loyalty != null ? `Loyalty ${card.loyalty}` : "";
-  return el("div", {class: "proxy-card proxy-text"},
-    el("p", {class: "proxy-name"}, el("strong", {text: copy.name}), card.mana_cost ? ` ${card.mana_cost}` : ""),
-    card.type_line ? el("p", {class: "proxy-type", text: card.type_line}) : null,
-    card.oracle_text ? el("p", {class: "proxy-rules", text: card.oracle_text}) : null,
-    stats ? el("p", {class: "proxy-stats", text: stats}) : null);
+  const faces = card.faces?.length ? card.faces : [card];
+  // Split and Adventure faces share one physical side. Double-sided cards already have a proxy for each side.
+  const printed = hasBackPicture(card) ? [faces[copy.face]] : faces;
+  return el("div", {class: "proxy-card proxy-text"}, printed.map(face => {
+    const stats = face.power != null && face.toughness != null ? `${face.power}/${face.toughness}`
+      : face.loyalty != null ? `Loyalty ${face.loyalty}` : face.defense != null ? `Defense ${face.defense}` : "";
+    return [el("p", {class: "proxy-name"}, el("strong", {text: face.name || copy.name}), face.mana_cost ? ` ${face.mana_cost}` : ""),
+      face.type_line ? el("p", {class: "proxy-type", text: face.type_line}) : null,
+      face.oracle_text ? el("p", {class: "proxy-rules", text: face.oracle_text}) : null,
+      stats ? el("p", {class: "proxy-stats", text: stats}) : null];
+  }));
 }
 
 /** The sheet's first page: what it is, how to print it, and each proxy in print order with the stand-in it
@@ -137,24 +191,29 @@ function proxyIntro(target, copies) {
 }
 
 /** Print the Planned list's missing copies at card size. */
-async function printProxies(data, owns = () => true) {
-  if (!seesInventory(data.summary.space || deckSpaceOf(data.summary.id))) return;
+async function printProxies(data, owns = () => true, report = toast) {
+  const space = data.summary.space || deckSpaceOf(data.summary.id);
   const token = routeToken, profile = state.profile, hash = location.hash;
-  const current = () => routeToken === token && state.profile === profile && location.hash === hash && owns();
+  const current = () => routeToken === token && state.profile === profile && location.hash === hash
+    && seesInventory(space) && owns();
   if (!current()) return;
-  if (!deckAvailabilityConfirmed(data.owned)) { toast("Check availability before using the missing-card quantities."); return; }
+  if (data.version !== "target" || !deckAvailabilityConfirmed(data.owned)) {
+    report("Check the Planned list's availability before using the missing-card quantities.");
+    return;
+  }
   const copies = proxyCopies(data);
-  if (copies === null) { toast("Missing cards show only to the people whose collection this deck uses."); return; }
-  if (!copies.length) { toast("Nothing in the Planned list is missing."); return; }
-  toast(`Getting ${plural(copies.length, "picture", "pictures")} ready to print…`);
+  if (copies === null) { report("The Planned list's availability isn't ready to print."); return; }
+  if (!copies.length) { report("Nothing in the Planned list is missing."); return; }
+  report(`Getting ${plural(copies.length, "card", "cards")} ready to print…`);
+  const pictures = new Map();
   const sheet = el("article", {class: "print-sheet proxy-sheet"},
-    proxyIntro(data, copies), cardSizePages(copies.map(proxyPiece)));
-  await printCardSheet(sheet, current);
+    proxyIntro(data, copies), cardSizePages(copies.map(copy => proxyPiece(copy, pictures))));
+  await printCardSheet(sheet, current, { pictures, report });
 }
 
 /** Offer proxies when the viewer may see confirmed shortages in this collection. */
 function offersProxies(data) {
   const s = data.summary;
-  if (!data.owned || !(data.versions || []).includes("target") || !seesInventory(s.space || deckSpaceOf(s.id))) return false;
+  if (data.version !== "target" || !Array.isArray(data.owned?.rows) || !seesInventory(s.space || deckSpaceOf(s.id))) return false;
   return deckAvailabilityConfirmed(data.owned) && (data.owned.totals?.missing || 0) > 0;
 }

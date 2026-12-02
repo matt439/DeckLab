@@ -7,7 +7,7 @@ space that recorded the game. A sideboard plan belongs to its deck's space.
 """
 import copy
 from collections import Counter
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 from decklab.lib import permissions, state, visibility
 from decklab.lib.state import pods, rules
@@ -35,7 +35,7 @@ def _integer(value, label, maximum=99):
 def _validate_snapshot(snapshot):
     if not isinstance(snapshot, dict):
         raise ValueError("missing recorded decklist")
-    check_deck_id(snapshot["id"])
+    check_deck_id(snapshot["id"], require_space=False)
     if snapshot["version"] not in ("target", "owned"):
         raise ValueError("unknown recorded list version")
     _text(snapshot["title"], "Deck title", 500, required=True)
@@ -259,10 +259,19 @@ def _readable_ids(kind, record):
         return []
 
 
+def _history_time(value):
+    parsed = datetime.fromisoformat(value)
+    # Older offsetless timestamps use the same UTC clock as the record writer.
+    return parsed.replace(tzinfo=timezone.utc) if parsed.tzinfo is None else parsed
+
+
 def _history_order(record):
     """Newest first when reversed, with same-day games ordered by when they were recorded."""
-    day = record["date"] if record["kind"] == "games" else record["updated_on"]
-    return day, record["created_on"], record["updated_on"]
+    created = _history_time(record["created_on"])
+    updated = _history_time(record["updated_on"])
+    if record["kind"] == "games":
+        return date.fromisoformat(record["date"]), created, updated
+    return updated, created
 
 
 def play_history_download():

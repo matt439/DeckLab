@@ -1,7 +1,7 @@
 """A collector can resume their own current packing tasks without reserving cards."""
 import json
 
-from decklab.lib import access, state
+from decklab.lib import access, inventory, state
 from decklab.lib.api import assembly, assembly_checklist
 from decklab.lib.api.common import ApiError
 from decklab.lib.state.memory import MemoryStore
@@ -170,6 +170,14 @@ class PackingChecklistTests(PreparationCase):
             self.refused(503, assembly_checklist.checklist_view)
             self.refused(503, self.save, "matt", None, first["revision"])
             self.store.down = False
+            self.assertEqual(assembly_checklist.checklist_view(), first)
+
+    def test_cached_inventory_cannot_save_checklist_even_if_plan_key_changed(self):
+        with signed_in("matt"):
+            content = self.checklist()
+            first = self.save("matt", content)
+            with inventory.pinned(self.inventory.load().replace(stale="Fixture database unavailable")):
+                self.refused(503, self.save, "matt", {**content, "ticks": []}, first["revision"])
             self.assertEqual(assembly_checklist.checklist_view(), first)
 
     def test_large_checklist_and_oversize_refusal(self):

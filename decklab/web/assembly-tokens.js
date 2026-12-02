@@ -1,10 +1,10 @@
-/* Build decks' tokens: always optional. A token can be a spare card, a die or a scrap of paper, so nothing here
- * counts towards finishing: the ticks are class pack-tick-optional (assembly-progress.js's tick.optional), never
+/* Build decks' tokens: always optional. Nothing here counts towards finishing: the ticks are class
+ * pack-tick-optional (assembly-progress.js's tick.optional), never
  * the card tasks' pack-tick. Each kind of token a deck makes is a picture tile with its name and at most one short
  * line; the viewer shows the full caption. A saved tick identifies the physical token alternatives. */
 "use strict";
 
-const PACK_TOKEN_HINT = "Anything will do: a spare token, a die or a scrap of paper.";
+const PACK_TOKEN_HINT = "Bring the token cards you want to use. Markers work too.";
 const PACK_TOKEN_GROUPS = [["own", null], ["reminder", "Reminders"], ["opponent", "For your opponent"]];
 
 /** "Zombie / Zombie Knight ×8 (Zombie side only, can be sleeved)": a token card and the face this deck
@@ -25,8 +25,12 @@ function assemblyTokenPicture(need, card) {
     return { token: { front: card.front, back: card.back || null, img: card.img, back_img: card.back_img },
       example: Boolean(card.example_art) };
   }
-  const img = need.image || need.example || null;
-  return { token: { front: card ? card.front : need.name, back: card?.back || null, img, back_img: null }, example: Boolean(img) };
+  const back = card?.back || null;
+  const usedBack = Boolean(back && card.side === "back");
+  const used = card ? (usedBack ? back : card.front) : need.name;
+  const art = tokFold(used) === tokFold(need.name) ? need.image || need.example || null : null;
+  return { token: { front: card ? card.front : need.name, back, img: usedBack ? null : art, back_img: usedBack ? art : null },
+    example: Boolean(art) };
 }
 
 /** One token need as what its tile says: {group, name, qty, short, caption, picture, tick}, tick {key, context}
@@ -39,11 +43,14 @@ function assemblyTokenItem(need, faces, identity) {
   const item = { group: need.side === "opponent" ? "opponent" : need.kind === "reminder" ? "reminder" : "own",
     name: need.name, qty: null, short: null, tick: null };
   const face = card => card.back ? `${card.side === "back" ? card.back : card.front} side` : null;
+  const packed = need.in_use || [];
+  const holders = [...new Set(packed.flatMap(row => row.decks || []))];
   let card = null;
   if ((need.state === "ready" || need.state === "check") && cards.length) {
     card = cards[0];
     Object.assign(item, { qty: card.quantity, short: face(card), tick: { key, context: need.packing_key || cards.map(identity) },
-      caption: `${theirs}Grab ${cards.map(c => assemblyTokenCard(c, faces)).join(" or ")} for ${need.name}`
+      caption: `${theirs}Grab ${cards.map(c => assemblyTokenCard(c, faces)
+        + (need.state === "ready" && c.verdict === "check" ? " (details not recorded)" : "")).join(" or ")} for ${need.name}`
         + (need.state === "check" ? " (details not recorded)" : "") });
   } else if (need.state === "differs" && standIns.length) {
     card = standIns[0];
@@ -51,9 +58,15 @@ function assemblyTokenItem(need, faces, identity) {
       caption: `${theirs}Stand-in for ${need.name}: ${card.back ? `${card.front} / ${card.back}` : card.front} ×${card.quantity}`
         + ` (${card.why && card.why.length ? `${card.why[0]}; ` : ""}${tokSides(card, faces) ? `${tokSides(card, faces)}; ` : ""}tell your opponent)` });
   } else if (need.state === "incoming") {
-    Object.assign(item, { short: `${need.on_the_way || 0} on the way`, caption: `${theirs}No ${need.name} token yet: ${need.on_the_way || 0} on the way` });
+    const count = `${need.on_the_way || 0} on the way`;
+    Object.assign(item, { short: count, caption: `${theirs}${packed.length ? need.name : `No ${need.name} token yet`}: ${count}` });
+  } else if (packed.length) {
+    Object.assign(item, { short: "Packed elsewhere", caption: `${theirs}No ${need.name} token card is free to pack.` });
   } else {
-    Object.assign(item, { short: "No card", caption: `${theirs}No ${need.name} token. ${PACK_TOKEN_HINT}` });
+    Object.assign(item, { short: "No card available", caption: `${theirs}No ${need.name} token card is available to pack.` });
+  }
+  if (packed.length) {
+    item.caption = `${item.caption.replace(/\.$/, "")}. Already packed ${holders.length ? `in ${holders.join(", ")}` : "elsewhere"}.`;
   }
   item.picture = assemblyTokenPicture(need, card);
   if (item.picture.example) item.caption = `${item.caption.replace(/\.$/, "")}. Example art: printing not recorded.`;
@@ -117,13 +130,12 @@ function assemblyTokenTasks(tokens, rows = [], view = null) {
       el("p", { class: "sub", text: `May make copies or tokens Scryfall doesn't link: ${others.join(", ")}` })) : null];
 }
 
-/** Read-only reminders from one coverage estimate across the selected decks. These never make
- * ticks: kinds and deck sources describe an estimate, not a quantity to pack for each deck. */
-function assemblyCounterTasks(counters, deckId) {
+/** One coverage estimate across the selected decks for plans without a take-along list. */
+function assemblyCounterDetails(counters) {
   if (!counters) return null;
-  const needs = (counters.needs || []).filter(need => (need.decks || []).some(deck => deck.id === deckId));
+  const needs = counters.needs || [];
   if (!needs.length && !counters.error) return null;
-  return el("section", { class: "pack-counters" }, el("h4", { text: "Counters and dice (optional)" }),
+  return el("section", { class: "pack-counters" }, el("h3", { text: "Counters and dice" }),
     counters.note ? el("p", { class: "sub", text: counters.note }) : null,
     counters.error ? el("p", { class: "sub assembly-pending", text: counters.error }) : null,
     needs.length ? el("ul", { class: "token-counters" }, needs.map(need => el("li", { class: "token-counter" },
@@ -138,15 +150,35 @@ function assemblyCounterTasks(counters, deckId) {
 }
 
 /** "Shared tokens": the token cards two or more of these decks want (token_plan), hidden when there are
- * none. One card shows one face at a time; nothing is shared out or reserved. */
+ * none. One card shows one face at a time. */
+function assemblySharedTokenDecks(item, decks) {
+  const users = new Map();
+  for (const wanted of item.wanted_by || []) {
+    if (!users.has(wanted.deck)) users.set(wanted.deck, { title: wanted.title, sides: new Set() });
+    users.get(wanted.deck).sides.add(wanted.side);
+  }
+  const titles = [...users.values()].map(user => user.title);
+  return el("ul", {}, [...users].map(([id, {title, sides}]) => {
+    const label = titles.indexOf(title) === titles.lastIndexOf(title) ? title : `${title} (${id})`;
+    const face = !item.back ? null : sides.has("front") && sides.has("back") ? "both faces"
+      : sides.has("back") ? `back: ${item.back}` : sides.has("front") ? `front: ${item.front}` : null;
+    return el("li", {}, el("a", { href: deckHref(id, decks.get(id)), text: label }), face ? ` · ${face}` : null);
+  }));
+}
+
 function assemblySharedTokens(data) {
   const plan = data.token_plan || [];
   if (!plan.length) return null;
-  return el("section", { class: "panel pack-extra assembly-tokens" }, el("h2", { text: "Shared tokens" }),
+  const decks = new Map((data.decks || []).map(deck => [deck.id, deck.version]));
+  return el("section", { class: "assembly-tokens" }, el("h3", { text: "Shared tokens" }),
     data.token_plan_note ? el("p", { class: "sub", text: data.token_plan_note }) : null,
-    el("ul", { class: "pack-plain" }, plan.map(item => el("li", {},
-      el("b", { text: `${tokLabel(item)} ×${item.quantity}` }),
-      `: ${[...new Set((item.wanted_by || []).map(w => w.title))].join(", ")}`))));
+    el("ul", { class: "pack-plain" }, plan.map(item => {
+      const row = data.tokens?.[item.row];
+      const quantity = Number.isInteger(item.available) ? `${plural(item.available, "copy", "copies")} available to these decks`
+        : `${plural(item.quantity, "copy", "copies")} recorded`;
+      return el("li", {}, el("b", { text: tokLabel(item) }), ` · ${quantity}`,
+        row?.set ? ` · ${tokPrinting(row)}` : null, assemblySharedTokenDecks(item, decks));
+    })));
 }
 
 /** Token rows that can't be read: folded to one line, as it never stops anything. */
@@ -157,22 +189,11 @@ function assemblyTokenProblems(problems) {
     el("ul", {}, problems.map(problem => el("li", { text: problem }))));
 }
 
-/** One owned token card as a tile; its faces' details and notes are the viewer's caption. */
-function assemblyOwnedToken(item) {
-  const reverse = item.back ? ` / ${item.back}${item.back_details ? ` (${item.back_details})` : ""}`
-    : /single-sided verified/i.test(item.notes || "") ? " / single-sided (verified)" : " / reverse not recorded";
-  const caption = `${item.quantity} physical ${item.quantity === 1 ? "card" : "cards"}: `
-    + `${item.front}${item.front_details ? ` (${item.front_details})` : ""}${reverse}${item.notes ? `. ${item.notes}` : ""}`;
-  return assemblyViewerTile({ front: item.front, back: item.back || null, img: item.img, back_img: item.back_img },
-    Boolean(item.example_art), "pack-token-cards", caption, { name: tokLabel(item), qty: item.quantity });
-}
-
-/** "All your token cards": folded, and pictures too, with why the steps' tokens are approximate. */
-function assemblyTokenPanel(data) {
-  const tokens = data.tokens || [];
-  return el("details", { class: "panel pack-extra assembly-token-list" },
-    el("summary", { text: `All your token cards (${tokens.length})` }),
+function assemblyOptionalExtras(data) {
+  const counters = data.take_along?.available ? null : assemblyCounterDetails(data.counters);
+  return el("details", { class: "panel pack-extra pack-optional-extras" },
+    el("summary", { text: counters ? "Token and counter details (optional)" : "Token collection" }),
+    counters, assemblySharedTokens(data), assemblyTokenProblems(data.token_problems),
     data.token_note ? el("p", { class: "sub", text: data.token_note }) : null,
-    tokens.length ? el("div", { class: "card-tiles pack-token-tiles" }, tokens.map(assemblyOwnedToken))
-      : emptyBox("No token cards recorded yet.", el("a", { class: "btn", href: "#/tokens", text: "Add token cards" })));
+    el("div", { class: "actions" }, el("a", { class: "btn", href: "#/tokens", text: "Manage token cards" })));
 }

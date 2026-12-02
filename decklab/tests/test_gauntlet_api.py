@@ -43,6 +43,8 @@ class FakeGauntlet:
         self.plans, self.have = [], {}
         self.gate.set()
         self.runs, self.saved, self.keeps, self.games, self.draws, self.cats = [], {}, [], 0, [], []
+        self.catalogue_variant = ""
+        self.played_opponents = []
 
     def results_dir(self):
         return self.results
@@ -90,9 +92,9 @@ class FakeGauntlet:
 
     def entries(self, fmt, ids):
         return [{"id": i, "version": "target", "title": i, "kind": "commander" if fmt == "commander" else "constructed",
-                 "card_sha": hashlib.sha256(("fixture:" + i).encode()).hexdigest()} for i in ids]
+                 "card_sha": hashlib.sha256(("fixture:" + i + self.catalogue_variant).encode()).hexdigest()} for i in ids]
 
-    def plan(self, entry, chosen, budget):
+    def plan(self, entry, chosen, budget, *, allow_rebuilt=False):
         per = int(budget.split(":")[1])
         opps = self.entries(chosen["format"], chosen["decks"])
         self.plans.append(budget)
@@ -114,8 +116,9 @@ class FakeGauntlet:
                 "games": self.games * len(opponents), "note": "Each range covers these sampled opponents only.",
                 "notes": []}
 
-    def run(self, entry, chosen, budget, progress=None, by=None, space=None):
+    def run(self, entry, chosen, budget, progress=None, by=None, space=None, opponent_entries=None):
         self.runs.append((entry["id"], chosen["id"], budget, by, space))
+        self.played_opponents.append(opponent_entries)
         pairs = {f"k{i}": {"opponent": {"id": d, "version": "target", "title": d}, "done": 50, "total": 200,
                            "playing": True} for i, d in enumerate(chosen["decks"])}
         detail = {"budget": budget, "deck": {"id": entry["id"], "title": entry["title"]}, "pairs": pairs}
@@ -408,6 +411,31 @@ class GauntletRunTests(GauntletApiTestCase):
         self.finish()
         self.assertEqual(len(self.g.runs), 1)
 
+    def test_the_reviewed_opponent_sample_must_match_before_any_write(self):
+        expected = self.call("matt", gauntlet_page.gauntlet_view, GRUUL)["sample"]["id"]
+        self.assertEqual(self.run_as("matt", GRUUL, expected_sample="sample:fedcba987654"), 409)
+        self.assertEqual(self.run_as("matt", GRUUL, expected_sample="old"), 400)
+        self.assertEqual(self.g.saved, {})
+        self.assertEqual(self.g.runs, [])
+        self.assertIsInstance(self.run_as("matt", GRUUL, expected_sample=expected), dict)
+        self.finish()
+        self.assertEqual(self.g.runs[0][1], expected)
+
+    def test_a_queued_worker_keeps_the_opponents_checked_at_acceptance(self):
+        runner = api.forge_runs.COORD_JOBS
+        runner.max_running = 1
+        release = threading.Event()
+        self.addCleanup(release.set)
+        runner.submit("fixture:blocker", lambda _progress: release.wait(WAIT))
+        approved = self.g.entries("constructed", [row[0] for row in POPULAR])
+        try:
+            self.assertEqual(self.run_as("matt", GRUUL, expected_sample=SAMPLE)["status"], "queued")
+            self.g.catalogue_variant = ":refreshed"
+        finally:
+            release.set()
+        self.finish()
+        self.assertEqual(self.g.played_opponents, [approved])
+
     def test_own_space_stop(self):
         self.set_mode("everyone")
         self.playing()
@@ -469,10 +497,30 @@ class GauntletRunTests(GauntletApiTestCase):
         with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"home"})):
             seen = self.call("user2", gauntlet_page.gauntlet_view, GRUUL, "target")
             self.assertEqual((seen["status"], seen["job"]["by"], seen["job"]["may_stop"]), ("running", "someone", False))
+            self.assertNotIn("stop_handle", seen["job"])
             self.assertNotIn("Matt", json.dumps(seen))
             self.assertEqual(self.call("user2", api_stop, body("user2", id=GRUUL)), 403)
         answer = self.call("user1", api_stop, body("user1", id=GRUUL))
         self.assertIn("stopped by User1", answer["notice"])
+
+    def test_visible_benchmark_stop_selects_the_reviewed_submission(self):
+        self.playing()
+        first = self.run_as("matt", GRUUL)["job"]["stop_handle"]
+        self.assertTrue(self.g.started.wait(WAIT))
+        self.assertRegex(first, r"^stop:[0-9a-f]{32}$")
+        self.assertEqual(self.call("matt", api_stop, body("matt", id=GRUUL, stop_handle=first))["status"], "none")
+
+        self.playing()
+        second = self.run_as("matt", GRUUL)["job"]["stop_handle"]
+        self.assertTrue(self.g.started.wait(WAIT))
+        self.assertNotEqual(first, second)
+        self.assertEqual(self.call("matt", api_stop, body("matt", id=GRUUL, stop_handle=first)), 409)
+        self.assertEqual(self.call("matt", api_stop, body("matt", id=GRUUL, stop_handle="invalid")), 400)
+        with self.as_("matt"):
+            current, = api.matchups(running=True)["running"]
+            self.assertEqual(current["stop_handle"], second)
+            self.assertApiError(409, api.stop_matchup, body("matt", key=current["key"], stop_handle=first))
+        self.assertEqual(self.call("matt", api_stop, body("matt", id=GRUUL, stop_handle=second))["status"], "none")
 
 
     def test_the_running_list_shows_a_gauntlet_run(self):

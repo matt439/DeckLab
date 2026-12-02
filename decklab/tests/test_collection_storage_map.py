@@ -6,6 +6,7 @@ from datetime import datetime
 from unittest import mock
 
 from decklab.lib import inventory, pool, state, tokens
+from decklab.lib.api import collection_edit
 from decklab.lib.api import collection_storage_map as storage_map
 from decklab.lib.api import collection_storage_sections as sections
 from decklab.lib.api import guard
@@ -73,6 +74,50 @@ class StorageMapTests(CollectionEditTestCase):
                          {"fdn|227|nonfoil": 2, "cmm|648|nonfoil": 1})
         self.assertNotIn("Hidden", str(green))
         self.assertNotIn("in the mail", str(answer))
+
+    def test_storage_map_qualifies_printing_hints_and_provisional_boxes(self):
+        _write(self.box.magic / "collection.csv", COLLECTION + "Llanowar Elves,m19,314,nonfoil,1,NM,en,\n")
+        printing = Counter({("Llanowar Elves", "fdn", "227", "nonfoil"): 1})
+        allocation = pool.InUse("casual/piled", "Hidden title", "built", Counter({"Llanowar Elves": 1}),
+                                printings=printing)
+        fixture = pool.Pool(Counter(), {}, [allocation])
+        with mock.patch.object(pool, "load_pool", return_value=fixture):
+            hinted = self.review()
+            self.assertIn("estimated", storage_map.view()["notice"])
+            audit = self.record(hinted)["section"]["audit"]
+            self.assertTrue(audit["current"])
+            self.assertTrue(audit["estimated"])
+            self.assertTrue(self.section()["audit"]["estimated"])
+            allocation.recorded = printing
+            exact = self.review()
+            self.assertNotIn("notice", storage_map.view())
+            allocation.provisional = True
+            provisional = self.review()
+        expected = {"fdn|227|nonfoil": 4, "m19|314|nonfoil": 1, "cmm|648|nonfoil": 1}
+        for report in (hinted, exact, provisional):
+            self.assertEqual({row["key"]: row["quantity"] for row in report["rows"]}, expected)
+            self.assertTrue(report["editable"])
+        for report in (hinted, provisional):
+            self.assertEqual({row["key"] for row in report["rows"] if row["estimated"]},
+                             {"fdn|227|nonfoil", "m19|314|nonfoil"})
+        self.assertFalse(any(row["estimated"] for row in exact["rows"]))
+
+    def test_map_and_card_list_use_the_same_printing_without_an_exchange_rate(self):
+        _write(self.box.magic / "collection.csv", COLLECTION + "Llanowar Elves,m19,314,nonfoil,1,NM,en,\n")
+        allocation = pool.InUse("casual/piled", "Hidden title", "built", Counter({"Llanowar Elves": 1}))
+
+        def usd(set_code, _number, _finish):
+            return {"fdn": 1.25, "m19": 0.25}.get(set_code)
+
+        with (mock.patch.object(pool, "load_pool", return_value=pool.Pool(Counter(), {}, [allocation])),
+              mock.patch.object(collection_edit.cards, "usd_to_aud", side_effect=RuntimeError("no rate")),
+              mock.patch.object(collection_edit.cards, "printing_usd", side_effect=usd)):
+            detail = self.review()
+            card_list = self.rows()
+        self.assertEqual(card_list["prices"]["rows"], {})
+        self.assertEqual(card_list["storage"]["rows"]["m19|314|nonfoil"]["held"], 1)
+        self.assertEqual({row["key"]: row["quantity"] for row in detail["rows"]},
+                         {"fdn|227|nonfoil": 5, "cmm|648|nonfoil": 1})
 
     def test_configured_sections_keep_the_setup_order_including_empty_ones(self):
         record = {"default": "box", "containers": [
@@ -225,6 +270,44 @@ class StorageMapTests(CollectionEditTestCase):
         audit = self.section()["audit"]
         self.assertFalse(audit["current"])
         self.assertEqual(audit["observed"], open_again["section"]["quantity"])
+
+    def test_cached_inventory_cannot_confirm_a_saved_audit_is_current(self):
+        review = self.review()
+        saved = self.record(review)["section"]["audit"]
+        cached = inventory.current().replace(stale="Fixture database is unavailable")
+        _write(self.box.magic / "collection.csv", COLLECTION.replace("227,nonfoil,5", "227,nonfoil,6"))
+        with mock.patch.object(self.backend, "load", return_value=cached):
+            summary = self.section()["audit"]
+            detail = self.review()
+        self.assertIsNone(summary["current"])
+        historical = {key: value for key, value in saved.items() if key != "estimated"}
+        self.assertEqual(detail["section"]["audit"], {**historical, "current": None})
+        self.assertFalse(detail["ready"])
+        self.assertIsNone(detail["expect"])
+        self.assertNotIn("scan", detail)
+        self.assertFalse(self.section()["audit"]["current"])
+
+    def test_unreadable_token_counts_leave_saved_audit_freshness_unknown(self):
+        token = dict.fromkeys(tokens.FIELDS, "")
+        token.update(front="Goblin", back="Treasure", quantity="5")
+        path = self.box.magic / "tokens.csv"
+        content = ",".join(tokens.FIELDS) + "\n" + ",".join(token[field] for field in tokens.FIELDS) + "\n"
+        _write(path, content)
+        review = self.review("Token cards")
+        row, = review["rows"]
+        saved = self.record(review, counts={row["key"]: 4})["section"]["audit"]
+        _write(path, "invalid,header\n")
+        summary = self.section("Token cards")
+        detail = self.review("Token cards")
+        self.assertFalse(summary["auditable"])
+        self.assertIsNone(summary["audit"]["current"])
+        historical = {key: value for key, value in saved.items() if key != "estimated"}
+        self.assertEqual(detail["section"]["audit"], {**historical, "current": None})
+        self.assertIsNone(detail["expect"])
+        self.assertNotIn("scan", detail)
+        self.assertTrue(self.review()["editable"])
+        _write(path, content)
+        self.assertEqual(self.review("Token cards")["section"]["audit"], saved)
 
     def test_same_total_printing_swap_marks_previous_audit_out_of_date(self):
         with mock.patch.object(pool, "load_pool", return_value=pool.Pool(Counter(), {}, [])):

@@ -1,11 +1,11 @@
-/* The Activity page (activity.js): the filter chips, then the changes in one surface per day, each with its
-   headline, when and from where, and its first rows. Phone first; only the theme's tokens, so both themes and
-   forced colours follow. The page keeps to a readable width on wide screens; from 1600px the filters become a
-   rail beside the changes, so the screen's width holds both rather than a column with empty space beside it. */
-.activity-layout { min-width: 0; }
+/* Changes & undo keeps the recent headlines and Undo reviews visible before filters and record details. */
+.activity-layout { min-width: 0; max-width: 1040px; }
 .activity-main { min-width: 0; }
-.activity-filters { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); margin: var(--s-2) 0 var(--s-4);
-  min-width: 0; }
+.activity-filters { margin: var(--s-2) 0; min-width: 0; }
+.activity-filters > summary, .activity-detail > summary {
+  min-height: var(--tap); padding-block: var(--s-3); cursor: pointer; font-weight: var(--fw-semibold);
+}
+.activity-filter-options { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--s-2); }
 .activity-filter { min-width: 0; }
 .activity-filter:empty { display: none; }
 .activity-days { display: grid; gap: var(--s-5); margin: var(--s-4) 0; }
@@ -35,7 +35,6 @@
 }
 .activity-rows .activity-link { color: var(--link); }
 .activity-rows .card-row { min-height: 60px; font-size: var(--fs-sm); }
-.activity-all { margin-top: var(--s-1); }
 .activity-more { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); margin: var(--s-4) 0 var(--s-5); }
 .activity-note { margin: 0; color: var(--ink-2); font-size: var(--fs-sm); }
 .activity-note:empty { display: none; }
@@ -46,15 +45,6 @@
 @media (min-width: 600px) {
   .activity-change { padding: var(--s-4) var(--s-5); }
   .panels.activity-undo-photos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (min-width: 1000px) {
-  .activity-filters, .activity-days, .activity-more, .activity-empty { max-width: 960px; }
-}
-@media (min-width: 1600px) {
-  .activity-layout { display: grid; grid-template-columns: 280px minmax(0, 1040px); gap: var(--s-6); align-items: start; }
-  .activity-filters { position: sticky; top: calc(56px + var(--s-4)); margin: var(--s-4) 0 0; gap: var(--s-4);
-    padding: var(--s-4); border: 1px solid var(--border); border-radius: var(--r-lg); background: var(--surface); }
-  .activity-filters, .activity-days, .activity-more, .activity-empty { max-width: none; }
 }
 @media (forced-colors: active) {
   .activity-list, .activity-empty { border: 1px solid CanvasText; }

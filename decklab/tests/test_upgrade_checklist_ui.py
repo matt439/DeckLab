@@ -203,7 +203,7 @@ class UpgradeChecklistTests(unittest.TestCase):
           enter(names, "  Gamma  ");
           apiWrite = async () => { throw new ApiError(503, "Unavailable"); };
           button(sheet, "Save checklist").click(); await flush();
-          assert(sheet.textContent.includes("couldn't be saved"));
+          assert(sheet.textContent.includes("couldn't be confirmed"));
           assert.equal(sheet.querySelectorAll("select").length, 1, "Pending names not carried into save");
           choose(sheet, 0, "buy");
           button(sheet, "Close").click();
@@ -211,8 +211,10 @@ class UpgradeChecklistTests(unittest.TestCase):
           button(sheet, "Keep editing").click();
           assert.equal(sheet.querySelector("select").value, "buy");
           apiWrite = write;
+          button(sheet, "Check saved checklist").click(); await flush();
           button(sheet, "Save checklist").click(); await flush();
           assert.equal(writes[0].expect, 0);
+          assert.equal(writes[0].profile, "user2");
           same(saved.rows, [{name:"Gamma", choice:"buy"}]);
           button(sheet, "Remove").click();
           assert.equal(sheet.querySelectorAll("select").length, 0);
@@ -253,6 +255,74 @@ class UpgradeChecklistTests(unittest.TestCase):
           assert.equal(writes.length, 1);
           assert.equal(writes[0].expect, 8);
           same(saved.rows, [{name:"Beta", choice:"check"}]);
+        """)
+
+    def test_unconfirmed_save_reads_the_record_before_offering_another_write(self):
+        self.run_js(r"""
+          const write = apiWrite;
+          const sheet = await openFrom(library());
+          paste(sheet, "Alpha");
+          choose(sheet, 0, "set_aside");
+          apiWrite = async (requested, body) => {
+            const result = await write(requested, body);
+            return {revision: result.revision};
+          };
+          button(sheet, "Save checklist").click(); await flush();
+          assert.equal(writes.length, 1);
+          assert.equal(sheet.querySelector("select").value, "set_aside");
+          assert(button(sheet, "Save checklist").disabled);
+          assert(!button(sheet, "Check saved checklist").hidden);
+          choose(sheet, 0, "buy");
+          button(sheet, "Check saved checklist").click(); await flush();
+          assert.equal(writes.length, 1);
+          same(reads, [path, path]);
+          assert.equal(sheet.querySelector("select").value, "buy");
+          assert(!button(sheet, "Save checklist").disabled);
+          apiWrite = write;
+          button(sheet, "Save checklist").focus();
+          button(sheet, "Save checklist").click(); await flush();
+          assert.equal(writes[1].expect, 1);
+          assert.equal(saved.rows[0].choice, "buy");
+          assert.equal(document.activeElement.textContent, "Checklist saved");
+        """)
+
+    def test_a_reply_for_another_profile_does_not_replace_the_checklist(self):
+        self.run_js(r"""
+          const read = api;
+          api = async (_, options) => {
+            assert.equal(options.wakeHop, false);
+            assert.equal(options.cache, "no-store");
+            return {profile:"matt", deck:null, revision:1, title:"Other profile",
+              rows:[{name:"Other card", choice:"buy"}]};
+          };
+          const sheet = await openFrom(library());
+          assert(!sheet.textContent.includes("Other card"));
+          api = read;
+          button(sheet, "Try again").click(); await flush();
+          paste(sheet, "Alpha");
+          saved = {revision:3, title:"Newer", rows:[{name:"Beta", choice:"buy"}]};
+          apiWrite = async () => { throw new ApiError(409, "Checklist changed"); };
+          button(sheet, "Save checklist").click(); await flush();
+          const reload = button(sheet, "Reload saved checklist");
+          api = async () => ({revision:-1, title:"Unverified", rows:[]});
+          reload.click(); await flush();
+          assert(sheet.textContent.includes("Alpha"));
+          assert(!reload.hidden);
+          assert(button(sheet, "Save checklist").disabled);
+        """)
+
+    def test_dismissing_the_confirmation_preserves_the_original_focus(self):
+        self.run_js(r"""
+          const sheet = await openFrom(library());
+          paste(sheet, "Alpha");
+          const origin = button(sheet, "Close");
+          origin.focus(); origin.click();
+          const keep = button(sheet, "Keep editing");
+          assert.equal(document.activeElement, keep);
+          sheet.querySelector(".sheet-close").click();
+          assert(document.activeElement === origin, "Resume should return focus to Close");
+          assert.equal(sheet.querySelector("select").value, "check");
+          assert.equal(writes.length, 0);
         """)
 
     def test_unusable_pasted_names_stay_editable_without_partial_writes(self):

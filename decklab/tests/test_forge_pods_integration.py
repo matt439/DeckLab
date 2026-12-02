@@ -79,6 +79,6 @@ class PodActivityTests(unittest.TestCase):
                 mock.patch.object(forge_runs, "_Seen", return_value=seen):
             answer = forge_runs.stop_matchup(payload)
         self.assertEqual(answer, {"key": self.job.key, "stopped": False, "hidden": False})
-        self.coordinators.cancel.assert_called_once_with(self.job.key, by="User2")
+        self.coordinators.cancel.assert_called_once_with(self.job.key, by="User2", expected=self.job)
         self.job.fn.sides[-1] = {"id": "user3/commander/fourth"}
         self.assertIn("user3", seen.stop_target(self.job, True)["spaces"])

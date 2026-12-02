@@ -284,12 +284,9 @@ async function loadSimulations() {
   return simRequest;
 }
 
-/** Keep a /api/simulations answer, bring the run controls up to date with it, and show an admin's setting on
- * the Settings page when it's on screen. Matchups also shows the mode in plain text; a member is told beside each Play
- * or Start (syncRunControls), and so is an admin while runs are paused. */
+/** Keep a /api/simulations answer, update the run controls, and show an admin's setting in Administration. */
 function renderSimulations(s) {
   state.simulations = s;
-  for (const summary of document.querySelectorAll("[data-simulation-policy]")) drawSimulationPolicy(summary);
   syncRunControls();
   const loading = $("#sim-loading");
   if (loading) loading.hidden = true;
@@ -389,22 +386,4 @@ async function changeSimulations(change) {
     toast(`The simulations setting couldn't be saved: ${e.message}`);
     loadSimulations();
   }
-}
-
-
-/** A quiet summary for someone reading saved results. The reason for a refusal belongs beside its action. */
-function simulationPolicySummary() {
-  const summary = el("span", { class: "simulation-policy", "data-simulation-policy": "" });
-  drawSimulationPolicy(summary);
-  return summary;
-}
-
-function drawSimulationPolicy(summary) {
-  const setting = state.simulations;
-  const mode = new Map([["admins", "Admins only"], ["everyone", "Anyone"], ["paused", "Paused"]]).get(setting?.mode);
-  const words = mode ? `Simulations: ${mode}` : "";
-  summary.hidden = !words;
-  summary.textContent = words;
-  if (setting?.unavailable) summary.setAttribute("title", "The database isn't reachable; this is the server's current fallback setting.");
-  else summary.removeAttribute("title");
 }

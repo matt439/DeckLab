@@ -68,17 +68,21 @@ def _historical_differences(differences, rows):
             for row in differences]
 
 
-def _public(space, section, saved, *, detail=False):
+def _public(space, section, saved, *, detail=False, fresh=True):
     answer = {key: value for key, value in section.items() if key != "rows"}
     if saved is None:
         return {**answer, "audit": None}
+    comparable = fresh and section["auditable"]
     audit = {key: saved[key] for key in ("audited_at", "revision", "expected", "observed", "mismatch_rows",
                                         "extra", "missing", "surplus")}
-    audit["current"] = saved["digest"] == _digest(space, section)
+    audit["current"] = saved["digest"] == _digest(space, section) if comparable else None
+    if audit["current"]:
+        audit["estimated"] = any(row["estimated"] for row in section["rows"])
     audit["needs_review"] = bool(saved["mismatch_rows"] or saved["extra"])
     if detail:
-        audit["differences"] = _historical_differences(saved["differences"], section["rows"])
-        audit["unidentified_extra"] = saved["extra"] - audits.identified_extra(saved["differences"])
+        differences = saved["differences"]
+        audit["differences"] = _historical_differences(differences, section["rows"]) if comparable else differences
+        audit["unidentified_extra"] = saved["extra"] - audits.identified_extra(differences)
     return {**answer, "audit": audit}
 
 
@@ -93,6 +97,7 @@ def view(space=None, section=None):
         found, excluded = sections.build(space, setup, saved["sections"])
         ready = saved["ready"] and setup["ready"]
         stale = inventory.pinned_stale()
+    fresh = setup["ready"] and not stale
     result = {"space": space, "spaces": space_choices(), "editable": True, "ready": ready and not stale}
     if not ready:
         result["message"] = "Deck Lab's database needs updating before you can record an audit."
@@ -101,7 +106,8 @@ def view(space=None, section=None):
     if ident is None:
         result["containers"] = [{"name": container["name"], "sections": container["sections"], "capacity": container["capacity"]}
                                 for container in setup["storage"]["containers"]]
-        result.update(sections=[_public(space, item, saved["sections"].get(item["id"])) for item in found], excluded=excluded)
+        result.update(sections=[_public(space, item, saved["sections"].get(item["id"]), fresh=fresh) for item in found],
+                      excluded=excluded)
         if any(row["estimated"] for item in found for row in item["rows"]):
             result["notice"] = "Some counts are estimated where Deck Lab can't identify exactly which copies are in deck boxes."
         return result
@@ -109,10 +115,10 @@ def view(space=None, section=None):
     summary = saved["sections"].get(ident)
     editable = result["ready"] and selected["auditable"]
     version = summary["revision"] if summary else 0
-    result.update(section=_public(space, selected, summary, detail=True), rows=selected["rows"],
+    result.update(section=_public(space, selected, summary, detail=True, fresh=fresh), rows=selected["rows"],
                   editable=editable, expect=f"{version}:{_digest(space, selected)}" if editable else None)
     # The comparison needs fresh loose counts. Only recording an audit needs its history table.
-    if setup["ready"] and not stale and selected["auditable"]:
+    if fresh and selected["auditable"]:
         result["scan"] = scan_flag()
         result["excluded_names"] = sorted(decks.BASIC_LANDS)
     if not selected["auditable"]:

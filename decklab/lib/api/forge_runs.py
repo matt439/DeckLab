@@ -11,6 +11,7 @@ COORD_JOBS tracks the outside benchmark, paired edits and pod runs. The running 
 Stop controls share the same visibility and ownership checks.
 """
 import importlib
+import re
 import sys
 import traceback
 
@@ -32,6 +33,8 @@ MATCHUP_FAILED = ("Something went wrong on the PC while Forge was playing the ga
 MATCHUP_STOPPING = "Deck Lab is stopping on the PC, so no new matchup can start."
 MATCHUP_WAITING = (jobs.QUEUED, jobs.RUNNING)   # the statuses the server answers with HTTP 202
 STOP_WAIT = 10          # seconds stop_matchup() waits for a stopped run to save the games it finished
+STOP_HANDLE = re.compile(r"stop:[0-9a-f]{32}\Z")
+RUN_CHANGED = "This simulation is no longer the one shown. Refresh its progress before stopping it."
 # A key that isn't 64 hex digits, or one with nothing saved or playing (#/matchup?key=...).
 MATCHUP_BAD_KEY = "That link isn't a matchup's address."
 MATCHUP_NO_KEY = "There's no saved matchup at that link."
@@ -138,6 +141,11 @@ class _Seen:
 
     def can_stop(self, job, visible=True):
         return permissions.can(self.profile, "run.stop", self.stop_target(job, visible), script=self.everything)
+
+    def stop_controls(self, job, visible=True):
+        may_stop = visible and self.can_stop(job)
+        handle = getattr(job, "stop_handle", None) if may_stop else None
+        return {"may_stop": may_stop, **({"stop_handle": handle} if handle else {})}
 
     def require_stop(self, job, visible, missing):
         if not visible:
@@ -583,7 +591,7 @@ def _running_items(card_sha=None, deck=None, seen=None):
             continue
         item = _running_json(job, card_sha)
         if item is not None:
-            out.append(seen.mask(dict(item, may_stop=seen.can_stop(job))) if visible
+            out.append(seen.mask({**item, **seen.stop_controls(job)}) if visible
                        else _hidden_run(item, job, seen.hidden_title(job)))
     for job in COORD_JOBS.active():
         if card_sha is not None:
@@ -599,7 +607,7 @@ def _running_items(card_sha=None, deck=None, seen=None):
             continue
         item = _running_json(job)
         if item is not None:
-            out.append(seen.mask(dict(item, may_stop=seen.can_stop(job))) if visible
+            out.append(seen.mask({**item, **seen.stop_controls(job)}) if visible
                        else _hidden_run(item, job, seen.hidden_title(job)))
     from . import crosscheck_page
     out.extend(crosscheck_page.running_items(seen, deck))
@@ -746,12 +754,15 @@ def _matchup_json(forge, key, sides, ai_lists, default_games, stored, default_mo
             side["ai"] = forge.ai_limits(*ai_lists[position]) if ai_lists else None
             side.setdefault("auto_profile", None)
     job = FORGE_JOBS.get(key)
+    if job is not None and not seen.sides(job.fn.sides):
+        # Saved games can have visible aliases for the same lists. An alias does not publish the live job.
+        job = None
     snap = FORGE_JOBS.snapshot(job) if job is not None else None
     progress = notice = error = None
     coord = _job_for_key(key) if snap is None or snap["status"] not in MATCHUP_WAITING else None
     if snap is not None and snap["status"] in MATCHUP_WAITING:
         status, progress = snap["status"], _job_json(job, snap, flip=a_side == 1)
-        progress["may_stop"] = seen.can_stop(job, seen.sides(job.fn.sides))
+        progress.update(seen.stop_controls(job))
     elif coord is not None:
         # A field run or variant test plays it; one of a deck the viewer may not see, anonymously.
         status, progress = jobs.RUNNING, _coord_progress(coord, sha_a, seen.coordinator(coord["job"]))
@@ -975,6 +986,28 @@ def _stop_anonymous(handle, profile):
     raise ApiError(404, MATCHUP_NO_KEY)
 
 
+def request_stop_handle(data):
+    """The handle sent back from a visible progress receipt, absent on older clients."""
+    if "stop_handle" not in data:
+        return None
+    handle = data["stop_handle"]
+    if not isinstance(handle, str) or not STOP_HANDLE.fullmatch(handle):
+        raise ApiError(400, "Use the stop handle from the simulation's progress.")
+    return handle
+
+
+def stop_authorized_job(runner, job, profile, handle=None):
+    """Bind Stop to the job checked by the caller, even if the work key is reused."""
+    if handle is not None and (job is None or job.stop_handle != handle):
+        raise ApiError(409, RUN_CHANGED)
+    stopped = job is not None and runner.cancel(job.key, by=profile["name"], expected=job)
+    if stopped:
+        job.wait(STOP_WAIT)
+    elif handle is not None:
+        raise ApiError(409, RUN_CHANGED)
+    return stopped
+
+
 def stop_matchup(body):
     """POST /api/matchup/stop {"profile", "key", "a"?, "av"?, "b"?, "bv"?}: Stop.
 
@@ -993,7 +1026,8 @@ def stop_matchup(body):
     submission-specific Stop handle; only that handle and cancellation status are returned."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
-    _keys(data, ("profile", "key"), ("a", "av", "b", "bv"))
+    _keys(data, ("profile", "key"), ("a", "av", "b", "bv", "stop_handle"))
+    handle = request_stop_handle(data)
     if isinstance(data["key"], str) and data["key"].startswith("stop:"):
         return _stop_anonymous(data["key"], profile)
     if isinstance(data["key"], str) and data["key"].startswith(("variant:", "gauntlet:", "pods:")):
@@ -1003,9 +1037,7 @@ def stop_matchup(body):
             raise ApiError(404, MATCHUP_NO_KEY)
         visible = seen.coordinator(job)
         seen.require_stop(job, visible, MATCHUP_NO_KEY)
-        stopped = COORD_JOBS.cancel(data["key"], by=profile["name"])
-        if stopped:
-            job.wait(STOP_WAIT)
+        stopped = stop_authorized_job(COORD_JOBS, job, profile, handle)
         return {"key": data["key"], "stopped": stopped, "hidden": not visible}
     key = _matchup_key(data["key"])
     forge = _forge_module()
@@ -1036,9 +1068,7 @@ def stop_matchup(body):
             raise ApiError(409, COORD_PLAYING.format(title=title))
     if job is None and not visible:
         raise ApiError(404, MATCHUP_NO_KEY)
-    stopped = job is not None and FORGE_JOBS.cancel(key, by=profile["name"])
-    if stopped:
-        job.wait(STOP_WAIT)
+    stop_authorized_job(FORGE_JOBS, job, profile, handle)
     default_games, default_mode = _matchup_games(profile["id"]), _matchup_mode(profile["id"])
     if asked is not None:
         _, _, sides, ai_lists = asked

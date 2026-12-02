@@ -43,7 +43,7 @@ let viewerDom = null;           // the viewer's elements, made the first time it
 let viewerState = null;         // the open viewer: its items, the card shown, the drag going on, ...
 let viewerTextOpen = false;     // Text stays open from card to card within this opening
 let viewerSeq = 0;              // each opening's own mark on its history entry (history.state.cardViewer)
-const viewerRulings = new Map(); // card name -> the promise of its rulings' answer (viewerRulingsPart)
+const viewerRulings = new Map(); // card and printing query -> the promise of its ruling answer
 const viewerUses = new Map();    // space + card name -> the promise of its decks' answer, for one opening (viewerUsePart)
 const VIEWER_USE_DECKS = 4;      // decks the use line names before "and 3 more decks"
 
@@ -79,6 +79,7 @@ function openCardViewer(items, start = 0, opts = {}) {
     profile: state.profile, inventorySpace: opts.inventorySpace || null,
     fromHistory: false, drag: null, settling: false, dragEnded: 0, pressTarget: null,
   };
+  resetViewerTrack();
   dom.dialog.classList.toggle("show-text", viewerTextOpen);
   dom.textBtn.setAttribute("aria-pressed", String(viewerTextOpen));
   drawViewer();
@@ -136,7 +137,7 @@ function buildViewer() {
   d.flip = el("button", { type: "button", class: "viewer-btn viewer-flip", "aria-pressed": "false", hidden: true,
     onclick: () => flipViewer() }, "Flip");
   d.textBtn = el("button", { type: "button", class: "viewer-btn viewer-text-btn", "aria-pressed": "false",
-    "aria-controls": "viewer-text", onclick: () => toggleViewerText() }, "Text");
+    "aria-controls": "viewer-text", onclick: () => toggleViewerText() }, "Rules");
   d.close = el("button", { type: "button", class: "viewer-btn viewer-close", "aria-label": "Close", onclick: () => closeViewer() },
     arrow("M6 6l12 12M18 6L6 18"));
   d.prev = el("button", { type: "button", class: "viewer-nav viewer-prev", "aria-label": "Previous card",
@@ -150,14 +151,15 @@ function buildViewer() {
   d.hint = el("p", { class: "viewer-swipe-hint", text: "Swipe left or right" });
   // Which of the space's decks hold or want the card, and its free copies (viewerUsePart): a row of its own
   // under Previous, the counter and Next (cards-ui.css), so a long line never runs under the buttons.
-  d.use = el("p", { class: "viewer-use" });
+  d.use = el("div", { class: "viewer-use", role: "region", "aria-label": "Deck use and availability", tabindex: "0" });
   d.use.hidden = true;
   d.foot = el("div", { class: "viewer-foot" }, d.count, d.hint, d.marks);
   d.live = el("p", { class: "sr-only", "aria-live": "polite" });
   d.slides = [-1, 0, 1].map((at) => el("figure", { class: "viewer-slide", "data-at": String(at) }));
   d.track = el("div", { class: "viewer-track" }, d.slides);
   d.stage = el("div", { class: "viewer-stage" }, d.track);
-  d.text = el("section", { id: "viewer-text", class: "viewer-text", "aria-label": "Card text", tabindex: "-1" });
+  d.words = el("div");
+  d.text = el("section", { id: "viewer-text", class: "viewer-text", "aria-label": "Card text and rulings", tabindex: "-1" });
   d.dialog = el("dialog", { class: "viewer", "aria-labelledby": "viewer-title" },
     el("header", { class: "viewer-head" }, d.title, d.flip, d.textBtn, d.close),
     d.stage, d.prev, d.next, d.foot, d.use, d.text, d.live);
@@ -191,32 +193,39 @@ function buildViewer() {
 
 function drawViewer() {
   const s = viewerState, d = viewerDom, n = s.items.length, item = s.items[s.index], card = item.card;
+  const focused = document.activeElement;
   d.dialog.classList.toggle("is-single", n < 2);
   d.title.textContent = card.name;
   d.count.textContent = n > 1 ? `${s.index + 1} / ${n}` : "";
-  // A button about to be disabled hands its focus on first (to the other one, else Close), so the focus
-  // never falls to the page and the arrow keys keep working.
   const atStart = s.index === 0, atEnd = s.index === n - 1;
-  for (const [button, off, other] of [[d.prev, atStart, atEnd ? d.close : d.next], [d.next, atEnd, atStart ? d.close : d.prev]]) {
-    if (off && document.activeElement === button) other.focus({ preventScroll: true });
+  // Enable the destination before handing off focus. It may have been disabled on the previous card.
+  if (!atStart) d.prev.disabled = false;
+  if (!atEnd) d.next.disabled = false;
+  if ((atStart && focused === d.prev) || (atEnd && focused === d.next)) {
+    const target = n === 1 ? d.close : focused === d.prev ? d.next : d.prev;
+    target.focus({ preventScroll: true });
   }
   d.prev.disabled = atStart;
   d.next.disabled = atEnd;
   const back = hasBackPicture(card);
-  d.flip.hidden = !back;
   if (!back) s.face = 0;
-  d.flip.setAttribute("aria-pressed", String(s.face === 1));
-  d.flip.setAttribute("aria-label", s.face === 1 ? "Show the front" : "Show the back");
-  [-1, 0, 1].forEach((at, k) => fillSlide(d.slides[k], s.items[s.index + at], at === 0 ? s.face : 0, at === 0));
-  add(clear(d.text), [cardTextParts(card, s.face, item.caption || (s.caption ? s.caption(card, s.index) : null)),
-    viewerCombosPart(card), viewerReferencePart(card), viewerCopiesPart(card), viewerRulingsPart(card)]);
+  if ((!back && focused === d.flip) || d.stage.contains(focused) || focused === d.use) {
+    d.close.focus({ preventScroll: true });
+  } else if (focused !== d.text && d.text.contains(focused)) {
+    d.text.focus({ preventScroll: true });
+  }
+  fillSlide(d.slides[0], s.items[s.index - 1], 0, false);
+  fillSlide(d.slides[2], s.items[s.index + 1], 0, false);
+  drawViewerFace(back);
+  add(clear(d.text), card.tokenCard ? [d.words] :
+    [d.words, viewerRulingsPart(card), viewerCopiesPart(card), viewerReferencePart(card), viewerCombosPart(card)]);
   // A control in the marks keeps the focus from card to card when it's still there, else Close takes it.
   const held = d.marks.contains(document.activeElement) ? document.activeElement : null;
   const marks = typeof item.status === "function" ? item.status() || [] : [];
   add(clear(d.marks), marks);
   d.marks.hidden = !marks.length;
   if (held) (held.isConnected ? held : d.close).focus({ preventScroll: true });
-  viewerUsePart(d.use, card);
+  viewerUsePart(d.use, card.tokenCard ? null : card);
   d.text.scrollTop = 0;
   d.live.textContent = n > 1 ? `Card ${s.index + 1} of ${n}: ${card.name}` : "";
   // The cards two away too, so a quick run of swipes never waits.
@@ -232,6 +241,15 @@ function drawViewer() {
       }
     }
   }
+}
+
+function drawViewerFace(hasBack) {
+  const s = viewerState, d = viewerDom, item = s.items[s.index], card = item.card;
+  d.flip.hidden = !hasBack;
+  d.flip.setAttribute("aria-pressed", String(s.face === 1));
+  d.flip.setAttribute("aria-label", s.face === 1 ? "Show the front" : "Show the back");
+  fillSlide(d.slides[1], item, s.face, true);
+  add(clear(d.words), cardTextParts(card, s.face, item.caption || (s.caption ? s.caption(card, s.index) : null)));
 }
 
 /** True when the card's back has a picture of its own (a transform or modal double-faced card). */
@@ -280,8 +298,8 @@ function fillSlide(slide, item, face, current) {
     width: 488, height: 680, decoding: "async", draggable: "false" });
   const frame = el("div", { class: "viewer-frame is-loading",
     style: small ? `background-image: url(${JSON.stringify(small)})` : null }, img);
-  const status = el("p", { class: "viewer-status", role: current ? "status" : null });
-  const retry = el("button", { type: "button", class: "btn viewer-retry", hidden: true, text: "Retry image" });
+  const status = current ? el("p", { class: "viewer-status", role: "status" }) : null;
+  const retry = current ? el("button", { type: "button", class: "btn viewer-retry", hidden: true, text: "Retry image" }) : null;
   add(slide, [frame, status, retry]);
   loadViewerImage({ img, frame, status, retry }, url);
 }
@@ -294,19 +312,25 @@ function loadViewerImage(parts, url) {
   img.viewerRequest = request;
   frame.classList.add("is-loading");
   frame.classList.remove("is-failed");
-  status.textContent = "";
-  retry.hidden = true;
-  img.onload = () => {
-    if (img.viewerRequest !== request) return;
+  if (retry && !retry.hidden) {
+    retry.setAttribute("aria-disabled", "true");
+    status.textContent = "Retrying the image…";
+  }
+  const finished = (loaded) => {
+    if (img.viewerRequest !== request || !img.isConnected) return;
     frame.classList.remove("is-loading");
+    frame.classList.toggle("is-failed", !loaded);
+    if (!retry) return;
+    status.textContent = loaded ? "" : "The image couldn't load. You can still read the card text.";
+    if (loaded && document.activeElement === retry) viewerDom.close.focus({ preventScroll: true });
+    retry.removeAttribute("aria-disabled");
+    retry.hidden = loaded;
   };
-  img.onerror = () => {
-    if (img.viewerRequest !== request) return;
-    frame.classList.add("is-failed");
-    status.textContent = "The image couldn't load. You can still read the card text.";
-    retry.hidden = false;
+  img.onload = () => finished(true);
+  img.onerror = () => finished(false);
+  if (retry) retry.onclick = () => {
+    if (!retry.hidden && retry.getAttribute("aria-disabled") !== "true") loadViewerImage(parts, url);
   };
-  retry.onclick = () => loadViewerImage(parts, url);
   // The large picture where the screen can show it (srcset), the normal one otherwise. A retry sets both again.
   const set = viewerSrcset(url);
   img.srcset = "";
@@ -344,23 +368,44 @@ function cardTextParts(card, face, caption) {
 }
 
 
-/** The card's Scryfall rulings under its words (E1-S25), folded away until opened: filled in when the server's
- * answer comes (each name is asked once an opening of the page; a failure is asked again next time). Nothing
- * shows for a card without rulings, or a name that isn't a card (a token); a line says so while the PC has no
- * rulings file yet. */
+/** The shown printing's Scryfall rulings under its words (E1-S25), folded away until opened. */
 function viewerRulingsPart(card) {
   const box = el("div", { class: "viewer-rulings" });
-  const name = card && card.name;
-  if (!name) return box;
-  let answer = viewerRulings.get(name);
-  if (!answer) {
-    answer = api(`/api/cards/rulings?name=${encodeURIComponent(name)}`).catch((e) => {
-      viewerRulings.delete(name);
-      return { error: e };
-    });
-    viewerRulings.set(name, answer);
-  }
-  answer.then((data) => { if (box.isConnected) add(box, [viewerRulingsParts(data)]); });
+  if (!card?.name) return box;
+  const query = viewerCardQuery(card).toString();
+  const read = async (event) => {
+    if (event && !event.currentTarget.isConnected) return;
+    const fromRetry = Boolean(event && box.contains(document.activeElement));
+    if (event) {
+      clear(box).append(el("p", { class: "viewer-rulings-note", role: "status", text: "Checking rulings…" }));
+      if (fromRetry) {
+        box.setAttribute("tabindex", "-1");
+        box.focus({ preventScroll: true });
+      }
+    }
+    let answer = viewerRulings.get(query);
+    if (!answer) {
+      answer = api(`/api/cards/rulings?${query}`, { wakeHop: false }).then((data) => {
+        if (typeof data?.available !== "boolean" || !Array.isArray(data.rulings) ||
+            data.rulings.some(ruling => typeof ruling?.text !== "string")) throw new Error();
+        if (!data.available) viewerRulings.delete(query);
+        return data;
+      }).catch((error) => {
+        viewerRulings.delete(query);
+        return { error };
+      });
+      viewerRulings.set(query, answer);
+    }
+    const data = await answer;
+    if (!box.isConnected) return;
+    const retry = !data.available && data.error?.status !== 404
+      ? el("button", { class: "btn", type: "button", text: "Try rulings again", onclick: read }) : null;
+    add(clear(box), [viewerRulingsParts(data), retry]);
+    if (fromRetry && document.activeElement === box) {
+      (retry || box.querySelector("summary") || viewerDom.text).focus({ preventScroll: true });
+    }
+  };
+  read();
   return box;
 }
 
@@ -368,7 +413,7 @@ function viewerRulingsPart(card) {
 function viewerRulingsParts(data) {
   if (data.error) {
     return data.error.status === 404 ? null
-      : el("p", { class: "viewer-rulings-note", text: "Rulings couldn't load. Open the card again to retry." });
+      : el("p", { class: "viewer-rulings-note", text: "Rulings couldn't load." });
   }
   if (!data.available) return el("p", { class: "viewer-rulings-note", text: "Rulings aren't available yet." });
   const list = data.rulings || [];
@@ -421,8 +466,12 @@ function viewerUsePart(box, card) {
   if (!answer) {
     const query = new URLSearchParams({ name });
     if (space !== HOME_SPACE) query.set("space", space);
-    answer = api(`/api/cards/decks?${query}`).catch((e) => {
-      viewerUses.delete(key);
+    answer = api(`/api/cards/decks?${query}`, { wakeHop: false }).then((data) => {
+      if (data?.space && data.space !== space) throw new Error();
+      if (data?.inventory_stale && viewerUses.get(key) === answer) viewerUses.delete(key);
+      return data;
+    }).catch((e) => {
+      if (viewerUses.get(key) === answer) viewerUses.delete(key);
       return { error: e };
     });
     viewerUses.set(key, answer);
@@ -444,15 +493,19 @@ function viewerUseWords(data) {
     return status === 403 || status === 404 ? null : "Which decks use this card couldn't load.";
   }
   if (data.basic) return "Basic land: its copies in decks aren't tracked.";
+  if (!Array.isArray(data.holds) || !Array.isArray(data.wants) ||
+      ![data.owned, data.incoming, data.free].every(Number.isFinite)) return "Which decks use this card couldn't load.";
+  const stale = Boolean(data.inventory_stale);
   const decks = [...(data.holds || []).map((d) => `${d.title} holds ${num(d.copies)}`),
     ...(data.wants || []).map((d) => `${d.title} wants ${num(d.copies)}`)];
   const rest = Math.max(0, decks.length - VIEWER_USE_DECKS);
   const more = rest ? `, and ${num(rest)}${data.more ? "+" : ""} more deck${rest === 1 && !data.more ? "" : "s"}` : "";
-  const parts = [];
+  const parts = stale ? ["Last recorded"] : [];
   if (decks.length) parts.push(`In decks: ${decks.slice(0, VIEWER_USE_DECKS).join(", ")}${more}`);
   if (data.decks_complete === false) parts.push("Deck check incomplete");
   else if (!decks.length && data.decks_complete === true) parts.push("In no decks");
-  if (data.owned || data.free) parts.push(`${num(data.free)} free now`);
+  if (data.free_estimated === true) parts.push(`${num(data.free)} estimated free`);
+  else if (data.owned || data.free) parts.push(`${num(data.free)} ${stale ? "free" : "free now"}`);
   else if (!data.incoming) parts.push("none recorded in this collection");
   if (data.incoming) parts.push(`${num(data.incoming)} on the way`);
   return parts.join(" \u00b7 ");
@@ -482,14 +535,18 @@ function goViewer(index) {
   drawViewer();
 }
 
+function resetViewerTrack() {
+  viewerDom.track.classList.remove("is-settling", "is-dragging");
+  viewerDom.track.style.transform = "";
+}
+
 /** Ends a move: the track slides to the card dir away (0: back to this one), then the slides are drawn
  * again around the new card with the track back in place, so nothing jumps. */
 function settleViewer(dir) {
   const s = viewerState, track = viewerDom.track;
   const done = () => {
-    track.classList.remove("is-settling");
-    track.style.transform = "";
-    if (!viewerState || viewerState !== s) return;
+    if (viewerState !== s) return;
+    resetViewerTrack();
     s.settling = false;
     if (dir) { s.index += dir; s.face = 0; drawViewer(); }
   };
@@ -504,7 +561,7 @@ function flipViewer() {
   const s = viewerState;
   if (!s || !hasBackPicture(s.items[s.index].card)) return;
   s.face = s.face === 1 ? 0 : 1;
-  drawViewer();
+  drawViewerFace(true);
 }
 
 function toggleViewerText() {
@@ -518,9 +575,10 @@ function toggleViewerText() {
 
 function viewerKey(e) {
   const dialog = viewerDom && viewerDom.dialog;
-  if (!viewerState || !dialog || !dialog.isConnected || keyboardDialog() !== dialog || keyboardMenuOpen()
+  if (!viewerState || viewerState.items.length < 2 || !dialog || !dialog.isConnected || keyboardDialog() !== dialog || keyboardMenuOpen()
       || e.defaultPrevented || e.isComposing || e.keyCode === 229 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey
       || (e.target && e.target.isConnected === false) || keyboardEditing(e.target)) return;
+  if ((e.key === "Home" || e.key === "End") && (viewerDom.text.contains(e.target) || viewerDom.use.contains(e.target))) return;
   const moves = { ArrowRight: () => stepViewer(1), ArrowLeft: () => stepViewer(-1),
     Home: () => goViewer(0), End: () => goViewer(viewerState.items.length - 1) };
   if (!moves[e.key]) return;
@@ -534,6 +592,7 @@ function viewerPointerDown(e) {
   const s = viewerState;
   if (!s || s.settling || s.items.length < 2 || e.button > 0 || e.isPrimary === false) return;
   s.pressTarget = null;
+  if (viewerDom.use.contains(e.target)) return; // scrolling deck use stays in its own region
   // A press on a button or a link is theirs.
   for (let n = e.target; n && n !== viewerDom.dialog; n = n.parentNode) {
     if (/^(BUTTON|A|INPUT|SELECT|TEXTAREA|SUMMARY)$/.test(n.tagName || "")) return;
@@ -597,8 +656,7 @@ function viewerClosed() {
   if (!s) return;
   viewerState = null;
   document.body.classList.remove("has-card-dialog");
-  viewerDom.track.classList.remove("is-settling", "is-dragging");
-  viewerDom.track.style.transform = "";
+  resetViewerTrack();
   for (const slide of viewerDom.slides) clear(slide);       // stop any picture still loading
   if (s.history && !s.fromHistory && history.state && history.state.cardViewer === s.token) history.back();
   if (s.trigger && s.trigger.isConnected && typeof s.trigger.focus === "function") s.trigger.focus({ preventScroll: true });

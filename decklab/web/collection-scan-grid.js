@@ -105,7 +105,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
     run.hidden = scanning || complete;
     run.disabled = !left;
     pause.hidden = !scanning;
-    pause.disabled = pausing;
+    pause.setAttribute("aria-disabled", String(pausing));
     discard.disabled = scanning;
     discard.textContent = separateFiles ? (complete ? "Finish batch" : "Discard images") : (complete ? "Finish page" : "Discard image");
     discard.classList.toggle("btn-primary", complete);
@@ -161,6 +161,7 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
     const sources = Array.from(file.files || []);
     file.value = "";
     if (!sources.length) return;
+    const returnFocus = document.activeElement === file;
     const stamp = ++generation;
     decoding = true; file.disabled = true; onStart(); onChange?.();
     separateFiles = sources.length > 1;
@@ -193,10 +194,14 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
       if (owns(stamp)) {
         stop();
         message.textContent = error.message || "This image couldn't be opened. Try a JPEG or PNG photo or scanner image.";
+        if (returnFocus && (!document.activeElement || document.activeElement === document.body)) file.focus();
       }
     } finally {
       decoded?.close();
-      if (stamp === generation) { decoding = false; file.disabled = false; onChange?.(); }
+      if (stamp === generation) {
+        if (!here()) message.textContent = "";
+        decoding = false; file.disabled = false; onChange?.();
+      }
     }
   }
   layouts.addEventListener("change", () => {
@@ -212,12 +217,19 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
     if (!here() || (!picture && !separateFiles) || scanning || !slots.some(queued)) return;
     if (!canScan()) { message.textContent = "Finish the current read or resolve queued cards, then try again."; return; }
     const stamp = generation;
+    const moveFocus = document.activeElement === run;
     scanning = true; pausing = false; sync();
+    if (moveFocus) pause.focus();
     let notice = "", interrupted = false;
     const currentRead = () => !interrupted && owns(stamp);
-    const visibility = () => {
-      if (document.hidden && stamp === generation) { interrupted = true; pausing = true; }
+    const leave = () => {
+      if (interrupted || stamp !== generation) return;
+      interrupted = pausing = true;
+      sync();
+      onChange?.();
     };
+    const visibility = () => { if (document.hidden) leave(); };
+    window.addEventListener("pagehide", leave);
     document.addEventListener("visibilitychange", visibility);
     try {
       for (const [i, slot] of slots.entries()) {
@@ -255,8 +267,10 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
         }
       }
     } finally {
+      window.removeEventListener("pagehide", leave);
       document.removeEventListener("visibilitychange", visibility);
       if (stamp === generation) {
+        const restoreFocus = document.activeElement === pause;
         scanning = pausing = false;
         for (const slot of slots) if (slot.state === "reading") slot.state = "ready";
         sync();
@@ -268,13 +282,14 @@ function colScanGrid({isCurrent, canScan, submit, onStart, onChange}) {
         message.textContent = notice || `${separateFiles ? "Batch" : "Page"} ${page}: ${staged} added to the pending list, ${review} sent to Check these, ${left} selected ${unit} left.`
           + (left ? "" : ` Choose ${discard.textContent} to review the batch or scan another image.`);
         onChange?.();
+        if (restoreFocus && here()) (run.hidden || run.disabled ? discard : run).focus();
       }
     }
   }
   file.addEventListener("change", openImage);
   run.addEventListener("click", processSlots);
   pause.addEventListener("click", () => {
-    if (here() && scanning) { pausing = true; sync(); message.textContent = "Stopping after the current card…"; }
+    if (here() && scanning && !pausing) { pausing = true; sync(); message.textContent = "Stopping after the current card…"; }
   });
   discard.addEventListener("click", () => {
     if (!here() || scanning || (!picture && !separateFiles)) return;

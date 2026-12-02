@@ -18,6 +18,8 @@ the History gives them only plain summaries of the revisions.
 import re
 import traceback
 
+from decklab.lib.decks.legacy_alternative import LIST_HEADINGS
+
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.+?)\s*#*\s*$")
 _BOLD_LABEL = re.compile(r"^\*\*([^*]+)\*\*\s*(.*)$")
@@ -36,6 +38,7 @@ def playing_guide(deck):
     Fences are ignored so a sample heading inside code cannot select content.
     An unrecognised sibling heading ends a selected topic; its child headings
     cannot leak historical results or purchasing prose back into the guide.
+    A nested Alternative list ends the current write-up just as it does in the editor.
     """
     if deck is None:
         return None
@@ -70,7 +73,7 @@ def playing_guide(deck):
                 if level == 2 and title.casefold() == "notes":
                     notes_level = level
                 continue
-            if level <= notes_level:
+            if level <= notes_level or title.casefold().startswith(LIST_HEADINGS):
                 finish()
                 break
             if topic_level is None or level <= topic_level:

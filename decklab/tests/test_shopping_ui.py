@@ -52,6 +52,21 @@ class ShoppingInteractionTests(unittest.TestCase):
           same(reads, ["/api/shopping", "/api/shopping"]);
         """)
 
+    def test_failed_shopping_read_still_opens_the_manual_checklist_for_the_same_profile(self):
+        self.run_js("""
+          api = async () => {throw new ApiError(503, "Shop unavailable", {reason:"database"});};
+          let opens = 0;
+          openUpgradeChecklist = (current, deck) => {assert(current());assert.equal(deck,undefined);opens++;};
+          await showShopping(routeToken);
+          const fallback=main.querySelectorAll("button").find(n=>n.textContent==="Check copies at home…");
+          assert(fallback);
+          fallback.click();
+          assert.equal(opens,1);
+          state.profile=state.profiles[1];
+          fallback.click();
+          assert.equal(opens,1);
+        """)
+
     def test_deliveries_are_titled_by_seller_and_topic_with_pictures_checks_and_receive(self):
         self.run_orders_js("""
           const card = name => ({name, type_line: "Creature", mana_cost: "", img: `/img/x/${name}/normal`,
@@ -101,7 +116,7 @@ class ShoppingInteractionTests(unittest.TestCase):
           assert.equal(strip[0].querySelector(".shop-thumb-text").textContent, "Card 0");
           // One part only (nothing to buy, no follow-ups): no row of links.
           assert.equal(main.querySelector(".shop-jumps"), null);
-          const receive = cards[1].querySelectorAll("a").find((a) => a.textContent === "Receive delivery");
+          const receive = cards[1].parentNode.querySelector(".shop-receive");
           assert.equal(cards[1].querySelector(".btn-primary"), null);
           assert.equal(receive.textContent, "Receive delivery");
           assert.equal(receive.getAttribute("href"), "#/receipt?order=2026-10-08-examplegames");
@@ -248,11 +263,11 @@ class ShoppingInteractionTests(unittest.TestCase):
           groups[0].querySelector(".btn-quiet").click();
           assert.equal(groups[0].querySelectorAll(".card-row").length, 14);
           assert(groups[1].textContent.includes("Later"));
-          // A row of links to the parts at the top (a phone's way to what to buy without scrolling past every
-          // delivery): each part shown, with its count; the long-term plan without one.
+          // Queue shortcuts stay with the folded queue so they don't compete with the buying list.
           const jumps = main.querySelector(".shop-jumps");
+          assert(jumps.closest(".shop-queue-panel"));
           same(jumps.querySelectorAll("a").map((a) => [a.getAttribute("href"), a.textContent]),
-            [["#shop-combined", "Cards to buy"], ["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
+            [["#shop-waiting", "Waiting / later"], ["#shop-by-shop", "By shop"]]);
         """)
 
     def test_done_marks_a_follow_up_after_its_undo_time(self):

@@ -125,6 +125,43 @@ class ViewerUseLineTests(unittest.TestCase):
           assert.equal(shown(), "Deck check incomplete \\u00b7 3 free now");
         """)
 
+    def test_last_recorded_deck_use_is_qualified_and_rechecks_on_return(self):
+        self.run_js("""
+          location.hash = "#/deck?id=casual/gruul-test";
+          answers[path("Llanowar Elves")] = answer({inventory_stale: "Database unavailable"});
+          show([elves]); await flush();
+          assert.equal(shown(), "Last recorded · In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 · 3 free");
+          answers[path("Llanowar Elves")] = answer({holds: [], wants: [], owned: 0, free: 0});
+          drawViewer(); await flush();
+          assert.equal(shown(), "In no decks · none recorded in this collection");
+          assert.equal(reads.length, 2);
+          assert.equal(viewerUseWords(answer({free_estimated:true})),
+            "In decks: Elf Stompy holds 1, Cats holds 1, Gruul Test wants 6 · 3 estimated free");
+        """)
+
+    def test_a_late_failure_from_a_closed_viewer_cannot_expire_the_next_openings_answer(self):
+        self.run_js("""
+          let lost;
+          const stub = api;
+          api = (url, options) => {
+            if (url.startsWith("/api/cards/decks")) {
+              assert.equal(options?.wakeHop, false);
+              if (!lost) {
+                reads.push(url);
+                return new Promise((_, reject) => { lost = reject; });
+              }
+            }
+            return stub(url);
+          };
+          show([elves]); shut();
+          answers[path("Llanowar Elves")] = answer();
+          show([elves]); await flush();
+          lost(new ApiError(503, "No collection")); await flush();
+          drawViewer(); await flush();
+          assert.equal(reads.length, 2);
+          assert(shown().includes("3 free now"));
+        """)
+
     def test_a_members_deck_and_collection_page_ask_for_their_own_space(self):
         self.run_js("""
           state.profile = state.profiles[1];

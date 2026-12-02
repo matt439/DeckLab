@@ -231,6 +231,7 @@ function navLink(route, cls, icon = false) {
 
 /** The "Who are you?" screen: no navigation, no avatar. */
 function hideShell() {
+  if (typeof closeGlobalSearch === "function") closeGlobalSearch(true);
   document.body.classList.remove("has-shell");
   for (const id of ["main-nav", "tabbar", "topbar-actions", "topbar-back", "global-search"]) {
     const node = byId(id);

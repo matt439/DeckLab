@@ -22,8 +22,9 @@ may have), with status idea and the precon's list as Add a precon would make
 it (api/precons.published_list). Starting the idea only saves its list.
 """
 import csv
+from collections import Counter
 
-from decklab.lib import cards, currency, decks, pool, precon_coverage, precons, spaces
+from decklab.lib import cards, currency, decks, inventory, pool, precon_coverage, precons, spaces
 
 from . import guard, saving
 from . import precons as add
@@ -47,8 +48,24 @@ def _pool(space):
         raise ApiError(409, f"The collection couldn't be read: {_public(error)}") from None
 
 
-def _collection_incomplete(stock):
-    return bool(visible_warnings(stock) or visible_unresolved(stock.unresolved))
+def _collection_incomplete(stock, names=None):
+    """Whether the counts are estimates, without signalling private source problems."""
+    if inventory.pinned_stale() or visible_warnings(stock) or visible_unresolved(stock.unresolved):
+        return True
+    sees = guard.deck_reader()
+    records = guard.sees_home_records()
+    held = Counter()
+    for holder in stock.in_use:
+        if (holder.why == "intact product" and not records) or not sees(holder.id):
+            continue
+        for name, count in holder.cards.items():
+            if names is None or name in names:
+                if holder.provisional:
+                    return True
+                held[name] += count
+    # An order can cover a purchase need but can't already cover an item reserved in a physical box.
+    return any(qty > stock.owned.get(name, 0) - sum(n for _, n in stock.on_the_way.get(name, []))
+               for name, qty in held.items())
 
 
 def _may_start(space):
@@ -102,47 +119,50 @@ def _card(name):
 
 
 def coverage_deck(file=None, space=None):
-    """GET /api/precons/coverage/deck: {"deck" (its /api/precons entry), "kind", "title" (a
+    """GET /api/precons/coverage/deck: {"space", "deck" (its /api/precons entry), "kind", "title" (a
     suggested deck title), "cards", "covered", "free_now", "on_the_way", "incoming_cards"
     (copies needed from incoming orders), "share" (as the ranking counts them), "missing"
     ([{"name", "need", "free", "missing", "aud_each", "aud_missing", "priced_printing", "card"}],
     the dearest first, unpriced last), "totals" ({"missing", "aud_missing", "unpriced"}),
-    "rate", "rate_date", "price_date", "price_error" (pool.compare's), "problems" (cards of
-    MTGJSON's list that can't be read), "may_start" (whether this viewer may create the idea)}.
+    "held_cards" (physical copies elsewhere that count towards the list's shortage), "rate",
+    "rate_date", "price_date", "price_error" (pool.compare's), "problems" (issues in the published
+    deck list), "may_start" (whether this viewer has permission to create an idea)}.
     403 as coverage_view; 404 for a deck MTGJSON doesn't list; 502 when its list can't be had."""
     space = space_param(space)
     guard.require_sees_inventory(space)
     entry = add._entry(file)
     read = precons.cards_of(add._source_data(entry))
-    has_commander = any(line["section"] == "Commander" for line in read["lines"])
-    kind = "commander" if entry["type"] == "Commander Deck" and has_commander else "casual"
-    sections = _sections(read, kind)
+    draft, problems = add._published_draft(entry, read)
+    sections = _sections(read, draft["kind"])
     stock = _pool(space)
-    result = pool.compare(sections, stock, prices=True)
+    result = pool.compare(sections, stock, prices=True, separate_arrivals=True)
     total = sum(r["need"] for r in result["rows"])
     covered = sum(min(r["need"], r["available"]) for r in result["rows"])
     free_now = 0
-    incoming = []
+    incoming, held = [], []
     for row in result["rows"]:
         here = max(0, row["available"] - row["on_the_way"])
         free_now += min(row["need"], here)
         needed_incoming = min(row["need"], row["available"]) - min(row["need"], here)
         if needed_incoming:
             incoming.append({"name": row["name"], "quantity": needed_incoming})
+        held_needed = max(0, min(row["need"], row["owned"] - row["on_the_way"]) - here)
+        if held_needed:
+            held.append({"name": row["name"], "quantity": held_needed})
     missing = [{"name": r["name"], "need": r["need"], "free": r["available"], "missing": r["missing"],
                 "aud_each": r["aud_each"], "aud_missing": r["aud_missing"], "priced_printing": r["priced_printing"],
                 "card": _card(r["name"])} for r in result["rows"] if r["missing"]]
     missing.sort(key=lambda r: (r["aud_missing"] is None, -(r["aud_missing"] or 0), r["name"]))
-    commanders = [line.name for line in sections.get("Commander", [])]
-    title = f"{' & '.join(add._short(n) for n in commanders)}: {entry['name']}" if commanders else entry["name"]
-    return {"deck": entry, "kind": kind, "title": title[:saving.MAX_TITLE], "cards": total, "covered": covered,
-            "free_now": free_now, "on_the_way": covered - free_now, "incoming_cards": incoming,
-            "collection_incomplete": _collection_incomplete(stock), "list_complete": not read["problems"],
+    return {"space": space, "deck": entry, "kind": draft["kind"], "title": draft["title"],
+            "cards": total, "covered": covered,
+            "free_now": free_now, "on_the_way": covered - free_now, "incoming_cards": incoming, "held_cards": held,
+            "collection_incomplete": _collection_incomplete(stock, {r["name"] for r in result["rows"]}),
+            "list_complete": not problems,
             "share": round(covered / total, 4) if total else None, "missing": missing,
             "totals": {k: result["totals"][k] for k in ("missing", "aud_missing", "unpriced")},
             "rate": result["rate"], "rate_date": result["rate_date"], "price_date": result["price_date"],
             **currency.tag_of(result),
-            "price_error": result["price_error"], "problems": read["problems"], "may_start": _may_start(space)}
+            "price_error": result["price_error"], "problems": problems, "may_start": _may_start(space)}
 
 
 def _list_source(entry):

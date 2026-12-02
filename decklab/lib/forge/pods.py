@@ -8,6 +8,7 @@ worker-budget lease each, and keep finished games on cooperative cancellation.
 import hashlib
 import json
 import math
+import os
 import queue
 import re
 import threading
@@ -89,20 +90,29 @@ _hash_lock = threading.Lock()
 _hashes = {}
 
 
+def _artifact_stamp(info):
+    return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
+
 def _jar_sha(path):
-    info = path.stat()
-    stamp = (info.st_size, info.st_mtime_ns)
-    with _hash_lock:
-        known = _hashes.get(str(path))
-    if known and known[0] == stamp:
-        return known[1]
-    digest = hashlib.sha256()
+    name = str(path)
     with path.open("rb") as handle:
+        # Read identity from the same file as the bytes. On Windows, a stat by
+        # name can briefly report an old write timestamp after an in-place update.
+        opened = os.fstat(handle.fileno())
+        stamp = _artifact_stamp(opened)
+        with _hash_lock:
+            known = _hashes.get(name)
+        if known and known[0] == stamp:
+            return known[1]
+        digest = hashlib.sha256()
         for block in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(block)
+        if stamp != _artifact_stamp(os.fstat(handle.fileno())) or not os.path.samestat(opened, path.stat()):
+            raise OSError("The Forge artifact changed while identifying it.")
     value = digest.hexdigest()
     with _hash_lock:
-        _hashes[str(path)] = (stamp, value)
+        _hashes[name] = (stamp, value)
     return value
 
 
@@ -111,6 +121,7 @@ def engine_identity(setup=None):
     try:
         if setup is None:
             settings = common._settings()
+            install._launch_settings(settings)
             folder = Path(settings["forge_dir"])
             jar, version = install._find_jar(folder)
             if jar is None or install.find_java(settings.get("forge_java")) is None:
@@ -596,21 +607,22 @@ def run(entries, games=DEFAULT_GAMES, *, by, progress=None, results_dir=None, cl
                 return _public(found)
             found.update(state="running", by=by, stopped_by=None)
             _save(found, results_dir)  # refuse an unwritable checkpoint before preparing or starting Forge
-            runner._write_decks(setup["decks_dir"], chosen)
             try:
-                env = runner._prepare_user_dir(setup["user_dir"])
-            except OSError:
-                raise common.ForgeError("Forge's run folder could not be prepared for pod games.") from None
-            # Preparing preferences/overrides must not silently change the approved engine.
-            if engine_identity(setup) != actual:
-                found["state"] = "error"
-                _save(found, results_dir)
-                raise common.ForgeError(STALE)
-            try:
-                stopped = _play(found, chosen, setup, env, progress=progress, results_dir=results_dir,
-                                procs=min(MAX_PROCS, setup["workers"], procs or MAX_PROCS))
-            finally:
-                runner._tidy_user_dir(setup["user_dir"])
+                runner._write_decks(setup["decks_dir"], chosen)
+                try:
+                    env = runner._prepare_user_dir(setup["user_dir"])
+                except OSError:
+                    raise common.ForgeError("Forge's run folder could not be prepared for pod games.") from None
+                try:
+                    # Preparing preferences/overrides must not silently change the approved engine.
+                    if engine_identity(setup) != actual:
+                        raise common.ForgeError(STALE)
+                    stopped = _play(found, chosen, setup, env, progress=progress, results_dir=results_dir,
+                                    procs=min(MAX_PROCS, setup["workers"], procs or MAX_PROCS))
+                finally:
+                    runner._tidy_user_dir(setup["user_dir"])
+            except BaseException as error:
+                stopped = error
             remaining = games - summary(found["batches"], chosen)["pods"]
             found["state"] = "stopped" if isinstance(stopped, common.STOPS) else "error" if stopped or remaining else "done"
             found["stopped_by"] = getattr(stopped, "by", None) if isinstance(stopped, common.STOPS) else None

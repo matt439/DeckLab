@@ -86,15 +86,28 @@ class ShoppingProductInteractionTests(unittest.TestCase):
 
     def test_failed_save_retains_product_draft_and_invalidates_preview(self):
         self.product_js("""
+          route = () => {};
           for (const status of [503, 409]) {
             clear(main); apiWrite = async (path, body) => {writes.push([path, body]);
               if (path.endsWith("/preview")) return productAnswer(body); throw new ApiError(status, "Save unavailable");};
             const sheet = openProduct(); productType(sheet, "notes", "Retain my draft");
             action(sheet, "Preview change").click(); await settle(); action(sheet, "Save change").click(); await settle();
             assert(!sheet.closed); assert.equal(productField(sheet, "notes").value, "Retain my draft");
-            assert.equal(action(sheet, "Preview change").disabled, status === 409);
-            assert.equal(productField(sheet, "csv").disabled, status === 409);
-            assert(!sheet.foot.textContent.includes("Save change")); shopCloseQueueSheets();
+            assert(action(sheet, "Preview change").disabled);
+            assert(productField(sheet, "csv").disabled);
+            assert(!sheet.foot.textContent.includes("Save change"));
+            if (status === 503) {
+              const posted = writes.length, reads = [];
+              api = async (path, options) => {reads.push([path, options.wakeHop]); return data;};
+              button(sheet.body, "Check current order").click(); await settle();
+              same(reads, [["/api/shopping", false]]);
+              assert.equal(writes.length, posted);
+              assert.equal(productField(sheet, "notes").value, "Retain my draft");
+              assert(!action(sheet, "Preview change").disabled);
+              assert(!productField(sheet, "csv").disabled);
+              assert(!sheet.foot.textContent.includes("Save change"));
+            } else assert(button(sheet.body, "Refresh Shopping"));
+            shopCloseQueueSheets();
           }
         """)
 

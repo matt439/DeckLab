@@ -66,6 +66,17 @@ class LineTests(unittest.TestCase):
         self.assertEqual(kept["b"], Counter({("Llanowar Elves", "m19", "314", "nonfoil"): 1}))
         self.assertEqual(set(stale), {"a", "b"})
 
+    def test_saving_or_clearing_a_record_removes_duplicate_headers(self):
+        text = decks_text("Printings in box", "1 Llanowar Elves (FDN) 227\n"
+                          "- **PRINTINGS IN BOX:** 1 Llanowar Elves (M19) 314")
+        current = printings.PrintingLine(1, "Llanowar Elves", "fdn", "227")
+        for chosen in ([current], []):
+            with self.subTest(chosen=chosen):
+                deck = decks.parse_deck(text.encode("utf-8"), "fixture", "casual")
+                printings.set_printings(deck, chosen)
+                self.assertEqual(printings.printings(deck), chosen)
+                self.assertEqual(printings.has_printings(deck), bool(chosen))
+
 
 class PrintingsInBoxTests(PreparationCase):
     def setUp(self):
@@ -199,7 +210,7 @@ class CollectionStorageTests(unittest.TestCase):
                 mock.patch.object(ce.guard, "deck_reader", return_value=lambda deck_id: True), \
                 mock.patch.object(ce.guard, "sees_home_records", return_value=True), \
                 mock.patch.object(ce.cards, "resolve", side_effect=lambda name: name):
-            storage = ce._storage("home", rows, {"rows": {}})
+            storage = ce._storage("home", rows)
         self.assertNotIn("fdn|227|nonfoil", storage["rows"])
         recorded = storage["rows"]["m19|314|nonfoil"]
         self.assertEqual((recorded["held"], recorded["recorded"], recorded["guess"]), (2, 2, False))

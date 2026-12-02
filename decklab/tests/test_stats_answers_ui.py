@@ -96,10 +96,12 @@ class AnswersUiTests(unittest.TestCase):
           const pool = el('details', {}, el('summary', {text: 'Find cards by role'}));
           const gaps = found([creatures, kind('artifact', 'Artifacts')]);
           const panel = answersPanel(gaps, pool);
-          main.append(pool, panel);
+          const section = el('details', {class: 'analysis-detail'}, el('summary', {text: 'Card types and roles'}), pool);
+          main.append(section, panel);
           const go = panel.querySelector('button');
           assert.equal(go.textContent, 'Find cards by role in the collection');
           go.click();
+          assert(section.open);
           assert(pool.open);
           assert.equal(document.activeElement, pool.querySelector('summary'));
           assert.equal(answersPanel(gaps).querySelector('button'), null);
@@ -109,7 +111,7 @@ class AnswersUiTests(unittest.TestCase):
     def test_the_check_deck_tab_names_the_list_and_folds_advanced_answers(self):
         self.run_js("""
           curvePanel = landPanel = colourPanel = categoriesPanel = drawOddsPanel = tribesPanel = sourcesPanel = () => null;
-          compositionPanel = () => el('section', {text: 'Card types and roles'});
+          compositionPanel = () => el('section', {}, el('h3', {text: 'Card types and roles'}));
           const section = statsSection({version: 'owned', summary: {kind: 'casual', id: 'casual/test'},
             stats: {casual_problems: ['59 cards; a casual deck has at least 60.'], answers: found([creatures])}});
           assert.equal(section.querySelector('h2').textContent, 'Checks for the alternative list');

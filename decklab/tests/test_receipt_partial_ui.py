@@ -91,6 +91,9 @@ class PartialReceiptTests(unittest.TestCase):
           apiWrite=()=>{calls++;return new Promise(resolve=>finish=resolve);};
           const saving=applyDelivery(view);await applyDelivery(view);assert.equal(calls,1);
           assert(main.querySelectorAll('input').every(c=>c.disabled));
+          const review=view.previewSheet;
+          assert(review.foot.querySelectorAll('button').every(button=>button.disabled));
+          review.dismiss();assert(!review.closed);
           rcptTick(view,comp,comp.rows[2],true);assert(!comp.rows[2].ticked);
           rcptSplit(view,comp,comp.rows[0],1);assert.equal(comp.rows.length,3);
           // A late model mutation cannot alter the projection that was reviewed.
@@ -129,12 +132,55 @@ class PartialReceiptTests(unittest.TestCase):
         self.run_js("""
           const comp=view.comps[0];comp.checks=[true];rcptTick(view,comp,comp.rows[1],true);
           apiWrite=async()=>ready;await previewDelivery(view);
-          const token=view.preview.token;apiWrite=async()=>{throw new ApiError(503,'Database unavailable');};
+          const token=view.preview.token;apiWrite=async()=>{throw new ApiError(503,'Database unavailable',{reason:'database'});};
           await applyDelivery(view);assert.equal(view.preview.token,token);assert(!view.done);
           assert(window.localStorage.getItem('decklab.receipt:matt:test:'+'a'.repeat(64)));
           assert(body().includes('Retry recording arrival'));
           let sent;apiWrite=async(p,b)=>{sent=b;return {received:true,totals:ready.totals};};
           await applyDelivery(view);same(sent,{profile:'matt',preview:token});assert(view.done);
+        """)
+
+    def test_interrupted_recording_requires_a_fresh_delivery_before_retry(self):
+        self.run_js("""
+          tickAll(view);apiWrite=async()=>ready;await previewDelivery(view);
+          const draftKey='decklab.receipt:matt:test:'+'a'.repeat(64);
+          let writes=0,reads=0,reloads=0;route=()=>{reloads++;};
+          apiWrite=async()=>{
+            writes++;
+            throw new ApiError(0,'Connection lost');
+          };
+          api=async(path, options)=>{
+            assert.equal(path,'/api/receipt?order=test');assert.equal(options.wakeHop,false);
+            reads++;
+            return {...delivery(), ...(reads===1 ? {inventory_stale:'Database unavailable'} : {})};
+          };
+          await applyDelivery(view);
+          assert(!view.done);assert(view.reloadRequired);assert(body().includes('could not be confirmed'));
+          assert(view.guidance.textContent.includes('Check the current delivery before using destination guidance.'));
+          await applyDelivery(view);assert.equal(writes,1);
+          assert.equal(view.primary.textContent,'Check current delivery');
+          const reviewButton=()=>view.previewSheet.foot.querySelector('.btn-primary');
+          assert.equal(reviewButton().textContent,'Check current delivery');
+          await rcptReloadDelivery(view);
+          assert(view.reloadRequired);assert(body().includes('could not be checked'));
+          assert(window.localStorage.getItem(draftKey));
+          await rcptReloadDelivery(view);
+          assert.equal(reloads,0);assert.equal(writes,1);assert.equal(reads,2);
+          assert(!view.reloadRequired);assert.equal(reviewButton().textContent,'Record arrival');
+          assert(body().includes('delivery is unchanged'));assert(window.localStorage.getItem(draftKey));
+        """)
+
+    def test_incomplete_save_reply_checks_the_current_record_instead_of_claiming_success(self):
+        self.run_js("""
+          tickAll(view);apiWrite=async()=>ready;await previewDelivery(view);
+          let routeCount=0;route=()=>{routeCount++;};
+          apiWrite=async()=>({received:true});
+          api=async()=>({...delivery(),fingerprint:'c'.repeat(64)});
+          await applyDelivery(view);
+          assert(!view.done);assert(!body().includes('Arrival recorded'));
+          assert(view.reloadRequired);
+          await rcptReloadDelivery(view);
+          assert.equal(routeCount,1);assert.equal(view.preview,null);
         """)
 
     def test_conflict_keeps_the_draft_but_requires_authoritative_reload(self):

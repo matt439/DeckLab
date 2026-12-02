@@ -226,7 +226,9 @@ function rcptSyncLayout(view, progress) {
   view.measureBar?.();
   if (!view.guidanceBody) return;
   if (view.reloadRequired) {
-    clear(view.guidanceBody).append(el("p", { class: "note note-warn", text: "The delivery changed. Reload it before using destination guidance." }));
+    const message = view.verifyApply ? "Check the current delivery before using destination guidance." :
+      "The delivery changed. Reload it before using destination guidance.";
+    clear(view.guidanceBody).append(el("p", { class: "note note-warn", text: message }));
     return;
   }
   if (!view.comps.some((comp) => comp.selected)) {

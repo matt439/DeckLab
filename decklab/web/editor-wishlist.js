@@ -3,13 +3,13 @@ lib/api/wishlist_ideas.py).
 
 Loaded directly after editor-edhrec.js, whose pattern it follows: a saved casual or Commander deck's Add panel
 (never a product's or pairing's), or a new deck's, has a "My wishlist" tick when a profile is chosen, and while
-it's on the results are that profile's own wishlist cards that fit the deck (GET /api/deck/wishlist, asked once
-per editor, deck revision, profile, kind and draft commander), in the wishlist's order: in a Commander deck,
+it's on the results are that profile's own wishlist cards that fit the deck (GET /api/deck/wishlist, read on
+selection and after a draft commander or format change), in the wishlist's order: in a Commander deck,
 those inside the draft commander's colour identity and legal in Commander. The typed name and the colour, type
 and mana value filters narrow them here; cards already in the draft (any section but the sideboard) are left
 out. Each is marked free, in use or to buy as the EDHREC ideas are, only when the server sent marks (a viewer
-who may see the deck's space's inventory). A card added keeps its wished printing when one was chosen (the
-line's printing; none otherwise, so Save gives it one), as one change and one Undo step; nothing is saved
+who may see the deck's space's inventory). A card added keeps its verified wished printing and available
+finish (none otherwise, so Save gives it one), as one change and one Undo step; nothing is saved
 until the usual Save. Nobody else's wishlist is ever asked for: the server reads only the viewer's own. */
 "use strict";
 
@@ -25,6 +25,10 @@ function editorWishlistOffered(ed) {
 
 /** The deck's kind as the draft has it. */
 function editorWishlistKind(ed) { return (ed.fields && ed.fields.kind) || ed.kind; }
+
+function editorWishlistSpace(ed) {
+  return ed.space || (ed.mode === "edit" ? deckSpaceOf(ed.id) : ownSpace());
+}
 
 /** The draft commander(s) a Commander deck's wished cards are filtered by; none for a casual one. */
 function editorWishlistCommanders(ed) {
@@ -53,6 +57,7 @@ function editorWishlistPath(ed) {
   const [first, second] = editorWishlistCommanders(ed);
   if (first) params.set("commander", first);
   if (second) params.set("commander2", second);
+  if (!first && ed.mode === "edit" && editorWishlistKind(ed) === "commander") params.set("draft", "1");
   return `/api/deck/wishlist?${params}`;
 }
 
@@ -61,7 +66,9 @@ function editorWishlistToggle(ac) {
   if (!editorWishlistOffered(ac.owner)) return null;
   return el("label", { class: "choice ac-wishlist", title: "The cards on your own wishlist that fit this deck" },
     el("input", { type: "checkbox", checked: ac.mode === "wishlist" || null, onchange: (e) => {
+      if (!editorSearchCurrent(ac)) return;
       ac.mode = e.target.checked ? "wishlist" : "search";
+      if (e.target.checked) ac.wishlist = null;
       refilter(ac);
       const again = ac.filters.querySelector(".ac-wishlist input");
       if (again) again.focus();
@@ -70,18 +77,24 @@ function editorWishlistToggle(ac) {
 
 /** The draft changed: when the commander or the kind did, the wished cards shown are looked at again. */
 function editorWishlistDraftChanged(ac) {
-  if (!ac || ac.mode !== "wishlist" || ac.wishlistDraft == null || ac.wishlistDraft === editorWishlistDraftKey(ac.owner)) return;
+  if (!editorSearchCurrent(ac) || ac.mode !== "wishlist" || ac.wishlistDraft == null ||
+      ac.wishlistDraft === editorWishlistDraftKey(ac.owner)) return;
   ac.wishlistDraft = null;
+  ac.items = [];
+  ac.active = -1;
+  ac.resultScope = null;
+  drawEditorWishlistNote(ac);
+  listMessage(ac, "Reading your wishlist…", { kind: "loading" });
   setTimeout(() => {
     if (editorSearchCurrent(ac) && ac.mode === "wishlist") refilter(ac);
   }, 0);
 }
 
-/** The server's answer for this editor, asked once (a failure is kept until Try again). */
+/** Reuse the current scope's read for local filters and pagination. */
 function editorWishlistAnswer(ac) {
   const key = editorWishlistKey(ac);
   if (!ac.wishlist || ac.wishlist.key !== key) {
-    const promise = api(editorWishlistPath(ac.owner));
+    const promise = api(editorWishlistPath(ac.owner), { wakeHop: false });
     promise.catch(() => {});        // whoever waits for it says what went wrong
     ac.wishlist = { key, promise };
   }
@@ -90,7 +103,8 @@ function editorWishlistAnswer(ac) {
 
 /** One wished card as a search result: its card's data, its wished printing as the default, and the row. */
 function editorWishlistItem(row, marks, answer = null) {
-  const printing = row.set && row.number ? { set: row.set, number: row.number, finish: "nonfoil" } : null;
+  const printing = row.set && row.number && !row.printing_unavailable && ["nonfoil", "foil", "etched"].includes(row.finish)
+    ? { set: row.set, number: row.number, finish: row.finish } : null;
   return { ...(row.card || { type_line: "" }), name: row.name, default: printing, wish: { row, marks, answer } };
 }
 
@@ -98,8 +112,10 @@ function editorWishlistItem(row, marks, answer = null) {
  * buy, and copies on the way. */
 function editorWishlistSide(c) {
   const { row, marks, answer } = c.wish;
-  const out = [row.set ? el("span", { class: "ac-price", text: `${row.set.toUpperCase()} ${row.number}`,
+  const finish = c.default?.finish === "foil" ? " · Foil" : c.default?.finish === "etched" ? " · Etched" : "";
+  const out = [c.default ? el("span", { class: "ac-price", text: `${row.set.toUpperCase()} ${row.number}${finish}`,
     title: "The printing on your wishlist, which the line keeps" }) : null];
+  if (row.set && !c.default) out.push(el("span", { class: "chip chip-warn", text: "Wished printing unavailable" }));
   if (marks) {
     if (row.status === "free") out.push(el("span", { class: "chip chip-good", text: `${num(row.free)} free` }));
     else if (row.status === "in_use") out.push(el("span", { class: "chip chip-plain", text: "In other decks",
@@ -118,16 +134,18 @@ function drawEditorWishlistNote(ac, answer = null, inDeck = 0) {
   if (!note || ac.mode !== "wishlist") return;
   if (!answer) { clear(note); note.hidden = true; return; }
   const marks = Boolean(answer.marks);
-  const fit = answer.kind === "commander"
-    ? answer.identity == null ? "No commander yet, so every colour is listed."
-      : `Only cards in the commander's colour identity and legal in Commander are listed.`
-    : null;
+  const fit = answer.kind !== "commander" ? null
+    : answer.identity_unavailable ? "The commander's colour identity could not be checked."
+      : answer.identity == null ? "No commander yet, so every colour is listed."
+        : "The list uses the commander's colour identity and Commander legality.";
   const rate = marks && answer.price_error ? `No prices: ${answer.price_error}`
     : marks && answer.rate != null ? estimateRateWords(answer) : null;
   add(clear(note), [
     el("p", { class: "sub", text: "From your own wishlist, in its order." + (fit ? ` ${fit}` : "") }),
     answer.left_out ? el("p", { class: "sub", text: `${plural(answer.left_out, "wished card")} ${answer.left_out === 1 ? "doesn't" : "don't"} fit this deck.` }) : null,
-    marks ? null : el("p", { class: "sub", text: "This deck's collection isn't yours to see, so nothing here says what's owned." }),
+    marks ? null : el("p", { class: "sub", text: answer.collection_unavailable
+      ? "Current collection counts could not be checked."
+      : "Collection counts are private for this deck." }),
     rate ? el("p", { class: "sub", text: rate }) : null,
     inDeck ? el("p", { class: "sub", text: `${plural(inDeck, "wished card")} already in this draft ${inDeck === 1 ? "isn't" : "aren't"} listed.` }) : null]);
   note.hidden = false;
@@ -141,7 +159,13 @@ function editorWishlistEmpty(ac) {
         : "No card on your wishlist fits this deck.";
 }
 
-/** editor-cards.js lookUp's wishlist scope: the answer (asked once), narrowed here to the typed name and the
+function validEditorWishlist(answer, ed) {
+  return answer?.profile === ed.profile && answer.space === editorWishlistSpace(ed) &&
+    answer.kind === editorWishlistKind(ed) && Array.isArray(answer.cards) &&
+    answer.cards.every(row => typeof row?.name === "string" && typeof row.set === "string" && typeof row.number === "string");
+}
+
+/** editor-cards.js lookUp's wishlist scope: the current list narrowed here to the typed name and the
  * filters, a page at a time. */
 async function editorWishlistLookUp(ac, q, more = false) {
   if (!editorSearchCurrent(ac) || (more && ac.morePending)) return;
@@ -159,6 +183,8 @@ async function editorWishlistLookUp(ac, q, more = false) {
   let answer;
   try {
     answer = await asked.promise;
+    if (!current()) return;
+    if (!validEditorWishlist(answer, ed)) throw new Error("Check the wishlist again.");
   } catch (e) {
     if (!current()) return;
     ac.items = [];
@@ -176,7 +202,7 @@ async function editorWishlistLookUp(ac, q, more = false) {
   if (!current()) return;
   const marks = Boolean(answer.marks);
   const inDraft = editorEdhrecInDraft(ed);
-  const all = answer.cards || [];
+  const all = answer.cards;
   ac.wishlistTotal = all.length;
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);
   const fits = all.filter((row) => !inDraft.has(row.name) && words.every((w) => row.name.toLowerCase().includes(w))

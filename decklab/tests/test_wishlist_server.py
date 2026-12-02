@@ -48,8 +48,18 @@ class WishlistServerTests(ServerTestCase):
         self.assertError(path, 415, method="POST", body=body(), headers={"X-Deck-Lab": "1"})
         self.assertError(path, 403, method="POST", body=body(), headers={**WRITE, "Origin": "https://elsewhere.test"})
         self.assertError(path, 403, method="POST", body=body(profile="matt"))
-        self.assertError(path, 413, method="POST", body=b" " * 4097)
+        self.assertError(path, 413, method="POST", body=b" " * (32 * 1024 + 1))
         self.assertEqual(self.get_json(path)["entries"], [])
+
+    def test_utf8_notes_can_use_the_full_character_limit(self):
+        path = "/api/profiles/user1/wishlist"
+        notes = "備" * 2000
+        # json.dumps escapes Unicode by default; even this valid representation fits the route.
+        answer = self.get_json(path, method="POST", body=body(notes=notes))
+        row, = answer["entries"]
+        self.assertEqual(row["notes"], notes)
+        self.assertError(path, 400, method="POST", body=body("set", expect=row["expect"], notes=notes + "備"))
+        self.assertEqual(self.get_json(path)["entries"][0]["notes"], notes)
 
     def test_route_methods_queries_unknown_profiles_and_traversal(self):
         path = "/api/profiles/user1/wishlist"
@@ -77,3 +87,12 @@ class WishlistServerTests(ServerTestCase):
                 code, _, raw = self.request(method, path, data, VIEWER if method == "GET" else None)
                 self.assertEqual(code, 503)
                 self.assertEqual(json.loads(raw)["reason"], "database")
+
+    def test_the_editor_can_send_an_explicitly_empty_commander_draft(self):
+        path = "/api/deck/wishlist?id=commander%2Felf-commander"
+        target = "/api/profiles/user1/wishlist"
+        self.get_json(target, method="POST", body=body(name="Rhystic Study"))
+        self.assertEqual(self.get_json(path)["cards"], [])
+        response = self.get_json(path + "&draft=1")
+        self.assertIsNone(response["identity"])
+        self.assertEqual([row["name"] for row in response["cards"]], ["Rhystic Study"])

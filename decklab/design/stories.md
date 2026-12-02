@@ -1739,7 +1739,7 @@ As Matt, building a deck on an iPad, I want Build decks to be easy to find and t
 - Given a card with several printings, then a drop-down on the tile and in the big view chooses one, its code and number first so a closed drop-down still tells them apart, with Split between printings for a mix.
 - Given two decks in a plan, when one picks a printing's copies, then the other is offered only what's left, so finishing them together is never refused over an optional record.
 - Given a deck's tokens, then they're pictures with a name and one short line, longer words in the big view, ticked on the tile or there; a token with no card has no tick.
-- Given tokens missing, unticked, unsaved or unreadable, then Mark as built, "All packed." and the bar's counts don't wait for them: the step is unnumbered and headed Tokens (optional).
+- Given tokens missing, unticked, unsaved or unreadable, then Mark as built, "All packed." and the bar's counts don't wait for them. **Tokens (optional)** follows the packing tasks, starts closed and has no step number.
 
 Decided (Matt, 2026-11-04, building on an iPad): "thumbnails for cards need to be bigger. need to be able to tick off cards from big view. make it easier to select printings, perhaps from drop down list. token list has a huge amount of text and no images at all. i couldnt find where to get to deck building page, despite having done it before. the button to build deck needs to be with normal deck page, not in the more dropdown. tokens should not prevent ability to build deck, they are always optional. tokens can be scraps of paper so cant gate on them."
 
@@ -1754,7 +1754,7 @@ Evidence:
 
 As Matt, packing for a Commander night, I want the counters and dice my chosen decks use shown in Build decks, and one take-along list for built decks, so that I leave home with everything the pod needs.
 
-- Given decks chosen in Build decks, when the Tokens (optional) step shows, then it lists the counter kinds and dice those decks use, merged, each naming its decks and marked covered, covered by an any-kind item, or not covered. Kinds only, never a count, labelled an estimate.
+- Given decks chosen in Build decks, then counters and dice appear once across the selected decks. Open **Token and counter details** for the kind estimate, the decks using each kind and recorded coverage. When **Take-along list** is available, open it for the counters instead.
 - Given the counters can't be worked out, then the plan, its ticks and Mark as built carry on without them, as for tokens.
 - Given a public reader of another collection, then its packing checklist and counter reminders are unavailable. A collector sees only the kit their profile may read.
 - Given every chosen ordinary deck in the collector’s space is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
@@ -3011,7 +3011,8 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
-- Given an ordinary built deck in my collection, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
+- Given an ordinary built deck in my collection, when I choose **Review box**, then I can immediately count every recorded card by section. **Count by hand** in Pack decks also offers the picture checklist.
+- Given I scan a deck box, when I finish each section, then I can carry its count into **Review box**. Review identifies cards in the wrong section as well as missing and extra copies. After I fix the physical box, I can confirm a matching check. I can also preview and save a correction to the recorded contents.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
 - Given a deck not checked for a long time, when the library is shown, then it can be filtered to decks due for a check.
@@ -3039,6 +3040,8 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 - `decklab/tests/test_box_check_printings_api.py`, `test_box_check_printings_ui.py`: offers only for several printings, one save with the date, kept and cleared records, refusals, review, locking and receipt checks
 
 Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
+
+On 2 December 2026, section scans gained the same reviewed save path. Fixture coverage exercises a card in the wrong section, the two save outcomes and the refusal to carry over a scan with skipped photos. [Box scan guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 <a id="e7-s22"></a>
 
@@ -3261,7 +3264,7 @@ Evidence:
 
 The bulk scanning slice (2026-11-20) adds live camera capture and selectable grid slots to Collection, plus elapsed-time reporting through the completed import. Individual photos and manual entry still use the same review flow. [Guide](../README.md#scan-a-stack-or-binder-page) · [Live capture](../web/collection-scan-live.js) · [Grid capture](../web/collection-scan-grid.js) · [Import timing tests](../tests/test_collection_scan_rate_ui.py)
 
-The scan audit (2026-11-22) compares physical counts in the viewer's own space. A built deck uses its saved physical card names across all sections and shows a temporary comparison. A storage section uses loose copies by set, collector number and finish, with hand counts for printed tokens. The report names missing and extra cards and flags skipped photos. Correct the observations in the open sheet. A complete storage scan can save the same dated audit as a hand count (`E8-S28`). [Scan audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+The scan audit compares physical counts in the viewer's own space. A built deck checks cards by name in each section and carries the count into the saved box check (`E7-S21`). A storage section uses loose copies by set, collector number and finish, with hand counts for printed tokens. The report names missing and extra cards and flags skipped photos. Correct the observations in the open sheet. A complete storage scan can save the same dated audit as a hand count (`E8-S28`). [Scan audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 Gap: Real phone and webcam capture, printed card and token photos, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 
@@ -3877,15 +3880,15 @@ Now: Built on the page 2026-10-15 ([HISTORY.md, Commander pregame summary and ca
 
 Evidence:
 - `decklab/web/commander-readiness.js`: commanderReadiness
-- `decklab/tests/test_commander_readiness_ui.py`: test_clean_summary_is_first_and_distinguishes_aim_from_certification, test_named_raising_cards_and_effects_open_the_existing_viewer, test_missing_tags_and_unknown_names_never_get_an_all_clear_sentence, test_no_target_and_cedh_aim_are_not_invented_classifications
+- `decklab/tests/test_commander_readiness_ui.py`: test_summary_distinguishes_the_declared_aim_and_detected_minimum, test_named_raising_cards_and_effects_count_then_open_the_existing_viewer, test_missing_tags_and_unknown_names_never_get_an_all_clear_sentence
 
 **E9-S06** · Commander table · should · M · built
 
 As a player at the pod facing a stranger's deck, I want to be told before the game about anything un-fun in their deck (Game Changers, mass land denial, extra turns), so that the game is the one I expected at a social bracket.
 
-- Given a Commander deck page, when it has Game Changers, mass land denial or extra-turn cards, then they are listed under 'What opponents will face' in plain words, and the section opens by itself.
+- Given a Commander deck page, when it has Game Changers, mass land denial or extra-turn cards, then 'What opponents will face' shows their counts and opens to the named cards.
 - Given none of these is found, when the section shows, then it says none was found among the checked cards; given the effect data couldn't be read, it says that effect wasn't checked.
-- Given the section, then it says what isn't checked (combos, speed, intent) and that community tags can miss or over-flag cards.
+- Given the section, open 'About these checks' for the limits of the data and what still depends on speed and intent.
 
 Two-card combos are E9-S23.
 
@@ -5496,7 +5499,7 @@ Current viewer-caption counts built 2026-10-26: in-place quantities and merged R
 
 Matt's approved desktop keyboard plan started 2026-10-26: shared menu/dialog ownership, Library/Deck guards and Collection sort/pager focus are built. 458 guarded UI/source checks and 16 synthetic Chromium interactions passed, with real data writes blocked. Editor reliability, contextual help and fast routes remain separate stages; global search remains E11-S31's scope choice. See [HISTORY.md](../HISTORY.md#page-and-menu-keyboard-reliability-2026-10-26-approved-desktop-shortcut-plan-step-1).
 
-The approved keyboard plan's Editor reliability built 2026-10-26: exact shortcut/IME/event ownership, semantic row/bar Undo focus and stale callback guards; pre-save quantity typing remains live. 472 guarded checks and 16 synthetic Chromium Editor interactions passed, plus the existing Shopping R route in the completed fixture. Contextual help and fast routes follow separately. The source-only post-request main-input race remains a bar/Save-state limitation, not a claimed actual Save test. See [HISTORY.md](../HISTORY.md#editor-keyboard-reliability-and-undo-focus-2026-10-26-approved-desktop-shortcut-plan-step-1).
+The approved keyboard plan's Editor reliability built 2026-10-26: exact shortcut/IME/event ownership, semantic row/bar Undo focus and stale callback guards. 472 guarded checks and 16 synthetic Chromium Editor interactions passed, plus the existing Shopping R route in the completed fixture. The 2026-12-03 review closed the post-request input race. Pre-save quantity typing remains live, and editing pauses while the save request runs. [Keyboard review](../HISTORY.md#editor-keyboard-reliability-and-undo-focus-2026-10-26-approved-desktop-shortcut-plan-step-1) · [Saved deck workflow review](../HISTORY.md#review-the-saved-deck-workflow-2026-12-03)
 
 The approved plan's contextual keyboard help built 2026-10-26: all-profile avatar access, current command hints, guarded focus return and a per-profile browser-local single-character switch. 488 guarded checks and 19 synthetic Chromium cases passed with real writes blocked. Fast routes follow separately; global search remains E11-S31's scope choice. See [HISTORY.md](../HISTORY.md#contextual-keyboard-help-2026-10-26-approved-desktop-shortcut-plan-step-2).
 

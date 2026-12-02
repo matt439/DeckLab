@@ -54,14 +54,15 @@ class EditorSwapsUiTests(unittest.TestCase):
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), true);
           assert.equal(swapsAvailableFor(line("Ravenous Giant")), true);
           assert.equal(swapsAvailableFor(line("Forest")), false);
-          editor.lists.Commander = copyList({Commander: [{qty: 1, name: "Lightning Bolt", card: bolt}]}).Commander;
-          assert.equal(swapsAvailableFor(editor.lists.Commander[0]), false);
           // The ⋯ menu has the item only then.
           let items = null; openMenu = (anchor, list) => { items = list; };
           rowMenuButton(line("Lightning Bolt")).click();
           assert(items.some((i) => i && i.text === "Find substitute cards"));
           rowMenuButton(line("Forest")).click();
           assert(!items.some((i) => i && i.text === "Find substitute cards"));
+          editor.lists.Commander = copyList({Commander: [{qty: 1, name: "Lightning Bolt", card: bolt}]}).Commander;
+          assert.equal(swapsAvailableFor(editor.lists.Commander[0]), false);
+          assert.equal(swapsAvailableFor(line("Lightning Bolt")), false);
           // Not on a retired list, nor while the check hasn't answered, nor without the collection.
           editor.version = "owned";
           assert.equal(swapsAvailableFor(line("Lightning Bolt")), false);
@@ -135,6 +136,30 @@ class EditorSwapsUiTests(unittest.TestCase):
           assert(editor.lists.Sideboard.some(l => l.name === "Shock" && l.qty === 1));
           openSwapsFromRoute(params, editor.id); await settle();
           assert.equal(dialogs().length, 0); assert(toasts.pop().includes("isn't in that section"));
+        """)
+
+    def test_substitute_cannot_use_copies_covered_in_the_selected_section(self):
+        self.run_js("""
+          proposal();
+          const main = line("Lightning Bolt"), side = newLine({qty: 1, name: "lightning bolt", card: bolt});
+          Object.assign(main, {set: "tst", number: "1", category: "Burn"});
+          const other = newLine({...main, qty: 1, number: "2", category: "Removal"});
+          editor.lists.Deck.push(other);
+          editor.lists.Sideboard.push(side);
+          const params = new URLSearchParams({swap: main.name, swapSection: "Deck", swapLine: swapLineKey(main)});
+          await openSwapsFromRoute(params, editor.id); await settle(); // Two missing, one in each section.
+          const [sheet] = dialogs(), use = sheet.querySelector(".swap-use");
+          assert.equal(use.textContent, "Use 1");
+          use.click();
+          same([main.qty, other.qty, side.qty, line("Shock").qty, line("Shock").category], [1, 1, 1, 1, "Burn"]);
+          editor.check.availability.target.rows[0].missing = 1;
+          assert.equal(swapsAvailableFor(main), false);
+          assert.equal(swapsAvailableFor(side), true);
+          apiWrite = async () => ({...answer, cards: [{...answer.cards[0], missing: 1}]});
+          await openSwapSheet(main.uid);  // A saved deep link reopened after a copy came in.
+          const [covered] = dialogs();
+          assert.equal(covered.querySelector(".swap-use"), null);
+          assert(covered.textContent.includes("This section has enough copies"));
         """)
 
     def test_a_full_basic_land_line_keeps_all_copies_after_a_swap(self):

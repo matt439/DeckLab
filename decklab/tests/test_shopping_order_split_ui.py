@@ -76,6 +76,11 @@ class ShoppingOrderSplitInteractionTests(unittest.TestCase):
           const sheet = openSplit();
           assert.equal(quantity(sheet).value, "0"); assert.equal(quantity(sheet).getAttribute("max"), "3");
           const details = sheet.body.querySelectorAll("[data-order-split-row]"); assert.equal(details.length, 2);
+          for (const [index, row] of details.entries()) {
+            const [label, heading] = quantity(sheet, index).getAttribute("aria-labelledby").split(" ");
+            assert(row.querySelector(`[id=${label}]`).textContent.includes("Physical cards to new part"));
+            assert(row.querySelector(`[id=${heading}]`).textContent.includes(`${index + 1}. `));
+          }
           for (const text of ["fdn", "227", "nonfoil", "Condition", "Language", "Not recorded", originalCard.notes])
             assert(details[0].textContent.includes(text), text);
           for (const text of ["429", "foil", "LP", "ja"]) assert(details[1].textContent.includes(text), text);
@@ -191,7 +196,7 @@ class ShoppingOrderSplitInteractionTests(unittest.TestCase):
 
     def test_failed_save_keeps_split_draft_and_conflict_blocks_every_sheet(self):
         self.split_js("""
-          for (const status of [503, 409]) {
+          for (const status of [400, 409]) {
             clear(main); const writes = [];
             apiWrite = async (path, body) => {writes.push([path, body]);
               if (path.endsWith("/preview")) return splitAnswer(body); throw new ApiError(status, "Save unavailable");};

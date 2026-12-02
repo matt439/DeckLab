@@ -89,7 +89,11 @@
   .deck-page-head > .deck-stripe { grid-row: 4; }
 }
 
-/* The availability banner (deck.js availabilityBanner): the answer, its button, the list picker. */
+/* A built deck keeps its availability verdict with its list controls. */
+details.more.deck-avail-fold { margin: 0 0 var(--s-2); scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+.deck-avail-fold > summary > span { min-width: 0; overflow-wrap: anywhere; }
+.deck-avail-result { font-weight: var(--fw-regular); color: var(--ink-2); }
+.deck-avail-result-warn { color: var(--warn-text); }
 .deck-avail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); max-width: none; }
 .deck-avail.box { background: var(--surface); color: var(--ink); border-color: var(--border); border-radius: var(--r-control); box-shadow: none; }
 .deck-avail.box-warn .deck-avail-head b { color: var(--warn-text); }
@@ -97,6 +101,7 @@
 .deck-avail-head { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--s-1) var(--s-3); }
 .deck-avail-head b { font-size: var(--fs-md); font-weight: var(--fw-semibold); }
 .deck-avail-more { color: var(--ink-2); font-size: var(--fs-sm); margin: var(--s-1) 0; }
+.deck-avail-note { margin: var(--s-1) 0 var(--s-2); }
 .deck-avail-sources { margin: var(--s-2) 0 0; overflow-wrap: anywhere; }
 .deck-avail .btn { flex: none; max-inline-size: 100%; overflow-wrap: anywhere; }
 .deck-avail-plain { padding: 0; }
@@ -119,10 +124,12 @@
   .deck-tabs > button { padding: 0 var(--s-2); }
 }
 .deck-section { padding-top: var(--s-5); scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
+#h-commander-table { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .deck-section > h2 { margin-bottom: var(--s-3); }
-#sec-stats > .panel { margin-bottom: var(--s-4); }
+#sec-stats > .panel { margin-block: var(--s-4); }
 .deck-check-detail { margin-top: var(--s-4); }
-.deck-check-detail > details > .panel { margin-top: var(--s-2); }
+.analysis-detail > .panel { margin-top: var(--s-2); }
+.deck-check-detail > details > .analysis-detail { margin-inline-start: var(--s-3); }
 .deck-section .sub { color: var(--ink-2); font-size: var(--fs-sm); }
 .deck-section > h3 { margin-top: var(--s-4); }
 .deck-section-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: var(--s-2); margin-bottom: var(--s-3); }
@@ -375,7 +382,9 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .commander-brackets dt { color: var(--ink-2); font-size: var(--fs-sm); }
 .commander-brackets dd { margin: 0; font-weight: var(--fw-semibold); }
 .commander-brackets dd p { margin: 0; font-weight: var(--fw-regular); }
-.commander-night h3 { margin-top: 0; }
+.commander-brackets dd .status { margin-top: var(--s-1); white-space: normal; }
+.commander-effect-counts { display: block; font-weight: var(--fw-regular); }
+.commander-readiness :is(#commander-effects, #h-commander) { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .commander-night-rules { white-space: pre-wrap; overflow-wrap: anywhere; }
 .commander-night-comparison { font-weight: var(--fw-semibold); }
 
@@ -392,6 +401,11 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .deck-cards .card-row .name, .held-card-list .card-row .name { overflow-wrap: anywhere; }
 .deck-cards .card-row .status, .held-card-list .status { max-width: 100%; white-space: normal; }
 .deck-cards .card-row { grid-template-columns: 48px 1.3em minmax(0, 1fr) auto; column-gap: var(--s-2); }
+@media (max-width: 599px) {
+  .deck-cards .card-row { grid-template-columns: 48px 1.3em minmax(0, 1fr); row-gap: 2px; }
+  .deck-cards .card-row > .cost { grid-column: 3; justify-content: start; }
+  .deck-cards .card-row > :is(.thumb, .thumb-missing, .qty) { align-self: start; }
+}
 .held-card-list .card-row { grid-template-columns: 48px minmax(0, 1fr) auto; }
 :is(.deck-cards, .held-card-list) .card-row :is(.thumb, .thumb-missing) { width: 48px; height: 48px; }
 /* The name gets the full width beside the art, even at enlarged text. Put the quantity on the art,
@@ -460,6 +474,7 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .bracket-cut-row > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .bracket-cut-check { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); }
 .bracket-cut-check input { width: 18px; height: 18px; }
+.bracket-fix-replacements .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* Whether owned dice and counters cover a need (E7-S24). */
 .token-counter .dice-cover { margin-left: var(--s-1); }
 

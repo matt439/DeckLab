@@ -34,7 +34,6 @@ MAX_DECK_ID = 200                   # api/library.check_deck_id's
 MAX_SPACE = 40                      # api/collection.space_param's
 SCRATCH = ""                        # a new deck's source when it copies no deck
 MAX_REVISION = 2 ** 53 - 1          # the page reads it as a JavaScript number
-REQUIRED = ("lists", "fields", "base")      # editor-drafts.js readDraft's test of a draft
 
 CHANGED = ("This draft was saved or discarded on another device since this one read it. "
            "Nothing was changed: look at it again first.")
@@ -92,13 +91,24 @@ def device(value):
     return value.strip()
 
 
+def _deck_content(value):
+    """The editor resumes or rebases against these section arrays and field objects."""
+    if not isinstance(value, dict) or not isinstance(value.get("fields"), dict):
+        return False
+    lists = value.get("lists")
+    return isinstance(lists, dict) and all(
+        isinstance(lines, list) and all(isinstance(line, dict) for line in lines)
+        for lines in lists.values()
+    )
+
+
 def content(value):
     """The draft as saved (a JSON round trip of it), or None for a discard; Invalid when it
     isn't the editor's draft object or is too big."""
     if value is None:
         return None
-    if not isinstance(value, dict) or value.get("v") != 1 \
-            or any(not isinstance(value.get(name), dict) for name in REQUIRED):
+    if not _deck_content(value) or value.get("v") != 1 or isinstance(value.get("v"), bool) \
+            or not _deck_content(value.get("base")):
         raise Invalid(BAD_CONTENT)
     try:
         text = json.dumps(value, ensure_ascii=False, allow_nan=False, separators=(",", ":"))

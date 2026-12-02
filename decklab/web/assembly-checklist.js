@@ -1,6 +1,8 @@
 /* One packing checklist per collector. Only the freshly computed plan supplies physical tasks. */
 "use strict";
 
+const packChecklistWrites = new Map();
+
 function packChecklistWritable(view) {
   return canPackCollection(view.space) && !view.checklist?.conflict && !view.checklist?.review;
 }
@@ -15,7 +17,7 @@ function packChecklistSession(record) {
 }
 
 /** A resume always goes through a new preview. Discard old physical choices if anything changed. */
-function packAcceptChecklistPlan(view, data) {
+function packAcceptChecklistPlan(view, data, previousPlanKey = view.data?.plan_key) {
   const session = view.checklist;
   if (!session) return;
   const saved = session.resume;
@@ -34,7 +36,7 @@ function packAcceptChecklistPlan(view, data) {
       view.boxPrintings[deck.id] = chosen;
     }
     session.resumed = true;
-  } else if (saved || (data.plan_key && view.data?.plan_key && data.plan_key !== view.data.plan_key
+  } else if (saved || (data.plan_key && previousPlanKey && data.plan_key !== previousPlanKey
       && session.recipe === JSON.stringify(view.selected.map(packSelectedChoice)))) {
     view.restoredTicks = [];
     view.buildKit = {};
@@ -66,13 +68,23 @@ function packSaveChecklist(view, clear = false) {
   s.queued = { checklist, serial: p.serial };
   s.resumed = false;
   // One writer per page coalesces rapid edits. A second device must use the revision it read.
-  if (!s.busy) s.savingPromise = packFlushChecklist(view);
-  return s.savingPromise;
+  return packFlushChecklist(view);
 }
 
-async function packFlushChecklist(view) {
+function packFlushChecklist(view) {
+  const s = view.checklist;
+  if (s.busy) return s.savingPromise;
+  if (s.conflict || !s.queued || view.profile !== state.profile?.id || !canPackCollection(view.space)) return;
+  const key = JSON.stringify([view.profile, view.space]);
+  const saving = s.savingPromise = packWriteChecklistQueue(view);
+  packChecklistWrites.set(key, saving);
+  const settled = () => { if (packChecklistWrites.get(key) === saving) packChecklistWrites.delete(key); };
+  saving.then(settled, settled);
+  return saving;
+}
+
+async function packWriteChecklistQueue(view) {
   const s = view.checklist, p = view.progress;
-  if (s.busy || s.conflict || !s.queued || view.profile !== state.profile?.id || !canPackCollection(view.space)) return;
   s.busy = p.busy = true;
   p.error = null;
   if (assemblyActive(view)) packProgress(view);
@@ -113,6 +125,7 @@ function packChecklistNotice(view) {
   const key = JSON.stringify([status, p.error]);
   if (s.notice === key) return;
   s.notice = key;
+  const hadActionFocus = document.activeElement !== node && node.contains(document.activeElement);
   clear(node);
   node.hidden = !status;
   if (!status) return;
@@ -136,4 +149,9 @@ function packChecklistNotice(view) {
     packSaveChecklist(view);
   });
   else if (p.error) action("Retry", () => packFlushChecklist(view));
+  if (hadActionFocus) {
+    const target = node.querySelector("button") || node;
+    if (target === node) node.setAttribute("tabindex", "-1");
+    target.focus({ preventScroll: true });
+  }
 }

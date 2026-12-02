@@ -567,13 +567,29 @@ def status_sha256():
     return product_kit.status_sha256(inv) if inv.status.exists else None
 
 
+def _deck_sections(summary, warnings):
+    holder_id = summary["id"]
+    if summary.get("error"):
+        raise decks.DeckFileError(summary["error"])
+    if summary.get("status") != "built":
+        return decks.load_deck(holder_id, "target")
+    from decklab.lib.decks import assembled
+    stored = inventory.current().deck(holder_id)
+    if stored is not None:
+        parsed = decks.parsed_stored(stored, own_copy=False)
+        if snapshot := assembled.get(parsed):
+            return snapshot["sections"]
+    return decks.load_deck(holder_id, pool._built_version(summary, warnings))
+
+
 def _scan(warnings):
     """(holders, strays): every holder as {holder, title, kind: "deck" |
     "product", status (a deck's: "building" or "built"), owner (collection id), sleeves, deck_box, sections}, and the accessory
     values written where nothing holds them, as (where, field, value). A
     built deck's sections are its built version (or Assembled snapshot), a
-    building deck's its Planned list, every section; every building deck is
-    listed, kit or not. Strays are a deck that isn't built or being built (an
+    building deck's its Planned list, every section; every readable building
+    deck is listed, kit or not. Known kit remains held when sections can't be
+    read (sections is None). Strays are a deck that isn't built or being built (an
     idea; where: its id), or a product status that isn't owned and intact
     (where: "Product <stem>"). Problems reading
     them go in warnings. Reads one inventory snapshot (the request's or
@@ -596,27 +612,14 @@ def _scan(warnings):
         # A deck being built holds kit only once some is chosen: one without any is listed (so a
         # picker can offer it) but never makes a reading problem of its own.
         quiet = status != "built" and not any(values.values())
-        if summary.get("error"):
-            if not quiet:
-                warnings.append(f"{inventory_paths.place(summary['source'])} can't be read: {summary['error']}")
-            continue
         try:
-            if status == "built":
-                from decklab.lib.decks import assembled
-                stored = inventory.current().deck(summary["id"])
-                parsed = (decks.parse_deck(stored.data, stored.slug, stored.kind, space=stored.space)
-                          if stored else None)
-                if parsed is not None and assembled.get(parsed):
-                    sections = assembled.sections(parsed)
-                else:
-                    version = pool._built_version(summary, warnings)
-                    sections = decks.load_deck(summary["id"], version)
-            else:
-                sections = decks.load_deck(summary["id"], "target")     # being built: its Planned list
+            sections = _deck_sections(summary, warnings)
         except (decks.DeckNotFound, decks.DeckFileError, OSError) as e:
             if not quiet:
                 warnings.append(f"{inventory_paths.place(summary['source'])} can't be read: {e}")
-            continue
+            if not any(values.values()):
+                continue
+            sections = None
         found.append({"holder": summary["id"], "title": summary["title"], "kind": "deck", "status": status,
                       "owner": deck_owner(summary.get("space")), **values,
                       "sections": sections})
@@ -641,13 +644,14 @@ def _scan(warnings):
 def _usage(found, inv):
     out = {}
     for h in found:
+        need = None if h["sections"] is None else sleeve_need(h["sections"])
         for f in HOLDER_FIELDS:
             value = " ".join(h[f].split())
             if value:
                 state, _ = _state(value, f, inv)
                 out.setdefault(value, []).append({
                     "holder": h["holder"], "title": h["title"], "kind": h["kind"], "owner": h["owner"], "field": f,
-                    "need": sleeve_need(h["sections"]), "value": value, "state": state})
+                    "need": need, "value": value, "state": state})
     return out
 
 
@@ -658,7 +662,7 @@ def holders(inv=None, warnings=None):
     their decks; holder "product/<stem>"). A linked value is its id, so
     holders(inv)[row_id] (see used_by) lists who uses a row; free text is
     keyed as written, with runs of spaces made one. need is sleeve_need() of
-    the holder's list. Everything is read once per call."""
+    the holder's list, or None if that list can't be read. Everything is read once per call."""
     inv = read() if inv is None else inv
     warnings = [] if warnings is None else warnings
     found, _ = _scan(warnings)
@@ -720,22 +724,10 @@ def _own(holder_id, warnings):
     summary = decks.find_summary(holder_id)
     if summary is None:
         raise decks.DeckNotFound(f"no deck {holder_id!r}")
-    built = summary.get("status") == "built"
     can_hold = summary.get("status") in decks.HOLDER_STATUSES
     values = {"sleeves": summary.get("sleeves") or "", "deck_box": summary.get("deck_box") or ""}
-    sections = None
-    if built:
-        from decklab.lib.decks import assembled
-        stored = inventory.current().deck(holder_id)
-        if stored is not None:
-            parsed = decks.parse_deck(stored.data, stored.slug, stored.kind, space=stored.space)
-            if assembled.get(parsed):
-                sections = assembled.sections(parsed)
-    if sections is None:
-        version = pool._built_version(summary, warnings) if built else "target"
-        sections = decks.load_deck(holder_id, version)
     return (summary["title"], "deck", deck_owner(summary.get("space")), values,
-            sections, can_hold)
+            _deck_sections(summary, warnings), can_hold)
 
 
 def kit(holder_id, sections=None, inv=None, usage=None, *, values=None, owner=None, owners=None,
@@ -911,14 +903,14 @@ def check(root=None):
         if row["kind"] == "sleeves":
             # Several holders may share one design: each is checked against the row's quantity on its own.
             for h in users:
-                if h["need"] > row["quantity"]:
+                if h["need"] is not None and h["need"] > row["quantity"]:
                     problems.append(f"{h['title']} needs {h['need']} sleeves and {label(row)} has {row['quantity']}")
         elif row["kind"] == "deck_box":
             if len(users) > row["quantity"]:
                 problems.append(f"{len(users)} decks use {label(row)} but {row['quantity']} "
                                 f"{'is' if row['quantity'] == 1 else 'are'} recorded")
             for h in users:
-                if row["capacity"] is not None and h["need"] > row["capacity"]:
+                if row["capacity"] is not None and h["need"] is not None and h["need"] > row["capacity"]:
                     problems.append(f"{h['title']} has {h['need']} sleeved cards and {label(row)} "
                                     f"holds {row['capacity']}")
     return problems

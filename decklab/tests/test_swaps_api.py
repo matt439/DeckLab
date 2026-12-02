@@ -8,7 +8,7 @@ Ring. Nothing here writes to a database.
 import json
 from unittest import mock
 
-from decklab.lib import api, permissions
+from decklab.lib import api, cards, inventory, permissions
 from decklab.lib.api import guard
 from decklab.tests.test_api import _write
 from decklab.tests.test_collection_edit import ROLES
@@ -67,6 +67,29 @@ class SwapsTestCase(EditorTestCase):
 
 
 class SuggestTests(SwapsTestCase):
+
+    def test_saved_and_draft_suggestions_require_a_current_collection(self):
+        with mock.patch.object(inventory, "pinned_stale", return_value="Private backing-store detail"):
+            for suggest, request in ((api.swaps.suggest_swaps, SWAP_ID),
+                                     (api.swaps.suggest_draft_swaps, self.body(id=SWAP_ID, list=editor_list(DECK)))):
+                error = self.assertApiError(503, suggest, request, contains="The collection can't be checked")
+                self.assertNotIn("Private backing-store detail", error.message)
+
+    def test_commander_requires_legal_substitutes_but_casual_accepts_any_legality(self):
+        self.write("ghalta", deck_text("Commander\n1 Ghalta, Primal Hunger\nDeck\n2 Sol Ring\n20 Forest",
+                                      title="Ghalta", fmt="Commander"), kind="commander")
+        self.write("swap-test", deck_text("Deck\n2 Sol Ring\n20 Forest"))
+        read_card = cards.card
+        for legality in ("banned", "not_legal", None, "legal"):
+            def card(name):
+                result = read_card(name)
+                return {**result, "commander_legality": legality} if name == "Black Lotus" else result
+
+            with self.subTest(legality=legality), mock.patch.object(cards, "card", side_effect=card):
+                casual = self.entry(api.swaps.suggest_swaps(SWAP_ID), "Sol Ring")
+                commander = self.entry(api.swaps.suggest_swaps("commander/ghalta"), "Sol Ring")
+                self.assertIn("Black Lotus", [c["name"] for c in casual["candidates"]])
+                self.assertEqual("Black Lotus" in [c["name"] for c in commander["candidates"]], legality == "legal")
 
     def test_free_copies_here_and_on_the_way(self):
         answer = api.swaps.suggest_swaps(SWAP_ID)

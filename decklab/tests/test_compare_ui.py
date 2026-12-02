@@ -228,6 +228,19 @@ class CompareUiTests(unittest.TestCase):
           assert(main.querySelector('.compare-shared').textContent.includes('No card is in both lists'));
         """)
 
+    def test_unconfirmed_shared_counts_keep_reference_figures_without_a_readiness_claim(self):
+        self.run_js("""
+          answers = {'/api/compare/shared?': {together: true, counts: true, counts_confirmed: false,
+              warnings: ['Some box reservations need checking.'], cards: [{name: 'Elf', a: 4, b: 2, need: 6, on_the_way: 1, free: 3, short: 3}]},
+            '/api/deck?id=casual%2Ftest&': deckA(), '/api/deck?id=casual%2Fburn&': deckB()};
+          await show('#/compare?a=casual%2Ftest&b=casual%2Fburn');
+          const part = main.querySelector('.compare-shared');
+          same(part.querySelector('thead').querySelectorAll('th').map(th => th.textContent), ['Card', 'Test Deck', 'Burn', 'Estimated free']);
+          assert.equal(part.querySelector('.compare-verdict'), null);
+          assert(part.textContent.includes('Some box reservations need checking.'));
+          same(rows('Cards both lists use'), [['Elf', '4', '2', '2 of 6 1 recorded incoming']]);
+        """)
+
     def test_the_cards_both_use_can_be_fetched_again(self):
         self.run_js("""
           answers = {'/api/compare/shared?': new ApiError(503, 'The database is not reachable.'),

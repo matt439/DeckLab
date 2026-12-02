@@ -80,6 +80,7 @@ class WatchlistMixedApiTests(WatchlistMixedFixture, WatchlistRowsApiFixture):
                 "row_change_ids": [item["row_change_id"] for item in plan["rows"]], "undo_reason": "Not wanted",
                 "restored_watch_row_ids": [7], "removed_watch_row_ids": [100], "added_watch_row_ids": [FRESH]}
         for change in ({"added_watch_row_ids": [200]}, {"added_watch_row_ids": [1]}, {"added_watch_row_ids": []},
+                       {"added_watch_row_ids": [[FRESH]]},
                        {"removed_watch_row_ids": []}, {"restored_watch_row_ids": [8]}, {"undo_reason": "Other"}, {"row_count": 2}):
             with self.subTest(change=change):
                 fake = SimpleNamespace(changed={"watchlist.csv": ["add"]}, counts={"edited": 1, "removed_rows": 1, "added_rows": 1, "undo": 1},
@@ -103,7 +104,7 @@ class WatchlistMixedApiTests(WatchlistMixedFixture, WatchlistRowsApiFixture):
         plan = api._review(fixture.CHANGE_ID, guard.viewer())
         self.assertEqual(set(queue_api.project(plan)), PACKET)
         mutations = (lambda p: p.update(kind="tokens"), lambda p: p.update(space="user2"), lambda p: p.update(row_count=4),
-                     lambda p: p.update(label="Changes to 3 rows"), lambda p: p.update(expect="x"), lambda p: p.update(rows=[]),
+                     lambda p: p.update(label="Changes to 3 rows"), lambda p: p.update(expect="x" * 64), lambda p: p.update(rows=[]),
                      lambda p: p.pop("reason_required"), lambda p: p["counts"].update(added=0),
                      lambda p: p.update(counts={"updated": 3, "added": 0, "removed": 0}),
                      lambda p: p["rows"].reverse(), lambda p: p["rows"][1].update(watch_row_id=7),

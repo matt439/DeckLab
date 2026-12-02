@@ -146,6 +146,12 @@ function rcptTitle(c, data) {
   return c.id !== c.kind && c.kind !== "product" ? `${text} · part ${c.id}` : text;
 }
 
+function rcptSettledParts(data) {
+  const done = data.components.filter(c => c.status !== "pending");
+  return done.length ? el("p", { class: "sub rcpt-done", text: `Already dealt with: ${done.map(c =>
+    `${rcptTitle(c, data)} (${c.status}${c.received_on ? ` ${rcptDate(c.received_on)}` : ""})`).join(", ")}.` }) : null;
+}
+
 function drawReceipt(data, token) {
   const view = { token, profile: state.profile.id, data, busy: false, seq: 0, preview: null, comps: [],
     filter: "all", layout: local.get("receiptLayout") === "list" ? "list" : "pictures", cleanOnTick: true,
@@ -156,7 +162,10 @@ function drawReceipt(data, token) {
   const pending = data.components.filter((c) => c.status === "pending");
   add(view.root, [rcptHead(data, null, view)]);
   if (!pending.length) {
-    view.root.append(el("div", { class: "empty" }, el("p", { text: "Everything in this order has arrived." }),
+    const allReceived = data.components.length && data.components.every(c => c.status === "received");
+    view.root.append(el("div", { class: "empty" }, el("p", { text: allReceived
+      ? "Everything in this order has arrived." : "No parts of this order are waiting for delivery." }),
+      allReceived ? null : rcptSettledParts(data),
       el("a", { class: "btn btn-primary", href: "#/shopping?view=orders", text: "Back to orders & deliveries" })));
     $("#main").append(view.root);
     return view;
@@ -170,13 +179,10 @@ function drawReceipt(data, token) {
     comp.selected = pending.length === 1;
     view.comps.push(comp);
   }
-  view.board = el("div", { class: "rcpt-board" });
+  view.parts = el("div", { class: "rcpt-parts" });
+  view.board = el("div", { class: "rcpt-board" }, view.everythingBar, view.parts);
   rcptBuildLayout(view);
-  const done = data.components.filter((c) => c.status !== "pending");
-  if (done.length) {
-    view.root.append(el("p", { class: "sub rcpt-done", text: `Already dealt with: ${done.map((c) =>
-      `${rcptTitle(c, data)} (${c.status}${c.received_on ? ` ${rcptDate(c.received_on)}` : ""})`).join(", ")}.` }));
-  }
+  add(view.root, [rcptSettledParts(data)]);
   view.message = el("div", { class: "rcpt-message", role: "status", "aria-live": "polite" });
   view.root.append(view.message);
   rcptBuildBar(view);
@@ -202,11 +208,8 @@ function rcptMakeComp(view, c, index) {
 
 function rcptDrawBoard(view) {
   const checkFocus = new Map(view.comps.map(comp => [comp, rcptParkCheckControls(comp)]));
-  clear(view.board);
-  // A single card/token part shares its tools with the delivery shortcut. Mixed orders and products
-  // keep the shortcut outside every part, including those not yet selected as arrived.
-  if (view.comps.length !== 1 || view.comps[0].kind === "product") view.board.append(view.everythingBar);
-  for (const comp of view.comps) view.board.append(rcptSection(view, comp));
+  clear(view.parts);
+  for (const comp of view.comps) view.parts.append(rcptSection(view, comp));
   for (const comp of view.comps) rcptPlaceCheckControls(view, comp, checkFocus.get(comp));
 }
 
@@ -216,7 +219,7 @@ function rcptSection(view, comp) {
   // A part that hasn't arrived still shows its cards (dimmed, without ticks or tools), so the choice can be
   // made by looking at what each part holds.
   const arrived = several ? el("label", { class: "choice rcpt-arrived" },
-    el("input", { type: "checkbox", checked: comp.selected || null, onchange: (e) => {
+    el("input", { type: "checkbox", checked: comp.selected || null, "aria-describedby": id, onchange: (e) => {
       if (!receiptEditable(view)) return;
       comp.selected = e.currentTarget.checked; rcptMarkSelected(comp);
       if (comp.kind !== "product") rcptDrawGrid(view, comp);
@@ -241,9 +244,9 @@ function rcptSection(view, comp) {
     rcptProductGrid(view, comp, true);
     return comp.section;
   }
-  comp.body.append(el("details", { class: "rcpt-checking-help" }, el("summary", { text: "Checking help" }),
-    el("p", { class: "sub", text: "Tick the cards that arrived; the rest stay on the way. Split a tile if only some copies came." }),
-    comp.kind === "cards" ? el("p", { class: "sub", text: "Set condition and language on each card as you check it, or use Tools to fill in the blanks. Unknown details may stay blank." }) : null));
+  comp.body.append(el("p", {class: "sub rcpt-check-guide", text: comp.rows.some(row => rcptQty(row) > 1)
+    ? "Tick the cards that arrived. If only some copies of a card came, inspect it and choose Split copies."
+    : "Tick the cards that arrived. The rest stay on the way."}));
   comp.body.append(rcptPartActions(view, comp));
   if (comp.checks.length) comp.body.append(rcptChecksCard(view, comp));
   comp.body.append(rcptToolbar(view, comp));
@@ -287,8 +290,7 @@ function rcptChecksCard(view, comp) {
   return comp.checkPanel;
 }
 
-/** Filters get the board width; utilities stay together below them. A single card/token part also holds
- * the one delivery shortcut here. On a phone Tools opens layout and per-part bulk tools in a sheet. */
+/** Filters get the board width. On a phone Tools opens layout and per-part bulk tools in a sheet. */
 function rcptToolbar(view, comp) {
   const words = (wide, narrow) => [el("span", { class: "rcpt-wide", text: wide }), el("span", { class: "rcpt-narrow", text: narrow })];
   comp.filterButtons = [["all", "All", "All"], ["todo", "Not checked", "To do"],
@@ -303,7 +305,6 @@ function rcptToolbar(view, comp) {
       el("div", { class: "segmented segmented-quiet rcpt-filters", role: "group", "aria-label": "Show" }, comp.filterButtons),
       el("div", { class: "segmented rcpt-layout", role: "group", "aria-label": "Layout" }, comp.layoutButtons)),
     el("div", { class: "rcpt-toolbar-row rcpt-toolbar-utilities" },
-      view.comps.length === 1 ? view.everythingBar : null,
       el("button", { type: "button", class: "btn rcpt-tools-button", "aria-haspopup": "dialog", text: "Tools",
         onclick: () => rcptToolsSheet(view, comp) })),
     el("div", { class: "rcpt-toolbar-row rcpt-tools" }, tools.nodes));
@@ -404,7 +405,11 @@ function rcptEmptyState(view, comp) {
   const none = el("div", { class: "empty rcpt-none" },
     el("p", { text: view.filter === "todo" ? "Everything here is checked."
       : view.filter === "ticked" ? "Nothing here is checked yet." : "Nothing here needs attention." }),
-    el("button", { type: "button", class: "btn", text: "Show all", onclick: () => rcptSetFilter(view, "all") }));
+    el("button", { type: "button", class: "btn", text: "Show all", onclick: () => {
+      rcptSetFilter(view, "all");
+      const target = comp.selected ? comp.filterButtons[0] : comp.section.querySelector(".rcpt-arrived")?.querySelector("input");
+      target?.focus();
+    } }));
   comp.grid.append(none);
   return none;
 }
@@ -434,22 +439,29 @@ function rcptPicture(comp, row) {
   return comp.pictures ? comp.pictures[row.orig] || null : null;
 }
 
-/** A token row's pictures, worked out from the order's: each face named as the order named one of its faces
- * shows that face's picture (so Swap swaps them, and Back is blank drops the back's). A face renamed to
- * something else has no picture ("face changed"); a set or number changed keeps the ordered printing's
- * picture, marked as such ("printing changed"). */
+/** A token row's pictures come from the order. Distinguish same-name faces by their numbers and use each
+ * picture once. Qualify either side when its name or printing changes. */
 function rcptTokenPicture(comp, row) {
   const base = comp.pictures ? comp.pictures[row.orig] || null : null;
   if (!base) return null;
   const was = comp.c.rows[row.orig] || {}, v = row.values;
-  const face = (name) => (name && name === was.front ? [base.img || null, base.img_small || null, was.front_collector_number || ""]
-    : name && name === was.back ? [base.back_img || null, base.back_img_small || null, was.back_collector_number || ""] : null);
-  const front = face(v.front), back = v.back ? face(v.back) : null;
-  const samePrinting = (v.set || "") === (was.set || "") && (!front || (v.front_collector_number || "") === front[2]);
-  const why = !front ? "face changed" : !samePrinting ? "printing changed" : base.why;
-  return { ...base, img: front ? front[0] : null, img_small: front ? front[1] : null,
-    back_img: back ? back[0] : null, back_img_small: back ? back[1] : null,
-    exact: Boolean(base.exact && front && samePrinting), why };
+  const faceNumber = (values, side) => values[`${side}_collector_number`] || "";
+  const ordered = {
+    front: { name: was.front, number: faceNumber(was, "front"), img: base.img, small: base.img_small },
+    back: { name: was.back, number: faceNumber(was, "back"), img: base.back_img, small: base.back_img_small },
+  };
+  const face = (side, opposite, used = null) => {
+    const matching = [ordered[side], ordered[opposite]].filter(pic => v[side] && pic.name === v[side] && pic !== used);
+    return matching.find(pic => pic.number === faceNumber(v, side)) || matching[0] || null;
+  };
+  const front = face("front", "back"), back = face("back", "front", front);
+  const sameFaces = front && (!v.back || back);
+  const samePrinting = (v.set || "") === (was.set || "") && front?.number === faceNumber(v, "front")
+    && (!back || back.number === faceNumber(v, "back"));
+  const why = !sameFaces ? "face changed" : !samePrinting ? "printing changed" : base.why;
+  return { ...base, img: front?.img || null, img_small: front?.small || null,
+    back_img: back?.img || null, back_img_small: back?.small || null,
+    exact: Boolean(base.exact && sameFaces && samePrinting), why };
 }
 
 /** A token row as a card for the tile and the viewer: its front and back pictures as faces. */
@@ -613,7 +625,7 @@ function rcptRefreshTile(view, comp, row) {
 }
 
 
-// ------------------------------------------------------------------ ticks and bulk tools
+// ------------------------------------------------------------------ ticks
 
 /** Ticks or unticks a row. Ticking clears its "check on arrival" notes (when that's on); the sheet can put them
  * back. A change that hides the tile under a filter moves the focus to the next tile's tick, or to the empty
@@ -624,57 +636,18 @@ function rcptTick(view, comp, row, value) {
   row.ticked = value;
   if (value) rcptTidyNotes(view, comp, row);
   rcptRefreshTile(view, comp, row);
-  if (focused) rcptFocusAfterTick(view, comp, row);
+  if (focused) rcptFocusAfterTick(comp, row);
   rcptChanged(view);
 }
 
-function rcptFocusAfterTick(view, comp, row) {
+function rcptFocusAfterTick(comp, row) {
   if (!row.tile.hidden) { const again = row.tile.querySelector(".rcpt-tick"); if (again) again.focus(); return; }
   const at = comp.rows.indexOf(row);
   const visible = (r) => r.tile && !r.tile.hidden;
   const next = comp.rows.slice(at + 1).find(visible) || comp.rows.slice(0, at).reverse().find(visible);
-  const target = next ? next.tile.querySelector(".rcpt-tick") : (rcptEmptyState(view, comp) || comp.grid).querySelector("button");
+  const target = next ? next.tile.querySelector(".rcpt-tick") : comp.grid.querySelector(".rcpt-none")?.querySelector("button");
   if (target) target.focus();
 }
-
-async function rcptTickAll(view, comp) {
-  if (!receiptEditable(view)) return;
-  const left = comp.rows.filter((row) => !row.ticked);
-  if (!left.length) { toast("Everything here is already ticked."); return; }
-  const copies = left.reduce((n, row) => n + rcptQty(row), 0);
-  const noun = comp.kind === "tokens" ? "token card" : "card";
-  const answer = await askReceiptChoice(view, `Tick all ${plural(copies, noun)}?`,
-    [`Only do this once you've checked every ${noun} in your hands against its picture.`],
-    [{ text: "Cancel", value: null }, { text: `Tick all ${copies}`, kind: "primary", value: "yes" }]);
-  if (answer !== "yes" || !receiptEditable(view)) return;
-  for (const row of left) { row.ticked = true; rcptTidyNotes(view, comp, row); }
-  rcptDrawGrid(view, comp);
-  rcptChanged(view);
-}
-
-/** Fills in a condition and language wherever they're blank, with Undo. A ticked card's "not recorded" note
- * goes once both are filled in (and comes back with Undo). */
-function rcptFillBlanks(view, comp, condition, language) {
-  if (!receiptEditable(view)) return;
-  const changed = comp.rows.filter((row) => rcptBlank(comp, row))
-    .map((row) => ({ row, condition: row.values.condition, language: row.values.language, notes: row.values.notes, before: row.before }));
-  if (!changed.length) return;
-  for (const { row } of changed) {
-    if (!row.values.condition) row.values.condition = condition;
-    if (!row.values.language) row.values.language = language;
-    rcptTidyNotes(view, comp, row);
-  }
-  rcptDrawGrid(view, comp); rcptChanged(view);
-  showToast(`${condition} · ${language.toUpperCase()} filled in on ${plural(changed.length, "card")}.`, { undo: () => {
-    if (!receiptEditable(view)) return;
-    for (const item of changed) {
-      Object.assign(item.row.values, { condition: item.condition, language: item.language, notes: item.notes });
-      item.row.before = item.before;
-    }
-    if (receiptActive(view)) { rcptDrawGrid(view, comp); rcptChanged(view); }
-  } });
-}
-
 
 // ------------------------------------------------------------------ the sheet
 
@@ -682,20 +655,21 @@ function rcptFillBlanks(view, comp, condition, language) {
 function rcptOpenSheet(view, comp, row) {
   if (!receiptEditable(view)) return;
   if (view.sheet && !view.sheet.sheet.closed) {
-    view.sheet.comp = comp; view.sheet.row = row; rcptFillSheet(view); return;
+    view.sheet.comp = comp; view.sheet.row = row; rcptFillSheet(view, true); return;
   }
   const sheet = openReceiptSheet(view, { title: "", side: true, onClose: () => {
     const was = view.sheet; view.sheet = null;
     if (was && was.row.tile) {
-      if (was.row.tile.hidden) rcptFocusAfterTick(view, was.comp, was.row);
+      if (was.row.tile.hidden) rcptFocusAfterTick(was.comp, was.row);
       else if (was.row.open) was.row.open.focus();
     }
   } });
+  sheet.heading.setAttribute("tabindex", "-1");
   view.sheet = { sheet, comp, row };
-  rcptFillSheet(view);
+  rcptFillSheet(view, true);
 }
 
-function rcptFillSheet(view) {
+function rcptFillSheet(view, focusHeading = false) {
   const { sheet, comp, row } = view.sheet;
   rcptSelectRow(view, comp, row);
   const v = row.values;
@@ -703,8 +677,8 @@ function rcptFillSheet(view) {
   const body = clear(sheet.body);
   add(body, [rcptSheetPicture(view, comp, row),
     rcptRowCheckStrip(comp, row),
-    comp.kind === "tokens" ? rcptTokenFields(view, comp, row) : rcptCardFields(view, comp, row),
-    rcptCopies(view, comp, row)]);
+    rcptCopies(view, comp, row),
+    comp.kind === "tokens" ? rcptTokenFields(view, comp, row) : rcptCardFields(view, comp, row)]);
   const decks = rcptDecks(comp, row);
   if (decks.length) {
     body.append(el("h3", { text: "Decks with this card" }), el("ul", { class: "rcpt-decks" }, decks.map((d) =>
@@ -719,13 +693,13 @@ function rcptFillSheet(view) {
       if (!row.ticked) rcptTick(view, comp, row, true);
       sheet.close();
     } },
-    next ? { text: "Next card →", onclick: () => { view.sheet.row = next; rcptFillSheet(view); } } : null,
+    next ? { text: "Next card →", onclick: () => rcptStepSheet(view, 1) } : null,
   ]);
+  if (focusHeading) sheet.heading.focus();
 }
 
-/** The sheet's large picture: a tap opens the viewer over the grid's cards at this one; a sideways swipe moves to
- * the next or previous card on a phone. */
-function rcptSheetPicture(view, comp, row) {
+/** Refresh the preview without replacing the navigation controls when a token name commits on blur. */
+function rcptUpdateSheetPicture(button, comp, row) {
   const card = rcptCard(comp, row);
   const src = card && (card.img || card.img_small);
   const name = comp.kind === "tokens" ? row.values.front : row.values.name;
@@ -733,10 +707,20 @@ function rcptSheetPicture(view, comp, row) {
   const pic = src ? el("img", { src, alt: "", width: 244, height: 340, decoding: "async",
     onerror: (e) => e.currentTarget.replaceWith(el("span", { class: "rcpt-sheet-text", text: name })) })
     : el("span", { class: "rcpt-sheet-text", text: name });
+  button.disabled = !card;
+  button.setAttribute("aria-label", card ? `Show ${name} larger, with its rules text` : name);
+  clear(button).append(pic);
+}
+
+/** The sheet's large picture: a tap opens the viewer over the grid's cards at this one; a sideways swipe moves to
+ * the next or previous card on a phone. */
+function rcptSheetPicture(view, comp, row) {
   let drag = null, swiped = false;
-  const button = el("button", { type: "button", class: "rcpt-sheet-pic", disabled: card ? null : true,
-    "aria-label": card ? `Show ${name} larger, with its rules text` : name,
-    onclick: (e) => { if (swiped) { swiped = false; return; } rcptZoom(view, comp, row, e.currentTarget, card); } }, pic);
+  const button = el("button", { type: "button", class: "rcpt-sheet-pic", onclick: (e) => {
+    if (swiped) { swiped = false; return; }
+    rcptZoom(view, comp, row, e.currentTarget, rcptCard(comp, row));
+  } });
+  rcptUpdateSheetPicture(button, comp, row);
   const visible = comp.rows.filter((r) => rcptShown(view, comp, r) || r === row);
   const at = visible.indexOf(row);
   const top = el("div", { class: "rcpt-sheet-top", onpointerdown: (e) => {
@@ -780,7 +764,7 @@ function rcptStepSheet(view, dir) {
   const { comp, row } = view.sheet;
   const visible = comp.rows.filter((r) => rcptShown(view, comp, r) || r === row);
   const next = visible[visible.indexOf(row) + dir];
-  if (next) { view.sheet.row = next; rcptFillSheet(view); }
+  if (next) { view.sheet.row = next; rcptFillSheet(view, true); }
 }
 
 /** The viewer over this grid's cards, from this row's (one card when the grid has no group). */
@@ -817,20 +801,16 @@ function rcptCardFields(view, comp, row) {
     el("button", { type: "button", class: "btn", text: "Different printing…", onclick: async () => {
       if (!receiptEditable(view)) return;
       let picker;
-      const chosen = await pickPrinting(v.name, { current: { set: v.set, number: v.collector_number, finish: v.finish },
+      const chosen = await pickPrinting(v.name, { exact: true, current: { set: v.set, number: v.collector_number, finish: v.finish },
         title: `${frontName(v.name)}: which printing arrived?`, onOpen: sheet => { picker = sheet; receiptSheets.add(sheet); } });
       receiptSheets.delete(picker);
-      if (!chosen || !chosen.set || !receiptEditable(view)) return;
+      if (!chosen?.set || !receiptEditable(view) || view.sheet?.row !== row) return;
       const base = pic && pic.card ? pic.card : { name: v.name, mana_cost: "", type_line: "", oracle_text: "" };
       row.pic = { card: rcptWithPicture(base, chosen), exact: true, why: null, set_name: chosen.set_name || chosen.set.toUpperCase(),
-        finishes: null };
+        finishes: chosen.finish_choices || null };
       update({ set: chosen.set, collector_number: chosen.number, finish: chosen.finish || "nonfoil" });
-      rcptFinishes(view, v.name, chosen.set, chosen.number).then((found) => {
-        if (!row.pic || !found || !receiptActive(view)) return;
-        row.pic.finishes = found; rcptSaveDraft(view);
-        if (view.sheet && view.sheet.row === row) rcptFillSheet(view);
-      });
-      if (view.sheet && view.sheet.row === row) rcptFillSheet(view);
+      rcptFillSheet(view);
+      view.sheet.sheet.body.querySelector(".rcpt-printing")?.querySelector("button")?.focus();
     } }));
   const finishes = (pic && pic.finishes && pic.finishes.length ? pic.finishes : [v.finish || "nonfoil"]);
   const finish = finishes.length > 1
@@ -866,26 +846,27 @@ function rcptLookupPrinting(view, name, set, number) {
     .filter((p) => p.set === set && p.number === number) : []);
 }
 
-/** The finishes a printing has ([] when it can't be told). */
-function rcptFinishes(view, name, set, number) {
-  return rcptLookupPrinting(view, name, set, number).then((found) => found.map((p) => p.finish));
-}
-
 /** The notes, with a way to clear the "check on arrival" parts or put them back. */
-function rcptNotesField(view, comp, row) {
+function rcptNotesField(view, comp, row, onEdit = null) {
   const v = row.values;
+  const editing = () => receiptEditable(view) && view.sheet?.row === row;
   const area = el("textarea", { "aria-label": "Notes", maxlength: 2000, rows: 3,
-    oninput: (e) => { if (!receiptEditable(view)) return; v.notes = e.currentTarget.value; rcptRowChanged(view, comp, row); } });
+    oninput: (e) => {
+      if (!editing()) return;
+      v.notes = e.currentTarget.value; rcptRowChanged(view, comp, row); onEdit?.();
+    } });
   area.value = v.notes || "";
   const clean = rcptCleanNotes(v.notes, comp.kind, v);
   const tool = clean.removed
     ? el("button", { type: "button", class: "btn btn-quiet", text: "Remove the “check on arrival” note", onclick: () => {
-      if (!receiptEditable(view)) return;
-      row.before = v.notes; v.notes = clean.notes; rcptRowChanged(view, comp, row); rcptFillSheet(view);
+      if (!editing()) return;
+      const current = rcptCleanNotes(v.notes, comp.kind, v);
+      if (!current.removed) return;
+      row.before = v.notes; v.notes = current.notes; rcptRowChanged(view, comp, row); rcptFillSheet(view);
     } })
     : row.before && row.before !== v.notes
       ? el("button", { type: "button", class: "btn btn-quiet", text: "Put the note back", onclick: () => {
-        if (!receiptEditable(view)) return;
+        if (!editing()) return;
         v.notes = row.before; row.before = null; rcptRowChanged(view, comp, row); rcptFillSheet(view);
       } }) : null;
   return [rcptField("Notes", area), tool];
@@ -894,57 +875,85 @@ function rcptNotesField(view, comp, row) {
 /** A token row's fields: its faces (with Swap), Back is blank, its printing and details, and notes. */
 function rcptTokenFields(view, comp, row) {
   const v = row.values;
+  const editing = () => receiptEditable(view) && view.sheet?.row === row;
   const listId = `rcpt-faces-${comp.index}`;
   const names = view.data.face_names || [];
   const datalist = names.length && !document.getElementById(listId)
     ? el("datalist", { id: listId }, names.map((name) => el("option", { value: name }))) : null;
+  const notes = rcptNotesField(view, comp, row, refreshFaces);
+  const warning = el("p", { class: "note note-warn" });
+  const fixes = { front: el("div", {}), back: el("div", {}) };
   const face = (key, label) => {
     const input = el("input", { type: "text", "aria-label": label, list: names.length ? listId : null, maxlength: 200,
       onchange: (e) => {
-        if (!receiptEditable(view)) return;
-        const value = e.currentTarget.value.trim();
-        const changes = { [key]: value };
-        if (key === "back" && value) {
-          changes.notes = rcptNotesWithout(v.notes, (p) => RCPT_UNVERIFIED.test(p) || p.toLowerCase() === RCPT_SINGLE);
+        if (!editing()) return;
+        const value = e.currentTarget.value = e.currentTarget.value.trim();
+        if (value === v[key]) return;
+        v[key] = value;
+        if (key === "back" && value && (!names.length || names.includes(value))) {
+          v.notes = rcptConfirmedBackNotes(v);
+          notes[0].querySelector("textarea").value = v.notes;
+          if (notes[1] && !row.before && !rcptCleanNotes(v.notes, comp.kind, v).removed) notes[1].hidden = true;
         }
-        Object.assign(v, changes);        // the pictures follow the names (rcptTokenPicture)
-        rcptRowChanged(view, comp, row); rcptFillSheet(view);
+        rcptRowChanged(view, comp, row);
+        refreshFaces();
+        const { sheet } = view.sheet;
+        sheet.heading.textContent = v.back ? `${v.front} // ${v.back}` : v.front;
+        rcptUpdateSheetPicture(sheet.body.querySelector(".rcpt-sheet-pic"), comp, row);
       } });
     input.value = v[key] || "";
     return input;
   };
-  const single = !v.back && (v.notes || "").toLowerCase().includes(RCPT_SINGLE);
-  const blank = el("label", { class: "choice rcpt-blank" }, el("input", { type: "checkbox", checked: single || null,
+  const backBlank = el("input", { type: "checkbox",
     onchange: (e) => {
-      if (!receiptEditable(view)) return;
+      if (!editing()) return;
       if (e.currentTarget.checked) rcptMarkSingleSided(v);     // the same answer as receipt-bulk.js's
       else {
         v.notes = rcptNotesWithout(v.notes, (p) => p.toLowerCase() === RCPT_SINGLE);
       }
-      rcptRowChanged(view, comp, row); rcptFillSheet(view);
-    } }), el("span", { text: "Back is blank (a single-sided card)" }));
-  const swap = el("button", { type: "button", class: "btn", text: "Swap front and back", disabled: v.back ? null : true,
+      rcptRowChanged(view, comp, row); rcptFillSheet(view, true);
+    } });
+  const blank = el("label", { class: "choice rcpt-blank" }, backBlank, el("span", { text: "Back is blank (a single-sided card)" }));
+  const swap = el("button", { type: "button", class: "btn", text: "Swap front and back",
     onclick: () => {
-      if (!receiptEditable(view)) return;
+      if (!editing() || !v.back) return;
       Object.assign(v, { front: v.back, back: v.front, front_collector_number: v.back_collector_number,
         back_collector_number: v.front_collector_number, front_details: v.back_details, back_details: v.front_details });
-      rcptRowChanged(view, comp, row); rcptFillSheet(view);
+      rcptRowChanged(view, comp, row); rcptFillSheet(view, true);
     } });
+  const confirm = el("button", { type: "button", class: "btn", text: "Confirm this back", onclick: () => {
+    if (!editing() || confirm.hidden) return;
+    v.notes = rcptConfirmedBackNotes(v);
+    rcptRowChanged(view, comp, row); rcptFillSheet(view, true);
+  } });
+  const backName = rcptField("Back: token name", face("back", "Back token name"), "Leave it empty only for a single-sided card.");
+  function refreshFaces() {
+    const open = rcptBackOpen(row);
+    warning.hidden = !open;
+    warning.textContent = !open ? "" : v.back ? "Check the back really is this card, or change it."
+      : "Is the back blank, or another token? Say which below.";
+    backName.querySelector("span").textContent = open && v.back ? "Back is really (token name)" : "Back: token name";
+    backName.querySelector(".field-hint").hidden = Boolean(v.back);
+    swap.disabled = !v.back;
+    confirm.hidden = !open || !v.back || (names.length > 0 && !names.includes(v.back));
+    backBlank.checked = !v.back && !open;
+    for (const side of ["front", "back"]) add(clear(fixes[side]), [rcptNameFix(view, comp, row, side, names)]);
+  }
   const text = (key, label, extra = {}, hint = null) => {
     const input = el("input", { type: "text", "aria-label": label, maxlength: 200, ...extra,
-      oninput: (e) => { if (!receiptEditable(view)) return; v[key] = e.currentTarget.value; rcptRowChanged(view, comp, row); } });
+      oninput: (e) => { if (!editing()) return; v[key] = e.currentTarget.value; rcptRowChanged(view, comp, row); } });
     input.value = v[key] || "";
     return rcptField(label, input, hint);
   };
   // Details, with the "Read as" line under them: typing redraws only that line, so the field keeps its focus.
   const details = (key, label) => {
     const reading = tokReadingLine((fixed) => {
-      if (!receiptEditable(view)) return;
-      v[key] = fixed; rcptRowChanged(view, comp, row); rcptFillSheet(view);
+      if (!editing()) return;
+      v[key] = fixed; rcptRowChanged(view, comp, row); rcptFillSheet(view, true);
     }, view.data.keywords || undefined, names);
     const input = el("input", { type: "text", "aria-label": label, maxlength: 200, placeholder: "e.g. 4/4; white; flying",
       oninput: (e) => {
-        if (!receiptEditable(view)) return;
+        if (!editing()) return;
         v[key] = e.currentTarget.value; rcptRowChanged(view, comp, row); reading.refresh(v[key]);
       } });
     input.value = v[key] || "";
@@ -953,22 +962,23 @@ function rcptTokenFields(view, comp, row) {
     field.append(reading);
     return field;
   };
-  const open = rcptBackOpen(row);
-  return [datalist,
-    open ? el("p", { class: "note note-warn", text: v.back ? "Check the back really is this card, or change it." : "Is the back blank, or another token? Say which below." }) : null,
-    rcptField("Front: token name", face("front", "Front token name")), rcptNameFix(view, comp, row, "front", names),
+  refreshFaces();
+  return [datalist, warning,
+    rcptField("Front: token name", face("front", "Front token name")), fixes.front,
     details("front_details", "Front details"),
-    rcptField(open && v.back ? "Back is really (token name)" : "Back: token name", face("back", "Back token name"),
-      v.back ? null : "Leave it empty only for a single-sided card."),
-    rcptNameFix(view, comp, row, "back", names),
+    backName, fixes.back,
     details("back_details", "Back details"),
     el("p", { class: "field-hint", text: "A name is just the token's name, as Scryfall has it (Angel, Fish, Human Soldier). "
       + "Its power/toughness, colour and abilities go in details, separated by ';'. Leave details blank if you haven't checked." }),
-    el("div", { class: "actions rcpt-face-tools" }, swap), blank,
+    el("div", { class: "actions rcpt-face-tools" }, confirm, swap), blank,
     el("details", { class: "rcpt-more-fields" }, el("summary", { text: "Printing" }),
       el("div", { class: "rcpt-fields" }, text("set", "Set code"), text("front_collector_number", "Front number"),
         text("back_collector_number", "Back number"), text("finish", "Finish"))),
-    ...rcptNotesField(view, comp, row)];
+    ...notes];
+}
+
+function rcptConfirmedBackNotes(values) {
+  return rcptNotesWithout(values.notes, part => RCPT_UNVERIFIED.test(part) || part.toLowerCase() === RCPT_SINGLE);
 }
 
 /** Under a face name that isn't a Scryfall token name: what's wrong, and a one-tap fix when the name was
@@ -982,8 +992,10 @@ function rcptNameFix(view, comp, row, side, names) {
   const better = split ? null : tokSuggest(typed, names);
   const words = side === "back" ? "Back" : "Front";
   const apply = (changes) => () => {
-    if (!receiptEditable(view)) return;
-    Object.assign(v, changes); rcptRowChanged(view, comp, row); rcptFillSheet(view);
+    if (!receiptEditable(view) || view.sheet?.row !== row) return;
+    Object.assign(v, changes);
+    if (side === "back") v.notes = rcptConfirmedBackNotes(v);
+    rcptRowChanged(view, comp, row); rcptFillSheet(view, true);
   };
   return el("div", { class: "note note-warn", role: "status" },
     el("p", { text: `'${typed}' isn't a token name on Scryfall.` }),
@@ -998,35 +1010,76 @@ function rcptNameFix(view, comp, row, side, names) {
 function rcptCopies(view, comp, row) {
   const q = rcptQty(row);
   const parts = comp.rows.filter((r) => r.orig === row.orig);
-  const out = [el("h3", { text: "Copies" }), el("p", { text: `${plural(q, "copy", "copies")} in this tile. The order's total stays the same.` })];
+  if (q <= 1 && parts.length === 1) return [];
+  const out = [el("h3", { text: plural(q, "copy", "copies") })];
   if (q > 1) {
-    let k = 1;
-    const shown = el("output", { class: "rcpt-k", text: "1" });
-    const minus = el("button", { type: "button", class: "step", "aria-label": "One fewer", disabled: true, text: "−" });
-    const plusB = el("button", { type: "button", class: "step", "aria-label": "One more", disabled: q - 1 <= 1 || null, text: "+" });
-    const set = (n) => { k = Math.max(1, Math.min(q - 1, n)); shown.textContent = String(k);
-      minus.disabled = k <= 1; plusB.disabled = k >= q - 1; };
-    minus.addEventListener("click", () => set(k - 1)); plusB.addEventListener("click", () => set(k + 1));
-    out.push(el("div", { class: "rcpt-split" }, el("span", { text: "Move" }),
-      el("div", { class: "stepper", role: "group", "aria-label": "Copies to move" }, minus, shown, plusB),
-      el("button", { type: "button", class: "btn", text: "Split into a new tile", onclick: () => rcptSplit(view, comp, row, k) })));
+    const number = el("input", { class: "rcpt-k", type: "text", inputmode: "numeric", pattern: "[0-9]*",
+      maxlength: String(q - 1).length, value: "1", "aria-label": "Number of copies to split off" });
+    const count = () => /^\d+$/.test(number.value) ? Number(number.value) : 0;
+    const minus = el("button", { type: "button", class: "step", "aria-label": "One fewer", text: "−" });
+    const plusB = el("button", { type: "button", class: "step", "aria-label": "One more", text: "+" });
+    const split = el("button", { type: "button", class: "btn", text: "Split copies", onclick: () => rcptSplit(view, comp, row, count()) });
+    const sync = () => {
+      const k = count();
+      split.disabled = !Number.isSafeInteger(k) || k < 1 || k >= q;
+      number.setAttribute("aria-invalid", String(split.disabled));
+      minus.disabled = k <= 1;
+      plusB.disabled = k >= q - 1;
+    };
+    const step = (offset, trigger) => {
+      number.value = String(Math.max(1, Math.min(q - 1, count() + offset)));
+      sync();
+      if (trigger.disabled && document.activeElement === trigger) number.focus();
+    };
+    number.addEventListener("input", sync);
+    minus.addEventListener("click", () => step(-1, minus));
+    plusB.addEventListener("click", () => step(1, plusB));
+    sync();
+    out.push(el("div", { class: "rcpt-split" },
+      el("div", { class: "stepper", role: "group", "aria-label": `Split off 1 to ${q - 1} copies` }, minus, number, plusB), split));
   }
   if (parts.length > 1) {
     out.push(el("button", { type: "button", class: "btn btn-quiet", text: "Merge back", onclick: () => rcptMerge(view, comp, row) }));
   }
+  out.push(el("div", { class: "rcpt-copy-message", "aria-live": "polite" }));
   return out;
+}
+
+/** Carry uniform counted observations to a new quantity. Mixed counts need physical evidence. */
+function rcptResizeCopyNotes(notes, have, want) {
+  const adjusted = [];
+  for (const part of notes.split(";")) {
+    const mark = /^(Copies: )([1-9]\d{0,11})( (?:misprint|altered|signed))$/.exec(part.trim());
+    const breakdown = /^(Copies: (?:condition|language) )([1-9]\d{0,11})( .+)$/.exec(part.trim());
+    const count = mark || breakdown;
+    if (count && (Number(count[2]) !== have || (breakdown && count[3].includes(", ")))) return null;
+    adjusted.push(count ? part.replace(count[0], `${count[1]}${want}${count[3]}`) : part);
+  }
+  return adjusted.join(";");
+}
+
+function rcptCopyProblem(view, row, message) {
+  const status = view.sheet?.row === row && view.sheet.sheet.body.querySelector(".rcpt-copy-message");
+  if (status) status.append(el("p", { class: "note note-warn", text: message }));
+  else toast(message);
 }
 
 function rcptSplit(view, comp, row, k) {
   if (!receiptEditable(view)) return;
   const q = rcptQty(row);
-  if (k < 1 || k >= q) return;
-  row.values.quantity = String(q - k);
-  const part = { key: ++rcptKeys, orig: row.orig, values: { ...row.values, quantity: String(k) }, ticked: false,
+  if (!Number.isSafeInteger(k) || k < 1 || k >= q || !comp.rows.includes(row)) return;
+  const remaining = rcptResizeCopyNotes(row.values.notes, q, q - k);
+  const entering = rcptResizeCopyNotes(row.values.notes, q, k);
+  if (remaining === null || entering === null) {
+    rcptCopyProblem(view, row, "Counted notes differ across copies. Check the physical copies and clarify their notes before splitting.");
+    return;
+  }
+  Object.assign(row.values, { quantity: String(q - k), notes: remaining });
+  const part = { key: ++rcptKeys, orig: row.orig, values: { ...row.values, quantity: String(k), notes: entering }, ticked: false,
     before: row.before, pic: row.pic };
   comp.rows.splice(comp.rows.indexOf(row) + 1, 0, part);
   rcptDrawGrid(view, comp); rcptChanged(view);
-  if (view.sheet) { view.sheet.row = part; rcptFillSheet(view); }
+  if (view.sheet?.row === row) { view.sheet.row = part; rcptFillSheet(view, true); }
 }
 
 /** Merges a card's split parts back into one tile. Parts that differ (a condition, a printing, notes) are only
@@ -1034,26 +1087,36 @@ function rcptSplit(view, comp, row, k) {
 async function rcptMerge(view, comp, row) {
   if (!receiptEditable(view)) return;
   const parts = comp.rows.filter((r) => r.orig === row.orig);
+  if (parts.length < 2 || !parts.includes(row)) return;
   const first = parts[0];
-  const facts = (r) => JSON.stringify({ ...r.values, quantity: "" });
+  const total = parts.reduce((n, r) => n + rcptQty(r), 0);
+  const notes = rcptResizeCopyNotes(first.values.notes, rcptQty(first), total);
+  if (notes === null) { rcptCopyProblem(view, row, "Check the first part's counted notes before merging the copies."); return; }
+  const facts = (r) => JSON.stringify({ ...r.values, quantity: "", notes: rcptResizeCopyNotes(r.values.notes, rcptQty(r), 1) ?? r.values.notes });
   if (parts.some((r) => facts(r) !== facts(first))) {
     const answer = await askReceiptChoice(view, "Merge parts that differ?", [
       "The parts don't say the same thing (a condition, language, printing or notes). Merging keeps what the first part says for all the copies."],
     [{ text: "Cancel", value: null }, { text: "Merge, keeping the first part's", kind: "primary", value: "yes" }]);
     if (answer !== "yes" || !receiptEditable(view)) return;
   }
-  const rowsBefore = comp.rows.slice();
-  const saved = parts.map((r) => ({ r, values: { ...r.values }, ticked: r.ticked }));
-  first.values.quantity = String(parts.reduce((n, r) => n + rcptQty(r), 0));
+  const before = { ...first.values }, tickedBefore = first.ticked;
+  Object.assign(first.values, { quantity: String(total), notes });
   first.ticked = parts.every((r) => r.ticked);
+  const merged = JSON.stringify([first.values, first.ticked, first.before]);
   comp.rows = comp.rows.filter((r) => r.orig !== row.orig || r === first);
   rcptDrawGrid(view, comp); rcptChanged(view);
-  if (view.sheet) { view.sheet.row = first; rcptFillSheet(view); }
+  if (parts.includes(view.sheet?.row)) { view.sheet.row = first; rcptFillSheet(view, true); }
   showToast(`Merged ${plural(parts.length, "part")} into one tile.`, { undo: () => {
     if (!receiptEditable(view)) return;
-    for (const item of saved) { item.r.values = item.values; item.r.ticked = item.ticked; }
-    comp.rows = rowsBefore;
-    if (receiptActive(view)) { rcptDrawGrid(view, comp); rcptChanged(view); if (view.sheet) rcptFillSheet(view); }
+    const related = comp.rows.filter(r => r.orig === row.orig);
+    if (related.length !== 1 || related[0] !== first || JSON.stringify([first.values, first.ticked, first.before]) !== merged) {
+      toast("These copies changed after merging.");
+      return;
+    }
+    Object.assign(first.values, before); first.ticked = tickedBefore;
+    comp.rows.splice(comp.rows.indexOf(first), 1, ...parts);
+    rcptDrawGrid(view, comp); rcptChanged(view);
+    if (view.sheet?.row === first) rcptFillSheet(view, true);
   } });
 }
 

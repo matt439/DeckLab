@@ -111,6 +111,24 @@ class FulfilmentLedgerTests(unittest.TestCase):
         _, order = recorded(requests, tokens=[token(qty=2)])
         self.assertEqual(sum(c["quantity"] for c in ledger.read(order)["claims"]), 2)
 
+    def test_front_and_pair_requests_keep_distinct_physical_printings(self):
+        requests = [queue("Rabbit", qty=2), queue("Rabbit // Food", qty=2)]
+        _, order = recorded(requests, tokens=[token(qty=2), token(qty=2, back="Treasure",
+                                                                    back_collector_number="3")])
+        self.assertEqual([(claim["intent"]["name"], claim["row"]["back"], claim["quantity"])
+                          for claim in ledger.read(order)["claims"]],
+                         [("Rabbit", "Treasure", 2), ("Rabbit // Food", "Food", 2)])
+
+    def test_exact_face_requests_can_move_two_allocations_to_available_copies(self):
+        requests = [queue(name, qty=2, printing="exact", set="tfin", collector_number=number, finish="nonfoil")
+                    for name, number in (("Rabbit", "1"), ("Rabbit", "4"), ("Rabbit // Food", "2"))]
+        rows = [token(qty=2), token(qty=2, back="Treasure", back_collector_number="4"),
+                token(qty=2, back="Clue", front_collector_number="4", back_collector_number="5")]
+        _, order = recorded(requests, tokens=rows)
+        self.assertEqual([(claim["intent"]["collector_number"], claim["row"]["back"], claim["quantity"])
+                          for claim in ledger.read(order)["claims"]],
+                         [("1", "Treasure", 2), ("4", "Clue", 2), ("2", "Food", 2)])
+
     def test_same_token_front_and_back_number_still_one_capacity(self):
         requests = [queue("Rabbit", **{"for": "One"}), queue("Rabbit // Food", **{"for": "Two"})]
         with self.assertRaises(Invalid):

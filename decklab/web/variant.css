@@ -28,9 +28,10 @@
 .vt-words { line-height: 1.3; }
 .vt-error, .vt-warn { color: var(--crit-ink); }
 .vt-count { font-weight: var(--fw-semibold); font-variant-numeric: tabular-nums; }
-.vt-how { margin: var(--s-3) 0; }
-.vt-how summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: var(--fw-semibold); }
-.vt-how ul { margin: var(--s-1) 0 0; padding-left: var(--s-5); }
+.vt-how, .vt-tested-list { margin: var(--s-3) 0; }
+:is(.vt-how, .vt-tested-list) summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: var(--fw-semibold); }
+:is(.vt-how, .vt-tested-list) ul { margin: var(--s-1) 0 0; padding-left: var(--s-5); }
+.vt-tested-list li { overflow-wrap: anywhere; }
 
 /* A difference bar: 0 in the middle, the range as a band, the estimate as a tick. Every bar on a page shares one
    span (vtSpan) and the axis under them; its colour is its verdict, in Forge's strong and weak colours

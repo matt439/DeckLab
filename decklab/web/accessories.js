@@ -269,9 +269,11 @@ function updateAccessories(view) {
   for (const button of view.filterButtons) button.setAttribute("aria-pressed", String(button.dataset.filter === view.filter));
   clear(view.notices);
   add(view.notices, [warningsBox(data.problems, "Some accessory rows can't be read")]);
-  const sleevesOpen = view.products.querySelector(".acc-unsleeved")?.open;
+  const missingOpen = view.products.querySelector(".acc-missing-kit")?.open;
+  const productsOpen = view.products.querySelector(".acc-products")?.open;
   clear(view.products);
-  add(view.products, [accUnsleevedPanel(view, sleevesOpen), accProductsPanel(view)]);
+  add(view.products, [accMissingKitPanel(view, missingOpen), accProductsPanel(view, productsOpen)]);
+  view.playmatsOpen = view.lists.querySelector(".acc-playmats")?.open ?? view.playmatsOpen;
   clear(view.lists);
   const items = data.items || [];
   // The head's Add is the page's one primary button.
@@ -285,8 +287,9 @@ function updateAccessories(view) {
     const id = `acc-${kind}-title`;
     const folded = kind === "playmat" && view.filter === "all";
     const heading = el("h2", { id, text: `${words.title} (${rows.length})` });
-    view.lists.append(el(folded ? "details" : "section", { class: "acc-section", "aria-labelledby": id },
-      folded ? el("summary", {}, heading) : heading,
+    view.lists.append(el(folded ? "details" : "section", { class: folded ? "acc-section acc-playmats" : "acc-section",
+      "aria-labelledby": id, open: folded && view.playmatsOpen },
+      folded ? el("summary", { "data-focus": "playmats" }, heading) : heading,
       el("ul", { class: "acc-grid" }, rows.map((item) => accCard(view, item)))));
   }
   // Rows, but none of the kind the filter shows.
@@ -337,32 +340,36 @@ function accCard(view, item) {
     chips.length ? el("div", { class: "chips acc-chips" }, chips) : null);
 }
 
-/** Each built deck the viewer sees with no sleeves chosen, with Choose….
- * A deck being built is a holder too (holders_options' status "building"), but it may have no sleeves yet,
- * so it isn't listed; an option without a status is a built deck's (an older answer). */
-function accUnsleevedPanel(view, open) {
+/** Built decks missing sleeves or a box. Building decks can choose kit from their deck. */
+function accMissingKitPanel(view, open) {
   const decks = (view.data.holders_options || [])
-    .filter((o) => o.kind !== "product" && !o.sleeves && (o.status || "built") === "built");
+    .filter((o) => o.kind !== "product" && (!o.sleeves || !o.deck_box) && (o.status || "built") === "built");
   if (!decks.length) return null;
-  return el("details", { class: "panel acc-unsleeved", open: Boolean(open) },
-    el("summary", { "data-focus": "decks-needing-sleeves" }, el("h2", { text: `Decks needing sleeves (${decks.length})` })),
-    el("ul", { class: "acc-holder-list" }, decks.map((deck) => el("li", { class: "acc-holder" },
-      accessoryThumb(null, 48),
-      el("span", { class: "acc-holder-words" },
-        el("a", { href: deckHref(deck.id), text: deck.title }),
-        el("small", { text: [plural(deck.need, "sleeve") + " needed", deck.deck_box ? null : "no deck box either"].filter(Boolean).join(" · ") })),
-      view.canEdit && (deck.editable ?? canEditDeckId(deck.id)) ? el("button", { type: "button", class: "btn acc-mutate", text: "Choose…",
-        "aria-label": `Choose sleeves for ${deck.title}`, "data-focus": `sleeve-${deck.id}`,
-        onclick: () => accChoose(view, { holder: deck.id, title: deck.title, need: deck.need, holder_sha256: deck.holder_sha256 }, "sleeves", null) }) : null))));
+  return el("details", { class: "panel acc-missing-kit", open: Boolean(open) },
+    el("summary", { "data-focus": "decks-missing-kit" }, el("h2", { text: `Decks missing kit (${decks.length})` })),
+    el("ul", { class: "acc-holder-list" }, decks.map(deck => {
+      const fields = ["sleeves", "deck_box"].filter(field => !deck[field]);
+      const canChoose = view.canEdit && (deck.editable ?? canEditDeckId(deck.id));
+      return el("li", { class: "acc-holder" },
+        el("span", { class: "acc-holder-words" },
+          el("a", { href: deckHref(deck.id), text: deck.title }),
+          el("small", { text: fields.map(field => field === "sleeves" ? `${plural(deck.need, "sleeve")} needed` : "No deck box").join(" · ") })),
+        canChoose ? el("div", { class: "actions" }, fields.map(field => {
+          const label = `Choose ${field === "sleeves" ? "sleeves" : "a deck box"}`;
+          return el("button", { type: "button", class: "btn acc-mutate", text: label,
+            "aria-label": `${label} for ${deck.title}`, "data-focus": `${field}-${deck.id}`,
+            onclick: () => accChoose(view, { ...deck, holder: deck.id }, field, null) });
+        })) : null);
+    })));
 }
 
 /** The products kept intact: one sleeve design and one deck box each, chosen with Choose… (the kit picker,
  * which asks before moving a design from another deck). */
-function accProductsPanel(view) {
+function accProductsPanel(view, open) {
   const products = view.data.products || [];
   if (!products.length) return null;
-  return el("section", { class: "panel acc-products", "aria-labelledby": "acc-products-title" },
-    el("h2", { id: "acc-products-title", text: "Products kept intact" }),
+  return el("details", { class: "panel acc-products", open: Boolean(open) },
+    el("summary", { "data-focus": "products-kept-intact" }, el("h2", { text: `Products kept intact (${products.length})` })),
     el("ul", { class: "acc-product-list" }, products.map((product) => {
       const kit = accProductKit(product);
       return el("li", { class: "acc-product" },
@@ -540,8 +547,8 @@ function accKeptPicture(row) {
 
 /** Add an accessory ({kind}: the kind to start with), or edit one ({row}: a GET item). sha256: the list's,
  * as the caller loaded it (left out: it's fetched first). onSaved(answer, words) gets the save's answer;
- * onLatest(latest) the list as it is now, when a conflict's changes are discarded. lockKind: a page's
- * guess never changes the kind (a picker for one kind opened it). Returns the sheet. */
+ * onLatest(latest) gets the current list when a conflict's changes are discarded. A picker for one
+ * kind opens with lockKind set so the new accessory can be chosen there. Returns the sheet. */
 function openAccessorySheet({ kind = "sleeves", onSaved, onLatest, row = null, sha256, lockKind = false,
   onRemove = null, removeBlocked = null } = {}) {
   const editing = Boolean(row);
@@ -552,10 +559,11 @@ function openAccessorySheet({ kind = "sleeves", onSaved, onLatest, row = null, s
     profile: state.profile?.id, token: routeToken,
     base: row ? accBase(row) : null,
     pic: accKeptPicture(row) };
+  sheet.beforeDismiss = () => !ctx.saving;
   accessorySheets.add(ctx);
   ctx.form = el("form", { class: "acc-form", novalidate: true,
     onsubmit: (event) => { event.preventDefault(); saveFromSheet(ctx); } });
-  ctx.message = el("div", { class: "acc-sheet-message", role: "status", "aria-live": "polite" });
+  ctx.message = el("div", { class: "acc-sheet-message", role: "status", "aria-live": "polite", tabindex: "-1" });
   ctx.picture = el("div", { class: "acc-picture" });
   const link = el("input", { id: `acc-link-${sheet.heading.id}`, type: "url", inputmode: "url", autocomplete: "off",
     autocapitalize: "none", spellcheck: "false", maxlength: ACC_LIMITS.link, placeholder: "Product or picture link",
@@ -569,10 +577,10 @@ function openAccessorySheet({ kind = "sleeves", onSaved, onLatest, row = null, s
   ctx.linkField = el("div", { class: "acc-link-field" },
     el("label", { class: "field", for: link.id }, el("span", { text: "Link to the product or its picture" }), link),
     ctx.find);
+  ctx.photoSettings = el("details", { class: "acc-photo-settings pack-fold" }, el("summary", { text: "Picture and product link" }),
+    ctx.linkField, accPhotoControls(ctx), ctx.picture);
   add(ctx.form, [
-    accFields(ctx, row, row ? row.kind : kind), ctx.message,
-    el("details", { class: "acc-photo-settings pack-fold" }, el("summary", { text: "Picture and product link" }),
-      ctx.linkField, accPhotoControls(ctx), ctx.picture),
+    accFields(ctx, row, row ? row.kind : kind), ctx.message, ctx.photoSettings,
     editing && removeBlocked ? el("p", { id: `acc-why-${sheet.heading.id}`, class: "field-hint acc-why", text: removeBlocked }) : null]);
   sheet.body.append(ctx.form);
   ctx.onRemove = editing ? onRemove : null;
@@ -598,7 +606,7 @@ function accFields(ctx, row, kind) {
   const id = (key) => `acc-${key}-${ctx.sheet.heading.id}`;
   const text = (key, extra = {}) => el("input", { id: id(key), type: "text", maxlength: ACC_LIMITS[key],
     value: row ? row[key] || "" : "", autocomplete: "off", ...extra });
-  const kindSelect = el("select", { id: id("kind") }, Object.entries(ACC_KINDS).map(([value, w]) =>
+  const kindSelect = el("select", { id: id("kind"), disabled: ctx.lockKind || null }, Object.entries(ACC_KINDS).map(([value, w]) =>
     el("option", { value, text: w.one })));
   kindSelect.value = kind;
   const quantity = el("input", { id: id("quantity"), type: "number", inputmode: "numeric", min: 0, max: 9999, step: 1,
@@ -700,6 +708,7 @@ function accFormRow(ctx) {
         ? ["link", "The link must be a web address (or leave the box blank)."] : null;
   if (problem) {
     clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: problem[1] })));
+    if (problem[0] === "link") ctx.photoSettings.open = true;
     ctx.inputs[problem[0]].focus();
     return null;
   }
@@ -716,32 +725,92 @@ function accImageBody(ctx) {
     : pic.mode === "staged" ? { token: pic.token } : pic.mode === "keep" ? "keep" : null;
 }
 
+function accSaveBusy(ctx, saving) {
+  const { dialog, heading } = ctx.sheet;
+  const active = document.activeElement;
+  if (saving) {
+    ctx.saveFocus = dialog.contains(active) ? active : null;
+    if (ctx.saveFocus) ctx.message.focus({ preventScroll: true });
+  }
+  ctx.saving = saving;
+  accSheetBusy(ctx, saving);
+  for (const [key, control] of Object.entries(ctx.inputs)) control.disabled = saving || (key === "kind" && ctx.lockKind);
+  for (const pack of ctx.packs.querySelectorAll("button")) pack.disabled = saving;
+  if (!saving && ctx.saveFocus && (active === ctx.message || !dialog.contains(active))) {
+    if (dialog.contains(ctx.saveFocus) && !ctx.saveFocus.disabled) ctx.saveFocus.focus({ preventScroll: true });
+    else {
+      heading.setAttribute("tabindex", "-1");
+      heading.focus({ preventScroll: true });
+    }
+  }
+  if (!saving) ctx.saveFocus = null;
+}
+
 async function saveFromSheet(ctx) {
-  if (ctx.busy || !accSheetHere(ctx)) return;
+  if (ctx.busy || ctx.unconfirmed || !accSheetHere(ctx)) return;
   if (ctx.activeCrop && !ctx.activeCrop.commit()) return;
   const row = accFormRow(ctx);
   if (!row) return;
   const body = { action: ctx.editing ? "edit" : "add", row, image: accImageBody(ctx) };
   if (ctx.editing) { body.id = ctx.row.id; body.base = ctx.base; }
-  accSheetBusy(ctx, true);
+  accSaveBusy(ctx, true);
   try {
     if (ctx.sha256 === undefined) ctx.sha256 = (await api("/api/accessories")).sha256;
     if (!accSheetHere(ctx)) return;
-    await accSend(ctx, { ...body, sha256: ctx.sha256 });
+    await accSend(ctx, { ...body, sha256: ctx.sha256 }, () => accSheetFoot(ctx));
   } catch (error) {
     if (accSheetHere(ctx)) clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
   } finally {
-    if (accSheetHere(ctx)) accSheetBusy(ctx, false);
+    if (accSheetHere(ctx)) accSaveBusy(ctx, false);
   }
 }
 
-/** Send a save; on success close the sheet and hand on the answer, on a conflict offer to re-apply. */
-async function accSend(ctx, body) {
+/** Only offer a retry on the original list version when a save's outcome is unknown. */
+function accCheckSave(ctx, body, retry) {
+  ctx.unconfirmed = true;
+  ctx.unconfirmedSha = body.sha256;
+  const warn = text => clear(ctx.message).append(el("p", { class: "box box-warn", role: "alert", text }));
+  warn("The save could not be confirmed. Check the current accessories before trying again.");
+  sheetActions(ctx.sheet, [{ text: "Check latest accessories", kind: "primary", onclick: async () => {
+    if (ctx.busy || !accSheetHere(ctx)) return;
+    accSaveBusy(ctx, true);
+    try {
+      const latest = await api("/api/accessories", { wakeHop: false, cache: "no-store" });
+      if (!accSheetHere(ctx)) return;
+      if (!Array.isArray(latest?.items) || latest.inventory_stale ||
+          !(latest.sha256 === null || typeof latest.sha256 === "string" && /^[a-f0-9]{64}$/.test(latest.sha256))) {
+        throw new Error("The accessories list could not be checked.");
+      }
+      if (latest.sha256 === body.sha256) {
+        ctx.unconfirmed = false;
+        warn("The accessories list still matches the version you started with. You can try saving again.");
+        retry();
+      } else {
+        warn("The accessories list changed. Open the current list to check what was saved.");
+        sheetActions(ctx.sheet, [{ text: "Open current accessories", kind: "primary", onclick: () => {
+          if (ctx.busy || !accSheetHere(ctx)) return;
+          ctx.sheet.close();
+          ctx.onLatest?.(latest);
+        } }]);
+      }
+    } catch (error) {
+      if (accSheetHere(ctx)) warn(error.message);
+    } finally {
+      if (accSheetHere(ctx)) accSaveBusy(ctx, false);
+    }
+  } }]);
+}
+
+/** Send a save; on success close the sheet and pass on the answer. */
+async function accSend(ctx, body, retry) {
   if (!accSheetHere(ctx)) return;
   clear(ctx.message).append(loadingBox("Saving…"));
   try {
     const answer = await apiWrite("/api/accessories/save", body);
     if (!accSheetHere(ctx)) return;
+    if (answer?.saved !== true || !answer.changed_id || (body.id && answer.changed_id !== body.id)) {
+      throw new ApiError(0, "The save reply could not be verified.");
+    }
     const label = [body.row.brand, body.row.name].filter(Boolean).join(" ");
     const words = `${label} ${body.action === "add" ? "added" : "saved"}.`;
     invalidateLibrary();
@@ -750,6 +819,11 @@ async function accSend(ctx, body) {
     else ctx.onSaved(answer, words);
   } catch (error) {
     if (!accSheetHere(ctx)) return;
+    if (error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300)
+        || (error.status === 409 && error.data?.latest && ctx.unconfirmedSha === body.sha256)) {
+      accCheckSave(ctx, body, retry);
+      return;
+    }
     if (error.status === 409 && error.data && error.data.latest) { showAccessoryConflict(ctx, error, body); return; }
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
   }
@@ -774,20 +848,19 @@ function showAccessoryConflict(ctx, error, body) {
   clear(sheet.body).append(ctx.message);
   clear(ctx.message);
   const discard = { text: "Discard my changes", kind: "discard", value: "discard", onclick: () => {
-    if (!accSheetHere(ctx)) return; sheet.close(); if (ctx.onLatest) ctx.onLatest(latest);
+    if (!accSheetHere(ctx) || ctx.busy) return; sheet.close(); if (ctx.onLatest) ctx.onLatest(latest);
   } };
   const resend = (next) => {
     if (!accSheetHere(ctx) || ctx.busy) return;
-    accSheetBusy(ctx, true);
+    accSaveBusy(ctx, true);
     ctx.sha256 = latest.sha256;
     clear(sheet.body).append(ctx.message);
     sheetActions(sheet, [{ text: "Saving…", kind: "primary", value: "saving", disabled: true }]);
-    return accSend(ctx, { ...next, sha256: latest.sha256 }).then(() => {
+    const retry = () => sheetActions(sheet, [{ text: "Try saving again", kind: "primary", onclick: () => resend(next) }, discard]);
+    return accSend(ctx, { ...next, sha256: latest.sha256 }, retry).then(() => {
       // Another error (not a conflict, which draws this again): its message shows; let the sheet be left.
-      if (accSheetHere(ctx)) accSheetBusy(ctx, false);
-      if (accSheetHere(ctx) && sheet.foot.querySelector('[data-action="saving"]')) {
-        sheetActions(sheet, [{ text: "Try saving again", kind: "primary", onclick: () => resend(next) }, discard]);
-      }
+      if (accSheetHere(ctx)) accSaveBusy(ctx, false);
+      if (accSheetHere(ctx) && sheet.foot.querySelector('[data-action="saving"]')) retry();
     });
   };
   sheet.body.append(el("div", { class: "box box-warn" }, el("p", { text: error.message })),
@@ -851,17 +924,22 @@ function kitPicker({ holder, field = "sleeves", need = null, current = null, hol
   const sheet = openAccessoryDialog(title ? `Choose ${what} for ${title}` : `Choose ${what}`, { wide: true });
   const ctx = { sheet, holder: accHolder(holder), field, need, holderSha, onPicked, words, what, busy: false,
     current: typeof current === "string" ? current : current ? current.value || current.id : "",
-    message: el("div", { class: "acc-sheet-message", role: "status", "aria-live": "polite" }), grid: el("div") };
+    message: el("div", { class: "acc-sheet-message", role: "status", tabindex: "-1" }), grid: el("div") };
   sheet.body.append(ctx.message, ctx.grid);
-  sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
+  sheet.beforeDismiss = () => !ctx.busy;
+  sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() }]);
   loadKitPicker(ctx);
   return sheet;
 }
 
-async function loadKitPicker(ctx) {
-  if (!accDialogHere(ctx.sheet)) return;
+async function loadKitPicker(ctx, refresh = false) {
+  if (ctx.busy || !accDialogHere(ctx.sheet)) return;
   clear(ctx.message);
-  clear(ctx.grid).append(loadingBox("Loading the accessories list…"));
+  clear(ctx.grid);
+  if (refresh) {
+    ctx.message.textContent = "Refreshing accessories…";
+    ctx.message.focus();
+  } else ctx.grid.append(loadingBox("Loading the accessories list…"));
   try {
     const data = await api("/api/accessories");
     if (!accDialogHere(ctx.sheet)) return;
@@ -874,6 +952,7 @@ async function loadKitPicker(ctx) {
       if (library) cacheLibrary(library);
     }
     ctx.data = data;
+    if (refresh) ctx.message.textContent = "Accessories refreshed.";
     const option = (data.holders_options || []).find((o) => o.id === ctx.holder);
     if (!mayDo("accessories") || option?.editable === false || (!option && !ctx.legacyHolders)) {
       clear(ctx.grid).append(note("You can no longer change this holder's sleeves or deck box."));
@@ -886,7 +965,9 @@ async function loadKitPicker(ctx) {
     }
     drawKitPicker(ctx);
   } catch (error) {
-    if (accDialogHere(ctx.sheet)) clear(ctx.grid).append(loadFailed("The accessories list", error, () => loadKitPicker(ctx)));
+    if (!accDialogHere(ctx.sheet)) return;
+    if (refresh) ctx.message.textContent = "Refresh failed.";
+    clear(ctx.grid).append(loadFailed("The accessories list", error, () => loadKitPicker(ctx, refresh)));
   }
 }
 
@@ -916,23 +997,20 @@ function kitMoveSources(ctx, others) {
 function drawKitPicker(ctx) {
   const items = (ctx.data.items || []).filter((item) => item.editable !== false && item.kind === ctx.field);
   const linked = items.some((item) => item.id === ctx.current);
-  const tiles = [el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
-    "aria-pressed": String(!ctx.current), onclick: () => pickKit(ctx, null) },
-    accessoryThumb(null, 64),
-    el("span", { class: "acc-pick-text" }, el("strong", { text: "None" }))))];
+  const chosenTiles = [], available = [], other = [];
   for (const item of items) {
     const takenAs = accTaken(item, ctx.holder);
-    const taken = takenAs.taken;
     const chosen = item.id === ctx.current;
     const fit = kitPickerFit(item, ctx.need);
     let availability = null;
     if (takenAs.none) availability = "No boxes available";
-    else if (taken && !chosen) {
+    else if (takenAs.taken && !chosen) {
       availability = kitMoveSources(ctx, takenAs.others).length ? "Requires moving a box" : "No box available to move";
     }
-    tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
-      "aria-pressed": String(chosen), "data-taken": taken && !chosen ? "true" : null,
-      onclick: () => pickKit(ctx, item) },
+    const target = chosen ? chosenTiles : fit.problem || availability ? other : available;
+    target.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-mutate",
+      "aria-pressed": String(chosen), "data-taken": takenAs.taken && !chosen ? "true" : null,
+      onclick: (event) => pickKit(ctx, item, event.currentTarget) },
       accessoryThumb(item, 64),
       el("span", { class: "acc-pick-text" },
         el("strong", { text: item.label }),
@@ -942,28 +1020,35 @@ function drawKitPicker(ctx) {
         takenAs.others.length ? el("small", { text: accTakenWords({ ...takenAs, none: false }) }) : null,
         chosen ? el("small", { text: "Chosen" }) : null))));
   }
-  if (mayDo("accessories")) {
-    tiles.push(el("li", {}, el("button", { type: "button", class: "acc-pick-tile acc-pick-add acc-pick-mutate",
-      onclick: () => addFromPicker(ctx) }, el("span", { class: "acc-pick-text" }, el("strong", { text: ctx.words.add })))));
-  }
   clear(ctx.grid);
   if (!items.length) {
-    ctx.grid.append(noneSelected(`No ${ACC_KINDS[ctx.field].title.toLowerCase()} you can use here yet.`
-      + (mayDo("accessories") ? " Add one below." : "")));
-  }
+    ctx.grid.append(noneSelected(`No ${ctx.words.title.toLowerCase()} recorded for this collection.`));
+  } else if (!available.length && !chosenTiles.length) ctx.grid.append(note(`No ready-to-use ${ctx.what}.`));
   if (ctx.current && !linked) {
     add(ctx.grid, [note(`Now: “${ctx.current}” (not in the accessories list). Choose one below to link it.`)]);
   }
-  ctx.grid.append(el("ul", { class: "acc-pick", "aria-label": capitalise(ctx.what) }, tiles));
+  if (chosenTiles.length || available.length) {
+    ctx.grid.append(el("ul", { class: "acc-pick", "aria-label": capitalise(ctx.what) }, [...chosenTiles, ...available]));
+  }
+  ctx.grid.append(el("div", { class: "actions acc-pick-actions" },
+    mayDo("accessories") ? el("button", { type: "button", class: "btn btn-secondary acc-pick-add acc-pick-mutate",
+      text: ctx.words.add, onclick: () => addFromPicker(ctx) }) : null,
+    ctx.current ? el("button", { type: "button", class: "btn btn-quiet acc-pick-mutate",
+      text: `Clear ${ctx.what}`, onclick: (event) => pickKit(ctx, null, event.currentTarget) }) : null));
+  if (other.length) ctx.grid.append(el("details", { class: "acc-pick-other" },
+    el("summary", { text: `Other choices (${other.length})` }),
+    el("ul", { class: "acc-pick", "aria-label": "Other choices" }, other)));
 }
 
 function kitPickerBusy(ctx, busy) {
   ctx.busy = busy;
   ctx.grid.setAttribute("aria-busy", String(busy));
   for (const button of ctx.grid.querySelectorAll(".acc-pick-mutate")) button.disabled = busy;
+  ctx.sheet.foot.querySelector("button").disabled = busy;
+  ctx.sheet.dialog.querySelector(".sheet-close").disabled = busy;
 }
 
-async function pickKit(ctx, item) {
+async function pickKit(ctx, item, trigger) {
   if (ctx.busy || !accDialogHere(ctx.sheet)) return;
   const id = item ? item.id : null;
   if ((id || "") === ctx.current) { ctx.sheet.close(); return; }
@@ -1007,44 +1092,59 @@ async function pickKit(ctx, item) {
       if (choice !== "share") moveFrom = choice;
     }
   }
-  sendKit(ctx, id, moveFrom);
+  sendKit(ctx, id, moveFrom, trigger);
 }
 
-async function sendKit(ctx, id, moveFrom) {
-  if (!accDialogHere(ctx.sheet)) return;
+async function sendKit(ctx, id, moveFrom, trigger) {
+  if (ctx.busy || !accDialogHere(ctx.sheet)) return;
+  const saving = loadingBox("Saving…");
+  saving.removeAttribute("role");
+  clear(ctx.message).append(saving);
+  ctx.message.focus();
   kitPickerBusy(ctx, true);
-  clear(ctx.message).append(loadingBox("Saving…"));
   const body = { holder: ctx.holder, field: ctx.field, id, holder_sha256: ctx.holderSha };
   if (moveFrom) body.move_from = moveFrom;
+  let answer;
   try {
-    const answer = await apiWrite("/api/accessories/assign", body);
-    if (!accDialogHere(ctx.sheet)) return;
-    invalidateLibrary();
-    ctx.sheet.close();
-    const done = id ? `${capitalise(ctx.what)} saved.` : `${capitalise(ctx.what)} cleared.`;
-    toast(done);
-    if (ctx.onPicked) ctx.onPicked(answer);
+    answer = await apiWrite("/api/accessories/assign", body);
   } catch (error) {
     if (!accDialogHere(ctx.sheet)) return;
     kitPickerBusy(ctx, false);
-    clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message }),
-      error.status === 409 && error.data && error.data.conflict
-        ? el("button", { type: "button", class: "btn", text: "Close and load the latest",
-          onclick: () => { ctx.sheet.close(); route(); } }) : null));
+    const recovery = error.status === 409 ? (error.data?.conflict
+      ? el("button", { type: "button", class: "btn", text: "Close and load the latest",
+        onclick: () => { ctx.sheet.close(); route(); } })
+      : el("button", { type: "button", class: "btn", text: "Refresh accessories",
+        onclick: () => loadKitPicker(ctx, true) })) : null;
+    clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" },
+      el("p", { text: error.message }), recovery));
+    if (document.activeElement === ctx.message) (recovery || trigger)?.focus();
+    return;
   }
+  if (!accDialogHere(ctx.sheet)) return;
+  invalidateLibrary();
+  ctx.sheet.close();
+  toast(id ? `${capitalise(ctx.what)} saved.` : `${capitalise(ctx.what)} cleared.`);
+  ctx.onPicked?.(answer);
 }
 
 /** "+ Add new sleeves": add a row, and choose it for this holder at once. */
 function addFromPicker(ctx) {
   if (ctx.busy || !accDialogHere(ctx.sheet)) return;
   openAccessorySheet({ kind: ctx.field, lockKind: true, sha256: ctx.data.sha256,
+    onLatest: latest => {
+      if (!accDialogHere(ctx.sheet)) return;
+      ctx.data = latest;
+      drawKitPicker(ctx);
+      ctx.message.textContent = "This is the current accessories list.";
+      ctx.message.focus({ preventScroll: true });
+    },
     onSaved: (answer, words) => {
       if (!accDialogHere(ctx.sheet)) return;
       toast(words);
       if (!answer.data) {
         clear(ctx.message).append(el("p", {text: `${words} Refresh the list to choose it for this holder.`}));
         clear(ctx.grid).append(el("button", {type: "button", class: "btn", text: "Refresh accessories",
-          onclick: () => loadKitPicker(ctx)}));
+          onclick: () => loadKitPicker(ctx, true)}));
         return;
       }
       ctx.data = answer.data;

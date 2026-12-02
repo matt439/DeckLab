@@ -60,6 +60,24 @@ class HistoryPrivacyTests(PermissionTestCase):
             self.assertNotIn("Private shelf note", json.dumps(public))
             self.assertNotIn("archived_table", api.deck_view(self.deck_id))
 
+    def test_unreadable_visible_deck_offers_history_only_when_it_has_saved_revisions(self):
+        self.path.write_text(self.received.replace("## Decklist", "## Earlier plan"), encoding="utf-8")
+        with _as("matt"):
+            error = self.assertApiError(500, api.deck_view, self.deck_id)
+            self.assertIs(error.extra.get("history_available"), True)
+            self.assertIn("archived_table", history.deck_revision(self.deck_id, 1))
+            with mock.patch.object(self.backend, "last_revision", return_value=None):
+                self.assertNotIn("history_available", self.assertApiError(500, api.deck_view, self.deck_id).extra)
+            with mock.patch.object(self.backend, "last_revision", side_effect=inventory.Unavailable("Offline")):
+                self.assertNotIn("history_available", self.assertApiError(500, api.deck_view, self.deck_id).extra)
+        with _as("user2"):
+            self.assertIs(self.assertApiError(500, api.deck_view, self.deck_id).extra.get("history_available"), True)
+            self.assertNotIn("archived_table", history.deck_revision(self.deck_id, 1))
+            with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset()):
+                hidden = self.assertApiError(404, api.deck_view, self.deck_id)
+                missing = self.assertApiError(404, api.deck_view, "casual/missing-deck")
+                self.assertEqual(hidden.extra, missing.extra)
+
     def test_public_history_hides_messages_and_outside_profile_actors_on_the_server(self):
         with _as("user2"):
             value = history.deck_history(self.deck_id)
@@ -101,6 +119,66 @@ class HistoryPrivacyTests(PermissionTestCase):
                              {"list": archive["list"], "substitutes": "Use an elf to ramp here."})
             self.assertNotIn("Use the blue sleeves.", json.dumps(answer))
             self.assertNotIn("Check the starter box", json.dumps(answer))
+
+    def test_unreadable_archived_table_keeps_diagnostics_in_its_collection(self):
+        note = "Past shelf note"
+        text = self.initial.replace("| 4 | 0 | 4 | | | |", f"| 4 | 0 | 4 | | | {note}")
+        self.revisions.append(revision(self.deck_id, 5, text))
+        self.path.write_text(text, encoding="utf-8")
+
+        def messages():
+            library = api.decks_index()
+            yield next(row["error"] for row in library["decks"] if row["id"] == self.deck_id)
+            yield json.dumps(library["warnings"])
+            yield json.dumps(library)
+            # A readable deck in the same pool also reports the other deck's warning.
+            other = api.deck_view("commander/elf-commander", omit={"matchups"})
+            yield json.dumps(other["owned"]["warnings"])
+            yield json.dumps(other)
+            draft = self.body(guard.viewer()["id"], id=self.deck_id, compare_lists=True, lists={"target": {}})
+            for read, args in ((api.deck_view, (self.deck_id,)), (api.edit_view, (self.deck_id,)),
+                               (history.deck_revision, (self.deck_id, 5)), (api.check_draft, (draft,))):
+                yield self.assertApiError(500, read, *args).message
+
+        with _as("matt"):
+            for message in messages():
+                self.assertIn(note, message)
+        with _as("user2"), mock.patch.object(guard, "visibility", return_value=frozenset({("home", "collection")})):
+            for message in messages():
+                self.assertNotIn(note, message)
+
+    def test_packed_token_parse_details_stay_in_the_owning_collection(self):
+        from decklab.lib.api.tokens import tokens_view
+
+        note = "Old packing note"
+        self.path.write_text(self.initial.replace("- **Status:** building", f"- **Status:** built\n- **Token cards:** {note}"),
+                             encoding="utf-8")
+        with _as("matt"):
+            self.assertIn(note, json.dumps(tokens_view("home")["info"]))
+            self.assertIn(note, api.deck_view(self.deck_id)["tokens"]["packed"]["error"])
+        with _as("user2"), mock.patch.object(guard, "visibility", return_value=frozenset({("home", "collection")})):
+            view = tokens_view("home")
+            self.assertFalse(view["uses_complete"])
+            self.assertTrue(any("need checking" in warning for warning in view["info"]))
+            self.assertNotIn(note, json.dumps(view))
+            page = api.deck_view(self.deck_id)
+            self.assertIn("packed token cards can't be read", page["tokens"]["packed"]["error"])
+            self.assertNotIn(note, json.dumps(page))
+
+    def test_a_nested_alternative_stays_in_the_archive_outside_the_current_guide(self):
+        start, archive = self.initial.split("## Substitutes\n", 1)
+        archive = archive.replace("### Owned-only version", "#### Owned-only version")
+        note = "Check the old tray before crossing off the list."
+        text = start + "## Notes\n\n### Game plan\n\nUse the elves to ramp.\n" + archive + "\n" + note + "\n"
+        self.path.write_text(text, encoding="utf-8", newline="\r\n")
+
+        for who in ("matt", "user2"):
+            with self.subTest(who=who), _as(who):
+                page = api.deck_view(self.deck_id, omit={"matchups"})
+                self.assertEqual(page["guide"]["sections"], [{"title": "Game plan", "markdown": "Use the elves to ramp."}])
+                newline = "\r\n" if who == "matt" else "\n"
+                self.assertEqual(page["legacy_alternative"]["list"], f"Deck{newline}4 Llanowar Elves (FDN) 227{newline}")
+                self.assertEqual(page["legacy_alternative"]["substitutes"], note if who == "matt" else None)
 
     def test_selected_revision_metadata_has_the_same_rule_including_git_links(self):
         with _as("user2"):

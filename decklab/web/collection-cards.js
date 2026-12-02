@@ -9,6 +9,7 @@ function askRemoveCollectionRow(row, title) {
 
 async function removeCollectionRow(cv, row) {
   if (!colActive(cv) || cv.busy || !cv.editable) return;
+  let reviewedSha = cv.sha256;
   const choice = await askRemoveCollectionRow(row);
   if (!choice || !colActive(cv) || cv.busy) return;
   let target = row;
@@ -20,7 +21,7 @@ async function removeCollectionRow(cv, row) {
     try {
       await colEnsureRows(cv);
       if (!colActive(cv) || seq !== cv.seq) return;
-      const body = { space: cv.space, sha256: cv.sha256, action: "remove",
+      const body = { space: cv.space, sha256: reviewedSha || cv.sha256, action: "remove",
         row: { ...colBase(target), quantity: Number(target.quantity) },
         original: { set: target.set, collector_number: target.collector_number, finish: target.finish } };
       if (choice.reason) body.reason = choice.reason;
@@ -55,6 +56,7 @@ async function removeCollectionRow(cv, row) {
       [{ text: `Remove ${now.name} ×${now.quantity} as it is now`, kind: "primary", value: "again" }, { text: "Keep it", value: null }]);
       if (again !== "again" || !colActive(cv)) return;
       target = now;
+      reviewedSha = error.data.sha256;
       confirmation = null;
     }
   }
@@ -70,10 +72,11 @@ function openCollectionSheet(cv, row = null, opts = {}) {
   if (!colActive(cv) || cv.busy || !cv.editable || opts.repair && !opts.repair.here() ||
       opts.audit && !opts.audit.here()) return null;
   const editing = Boolean(row);
-  const sheet = colOpenSheet(editing ? row.name : `Add a card to ${colWhose(cv.space)}`, { wide: true });
+  const sheet = colOpenSheet(editing ? row.name : "Add a card", { wide: true });
   const ctx = { cv, sheet, row, editing, base: row ? colBase(row) : null, busy: false, printings: [], chosen: -1, nameSeq: 0,
     printSeq: 0, suggestTimer: 0, stripFilter: "", boxRepair: opts.repair || null, audit: opts.audit || null,
-    addHash: location.hash };
+    editSha: editing ? cv.sha256 : null, addHash: location.hash };
+  sheet.beforeDismiss = () => !ctx.busy;
   ctx.form = el("form", { class: "col-form", novalidate: true,
     onsubmit: (event) => { event.preventDefault(); saveCollectionSheet(ctx); } });
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
@@ -86,7 +89,7 @@ function openCollectionSheet(cv, row = null, opts = {}) {
     ctx.inputs.quantity.setAttribute("aria-label", "Total owned copies of this printing");
     ctx.form.querySelector(".col-field-quantity").querySelector("label").textContent = "Total owned copies";
     if (editing) {
-      for (const key of ["condition", "language", "notes", "location"]) ctx.form.querySelector(`.col-field-${key}`).hidden = true;
+      ctx.details.hidden = true;
       ctx.location.input.disabled = true;
     }
     sheet.body.insertBefore(el("p", { class: "box box-info", text: editing
@@ -153,6 +156,13 @@ function colFields(ctx, row) {
   name.addEventListener("change", () => loadColPrintings(ctx, name.value));
   const field = (key, label, input, ...after) => el("label", { class: `field col-field-${key}`, for: input.id },
     el("span", { text: label }), input, ...after);
+  ctx.details = el("details", { class: "col-copy-details" },
+    el("summary", { text: "Condition, language, notes & location" }),
+    el("div", { class: "col-copy-fields" },
+      el("div", { class: "field col-field-condition" }, el("span", { text: "Condition" }), condition),
+      field("language", "Language", language),
+      field("notes", "Notes", ctx.inputs.notes),
+      colLocationField(ctx, ctx.row, id)));
   return el("div", { class: "col-fields" }, ctx.datalist, ctx.picture,
     el("div", { class: "col-field-name col-name-row" },
       field("name", "Card name", name),
@@ -166,10 +176,7 @@ function colFields(ctx, row) {
         el("button", { type: "button", class: "step", "aria-label": "One fewer", onclick: () => step(-1) }, "−"),
         quantity,
         el("button", { type: "button", class: "step", "aria-label": "One more", onclick: () => step(1) }, "+"))),
-    el("div", { class: "field col-field-condition" }, el("span", { text: "Condition" }), condition),
-    field("language", "Language", language),
-    field("notes", "Notes", ctx.inputs.notes),
-    colLocationField(ctx, ctx.row, id));
+    ctx.details);
 }
 
 /** Card names for the name box (the editor's search), a moment after typing stops. */
@@ -190,6 +197,7 @@ function colSuggestNames(ctx) {
 
 function colResetPrintings(ctx) {
   ++ctx.printSeq;
+  ctx.printLookupName = "";
   ctx.printingName = "";
   ctx.chosen = -1;
   ctx.printings = [];
@@ -217,13 +225,16 @@ function colPrintingList(answer) {
 
 /** Look up a name's printings and draw the strip (keeping a row's own when editing). */
 async function loadColPrintings(ctx, typed, keep = null) {
-  if (!colEditorHere(ctx)) return;
+  if (ctx.busy || ctx.sheet.closed || !colActive(ctx.cv) || !colEditorHere(ctx)) return;
   const name = String(typed || "").trim();
+  // Tabbing or clicking the lookup button from the name field can also fire change.
+  if (name && ctx.printLookupName === name) return;
   colResetPrintings(ctx);
   if (!name) return;
+  ctx.printLookupName = name;
   const seq = ctx.printSeq;
   const currentLookup = () => seq === ctx.printSeq && ctx.inputs.name.value.trim() === name
-    && !ctx.sheet.closed && colEditorHere(ctx);
+    && !ctx.sheet.closed && colActive(ctx.cv) && colEditorHere(ctx);
   clear(ctx.strip).append(loadingBox("Looking up its printings…"));
   let answer;
   try {
@@ -237,6 +248,19 @@ async function loadColPrintings(ctx, typed, keep = null) {
     }
   } catch (error) {
     if (!currentLookup()) return;
+    ctx.printLookupName = "";
+    const recorded = ctx.row;
+    if (recorded?.name === name && recorded.set && recorded.collector_number && !ctx.boxRepair && !ctx.audit) {
+      const picture = ctx.cv.pictures[colKey(recorded)];
+      ctx.printingName = name;
+      ctx.printings = [{ set: recorded.set, collector_number: recorded.collector_number, set_name: "as recorded",
+        finishes: [recorded.finish], img_small: picture?.img_small }];
+      ctx.chosen = 0;
+      drawColStrip(ctx);
+      colFillFinishes(ctx, recorded.finish);
+      ctx.printingNote.textContent = "Using the recorded printing. Find its printings to choose another.";
+      return;
+    }
     // A name that isn't a card's (400, 404) is an empty answer; anything else failed, and may work again.
     const unknown = error instanceof ApiError && (error.status === 400 || error.status === 404);
     clear(ctx.strip).append(unknown ? el("p", { class: "sub", text: "No printings found. Check the spelling." })
@@ -247,12 +271,14 @@ async function loadColPrintings(ctx, typed, keep = null) {
   }
   if (!currentLookup()) return;
   if (ctx.boxRepair && !boxCollectionPrintings(answer, ctx.boxRepair.difference.name)) {
+    ctx.printLookupName = "";
     clear(ctx.strip).append(el("p", { class: "sub", text: "The exact card name couldn't be checked. Close this sheet and search Collection manually." }));
     return;
   }
   if (answer.name && answer.name !== ctx.inputs.name.value) ctx.inputs.name.value = answer.name;   // Scryfall's exact name
   ctx.printingName = ctx.inputs.name.value.trim();
   ctx.printings = colPrintingList(answer);
+  ctx.printLookupName = ctx.printings.length ? ctx.printingName : "";
   const current = ctx.audit?.printing || keep || (ctx.row && ctx.row.name === answer.name ? ctx.row : null);
   if (!ctx.boxRepair && current && current.set && !ctx.printings.some((p) => p.set === current.set && p.collector_number === current.collector_number)) {
     if (!ctx.audit || ctx.editing) ctx.printings.unshift({ set: current.set, set_name: "as recorded",
@@ -273,20 +299,24 @@ async function loadColPrintings(ctx, typed, keep = null) {
 
 /** The printings as a strip of small pictures (the chosen one ticked), a "Find a set" box when there are
  * many, and "Bigger pictures…" (cards-ui.js pickPrinting). */
-function drawColStrip(ctx) {
+function drawColStrip(ctx, { focusChosen = false, revealChosen = true } = {}) {
   const name = ctx.inputs.name.value.trim();
   const seq = ctx.printSeq;
-  const words = tokFold(ctx.stripFilter);
-  const shown = ctx.printings.map((p, i) => [p, i]).filter(([p, i]) => i === ctx.chosen || !words
-    || tokFold(`${p.set} ${p.set_name} ${p.collector_number}`).includes(words));
+  const terms = tokFold(ctx.stripFilter).split(/\s+/).filter(Boolean);
+  const shown = ctx.printings.map((p, i) => [p, i]).filter(([p, i]) => {
+    const label = tokFold(`${p.set} ${p.set_name} ${p.collector_number}`);
+    return i === ctx.chosen || terms.every(term => label.includes(term));
+  });
   const tiles = shown.map(([p, i]) => {
     const words = `${String(p.set).toUpperCase()} ${p.collector_number}`;
     return el("button", { type: "button", class: "col-strip-tile", "aria-pressed": String(i === ctx.chosen),
       title: p.set_name || null, "aria-label": `${words}${p.set_name ? `, ${p.set_name}` : ""}${p.released ? `, ${String(p.released).slice(0, 4)}` : ""}`,
-      onclick: () => {
-        if (seq !== ctx.printSeq) return;
-        if (ctx.boxRepair && (ctx.busy || ctx.sheet.closed || !colEditorHere(ctx))) return;
-        ctx.chosen = i; drawColStrip(ctx); colFillFinishes(ctx);
+      onclick: event => {
+        if (seq !== ctx.printSeq || !event.currentTarget.isConnected || ctx.busy || ctx.sheet.closed ||
+            !colActive(ctx.cv) || !colEditorHere(ctx)) return;
+        ctx.chosen = i;
+        drawColStrip(ctx, { focusChosen: document.activeElement === event.currentTarget });
+        colFillFinishes(ctx);
       } },
       el("span", { class: "col-strip-pic" }, p.img_small ? el("img", { src: p.img_small, alt: "", loading: "lazy", decoding: "async", width: 73, height: 102 })
         : el("span", { class: "col-strip-none", text: words })),
@@ -295,8 +325,13 @@ function drawColStrip(ctx) {
   });
   const filter = ctx.printings.length > COL_STRIP_FILTER ? el("input", { type: "search", class: "col-strip-find",
     placeholder: "Find a set", "aria-label": "Find a set", value: ctx.stripFilter, autocomplete: "off",
-    oninput: (e) => { ctx.stripFilter = e.target.value; const at = e.target.selectionStart; drawColStrip(ctx);
-      const again = ctx.strip.querySelector(".col-strip-find"); if (again) { again.focus(); again.setSelectionRange(at, at); } } }) : null;
+    oninput: (e) => {
+      const { value, selectionStart, selectionEnd, selectionDirection } = e.target;
+      ctx.stripFilter = value;
+      drawColStrip(ctx, { revealChosen: false });
+      const again = ctx.strip.querySelector(".col-strip-find");
+      if (again) { again.focus({ preventScroll: true }); again.setSelectionRange(selectionStart, selectionEnd, selectionDirection); }
+    } }) : null;
   add(clear(ctx.strip), [
     ctx.printings.length && !ctx.audit ? el("div", { class: "col-strip-tools" }, filter,
       el("button", { type: "button", class: "btn col-sheet-mutate", text: "Bigger pictures…",
@@ -305,30 +340,33 @@ function drawColStrip(ctx) {
       : emptyBox("No printings found. Check the card's name.", el("button", { type: "button", class: "btn",
         text: "Change the name", onclick: () => { if (!ctx.sheet.closed) ctx.inputs.name.focus(); } }))]);
   const chosen = ctx.strip.querySelector('[aria-pressed="true"]');
-  if (chosen && chosen.scrollIntoView) chosen.scrollIntoView({ block: "nearest", inline: "center" });
+  if (focusChosen) chosen?.focus({ preventScroll: true });
+  if (revealChosen) chosen?.scrollIntoView?.({ block: "nearest", inline: "center" });
   colSheetPicture(ctx);
 }
 
 /** The bigger printing picker (cards-ui.js pickPrinting): its choice becomes the strip's. */
 async function colPickBig(ctx, name) {
-  if (ctx.sheet.closed || !colActive(ctx.cv) || !colEditorHere(ctx)) return;
+  if (ctx.busy || ctx.sheet.closed || !colActive(ctx.cv) || !colEditorHere(ctx)) return;
   const seq = ctx.printSeq;
   const p = ctx.printings[ctx.chosen];
   const finish = ctx.finishBox.querySelector('[aria-pressed="true"]');
   let picker, picked;
   try {
-    picked = await pickPrinting(name, { current: p ? { set: p.set, number: p.collector_number, finish: finish ? finish.dataset.value : "nonfoil" } : null,
+    picked = await pickPrinting(name, { exact: true,
+      current: p ? { set: p.set, number: p.collector_number, finish: finish ? finish.dataset.value : "nonfoil" } : null,
       onOpen: sheet => { picker = sheet; colSheets.add(sheet); } });
   } finally { if (picker) colSheets.delete(picker); }
   if (!picked || !picked.set || seq !== ctx.printSeq || ctx.sheet.closed || !colActive(ctx.cv) || !colEditorHere(ctx)) return;
   let at = ctx.printings.findIndex((o) => o.set === picked.set && o.collector_number === picked.number);
   if (at < 0) {
     ctx.printings.unshift({ set: picked.set, set_name: picked.set_name || "", collector_number: picked.number,
-      finishes: [picked.finish || "nonfoil"], released: "", img_small: picked.img_small || null });
+      finishes: picked.finish_choices?.length ? picked.finish_choices : [picked.finish || "nonfoil"],
+      released: picked.released || "", img_small: picked.img_small || null });
     at = 0;
   }
   ctx.chosen = at;
-  drawColStrip(ctx);
+  drawColStrip(ctx, { focusChosen: true });
   colFillFinishes(ctx, picked.finish);
 }
 
@@ -368,6 +406,9 @@ function colSyncSaveButton(ctx) {
 function colSheetBusy(ctx, busy) {
   ctx.busy = busy;
   ctx.form.setAttribute("aria-busy", String(busy));
+  const fields = ctx.form.querySelector(".col-fields");
+  if (busy) fields?.setAttribute("inert", "");
+  else fields?.removeAttribute("inert");
   for (const control of ctx.form.querySelectorAll(".col-sheet-mutate")) control.disabled = busy;
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = busy;
   colSyncSaveButton(ctx);
@@ -401,7 +442,7 @@ function colFormRow(ctx) {
     return colProblem(ctx, "printing", "Choose the finish on the physical card before saving its total.");
   const row = { name, set: String(chosen.set).toLowerCase(), collector_number: String(chosen.collector_number),
     finish: (finish && finish.dataset.value) || chosen.finishes[0] || "nonfoil", quantity, condition: i.condition.value || "",
-    language: i.language.value, notes: text(i.notes) };
+    language: i.language.value, notes: String(i.notes.value || "").trim() };
   if (ctx.boxRepair && name !== ctx.boxRepair.difference.name) return colProblem(ctx, "name", "Keep the exact reviewed card name. Close this sheet to search for another card.");
   if (ctx.boxRepair && !ctx.editing && (ctx.cv.rows || []).some(owned => colKey(owned) === colKey(row)))
     return colProblem(ctx, "printing", "This printing is already listed. Use Review listed copies and select its row to enter the total owned quantity.");
@@ -423,7 +464,10 @@ async function saveCollectionSheet(ctx) {
   if (!row) return;
   const body = { action: ctx.editing ? "edit" : "add", row };
   const location = colLocationToSend(ctx);
-  if (location !== undefined) body.location = location;
+  if (location !== undefined) {
+    body.location = location;
+    if (ctx.editing) body.expected_location = ctx.location.start;
+  }
   if (ctx.editing) body.original = { set: ctx.row.set, collector_number: ctx.row.collector_number, finish: ctx.row.finish };
   colSheetBusy(ctx, true);
   try {
@@ -446,12 +490,86 @@ function colAddHere(ctx, trigger = null) {
 }
 
 function colAddReady(ctx, trigger = null) {
-  return !ctx.addSave?.pending && !ctx.addSave?.done && !ctx.addSave?.stale && colAddHere(ctx, trigger);
+  return !ctx.addSave?.pending && !ctx.addSave?.done && !ctx.addSave?.stale && !ctx.addSave?.reviewing && colAddHere(ctx, trigger);
+}
+
+/** A lost reply may follow a saved addition. Retry uses the same copy-count revision. */
+function showUnconfirmedCollectionAdd(ctx, body, attempt, sha256) {
+  const { cv, sheet, message } = ctx;
+  attempt.uncertain = true;
+  attempt.reviewing = true;
+  if (cv.kind !== "rows") cv.rows = null;
+  invalidateLibrary();
+  const current = trigger => ctx.addSave === attempt && colAddHere(ctx, trigger);
+  let checked = false;
+  async function refreshRows(here) {
+    const revision = cv.rowsRevision;
+    const data = await api(colPath("/api/collection/rows", cv.space), { wakeHop: false });
+    if (!here()) return false;
+    if (cv.rowsRevision !== revision || data?.space !== cv.space || data.inventory_stale || data.editable === false ||
+        !Array.isArray(data.rows) || !data.sha256) throw new Error("The current collection could not be checked.");
+    cv.sha256 = data.sha256;
+    colTakeRows(cv, data);
+    if (cv.kind === "rows") drawColRowList(cv);
+    checked = true;
+    return true;
+  }
+  sheet.beforeDismiss = () => {
+    if (ctx.busy || ctx.addSave?.pending) return false;
+    if (!checked && current() && cv.kind === "rows") {
+      const here = () => colActive(cv) && location.hash === ctx.addHash;
+      colSay(cv, "The addition could not be confirmed. Check the recorded copies before adding again.");
+      refreshRows(here).catch(() => {
+        if (here()) colSay(cv, "These are the last loaded copies. Reload the Card list to check the addition before adding again.");
+      });
+    }
+    return true;
+  };
+  const close = { text: "Close", value: "close", onclick: () => sheet.dismiss() };
+  const openRows = { text: "Open Card list", kind: "primary", value: "open-rows", onclick: event => {
+    if (!current(event.currentTarget)) return;
+    sheet.close();
+    const hash = colHash(cv.space, "rows");
+    if (location.hash === hash) route(); else location.hash = hash;
+  } };
+  sheet.heading.textContent = "Check the addition";
+  clear(sheet.body).append(el("p", { text: `${body.row.quantity} × ${body.row.name} (${colPrinting(body.row)}) may already have been added. Check the recorded copies before trying again.` }), message);
+  clear(message);
+  sheetActions(sheet, [close, { text: "Check recorded copies", kind: "primary", value: "check-add", onclick: async event => {
+    const trigger = event.currentTarget;
+    if (!current(trigger)) return;
+    trigger.disabled = true;
+    clear(message).append(loadingBox("Checking the current collection…"));
+    try {
+      if (!await refreshRows(current)) return;
+      const listed = cv.rows.find(row => colKey(row) === colKey(body.row));
+      clear(message).append(el("p", { text: `${plural(Number(listed?.quantity || 0), "copy", "copies")} recorded now for this printing and finish.` }));
+      if (cv.sha256 !== sha256) {
+        message.append(el("p", { text: "The collection has changed. Review the recorded copies and recent changes before adding again." }));
+        sheetActions(sheet, [close, openRows]);
+      } else {
+        sheetActions(sheet, [close, { text: "Retry this addition", kind: "primary", value: "retry-add", onclick: event => {
+          if (!current(event.currentTarget)) return;
+          attempt.reviewing = false;
+          sheetActions(sheet, [{ text: "Saving…", value: "saving", disabled: true }]);
+          colSend(ctx, body, sha256);
+        } }]);
+      }
+      sheet.foot.querySelector('[data-action="retry-add"]')?.focus();
+      sheet.foot.querySelector('[data-action="open-rows"]')?.focus();
+    } catch (error) {
+      if (current()) clear(message).append(el("p", { class: "box box-warn", role: "alert",
+        text: "The current collection could not be checked. Try again when it is available." }));
+    } finally {
+      if (current() && trigger.isConnected) trigger.disabled = false;
+    }
+  } }]);
+  sheet.foot.querySelector('[data-action="check-add"]')?.focus();
 }
 
 /** Send a save; on success close the sheet and show the new list. A list changed meanwhile offers to
  * put the change back on top of the latest one. */
-async function colSend(ctx, body) {
+async function colSend(ctx, body, reviewedSha = body.action === "edit" ? ctx.editSha : null) {
   const cv = ctx.cv;
   if (ctx.sheet.closed || !colActive(cv) || !colEditorHere(ctx)) return;
   if (body.action === "add" && !colAddReady(ctx)) return;
@@ -459,11 +577,14 @@ async function colSend(ctx, body) {
   if (!body || ctx.sheet.closed || !colActive(cv) || !colEditorHere(ctx)) return;
   if (body.action === "add" && !colAddReady(ctx)) return;
   const requestHash = location.hash;
-  const addSave = body.action === "add" ? { pending: true, done: false, stale: false } : null;
+  const requestSha = reviewedSha || cv.sha256;
+  const addSave = body.action === "add" ? { pending: true, done: false, stale: false,
+    uncertain: Boolean(ctx.addSave?.uncertain) } : null;
   if (addSave) ctx.addSave = addSave;
   clear(ctx.message).append(loadingBox("Saving…"));
   try {
-    const answer = await apiWrite("/api/collection/save", { space: cv.space, sha256: cv.sha256, ...body });
+    const answer = await apiWrite("/api/collection/save", { space: cv.space, sha256: requestSha, ...body });
+    if (addSave && (!answer?.sha256 || !Array.isArray(answer.rows))) throw new ApiError(200, "Incomplete collection response");
     if (addSave) addSave.done = true;
     const what = `${body.row.name} (${colPrinting(body.row)})`;
     const words = answer.merged ? `${what}: added to the row already listed.`
@@ -483,13 +604,17 @@ async function colSend(ctx, body) {
       return;
     }
     if (ctx.sheet.closed || !colActive(cv) || !colEditorHere(ctx)) return;
+    if (addSave && (addSave.uncertain || !error.status || error.status >= 500 || (error.status >= 200 && error.status < 300))) {
+      showUnconfirmedCollectionAdd(ctx, body, addSave, requestSha);
+      return;
+    }
     if (error.status === 409 && error.data?.in_use && error.data.confirm_in_use) {
       const proceed = await askCollectionInUse(error.data.in_use, body.action);
       if (!proceed || ctx.sheet.closed || !colActive(cv) || !colEditorHere(ctx)) {
         if (!ctx.sheet.closed) clear(ctx.message).append(el("p", { text: "Nothing saved." }));
         return;
       }
-      return colSend(ctx, { ...body, confirm_in_use: error.data.confirm_in_use });
+      return colSend(ctx, { ...body, confirm_in_use: error.data.confirm_in_use }, reviewedSha);
     }
     if (error.status === 409 && error.data && Array.isArray(error.data.rows)) { showCollectionConflict(ctx, error, body); return; }
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
@@ -523,11 +648,17 @@ function showCollectionConflict(ctx, error, body) {
   }
   const resend = (next, trigger = null) => {
     if (next.action === "add" && !colAddReady(ctx, trigger)) return Promise.resolve();
+    if (next.action === "edit" && (ctx.busy || sheet.closed || !colActive(cv)
+        || !trigger?.isConnected || trigger.disabled || !sheet.foot.contains(trigger))) return Promise.resolve();
     clear(sheet.body).append(ctx.message);
     sheetActions(sheet, [{ text: "Saving…", kind: "primary", value: "saving", disabled: true }]);
-    return colSend(ctx, next).then(() => {
+    if (next.action === "edit") colSheetBusy(ctx, true);
+    return colSend(ctx, next, error.data.sha256).finally(() => {
+      if (next.action === "edit" && !sheet.closed) colSheetBusy(ctx, false);
       if (!sheet.closed && !ctx.addSave?.pending && !ctx.addSave?.done && !ctx.addSave?.stale && sheet.foot.querySelector('[data-action="saving"]')) {
-        sheetActions(sheet, [{ text: "Close", onclick: () => sheet.close() }, discard]);
+        sheetActions(sheet, [next.action === "edit"
+          ? { text: "Try again", kind: "primary", onclick: event => resend(next, event.currentTarget) }
+          : { text: "Close", onclick: () => sheet.close() }, discard]);
       }
     });
   };
@@ -553,17 +684,30 @@ function showCollectionConflict(ctx, error, body) {
   const now = colBase(theirs);
   if (!colSameRow(base, now)) sheet.body.append(el("p", { text: `This card was changed meanwhile: ${colChangedWords(base, now)}.` }));
   // My changes go on top of the row as it is now, field by field; where we both changed a field, I choose.
-  const { row, clashes } = rebaseFields(colBase(body.row), base, now, COL_FIELDS);
+  const mine = colBase(body.row);
+  const keys = [...COL_FIELDS];
+  if (Object.hasOwn(body, "location")) {
+    if (!error.data.locations?.ready) {
+      sheet.body.append(el("p", { text: "Review the listed copies to check the current storage location before saving." }));
+      sheetActions(sheet, [{ ...discard, text: "Review listed copies", kind: "primary" }]);
+      return;
+    }
+    mine.location = body.location;
+    now.location = colLocationOf(cv, theirs);
+    keys.push("location");
+  }
+  const { row, clashes } = rebaseFields(mine, { ...base, location: body.expected_location }, now, keys);
   const next = () => {
     ctx.base = now;
-    return { action: "edit", row: { ...row, quantity: Number(row.quantity) },
+    return { action: "edit", row: { ...colBase(row), quantity: Number(row.quantity) },
       original: { set: theirs.set, collector_number: theirs.collector_number, finish: theirs.finish },
       ...(Object.hasOwn(body, "reason") ? { reason: body.reason } : {}),
-      ...(Object.hasOwn(body, "location") ? { location: body.location } : {}) };
+      ...(row.location !== undefined && row.location !== now.location ? { location: row.location, expected_location: now.location } : {}) };
   };
   if (!clashes.length) {
     sheet.body.append(el("p", { text: "Load the latest and your changes are put back on top of it, field by field." }));
-    sheetActions(sheet, [{ text: "Load the latest and re-apply my changes", kind: "primary", onclick: () => resend(next()) }, discard]);
+    sheetActions(sheet, [{ text: "Load the latest and re-apply my changes", kind: "primary",
+      onclick: event => resend(next(), event.currentTarget) }, discard]);
     return;
   }
   sheet.body.append(el("p", { text: "You both changed these. Choose which to keep:" }));
@@ -572,8 +716,9 @@ function showCollectionConflict(ctx, error, body) {
     const option = (which, value, checked) => el("label", { class: "col-choice" },
       el("input", { type: "radio", name, value: which, checked, onchange: () => { row[clash.key] = value; } }),
       el("span", { text: `${which === "mine" ? "Yours" : "Theirs"}: ${value === "" ? "(blank)" : value}` }));
-    sheet.body.append(el("fieldset", { class: "col-clash" }, el("legend", { text: COL_FIELD_WORDS[clash.key] }),
+    sheet.body.append(el("fieldset", { class: "col-clash" }, el("legend", {
+      text: clash.key === "location" ? "Storage location" : COL_FIELD_WORDS[clash.key] }),
       option("mine", clash.mine, true), option("theirs", clash.theirs, false)));
   });
-  sheetActions(sheet, [{ text: "Save with these choices", kind: "primary", onclick: () => resend(next()) }, discard]);
+  sheetActions(sheet, [{ text: "Save with these choices", kind: "primary", onclick: event => resend(next(), event.currentTarget) }, discard]);
 }

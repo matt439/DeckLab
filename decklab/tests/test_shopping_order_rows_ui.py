@@ -179,7 +179,7 @@ class ShoppingOrderRowsInteractionTests(unittest.TestCase):
 
     def test_failed_row_apply_retains_draft_and_stale_conflict_disables_all_component_controls(self):
         self.rows_js("""
-          for (const code of [503, 409]) {
+          for (const code of [400, 409]) {
             clear(main); apiWrite = async (path, body) => {if (path.endsWith("/preview")) return correctionAnswer(body);
               throw new ApiError(code, "Database changed or unavailable");};
             const sheet = openRows("Correct token details…"); rowType(sheet, "back_details", "3/3; green; trample");
@@ -191,6 +191,16 @@ class ShoppingOrderRowsInteractionTests(unittest.TestCase):
             if (code === 409) assert(button(sheet.body, "Refresh Shopping"));
             shopCloseQueueSheets();
           }
+        """)
+
+    def test_pending_order_row_controls_keep_keyboard_focus_after_structure_changes(self):
+        self.rows_js("""
+          const sheet = openRows();
+          button(sheet.body, "Another printing…").click();
+          assert.equal(document.activeElement, rowField(sheet, "quantity", 1));
+          const removals = sheet.body.querySelectorAll("button").filter(item => item.textContent === "Remove row");
+          removals[1].focus(); removals[1].click();
+          assert.equal(document.activeElement, rowField(sheet, "quantity"));
         """)
 
 

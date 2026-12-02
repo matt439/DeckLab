@@ -5,6 +5,7 @@ No PostgreSQL, household data or network is used.
 import copy
 import json
 import unittest
+from unittest import mock
 
 from decklab.lib import access
 from decklab.lib.api import activity_mixed_undo, activity_undo
@@ -59,6 +60,17 @@ class MixedUndoApiTests(mixed.ReceiptCase):
         self.assertEqual((op.kind, actor.id, message, reason), ("inventory.undo_mixed", "matt",
                                                                  f"Undo activity change {change}", REASON))
         self.assertEqual(answer["revision"], self.store.snapshot.revision)
+
+    def test_malformed_review_lists_are_refused_before_any_undo_write(self):
+        change = self.merge()
+        plan = self.review(change)
+        writes = len(self.store.writes)
+        for field, value in (("uploads", "upload.csv"), ("collection", {**plan["collection"], "reduced": None})):
+            with self.subTest(field=field), mock.patch.object(mixed.inventory, "undo_mixed_review",
+                                                            return_value={**plan, field: value}):
+                self.refused(503, self.view, change)
+                self.refused(503, self.post, change, plan["expect"])
+        self.assertEqual(len(self.store.writes), writes)
 
     def test_receipt_apply_puts_the_order_back(self):
         change = self.receive()

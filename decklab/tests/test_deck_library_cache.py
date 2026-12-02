@@ -52,6 +52,13 @@ class LibraryCacheTestCase(ApiTestCase):
 
 class ParsedOnceTests(LibraryCacheTestCase):
 
+    def test_saved_deck_summary_counts_its_companion_separately(self):
+        body = DECK.format(title="Test companion").replace("20 Forest\n", "20 Forest\n\nCompanion\n1 Llanowar Elves\n")
+        _write(self.box.magic / "decks" / "casual" / "extra-0.md", body)
+        summary = decks.find_summary("casual/extra-0")
+        self.assertEqual(summary["card_count"], 24)
+        self.assertEqual(summary["companion_count"], 1)
+
     def test_every_lookup_in_one_request_parses_each_deck_at_most_once(self):
         with inventory.pinned(), self.counting():
             ids = self.deck_ids()

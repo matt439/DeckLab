@@ -119,14 +119,17 @@ def has_printings(deck):
 def set_printings(deck, lines):
     """Set the deck's Printings in box line to lines ([PrintingLine]); None or [] removes it (an
     empty record says nothing). A new line goes at the end of the header; one already there is
-    rewritten in place, and one that already says the same is left as written."""
-    index = next((i for i, f in enumerate(deck.header) if f.key.lower() == PRINTINGS_FIELD.lower()), None)
+    rewritten in place, with any duplicate headers removed."""
+    indices = [i for i, field in enumerate(deck.header) if field.key.casefold() == PRINTINGS_FIELD.casefold()]
     if not lines:
-        if index is not None:
+        for index in reversed(indices):
             del deck.header[index]
         return
     value = format_printings(lines)
-    if index is not None:
+    if indices:
+        index, *duplicates = indices
+        for duplicate in reversed(duplicates):
+            del deck.header[duplicate]
         old = deck.header[index]
         try:
             if parse_printings(old.value) == list(lines):

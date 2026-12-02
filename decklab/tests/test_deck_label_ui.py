@@ -10,12 +10,29 @@ SETUP = PAGE + """
   let printed = 0; window.print = () => { printed += 1; };
   const settle = async () => { for (let i = 0; i < 5; i++) { await null; flushTimers(); } };
   const sheet = () => document.querySelector('.label-sheet');
+  const slow = new Set();
+  Object.defineProperties(Node.prototype, {
+    complete: {get() {return !slow.has(this.getAttribute('src'));}},
+    naturalWidth: {get() {return this.complete ? 63 : 0;}}
+  });
   const built = () => { const page = makePage(); page.summary.status = 'built'; return page; };
+  let exports;
   const boxLabel = (page) => {
+    exports?.close();
     clear(main);
     location.hash = '#/deck?id=' + encodeURIComponent(page.summary.id);
     drawDeck(page);
-    return buttonText(panel('cards'), 'Print box label');
+    assert(!buttonText(panel('cards'), 'Print box label'));
+    assert(!deckMoreItems(page).some(item => item?.label === 'Print box label'));
+    exports = openDeckExportSheet(page);
+    const print = buttonText(exports.body, 'Print box label');
+    if (print) {
+      const formats = print.closest('details');
+      assert.equal(formats.querySelector('summary').textContent, 'Printing and other formats');
+      assert.equal(formats.getAttribute('open'), null);
+      formats.open = true;
+    }
+    return print;
   };
 """
 
@@ -33,18 +50,19 @@ class DeckLabelUiTests(unittest.TestCase):
           assert(!boxLabel(makePage()));
           const idea = makePage(); idea.summary.status = 'idea';
           assert(!boxLabel(idea));
-          assert(boxLabel(built()).closest('.deck-assembly'));
+          assert(boxLabel(built()));
           const publicDeck = built(); delete publicDeck.owned;
-          boxLabel(publicDeck);
-          const menuLabel = deckMoreItems(publicDeck).find(item => item?.label === 'Print box label');
-          menuLabel.onclick(); await settle();
+          boxLabel(publicDeck).click(); await settle();
           assert.equal(printed, 1);
           const product = built(); product.summary.id = 'product/fdc-test'; product.summary.read_only = true;
           assert(!boxLabel(product));
           product.box_label = {name: 'Test Box', colors: ['G'], decks: [{id: 'product/fdc-test', title: 'Test Box'}]};
-          assert(boxLabel(product).closest('.product-storage'));
+          assert(boxLabel(product));
           const pairing = built(); pairing.summary.id = 'pairing/a+b'; pairing.summary.read_only = true;
           assert(!boxLabel(pairing));
+          state.profile = {id: 'user2', space: 'user2'};
+          state.may = {see_home_records: false, see_inventory: ['home', 'user2']};
+          assert(!boxLabel(product), 'A published home inventory cannot grant product label access');
         """)
 
     def test_prints_the_deck_identity_even_with_a_long_route(self):
@@ -79,12 +97,27 @@ class DeckLabelUiTests(unittest.TestCase):
     def test_leaving_the_deck_during_image_load_cancels_print(self):
         self.run_js("""
           const page = built();
+          slow.add('/sym/R.svg');
           boxLabel(page).click();
           location.hash = '#/collection';
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
           boxLabel(page).click();
           state.profile = {id: 'user2', space: 'user2'};
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
+          boxLabel(page).click();
+          exports.close();
+          assert.equal(sheet(), null, 'Closing exports retires the pending print immediately');
+          await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
+        """)
+
+    def test_timeout_preserves_the_colour_on_the_label(self):
+        self.run_js("""
+          const page = built(); slow.add('/sym/R.svg');
+          boxLabel(page).click(); assert.equal(printed, 0);
+          await settle(); assert.equal(printed, 1);
+          const colours = sheet().querySelector('.box-label-colours');
+          assert.equal(colours.querySelector('span').textContent, 'R');
+          assert.equal(colours.querySelector('img').getAttribute('src'), '/sym/G.svg');
         """)
 
     def test_an_intact_products_label_names_its_decks(self):

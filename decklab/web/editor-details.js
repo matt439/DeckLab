@@ -280,14 +280,25 @@ function kitArrow(e, key) {
 function loadKitRows() {
   const ed = editor;
   if (ed.mode !== "new" || ed.accRows || (ed.view && ed.view.accessories) || ed.accLoad) return;
+  refreshKitRows(ed);
+}
+
+function cacheEditorKitRows(ed, items) {
+  ed.accFetch = null;
+  ed.accRows = kitRowsOf(items);
+  ed.accLoad = "done";
+}
+
+function refreshKitRows(ed, onLoaded = redrawKitFields) {
   ed.accLoad = "loading";
-  api("/api/accessories").then((data) => {
-    if (editor !== ed) return;
-    ed.accRows = kitRowsOf(data.items);
-    ed.accLoad = "done";
-    redrawKitFields();
+  const request = ed.accFetch = api("/api/accessories");
+  request.then((data) => {
+    if (editor !== ed || ed.accFetch !== request) return;
+    cacheEditorKitRows(ed, data.items);
+    onLoaded();
   }, (error) => {
-    if (editor !== ed) return;
+    if (editor !== ed || ed.accFetch !== request) return;
+    ed.accFetch = null;
     ed.accLoad = "failed";
     ed.accError = error;
     redrawKitFields();
@@ -298,9 +309,7 @@ function loadKitRows() {
 function retryKitRows() {
   const ed = editor;
   if (!ed || ed.accLoad !== "failed") return;
-  ed.accLoad = null;
-  ed.accError = null;
-  loadKitRows();
+  refreshKitRows(ed);
   redrawKitFields();
 }
 
@@ -320,14 +329,29 @@ function redrawKitFields() {
 function addKitRow(key) {
   const ed = editor;
   if (ed.readOnly || !mayDo("accessories")) return;
-  openAccessorySheet({ kind: key, lockKind: true, onSaved: (answer, words) => {
-    toast(words);
-    if (editor !== ed) return;
-    ed.accRows = kitRowsOf(answer.data && answer.data.items);
-    const row = kitRows(key).find((r) => r.id === answer.changed_id);
-    if (row && fieldOffered(key) && !strayKit(key)) setField(key, row.id);
-    else redrawKitFields();
-  } });
+  openAccessorySheet({ kind: key, lockKind: true,
+    onLatest: latest => {
+      if (editor !== ed) return;
+      cacheEditorKitRows(ed, latest.items);
+      redrawKitFields();
+    },
+    onSaved: (answer, words) => {
+      if (editor !== ed) return;
+      toast(words);
+      const previous = ed.fields[key];
+      const chooseAdded = () => {
+        const row = kitRow(key, answer.changed_id);
+        if (row && ed.fields[key] === previous && fieldOffered(key) && !strayKit(key)) setField(key, row.id);
+        else redrawKitFields();
+      };
+      if (Array.isArray(answer.data?.items)) {
+        cacheEditorKitRows(ed, answer.data.items);
+        chooseAdded();
+      } else {
+        refreshKitRows(ed, chooseAdded);
+        redrawKitFields();
+      }
+    } });
 }
 
 function bracketField() {

@@ -30,7 +30,7 @@ own results folder, so Rankings and the ratings never see its games).
                         _summary_of is its work, which the board (api/gauntlet_board.py) shares
     catalogue_view(format)
                         a catalogue's public counts and credit, or "built": None
-    run_gauntlet(body)  body {"profile", "id", "version"?, "budget"?, "expected_card_sha"?}:
+    run_gauntlet(body)  body {"profile", "id", "version"?, "budget"?, "expected_card_sha"?, "expected_sample"?}:
                         start or join the standard outside benchmark. Recovery supplies the original saved sample.
     stop_gauntlet(body) body {"profile", "id", "version"?, "sample"?}: Stop; the answer as gauntlet_view's
 
@@ -50,7 +50,7 @@ from urllib.parse import quote
 
 from decklab.lib import jobs, permissions
 from decklab.lib.gauntlet import is_gauntlet_id, trial_excluded, without
-from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample, is_standard_sample
+from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample, is_standard_sample, review_id
 
 from . import common, field_page, forge_runs, gauntlet_before, guard
 from .common import MAX_BODY, MAX_EDIT_BODY, ApiError, _keys, _parse_body, _public, _SHA_RE
@@ -90,6 +90,7 @@ SAME_ALONE = ("Same commander plays every popular deck with this deck's commande
               "styles, tiers or saved sample.")
 NO_SAME_COMMANDER = "The popular decks list has no other deck with this deck's commander."
 CHANGED = "The saved list changed before its gauntlet run could start. Reload the saved deck before testing it again."
+SAMPLE_CHANGED = "The outside opponent sample changed. Review the current opponents before starting."
 
 
 def _gauntlet(forge):
@@ -431,7 +432,7 @@ def _progress(job, snap, seen):
            "total": snap["progress"]["total"], "by": job.fn.by, "started": snap["seconds"],
            "sample": job.fn.sample["id"], "budget": job.fn.budget}
     out.pop("deck", None)       # the house deck that started it: this page names its own
-    out["may_stop"] = seen.can_stop(job)
+    out.update(seen.stop_controls(job))
     return out
 
 
@@ -462,7 +463,8 @@ def _answer(forge, g, entry, choices, seen, summary=None, commanders=()):
     try:
         cat = g.catalogue(fmt)
         # A run's whole sample (a trial's run plays it without its precon): this deck's own exclusion.
-        chosen = without(_full(job) if playing else _draw(g, fmt, choices, save=False, cat=cat, own=commanders), exclude)
+        full = _full(job) if playing else _draw(g, fmt, choices, save=False, cat=cat, own=commanders)
+        chosen = without(full, exclude)
         standard = without(_standard(g, fmt, cat, chosen, choices, playing), exclude)
     except forge.ForgeError:
         return out                      # no catalogue yet: the page shows build_command (to an admin)
@@ -471,7 +473,8 @@ def _answer(forge, g, entry, choices, seen, summary=None, commanders=()):
     out["catalogue"] = _catalogue_json(cat)
     out["options"]["same_commander"] = _same_count(fmt, cat, commanders, exclude)
     # saved: the sample comes back by its id (the page's address keeps only such a one).
-    out["sample"] = {"id": chosen["id"], "size": chosen.get("size"), "filters": chosen.get("filters"),
+    out["sample"] = {"id": chosen["id"], "review_id": review_id(full, exclude),
+                     "size": chosen.get("size"), "filters": chosen.get("filters"),
                      "decks": len(chosen.get("decks") or []), "all": bool(chosen.get("all")),
                      "commander": list(chosen.get("commander") or []) or None,
                      "saved": bool(choices["sample"]) or job is not None or _is_saved(g, chosen["id"])}
@@ -689,13 +692,15 @@ class _GauntletJob:
     def __init__(self, g, entry, sample, budget, by, by_id, full=None):
         self.g, self.entry, self.sample, self.budget, self.by, self.by_id = g, entry, sample, budget, by, by_id
         self.full = sample if full is None else full        # the sample before a trial's exclusion
+        self.opponent_entries = None                       # frozen by the recovery manifest before work is accepted
         self.space = _space(entry)
         self.via = {"kind": "gauntlet", "title": f"Forge 1v1 benchmark of {entry['title']}",
                     "link": f"#/deck?id={quote(entry['id'], safe='')}&v={entry['version']}&tab=analysis&part=gauntlet"
                             f"&gsample={quote(self.full['id'], safe='')}"}
 
     def __call__(self, progress):
-        return self.g.run(self.entry, self.sample, self.budget, progress=progress, by=self.by, space=self.space)
+        return self.g.run(self.entry, self.sample, self.budget, progress=progress, by=self.by, space=self.space,
+                          opponent_entries=self.opponent_entries)
 
 
 def _visible_first(data, profile):
@@ -705,6 +710,16 @@ def _visible_first(data, profile):
         guard.require_sees_deck(data["id"], profile)
 
 
+def expected_sample(data):
+    """The optional draw receipt, including the trial's own precon exclusion when applicable."""
+    if "expected_sample" not in data:
+        return None
+    value = data["expected_sample"]
+    if not isinstance(value, str) or not SAMPLE_RE.fullmatch(value):
+        raise ApiError(400, "expected_sample must be a sample ID (sample: and 12 hexadecimal characters)")
+    return value
+
+
 def run_gauntlet(body, *, resume_saved=False):
     """Start the current list's standard outside benchmark, or resume its frozen standard sample."""
     data = _parse_body(body, MAX_EDIT_BODY)
@@ -712,7 +727,8 @@ def run_gauntlet(body, *, resume_saved=False):
     _visible_first(data, profile)
     guard.require_start(profile)        # the simulations setting (api/simulations.py)
     required = ("profile", "id", "sample") if resume_saved else ("profile", "id")
-    _keys(data, required, ("version", "budget", "expected_card_sha"))
+    _keys(data, required, ("version", "budget", "expected_card_sha", "expected_sample"))
+    reviewed_sample = expected_sample(data)
     budget = data.get("budget") or DEFAULT_BUDGET
     if budget not in BUDGETS:
         raise ApiError(400, f"budget must be one of: {', '.join(BUDGETS)}")
@@ -728,17 +744,21 @@ def run_gauntlet(body, *, resume_saved=False):
             raise ApiError(409, CHANGED)
     g = _gauntlet(forge)
     try:
-        g.catalogue(fmt)
+        cat = g.catalogue(fmt)
     except forge.ForgeError as e:
         raise ApiError(503, _public(e)) from None
     state = forge.status()
     if not state.get("ready"):
         raise ApiError(503, state.get("problem") or "Forge isn't ready to play games on the PC.")
+    exclude = trial_excluded(summary)
     try:
-        drawn = _draw(g, fmt, choices, save=True, own=_commanders(sections))
+        if reviewed_sample is not None:
+            reviewed = _draw(g, fmt, choices, save=False, cat=cat, own=_commanders(sections))
+            if review_id(reviewed, exclude) != reviewed_sample:
+                raise ApiError(409, SAMPLE_CHANGED)
+        drawn = _draw(g, fmt, choices, save=True, cat=cat, own=_commanders(sections))
         if resume_saved and not is_standard_sample(drawn):
             raise ApiError(409, "This custom opponent run is archived.")
-        exclude = trial_excluded(summary)
         chosen = without(drawn, exclude)
         if not chosen.get("decks"):
             raise ApiError(400, NO_DECKS)
@@ -763,25 +783,26 @@ def run_gauntlet(body, *, resume_saved=False):
 
 
 def stop_gauntlet(body):
-    """POST /api/gauntlet/stop {"profile", "id", "version"?, "sample"?}: Stop the list's gauntlet runs
-    waiting or playing (any sample; every game that finished is kept). Stopping when nothing waits or
-    plays changes nothing. Returns gauntlet_view's answer. ApiError 404 first for a deck the profile
-    may not see, then run.stop's 403 (its starter, its deck's space or an admin)."""
+    """Stop a visible benchmark and keep finished games. A supplied stop_handle selects the submission."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     _visible_first(data, profile)
-    _keys(data, ("profile", "id"), ("version", "sample"))
+    _keys(data, ("profile", "id"), ("version", "sample", "stop_handle"))
+    handle = forge_runs.request_stop_handle(data)
     forge = forge_runs._forge_module()
     summary, sections, entry = field_page._field_list(forge, data["id"], data.get("version"))
     g = _gauntlet(forge)
     choices = _choices(_format(entry), data.get("sample"))
     seen = forge_runs._Seen(profile)
     playing = _active(entry)
+    if handle is not None:
+        playing = [job for job in playing if job.stop_handle == handle]
+        if not playing:
+            raise ApiError(409, forge_runs.RUN_CHANGED)
     for job in playing:
         seen.require_stop(job, _sees_job(seen, job), forge_runs.MATCHUP_NO_KEY)
     for job in playing:          # every run of the list (normally one: run_gauntlet refuses a second)
-        if forge_runs.COORD_JOBS.cancel(job.key, by=profile["name"]):
-            job.wait(forge_runs.STOP_WAIT)
+        forge_runs.stop_authorized_job(forge_runs.COORD_JOBS, job, profile, handle)
     if playing:
         choices["sample"] = playing[0].fn.sample["id"]
     return _answer(forge, g, entry, choices, seen, summary, _commanders(sections))

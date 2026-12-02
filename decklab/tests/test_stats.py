@@ -362,7 +362,7 @@ class TestColours(unittest.TestCase):
     def test_partial_sources(self):
         # 14 Forest, 2 Plains, 4 Uncharted Haven (enters tapped), 2 Evolving Wilds (finds a
         # tapped Forest or Plains), 2 Kazandu Mammoth (0.8, tapped), 4 Llanowar Elves (0.5 from
-        # turn 2), 2 Arcane Signet (0.75 from turn 3).
+        # turn 2), 2 Arcane Signet (no commander in this deck).
         result = run("Deck\n14 Forest\n2 Plains\n4 Uncharted Haven\n2 Evolving Wilds\n"
                      "4 Llanowar Elves\n2 Kazandu Mammoth\n2 Arcane Signet\n4 Garruk's Companion\n"
                      "4 Pelakka Wurm\n1 Serra Angel\n21 Mox Lotus\n")
@@ -370,11 +370,11 @@ class TestColours(unittest.TestCase):
         self.assertEqual(check(result, "G", "C")["have"], 14.0)
         # Turn 2 (GG): 14 + 4 Haven + 2 Wilds + 2 x 0.8 + 4 x 0.5 = 23.6.
         self.assertEqual(check(result, "G", "CC")["have"], 23.6)
-        # Turn 7 (4GGG): 21.6 + 2 + 2 x 0.75 = 25.1.
-        self.assertEqual(check(result, "G", "4CCC")["have"], 25.1)
-        # Serra Angel 3WW (15 needed): 2 Plains + 4 Haven + 2 Wilds + 1.5 = 9.5.
+        # Turn 7 (4GGG): 21.6 + 2 = 23.6.
+        self.assertEqual(check(result, "G", "4CCC")["have"], 23.6)
+        # Serra Angel 3WW (15 needed): 2 Plains + 4 Haven + 2 Wilds = 8.
         angel = check(result, "W", "3CC")
-        self.assertEqual((angel["needed"], angel["have"], angel["have_lands"]), (15, 9.5, 8.0))
+        self.assertEqual((angel["needed"], angel["have"], angel["have_lands"]), (15, 8.0, 8.0))
         sources = {s["name"]: s for s in result["colours"]["sources"]}
         self.assertEqual((sources["Uncharted Haven"]["kind"], sources["Uncharted Haven"]["turn_one"]),
                          ("land", False))
@@ -383,7 +383,35 @@ class TestColours(unittest.TestCase):
         self.assertEqual((sources["Kazandu Mammoth // Kazandu Valley"]["kind"],
                           sources["Kazandu Mammoth // Kazandu Valley"]["weight"]), ("mdfc", 0.8))
         self.assertEqual((sources["Llanowar Elves"]["from_turn"], sources["Llanowar Elves"]["counted"]), (2, True))
-        self.assertEqual((sources["Arcane Signet"]["kind"], sources["Arcane Signet"]["from_turn"]), ("rock", 3))
+        self.assertEqual((sources["Arcane Signet"]["kind"], sources["Arcane Signet"]["counted"]), ("rock", False))
+
+    def test_commander_dependent_mana_uses_the_commanders_colour_identity(self):
+        deck = "Deck\n20 Forest\n4 Command Tower\n4 Arcane Signet\n1 Opt\n1 Serra Angel\n30 Mox Lotus\n"
+        casual = run(deck)
+        commander = run("Commander\n1 Finneas, Ace Archer\n\n" + deck.replace("30 Mox Lotus", "69 Mox Lotus"),
+                        "commander")
+        self.assertEqual(check(casual, "W", "3CC")["have"], 0)
+        self.assertEqual(check(commander, "W", "3CC")["have"], 7)
+        for result, expected in ((casual, ""), (commander, "WG")):
+            colours = result["colours"]
+            self.assertEqual(by(colours["sources"], "name", "Command Tower")["colours"], expected)
+            self.assertEqual(by(colours["sources"], "name", "Arcane Signet")["colours"], expected)
+            self.assertEqual(check(result, "U", "C")["have"], 0)
+
+    def test_a_land_with_commander_mana_can_still_have_an_independent_ability(self):
+        lookup = cards.card
+
+        def tower_with_an_independent_ability(name):
+            card = lookup(name)
+            if name == "Command Tower":
+                return {**card, "oracle_text": "{T}: Add {C}.\n" + card["oracle_text"],
+                        "produced_mana": [*card["produced_mana"], "C"]}
+            return card
+
+        with mock.patch.object(cards, "card", side_effect=tower_with_an_independent_ability):
+            result = run("Deck\n20 Forest\n4 Command Tower\n36 Grizzly Bears\n")
+        tower = by(result["colours"]["sources"], "name", "Command Tower")
+        self.assertEqual((tower["colours"], tower["counted"]), ("C", True))
 
     def test_a_land_whose_search_costs_mana_finds_colours_late(self):
         # Myriad Landscape makes {C} and enters tapped; its search costs {2}, which takes two
@@ -451,6 +479,38 @@ class TestColours(unittest.TestCase):
         self.assertEqual(check(result, "G", "CC")["have"], 8.0)
         self.assertEqual(check(result, "U", "C")["have"], 16.0)      # turn 1: no digging yet
         self.assertTrue(by(result["colours"]["sources"], "name", "Opt")["counted"])
+
+    def test_cantrip_uses_lands_available_by_the_spell_turn(self):
+        result = run("Deck\n16 Island\n14 Plains\n1 Myriad Landscape\n4 Opt\n"
+                     "4 Hare Apparent\n4 Serra Angel\n17 Mox Lotus\n")
+        # On turn two the Landscape cannot find Plains. On turn five it counts,
+        # giving 15/60 white sources, so each of four Opts then adds 0.25.
+        hare = check(result, "W", "1C")
+        angel = check(result, "W", "3CC")
+        self.assertEqual((hare["have_lands"], hare["have"]), (14, 14))
+        self.assertEqual((angel["have_lands"], angel["have"]), (15, 16))
+
+    def test_colour_verdict_preserves_a_cost_without_a_table_entry(self):
+        lookup = cards.card
+
+        def card_with_six_pips(name):
+            card = lookup(name)
+            return {**card, "cmc": 6, "mana_cost": "{G}" * 6} if name == "Pelakka Wurm" else card
+
+        with mock.patch.object(cards, "card", side_effect=card_with_six_pips):
+            for sources, verdict in ((24, None), (8, False)):
+                with self.subTest(sources=sources):
+                    result = run(f"Deck\n{sources} Forest\n1 Pelakka Wurm\n{59 - sources} Grizzly Bears\n")
+                    self.assertIsNone(check(result, "G", "CCCCCC")["ok"])
+                    self.assertIs(by(result["colours"]["colours"], "colours", "G")["ok"], verdict)
+                    self.assertIs(result["colours"]["ok"], verdict)
+
+    def test_unresolved_main_card_withholds_the_overall_colour_verdict(self):
+        result = run("Deck\n24 Forest\n35 Grizzly Bears\n1 Not A Real Card\n")
+        self.assertTrue(by(result["colours"]["colours"], "colours", "G")["ok"])
+        self.assertIsNone(result["colours"]["ok"])
+        sideboard = run("Deck\n24 Forest\n36 Grizzly Bears\n\nSideboard\n1 Not A Real Card\n")
+        self.assertTrue(sideboard["colours"]["ok"])
 
     def test_x_and_turns_past_seven(self):
         result = run("Deck\n24 Mountain\n12 Forest\n4 Fireball\n1 Pelakka Wurm\n1 Worldspine Wurm\n18 Mox Lotus\n")
@@ -625,6 +685,87 @@ class TestCommander(unittest.TestCase):
         seriema = run(deck.format(commander="The Seriema"), "commander")["commander"]
         self.assertTrue(seriema["eligibility"]["ok"], seriema["eligibility"]["problems"])
 
+    def test_a_vehicle_needs_printed_power_and_toughness(self):
+        vehicle = {"type_line": "Legendary Artifact — Vehicle", "oracle_text": "Crew 1", "power": "3"}
+        self.assertFalse(stats_commander._can_be_commander(vehicle))
+        self.assertTrue(stats_commander._can_be_commander({**vehicle, "toughness": "3"}))
+
+    def test_unknown_second_commander_withholds_identity_check(self):
+        checked = run("Commander\n1 Akiri, Line-Slinger\n1 Unknown Commander\n\nDeck\n98 Forest\n",
+                      "commander")["commander"]
+        self.assertFalse(checked["checked"])
+        self.assertFalse(checked["identity"]["checked"])
+        self.assertEqual(checked["identity"]["outside"], [])
+
+    def test_commander_colour_choice_accounts_for_the_saved_list(self):
+        name = "The Prismatic Piper"
+        piper = {**cards.card("Finneas, Ace Archer"), "name": name, "oracle_id": "fixture-piper",
+                 "colors": [], "color_identity": [], "mana_cost": "{5}", "cmc": 5,
+                 "oracle_text": "If The Prismatic Piper is your commander, choose a color "
+                 "before the game begins. The Prismatic Piper is the chosen color.\nPartner"}
+        resolve, card_by_name = cards.resolve, cards.card
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n == name else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: piper if n == name else card_by_name(n)):
+            result = run(f"Commander\n1 {name}\n\nDeck\n97 Swamp\n1 Command Tower\n1 Arcane Signet\n", "commander")
+            possible = result["commander"]
+            impossible = run(f"Commander\n1 {name}\n\nDeck\n98 Swamp\n1 Mountain\n", "commander")["commander"]
+        self.assertTrue(possible["ok"], possible["problems"])
+        self.assertEqual(possible["colour_identity"], "B")
+        self.assertEqual(possible["identity"]["chosen"], "B")
+        for source_name in ("Command Tower", "Arcane Signet"):
+            source = by(result["colours"]["sources"], "name", source_name)
+            self.assertEqual((source["colours"], source["counted"]), ("B", True))
+        self.assertFalse(impossible["identity"]["ok"])
+        self.assertTrue(any("choose only 1 more colour" in problem.lower() for problem in impossible["problems"]))
+
+    def test_sideboard_is_identified_as_reference_without_affecting_main_legality(self):
+        checked = run("Commander\n1 Finneas, Ace Archer\n\nDeck\n99 Forest\n\nSideboard\n1 Primeval Titan\n",
+                      "commander")["commander"]
+        self.assertTrue(checked["ok"], checked["problems"])
+        self.assertTrue(any("sideboard" in note for note in checked["notes"]))
+
+    def test_rulebreaker_size_and_companion_are_checked_together(self):
+        whtz = "Whtz, the Bibliophile"
+        yorion = "Yorion, Sky Nomad"
+        extra = {
+            whtz: {**cards.card("Finneas, Ace Archer"), "name": whtz, "oracle_id": "fixture-whtz",
+                   "color_identity": ["W", "U"], "mana_cost": "{1}{W}{U}",
+                   "oracle_text": "Rulebreaker — A deck with this commander has no maximum deck size."},
+            yorion: {**cards.card("Serra Angel"), "name": yorion, "oracle_id": "fixture-yorion",
+                     "color_identity": ["W", "U"]},
+        }
+        resolve, card_by_name = cards.resolve, cards.card
+        deck = f"Commander\n1 {whtz}\n\nCompanion\n1 {yorion}\n\nDeck\n"
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n in extra else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: extra[n] if n in extra else card_by_name(n)):
+            large = run(deck + "119 Island\n", "commander")["commander"]
+            short = run(deck + "98 Island\n", "commander")["commander"]
+        self.assertTrue(large["ok"], large["problems"])
+        self.assertIsNone(large["size"]["maximum"])
+        self.assertEqual(large["size"]["cards"], 120)
+        self.assertFalse(short["size"]["ok"])
+        self.assertTrue(any("requires at least 120 cards" in p for p in short["problems"]))
+
+    def test_colour_rulebreaker_keeps_its_named_exceptions_inside_the_deck(self):
+        seluma = "Seluma, Light of Aysen"
+        angel = "Fallen Angel"
+        extra = {
+            seluma: {**cards.card("Finneas, Ace Archer"), "name": seluma, "oracle_id": "fixture-seluma",
+                     "color_identity": ["W"], "oracle_text": "Rulebreaker — A deck with this commander can have "
+                     "Angel cards of any color identity and any basic land cards."},
+            angel: {**cards.card("Serra Angel"), "name": angel, "oracle_id": "fixture-fallen-angel",
+                    "color_identity": ["B"]},
+        }
+        resolve, card_by_name = cards.resolve, cards.card
+        deck = f"Commander\n1 {seluma}\n\nDeck\n97 Plains\n1 Swamp\n1 {angel}\n"
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n in extra else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: extra[n] if n in extra else card_by_name(n)):
+            inside = run(deck, "commander")["commander"]
+            companion = run(deck + f"\nCompanion\n1 {angel}\n", "commander")["commander"]
+        self.assertTrue(inside["ok"], inside["problems"])
+        self.assertEqual(inside["colour_identity"], "W")
+        self.assertEqual([row["name"] for row in companion["identity"]["outside"]], [angel])
+
     def test_casual_decks_get_no_legality_checks(self):
         result = run("Deck\n24 Forest\n4 Primeval Titan\n4 Armageddon\n4 Mox Lotus\n24 Grizzly Bears\n")
         self.assertIsNone(result["commander"])
@@ -738,8 +879,8 @@ class TestDeckRules(unittest.TestCase):
         self.assertEqual(result["problems"], [
             "42 cards; a casual deck has at least 60.",
             "6 copies of Llanowar Elves (deck and sideboard together); a deck can have at most 4.",
-            "5 copies of Mystery Card (deck and sideboard together); a deck can have at most 4.",
             "8 copies of Seven Dwarves; a deck can have at most 7."])
+        self.assertIn("Card-specific copy limits require recognised names.", result["warnings"])
         self.assertEqual(stats.deck_stats(decks.parse_decklist(text), "constructed")["casual_problems"],
                          result["problems"])
 
@@ -786,7 +927,7 @@ class TestDeckRules(unittest.TestCase):
         self.assertEqual(result["commander"]["problem_cards"], result["problem_cards"])
         casual = self.rules("Deck\n3 Llanowar Elves\n8 Seven Dwarves\n30 Forest\n\nSideboard\n2 Llanowar Elves\n"
                             "5 Mystery Card\n")
-        self.assertEqual(casual["problem_cards"], [[], ["Llanowar Elves"], ["Mystery Card"], ["Seven Dwarves"]])
+        self.assertEqual(casual["problem_cards"], [[], ["Llanowar Elves"], ["Seven Dwarves"]])
         three = self.rules("Commander\n1 Akiri, Line-Slinger\n1 Grizzly Bears\n1 Mystery Commander\n\n"
                            "Deck\n2 Mystery Card\n1 mystery card\n97 Plains\n", "commander")
         self.assertEqual(three["problem_cards"], [

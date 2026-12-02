@@ -431,6 +431,16 @@ class ApiEndpointTests(ServerTestCase):
         self.assertError("/api/decks?player=user", 400)
         self.assertError("/api/decks", 405, "PUT", b"{}")
 
+    def test_deck_recovery_choices_require_the_named_viewer_before_reading(self):
+        url = "/api/decks?profile=user1"
+        with mock.patch.object(api, "decks_index", return_value={"decks": []}) as index:
+            self.assertEqual(self.get_json(url, headers={"X-Deck-Lab-Viewer": "user1"}), {"decks": []})
+            index.assert_called_once_with()
+            self.get_json(url, 403, headers={"X-Deck-Lab-Viewer": "matt"})
+            self.get_json(url, 403)
+            index.assert_called_once_with()
+        self.assertError(url, 400, "POST", b"{}")
+
     def test_omit_leaves_out_the_matchups(self):
         # The deck page asks for its matchups (the answer's slowest part) only when its Matchups tab opens:
         # omit=matchups leaves the key out (not None, which says they couldn't be loaded) and never runs them.
@@ -1007,10 +1017,16 @@ class WriteTests(ServerTestCase):
         self.assertEqual(again["conflict"]["reason"], "exists")
         printings = self.get_json("/api/cards/printings?name=Llanowar%20Elves")
         self.assertEqual(printings["default"]["set"], "fdn")
+        exact = self.get_json("/api/cards/printings?name=Llanowar%20Elves&set=PDmu&number=1%E2%98%85")
+        self.assertEqual([(row["set"], row["number"], row["finish"]) for row in exact["printings"]],
+                         [("pdmu", "1★", "foil")])
+        self.assertError("/api/cards/printings?name=Llanowar%20Elves&set=fdn", 400)
         self.assertError("/api/cards/printings?name=Nonsense%20Card", 404)
         self.assertError("/api/cards/printings?name=x&extra=1", 400)
         found = self.get_json("/api/cards/rulings?name=llanowar%20elves")
         self.assertEqual((found["name"], set(found)), ("Llanowar Elves", {"name", "available", "updated", "rulings"}))
+        self.assertEqual(self.get_json("/api/cards/rulings?name=llanowar%20elves&set=fdn&number=227"), found)
+        self.assertError("/api/cards/rulings?name=llanowar%20elves&set=fdn", 400)
         self.assertError("/api/cards/rulings?name=Nonsense%20Card", 404)
         self.assertError("/api/cards/rulings?name=x&extra=1", 400)
         self.assertError("/api/tables/stale", 404)

@@ -26,6 +26,7 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
             component({id: 'cancelled', quantity: 4, status: 'cancelled'})]})]});
           const delivery = main.querySelector('.shop-delivery'), summary = delivery.querySelector('.shop-delivery-summary');
           const body = delivery.querySelector('.shop-delivery-body');
+          const receive = delivery.parentNode.querySelector('.shop-receive');
           assert.equal(delivery.tag, 'details'); assert.equal(delivery.getAttribute('open'), null);
           assert.equal(delivery.children[0], summary); assert.equal(summary.tag, 'summary');
           assert(summary.textContent.includes('Card shop')); assert(summary.textContent.includes('Ordered 8 Oct'));
@@ -36,7 +37,11 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
           for (const tag of ['button', 'a', 'input', 'details']) assert.equal(summary.querySelector(tag), null);
           assert(!summary.textContent.includes('Keep this note'));
           assert(body.textContent.includes('Keep this note')); assert(body.textContent.includes('arrived 1 Oct'));
-          assert(body.textContent.includes('cancelled')); assert(body.textContent.includes('Receive delivery'));
+          assert(body.textContent.includes('cancelled')); assert.equal(body.querySelector('a'), null);
+          assert.equal(receive.parentNode, delivery.parentNode);
+          assert.equal(receive.textContent, 'Receive delivery');
+          assert.equal(receive.getAttribute('href'), '#/receipt?order=2026-10-08-order');
+          assert.equal(receive.getAttribute('aria-describedby'), summary.querySelector('.shop-delivery-title').id);
           assert(body.querySelector('.shop-order-edit')); assert.equal(summary.querySelector('.btn-primary'), null);
           delivery.setAttribute('open', ''); summary.focus(); view.redraw();
           assert.equal(main.querySelector('.shop-delivery'), delivery); assert.equal(delivery.getAttribute('open'), '');
@@ -152,6 +157,7 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
             }
             const summary = delivery.querySelector('summary'), body = delivery.querySelector('.shop-delivery-body');
             assert.equal(summary.querySelector('a'), null); assert.equal(summary.querySelector('button'), null);
+            assert.equal(delivery.parentNode.querySelector('.shop-receive'), null);
             const link = body.querySelector('.actions').querySelector('a');
             assert.equal(link.textContent, receives ? 'Receive delivery' : 'Delivery details');
             assert.equal(link.getAttribute('href'), '#/receipt?order=2026-10-08-order');
@@ -168,7 +174,7 @@ class ShoppingDeliveryLayoutUiTests(unittest.TestCase):
 class ShoppingDeliveryStyleTests(unittest.TestCase):
     def test_summary_keeps_the_compact_touch_floor_without_hiding_full_names_or_focus(self):
         css = (WEB / 'shopping.css').read_text(encoding='utf-8')
-        summary = re.search(r'\.shop-delivery-summary\s*\{([^}]+)\}', css).group(1)
+        summary = re.search(r'^\.shop-delivery-summary\s*\{([^}]+)\}', css, re.MULTILINE).group(1)
         self.assertIn('min-height: 54px', summary)
         self.assertNotIn('height: 54px;', summary.replace('min-height: 54px;', ''))
         self.assertIn('list-style: none', summary)

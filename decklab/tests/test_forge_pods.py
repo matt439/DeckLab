@@ -1,8 +1,10 @@
 """Pure pod planning and fake-process qualification; never launches real Forge."""
 import contextlib
 import copy
+import hashlib
 import io
 import json
+import os
 import tempfile
 import threading
 import unittest
@@ -182,6 +184,46 @@ class PodPureTests(unittest.TestCase):
             self.assertIn(simjar.GAME_PATCHES_OFF, argv)
             self.assertEqual(argv[argv.index("-d") + 1:argv.index("-n")], ["a.dck", "b.dck", "c.dck", "d.dck"])
 
+    def test_engine_identity_rechecks_replacements_with_the_same_size_and_timestamp(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            jar, scripts = root / "forge.jar", root / pods.install.SCRIPTS_ZIP
+            scripts.parent.mkdir(parents=True)
+            jar.write_bytes(b"jar 1")
+            scripts.write_bytes(b"scripts 1")
+            setup = {"forge_dir": root, "jar": jar.name, "version": "fixture", "user_dir": root}
+            with mock.patch.object(pods.engine, "_ai_sha", return_value="ai"), \
+                    mock.patch.object(pods.engine, "_overrides", return_value="none"), \
+                    mock.patch.object(pods.install, "engine_forge", return_value="fixture"):
+                original = pods.engine_identity(setup)
+                for path, content in ((jar, b"jar 2"), (scripts, b"scripts 2")):
+                    previous = path.stat()
+                    replacement = path.with_suffix(".new")
+                    replacement.write_bytes(content)
+                    os.utime(replacement, ns=(previous.st_atime_ns, previous.st_mtime_ns))
+                    replacement.replace(path)
+                    current = path.stat()
+                    self.assertEqual((current.st_size, current.st_mtime_ns), (previous.st_size, previous.st_mtime_ns))
+                updated = pods.engine_identity(setup)
+            self.assertNotEqual(original["jar_sha"], updated["jar_sha"])
+            self.assertNotEqual(original["scripts_sha"], updated["scripts_sha"])
+            self.assertNotEqual(pods.key(entries(), eng=original), pods.key(entries(), eng=updated))
+
+    def test_engine_fingerprint_refuses_when_the_open_file_no_longer_matches_the_path(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            jar = Path(temporary) / "forge.jar"
+            replacement = jar.with_suffix(".new")
+            jar.write_bytes(b"jar 1")
+            replacement.write_bytes(b"jar 2")
+            open_file = Path.open
+
+            def open_replacement(path, *args, **kwargs):
+                return open_file(replacement if path == jar else path, *args, **kwargs)
+
+            with mock.patch.object(Path, "open", open_replacement), self.assertRaises(OSError):
+                pods._jar_sha(jar)
+            self.assertEqual(pods._jar_sha(jar), hashlib.sha256(b"jar 1").hexdigest())
+
 
 class Lease:
     def __init__(self, events):
@@ -332,3 +374,18 @@ class PodRuntimeTests(unittest.TestCase):
         self.assertEqual(result["summary"]["failed_batches"], 4)
         self.assertEqual(result["completed"], 0)
         self.assertTrue(all(lease.released for lease in self.leases))
+
+    def test_failed_cold_setup_preserves_games_and_a_failed_checkpoint(self):
+        initial = saved(self.chosen, self.eng)
+        batch = pods.batches(self.chosen)[0]
+        reader = pods.PodReader()
+        reader.feed(win(1))
+        initial["batches"] = [dict(batch, attempt=0, games=reader.games, failed=False, stopped=False)]
+        pods._save(initial, self.root)
+        with mock.patch.object(pods.runner, "_prepare_user_dir", side_effect=OSError("fixture")), \
+                self.assertRaisesRegex(common.ForgeError, "could not be prepared"):
+            self.run_()
+        result = pods.load(self.run_key, self.root)
+        self.assertEqual((result["state"], result["completed"], result["remaining"]), ("error", 1, 15))
+        self.assertEqual(self.commands, [])
+        self.assertEqual(self.run_()["completed"], 16)

@@ -1,7 +1,7 @@
 """Check box's "Which printing?": offers for cards with several owned printings, saved with the date."""
 from decklab.lib import inventory
 from decklab.lib.api.box_check import save_box_check  # noqa: F401  (the route these tests drive)
-from decklab.lib.decks import printings
+from decklab.lib.decks import printings, standins
 from decklab.tests import test_box_check_api as base
 
 # The fixture card index and state store, as test_box_check_api's module installs them.
@@ -49,6 +49,37 @@ class BoxCheckPrintingsTests(base.BoxCheckCase):
         self.assertEqual([o["recorded"] for o in recorded["options"]], [3, 1])
         self.assertEqual(recorded["recorded"], 4)
 
+    def test_printing_counts_cannot_exceed_the_observed_copies(self):
+        body = self.payload()
+        sections = self.offer()["take_apart"]["sections"]
+        for row in body["rows"]:
+            if sections[row["section"]][row["row"]]["name"] == ELF:
+                row["quantity"] = 0
+        picks = {ELF: [{"set": "fdn", "collector_number": "227", "finish": "nonfoil", "quantity": 1}]}
+        before = self.record().sha256
+        self.refused(400, body, printings=picks)
+        self.assertEqual(self.record().sha256, before)
+        self.assertIsNone(self.line())
+
+        body["extras"] = [{"section": "Sideboard", "name": ELF, "quantity": 1}]
+        answer = self.save(body, printings=picks)
+        self.assertTrue(answer["printings_changed"])
+        self.assertEqual(self.line(), f"1 {ELF} (FDN) 227")
+
+    def test_a_counted_named_stand_in_can_have_its_printing_recorded(self):
+        marker = base.POISON
+        self.cards_csv("collection.csv", (ELF, "fdn", "227", "nonfoil", 4),
+                       (MYSTIC, "cmm", "648", "nonfoil", 8), (marker, "mkm", "170", "nonfoil", 1))
+        deck = self.parsed()
+        standins.set_stand_ins(deck, {"target": [], "owned": [], "built": {"version": "target", "cards": [
+            {"for": ELF, "using": marker, "qty": 1}]}})
+        self.write_parsed(deck)
+
+        answer = self.save(printings={marker: [
+            {"set": "mkm", "collector_number": "170", "finish": "nonfoil", "quantity": 1}]})
+        self.assertTrue(answer["printings_changed"])
+        self.assertEqual(self.line(), f"1 {marker} (MKM) 170")
+
     def test_same_day_recheck_saves_a_printing_change_and_reports_it(self):
         self.save()
         self.assertEqual(self.parsed().get_field("Box checked"), base.WHEN)
@@ -94,6 +125,33 @@ class BoxCheckPrintingsTests(base.BoxCheckCase):
         before = self.record().sha256
         self.refused(409, printings={ELF: [{"set": "m19", "collector_number": "314", "finish": "nonfoil", "quantity": 1}]})
         self.assertEqual(self.record().sha256, before)
+
+    def test_stale_other_records_are_not_offered_as_new_printing_capacity(self):
+        for slug in ("b", "c"):
+            self.deck(slug, slug.upper(), "built", f"Deck\n4 {ELF}\n20 Forest\n")
+            parsed = base.ops_decks.parsed_deck(inventory.current().deck(f"casual/{slug}"))
+            printings.set_printings(parsed, [printings.PrintingLine(3, ELF, "m19", "314")])
+            self.write(f"decks/casual/{slug}.md", base.decks.render_deck_file(parsed))
+        before = self.record().sha256
+        self.refused(409, printings={ELF: [{"set": "m19", "collector_number": "314", "finish": "nonfoil", "quantity": 1}]})
+        self.assertEqual(self.record().sha256, before)
+        offers = self.offers()[ELF]["options"]
+        self.assertEqual([(option["label"], option["free"]) for option in offers], [("FDN 227", 4), ("M19 314", 0)])
+
+    def test_review_can_reduce_a_conflict_in_its_own_printing_record(self):
+        deck = self.parsed()
+        printings.set_printings(deck, [printings.PrintingLine(3, ELF, "m19", "314")])
+        self.write_parsed(deck)
+        self.deck("b", "B", "built", f"Deck\n4 {ELF}\n20 Forest\n")
+        other = base.ops_decks.parsed_deck(inventory.current().deck("casual/b"))
+        printings.set_printings(other, [printings.PrintingLine(3, ELF, "m19", "314")])
+        self.write("decks/casual/b.md", base.decks.render_deck_file(other))
+        option = self.offers()[ELF]["options"][1]
+        self.assertEqual((option["free"], option["recorded"]), (3, 0))
+
+        self.save(printings={ELF: [{"set": "m19", "collector_number": "314", "finish": "nonfoil", "quantity": 1}]})
+        option = self.offers()[ELF]["options"][1]
+        self.assertEqual((option["free"], option["recorded"]), (1, 1))
 
     def test_an_out_of_date_part_of_another_card_is_dropped_not_refused(self):
         deck = self.parsed()

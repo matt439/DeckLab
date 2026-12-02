@@ -11,7 +11,7 @@ from decklab.lib import access
 from decklab.lib.api import card_decks as cd
 from decklab.lib.api import global_search as gs, guard
 from decklab.tests.test_api import BROKEN, _write
-from decklab.tests.test_card_decks import CardDecksTestCase, two_lists
+from decklab.tests.test_card_decks import BUILT, CardDecksTestCase, two_lists
 from decklab.tests.test_inventory_privacy import hides_every_deck
 
 
@@ -41,6 +41,16 @@ class ShortUseTests(CardDecksTestCase):
                two_lists("A Want", "building", f"2 {other['name']}", f"1 {other['name']}"))
         again = next(i for i in self.search("matt")["cards"]["items"] if i["name"] == other["name"])
         self.assertEqual((again["decks"], again["free"]), (1, 0))
+
+    def test_visible_provisional_reservation_qualifies_the_search_count(self):
+        _write(self.box.magic / "decks" / "casual" / "elf-stompy.md", BUILT)
+        p = gs.pool.load_pool()
+        next(holder for holder in p.in_use if holder.id == "casual/elf-stompy").provisional = True
+        with mock.patch.object(gs.pool, "load_pool", return_value=p):
+            groups = self.search("matt")
+        elves = next(item for item in groups["collection"]["items"] if item["name"] == "Llanowar Elves")
+        self.assertEqual(elves["free"], 2)
+        self.assertTrue(elves["free_estimated"])
 
     def test_each_decks_saved_list_is_read_once_for_all_shown_cards(self):
         with mock.patch.object(cd, "_wanted", wraps=cd._wanted) as reads:

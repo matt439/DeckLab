@@ -187,6 +187,13 @@ def _authorize(data):
     return _web_actor(profile)
 
 
+def _fresh_inventory():
+    snapshot = inventory.current()
+    if snapshot.stale:
+        raise inventory.Unavailable(snapshot.stale)
+    return snapshot
+
+
 def preview_order(body):
     data = _parse_body(body)
     _keys(data, ("profile", "expect", "record"), ("cards", "tokens", "product", "fulfils", "extra_copies"))
@@ -194,7 +201,7 @@ def preview_order(body):
     _text(data["expect"], "expect", blank=False, limit=256)
     expect = data["expect"]
     try:
-        before = inventory.current()
+        before = _fresh_inventory()
         if before.revision != expect:
             raise ApiError(409, CHANGED)
         _require_cards()
@@ -247,7 +254,7 @@ def apply_order(body):
     try:
         from .saving import inventory_write_lock
         operation = cached["operation"]
-        before = inventory.current()
+        before = _fresh_inventory()
         if before.revision != cached["revision"]:
             raise ApiError(409, CHANGED)
         with inventory_write_lock():

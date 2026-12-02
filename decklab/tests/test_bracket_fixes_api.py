@@ -3,7 +3,8 @@ import copy
 import json
 from unittest import mock
 
-from decklab.lib import api, cards, inventory, stats as real_stats
+from decklab.lib import api, cards, decks, inventory, stats as real_stats
+from decklab.lib.decks import swaps as ranking
 from decklab.lib.stats import commander as stats_commander
 from decklab.lib.api import bracket_fixes as fixes_api, guard, swaps
 from decklab.tests.test_api import FIXTURES, _write
@@ -100,6 +101,25 @@ class BracketFixApiTests(CollectionEditTestCase):
         for stats in (None, [], {"commander": []}, {"commander": {"bracket": {"minimum": 1}}}):
             self.assertIsNone(fixes_api._checked_minimum(stats))
 
+    def test_single_swap_legality_uses_the_quantity_the_editor_will_replace(self):
+        source = {"Commander": [decks.DeckLine(1, "Grist, the Hunger Tide")],
+                  "Deck": [decks.DeckLine(3, "Relentless Rats"), decks.DeckLine(96, "Forest")]}
+        answer = fixes_api._assess({"candidates": [{"name": "Llanowar Elves", "max_qty": 1}]}, source, "Deck",
+                                   "Relentless Rats", {"Relentless Rats"}, 2,
+                                   lambda sections, kind, warnings: real_stats.deck_stats(sections, kind))
+        self.assertTrue(answer["candidates"][0]["one_swap_legal"])
+        self.assertEqual(source["Deck"][0].quantity, 3)
+
+    def test_single_swap_does_not_check_copies_in_other_sections_as_removed(self):
+        name = "Grist, the Hunger Tide"
+        source = {"Commander": [decks.DeckLine(1, name)],
+                  "Deck": [decks.DeckLine(1, name), decks.DeckLine(99, "Forest")]}
+        answer = fixes_api._assess({"candidates": [{"name": "Wilson, Refined Grizzly", "max_qty": 1}]}, source,
+                                   "Commander", name, {name}, 2,
+                                   lambda sections, kind, warnings: real_stats.deck_stats(sections, kind))
+        self.assertFalse(answer["candidates"][0]["one_swap_legal"])
+        self.assertEqual(source["Deck"][0].name, name)
+
     def test_missing_tag_data_is_an_explicit_unavailable_plan(self):
         with self.as_("matt"), mock.patch.object(stats_commander, "TAG_FILE", self.box.root / "missing-tags.jsonl"):
             answer = self.page()["stats"]["commander"]["bracket"]["fixes"]
@@ -127,3 +147,14 @@ class BracketFixApiTests(CollectionEditTestCase):
         # Only swapping the green/white leader leaves the white card outside Wilson's green identity.
         self.assertFalse(wilson["one_swap_legal"])
         self.assertEqual(self.path.read_text(encoding="utf-8"), source_text)
+
+    def test_companion_only_ban_is_filtered_before_ranking(self):
+        cut = "Wilson, Refined Grizzly"
+        lutri = "Lutri, the Spellchaser"
+        self.assertEqual(cards.card(lutri)["commander_legality"], "legal")
+        with self.as_("matt"), mock.patch.object(swaps, "_free_for", return_value=({}, {lutri: 1}, {lutri: 1})), \
+                mock.patch.object(ranking, "ranked", return_value=[]) as rank:
+            summary, deck = swaps._deck("commander/bracket-fixture")
+            source = {**deck.target, "Companion": [decks.DeckLine(1, cut)]}
+            fixes_api._identity_replacements(summary, deck, source, "Companion", cut, {cut}, 2, "target")
+        self.assertEqual([row[0] for row in rank.call_args.args[1]], [])

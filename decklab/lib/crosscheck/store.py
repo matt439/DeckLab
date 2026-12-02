@@ -104,10 +104,14 @@ def validate_receipt(value):
                 integer(game["starting_player"], "The starting player", 0, 1)
             if game.get("turns") is not None:
                 integer(game["turns"], "The turn count", 0, 100000)
-            if game.get("request_sha256") != digest(engine_request(plan, name, role, number)):
+            request = engine_request(plan, name, role, number)
+            if game.get("request_sha256") != digest(request):
                 raise CrosscheckError("The receipt's game request does not match its exact lists and engine.")
-            if not _hash(game.get("response_sha256"), optional=game["status"] != "completed"):
+            response_sha = game.get("response_sha256")
+            if not _hash(response_sha, optional=game["status"] != "completed"):
                 raise CrosscheckError("A completed game's response fingerprint is required.")
+            if name == "xmage" and response_sha is not None and game.get("starting_player") != request["starting_player"]:
+                raise CrosscheckError("The receipt's XMage starting player does not match its game request.")
             if game.get("reason_code") not in REASONS:
                 raise CrosscheckError("The game has an invalid failure classification.")
         if engine["status"] == "complete" and (len(seen) != plan["games"] * len(arms)
@@ -156,22 +160,26 @@ def load(receipt_id, results_dir=None):
             return None
         found = validate_receipt(parse_json(path.read_bytes()))
         return found if found["id"] == receipt_id else None
-    except (OSError, ValueError, TypeError, OverflowError, RecursionError):
+    except (FileNotFoundError, ValueError, TypeError, OverflowError, RecursionError):
         return None
 
 
 def receipts(results_dir=None):
     try:
-        paths = []
-        with os.scandir(folder(results_dir) / "results") as entries:
-            for index, entry in enumerate(entries):
-                if index == 10000:
-                    break
+        entries = os.scandir(folder(results_dir) / "results")
+    except FileNotFoundError:
+        return
+    paths = []
+    with entries:
+        for index, entry in enumerate(entries):
+            if index == 10000:
+                break
+            try:
                 if entry.is_file(follow_symlinks=False) and entry.name.endswith(".json"):
                     paths.append((entry.stat().st_mtime_ns, Path(entry.path)))
-        paths.sort(reverse=True)
-    except OSError:
-        return
+            except FileNotFoundError:
+                continue  # It vanished after the directory was opened.
+    paths.sort(reverse=True)
     # Inspect at most 10,000 entries and read the newest 1,000 of those candidates.
     # Invalid receipts never become partial evidence.
     for _, path in paths[:1000]:
@@ -210,8 +218,9 @@ def view(receipt, results_dir=None):
     plan = result["plan"]
     engines = {}
     for name, engine in result["engines"].items():
-        baseline = _arm(engine["games"], "baseline", plan["games"], result["status"] == "cancelled")
-        variant = (_arm(engine["games"], "variant", plan["games"], result["status"] == "cancelled")
+        cancelled = engine["status"] == "cancelled"
+        baseline = _arm(engine["games"], "baseline", plan["games"], cancelled)
+        variant = (_arm(engine["games"], "variant", plan["games"], cancelled)
                    if "variant" in plan["decks"] else None)
         delta = (round(variant["win_rate"] - baseline["win_rate"], 2)
                  if variant and variant["win_rate"] is not None and baseline["win_rate"] is not None else None)

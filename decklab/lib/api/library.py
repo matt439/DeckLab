@@ -16,7 +16,7 @@ import csv
 import traceback
 from datetime import timezone
 
-from decklab.lib import cards, decks, inventory, pool, spaces
+from decklab.lib import cards, decks, inventory, permissions, pool, spaces
 from decklab.lib.inventory import paths as inventory_paths
 from decklab.lib.decks.identity import COLOR_ORDER, deck_colors
 
@@ -28,7 +28,7 @@ VERSIONS = ("target", "owned")
 DECK_KINDS = ("casual", "commander", "product", "pairing")
 
 
-def check_deck_id(deck_id):
+def check_deck_id(deck_id, *, require_space=True):
     """Raise ApiError 400 unless deck_id looks like an id list_decks() gives:
     casual/<file>, commander/<file>, product/<file>[/<deck>],
     pairing/<half>+<half>, or a person's <space>/<casual|commander>/<file>
@@ -36,7 +36,8 @@ def check_deck_id(deck_id):
     is decks.load_deck's job. A well-formed id in a space config.json doesn't
     list is that space's 400 only to a script naming nobody; anyone else gets
     the missing deck's 404 (guard.no_deck), as for a hidden space's deck, so
-    the answer doesn't tell which spaces exist (E10-S38)."""
+    the answer doesn't tell which spaces exist (E10-S38). Stored snapshots
+    can be checked for syntax alone and projected under current visibility."""
     if not isinstance(deck_id, str) or not 3 <= len(deck_id) <= 200:
         raise ApiError(400, "Bad deck id")
     try:
@@ -44,7 +45,7 @@ def check_deck_id(deck_id):
     except ValueError:
         raise ApiError(400, f"Bad deck id {deck_id!r}") from None
     _check_parts(deck_id, kind, rest)
-    if space != spaces.HOME and not spaces.exists(space):
+    if require_space and space != spaces.HOME and not spaces.exists(space):
         if guard.script():
             raise ApiError(400, f"Bad deck id {deck_id!r}: there's no space {space!r}")
         raise guard.no_deck(deck_id)
@@ -125,16 +126,30 @@ def _load_pool(warnings, space=spaces.HOME):
     return p
 
 
-def visible_warnings(p, profile=False):
+def visible_warnings(p, profile=False, *, only=None):
     """The pool p's warnings this request (or profile) may see (E10-S29): one about a deck
     (pool.Pool.warning_decks) only when it may see that deck (guard.sees_deck), and the rest of
     home's pool, about its orders, products and status lines, only when it may see home's
-    records (guard.sees_home_records). Whether it sees the pool at all is the caller's
-    (guard.sees_inventory)."""
+    records (guard.sees_home_records). Outside a deck's collection its warning must not
+    quote the source text. only restricts the projection to a comparison's warnings."""
     sees = guard.deck_reader(profile)
     about = getattr(p, "warning_decks", None) or {}
-    records = getattr(p, "space", spaces.HOME) != spaces.HOME or guard.sees_home_records(profile)
-    return [text for text in p.warnings if (sees(about[text]) if text in about else records)]
+    space = getattr(p, "space", spaces.HOME)
+    records = space != spaces.HOME or guard.sees_home_records(profile)
+    shown = []
+    for text in p.warnings:
+        if only is not None and text not in only:
+            continue
+        if text in about:
+            deck_id = about[text]
+            if not sees(deck_id):
+                continue
+            if not _sees_deck_details(space, profile):
+                text = f"Card counts for {deck_id} need checking."
+        elif not records:
+            continue
+        shown.append(text)
+    return shown
 
 
 def visible_place(where, sees=None, records=None):
@@ -179,12 +194,27 @@ def visible_unresolved(unresolved, sees=None, records=None):
     return out
 
 
+def _sees_deck_details(space, profile=False):
+    if profile is False:
+        profile = guard.viewer()
+    return permissions.sees_deck(profile, space, script=guard.script())
+
+
+def _deck_read_message(space, error, label=None, *, profile=False):
+    """Parser details can include archived text. Keep those within the deck's collection."""
+    if not _sees_deck_details(space, profile):
+        return label or "The saved deck text can't be read."
+    detail = _public(error)
+    return f"{label}: {detail}" if label else detail
+
+
 def _scrub_summary(summary):
-    """A library summary with no absolute path in it: "source" is relative to
-    the repo for files inside it (always, in normal use), and error is str(e)."""
-    for key in ("source", "error"):
-        if isinstance(summary.get(key), str):
-            summary[key] = _strip_paths(summary[key])
+    """Keep absolute paths out of summaries and raw parser details within the collection."""
+    if isinstance(summary.get("source"), str):
+        summary["source"] = _strip_paths(summary["source"])
+    if isinstance(summary.get("error"), str) and summary["error"] != decks.NO_DECKLIST:
+        space = permissions._deck_space(summary.get("id"))
+        summary["error"] = _deck_read_message(space, summary["error"])
     return summary
 
 
@@ -230,7 +260,8 @@ def _deck_sections(deck_id, version, *, archived=False):
     except decks.DeckNotFound as e:
         raise ApiError(404, _public(e)) from None
     except (decks.DeckFileError, OSError) as e:
-        raise ApiError(500, f"{inventory_paths.place(summary['source'])} can't be read: {_public(e)}") from None
+        label = f"{inventory_paths.place(summary['source'])} can't be read"
+        raise ApiError(500, _deck_read_message(summary.get("space"), e, label)) from None
     try:
         target = sections if version == "target" else decks.load_deck(summary["id"], "target")
     except (decks.DeckNotFound, decks.DeckFileError, OSError):
