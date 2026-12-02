@@ -957,7 +957,7 @@ The database conversion keeps each accessory ID, quantity, photo, crop and holde
 
 ## Tokens
 
-Choose **Tokens** (`#/tokens`, the top bar's More) for the token and reminder cards (in the database
+Choose **Collection → Collection tools → Tokens** (`#/tokens`) for the token and reminder cards (in the database
 since phase 3; each space has its own, and you see only the spaces you may). It works on phones and the
 iPad as well as the PC. Each card is a tile showing its front (with its back overlapping when recorded):
 the printing's picture when it's recorded, else example art of a token with that name, always labelled
@@ -965,7 +965,7 @@ the printing's picture when it's recorded, else example art of a token with that
 Ooze"), how many there are, and chips for the decks it serves, with one "Details to check" only where
 a deck relies on an unchecked card. Tap one for its sheet (details, notes, Remove at the bottom). Search
 by face name, and filter by All, In decks, To check or Not used; both are remembered on the device.
-**Tokens your decks make that you don't have** lists the tokens built and building decks and intact
+**Tokens still needed** lists the tokens built and building decks and intact
 products make that no owned card fits, as **Missing** and **On the way**, with the decks. **Token
 orders on the way** (folded) lists token cards in orders that haven't arrived; they're received on
 Receive delivery, never here.
@@ -993,7 +993,7 @@ Receive delivery, never here.
   the way (not for idea decks). Unreadable token rows show as an info line, never a warning.
   Under **Counters and dice** the part also lists, read-only, the counter kinds and dice the list's cards
   use, each with its cards ("Poison counters (on players)", "d20"), read from their rules text, types and
-  keywords (`lib/tokens/counters.py`, E7-S24), so approximate; owned dice and counters aren't recorded yet.
+  keywords (`lib/tokens/counters.py`, E7-S24), so approximate. Coverage uses the recorded dice and counters when current records can be read.
   `python -m decklab.lib.tokens <deck-id>` prints them too.
   **Suggested counts** (E7-S08): when the list's saved Forge matchups were played with the card log's
   token tally (since 2026-10-29), each token gets "Estimate from simulated games: Forge games peaked at
@@ -1015,6 +1015,7 @@ Receive delivery, never here.
   or make a row fully known while another row names the same card, asks too, but offers only
   **Keep it as a separate card**, and only on the same terms. When both rows are fully known the edit
   is refused; change that card's quantity and remove this one.
+- **Dice and counters:** choose **More → Dice and counters** on the Tokens page. Record the die size or counter kind, design and physical quantity. If a save cannot be confirmed, check the current dice and counters before trying again. The built deck's **Take along** list shows its recorded token cards and the counter kinds covered by the collection's kit.
 - **Removing:** **Remove** (at the bottom of a card's sheet) asks first and takes an optional reason,
   which goes into the change's record. For a partial loss, lower the quantity in the sheet instead.
 - **Saving and history:** each add, edit or removal is one change set in the audit trail, such as

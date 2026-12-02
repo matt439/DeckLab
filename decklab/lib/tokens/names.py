@@ -52,7 +52,8 @@ def _faces_at(set_code, number):
 
 def _printing_problem(row, side):
     """"tltr H13 is The Ring, not Ring" when the row's printing for this side
-    is a token printing without that face; else None."""
+    is a token printing without that face, or the recorded double-faced printing
+    repeats one of its two distinct faces. Returns None for a match."""
     name, number = row[side], row[f"{side}_collector_number"]
     if not (row["set"] and number and name):
         return None
@@ -60,10 +61,17 @@ def _printing_problem(row, side):
     if found is None:
         return f"{row['set']} {number} isn't a token, emblem or reminder printing on Scryfall"
     _, faces, full = found
-    if cards.fold(name) in {cards.fold(f) for f in (*faces, full)}:
-        return None
-    shown = faces[1] if side == "back" and len(faces) > 1 else faces[0]
-    return f"{row['set']} {number} is {shown}, not {name}"
+    expected = {cards.fold(face) for face in faces}
+    allowed = expected | {cards.fold(full)}
+    face = cards.fold(name)
+    if face not in allowed:
+        shown = faces[1] if side == "back" and len(faces) > 1 else faces[0]
+        return f"{row['set']} {number} is {shown}, not {name}"
+    if side == "back" and number == row["front_collector_number"] and len(expected) == 2:
+        front = cards.fold(row["front"])
+        if front in allowed and {front, face} != expected:
+            return f"{row['set']} {number} has faces {' and '.join(faces)}. Record both printed faces once."
+    return None
 
 
 def check_names(row):

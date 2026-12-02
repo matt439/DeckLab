@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review physical tokens and take-along kit (2026-12-03)
+
+Tokens search and editing identify the physical pairing. A stand-in stays labeled when a deck uses it, and same-named pairs distinguish the recorded printing. Unknown token backs stay separate from verified single sides when received. Scan review confirms uncertain faces and preserves the batch and its quantity when a save cannot be confirmed.
+
+Packing reserves exact printings before assigning copies to older name-only entries. A packed-token edit checks the reviewed inventory inside the deck write, and the deck shows each saved line's own allocation. Shared-token guidance identifies the faces each deck uses and distinguishes already packed cards from missing ones. Incomplete records are called out, with private holders and their warnings kept private.
+
+Dice and counter edits use the saved list revision. An interrupted response asks the collector to check the current list. Unknown quantities and incomplete counter coverage are labeled, and the take-along list keeps the recorded physical token card and counter reminders together. [Tokens and counters guide](README.md#tokens)
+
+Strict-console Chromium passed 110 **families** and 31 **assembly-counters** cases with complete cleanup. The browser found one physical Dog / Beast card by either face and verified personal collection isolation. A separate case recovered a saved counter after a missing confirmation and read one packed Dog / Beast and four +1/+1 counters in the built deck’s take-along list. The families receipt records 18 expected native diagnostics for its injected 503 responses. Guarded fixtures passed 1,080 tests with 19 skips, and all 11 inventory contract cases passed. Receipts are `data/ui-review/20261202T185619Z-4fd41393` and `data/ui-review/20261202T185619Z-ff117660`. Physical token photography, household touch and native printing remain open. [Workflow 12](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review card search, printings and rulings (2026-12-03)
 
 Global search waits for text composition to finish, clears obsolete results on navigation or lock, and keeps an interrupted search retryable. A late **See all** response yields when the user opens a specific result. Closing the card viewer returns keyboard focus to its search result.

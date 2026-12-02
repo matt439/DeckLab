@@ -111,6 +111,53 @@ class AssemblyTokensUiTests(unittest.TestCase):
           assert(!words.includes('read the card text')); assert(!words.includes("Card text isn't available"));
         """)
 
+    def test_a_full_reservation_is_distinct_from_a_card_the_collection_does_not_have(self):
+        self.run_js("""
+          const packed = {...zombie, available:0, state:'none', cards:[], in_use:[
+            {row:0, front:'Zombie', back:'Zombie Knight', side:'front', quantity:3, decks:['Packed Elves']}]};
+          const inbound = {...packed, state:'incoming', on_the_way:2};
+          const [held, missing, ordered] = assemblyTokenItems({needs:[packed, noCard, inbound]});
+          assert.equal(held.short, 'Packed elsewhere');
+          assert(held.caption.includes('Already packed in Packed Elves'));
+          assert(ordered.caption.includes('Already packed in Packed Elves'));
+          assert(ordered.caption.includes('2 on the way'));
+          assert(!ordered.caption.includes('No Zombie token yet'));
+          assert.equal(missing.short, 'No card available');
+          assert([held, missing, ordered].every(row => !row.tick));
+        """)
+
+    def test_example_art_matches_the_face_used_and_checks_are_qualified_per_copy(self):
+        self.run_js("""
+          const unconfirmed = {...zombie.cards[0], side:'back', verdict:'check', img:null, back_img:null};
+          const exact = {row:1, front:'Zombie Knight', back:'', side:'front', verdict:'exact', quantity:1};
+          const [token] = assemblyTokenItems({needs:[{...zombie, name:'Zombie Knight', state:'ready',
+            image:'/img/tfdn/2/small', cards:[unconfirmed, exact]}]});
+          assert.equal(token.picture.token.front, 'Zombie');
+          assert.equal(token.picture.token.back, 'Zombie Knight');
+          assert.equal(token.picture.token.img, null);
+          assert.equal(token.picture.token.back_img, '/img/tfdn/2/small');
+          assert(token.picture.example);
+          assert(token.caption.includes('details not recorded) or Zombie Knight ×1'));
+          assert(token.tick);
+        """)
+
+    def test_shared_tokens_identify_both_same_titled_decks_and_the_faces_they_use(self):
+        self.run_js("""
+          const first = 'casual/elves', second = 'casual/other-elves';
+          const part = assemblySharedTokens({decks:[{id:first, version:'owned'}, {id:second, version:'target'}],
+            tokens:[{set:'tfdn', front_collector_number:'1', back_collector_number:'2', finish:'foil'}],
+            token_plan:[{row:0, front:'Zombie', back:'Zombie Knight', quantity:8, available:2, wanted_by:[
+              {deck:first, title:'Elves', side:'front'}, {deck:second, title:'Elves', side:'back'}]}]});
+          const links = part.querySelectorAll('a');
+          same(links.map(link => link.getAttribute('href')), [deckHref(first,'owned'), deckHref(second)]);
+          assert(part.textContent.includes('Zombie / Zombie Knight'));
+          assert(part.textContent.includes('TFDN 1 / 2 · foil'));
+          assert(part.textContent.includes('2 copies available to these decks'));
+          assert(part.textContent.includes('front: Zombie'));
+          assert(part.textContent.includes('back: Zombie Knight'));
+          assert.notEqual(links[0].textContent, links[1].textContent);
+        """)
+
     def test_token_collection_details_link_to_inventory_without_repeating_the_gallery(self):
         self.run_js("""
           const rows = [{quantity:2, front:'Zombie', back:'', notes:'', key:'2', img:'/img/tfdn/1/small', back_img:null, example_art:false}];

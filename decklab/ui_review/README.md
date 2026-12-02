@@ -63,14 +63,14 @@ python scripts/ui_review.py --suite variant-layout
 python scripts/ui_review.py --suite shell-layout
 python scripts/ui_review.py --suite task-layout
 python scripts/ui_review.py --suite receipt-layout
-python scripts/ui_review.py --suite families
+python scripts/ui_review.py --suite families --strict-console
 python scripts/ui_review.py --suite shopping-navigation
 python scripts/ui_review.py --suite shopping-queue-cards
 python scripts/ui_review.py --suite zoom
 python scripts/ui_review.py --suite crosscheck
 python scripts/ui_review.py --suite queue-workload --strict-console
 python scripts/ui_review.py --suite forge-pods --strict-console
-python scripts/ui_review.py --suite assembly-counters
+python scripts/ui_review.py --suite assembly-counters --strict-console
 python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite buying-list --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
@@ -153,6 +153,7 @@ without writing inventory. `assembly-counters` has 30 counter/dice and take-alon
 cases across the same widths/themes: ready/failed/unmigrated reminders and
 ready/failed take-along lists. Optional checks use intercepted in-memory replies;
 the guarded print action uses a stubbed system dialog and actual print CSS.
+One additional phone-width case records a counter through the real fixture API, checks the saved list after a missing confirmation, and reads the counter coverage and single paired token from the built deck's take-along list.
 
 The `shopping-navigation` suite checks the shortcuts for the purchase list, queue
 and shop references. It exercises keyboard and pointer heading jumps, opens
@@ -271,8 +272,8 @@ the saved receipt response stays unchanged. No preview or arrival write is allow
 
 The opt-in `families` suite covers Collection Find/Card list, Shopping, Tokens,
 accessories, Activity, Settings and Wishlist in both themes at phone,
-tablet and desktop widths. Its 104 cases include empty primary lists, unavailable
-and pending GET responses. The smoke run captures 38 cases. Settings additionally covers
+tablet and desktop widths. Its 110 cases include empty primary lists, unavailable
+and pending GET responses. The smoke run captures 42 cases. Settings additionally covers
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
@@ -281,7 +282,7 @@ A round trip through the four sections preserves an unsaved form entry. The Card
 list walkthrough opens **Storage capacity** and reads the current count against the box’s limit.
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
-inventory. A token search preference is checked through browser reload.
+inventory. The Tokens walkthrough opens from Collection tools, finds the same physical card from either face, inspects its two faces and checks the missing-token entry and personal collection access. The known resource messages for injected 503 cases are recorded separately from unexpected console errors.
 
 The opt-in `zoom` suite uses fresh owned Chrome profiles below the private runtime
 to compare 100% and 200% **actual browser page zoom** at fixed physical window sizes.

@@ -18,7 +18,7 @@ from decklab.lib.inventory import ops_token_plan
 
 from . import guard
 from .collection import space_param as _space
-from .common import ApiError, _keys, _parse_body, _public
+from .common import DATABASE_DOWN, ApiError, _keys, _parse_body, _public, state_errors
 from .saving import apply_op
 from .settings import _writer
 
@@ -26,11 +26,17 @@ CHANGED = "Something changed since the preview. Look at the new plan and apply i
 
 
 def _plan(space):
+    if not inventory.is_pinned():
+        with inventory.pinned():
+            return _plan(space)
     warnings = []
-    try:
-        result = tokens.plan_token_cards(space, warnings)
-    except RuntimeError as e:          # the card index is missing or being rebuilt
-        raise ApiError(503, _public(e)) from None
+    with state_errors():
+        if inventory.current().stale:
+            raise ApiError(503, DATABASE_DOWN, reason="database")
+        try:
+            result = tokens.plan_token_cards(space, warnings)
+        except RuntimeError as e:          # the card index is missing or being rebuilt
+            raise ApiError(503, _public(e)) from None
     return result, warnings
 
 

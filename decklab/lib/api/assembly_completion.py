@@ -223,6 +223,8 @@ class _TokenPacking:
         if decks.has_token_cards(deck):
             return
         holds = tokens.reserve.holds(self.inv, self.space, extra=self.extra)
+        if any(hold.get("error") for hold in holds.values()):
+            return
         result = tokens.deck_tokens(sections, self.inv, self.inc,
                                     tokens.reserve.held_elsewhere(holds, deck.deck_id))
         rows = []

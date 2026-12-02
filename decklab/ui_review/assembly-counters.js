@@ -1,5 +1,5 @@
 'use strict';
-// Optional packing reminders, using a synthetic GET adapter with no inventory or tick writes.
+// Optional packing reminders and one real dice write to the disposable fixture.
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { run } = require('./common.js');
@@ -46,9 +46,79 @@ function payload(state, takealong=false) {
   return data;
 }
 
+async function recordedCounterKit(review) {
+  const spec = {state:'recorded-kit', width:393, height:852, coarse:true, theme:'light'};
+  const result = {spec, status:'failed', page_errors:[], http_errors:[]};
+  let context;
+  try {
+    review.select('matt');
+    context = await review.context(spec);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8500);
+    review.observe(page, result.page_errors, result.http_errors);
+    const before = await review.readFixture(context, '/api/dice');
+    assert(!before.rows.some(row => row.design === 'Fixture glass'));
+    await page.goto(review.pageUrl('/#/collection'), {waitUntil:'domcontentloaded'});
+    await page.getByRole('button', {name:'Collection tools', exact:true}).click();
+    await page.getByRole('menuitem', {name:'Tokens', exact:true}).click();
+    const tokens = page.locator('.tok-page');
+    await tokens.getByRole('button', {name:'More', exact:true}).click();
+    await tokens.getByRole('menuitem', {name:'Dice and counters', exact:true}).click();
+    const dice = page.getByRole('region', {name:'Dice and counters', exact:true});
+    await dice.getByRole('button', {name:'Add a die or counter', exact:true}).click();
+    const sheet = page.getByRole('dialog', {name:'Add a die or counter', exact:true});
+    await sheet.waitFor();
+    result.form = await sheet.ariaSnapshot();
+    await sheet.getByRole('combobox', {name:'Type', exact:true}).selectOption('counter');
+    await sheet.getByLabel('Counter kind', {exact:true}).fill('+1/+1');
+    await sheet.getByLabel('Colour or design', {exact:true}).fill('Fixture glass');
+    await sheet.getByLabel('Quantity', {exact:true}).fill('4');
+    const endpoint = review.origin + '/api/dice/save';
+    let writes = 0;
+    page.on('request', request => { if (request.url() === endpoint && request.method() === 'POST') writes++; });
+    // The owned fixture saves normally. Only its acknowledgement is incomplete.
+    await page.route(endpoint, async route => {
+      assert.equal(route.request().method(), 'POST');
+      const response = await route.fetch({maxRedirects:0, maxRetries:0});
+      assert(response.ok());
+      assert.equal((await response.json()).saved, true);
+      await route.fulfill({response, json:{saved:true}});
+    }, {times:1});
+    await sheet.getByRole('button', {name:'Save', exact:true}).press('Enter');
+    await sheet.getByText(/The save could not be confirmed/).waitFor();
+    await sheet.getByRole('button', {name:'Check current dice and counters', exact:true}).press('Enter');
+    await sheet.waitFor({state:'hidden'});
+    await dice.getByRole('button', {name:'Edit +1/+1 counter, Fixture glass', exact:true}).waitFor();
+    const rows = (await review.readFixture(context, '/api/dice')).rows.filter(row => row.design === 'Fixture glass');
+    assert.deepEqual(rows.map(row => [row.kind, row.quantity]), [['+1/+1', 4]]);
+    assert.equal(writes, 1);
+    assert.match(await dice.innerText(), /Check the current list/);
+    await page.goto(review.pageUrl('/#/deck?id=casual%2Ftoken-kit'), {waitUntil:'domcontentloaded'});
+    await page.getByRole('button', {name:'More for this deck', exact:true}).click();
+    await page.getByRole('menuitem', {name:'Pack or take apart', exact:true}).click();
+    const list = page.locator('.pack-takealong');
+    await list.locator(':scope > summary').click();
+    await list.getByText('Token cards: 1 Dog / Beast', {exact:true}).waitFor();
+    await list.getByText('You have 4 +1/+1 counters', {exact:true}).waitFor();
+    assert.equal(await list.getByText('Token cards: 1 Dog / Beast', {exact:true}).count(), 1);
+    assert.deepEqual(result.page_errors, []);
+    assert(!result.http_errors.some(error => error.category === 'unexpected_http_error'));
+    result.counterWriteRecovered = true;
+    result.png = 'recorded-counter-take-along.png';
+    await page.screenshot({path:path.join(review.out,result.png), animations:'disabled'});
+    result.status = 'captured';
+  } catch (error) {
+    result.error = review.safeText(error.message);
+  } finally {
+    if (context) await context.close();
+    review.report.results.push(result);
+    review.save();
+  }
+}
+
 run('assembly-counters', async review => {
   review.report.results=[];
-  review.report.scope='Counter-kind and built-deck take-along reminders with a disposable in-memory checklist. Print CSS inspected with a stubbed system print call.';
+  review.report.scope='Counter-kind and built-deck take-along reminders with a disposable in-memory checklist and one fixture dice write. Print CSS inspected with a stubbed system print call.';
   const specs=[];
   for(const theme of ['light','dark']) for(const state of ['ready','failed','unmigrated'])
     for(const width of (review.options.smoke?[393,820]:[393,820,1440]))
@@ -151,5 +221,6 @@ run('assembly-counters', async review => {
     finally {if(context)await context.close();review.report.results.push(result);review.save();}
     review.checkCancelled();
   }
+  await recordedCounterKit(review);
   assert.equal(review.report.results.filter(result=>result.status!=='captured').length,0,'Assembly counter capture failed');
 });

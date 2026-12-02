@@ -181,7 +181,7 @@ def _seed_kept_draft(fixture):
 
 
 def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False,
-                     first_use=False):
+                     first_use=False, counter_kit=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -196,6 +196,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if counter_kit and self.command == "POST" and path == "/api/dice/save":
+                    return super()._route()
                 if first_use and self.command == "POST" and path in {
                     "/api/collection/scan", "/api/collection/import/preview", "/api/collection/import/apply",
                 }:
@@ -280,7 +282,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 @contextlib.contextmanager
 def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
-                   buying=False, precon_ideas=False, first_use=False, card_viewer=False):
+                   buying=False, precon_ideas=False, first_use=False, card_viewer=False, counter_kit=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -381,6 +383,15 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
         cache_path.write_text(json.dumps(cached), encoding="utf-8")
         from . import family_data
         family_data.seed(fixture)
+        if counter_kit:
+            body = ("# Fixture token kit deck\n\n- **Format:** Casual 60-card, 1v1\n"
+                    "- **Status:** built\n- **Built version:** target\n- **Token cards:** 1 Dog // Beast\n"
+                    "- **Sleeves:** review-sleeves\n- **Deck box:** review-box\n"
+                    "\n## Decklist\n\n```\nDeck\n1 Marwyn, the Nurturer (SFT) 5\n59 Forest\n```\n")
+            (fixture.root / "magic/decks/casual/token-kit.md").write_text(body, encoding="utf-8")
+            fixture.inventory._remember("casual/token-kit", body, "matt", "Seed fixture token kit deck", "A")
+            with (fixture.root / "magic/collection.csv").open("a", encoding="utf-8") as stream:
+                stream.write('"Marwyn, the Nurturer",sft,5,nonfoil,1,,,\n')
         from . import receipt_data
         receipt_data.seed(fixture)
         if packing or buying:
@@ -401,7 +412,7 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from .precon_data import seed
             seed(fixture)
         _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation,
-                         buying=buying, precon_ideas=precon_ideas, first_use=first_use)
+                         buying=buying, precon_ideas=precon_ideas, first_use=first_use, counter_kit=counter_kit)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -436,6 +447,7 @@ def main(argv=None):
     parser.add_argument("--precon-ideas", action="store_true", help="Seed a published list and an existing trial deck")
     parser.add_argument("--first-use", action="store_true", help="Allow disposable collection imports and simulated OCR")
     parser.add_argument("--card-viewer", action="store_true", help="Seed a second printing for read-only lookup")
+    parser.add_argument("--counter-kit", action="store_true", help="Seed a packed fixture deck and allow disposable dice edits")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -448,7 +460,8 @@ def main(argv=None):
     try:
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
                             packing=args.packing, evaluation=args.evaluation, buying=args.buying,
-                            precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer) as fixture:
+                            precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer,
+                            counter_kit=args.counter_kit) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

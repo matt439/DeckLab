@@ -491,21 +491,18 @@ function tokIdentity(row) {
 /** Where the row a write named (base) is in a 409's latest list. "same": still there as it was; "changed":
  * one row is it with other values (row); "unsure": it was changed, but which row it is now can't be told;
  * "gone": removed. Rows have no ids, so a changed row is looked for among the rows that weren't in
- * the list as the page had it (before, when known): the server's pick (conflict.base_state "changed" and
- * conflict.current), then by receipts' identity, then by its face names (a printing filled in meanwhile).
+ * the list as the page had it (before, when known), using receipts' identity, then printing and face names.
  * A "changed" from the server with no row found here is "unsure", never "gone". */
 function tokLocate(latestRows, base, conflict, before) {
   const rows = latestRows || [];
-  const same = rows.find((r) => tokSameRow(tokBase(r), base));
-  if (same) return { state: "same", row: same };
+  const equal = (r) => tokSameRow(tokBase(r), base);
+  const same = rows.filter(equal);
+  if (same.length > 1 || (before || []).filter(equal).length > 1) return { state: "unsure" };
+  if (same.length) return { state: "same", row: same[0] };
+  if (conflict?.base_state === "ambiguous") return { state: "unsure" };
   const fresh = Array.isArray(before) ? rows.filter((r) => !before.some((b) => tokSameRow(tokBase(b), tokBase(r)))) : rows;
-  const current = conflict && conflict.base_state === "changed" && conflict.current && conflict.current.row;
-  if (current) {
-    // The server's pick, unless it is a row the page already had as it is (then it isn't the changed one).
-    const theirs = fresh.find((r) => tokSameRow(tokBase(r), tokBase(current)));
-    if (theirs) return { state: "changed", row: theirs };
-  }
   const tests = [(r) => tokIdentity(r) === tokIdentity(base),
+    (r) => TOK_FIELDS.slice(0, 6).every(key => String(r[key] ?? "") === base[key]),
     (r) => String(r.front ?? "") === String(base.front ?? "") && String(r.back ?? "") === String(base.back ?? "")];
   for (const test of tests) {
     const found = fresh.filter(test);
@@ -576,21 +573,26 @@ function tokensActive(view) {
   return view.token === routeToken && view.root.isConnected && state.profile && state.profile.id === view.profile;
 }
 
+function tokViewMatches(data, space) {
+  return Array.isArray(data?.rows) && (data.space === space || data.space === undefined && space === HOME_SPACE);
+}
+
 function drawTokens(data, token, space = HOME_SPACE) {
   const root = el("div", { class: "tok-page" });
   const searchKey = `tokens.search.${state.profile.id}.${space}`;
   local.remove("tokens.search"); // Older devices kept one search for everyone.
   // A server that doesn't know spaces yet answers with home's list and no "space": a person's isn't shown.
-  const unsupported = space !== HOME_SPACE && data.space === undefined;
-  const view = { root, token, profile: state.profile.id, seq: 0, data: unsupported ? { ...data, rows: [], missing: [], incoming: [] } : data,
-    busy: false, space, canEdit: canEditSpace(space) && !unsupported,
+  const unsupported = space !== HOME_SPACE && data?.space === undefined;
+  const verified = tokViewMatches(data, space);
+  const view = { root, token, profile: state.profile.id, seq: 0, data: verified ? data : { rows: [] },
+    busy: false, space, canEdit: canEditSpace(space) && verified,
     filter: local.get("tokens.filter") || "all", searchKey, search: local.get(searchKey) || "" };
   if (!TOK_FILTERS.some(([key]) => key === view.filter)) view.filter = "all";
   view.message = el("div", { class: "tok-message", role: "status", "aria-live": "polite" });
   view.notices = el("div");
   view.panels = el("div", { class: "tok-panels" });
   view.lists = el("div");
-  view.dice = unsupported ? null : el("details", { class: "panel pack-extra" },
+  view.dice = !verified ? null : el("details", { class: "panel pack-extra" },
     el("summary", { text: "Dice and counters" }), diceTokensPanel(view));
   view.count = el("p", { class: "result-count tok-count", role: "status" });
   view.filterButtons = TOK_FILTERS.map(([key, text]) => el("button", { type: "button", "data-filter": key,
@@ -610,13 +612,14 @@ function drawTokens(data, token, space = HOME_SPACE) {
       primary: view.canEdit ? el("button", { type: "button", class: "btn btn-primary tok-mutate", text: "Add a token card",
         "data-focus": "add", onclick: () => addToken(view) }) : null,
       more: [view.canEdit ? { label: "Scan token cards…", onclick: () => openTokenScan(view) } : null,
-        !unsupported ? { label: "Dice and counters", onclick: () => {
+        verified ? { label: "Dice and counters", onclick: () => {
           view.dice.open = true;
           view.dice.querySelector("summary").focus();
         } } : null,
         { label: "Refresh", onclick: () => refreshTokens(view) }] }),
     tokSpacePicker(space),
     unsupported ? el("p", { class: "box box-info", text: `${spaceName(space)}'s tokens can't be shown until Deck Lab's server is updated.` })
+      : !verified ? el("p", { class: "box box-crit", role: "alert", text: "The tokens response could not be verified. Refresh to try again." })
       : !view.canEdit ? el("p", { class: "sub tok-read-only", text: space === HOME_SPACE
         ? "Read only: only the people of the home collection can change these." : `Read only: only ${spaceName(space)} can change these.` }) : null,
     view.notices, view.message,
@@ -652,6 +655,10 @@ function updateTokens(view, focus) {
   clear(view.notices);
   add(view.notices, [warningsBox(data.problems, "Some token rows can't be read"),
     data.info && data.info.length ? note(...data.info) : null]);
+  if (data.inventory_stale) view.notices.append(note("Showing the last recorded tokens list."));
+  if (data.needs_complete === false) {
+    view.notices.append(note("Tokens still needed could not be fully checked."));
+  }
   if (data.exists && data.sorted === false) {
     view.notices.append(el("p", { class: "box box-info", text: "Not in the standard order; the next save sorts it." }));
   }
@@ -672,15 +679,18 @@ function updateTokens(view, focus) {
 /** Which rows the filter and the search show. */
 function tokShown(view) {
   const search = tokFold(view.search);
+  const complete = tokUsesComplete(view.data);
   return (view.data.rows || []).filter((row) => {
-    const uses = row.uses || [];
     if (search && !tokFold(row.front).includes(search) && !tokFold(row.back).includes(search)) return false;
-    if (view.filter === "used") return uses.length > 0;
-    if (view.filter === "unused") return uses.length === 0;
+    const inDeck = (row.packed || []).length || (row.uses || []).some(use => use.state !== "in_use");
+    if (view.filter === "used") return inDeck;
+    if (view.filter === "unused") return complete && !inDeck;
     if (view.filter === "check") return tokToCheck(row);
     return true;
   });
 }
+
+function tokUsesComplete(data) { return data.uses_complete !== false && !data.inventory_stale; }
 
 /** Whether a row has something to check (the "To check" filter): its details or printing are unconfirmed, or
  * a deck's use of it says to check it, or it only stands in for a different token, or more built decks use it
@@ -711,7 +721,10 @@ function drawTokenList(view) {
     view.lists.append(emptyBox("No token cards recorded yet."));
   } else if (!shown.length) {
     // Emptied by the search or the filter: the one way back is to clear them.
-    view.lists.append(emptyBox("No token cards match the search and filter.", el("button", { type: "button", class: "btn",
+    const why = view.filter === "unused" && !tokUsesComplete(view.data)
+      ? "Deck use could not be fully checked. Clear the filter to see all matching cards."
+      : "No token cards match the search and filter.";
+    view.lists.append(emptyBox(why, el("button", { type: "button", class: "btn",
       text: "Clear the search and filter", onclick: () => {
         if (!tokensActive(view)) return;
         view.search = ""; view.filter = "all";
@@ -721,9 +734,26 @@ function drawTokenList(view) {
         if (view.searchInput) view.searchInput.focus();
       } }), { live: true }));
   } else {
-    view.lists.append(el("div", { class: "card-tiles tok-grid" }, shown.map((row) => tokCard(view, row))));
+    const label = tokLabels(rows);
+    view.lists.append(el("div", { class: "card-tiles tok-grid" }, shown.map(row => tokCard(view, row, label(row)))));
   }
   setTokensBusy(view, view.busy);
+}
+
+function tokLabels(rows) {
+  const counts = new Map();
+  function key(row) { return tokLabel(row); }
+  function printingKey(row) { return JSON.stringify([tokLabel(row), tokPrinting(row)]); }
+  for (const row of rows) {
+    for (const name of [key(row), printingKey(row)]) counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return (row) => {
+    const name = key(row);
+    if (counts.get(name) < 2) return name;
+    const printing = tokPrinting(row);
+    const position = counts.get(printingKey(row)) > 1 ? ` · Row ${row.index + 1}` : "";
+    return `${name} · ${printing}${position}`;
+  };
 }
 
 /** "TLTR H13 / H13 · foil", or "Printing not recorded". */
@@ -749,7 +779,8 @@ function tokTileParts(row) {
   const back = faces.find((f) => f.side === "back") || null;
   const own = front.image || (back && back.image);
   const pic = (face) => face ? face.image || (!own ? face.example : null) || null : null;
-  const token = { front: row.front, back: row.back || null, img: pic(front), back_img: pic(back) };
+  const token = { front: row.front, back: row.back || null, img: pic(front), back_img: pic(back),
+    front_details: front.details, back_details: back?.details };
   const example = !own && Boolean(token.img || token.back_img);
   const details = faces.map((f) => f.details).filter(Boolean).join(" / ");
   const meta = [row.set ? tokPrinting(row) : example ? "Printing not recorded" : null, details || null]
@@ -761,9 +792,9 @@ function tokTileParts(row) {
 function tokDeckChips(row) {
   const decks = [];
   for (const use of row.uses || []) {
+    if (use.state === "in_use") continue;     // the deck would use it, but other decks pack every card
     const same = decks.find((d) => d.deck === use.deck);
     if (same) { if (use.state !== "differs") same.standIn = false; continue; }
-    if (use.state === "in_use") continue;     // the deck would use it, but other decks pack every card
     decks.push({ deck: use.deck, link: use.link, title: use.title, standIn: use.state === "differs" });
   }
   return decks.map((d) => tokDeckChip(d.deck, d.link, d.title, d.standIn));
@@ -774,7 +805,8 @@ function tokDeckChips(row) {
 function tokDeckChip(id, link, title, standIn = false) {
   const full = String(title || "");
   const short = full.split(":")[0].trim() || full;
-  return el("a", { class: "chip chip-plain tok-deck-chip", href: tokHolderHref(id, link),
+  const linked = Boolean(id || link);
+  return el(linked ? "a" : "span", { class: "chip chip-plain tok-deck-chip", href: linked ? tokHolderHref(id, link) : null,
     title: standIn ? `${full}: stands in for a different token` : `Used by ${full}`,
     "aria-label": standIn ? `${full}, stand-in` : full },
   el("span", { class: "tok-chip-words", text: standIn ? `${short} · stand-in` : short }));
@@ -784,7 +816,7 @@ function tokDeckChip(id, link, title, standIn = false) {
  * the printing or details, the decks it serves, and one "Details to check" when there's anything to check.
  * A tap opens its sheet where the visitor may change the tokens (with Zoom for the big picture), else the
  * card viewer over the page's tokens. */
-function tokCard(view, row) {
+function tokCard(view, row, label) {
   const { token, example, meta } = tokTileParts(row);
   const unknown = tokFaces(row).some((f) => f.known === false);
   const chips = [
@@ -799,7 +831,7 @@ function tokCard(view, row) {
   // the tile is the "tokens" group's member, showing the big pictures.
   const tile = tokenTile(token, { qty: row.quantity, meta, chips,
     unrecorded: example ? "Example art" : null,
-    label: view.canEdit ? `Edit ${tokLabel(row)}` : `${tokLabel(row)} ×${row.quantity}`,
+    label: view.canEdit ? `Edit ${label}` : `${label} ×${row.quantity}`,
     onclick: view.canEdit ? () => editToken(view, row) : (e) => openCard(card, e.currentTarget) });
   tile.setAttribute("data-key", row.key);
   const open = tile.querySelector(".card-tile-open");
@@ -834,11 +866,13 @@ function tokViewerCard(token, meta, example = false) {
   const name = token.back ? `${token.front} // ${token.back}` : token.front;
   // The label goes first, so a phone's narrow title row still shows it when the name is cut short.
   const tag = example ? "Example art · " : "";
-  return { name: `${tag}${name}`, mana_cost: "", oracle_text: null,
+  return { name: `${tag}${name}`, tokenCard: true, mana_cost: "",
     type_line: example ? ["Example art: printing not recorded", meta].filter(Boolean).join(" · ") : meta || "Token",
     img: tokNormal(front), img_small: front,
-    faces: token.back ? [{ name: `${tag}${token.front}`, type_line: "Front", img: tokNormal(front), img_small: front },
-      { name: `${tag}${token.back}`, type_line: "Back", img: tokNormal(back), img_small: back }] : null };
+    faces: token.back ? [{ name: `${tag}${token.front}`, type_line: ["Front", token.front_details].filter(Boolean).join(" · "),
+      img: tokNormal(front), img_small: front },
+      { name: `${tag}${token.back}`, type_line: ["Back", token.back_details].filter(Boolean).join(" · "),
+        img: tokNormal(back), img_small: back }] : null };
 }
 
 /** "Tokens your decks make that you don't have": the ones nobody has (Missing) and the ones on order (On the
@@ -906,7 +940,7 @@ function tokFollowFocus(view, data) {
 /** Show a new answer's list: the page drawn again, and what happened said (and toasted). focus: the
  * data-focus to move to (left out: the focused row's button follows its row). */
 function tokShow(view, data, message, warnings, focus) {
-  if (!data) {                        // saved, but the list couldn't be shown again: keep the old one (its
+  if (!tokViewMatches(data, view.space)) { // saved, but the list couldn't be shown again: keep the old one (its
     setTokensBusy(view, false);       // warning says to reload; a write from it meets a conflict and re-applies)
     clear(view.message);
     if (message) {
@@ -934,9 +968,10 @@ async function refreshTokens(view) {
   const seq = ++view.seq;
   setTokensBusy(view, true);
   try {
-    const data = await api(tokPath(view.space));
+    const data = await api(tokPath(view.space), { wakeHop: false, cache: "no-store" });
     if (!tokensActive(view) || seq !== view.seq) return;
-    tokShow(view, data, "The tokens list is up to date.");
+    if (!tokViewMatches(data, view.space)) throw new Error("The tokens response could not be verified.");
+    tokShow(view, data, data.inventory_stale ? "Showing the last recorded tokens list." : "The tokens list is up to date.");
   } catch (error) {
     if (tokensActive(view)) clear(view.message).append(loadFailed("The latest tokens list", error, () => refreshTokens(view)));
   } finally {
@@ -965,6 +1000,7 @@ function editToken(view, row, audit = null) {
 /** What a sheet opened from the page does with its answer, or with the latest list after a conflict. */
 function tokSheetHooks(view) {
   return {
+    usesComplete: tokUsesComplete(view.data),
     // The saved row's Edit button by its place in the new file (answer.index), not the old place.
     onSaved: (answer, words) => {
       if (!tokensActive(view)) return;
@@ -978,10 +1014,9 @@ function tokSheetHooks(view) {
 
 /** Ask before removing a row, with an optional reason (it goes into the change history). Resolves with
  * {reason} or null. */
-function askRemoveToken(row, audit = null) {
+function askRemoveToken(row) {
   return new Promise((resolve) => {
-    const open = audit ? colOpenSheet : openSheet;
-    const sheet = open(`Remove ${tokLabel(row)} ×${row.quantity}?`,
+    const sheet = colOpenSheet(`Remove ${tokLabel(row)} ×${row.quantity}?`,
       { onClose: (result) => resolve(result == null ? null : result) });
     const reason = el("input", { id: `tok-reason-${sheet.heading.id}`, type: "text", maxlength: 200, autocomplete: "off",
       placeholder: "e.g. lost, traded, damaged" });
@@ -995,10 +1030,11 @@ function askRemoveToken(row, audit = null) {
 }
 
 async function removeToken(view, row, audit = null) {
-  if (!tokensActive(view) || view.busy || audit && !audit.here()) return;
-  const choice = await askRemoveToken(row, audit);
-  if (!choice || !tokensActive(view) || view.busy || audit && !audit.here()) return;
+  const here = () => tokensActive(view) && view.canEdit && canEditSpace(view.space) && (!audit || audit.here());
+  if (!here() || view.busy) return;
   let sha = view.data.sha256;
+  const choice = await askRemoveToken(row);
+  if (!choice || !here() || view.busy) return;
   let current = row;
   let base = tokBase(row);
   let label = tokLabel(row);
@@ -1011,15 +1047,23 @@ async function removeToken(view, row, audit = null) {
       if (choice.reason) body.reason = choice.reason;
       const answer = await apiWrite("/api/tokens/save", tokBody(view, body));
       if (!tokensActive(view) || seq !== view.seq) return;
+      if (answer?.saved !== true || answer.data != null && !tokViewMatches(answer.data, view.space)) {
+        throw new ApiError(0, "Deck Lab didn't receive the saved token details.");
+      }
       tokShow(view, answer.data, `${label} removed.`, answer.warnings, "add");
       return;
     } catch (error) {
       if (!tokensActive(view) || seq !== view.seq) return;
       setTokensBusy(view, false);
       const latest = error.data && error.data.latest;
-      if (error.status !== 409 || !latest) {
-        clear(view.message).append(el("div", { class: "box box-crit" }, el("p", { text: error.message })));
-        toast(error.message);
+      if (error.status !== 409 || !tokViewMatches(latest, view.space) || latest.inventory_stale) {
+        const status = error.status;
+        const unconfirmed = status === 0 || status >= 500 || (status >= 200 && status < 300)
+          || (status === 409 && latest && !tokViewMatches(latest, view.space));
+        const text = unconfirmed ? "The removal could not be confirmed. Check the tokens list before removing it again." : error.message;
+        add(clear(view.message), [el("div", { class: "box box-crit", role: "alert" }, el("p", { text }),
+          unconfirmed ? el("button", { type: "button", class: "btn", text: "Check the tokens list",
+            onclick: () => refreshTokens(view) }) : null)]);
         return;
       }
       if (audit) {
@@ -1040,13 +1084,13 @@ async function removeToken(view, row, audit = null) {
       clear(view.message);
       const changed = where.state === "changed";
       const target = where.row;
-      const again = await ask(tokConflictTitle(error.data.conflict), changed
+      const again = await askCollectionChoice(tokConflictTitle(error.data.conflict), changed
         ? [error.message, `${label} ×${current.quantity} was changed since you opened the list: ${tokChangedWords(base, tokBase(target))}.`,
           "Nothing was removed yet."]
         : [error.message, "Nothing was removed yet."],
       [{ text: changed ? `Remove ${tokLabel(target)} ×${target.quantity} as it is now` : "Remove it from the latest list",
         kind: "primary", value: "again" }, { text: "Keep it", value: null }]);
-      if (!tokensActive(view)) return;
+      if (!here() || view.busy) return;
       if (again !== "again") { tokShow(view, latest, ""); return; }
       view.data = latest;
       sha = latest.sha256;

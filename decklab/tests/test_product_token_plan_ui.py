@@ -194,6 +194,21 @@ class ProductTokenPlanUiTests(unittest.TestCase):
           window.fire('popstate');assert.equal(refreshed,1);
         ''')
 
+    def test_review_stays_open_while_applying_and_a_closed_preview_cancels_its_read(self):
+        self.run_js(r'''
+          const {sheet}=await review();let finish;
+          apiWrite=()=>new Promise(resolve=>{finish=resolve;});applyButton(sheet).click();
+          sheet.dismiss();assert(!sheet.closed);
+          finish(receipt());await settle();assert(sheet.closed);
+          const view=mount();let pendingRead, options;
+          api=(_path,opts)=>{options=opts;return new Promise(resolve=>{pendingRead=resolve;});};
+          const loading=openTokenPlan(view);
+          assert.equal(options.wakeHop,false);assert(!options.signal.aborted);
+          loading.dismiss();assert(loading.closed);assert(options.signal.aborted);
+          pendingRead(preview());await settle();
+          assert(!loading.body.textContent.includes('Verified Starter'));
+        ''')
+
     def test_pending_unknown_closed_review_refreshes_original_view_without_any_retry(self):
         self.run_js(r'''
           const {sheet}=await review();let reject,calls=0;apiWrite=()=>{calls++;return new Promise((_,r)=>reject=r);};

@@ -11,12 +11,14 @@
  * onSaved(answer, words) gets the save's answer; onLatest(latest) the list as it is now, when a
  * conflict's changes are discarded. Returns the sheet. */
 function openTokenSheet({ row = null, rows = null, sha256, faceNames, keywords, onSaved, onLatest, onRemove = null, onZoom = null,
-  space = HOME_SPACE, audit = null } = {}) {
+  space = HOME_SPACE, audit = null, usesComplete = true } = {}) {
   const editing = Boolean(row);
-  const open = audit ? colOpenSheet : openSheet;
-  const sheet = open(editing ? tokLabel(row) : "Add a token card", { wide: true });
+  const sheet = colOpenSheet(editing ? tokLabel(row) : "Add a token card", { wide: true });
   const ctx = { sheet, row, editing, sha256, onSaved, onLatest, busy: false, inputs: {}, space, audit,
+    profile: state.profile, token: routeToken, usesComplete,
     names: faceNames || [], keywords: keywords && keywords.length ? keywords : TOK_KEYWORDS, base: row ? tokBase(row) : null, rows };
+  sheet.beforeDismiss = () => !ctx.busy;
+  sheet.heading.setAttribute("tabindex", "-1");
   ctx.form = el("form", { class: "tok-form", novalidate: true,
     onsubmit: (event) => { event.preventDefault(); saveTokenFromSheet(ctx); } });
   ctx.message = el("div", { class: "tok-sheet-message", role: "status", "aria-live": "polite" });
@@ -35,10 +37,10 @@ function openTokenSheet({ row = null, rows = null, sha256, faceNames, keywords, 
   sheet.body.append(ctx.form);
   // Editing: Save, and Remove at the bottom (the sheet's × closes it); adding: Cancel and Save.
   sheetActions(sheet, [
-    editing ? null : { text: "Cancel", value: "cancel", onclick: () => sheet.close() },
+    editing ? null : { text: "Cancel", value: "cancel", onclick: () => sheet.dismiss() },
     { text: "Save", kind: "primary", value: "save", onclick: () => saveTokenFromSheet(ctx) },
     editing && onRemove ? { text: "Remove…", kind: "danger btn-quiet", value: "remove", onclick: () => {
-      if (ctx.busy || sheet.closed || audit && !audit.here()) return;
+      if (ctx.busy || !tokSheetHere(ctx)) return;
       sheet.close(); onRemove();
     } } : null]);
   if (audit) ctx.inputs.quantity.focus();
@@ -51,11 +53,17 @@ function tokSheetSummary(ctx, row, onZoom) {
   const { token, example } = tokTileParts(row);
   const pics = [token.img, token.back_img].filter((u) => typeof u === "string" && u.startsWith("/img/"));
   const uses = row.uses || [];
-  const leave = () => ctx.sheet.close();
+  const leave = (event) => {
+    if (ctx.busy || !tokSheetHere(ctx)) event.preventDefault();
+    else ctx.sheet.close();
+  };
   return el("div", { class: "tok-sheet-top" },
     pics.length ? el("div", { class: "tok-sheet-pics" },
       el("button", { type: "button", class: "tok-sheet-zoom", "aria-label": `Zoom: ${tokLabel(row)}`,
-        disabled: onZoom ? null : true, onclick: () => { ctx.sheet.close(); if (onZoom) onZoom(); } },
+        disabled: onZoom ? null : true, onclick: () => {
+          if (ctx.busy || !tokSheetHere(ctx)) return;
+          ctx.sheet.close(); onZoom?.();
+        } },
       pics.map((src) => el("img", { src, alt: "", width: 100, height: 140, loading: "lazy",
         onerror: (event) => { event.currentTarget.hidden = true; } }))),
       example ? el("p", { class: "result-count", text: "Example art: the printing isn't recorded." }) : null) : null,
@@ -63,10 +71,12 @@ function tokSheetSummary(ctx, row, onZoom) {
       (row.shared || []).length ? el("p", { class: "box box-warn tok-shared", text: tokSharedWords(row) }) : null,
       (row.packed || []).length ? el("p", { class: "tok-packed", text: `Packed in ${row.packed.map((h) =>
         `${h.title}${h.quantity > 1 ? ` ×${h.quantity}` : ""}`).join(", ")}` }) : null,
-      el("h3", { text: uses.length ? "Used for" : "Not used by a deck" }),
+      el("h3", { text: uses.length ? "Used for" : ctx.usesComplete ? "Not used by a deck" : "Deck use couldn't be checked" }),
+      uses.length && !ctx.usesComplete ? el("p", { class: "note", text: "The deck-use list may be incomplete." }) : null,
       uses.length ? el("ul", {}, uses.map((use) => {
         const face = use.side === "back" ? row.back : row.front;
-        return el("li", {}, `${use.token} in `, el("a", { href: tokHolderHref(use.deck, use.link), text: use.title, onclick: leave }),
+        const holder = use.deck || use.link ? el("a", { href: tokHolderHref(use.deck, use.link), text: use.title, onclick: leave }) : use.title;
+        return el("li", {}, `${use.token} in `, holder,
           face && row.back ? ` (${face} side)` : null,
           use.state && use.state !== "ready" ? [" ", tokenStateChip(use.state)] : null);
       })) : null));
@@ -176,12 +186,17 @@ function tokOfferName(ctx, key) {
 
 function tokSwap(ctx) {
   const i = ctx.inputs;
+  if (i.single.checked || !i.back.value.trim()) {
+    tokProblem(ctx, i.single.checked ? "single" : "back", i.single.checked
+      ? "A verified single-sided token has no back face to swap."
+      : "Record the back face before swapping.");
+    return;
+  }
   for (const [a, b] of [["front", "back"], ["front_details", "back_details"],
     ["front_collector_number", "back_collector_number"]]) {
     [i[a].value, i[b].value] = [i[b].value, i[a].value];
   }
   for (const key of ["front", "back"]) clear(ctx.suggest[key]);
-  if (i.single.checked && i.back.value) { i.single.checked = false; tokSingleChanged(ctx); }
   tokRefreshReading(ctx);
 }
 
@@ -202,29 +217,49 @@ function tokDropSingle(notes) {
 function tokSingleChanged(ctx, first = false) {
   const i = ctx.inputs;
   const single = Boolean(i.single.checked);
+  const back = [i.back, i.back_details, i.back_collector_number];
   if (single) {
-    i.back.value = ""; i.back_details.value = ""; i.back_collector_number.value = "";
+    if (!first) ctx.priorBack = back.map(input => input.value);
+    for (const input of back) input.value = "";
     clear(ctx.suggest.back);
     if (!new RegExp(TOK_SINGLE, "i").test(i.notes.value)) {
       i.notes.value = [i.notes.value.trim(), TOK_SINGLE].filter(Boolean).join("; ");
     }
-  } else if (!first && new RegExp(TOK_SINGLE, "i").test(i.notes.value)) {
-    i.notes.value = tokDropSingle(i.notes.value);
+  } else if (!first) {
+    if (new RegExp(TOK_SINGLE, "i").test(i.notes.value)) i.notes.value = tokDropSingle(i.notes.value);
+    if (ctx.priorBack) back.forEach((input, index) => { input.value = ctx.priorBack[index]; });
+    ctx.priorBack = null;
   }
-  for (const key of ["back", "back_details", "back_collector_number"]) i[key].disabled = single;
+  for (const input of back) input.disabled = single;
   if (!first) tokRefreshReading(ctx);
 }
 
 function tokSheetBusy(ctx, busy) {
   ctx.busy = busy;
   ctx.form.setAttribute("aria-busy", String(busy));
-  for (const control of ctx.form.querySelectorAll(".tok-sheet-mutate")) control.disabled = busy;
-  for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = busy;
+  ctx.sheet.dialog.setAttribute("aria-busy", String(busy));
+  if (busy) {
+    ctx.disabled = ["input", "select", "textarea", "button"].flatMap(tag =>
+      [...ctx.sheet.dialog.querySelectorAll(tag)].map(control => [control, control.disabled]));
+    for (const [control] of ctx.disabled) control.disabled = true;
+  } else {
+    for (const [control, wasDisabled] of ctx.disabled) control.disabled = wasDisabled;
+    ctx.disabled = null;
+  }
+}
+
+function tokSheetHere(ctx) {
+  return !ctx.sheet.closed && ctx.sheet.dialog.getAttribute("open") !== null && ctx.token === routeToken &&
+    ctx.profile && ctx.profile === state.profile && canEditSpace(ctx.space) && (!ctx.audit || ctx.audit.here());
 }
 
 function tokProblem(ctx, key, words) {
   clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" }, el("p", { text: words })));
-  if (key && ctx.inputs[key]) ctx.inputs[key].focus();
+  const input = ctx.inputs[key];
+  if (input) {
+    input.closest("details")?.setAttribute("open", "");
+    input.focus();
+  }
   return null;
 }
 
@@ -249,81 +284,170 @@ function tokFormRow(ctx) {
 }
 
 async function saveTokenFromSheet(ctx) {
-  if (ctx.busy || ctx.sheet.closed || ctx.audit && !ctx.audit.here()) return;
+  if (ctx.busy || !tokSheetHere(ctx) || !ctx.sheet.body.contains(ctx.form)) return;
   const row = tokFormRow(ctx);
   if (!row) return;
   const body = { action: ctx.editing ? "edit" : "add", row };
   if (ctx.editing) body.base = ctx.base;
-  tokSheetBusy(ctx, true);
-  try {
-    if (ctx.sha256 === undefined) {
-      const data = await api(tokPath(ctx.space));
+  if (ctx.sha256 === undefined) {
+    tokSheetBusy(ctx, true);
+    try {
+      const data = await tokReadForSave(ctx);
+      if (!tokSheetHere(ctx)) return;
       ctx.sha256 = data.sha256;
       if (!ctx.names.length && data.face_names) ctx.names = data.face_names;
+    } catch (error) {
+      if (tokSheetHere(ctx)) tokProblem(ctx, null, error.message);
+      return;
+    } finally {
+      tokSheetBusy(ctx, false);
     }
-    await tokSend(ctx, { ...body, sha256: ctx.sha256 });
-  } catch (error) {
-    if (!ctx.sheet.closed) clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
-  } finally {
-    if (!ctx.sheet.closed) tokSheetBusy(ctx, false);
   }
+  await tokSend(ctx, { ...body, sha256: ctx.sha256 });
+}
+
+async function tokReadForSave(ctx) {
+  const data = await api(tokPath(ctx.space), { wakeHop: false, cache: "no-store" });
+  if (!tokViewMatches(data, ctx.space) || data.inventory_stale ||
+      !(data.sha256 === null || typeof data.sha256 === "string" && /^[a-f0-9]{64}$/.test(data.sha256))) {
+    throw new Error("The current tokens list couldn't be checked. Try again when it is available.");
+  }
+  return data;
 }
 
 /** Send a save; on success close the sheet and hand on the answer. A card that's already listed asks
  * what to do; a list changed meanwhile offers to re-apply. */
 async function tokSend(ctx, body) {
-  if (ctx.audit && (ctx.sheet.closed || !ctx.audit.here())) return;
+  if (ctx.busy || !tokSheetHere(ctx)) return;
+  tokSheetBusy(ctx, true);
   clear(ctx.message).append(loadingBox("Saving…"));
+  let answer;
   try {
-    const answer = await apiWrite("/api/tokens/save", tokBody(ctx, body));
-    const label = tokLabel(body.row || body.base);
-    const words = `${label} ${body.action === "add" ? "added" : "saved"}.`;
-    invalidateLibrary();
-    ctx.sheet.close();
-    if (!ctx.onSaved) toast(words);
-    else ctx.onSaved(answer, words);
+    answer = await apiWrite("/api/tokens/save", tokBody(ctx, body));
+    if (answer?.saved !== true || answer.data != null && !tokViewMatches(answer.data, ctx.space)) {
+      throw new ApiError(0, "Deck Lab didn't receive the saved token details.");
+    }
   } catch (error) {
-    if (ctx.sheet.closed) return;
+    if (!tokSheetHere(ctx)) return;
+    const status = error.status;
+    if (!Number.isInteger(status) || status === 0 || status >= 500 || status >= 200 && status < 300 ||
+        status === 409 && error.data?.latest && !tokViewMatches(error.data.latest, ctx.space)) {
+      showTokenUnconfirmed(ctx, body);
+      return;
+    }
     if (ctx.audit && error.status === 409 && (error.data?.latest || error.data?.same_row)) {
       ctx.sheet.heading.textContent = "The tokens list needs another review";
       clear(ctx.sheet.body).append(el("p", { text: "Open the current token record and verify its total before saving." }));
       sheetActions(ctx.sheet, [{ text: "Review current tokens", kind: "primary", onclick: () => {
-        if (!ctx.audit.here()) return;
+        if (!tokSheetHere(ctx) || ctx.busy) return;
         ctx.sheet.close();
         if (error.data.latest) ctx.onLatest?.(error.data.latest);
         else ctx.audit.refresh();
       } }]);
+      ctx.sheet.heading.focus();
       return;
     }
     if (error.status === 409 && error.data && error.data.same_row) { showTokenSameRow(ctx, error, body); return; }
     if (error.status === 409 && error.data && error.data.latest) { showTokenConflict(ctx, error, body); return; }
     clear(ctx.message).append(el("div", { class: "box box-crit", role: "alert" }, el("p", { text: error.message })));
+    return;
+  } finally {
+    tokSheetBusy(ctx, false);
   }
+  invalidateLibrary();
+  if (!tokSheetHere(ctx)) return;
+  const label = tokLabel(body.row || body.base);
+  const words = `${label} ${body.action === "add" ? "added" : "saved"}.`;
+  ctx.sheet.close();
+  if (!ctx.onSaved) toast(words);
+  else ctx.onSaved(answer, words);
+}
+
+function showTokenUnconfirmed(ctx, body) {
+  const { sheet } = ctx;
+  clear(sheet.body).append(ctx.message);
+  const close = { text: "Close", onclick: () => sheet.dismiss() };
+  const check = { text: "Check the tokens list", kind: "primary", onclick: async () => {
+    if (!tokSheetHere(ctx) || ctx.busy) return;
+    tokSheetBusy(ctx, true);
+    clear(ctx.message).append(loadingBox("Checking the tokens list…"));
+    try {
+      const latest = await tokReadForSave(ctx);
+      if (!tokSheetHere(ctx)) return;
+      if (latest.sha256 === body.sha256) {
+        clear(ctx.message).append(el("p", { class: "box box-info",
+          text: "The tokens list is unchanged. Review the submitted values before retrying this save." }),
+          el("p", { text: `${tokLabel(body.row)} ×${body.row.quantity}` }));
+        sheetActions(sheet, [close, { text: "Retry this save", kind: "primary", onclick: () => tokSend(ctx, body) }]);
+      } else {
+        clear(ctx.message).append(el("p", { class: "box box-info",
+          text: "The tokens list has changed. Open the current list and check the physical copies before adding or editing again." }));
+        sheetActions(sheet, [close, { text: "Open current tokens", kind: "primary", onclick: () => {
+          if (!tokSheetHere(ctx) || ctx.busy) return;
+          sheet.close();
+          invalidateLibrary();
+          if (ctx.onLatest) ctx.onLatest(latest);
+          else ctx.audit?.refresh();
+        } }]);
+      }
+    } catch (error) {
+      if (tokSheetHere(ctx)) {
+        clear(ctx.message).append(el("p", { class: "box box-crit", role: "alert", text: error.message }));
+        sheetActions(sheet, [close, check]);
+      }
+    } finally {
+      tokSheetBusy(ctx, false);
+      if (tokSheetHere(ctx)) sheet.foot.querySelector(".btn-primary")?.focus();
+    }
+  } };
+  clear(ctx.message).append(el("p", { class: "box box-warn", role: "alert",
+    text: "The save could not be confirmed. Check the tokens list before trying again." }));
+  sheetActions(sheet, [close, check]);
+  sheet.foot.querySelector(".btn-primary")?.focus();
 }
 
 /** The card is already listed: add to that card's quantity, or (when either card isn't fully known, so
  * they may differ) keep this one apart. The page never merges rows by itself. */
 function showTokenSameRow(ctx, error, body) {
   const same = error.data.same_row;
-  const other = tokBase(same.row || {});
+  if (!same.row?.front || !Number.isInteger(Number(same.row.quantity)) || Number(same.row.quantity) < 1) {
+    tokProblem(ctx, null, "The matching token card couldn't be checked. Open the current list before changing its quantity.");
+    ctx.sheet.heading.focus();
+    return;
+  }
+  const other = tokBase(same.row);
   const allowed = typeof same.separate_allowed === "boolean" ? same.separate_allowed
     : !tokKnown(other) || !tokKnown(tokBase(body.row));
   const n = Number(body.row.quantity);
   const buttons = [];
+  const choose = (event, next) => {
+    if (ctx.busy || !tokSheetHere(ctx) || !event.currentTarget.isConnected) return;
+    if (ctx.sheet.body.contains(ctx.form)) {
+      const row = tokFormRow(ctx);
+      if (!row) return;
+      if (!tokSameRow(row, body.row)) {
+        tokProblem(ctx, null, "The token details changed. Choose Save to review the updated card.");
+        ctx.sheet.foot.querySelector('[data-action="save"]')?.focus();
+        return;
+      }
+    }
+    return tokSend(ctx, next);
+  };
   if (body.action === "add") {
     buttons.push(el("button", { type: "button", class: "btn btn-primary tok-sheet-mutate", text: `Add ${n} to that card`,
-      onclick: () => tokSend(ctx, { action: "edit", sha256: body.sha256, base: other,
+      onclick: event => choose(event, { action: "edit", sha256: body.sha256, base: other,
         row: { ...other, quantity: Number(other.quantity) + n } }) }));
   }
   if (allowed) {
     buttons.push(el("button", { type: "button", class: "btn tok-sheet-mutate", text: "Keep it as a separate card",
-      onclick: () => tokSend(ctx, { ...body, separate: true }) }));
+      onclick: event => choose(event, { ...body, separate: true }) }));
   }
   clear(ctx.message).append(el("div", { class: "box box-warn", role: "alert" },
     el("p", { text: error.message }),
     !allowed && body.action !== "add"
       ? el("p", { text: "Change that card's quantity instead, then remove this one." }) : null,
     buttons.length ? el("div", { class: "actions" }, buttons) : null));
+  (buttons[0] || ctx.sheet.heading).focus();
 }
 
 function showTokenConflict(ctx, error, body) {
@@ -333,9 +457,14 @@ function showTokenConflict(ctx, error, body) {
   sheet.heading.textContent = tokConflictTitle(conflict);
   clear(sheet.body).append(ctx.message);
   clear(ctx.message);
+  sheet.heading.focus();
   const discard = { text: "Discard my changes", kind: "discard", value: "discard",
-    onclick: () => { sheet.close(); if (ctx.onLatest) ctx.onLatest(latest); } };
+    onclick: () => {
+      if (!tokSheetHere(ctx) || ctx.busy) return;
+      sheet.close(); ctx.onLatest?.(latest);
+    } };
   const resend = (next) => {
+    if (!tokSheetHere(ctx) || ctx.busy) return;
     ctx.sha256 = latest.sha256;
     ctx.rows = latest.rows || null;     // a further conflict is judged against this list
     if (latest.face_names && latest.face_names.length) ctx.names = latest.face_names;
@@ -343,8 +472,8 @@ function showTokenConflict(ctx, error, body) {
     sheetActions(sheet, [{ text: "Saving…", kind: "primary", value: "saving", disabled: true }]);
     return tokSend(ctx, { ...next, sha256: latest.sha256 }).then(() => {
       // Another error (not a conflict, which draws this again): its message shows; let the sheet be left.
-      if (!sheet.closed && sheet.foot.querySelector('[data-action="saving"]')) {
-        sheetActions(sheet, [{ text: "Close", onclick: () => sheet.close() }, discard]);
+      if (tokSheetHere(ctx) && sheet.foot.querySelector('[data-action="saving"]')) {
+        sheetActions(sheet, [{ text: "Close", onclick: () => sheet.dismiss() }, discard]);
       }
     });
   };

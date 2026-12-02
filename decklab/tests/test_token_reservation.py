@@ -4,6 +4,7 @@ held, row_uses' in_use, shared_rows), the deck page's Packed part and POST /api/
 and taking a deck apart dropping the line; and the Tokens page's plan of every built deck's line
 (lib/tokens/optimise.py, GET/POST /api/tokens/plan)."""
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from decklab.lib import cards, decks, inventory, tokens
@@ -97,6 +98,38 @@ class ReservationTests(TokensApiTestCase):
         self.assertEqual(tokens.reserve.held_elsewhere(holds, "casual/b"),
                          {first: [{"deck": "casual/a", "title": "A Deck", "quantity": 8}]})
 
+    def test_exact_reservation_keeps_its_printing_before_legacy_decks_share_the_rest(self):
+        self.write("tokens.csv", self.csv_text() +
+                   "Treasure,Gold,abc,1,2,nonfoil,1,,,\nTreasure,Gold,xyz,3,4,nonfoil,1,,,\n")
+        inv = tokens.read()
+        exact, spare = [i for i, row in enumerate(inv.rows) if row["back"] == "Gold"]
+        self.assertEqual(inv.rows[exact]["set"], "abc")
+        self.write("decks/casual/a.md", built("Earlier deck", packed="1 Treasure // Gold"))
+        self.write("decks/casual/z.md", built("Exact deck", packed="1 Treasure // Gold (ABC) 1"))
+        holds = tokens.reserve.holds(inv)
+        self.assertEqual(holds["casual/a"]["rows"], {spare: 1})
+        self.assertEqual(holds["casual/z"]["rows"], {exact: 1})
+        self.assertEqual(holds["casual/a"]["lines"], [{spare: 1}])
+        self.assertEqual(holds["casual/z"]["lines"], [{exact: 1}])
+
+    def test_line_allocations_keep_the_order_and_do_not_repeat_a_row_total(self):
+        self.write("decks/casual/a.md", built("Split deck", packed="1 Zombie // Zombie Knight; 2 Zombie // Zombie Knight"))
+        zombie = self.zombie()
+        hold = tokens.reserve.holds(tokens.read())["casual/a"]
+        self.assertEqual(hold["rows"], {zombie: 3})
+        self.assertEqual(hold["lines"], [{zombie: 1}, {zombie: 2}])
+
+    def test_malformed_packed_record_is_reported_and_blocks_planning(self):
+        self.write("decks/casual/a.md", built("An explicit but malformed record", packed="Zombie // Zombie Knight"))
+        warnings = []
+        hold = tokens.reserve.holds(tokens.read(), warnings=warnings)["casual/a"]
+        self.assertEqual(hold["rows"], {})
+        self.assertEqual(hold["lines"], [])
+        self.assertTrue(hold["error"])
+        self.assertTrue(warnings[-1].startswith("casual/a "))
+        with self.assertRaisesRegex(RuntimeError, "built deck's packed token cards"):
+            tokens.plan_token_cards()
+
     def test_other_decks_see_packed_cards_as_in_use(self):
         self.write("decks/casual/a.md", built("A Deck", packed="8 Zombie // Zombie Knight"))
         inv = tokens.read()
@@ -159,6 +192,32 @@ class ReservationTests(TokensApiTestCase):
                       **{**body, "expect": inventory.current().deck("casual/a").sha256})
         self.assertEqual(caught.exception.status, 400)
 
+    def test_manual_packing_rechecks_token_sheet_when_the_write_starts(self):
+        original = built("A Deck")
+        self.write("decks/casual/a.md", original)
+        packed = deck_page.deck_view("casual/a")["tokens"]["packed"]
+        submit = token_cards.apply_op
+
+        def changed(op, *args):
+            # The request still has its reviewed snapshot pinned. Simulate an
+            # intervening inventory edit before the backend takes its lock.
+            self.write("tokens.csv", self.csv_text().replace("Zombie,Zombie Knight,,,,,8,", "Zombie,Zombie Knight,,,,,1,"))
+            return submit(op, *args)
+
+        with mock.patch.object(token_cards, "apply_op", side_effect=changed), self.assertRaises(ApiError) as caught:
+            self.call(token_cards.save_token_cards, id="casual/a", expect=packed["expect"],
+                      tokens_sha256=packed["tokens_sha256"], cards=[{"row": self.zombie(), "quantity": 2}])
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(caught.exception.extra, {"conflict": True})
+        self.assertEqual(inventory.current().deck("casual/a").text, original)
+
+    def test_the_deck_page_projects_only_each_saved_lines_own_copies(self):
+        self.write("decks/casual/a.md", built("A Deck", packed="1 Zombie // Zombie Knight; 2 Zombie // Zombie Knight"))
+        packed = deck_page.deck_view("casual/a")["tokens"]["packed"]
+        self.assertEqual([line["quantity"] for line in packed["lines"]], [1, 2])
+        self.assertEqual([(line["rows"][0]["row"], line["rows"][0]["quantity"]) for line in packed["lines"]],
+                         [(self.zombie(), 1), (self.zombie(), 2)])
+
     def test_finish_building_packs_one_free_card_per_token(self):
         from decklab.lib.api.assembly_completion import _TokenPacking
         self.write("tokens.csv", self.csv_text() + "Zombie,Zombie Knight,,,,,1,2/2; black,,printing unconfirmed\n")
@@ -189,6 +248,15 @@ class PlanTests(ReservationTests):
 
     def plan(self):
         return {d["id"]: d for d in token_plan.plan_view()["decks"]}
+
+    def test_preview_and_apply_require_current_inventory(self):
+        fresh = token_plan.plan_view()
+        with inventory.pinned(replace(inventory.current(), stale="Using the last available snapshot")):
+            for request in (token_plan.plan_view, lambda: self.call(token_plan.apply_plan, sha256=fresh["sha256"])):
+                with self.assertRaises(ApiError) as caught:
+                    request()
+                self.assertEqual(caught.exception.status, 503)
+                self.assertEqual(caught.exception.extra, {"reason": "database"})
 
     def test_one_each_then_the_spares_shared_out(self):
         self.write("decks/casual/a.md", built("A Deck"))

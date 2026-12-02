@@ -25,7 +25,9 @@ An add's body is {"profile", "space"?, "sha256" (the token list's, as GET /api/t
 null before the space has any), "rows": [{front, back?, set?, front_collector_number?,
 back_collector_number?, quantity, single_sided?}]} of 1 to token_ops.MAX_BATCH rows. Each row's
 names are checked against Scryfall's token faces (and fixed to their exact spelling), its printing
-against its faces; its finish and details stay blank (unknown, never guessed), and its notes say it
+against its faces. For a known two-face printing, a blank back stays unconfirmed, and using the same
+collector number for both sides requires both of that printing's faces. Its finish and details stay blank
+(unknown, never guessed), and its notes say it
 was added from a scan, and with a blank back either "single-sided verified" (single_sided: the
 person holding it ticked it) or "reverse face unconfirmed", so the page's "To check" finds it.
 Two rows naming the same card are refused (the page joins them first). The rows are saved as one
@@ -52,8 +54,7 @@ ROW_KEYS = ("front", "back", "set", "front_collector_number", "back_collector_nu
 SCANNED = "Added from a scan"
 SINGLE = "single-sided verified"
 NO_BACK = "reverse face unconfirmed"
-BLANK_BACKS = ("{n} of them have no back recorded: when a card has one, edit its row to add it; when it's "
-               "single-sided, tick 'Single-sided (checked)'")
+BLANK_BACKS = ("Check the back on {n} scanned token {copies}. Enter its other face or confirm it is single-sided.")
 
 
 def _proposals(found):
@@ -61,8 +62,9 @@ def _proposals(found):
     out = []
     for p in found:
         printing = cards.printing(p["set"], p["collector_number"]) if p["set"] else None
-        out.append({**p, "img_small": image_url(p["set"], p["collector_number"], "small")
-                    if printing and printing.get("image_small") else None})
+        size = "small-back" if p["faces"] and p["front"] != p["faces"][0] else "small"
+        out.append({**p, "img_small": image_url(p["set"], p["collector_number"], size)
+                    if printing and printing.get(f"image_{size}") else None})
     return out
 
 
@@ -127,9 +129,28 @@ def _row(value, at):
     fields["notes"] = SCANNED if fields["back"].strip() else f"{SCANNED}; {SINGLE if single else NO_BACK}"
     try:
         row = tokens.validate_row(fields)
-        return tokens.check_names(row)
+        row, warnings = tokens.check_names(row)
+        if not warnings:
+            _check_printed_pair(row, single)
+        return row, warnings
     except ValueError as e:
         raise ApiError(400, f"Token card {at} can't be added: {e}") from None
+
+
+def _check_printed_pair(row, single):
+    """Keep an unverified back distinct from an assertion about this printing's two sides."""
+    set_code, number = row["set"], row["front_collector_number"]
+    if not set_code or not number:
+        return
+    faces = scan.token_printed_faces(set_code, number)
+    if not faces:
+        return
+    if single and len(faces) > 1:
+        raise ValueError("This printing has two faces. Check the back or clear the printing.")
+    if row["back_collector_number"] == number:
+        recorded = sorted(cards.fold(row[side]) for side in ("front", "back"))
+        if recorded != sorted(map(cards.fold, faces)):
+            raise ValueError("Recording the same collector number on both sides requires both printed faces.")
 
 
 def add_scanned(body):
@@ -154,11 +175,17 @@ def add_scanned(body):
         rows.append(row)
         warnings += said
     try:
-        before = tokens.read(space=space)   # the operation checks again, under the inventory's lock
+        snapshot = inventory.current()
+        if snapshot.stale:
+            raise ApiError(503, common.DATABASE_DOWN, reason="database")
+        with inventory.pinned(snapshot):
+            before = tokens.read(space=space)   # the operation checks again, under the inventory's lock
+            if before.sha256 != sha:
+                raise api_tokens._conflict_error(before, sha, None, space)
+    except inventory.Unavailable:
+        raise ApiError(503, common.DATABASE_DOWN, reason="database") from None
     except ValueError as e:
         raise ApiError(409, f"The tokens list can't be read: {_public(e)}") from None
-    if before.sha256 != sha:
-        raise api_tokens._conflict_error(before, sha, None, space)
     count = sum(int(row["quantity"]) for row in rows)
     message = f"add {count} scanned token card{'' if count == 1 else 's'}{api_tokens._whose(space)}"
     try:
@@ -176,9 +203,9 @@ def add_scanned(body):
         raise ApiError(400, str(e)) from None
     except inventory.Conflict as e:
         raise ApiError(409, str(e)) from None
-    unpaired = sum(1 for row in rows if not row["back"] and SINGLE not in row["notes"])
+    unpaired = sum(int(row["quantity"]) for row in rows if not row["back"] and SINGLE not in row["notes"])
     if unpaired:
-        warnings.append(BLANK_BACKS.format(n=unpaired))
+        warnings.append(BLANK_BACKS.format(n=unpaired, copies="card" if unpaired == 1 else "cards"))
     if (summary.extra or {}).get("resorted"):
         warnings.append(f"{tokens.title_for(space)} weren't in the standard order; this save sorted them "
                         "(no other row changed)")

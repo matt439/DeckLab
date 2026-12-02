@@ -60,7 +60,7 @@ def _participant_tokens(deck_id, version, sections, sources, holds):
     """A participant's "tokens": _deck_tokens with its packing keys and tile pictures. Whatever
     goes wrong here leaves that deck's tokens {"error": ...}, never a plan that can't be built."""
     inv, incoming, failed, _ = sources
-    if failed:
+    if failed or holds is None or any(hold.get("error") for hold in holds.values()):
         return {"error": TOKEN_FAILED}
     try:
         found = _deck_tokens(deck_id, version, sections, inv, incoming,
@@ -71,14 +71,15 @@ def _participant_tokens(deck_id, version, sections, sources, holds):
         return {"error": TOKEN_FAILED}
 
 
-def _token_summary(participants, sources):
+def _token_summary(participants, sources, holds):
     """The plan's whole-plan token fields, which never stop it: on a failure the lists are empty
     and token_problems says so in one line."""
     inv, _, failed, dice = sources
     answer = {"token_plan": [], "token_plan_note": TOKEN_PLAN_NOTE, "tokens": [], "token_note": TOKEN_NOTE,
               "token_problems": [TOKEN_SOURCE_FAILED] if failed else _scrub(inv.problems)}
     try:
-        answer["token_plan"] = _token_plan(participants, inv)
+        if holds is not None and not any(hold.get("error") for hold in holds.values()):
+            answer["token_plan"] = _token_plan(participants, inv, holds)
         answer["tokens"] = [{**row, "quantity": int(row["quantity"]), "key": str(line), **row_pictures(row)}
                             for row, line in zip(inv.rows, inv.lines)]
     except Exception:
@@ -89,7 +90,7 @@ def _token_summary(participants, sources):
 
 
 def held_tokens(inv, space=spaces.HOME):
-    """Packed holders with private titles redacted for this request, or {} on read failure.
+    """Packed holders with private titles redacted for this request, or None on read failure.
 
     Quantities stay available to public inventory readers; product identities remain home's.
     """
@@ -103,11 +104,11 @@ def held_tokens(inv, space=spaces.HOME):
                 for holder, hold in found.items()}
     except Exception:
         common._log("The packed token cards couldn't be worked out:\n" + traceback.format_exc())
-        return {}
+        return None
 
 
-def _token_plan(participants, inv):
-    """[{row, front, back, quantity, wanted_by: [{deck, title, token, side}]}]:
+def _token_plan(participants, inv, holds):
+    """[{row, front, back, quantity, available, wanted_by: [{deck, title, token, side}]}]:
     the owned token cards that two or more of the selected decks would grab
     (a ready or check need's cards, or a differing need's first stand-in, as
     the plan's ticks say), in tokens.csv order. Nothing is shared out."""
@@ -124,13 +125,20 @@ def _token_plan(participants, inv):
             for card in grabbed:
                 wanted.setdefault(card["row"], []).append({"deck": item["id"], "title": item["title"],
                                                            "token": need["name"], "side": card["side"]})
+    from decklab.lib.tokens.products import holder_id
+    selected = {holder_id(item["id"]) for item in participants}
+    packed_elsewhere = Counter()
+    for holder, hold in holds.items():
+        if holder not in selected:
+            packed_elsewhere.update(hold["rows"])
     plan = []
     for index in sorted(wanted):
         if len({w["deck"] for w in wanted[index]}) < 2:
             continue
         row = inv.rows[index]
-        plan.append({"row": index, "front": row["front"], "back": row["back"],
-                     "quantity": int(row["quantity"]), "wanted_by": wanted[index]})
+        quantity = int(row["quantity"])
+        plan.append({"row": index, "front": row["front"], "back": row["back"], "quantity": quantity,
+                     "available": max(0, quantity - packed_elsewhere[index]), "wanted_by": wanted[index]})
     return plan
 
 
@@ -422,7 +430,7 @@ def _preview_in_space(selected, profile, space):
                  for row in section if row["name"] is not None}
         answer["box_check_cards"] = _plan_cards({"rows": [{"name": name} for name in sorted(names)]}, [], {})
     answer["sleeve_notes"] = _sleeve_notes(participants)
-    answer.update(_token_summary(participants, token_sources))
+    answer.update(_token_summary(participants, token_sources, token_holds))
     from .assembly_locations import annotate as locate
     locate(answer, inventory.current())
     from .assembly_completion import decorate

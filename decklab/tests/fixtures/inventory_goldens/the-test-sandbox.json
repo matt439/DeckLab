@@ -222,6 +222,12 @@
      ]
     }
    ],
+   "counters": {
+    "details": "Read from the cards' rules text, types and keywords, so it's approximate: a card may only check for a counter, or put it on an opponent's permanent. Whether your dice and counters cover them is approximate too (a die or a counter with no kind stands for any kind), and Deck Lab never says how many a game needs.",
+    "error": "Counters and dice couldn't be checked; the rest of the plan still works.",
+    "needs": [],
+    "note": "An estimate of kinds only. Coverage is checked across all chosen decks together."
+   },
    "counts_confirmed": false,
    "decks": [
     {
@@ -342,6 +348,11 @@
      "title": "Gruul Test",
      "tokens": {
       "copies": [],
+      "counters": {
+       "incomplete": true,
+       "needs": [],
+       "note": "Read from the cards' rules text, types and keywords, so it's approximate: a card may only check for a counter, or put it on an opponent's permanent. Whether your dice and counters cover them is approximate too (a die or a counter with no kind stands for any kind), and Deck Lab never says how many a game needs."
+      },
       "counts": {
        "check": 0,
        "differs": 0,
@@ -2912,6 +2923,15 @@
    },
    "tokens": {
     "copies": [],
+    "counters": {
+     "incomplete": true,
+     "needs": [],
+     "note": "Read from the cards' rules text, types and keywords, so it's approximate: a card may only check for a counter, or put it on an opponent's permanent. Whether your dice and counters cover them is approximate too (a die or a counter with no kind stands for any kind), and Deck Lab never says how many a game needs.",
+     "owned": {
+      "ready": false,
+      "words": "Some cards couldn't be checked, so their counter and dice needs are incomplete."
+     }
+    },
     "counts": {
      "check": 0,
      "differs": 0,

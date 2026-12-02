@@ -1,15 +1,18 @@
 """Which token cards built decks and intact products pack, against a space's rows.
 
 A built deck's Token cards line (lib/decks/tokencards.py) names the token cards in its deck box.
-holds() matches each line to the space's token rows and shares the copies out, deck by deck in
-id order, so two decks each packing "1 Treasure" take one card each from two Treasure rows rather
-than both from the first. A line with more cards than its rows have left still takes them (from
-the last matching row), so the over-use shows as a row with more held than it has (shared_rows
+holds() matches each line to the space's token rows. It protects exact printings first, then
+shares the remaining copies between name-only reservations in holder id order. Two decks each
+packing "1 Treasure" can take one card each from two Treasure rows. A line with more cards than
+its rows have left still takes them from its last matching row, so the over-use shows as more
+held than owned (shared_rows
 in __init__ warns about it); a line no row matches is "unmatched". held_elsewhere() is what one
 deck sees: the cards every other built deck or intact product holds, which deck_tokens doesn't count
 as free.
 """
 from decklab.lib import cards, decks, inventory, spaces
+
+UNREADABLE_DECK = "A built deck's packed token cards can't be read. Correct its Token cards line first."
 
 
 def _same(a, b):
@@ -52,15 +55,17 @@ def allocate(inv, lines, taken=None):
 
 
 def holds(inv, space=spaces.HOME, warnings=None, extra=None):
-    """{deck id: {"title", "rows": {row index: cards}, "unmatched": [line text]}}: the built decks of
-    space whose text has a Token cards line (an empty one holds nothing), matched against inv (allocate, deck by deck in id
-    order). extra ({deck id: (title, [TokenCardLine])}) adds or replaces decks' lines, for a save
+    """{holder id: {title, rows, lines, unmatched}}: reserved quantities by row and by saved line.
+
+    Exact printing lines reserve first. Within each group, share copies in holder id order.
+    lines is a list of {row index: quantity} in the record's original line order.
+    extra ({deck id: (title, [TokenCardLine])}) adds or replaces decks' lines, for a save
     that hasn't happened yet (Finish building). Home's explicit intact-product records are added
-    once per actual product. A line that can't be read is a warning; invalid product records also
-    carry an error so automatic planning cannot silently free unknown reservations."""
+    once per actual product. Unreadable records carry an error so automatic planning cannot
+    silently free unknown reservations."""
     warnings = [] if warnings is None else warnings
     from decklab.lib.inventory.ops_decks import parsed_deck
-    found = {}
+    found, unreadable = {}, set()
     snapshot = inventory.current()
     for summary in decks.list_decks():
         deck_id = summary["id"]
@@ -69,14 +74,20 @@ def holds(inv, space=spaces.HOME, warnings=None, extra=None):
             continue
         try:
             parsed = parsed_deck(snapshot.deck(deck_id))
-            if parsed is None or not decks.has_token_cards(parsed):
-                continue
+        except decks.DeckFileError as e:
+            warnings.append(f"{deck_id} can't be read: {e}")
+            continue
+        if parsed is None or not decks.has_token_cards(parsed):
+            continue
+        try:
             lines = decks.token_cards(parsed)
         except decks.DeckFileError as e:
-            warnings.append(f"{summary['title']}'s Token cards line can't be read: {e}")
-            continue
+            warnings.append(f"{deck_id} packed token cards can't be read: {e}")
+            unreadable.add(deck_id)
+            lines = []
         found[deck_id] = (summary["title"], lines)
-    found.update(extra or {})
+    extra = extra or {}
+    found.update(extra)
     product_records = {}
     if space == spaces.HOME:
         from . import products
@@ -84,14 +95,27 @@ def holds(inv, space=spaces.HOME, warnings=None, extra=None):
         for holder, record in product_records.items():
             if record["written"]:
                 found[holder] = (record["title"], record["lines"])
+    # A name-only legacy line may have several physical printings to draw from.
+    # Give exact lines their only eligible printing before distributing those flexible claims.
+    ordered = sorted((not line.set, holder, index, line)
+                     for holder, (_, lines) in found.items() for index, line in enumerate(lines))
     taken, out = {}, {}
     for deck_id in sorted(found):
         title, lines = found[deck_id]
-        rows, unmatched = allocate(inv, lines, taken)
-        out[deck_id] = {"title": title, "rows": rows, "unmatched": unmatched}
+        hold = out[deck_id] = {"title": title, "rows": {}, "lines": [{} for _ in lines]}
+        if deck_id in unreadable and deck_id not in extra:
+            hold["error"] = UNREADABLE_DECK
         if deck_id in product_records:
             record = product_records[deck_id]
-            out[deck_id].update(link=record["link"], error=record["error"])
+            hold.update(link=record["link"], error=record["error"])
+    for _, holder, index, line in ordered:
+        rows, _ = allocate(inv, [line], taken)
+        hold = out[holder]
+        hold["lines"][index] = rows
+        for row, qty in rows.items():
+            hold["rows"][row] = hold["rows"].get(row, 0) + qty
+    for holder, hold in out.items():
+        hold["unmatched"] = [line.text() for line, rows in zip(found[holder][1], hold["lines"]) if not rows]
     return out
 
 

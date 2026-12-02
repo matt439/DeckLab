@@ -92,6 +92,12 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST',review.origin+'/api/collection/import/apply/extra'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.first_use_requests,3);
+  assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['abort','blockedbyclient']]);
+  review.suite='assembly-counters';
+  assert.deepEqual(await request('POST',review.origin+'/api/dice/save'), [['continue']]);
+  assert.deepEqual(await request('POST','https://example.com/api/dice/save'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/tokens/save'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.dice_requests,1);
   assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
@@ -108,17 +114,25 @@ const {Review} = require('./decklab/ui_review/common.js');
 const assert = require('node:assert/strict');
 const {Review, argumentsFor} = require('./decklab/ui_review/common.js');
 for (const strictConsole of [false, true]) {
-  const handlers = {}, errors = [];
+  const handlers = {}, errors = [], consoleErrors = [];
   const page = {on:(name, callback) => {handlers[name] = callback;}};
-  const review = {options:{strictConsole}, safeText: value => value};
-  Review.prototype.observe.call(review, page, errors, []);
+  const review = {options:{strictConsole}, safeText: value => value, origin:'http://127.0.0.1:18643',
+    safeUrl:Review.prototype.safeUrl};
+  Review.prototype.observe.call(review, page, errors, [], {consoleErrors});
   handlers.pageerror({message:'Uncaught synthetic failure'});
   assert.deepEqual(errors, ['Uncaught synthetic failure']);
+  assert.deepEqual(consoleErrors, []);
   if (strictConsole) {
     handlers.console({type:() => 'warning', text:() => 'Warning'});
     assert.equal(errors.length, 1);
-    handlers.console({type:() => 'error', text:() => 'Synthetic resource or console failure'});
+    handlers.console({type:() => 'error', text:() => 'Synthetic resource or console failure',
+      location:() => ({url:review.origin+'/api/tokens?space=user2'})});
     assert.deepEqual(errors, ['Uncaught synthetic failure', 'Console error: Synthetic resource or console failure']);
+    assert.deepEqual(consoleErrors, [{index:1,url:'/api/tokens?space=user2',text:errors[1]}]);
+    for (const source of ['https://example.com/api/tokens?space=user2','/api/tokens?space=user2'])
+      handlers.console({type:() => 'error', text:() => 'Same diagnostic elsewhere', location:() => ({url:source})});
+    assert.deepEqual(consoleErrors.slice(1).map(entry=>entry.url), ['[external origin]','[invalid URL]']);
+    assert.equal(errors.length,4);
   } else assert.equal(handlers.console, undefined);
 }
 const args = ['--runtime','runtime','--output','output','--run-id','a'.repeat(32),'--browser','browser'];
@@ -527,6 +541,21 @@ class ReviewFixtureTests(unittest.TestCase):
                             self.assertEqual(denied["error"], "That collection isn't public.")
                         self.request(fixture, path, method="PUT", payload={}, status=403)
                     self.request(fixture, "/api/collection/save", method="POST", payload={}, status=403)
+
+    def test_counter_kit_fixture_delegates_only_the_dice_write(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for counter_kit in (False, True):
+            with self.subTest(counter_kit=counter_kit), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token", counter_kit=counter_kit) as fixture:
+                    self.request(fixture, "/api/dice/save", method="POST", payload={"profile": "matt"},
+                                 status=400 if counter_kit else 403)
+                    self.request(fixture, "/api/dice/save", method="PUT", payload={}, status=403)
+                    self.request(fixture, "/api/tokens/save", method="POST", payload={}, status=403)
+                    if counter_kit:
+                        self.assertEqual(self.request(fixture, "/api/dice")["space"], "home")
+                        self.request(fixture, "/api/dice/save", method="POST",
+                                     payload={"profile": "matt", "space": "user2"}, status=403)
 
     def test_controlled_adapter_states_and_profile_stay_synthetic(self):
         from decklab.ui_review.fixture import HOME_TEST, MEMBER_TEST, review_fixture

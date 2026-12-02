@@ -230,9 +230,11 @@ def deck_tokens(sections, inv=None, incoming_rows=None, held=None):
     for section in SECTIONS:
         for line in sections.get(section, []):
             name = pool._canonical(line.name, "deck", unresolved_cards)
-            if decks.is_basic_land(name) or cards.card(name) is None:
+            if decks.is_basic_land(name):
                 continue
             played.append((name, line.quantity, section))
+            if cards.card(name) is None:
+                continue
             made, unresolved = cards.tokens_for(name)
             makers.append((name, made, unresolved))
             for entry in made:
@@ -309,12 +311,15 @@ def deck_tokens(sections, inv=None, incoming_rows=None, held=None):
             for i, row in enumerate(inv.rows):
                 if i in taken:
                     continue
+                free = int(row["quantity"]) - sum(hold["quantity"] for hold in held.get(i, ()))
+                if free <= 0:
+                    continue
                 for side in ("front", "back"):
                     face = row[side]
                     if face and any(_close(face, n) for n in names):
                         need["stand_ins"].append({
                             "row": i, "front": row["front"], "back": row["back"], "side": side,
-                            "quantity": int(row["quantity"]),
+                            "quantity": free,
                             "why": [f"close name: {face}, not {need['name']}"], "close": True})
                         break
         order = ["P/T", "colour", *(k.lower() for k in need["keywords"])]

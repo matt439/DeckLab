@@ -216,29 +216,40 @@ def propose(lines):
             "proposals": proposals, "message": _message(read, name, proposals)}
 
 
-def _token_name(read):
-    """The token, emblem or reminder face name read at the top of a token card, or None: one of its
-    first lines exactly (a double-faced token's full name gives its first face), else one close to
-    the first line (OCR may misread a letter)."""
-    name = None
+def _token_name(read, title):
+    """The possible face name and whether it matches the first printed line."""
     for line in read["names"][:NAME_LINES]:
         name = cards.token_face(line)
         if name:
-            break
-    if name is None and read["names"]:
+            return name.split(" // ")[0], line == title
+    if read["names"]:
         names = {cards.fold(n): n for n in cards.token_face_names()}
         close = difflib.get_close_matches(cards.fold(read["names"][0]), list(names), n=1, cutoff=TOKEN_CUTOFF)
-        name = names[close[0]] if close else None
-    return name.split(" // ")[0] if name else None
+        if close:
+            return names[close[0]].split(" // ")[0], False
+    return None, False
+
+
+def token_printed_faces(set_code, number):
+    """Ordered physical faces of the token printing, including names shared by both sides."""
+    found = cards.token_faces_at(set_code, number)
+    if found is None:
+        return []
+    oracle_id, names = found
+    token = cards.token(oracle_id)
+    faces = token.get("faces") if token else None
+    return [face["name"] for face in faces] if faces else names
 
 
 def _token_printing(code, number):
-    """(set code, face names) of the token printing the set code and number read name: a token card
+    """(printing, face names) of the token printing the set code and number read name: a token card
     prints its main set's code ("BLB"), which Scryfall files under "t" + the code ("tblb")."""
     for candidate in (f"t{code}", code):
-        found = cards.token_faces_at(candidate, number)
-        if found is not None:
-            return candidate, found[1]
+        printing = cards.printing(candidate, number)
+        if _paper(printing):
+            faces = token_printed_faces(candidate, number)
+            if faces:
+                return printing, faces
     return None, None
 
 
@@ -248,35 +259,40 @@ def propose_tokens(lines):
 
     Each proposal has front (a face name), faces (the printing's face names, or [front] without
     one), set and collector_number ("" when no printing was read), set_name and how: "name and
-    number" (the set code and number read name a token printing with the face read), "number"
-    (they name a token printing, but the face read isn't on it, or none was read) or "name" (only
-    the face was read: no printing is proposed, never one guessed from the name). Nothing about
+    number" (the set code and number name a physical printing and the title names its face),
+    "number" (a physical printing whose photographed face still needs checking), "name" (only
+    the title was read), or "possible name" (a similar name or a name from another line). Nothing about
     the back of the card is proposed: a double-faced printing's faces are only offered. Raises
     FileNotFoundError or RuntimeError without a usable card index."""
+    lines = tuple(lines)
     read = read_lines(lines)
-    name = _token_name(read)
+    title = next(filter(None, map(_clean, lines)), None)
+    name, name_exact = _token_name(read, title)
+    folded_name = cards.fold(name) if name else None
     confirmed, numbered, seen = [], [], set()
     for code in read["sets"]:
         for variant in _set_variants(code):
+            matched_variant = False
             for number in read["numbers"]:
-                set_code, faces = _token_printing(variant, number)
-                if set_code is None or (set_code, number) in seen:
+                printing, faces = _token_printing(variant, number)
+                if printing is None or (printing["set"], number) in seen:
                     continue
+                set_code = printing["set"]
                 seen.add((set_code, number))
-                folded = [cards.fold(face) for face in faces]
-                matches = name is not None and cards.fold(name) in folded
-                front = faces[folded.index(cards.fold(name))] if matches else faces[0]
-                printing = cards.printing(set_code, number) or {}
-                (confirmed if matches else numbered).append(
+                preferred = next((face for face in faces if cards.fold(face) == folded_name), None)
+                matches = name_exact and preferred is not None
+                matched_variant |= matches
+                candidates = [preferred] if matches else sorted(dict.fromkeys(faces), key=lambda face: face != preferred)
+                (confirmed if matches else numbered).extend(
                     {"front": front, "faces": list(faces), "set": set_code, "collector_number": number,
                      "set_name": printing.get("set_name") or set_code.upper(),
-                     "how": "name and number" if matches else "number"})
-            if confirmed:
+                     "how": "name and number" if matches else "number"} for front in candidates)
+            if matched_variant:
                 break
     proposals = confirmed + numbered
     if name and not confirmed:
         proposals.insert(0, {"front": name, "faces": [name], "set": "", "collector_number": "", "set_name": "",
-                             "how": "name"})
+                             "how": "name" if name_exact else "possible name"})
     return {"read": dict(read, name=name), "proposals": proposals, "message": _token_message(read, name, proposals)}
 
 
@@ -287,9 +303,13 @@ def _token_message(read, name, proposals):
         return "No token name or set code could be read: try a sharper photo, or type the token's name."
     first = proposals[0]
     if first["how"] == "name and number":
+        if len(proposals) > 1 and proposals[1]["how"] == "name and number":
+            return f"More than one printing matches {first['front']}. Check the set and collector number."
         return f"Read {first['front']}, {first['set'].upper()} {first['collector_number']}."
     if first["how"] == "number":
-        return "The set code and number name a token printing, but not the name read: check it's this card."
+        return "The set code and number identify a printing. Choose the face in the photo."
+    if first["how"] == "possible name":
+        return "The token's name is uncertain. Check the face and printing before adding it."
     if len(proposals) > 1:
         return f"Read {name}, but the set code and number name another token: choose which this card is."
     return f"Read {name}; its printing wasn't read, so none is recorded unless you choose one."

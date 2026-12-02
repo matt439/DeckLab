@@ -102,9 +102,9 @@ def plan(inv, built, space=spaces.HOME, warnings=None, *, products=None):
 
     # Only participating holders release their old physical cards for reallocation.
     # An unreadable reservation cannot silently become free stock.
-    if any(hold.get("error") for hold in current.values()):
-        from .products import FAILED
-        raise RuntimeError(FAILED)
+    error = next((hold["error"] for hold in current.values() if hold.get("error")), None)
+    if error:
+        raise RuntimeError(error)
     planned = {d["holder"] for d in found}
     locked = collections.Counter()
     for holder, hold in current.items():

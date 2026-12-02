@@ -365,6 +365,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--first-use")
         if suite == "card-viewer-details":
             command.append("--card-viewer")
+        if suite == "assembly-counters":
+            command.append("--counter-kit")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

@@ -217,14 +217,15 @@ function drawViewer() {
   fillSlide(d.slides[0], s.items[s.index - 1], 0, false);
   fillSlide(d.slides[2], s.items[s.index + 1], 0, false);
   drawViewerFace(back);
-  add(clear(d.text), [d.words, viewerRulingsPart(card), viewerCopiesPart(card), viewerReferencePart(card), viewerCombosPart(card)]);
+  add(clear(d.text), card.tokenCard ? [d.words] :
+    [d.words, viewerRulingsPart(card), viewerCopiesPart(card), viewerReferencePart(card), viewerCombosPart(card)]);
   // A control in the marks keeps the focus from card to card when it's still there, else Close takes it.
   const held = d.marks.contains(document.activeElement) ? document.activeElement : null;
   const marks = typeof item.status === "function" ? item.status() || [] : [];
   add(clear(d.marks), marks);
   d.marks.hidden = !marks.length;
   if (held) (held.isConnected ? held : d.close).focus({ preventScroll: true });
-  viewerUsePart(d.use, card);
+  viewerUsePart(d.use, card.tokenCard ? null : card);
   d.text.scrollTop = 0;
   d.live.textContent = n > 1 ? `Card ${s.index + 1} of ${n}: ${card.name}` : "";
   // The cards two away too, so a quick run of swipes never waits.

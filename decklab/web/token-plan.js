@@ -94,21 +94,30 @@ function tokPlanReceipt(answer, evidence) {
     : (answer.saved_products === undefined || answer.saved_products === 0) && (answer.products === undefined || same(answer.products, []));
 }
 
-/** A closed review may refresh only its original Tokens page, after the sheet's temporary Back entry lands. */
-function tokPlanAfterClose(ctx) {
-  if (ctx.pending || ctx.refreshed || !tokPlanOwner(ctx)) return;
-  if (!ctx.confirmed && !ctx.needsRefresh) { ctx.view.planContext = null; return; }
-  const entry = ctx.sheet.entry;
+/** Refresh the original page after the sheet's Back entry has landed. */
+function tokenPackingAfterClose(sheet, current, refresh) {
+  if (!current()) return;
+  const entry = sheet.entry;
   const stop = () => { window.removeEventListener("popstate", landed); window.removeEventListener("hashchange", stop); };
   const landed = () => {
     stop();
-    if (!ctx.refreshed && tokPlanOwner(ctx) && (!entry || history.state?.sheet !== entry.token
+    if (current() && (!entry || history.state?.sheet !== entry.token
         && history.state?.pos === entry.pos - 1)) {
-      ctx.refreshed = true; ctx.view.planContext = null; refreshTokens(ctx.view);
+      refresh();
     }
   };
   if (!entry || entry.fromHistory || history.state?.sheet !== entry.token) landed();
   else { window.addEventListener("popstate", landed); window.addEventListener("hashchange", stop); }
+}
+
+function tokPlanAfterClose(ctx) {
+  if (ctx.pending || ctx.refreshed || !tokPlanOwner(ctx)) return;
+  if (!ctx.confirmed && !ctx.needsRefresh) { ctx.view.planContext = null; return; }
+  tokenPackingAfterClose(ctx.sheet, () => !ctx.refreshed && tokPlanOwner(ctx), () => {
+    ctx.refreshed = true;
+    ctx.view.planContext = null;
+    refreshTokens(ctx.view);
+  });
 }
 
 function openTokenPlan(view) {
@@ -119,8 +128,13 @@ function openTokenPlan(view) {
     pending: false, confirmed: false, needsRefresh: false, refreshed: false, request: 0, plan: null };
   view.planContext = ctx;
   const sheet = ctx.sheet = openSheet("Plan packed token cards", { wide: true, onClose: () => {
+    ctx.read?.abort();
     tokenPlanSheets.delete(sheet); tokPlanAfterClose(ctx);
   } });
+  sheet.beforeDismiss = () => !ctx.pending;
+  sheet.dialog.addEventListener("click", event => {
+    if (ctx.pending && event.target.closest?.("a[href]")) event.preventDefault();
+  }, true);
   sheet.tokenPlanContext = ctx;
   tokenPlanSheets.add(sheet);
   ctx.current = () => !sheet.closed && tokPlanOwner(ctx);
@@ -129,21 +143,25 @@ function openTokenPlan(view) {
   ctx.load = async event => {
     if (!ctx.here() || ctx.pending || view.busy || event && (!event.currentTarget?.isConnected
         || !sheet.foot.contains(event.currentTarget))) return;
+    ctx.read?.abort();
+    const read = ctx.read = new AbortController();
     const request = ++ctx.request;
     ctx.plan = null;
     clear(sheet.body).append(loadingBox("Working out the plan…"));
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
     try {
-      const plan = await api(path);
-      if (!ctx.current() || request !== ctx.request) return;
+      const plan = await api(path, { signal: read.signal, wakeHop: false });
+      if (!ctx.current() || request !== ctx.request || read.signal.aborted) return;
       if (!tokPlanEvidence(plan, view.space)) throw new Error("The plan's quantities or participants could not be checked.");
       ctx.needsRefresh = false; ctx.plan = plan;
       tokPlanShow(view, sheet, plan, ctx.load);
     } catch (failure) {
-      if (!ctx.current() || request !== ctx.request) return;
+      if (!ctx.current() || request !== ctx.request || read.signal.aborted) return;
       clear(sheet.body).append(errorBox("The plan couldn't be worked out", failure, null));
       sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() },
         { text: "Reload plan", kind: "primary", onclick: ctx.load }]);
+    } finally {
+      if (ctx.read === read) ctx.read = null;
     }
   };
   ctx.load();

@@ -264,6 +264,8 @@ def _index_tokens():
         if found is None:
             return None
         inv, inc, holds = found
+        if holds is None or any(hold.get("error") for hold in holds.values()):
+            return None
         if deck_id.startswith("product/") or summary.get("status") == "building":
             version = "target"
         elif summary.get("status") == "built":
@@ -320,11 +322,14 @@ def _view_tokens(summary, version, sections, info):
         info.append(f"A token cards row {found[1]} couldn't be read; see the Tokens page" if found
                     else _scrub([problem])[0])
     holds = held_tokens(inv, summary.get("space", spaces.HOME))
+    from decklab.lib.tokens import products as product_tokens
+    holder = product_tokens.holder_id(summary["id"])
+    if holds is None or any(item.get("error") for key, item in holds.items() if key != holder):
+        return {"error": TOKEN_FAILED}
     result = _deck_tokens(summary["id"], version, sections, inv, inc,
                           tokens.reserve.held_elsewhere(holds, summary["id"]))
     result = _with_shared(_with_examples(result), summary, inv, inc, holds)
     result = _with_dice(result, summary.get("space", spaces.HOME))
-    from decklab.lib.tokens import products as product_tokens
     product = product_tokens.for_route(summary["id"]) if guard.sees_home_records() \
         and summary["id"].startswith("product/") else None
     if isinstance(result, dict) and "needs" in result and (product is not None or
@@ -341,11 +346,19 @@ def _with_dice(result, space):
     readers) get here, so the owned counts are told only to them."""
     if not isinstance(result, dict) or not isinstance(result.get("counters"), dict):
         return result
-    from decklab.lib import inventory as inventory_store
-    from decklab.lib.tokens import dice_cover
-    snapshot = inventory_store.current()
-    rows = [row.as_dict() for row in snapshot.dice_set(space).rows] if snapshot.dice_set(space).error is None else []
-    return dict(result, counters=dice_cover.cover(result["counters"], rows, snapshot.dice_ready))
+    from decklab.lib.tokens import counters, dice_cover
+    from . import assembly_counters
+
+    estimate = result["counters"]
+    if estimate.get("incomplete"):
+        estimate = dict(estimate, owned={"ready": False, "words": counters.NEEDS_INCOMPLETE})
+        return dict(result, counters=estimate)
+    source = assembly_counters.read_sources(space)
+    if source.failed:
+        estimate = dict(estimate, owned={"ready": False, "words": assembly_counters.COVER_UNAVAILABLE})
+    else:
+        estimate = dice_cover.cover(estimate, source.rows, source.ready)
+    return dict(result, counters=estimate)
 
 
 def _packed(summary, inv, holds, result, product=None):
@@ -381,11 +394,10 @@ def _packed(summary, inv, holds, result, product=None):
             return {**base, "written": True, "lines": [], "choices": [], "error": _scrub([str(e)])[0]}
     hold = holds.get(holder, {"rows": {}, "unmatched": []})
     out = []
-    for line in lines:
-        rows = [i for i in sorted(hold["rows"]) if tokens.reserve.matches(line, inv.rows[i])]
+    for line, assigned in zip(lines, hold.get("lines", [{} for _ in lines])):
         out.append({"text": line.text(), "quantity": line.quantity,
                     "rows": [{"row": i, "front": inv.rows[i]["front"], "back": inv.rows[i]["back"],
-                              "quantity": hold["rows"][i]} for i in rows]})
+                              "quantity": qty} for i, qty in sorted(assigned.items())]})
     elsewhere = tokens.reserve.held_elsewhere(holds, holder)
     # A product shares one box across all its generated deck routes, so its picker
     # may choose any owned token row, even when this subdeck does not make that token.

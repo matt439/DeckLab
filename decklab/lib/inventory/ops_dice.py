@@ -37,26 +37,33 @@ STALE = "The dice and counters changed since they were read; look at them again 
 KINDS = ("add", "edit", "remove")
 
 
-class Stale(Conflict):
-    """The space's dice.csv isn't the one the caller saw, or the base row isn't in it any more."""
+class DiceConflict(Conflict):
+    """A refusal with the inventory snapshot checked by the operation."""
 
-    def __init__(self, inv, message=STALE):
+    def __init__(self, inv, message):
         super().__init__(message)
         self.inv = inv
 
 
-class SameItem(Conflict):
+class Stale(DiceConflict):
+    """The space's dice.csv changed, or the base row is gone."""
+
+    def __init__(self, inv):
+        super().__init__(inv, STALE)
+
+
+class SameItem(DiceConflict):
     """Another row is the same item; index is its place in the list."""
 
-    def __init__(self, index):
-        super().__init__(dice_rules.SAME)
+    def __init__(self, inv, index):
+        super().__init__(inv, dice_rules.SAME)
         self.index = index
 
 
 def match_key(row):
     """A row's six values, the quantity compared as a number."""
-    quantity = str(row.get("quantity") if row.get("quantity") is not None else "").strip()
-    return tuple(str(int(quantity)) if key == "quantity" and quantity.isdigit() else str(row.get(key) or "")
+    quantity = str(dice_rules.quantity(row.get("quantity")))
+    return tuple(quantity if key == "quantity" else str(row.get(key) or "")
                  for key in dice_rules.DICE_FIELDS)
 
 
@@ -69,9 +76,9 @@ def readable(inv, space):
     if not inv.dice_ready:
         raise Invalid(dice_rules.DICE_REQUIRED)
     sheet = inv.dice_set(space)
-    if sheet.error is not None or sheet.problems or sheet.strict_error:
-        why = sheet.error or (sheet.problems[0] if sheet.problems else sheet.strict_error)
-        raise Conflict(f"{why}{rules.UNTIL_PUT_RIGHT}")
+    why = sheet.error or (sheet.problems[0] if sheet.problems else None) or sheet.strict_error or sheet.csv_error
+    if why:
+        raise DiceConflict(inv, f"{why}{rules.UNTIL_PUT_RIGHT}")
     return sheet
 
 
@@ -88,7 +95,10 @@ def _save(inv, action, space, sha256, base=None, row=None):
     if action != "add":
         if base is None:
             raise Invalid(f"dice.{action} needs the row's six values (base)")
-        want = match_key(base)
+        try:
+            want = match_key(base)
+        except ValueError as e:
+            raise Invalid(str(e)) from None
         at = next((i for i, d in enumerate(dicts) if match_key(d) == want), None)
         if at is None:
             raise Stale(inv)
@@ -101,7 +111,7 @@ def _save(inv, action, space, sha256, base=None, row=None):
         same = next((i for i, d in enumerate(dicts) if i != at and dice_rules.identity(d) == dice_rules.identity(new)),
                     None)
         if same is not None:
-            raise SameItem(same)
+            raise SameItem(inv, same)
     old = dicts[at] if at is not None else None
     if action == "add":
         rows.append(DiceRow.make(new))

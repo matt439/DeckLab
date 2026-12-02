@@ -534,6 +534,22 @@ class CheckNamesTests(IndexTestCase):
             tokens.check_names({**self.ROW, "front": "Fish", "back": "", "set": "fdn",
                                 "front_collector_number": "15"})
 
+    def test_an_exact_double_faced_printing_must_list_each_distinct_face_once(self):
+        ring = {**self.ROW, "front": "The Ring", "back": "The Ring Tempts You", "set": "tltr",
+                "front_collector_number": "H13", "back_collector_number": "H13"}
+        for front, back in ((ring["front"], ring["back"]), (ring["back"], ring["front"])):
+            row, warnings = tokens.check_names({**ring, "front": front, "back": back})
+            self.assertEqual((row["front"], row["back"], warnings), (front, back, []))
+        for repeated in (ring["front"], ring["back"]):
+            with self.subTest(face=repeated), self.assertRaisesRegex(ValueError, "Record both printed faces once"):
+                tokens.check_names({**ring, "front": repeated, "back": repeated})
+        unknown = {**ring, "back": "", "back_collector_number": ""}
+        self.assertEqual(tokens.check_names(unknown), (unknown, []))
+        rabbit = {**ring, "front": "Rabbit", "back": "Rabbit", "set": "tblb",
+                  "front_collector_number": "8", "back_collector_number": "8"}
+        with mock.patch.object(tokens.names, "_faces_at", return_value=("rabbit", ["Rabbit"], "Rabbit")):
+            self.assertEqual(tokens.check_names(rabbit), (rabbit, []))
+
 
 class NoIndexTests(TokensTestCase):
     def test_names_are_unchecked_without_card_data(self):
@@ -712,6 +728,17 @@ class DeckTokensTests(IndexTestCase):
         self.assertEqual(rogue["words"], "None owned · closest: Zombie / Zombie Knight ×8")
         self.assertTrue(all(s["close"] for s in rogue["stand_ins"]))
         self.assertEqual(rogue["colors"], ["B", "U"])
+
+    def test_close_name_hint_counts_only_the_unpacked_copies(self):
+        self.tokens_csv(HEADER + "Zombie,Zombie Knight,,,,,8,2/2; black,,\n")
+        inv = tokens.read()
+        for packed, free in ((3, 5), (8, 0)):
+            with self.subTest(packed=packed):
+                held = {0: [{"deck": "casual/zombies", "title": "Packed Deck", "quantity": packed}]}
+                result = tokens.deck_tokens(lines("Gisa, the Hellraiser"), inv, [], held)
+                rogue = self.need(result, ZOMBIE_ROGUE)
+                quantities = [s["quantity"] for s in rogue["stand_ins"]]
+                self.assertEqual(quantities, [free] if free else [])
 
     def test_fish_only_on_the_way(self):
         result = self.makes(["Fountainport"], incoming=INCOMING)

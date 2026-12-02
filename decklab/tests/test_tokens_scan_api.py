@@ -10,6 +10,7 @@ the space's own people may scan or add to its tokens, as they edit them.
 Run from the repo root: python scripts/test_fixtures.py decklab.tests.test_tokens_scan_api
 """
 import base64
+from dataclasses import replace
 from unittest import mock
 
 from decklab.lib import cards, inventory, scan, tokens
@@ -58,8 +59,24 @@ class ProposeTokensTests(tce.CollectionEditTestCase):
         self.assertIn("none is recorded unless you choose one", answer["message"])
 
     def test_a_misread_name_is_matched_closely(self):
-        self.assertEqual(scan.propose_tokens(["Fsh"])["proposals"][0]["front"], "Fish")
+        possible = scan.propose_tokens(["Fsh"])["proposals"][0]
+        self.assertEqual((possible["front"], possible["how"]), ("Fish", "possible name"))
         self.assertEqual(scan.propose_tokens(["Qwxzv"])["proposals"], [])
+
+    def test_a_printing_cannot_confirm_a_later_or_approximate_face_name(self):
+        for title in (["Something unreadable", "Fish"], ["Fsh"]):
+            with self.subTest(title=title):
+                answer = scan.propose_tokens(title + FISH[3:])
+                matched = [p for p in answer["proposals"] if p["set"]]
+                self.assertEqual([(p["front"], p["how"]) for p in matched], [("Fish", "number")])
+
+    def test_a_two_face_printing_without_an_exact_name_offers_each_possible_face(self):
+        rings = _index().data["printings"]["tltr"]
+        with mock.patch.dict(rings, {"13": rings["H13"]}):
+            answer = scan.propose_tokens(["T 0013", "LTR • EN"])
+            self.assertEqual([(p["front"], p["how"]) for p in answer["proposals"]],
+                             [("The Ring", "number"), ("The Ring Tempts You", "number")])
+            self.assertNotIn("back", answer["proposals"][0])
 
     def test_a_printing_without_the_face_read_is_offered_not_taken(self):
         answer = scan.propose_tokens(["Rabbit", "T 0007", "BLB • EN"])
@@ -167,6 +184,14 @@ class ScanTests(TokenScanTestCase):
         self.assertEqual(len(answer["lines"]), cs.MAX_LINES)
         self.assertEqual(answer["proposals"][0]["how"], "name and number")
 
+    def test_a_number_only_read_returns_each_faces_own_art(self):
+        rings = _index().data["printings"]["tltr"]
+        self.lines = ["T 0013", "LTR • EN"]
+        with mock.patch.dict(rings, {"13": rings["H13"]}):
+            proposals = self.scan()["proposals"]
+        self.assertEqual([(p["front"], p["img_small"]) for p in proposals],
+                         [("The Ring", "/img/tltr/13/small"), ("The Ring Tempts You", "/img/tltr/13/small-back")])
+
     def test_one_photo_at_a_time_with_the_collection_s_scanner(self):
         self.assertTrue(cs._scan_lock.acquire(blocking=False))
         try:
@@ -212,7 +237,7 @@ class AddTests(TokenScanTestCase):
                           "front_details": "", "notes": "Added from a scan; reverse face unconfirmed"})
         self.assertEqual(added["Treasure"]["notes"], "Added from a scan; single-sided verified")
         self.assertEqual((added["The Ring"]["back"], added["The Ring"]["notes"]), ("The Ring Tempts You", "Added from a scan"))
-        self.assertEqual(answer["warnings"], [ts.BLANK_BACKS.format(n=1)])
+        self.assertEqual(answer["warnings"], [ts.BLANK_BACKS.format(n=2, copies="cards")])
         self.assertEqual(len(answer["data"]["rows"]), len(self.token_rows()))
 
     def test_a_card_already_listed_is_kept_as_a_row_of_its_own(self):
@@ -255,6 +280,57 @@ class AddTests(TokenScanTestCase):
         self.add([{"front": "Fish", "quantity": 1}])
         error = self.assertApiError(409, self.add, [{"front": "Treasure", "quantity": 1}], sha256=stale)
         self.assertEqual(error.extra["latest"]["sha256"], self.sha())
+        self.assertEqual(len(self.writes), 1)
+
+    def test_a_known_printing_refuses_contradictory_physical_faces(self):
+        ring = {"front": "The Ring", "set": "tltr", "front_collector_number": "H13", "quantity": 1}
+        fish = {"front": "Fish", "set": "tblb", "front_collector_number": "7", "quantity": 1}
+        for row, words in (({**ring, "single_sided": True}, "two faces"),
+                           ({**ring, "back": "The Ring", "back_collector_number": "H13"}, "both printed faces"),
+                           ({**fish, "back": "Fish", "back_collector_number": "7"}, "both printed faces")):
+            with self.subTest(row=row):
+                self.assertApiError(400, self.add, [row], contains=words)
+        self.assertEqual(self.writes, [])
+        # An unrecorded or unprinted reverse can still be entered while checking the card.
+        self.assertEqual(self.add([ring, {**fish, "back": "Fish"}])["added"], {"rows": 2, "cards": 2})
+
+    def test_a_two_face_printing_can_have_the_same_name_on_both_sides(self):
+        token_id, _ = cards.token_faces_at("tltr", "H13")
+        entries = _index().data["tokens"]
+        entry = entries[token_id]
+        doubled = {**entry, "faces": [{**face, "name": "The Ring"} for face in entry["faces"]],
+                   "face_names": ["The Ring"]}
+        row = {"front": "The Ring", "back": "The Ring", "set": "tltr", "front_collector_number": "H13",
+               "back_collector_number": "H13", "quantity": 1}
+        with mock.patch.dict(entries, {token_id: doubled}):
+            self.assertEqual(self.add([row])["added"], {"rows": 1, "cards": 1})
+
+    def test_a_cached_token_list_cannot_prepare_a_save_or_current_conflict(self):
+        cached = replace(inventory.current(), stale="Synthetic database outage")
+        rows = [{"front": "Fish", "quantity": 1}]
+        with inventory.pinned(cached):
+            for sha in (self.sha(), "a" * 64):
+                with self.subTest(sha=sha), mock.patch.object(inventory, "apply") as apply:
+                    err = self.assertApiError(503, self.add, rows, sha256=sha)
+                    self.assertEqual(err.extra["reason"], "database")
+                    self.assertNotIn("latest", err.extra)
+                    apply.assert_not_called()
+
+    def test_an_unavailable_token_list_returns_the_database_error_envelope(self):
+        with mock.patch.object(tokens, "read", side_effect=inventory.Unavailable("Synthetic database outage")):
+            err = self.assertApiError(503, self.call, ts.add_scanned, rows=[{"front": "Fish", "quantity": 1}],
+                                      sha256=None)
+        self.assertEqual(err.extra["reason"], "database")
+        self.assertEqual(self.writes, [])
+
+    def test_a_saved_scan_still_reports_success_when_list_refresh_fails(self):
+        with (mock.patch.object(api_tokens, "_tokens_view", side_effect=RuntimeError("Synthetic readback failure")),
+              mock.patch.object(api_tokens.common, "_log")):
+            answer = self.add([{"front": "Fish", "quantity": 2}])
+        self.assertTrue(answer["saved"])
+        self.assertEqual(answer["added"], {"rows": 1, "cards": 2})
+        self.assertIsNone(answer["data"])
+        self.assertTrue(any(api_tokens.VIEW_FAILED in warning for warning in answer["warnings"]))
         self.assertEqual(len(self.writes), 1)
 
 

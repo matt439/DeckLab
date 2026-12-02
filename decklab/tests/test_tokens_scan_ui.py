@@ -79,7 +79,7 @@ class TokenScanUiTests(unittest.TestCase):
             return {saved: true, added: {rows: 2, cards: 3}, warnings: [], data: {...DATA, sha256: 's2'}}; };
           await shoot(ctx);
           same(calls[0], ['/api/tokens/scan', {photo: 'QUJD'}]);
-          assert(ctx.message.textContent.includes('Added Fish (TBLB 7).'), ctx.message.textContent);
+          assert(ctx.message.textContent.includes('Added Fish (TBLB 7) to the batch.'), ctx.message.textContent);
           await shoot(ctx);                                             // a second copy joins the first
           same(ctx.pending.map((c) => [c.front, c.set, c.quantity]), [['Fish', 'tblb', 2]]);
           await shoot(ctx);                                             // a face read alone: no printing recorded
@@ -144,12 +144,15 @@ class TokenScanUiTests(unittest.TestCase):
           back.value = 'Fish'; back.fire('change');
           ctx.name.value = 'Treasure';
           button(ctx.sheet.body, 'Add it').click();
-          const ticked = [...ctx.list.querySelectorAll('[aria-label="Treasure is single-sided (checked)"]')];
+          const ticked = [...ctx.list.querySelectorAll('[data-token-scan-editor="single"]')];
           assert.equal(ticked.length, 1);
           ticked[0].checked = true; ticked[0].fire('change');
           same(ctx.pending.map((c) => [c.back, c.quantity, c.single]), [['Fish', 3, false], ['', 1, true]]);
-          const backs = [...ctx.list.querySelectorAll('[aria-label="Back of Treasure"]')];
+          const backs = [...ctx.list.querySelectorAll('[data-token-scan-editor="back"]')];
+          assert.notEqual(backs[0].getAttribute('aria-label'), backs[1].getAttribute('aria-label'));
+          backs[0].focus();
           backs[0].value = ''; backs[0].fire('change');
+          assert.equal(document.activeElement, pick(ctx, 'Back of Treasure'));
           same(ctx.pending.map((c) => [c.back, c.quantity, c.single]), [['', 4, false]]);
           same(tokScanRows(ctx).map((r) => [r.quantity, r.single_sided]), [[4, false]]);
           assert.equal(foot(ctx, 'review').disabled, false);
@@ -169,6 +172,36 @@ class TokenScanUiTests(unittest.TestCase):
           assert(!ctx.list.textContent.includes('At most 50'), ctx.list.textContent);
         """)
 
+    def test_an_extra_photo_cannot_silently_truncate_a_row_at_9999_copies(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          apiWrite = async () => FISH;
+          await shoot(ctx);
+          const quantity = pick(ctx, 'Copies of Fish');
+          quantity.value = '9999'; quantity.fire('change');
+          await shoot(ctx);
+          assert.equal(ctx.pending[0].quantity, 10000);
+          assert(foot(ctx, 'review').disabled);
+          assert(ctx.list.textContent.includes('9999'));
+        """)
+
+    def test_reverse_printing_is_recorded_only_for_an_actual_other_face(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          apiWrite = async () => FISH;
+          await shoot(ctx);
+          const back = pick(ctx, 'Back of Fish');
+          back.value = 'Fish'; back.fire('change');
+          assert.equal(tokScanRows(ctx)[0].back_collector_number, '');
+          const paired = openTokenScan(draw());
+          apiWrite = async () => ({...FISH, proposals: [proposal('Fish', 'tblb', '9', 'name and number', ['Fish','Fish'])]});
+          await shoot(paired);
+          assert.equal(pick(paired, 'Fish is single-sided (checked)'), null);
+          assert.equal(tokScanRows(paired)[0].back, '');
+          pick(paired, 'Back of Fish is Fish').click();
+          assert.equal(tokScanRows(paired)[0].back_collector_number, '9');
+        """)
+
     def test_a_printing_without_the_face_read_is_chosen_not_guessed(self):
         self.run_js("""
           const ctx = openTokenScan(draw());
@@ -178,6 +211,20 @@ class TokenScanUiTests(unittest.TestCase):
           assert(ctx.message.textContent.includes('another token'), ctx.message.textContent);
           button(ctx.result, 'Fish (TBLB 7)').click();
           same(ctx.pending.map((c) => [c.front, c.set, c.collector_number]), [['Fish', 'tblb', '7']]);
+        """)
+
+    def test_one_tentative_name_still_needs_an_explicit_choice(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          apiWrite = async () => ({...TREASURE, proposals: [proposal('Treasure', '', '', 'possible name')]});
+          ctx.input.focus();
+          await shoot(ctx);
+          const candidate = button(ctx.result, 'Treasure (printing not read)');
+          assert.equal(ctx.pending.length, 0);
+          assert.equal(document.activeElement, candidate);
+          candidate.click();
+          assert.equal(ctx.pending[0].front, 'Treasure');
+          assert.equal(document.activeElement, ctx.name);
         """)
 
     def test_a_typed_name_is_checked_against_the_token_faces(self):
@@ -256,6 +303,102 @@ class TokenScanUiTests(unittest.TestCase):
           assert.equal(view.data.sha256, 's10');
         """)
 
+    def test_quantity_change_on_blur_keeps_the_current_review_button(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          ctx.name.value = 'Fish'; addTypedToken(ctx);
+          const review = foot(ctx, 'review');
+          const copies = pick(ctx, 'Copies of Fish');
+          copies.focus(); copies.value = '2';
+          copies.fire('change');
+          assert(review.isConnected, 'blurring the quantity must not remove the Review button before its click');
+          assert.equal(review.textContent, 'Review 2 token cards');
+          review.click();
+          assert.equal(foot(ctx, 'add').textContent, 'Add 2 token cards');
+        """)
+
+    def test_a_save_uses_the_rows_and_version_the_user_reviewed(self):
+        self.run_js("""
+          const view = draw(), ctx = openTokenScan(view);
+          ctx.name.value = 'Fish'; addTypedToken(ctx);
+          const quantity = pick(ctx, 'Copies of Fish');
+          const back = pick(ctx, 'Back of Fish');
+          reviewTokenScan(ctx);
+          quantity.value = '7'; quantity.fire('change');
+          back.value = 'Rabbit'; back.fire('change');
+          view.data = {...view.data, sha256: 's2'};
+          assert.equal(ctx.pending[0].quantity, 1);
+          assert.equal(ctx.pending[0].back, '');
+          apiWrite = async (path, body) => {
+            assert.equal(body.sha256, 's1');
+            assert.equal(body.rows[0].quantity, 1);
+            assert.equal(body.rows[0].back, '');
+            return {saved: true, data: null, added: {rows: 1, cards: 1}, warnings: []};
+          };
+          await addTokenScan(ctx);
+          assert(ctx.sheet.closed);
+          assert(main.textContent.includes('Added 1 token card'));
+        """)
+
+    def test_an_unconfirmed_save_checks_before_it_permits_another_add(self):
+        self.run_js("""
+          const view = draw(), ctx = openTokenScan(view);
+          ctx.name.value = 'Fish'; addTypedToken(ctx); reviewTokenScan(ctx);
+          let writes = 0, checks = 0;
+          apiWrite = async () => { writes++; return {data: DATA}; };
+          api = async (path, options) => {
+            assert.equal(path, '/api/tokens');
+            assert.equal(options.wakeHop, false);
+            return checks++ ? {...DATA, sha256: 's9'} : {...DATA, inventory_stale: {message: 'offline'}};
+          };
+          await addTokenScan(ctx);
+          assert(!ctx.sheet.closed);
+          assert.equal(foot(ctx, 'add'), null);
+          assert(ctx.message.textContent.includes('confirm'));
+          await addTokenScan(ctx);
+          assert.equal(writes, 1);
+          foot(ctx, 'check').click(); await flush();
+          assert(foot(ctx, 'check'));
+          assert.equal(view.data.sha256, 's1');
+          foot(ctx, 'check').click(); await flush();
+          assert.equal(view.data.sha256, 's9');
+          assert.equal(foot(ctx, 'add'), null);
+          assert.equal(foot(ctx, 'back'), null);
+          assert(ctx.review.textContent.includes('Fish ×1'));
+          assert(ctx.message.textContent.includes('changed'));
+        """)
+
+    def test_an_unconfirmed_save_can_be_reviewed_again_after_an_unchanged_read(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          ctx.name.value = 'Fish'; addTypedToken(ctx); reviewTokenScan(ctx);
+          apiWrite = async () => { throw new ApiError(0, 'Network interrupted'); };
+          await addTokenScan(ctx);
+          assert.equal(foot(ctx, 'add'), null);
+          api = async () => DATA;
+          foot(ctx, 'check').click(); await flush();
+          assert(foot(ctx, 'add'));
+          assert.equal(ctx.pending[0].quantity, 1);
+        """)
+
+    def test_scan_reply_matches_editable_space_and_dismiss_aborts_the_read(self):
+        self.run_js("""
+          const ctx = openTokenScan(draw());
+          apiWrite = async () => ({...FISH, space:'user2'});
+          await shoot(ctx);
+          assert.equal(ctx.pending.length, 0);
+          assert(ctx.message.textContent.includes('could not be read'));
+          let done, signal;
+          apiWrite = (path, body, method, options) => {
+            signal = options?.signal; return new Promise(resolve => { done = resolve; });
+          };
+          await shoot(ctx);
+          ctx.sheet.close();
+          assert(signal?.aborted);
+          done(FISH); await flush();
+          assert.equal(ctx.pending.length, 0);
+        """)
+
     def test_a_member_scans_into_their_own_tokens_only(self):
         self.run_js("""
           assert.equal(openTokenScan(draw({space: 'user2'}, ['user1', MAY.user1], 'user2')), null);
@@ -264,7 +407,7 @@ class TokenScanUiTests(unittest.TestCase):
           const ctx = openTokenScan(view);
           assert(ctx.sheet.heading.textContent.includes("User2's tokens"));
           const calls = [];
-          apiWrite = async (path, body) => { calls.push([path, body]); return TREASURE; };
+          apiWrite = async (path, body) => { calls.push([path, body]); return {...TREASURE, space:'user2'}; };
           await shoot(ctx);
           same(calls[0], ['/api/tokens/scan', {photo: 'QUJD', space: 'user2'}]);
         """)

@@ -25,8 +25,12 @@ function assemblyTokenPicture(need, card) {
     return { token: { front: card.front, back: card.back || null, img: card.img, back_img: card.back_img },
       example: Boolean(card.example_art) };
   }
-  const img = need.image || need.example || null;
-  return { token: { front: card ? card.front : need.name, back: card?.back || null, img, back_img: null }, example: Boolean(img) };
+  const back = card?.back || null;
+  const usedBack = Boolean(back && card.side === "back");
+  const used = card ? (usedBack ? back : card.front) : need.name;
+  const art = tokFold(used) === tokFold(need.name) ? need.image || need.example || null : null;
+  return { token: { front: card ? card.front : need.name, back, img: usedBack ? null : art, back_img: usedBack ? art : null },
+    example: Boolean(art) };
 }
 
 /** One token need as what its tile says: {group, name, qty, short, caption, picture, tick}, tick {key, context}
@@ -39,11 +43,14 @@ function assemblyTokenItem(need, faces, identity) {
   const item = { group: need.side === "opponent" ? "opponent" : need.kind === "reminder" ? "reminder" : "own",
     name: need.name, qty: null, short: null, tick: null };
   const face = card => card.back ? `${card.side === "back" ? card.back : card.front} side` : null;
+  const packed = need.in_use || [];
+  const holders = [...new Set(packed.flatMap(row => row.decks || []))];
   let card = null;
   if ((need.state === "ready" || need.state === "check") && cards.length) {
     card = cards[0];
     Object.assign(item, { qty: card.quantity, short: face(card), tick: { key, context: need.packing_key || cards.map(identity) },
-      caption: `${theirs}Grab ${cards.map(c => assemblyTokenCard(c, faces)).join(" or ")} for ${need.name}`
+      caption: `${theirs}Grab ${cards.map(c => assemblyTokenCard(c, faces)
+        + (need.state === "ready" && c.verdict === "check" ? " (details not recorded)" : "")).join(" or ")} for ${need.name}`
         + (need.state === "check" ? " (details not recorded)" : "") });
   } else if (need.state === "differs" && standIns.length) {
     card = standIns[0];
@@ -51,9 +58,15 @@ function assemblyTokenItem(need, faces, identity) {
       caption: `${theirs}Stand-in for ${need.name}: ${card.back ? `${card.front} / ${card.back}` : card.front} ×${card.quantity}`
         + ` (${card.why && card.why.length ? `${card.why[0]}; ` : ""}${tokSides(card, faces) ? `${tokSides(card, faces)}; ` : ""}tell your opponent)` });
   } else if (need.state === "incoming") {
-    Object.assign(item, { short: `${need.on_the_way || 0} on the way`, caption: `${theirs}No ${need.name} token yet: ${need.on_the_way || 0} on the way` });
+    const count = `${need.on_the_way || 0} on the way`;
+    Object.assign(item, { short: count, caption: `${theirs}${packed.length ? need.name : `No ${need.name} token yet`}: ${count}` });
+  } else if (packed.length) {
+    Object.assign(item, { short: "Packed elsewhere", caption: `${theirs}No ${need.name} token card is free to pack.` });
   } else {
     Object.assign(item, { short: "No card available", caption: `${theirs}No ${need.name} token card is available to pack.` });
+  }
+  if (packed.length) {
+    item.caption = `${item.caption.replace(/\.$/, "")}. Already packed ${holders.length ? `in ${holders.join(", ")}` : "elsewhere"}.`;
   }
   item.picture = assemblyTokenPicture(need, card);
   if (item.picture.example) item.caption = `${item.caption.replace(/\.$/, "")}. Example art: printing not recorded.`;
@@ -137,15 +150,35 @@ function assemblyCounterDetails(counters) {
 }
 
 /** "Shared tokens": the token cards two or more of these decks want (token_plan), hidden when there are
- * none. One card shows one face at a time; nothing is shared out or reserved. */
+ * none. One card shows one face at a time. */
+function assemblySharedTokenDecks(item, decks) {
+  const users = new Map();
+  for (const wanted of item.wanted_by || []) {
+    if (!users.has(wanted.deck)) users.set(wanted.deck, { title: wanted.title, sides: new Set() });
+    users.get(wanted.deck).sides.add(wanted.side);
+  }
+  const titles = [...users.values()].map(user => user.title);
+  return el("ul", {}, [...users].map(([id, {title, sides}]) => {
+    const label = titles.indexOf(title) === titles.lastIndexOf(title) ? title : `${title} (${id})`;
+    const face = !item.back ? null : sides.has("front") && sides.has("back") ? "both faces"
+      : sides.has("back") ? `back: ${item.back}` : sides.has("front") ? `front: ${item.front}` : null;
+    return el("li", {}, el("a", { href: deckHref(id, decks.get(id)), text: label }), face ? ` · ${face}` : null);
+  }));
+}
+
 function assemblySharedTokens(data) {
   const plan = data.token_plan || [];
   if (!plan.length) return null;
+  const decks = new Map((data.decks || []).map(deck => [deck.id, deck.version]));
   return el("section", { class: "assembly-tokens" }, el("h3", { text: "Shared tokens" }),
     data.token_plan_note ? el("p", { class: "sub", text: data.token_plan_note }) : null,
-    el("ul", { class: "pack-plain" }, plan.map(item => el("li", {},
-      el("b", { text: `${tokLabel(item)} ×${item.quantity}` }),
-      `: ${[...new Set((item.wanted_by || []).map(w => w.title))].join(", ")}`))));
+    el("ul", { class: "pack-plain" }, plan.map(item => {
+      const row = data.tokens?.[item.row];
+      const quantity = Number.isInteger(item.available) ? `${plural(item.available, "copy", "copies")} available to these decks`
+        : `${plural(item.quantity, "copy", "copies")} recorded`;
+      return el("li", {}, el("b", { text: tokLabel(item) }), ` · ${quantity}`,
+        row?.set ? ` · ${tokPrinting(row)}` : null, assemblySharedTokenDecks(item, decks));
+    })));
 }
 
 /** Token rows that can't be read: folded to one line, as it never stops anything. */
