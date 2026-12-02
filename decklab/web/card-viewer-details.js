@@ -12,7 +12,8 @@ function viewerCommanderContext() {
     || [params.get("id"), params.get("a"), params.get("b")].some(id => /(?:^|\/)commander\//.test(id || ""))
     || path === "commanders";
 }
-function viewerCardHref(card) {
+/** The public card and, when shown, its exact printing. */
+function viewerCardQuery(card) {
   const q = new URLSearchParams({ name: card.name });
   const shown = /^https:\/\/scryfall\.com\/card\/([^/]+)\/([^/?#]+)$/.exec(card.scryfall_url || "")
     || /^\/img\/([^/]+)\/([^/]+)\//.exec(card.img || "");
@@ -20,6 +21,10 @@ function viewerCardHref(card) {
     try { q.set("set", decodeURIComponent(shown[1])); q.set("number", decodeURIComponent(shown[2])); }
     catch (error) { q.delete("set"); q.delete("number"); }
   }
+  return q;
+}
+function viewerCardHref(card) {
+  const q = viewerCardQuery(card);
   if (viewerState?.commander) q.set("commander", "1");
   return `#/card?${q}`;
 }
@@ -37,9 +42,10 @@ function viewerCopiesPart(card) {
   if (!space || !card.name) return null;
   const owner = viewerState, profile = state.profile, profileId = profile?.id, profileSpace = profile?.space || HOME_SPACE;
   const token = routeToken, hash = location.hash;
-  const content = el("div", { class: "viewer-copies-body" });
+  const content = el("div", { class: "viewer-copies-body", "aria-live": "polite" });
   const copies = space === ownSpace() ? "Your copies" : `Recorded copies in ${spaceName(space)}`;
-  const fold = el("details", { class: "viewer-copies" }, el("summary", { text: copies }), content);
+  const summary = el("summary", { text: copies });
+  const fold = el("details", { class: "viewer-copies" }, summary, content);
   let pending = false, loaded = false;
   const here = () => viewerState === owner && state.profile === profile && profileId === state.profile?.id
     && profileSpace === (state.profile?.space || HOME_SPACE) && routeToken === token && location.hash === hash
@@ -47,22 +53,30 @@ function viewerCopiesPart(card) {
     && viewerDom.dialog.open && viewerDom.text.contains(fold) && owner.items[owner.index]?.card === card;
   const read = async () => {
     if (!here() || pending || loaded || !fold.open) return;
+    const fromRetry = content.contains(document.activeElement);
+    if (fromRetry) summary.focus({ preventScroll: true });
     pending = true; clear(content).append(el("p", { text: "Getting your copies…" }));
+    const retry = el("button", { type: "button", class: "btn", text: "Try again", onclick: read });
     try {
-      const answer = await api(`/api/cards/copies?${new URLSearchParams({ name: card.name, space })}`);
+      const answer = await api(`/api/cards/copies?${new URLSearchParams({ name: card.name, space })}`, { wakeHop: false });
       if (!here()) return;
-      const rows = Array.isArray(answer.printings) ? answer.printings : [];
-      clear(content).append(rows.length ? el("ul", {}, rows.map(row => el("li", {},
-        el("span", { text: `${String(row.set || "").toUpperCase()} ${row.number || ""} · ${row.finish || "finish not recorded"} · ${plural(row.quantity, "copy", "copies")}` }),
-        el("span", { class: "viewer-copy-location", text: row.location || "Location not recorded" }))))
-        : el("p", { text: "No copies recorded in this collection." }));
-      if (answer.note) content.append(el("p", { class: "viewer-rulings-note", text: answer.note }));
-      loaded = true;
+      if (!Array.isArray(answer?.printings) || (answer.space && answer.space !== space)) throw new Error();
+      const stale = Boolean(answer.inventory_stale);
+      const rows = answer.printings;
+      add(clear(content), [stale ? el("p", { text: "Last recorded copies. Current inventory could not be checked." }) : null,
+        rows.length ? el("ul", {}, rows.map(row => el("li", {},
+          el("span", { text: `${String(row.set || "").toUpperCase()} ${row.number || ""} · ${row.finish || "finish not recorded"} · ${plural(row.quantity, "copy", "copies")}` }),
+          row.location || answer.locations_available !== false
+            ? el("span", { class: "viewer-copy-location", text: row.location || "Location not recorded" }) : null)))
+          : el("p", { text: stale ? "No copies in the last recorded collection." : "No copies recorded in this collection." }),
+        answer.note ? el("p", { class: "viewer-rulings-note", text: answer.note }) : null,
+        stale ? retry : null]);
+      loaded = !stale;
     } catch (error) {
       if (!here()) return;
-      clear(content).append(el("p", { text: `${copies} couldn't load.` }),
-        el("button", { type: "button", class: "btn viewer-retry", text: "Try again", onclick: read }));
+      clear(content).append(el("p", { text: `${copies} couldn't load.` }), retry);
     } finally { pending = false; }
+    if (fromRetry && fold.open && retry.isConnected && document.activeElement === summary) retry.focus({ preventScroll: true });
   };
   fold.addEventListener("toggle", read); return fold;
 }
@@ -93,6 +107,7 @@ async function showCardAddress(params, token) {
   try {
     const answer = await api(`/api/cards/lookup?${q}`);
     if (!here()) return;
+    if (typeof answer?.card?.name !== "string" || !answer.card.name) throw new Error();
     openCardViewer([answer.card], 0, { commander: params.get("commander") === "1", address: { profile, hash, base: underlay } });
   } catch (error) {
     if (!here()) return;
@@ -123,7 +138,7 @@ function viewerCombosPart(card) {
   if (!name) return box;
   let answer = viewerCombos.get(name);
   if (!answer) {
-    answer = api(`/api/cards/combos?${new URLSearchParams({ name })}`).catch((error) => {
+    answer = api(`/api/cards/combos?${new URLSearchParams({ name })}`, { wakeHop: false }).catch((error) => {
       viewerCombos.delete(name);
       return { error };
     });

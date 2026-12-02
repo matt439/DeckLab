@@ -21,6 +21,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import access, accessories, api, cards, decks
+from decklab.lib.api import card_lookup
 from decklab.tests.test_api import BULK_DATES, FIXTURES, ApiTestCase, _write, real_stats
 from decklab.tests.test_decks import prose
 
@@ -215,6 +216,43 @@ class PrintingsTests(EditorTestCase):
 
     def test_basic_lands_get_no_default(self):
         self.assertEqual((api.printings("Forest")["basic"], api.printings("Forest")["default"]), (True, None))
+
+    def test_shortlist_keeps_all_finishes_of_the_printings_it_shows(self):
+        template = cards.printing("fdn", "227")
+        keys = [("tst", str(number)) for number in range(1, 102)]
+        sources = {}
+        for _, number in keys:
+            sources[number] = {**template, "set": "tst", "collector_number": number,
+                               "usd": float(number), "usd_foil": 120.0,
+                               "finishes": ["nonfoil", "foil"] if number == "100" else ["nonfoil"]}
+        with mock.patch.object(card_lookup, "_card_printings", return_value=keys), \
+                mock.patch.object(cards, "printing", side_effect=lambda _set, number: sources[number]), \
+                mock.patch.object(card_lookup, "_pool_counts", return_value={}):
+            answer = api.printings("Forest")
+            self.assertEqual(answer["total"], 102)
+            self.assertEqual([row["number"] for row in answer["printings"]], [str(n) for n in range(1, 100)])
+            # A high-ranked foil printing may also have a lower-ranked, unowned nonfoil.
+            sources["100"]["usd"] = 0.50
+            answer = api.printings("Forest")
+        self.assertEqual([row["number"] for row in answer["printings"]],
+                         ["100", *map(str, range(1, 99)), "100"])
+        self.assertEqual((answer["printings"][0]["finish"], answer["printings"][-1]["finish"]), ("nonfoil", "foil"))
+
+    def test_exact_printing_returns_all_finishes_and_accepts_same_name_variant(self):
+        with mock.patch.object(card_lookup, "MAX_PRINTINGS", 1):
+            self.assertNotIn("fdn", {row["set"] for row in api.printings("Llanowar Elves")["printings"]})
+            answer = api.printings("llanowar elves", "FDN", "227")
+        self.assertEqual((answer["name"], answer["total"], answer["default"]), ("Llanowar Elves", 2, None))
+        self.assertEqual([(p["set"], p["number"], p["finish"], p["owned"]) for p in answer["printings"]],
+                         [("fdn", "227", "nonfoil", 5), ("fdn", "227", "foil", 0)])
+        variant = api.printings("Very Cryptic Command", "ust", "49d")
+        self.assertEqual({(row["set"], row["number"]) for row in variant["printings"]}, {("ust", "49d")})
+
+    def test_exact_printing_refuses_bad_identity_and_non_deck_printings(self):
+        for set_code, number in (("fdn", None), (None, "227"), ("../fdn", "227"), ("fdn", "227/")):
+            self.assertApiError(400, api.printings, "Llanowar Elves", set_code, number)
+        for set_code, number in (("fdn", "zzz"), ("pana", "4"), ("wc00", "nl239"), ("ttsr", "12"), ("sld", "1124")):
+            self.assertApiError(404, api.printings, "Llanowar Elves", set_code, number)
 
     def test_errors(self):
         self.assertApiError(404, api.printings, "Llanowar Elfs", contains="No card named")

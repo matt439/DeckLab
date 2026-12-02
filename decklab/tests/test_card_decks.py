@@ -104,6 +104,39 @@ class AnswerTests(CardDecksTestCase):
         self.assertIn(("casual/a-mystic-build", "built", 1), [(d["id"], d["why"], d["copies"]) for d in mystic["holds"]])
         self.assertNotIn("casual/a-mystic-build", [d["id"] for d in mystic["wants"]])
 
+    def test_a_visible_provisional_box_only_qualifies_its_affected_copy_count(self):
+        _write(self.box.magic / "decks" / "casual" / "elf-stompy.md", BUILT)
+        p = cd.pool.load_pool()
+        holder = next(deck for deck in p.in_use if deck.id == "casual/elf-stompy")
+        holder.provisional = True
+        with mock.patch.object(cd.pool, "load_pool", return_value=p):
+            elves = self.ask("matt")
+            other = self.ask("matt", "Black Lotus")
+            with mock.patch.object(guard, "deck_reader", hides_every_deck):
+                private = self.ask("matt")
+        self.assertEqual(elves["free"], 2)
+        self.assertTrue(elves["free_estimated"])
+        self.assertFalse(other.get("free_estimated", False))
+        self.assertFalse(private.get("free_estimated", False))
+
+    def test_an_unreadable_visible_box_does_not_confirm_the_shelf_count(self):
+        _write(self.box.magic / "decks" / "casual" / "elf-stompy.md", BUILT)
+        load = cd.decks.load_deck
+
+        def unreadable_box(deck_id, version):
+            if deck_id == "casual/elf-stompy":
+                raise cd.decks.DeckFileError("unreadable reservation")
+            return load(deck_id, version)
+
+        with mock.patch.object(cd.decks, "load_deck", side_effect=unreadable_box):
+            answer = self.ask("matt")
+            with mock.patch.object(guard, "deck_reader", hides_every_deck):
+                private = self.ask("matt")
+        self.assertEqual(answer["free"], 3)
+        self.assertTrue(answer["free_estimated"])
+        self.assertNotIn("unreadable reservation", json.dumps(answer))
+        self.assertFalse(private.get("free_estimated", False))
+
     def test_an_archived_list_does_not_add_a_want(self):
         _write(self.box.magic / "decks" / "casual" / "a-stand-in.md",
                two_lists("A Stand-in", "building", "3 Elvish Mystic", "2 Llanowar Elves"))

@@ -361,11 +361,12 @@ async function colPickBig(ctx, name) {
   let at = ctx.printings.findIndex((o) => o.set === picked.set && o.collector_number === picked.number);
   if (at < 0) {
     ctx.printings.unshift({ set: picked.set, set_name: picked.set_name || "", collector_number: picked.number,
-      finishes: [picked.finish || "nonfoil"], released: "", img_small: picked.img_small || null });
+      finishes: picked.finish_choices?.length ? picked.finish_choices : [picked.finish || "nonfoil"],
+      released: picked.released || "", img_small: picked.img_small || null });
     at = 0;
   }
   ctx.chosen = at;
-  drawColStrip(ctx);
+  drawColStrip(ctx, { focusChosen: true });
   colFillFinishes(ctx, picked.finish);
 }
 

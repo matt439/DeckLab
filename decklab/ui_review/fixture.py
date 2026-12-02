@@ -280,7 +280,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 @contextlib.contextmanager
 def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
-                   buying=False, precon_ideas=False, first_use=False):
+                   buying=False, precon_ideas=False, first_use=False, card_viewer=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -310,9 +310,10 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
 
     def card_rows():
         rows = composition_data.card_rows(original_rows, evaluation=evaluation)
-        if first_use:
+        if first_use or card_viewer:
             elf = next(row for row in rows if row["name"] == "Llanowar Elves")
             rows.append(dict(elf, id="review-foundations-227", set="fdn", collector_number="227",
+                             finishes=["nonfoil", "foil"] if card_viewer else elf["finishes"],
                              set_name="Foundations", image_uris={}))
         if buying:
             original = next(row for row in rows if row["name"] == "Synthetic spare Elf")
@@ -434,6 +435,7 @@ def main(argv=None):
     parser.add_argument("--buying", action="store_true", help="Seed competing decks and allow disposable shopping changes")
     parser.add_argument("--precon-ideas", action="store_true", help="Seed a published list and an existing trial deck")
     parser.add_argument("--first-use", action="store_true", help="Allow disposable collection imports and simulated OCR")
+    parser.add_argument("--card-viewer", action="store_true", help="Seed a second printing for read-only lookup")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -446,7 +448,7 @@ def main(argv=None):
     try:
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
                             packing=args.packing, evaluation=args.evaluation, buying=args.buying,
-                            precon_ideas=args.precon_ideas, first_use=args.first_use) as fixture:
+                            precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

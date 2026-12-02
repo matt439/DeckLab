@@ -101,6 +101,7 @@ function homeProfiles() {
 
 /** Every global sheet family closes before leaving its page or profile, in the existing order. */
 function closeAllSheets() {
+  closeGlobalSearch();
   shopCloseQueueSheets();
   colCloseSheets();
   closeDeckOpponentSheets();

@@ -274,6 +274,8 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
 .viewer-use {
   grid-area: use; justify-self: center; min-width: 0;
   margin: 0 0 var(--s-2); max-width: 40rem; padding: 0 var(--s-4);
+  max-block-size: min(25dvh, 7em); overflow: auto; overscroll-behavior: contain;
+  touch-action: pan-y pinch-zoom;
   color: var(--on-scrim); font-size: var(--fs-sm); text-align: center; overflow-wrap: anywhere;
 }
 .viewer-use.is-loading { visibility: hidden; }
@@ -321,8 +323,9 @@ dialog.viewer::backdrop { background: var(--scrim-strong); }
   padding: var(--s-2) var(--s-3); border-radius: var(--r-md);
   background: var(--badge-bg); color: var(--badge-ink); font-size: var(--fs-sm); text-align: center;
 }
-.viewer-retry { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); }
-.viewer-retry[hidden] { display: none; }
+.viewer-slide .viewer-retry { position: absolute; left: 50%; bottom: var(--s-4); transform: translateX(-50%); }
+.viewer-slide .viewer-retry[aria-disabled="true"] { cursor: progress; }
+.viewer-slide .viewer-retry[hidden] { display: none; }
 /* No picture: the card's words in its place. */
 .viewer-wordcard {
   overflow-y: auto; overscroll-behavior: contain;

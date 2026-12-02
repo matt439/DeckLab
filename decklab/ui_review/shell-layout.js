@@ -67,7 +67,7 @@ function matrix(routes, smoke) {
     for(const width of (smoke ? [600] : [320,600,820,1000,1440]))
       add(`back-root200-${width}`,width,746,routes.member_variant,'user2',{root200:true});
     if(theme==='light') add('collection-393',393,852,'#/collection','matt',{collection:true});
-    if(theme==='dark' && !smoke) add('collection-root200-320',320,700,'#/collection','matt',{collection:true,root200:true});
+    if(theme==='dark') add('collection-root200-320',320,700,'#/collection','matt',{collection:true,root200:true});
     add('account-admin',1440,830,routes.populated_library,'matt');
     add('landscape-740',740,360);
     add('landscape-admin-root200',740,360,routes.populated_library,'matt',{root200:true});
@@ -248,6 +248,38 @@ async function navigationChecks(page, result) {
   result.navigation_checked = true;
 }
 
+async function collectionViewerUseChecks(page, result) {
+  const viewer = page.locator('dialog.viewer[open]');
+  const use = viewer.getByRole('region', {name:'Deck use and availability'});
+  await use.filter({hasText:'Long Title at Night holds 4'}).waitFor();
+  const geometry = await viewer.evaluate(dialog => {
+    const picture = dialog.querySelector('.viewer-slide[data-at="0"] .viewer-img');
+    const deckUse = dialog.querySelector('.viewer-use');
+    const bounds = ({left, top, right, bottom, width, height}) => ({left, top, right, bottom, width, height});
+    return {viewport:{width:innerWidth, height:innerHeight},
+      image:bounds(picture.getBoundingClientRect()), use:bounds(deckUse.getBoundingClientRect()),
+      clientHeight:deckUse.clientHeight, scrollHeight:deckUse.scrollHeight};
+  });
+  const {viewport, image, use: useBounds} = geometry;
+  assert(image.width >= 110 && image.height >= 150, 'Long deck-use text squeezed the card image: ' + JSON.stringify(geometry));
+  assert(useBounds.top >= 0 && useBounds.bottom <= viewport.height + 1 && useBounds.left >= 0
+    && useBounds.right <= viewport.width + 1 && useBounds.height <= viewport.height / 4 + 1,
+  'The deck-use panel extends beyond its available space: ' + JSON.stringify(geometry));
+  assert(geometry.scrollHeight > geometry.clientHeight, 'The long deck-use fixture should overflow its panel');
+  result.collection_viewer_use = geometry;
+  const position = await viewer.locator('.viewer-count').textContent();
+  await use.press('PageDown');
+  await page.waitForFunction(() => {
+    const node = document.activeElement;
+    return node?.matches('.viewer-use') && node.scrollTop > 0;
+  });
+  result.collection_viewer_use.scrollAfterPageDown = await use.evaluate(node => node.scrollTop);
+  assert.equal(await viewer.locator('.viewer-count').textContent(), position, 'Page Down changed cards instead of scrolling deck use');
+  await use.press('Home');
+  await page.waitForFunction(() => document.activeElement?.matches('.viewer-use') && document.activeElement.scrollTop <= 1);
+  result.collection_viewer_use.returnedScroll = await use.evaluate(node => node.scrollTop);
+}
+
 async function collectionNarrowChecks(page, result, review) {
   const sheet = page.locator('dialog.sheet[open]');
   const add = page.getByRole('button', {name:'Add a card',exact:true});
@@ -278,6 +310,17 @@ async function collectionNarrowChecks(page, result, review) {
   await page.getByRole('link', {name:'Card list',exact:true}).click();
   await page.getByRole('searchbox', {name:'Search the list',exact:true}).fill('SFT #1');
   const row = page.getByRole('button', {name:/^Show Llanowar Elves \(SFT 1/});
+  if(result.spec.root200) {
+    // A long, visible deck list for one card, within this disposable viewer check.
+    await page.route(url => url.origin === review.origin && url.pathname === '/api/cards/decks'
+      && url.searchParams.get('name') === 'Llanowar Elves', route => {
+      if(route.request().method() !== 'GET') return route.fallback();
+      const holds = ['Dawn','Noon','Dusk','Night'].map((time,index) => ({
+        title:'Commander Elves with a Long Title at ' + time, copies:index + 1,
+      }));
+      return route.fulfill({json:{space:'home', holds, wants:[], owned:13, free:3, incoming:8, decks_complete:true}});
+    });
+  }
   await row.click();
   const edit = page.getByRole('dialog').getByRole('button', {name:'Edit copies',exact:true});
   await edit.waitFor();
@@ -285,6 +328,7 @@ async function collectionNarrowChecks(page, result, review) {
     const bounds = node.getBoundingClientRect();
     return bounds.top >= 0 && bounds.bottom <= innerHeight && bounds.left >= 0 && bounds.right <= innerWidth;
   }), 'Edit copies is clipped in the card viewer');
+  if(result.spec.root200) await collectionViewerUseChecks(page,result);
   result.collection_viewer = result.spec.name + '-card-viewer.png';
   await page.screenshot({path:path.join(review.out,result.collection_viewer),animations:'disabled'});
   await edit.click();

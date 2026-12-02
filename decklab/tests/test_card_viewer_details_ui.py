@@ -58,6 +58,68 @@ class CardViewerDetailsUiTests(unittest.TestCase):
           assert(!fold.textContent.includes('private server detail'));api=normal;fold.querySelector('button').click();await flush();assert(fold.textContent.includes('Top shelf'));
         ''')
 
+    def test_copy_retry_preserves_focus_and_distinguishes_stale_or_unavailable_locations(self):
+        self.run_js(r'''
+          show();await flush();
+          const reply=api;const detailReads=[];
+          copies={printings:null};
+          api=async(path,options)=>{if(path.startsWith('/api/cards/copies'))detailReads.push(options);return reply(path);};
+          const fold=await unfold();
+          assert(!fold.textContent.includes('No copies'));
+          let retry=fold.querySelector('button');assert(retry);
+          assert(!retry.classList.contains('viewer-retry'));
+          retry.focus();copies={inventory_stale:'Could not read current inventory',locations_available:false,
+            printings:[{set:'fdn',number:'227',finish:'foil',quantity:2,location:null}],note:'Storage locations could not be checked.'};
+          retry.click();await flush();
+          assert(fold.textContent.includes('Last recorded copies'));
+          assert(fold.textContent.includes('FDN 227 · foil · 2 copies'));
+          assert(fold.textContent.includes('Storage locations could not be checked.'));
+          assert(!fold.textContent.includes('Location not recorded'));
+          retry=fold.querySelector('button');assert.equal(document.activeElement,retry);
+          copies={printings:[]};
+          retry.click();await flush();
+          assert(fold.textContent.includes('No copies recorded in this collection.'));
+          assert.equal(fold.querySelector('button'),null);
+          assert.equal(document.activeElement,fold.querySelector('summary'));
+          assert.equal(detailReads.length,3);assert(detailReads.every(options=>options?.wakeHop===false));
+        ''')
+
+    def test_rulings_requests_and_cache_distinguish_exact_same_name_printings(self):
+        self.run_js(r'''
+          const choice={...card,img:'/img/m19/314/normal',scryfall_url:undefined};
+          const expected=[];
+          api=async(path,options)=>{
+            if(!path.startsWith('/api/cards/rulings'))return {basic:true};
+            expected.push(path);assert.equal(options?.wakeHop,false);
+            return {available:true,rulings:[{text:path.endsWith('number=227')?'First printing ruling.':'Second printing ruling.'}]};
+          };
+          openCardViewer([card,choice]);viewerDom.dialog.open=true;await flush();
+          assert(viewerDom.text.querySelector('.viewer-rulings').textContent.includes('First printing ruling.'));
+          goViewer(1);await flush();
+          assert(viewerDom.text.querySelector('.viewer-rulings').textContent.includes('Second printing ruling.'));
+          goViewer(0);await flush();
+          assert(viewerDom.text.querySelector('.viewer-rulings').textContent.includes('First printing ruling.'));
+          same(expected,['/api/cards/rulings?name=Llanowar+Elves&set=fdn&number=227',
+            '/api/cards/rulings?name=Llanowar+Elves&set=m19&number=314']);
+        ''')
+
+    def test_unavailable_and_malformed_rulings_can_be_rechecked_without_leaving_the_card(self):
+        self.run_js(r'''
+          const replies=[{available:false,rulings:[]},{available:true,rulings:[null]},
+            {available:true,rulings:[{text:'The fixture ruling is available.'}]}];
+          api=async path=>path.startsWith('/api/cards/rulings')?replies.shift():{basic:true};
+          show();await flush();
+          const box=viewerDom.text.querySelector('.viewer-rulings');let retry=box.querySelector('button');
+          assert(box.textContent.includes("Rulings aren't available yet."));
+          assert(retry);retry.focus();retry.click();await flush();
+          assert(box.textContent.includes("Rulings couldn't load."));
+          retry=box.querySelector('button');assert.equal(document.activeElement,retry);
+          retry.click();await flush();
+          const summary=box.querySelector('summary');assert.equal(document.activeElement,summary);
+          assert.equal(summary.textContent,'Rulings (1)');
+          assert(box.textContent.includes('The fixture ruling is available.'));
+        ''')
+
     def test_card_address_keeps_the_current_page_and_does_nothing_before_a_profile_pick(self):
         self.run_js(r'''
           main.append(el('h1',{text:'Current page'}));rememberCardUnderlay();
@@ -73,6 +135,16 @@ class CardViewerDetailsUiTests(unittest.TestCase):
           rememberCardUnderlay();location.hash='#/card?name=Llanowar+Elves';let done;api=()=>new Promise(resolve=>done=resolve);
           const token=++routeToken;const pending=showCardAddress(new URLSearchParams({name:'Llanowar Elves'}),token);
           location.hash='#/collection';++routeToken;done({card});await pending;assert.equal(viewerState,null);
+        ''')
+
+    def test_card_address_with_an_incomplete_reply_shows_its_failure(self):
+        self.run_js(r'''
+          rememberCardUnderlay();
+          location.hash='#/card?name=Llanowar+Elves';
+          api=async path=>path.startsWith('/api/cards/lookup')?{card:null}:{basic:true};
+          await showCardAddress(new URLSearchParams({name:'Llanowar Elves'}),++routeToken);
+          assert(viewerState);
+          assert(viewerDom.text.textContent.includes("This card couldn't be opened from the current card data."));
         ''')
 
     def test_address_router_waits_for_a_profile_and_close_returns_to_its_underlay(self):

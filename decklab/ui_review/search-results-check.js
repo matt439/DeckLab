@@ -16,7 +16,14 @@ module.exports = async function checkSearchResults(page) {
   assert(await title.evaluate(node => document.activeElement === node), 'Card failure displaced the deck result');
   await results.getByRole('button', {name: 'Retry card search'}).click();
   const card = results.getByRole('button', {name: /Llanowar Elves/i}).first();
-  await card.waitFor();
+  const waitForCard = async stage => {
+    try { await card.waitFor({timeout: 8500}); }
+    catch (error) {
+      const details = await results.evaluate(node => ({hidden: node.hidden, text: node.textContent}));
+      throw new Error(stage + ' ' + JSON.stringify(details) + ' ' + error.message);
+    }
+  };
+  await waitForCard('Initial retry');
   await input.fill('');
   let release;
   const delay = new Promise(resolve => { release = resolve; });
@@ -44,4 +51,14 @@ module.exports = async function checkSearchResults(page) {
   await results.locator('.gs-pick:enabled, a.gs-pick').last().focus();
   await page.keyboard.press('Tab');
   assert(await results.isHidden(), 'Tabbing out of the search left it over the page');
+  // Navigate using the shell so the next focus belongs to a settled route.
+  await page.locator('a[data-route="library"]:visible').first().click();
+  await page.waitForURL(url => url.hash === '#/library');
+  await page.getByRole('heading', {name: 'Decks', exact: true}).waitFor({timeout: 8500});
+  await results.locator('.gs-pick').first().waitFor({state: 'detached'});
+  assert.equal(await input.inputValue(), query);
+  const refreshed = page.waitForRequest(search);
+  await input.focus();
+  await refreshed;
+  await waitForCard('Search after navigation');
 };

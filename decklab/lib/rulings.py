@@ -184,7 +184,7 @@ def _data():
         try:
             with gzip.open(path, "rt", encoding="utf-8") as f:
                 data = json.load(f)
-            if data.get("format") != FORMAT or not isinstance(data.get("rulings"), dict):
+            if not isinstance(data, dict) or data.get("format") != FORMAT or not isinstance(data.get("rulings"), dict):
                 data = None
         except READ_ERRORS:
             data = None
@@ -198,15 +198,27 @@ def available():
 
 def updated():
     """The date (YYYY-MM-DD) of Scryfall's rulings file the PC's rulings came from, or None."""
-    data = _data()
-    return str(data.get("updated_at") or "")[:10] or None if data else None
+    return _updated_at(_data())
+
+
+def _updated_at(data):
+    stamp = data.get("updated_at") if data else None
+    return stamp[:10] if isinstance(stamp, str) and stamp else None
 
 
 def for_card(card):
     """A card's rulings ([{"date", "source", "text"}], oldest first; [] for none), or None when there's no
     rulings file yet. card is a cards.card() entry (its oracle_id)."""
+    return for_card_with_date(card)[0]
+
+
+def for_card_with_date(card):
+    """Read a card's rulings and their date together, even during a background refresh."""
     data = _data()
     if data is None:
-        return None
-    found = data["rulings"].get((card or {}).get("oracle_id") or "") or []
-    return [{"date": date, "source": source, "text": text} for date, source, text in found]
+        return None, None
+    found = data["rulings"].get((card or {}).get("oracle_id") or "", [])
+    if not isinstance(found, list) or any(not isinstance(row, list) or len(row) != 3
+                                         or not all(isinstance(part, str) for part in row) for row in found):
+        return None, None
+    return [{"date": date, "source": source, "text": text} for date, source, text in found], _updated_at(data)

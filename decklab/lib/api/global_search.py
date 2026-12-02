@@ -27,17 +27,17 @@ see: a viewer who sees no collection (a request naming nobody, a login that isn'
 collection group, and an unreadable collection says only that it couldn't be read. Nothing is written.
 Deck title search can still answer while card data is unavailable. A combined search with deck access
 keeps its deck results and includes a retryable card-search message, while requests for one card group
-return the card-data error as usual.
+return the card-data error as usual. Catalogue search can still answer while inventory is unavailable.
 """
 import csv
 import unicodedata
 
-from decklab.lib import cards, decks, permissions, pool, spaces
+from decklab.lib import cards, decks, inventory, permissions, pool, spaces
 
 from . import guard
 from .card_lookup import _card_json, _shown_printing
 from .carddata import _require_cards
-from .common import _CONTROL_RE, ApiError
+from .common import _CONTROL_RE, ApiError, DATABASE_DOWN
 
 MAX_QUERY = 100                 # characters of search text
 LIMIT = (5, 50)                 # default and largest items per group
@@ -45,6 +45,7 @@ TOTAL_CAP = 200                 # a group's total is counted up to this ("200+")
 GROUPS = ("decks", "collection", "cards")
 LABELS = {"decks": "Your decks", "collection": "Collection & arrivals", "cards": "Card catalogue"}
 UNREADABLE = "Your collection couldn't be read just now."
+DECKS_UNREADABLE = "Your decks couldn't be read just now."
 
 
 def _query(q):
@@ -58,9 +59,15 @@ def _limit(value, group):
     default, largest = LIMIT
     if value in (None, ""):
         return largest if group else default
-    if not isinstance(value, str) or not value.isdigit() or not 1 <= int(value) <= largest:
-        raise ApiError(400, f"limit must be a whole number from 1 to {largest}")
-    return int(value)
+    if isinstance(value, str) and value.isdecimal():
+        try:
+            count = int(value)
+        except ValueError:
+            pass
+        else:
+            if 1 <= count <= largest:
+                return count
+    raise ApiError(400, f"limit must be a whole number from 1 to {largest}")
 
 
 def _title_key(text):
@@ -116,7 +123,7 @@ def _group(name, items, total, limit):
 
 def _decks(space, q, limit):
     key, found = _title_key(q), []
-    for summary in guard.visible_decks(decks.list_decks()):
+    for summary in guard.visible_decks(decks.list_decks(only_space=space)):
         if space is None or spaces.space_of(summary["id"]) != space:
             continue
         title = summary.get("title") or summary["id"]
@@ -132,6 +139,8 @@ def _decks(space, q, limit):
 def _collection(space, key, limit):
     """The collection group and every name the collection holds (left out of Other cards)."""
     from .collection import _special_basics, recorded_printings
+    if not key:
+        return {**_group("collection", [], 0, limit), "space": space}, set(), None
     try:
         p = pool.load_pool() if space == spaces.HOME else pool.load_pool(space)
         special, special_incoming = _special_basics(space)
@@ -175,8 +184,8 @@ def _deck_use(space, p, groups):
     if not names:
         return
     try:
-        use = deck_use(p, decks.list_decks(), names, space)
-    except (ValueError, OSError, csv.Error, decks.DeckFileError):
+        use = deck_use(p, decks.list_decks(only_space=space), names, space)
+    except (ValueError, OSError, csv.Error, decks.DeckFileError, inventory.Unavailable):
         return
     for item in shown:
         found = None if item["basic"] else use.get(item["name"])
@@ -209,7 +218,12 @@ def search_view(q=None, group=None, limit=None):
     groups, owned, p = [], set(), None
     space = _own_space(profile, is_script)
     if "decks" in wanted and space is not None:
-        groups.append(_decks(space, q, limit))
+        try:
+            groups.append(_decks(space, q, limit))
+        except inventory.Unavailable:
+            if group == "decks":
+                raise ApiError(503, DATABASE_DOWN, reason="database") from None
+            groups.append({**_group("decks", [], 0, limit), "error": DECKS_UNREADABLE})
     if group == "decks":
         return {"q": q, "groups": groups}
     try:
@@ -224,7 +238,12 @@ def search_view(q=None, group=None, limit=None):
     if space is not None and not guard.sees_inventory(space):
         space = None
     if space is not None and ("collection" in wanted or "cards" in wanted):
-        found, owned, p = _collection(space, key, limit)
+        try:
+            found, owned, p = _collection(space, key, limit)
+        except inventory.Unavailable:
+            if group == "collection":
+                raise ApiError(503, DATABASE_DOWN, reason="database") from None
+            found = {**_group("collection", [], 0, limit), "space": space, "error": UNREADABLE}
         if "collection" in wanted:
             groups.append(found)
     if "cards" in wanted:

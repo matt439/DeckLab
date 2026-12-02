@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review card search, printings and rulings (2026-12-03)
+
+Global search waits for text composition to finish, clears obsolete results on navigation or lock, and keeps an interrupted search retryable. A late **See all** response yields when the user opens a specific result. Closing the card viewer returns keyboard focus to its search result.
+
+**Rulings** uses the displayed printing, including same-name variants with distinct Oracle identities. Rulings and copy details can be retried in place. The viewer identifies cached or estimated counts and distinguishes unknown locations from blank ones. Long deck-use text scrolls separately at enlarged text sizes. Flip keeps open details and their scroll position, and arrow navigation and image retries preserve keyboard focus.
+
+The printing shortlist keeps all eligible finishes together. **Find printing** uses set and collector number to reach an edition outside that shortlist. The picker stays open when a read fails and can show printings when collection counts are unavailable. [Card lookup and viewing](design/feature-inventory.md#find-and-inspect-a-card-from-anywhere)
+
+Strict-console Chromium passed 60 **shell-layout** and 27 **card-viewer-details** cases with complete cleanup. Browser checks confirmed exact rulings and focus return from global search on phone and desktop. At 320 px with doubled root text size, the long deck-use section scrolled by keyboard and the card image remained about 260 × 362 px. The **buying-list** regression also passed with the shared picker. Guarded fixtures passed 513 tests with one skip. Receipts are `data/ui-review/20261202T183514Z-2722dc89`, `data/ui-review/20261202T183514Z-7cdf5520` and `data/ui-review/20261202T183529Z-7286539a`. Household Safari, touch and screen-reader checks remain open. [Workflow 11](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review collection scanning and file imports (2026-12-03)
 
 Scan review keeps the batch open when printing lookup loses contact. Late replies can no longer reopen a skipped photo, and ambiguous set evidence calls for choosing the printing. Known printings offer their supported finishes. Live capture waits for current video and recovers after a camera disconnect. Grid capture cancels an interrupted read and keeps the other slots available for review.

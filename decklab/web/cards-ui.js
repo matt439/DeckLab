@@ -219,71 +219,122 @@ function tokenTile(token, opts = {}) {
  * opts.wakeHop can keep an unreachable server from leaving the page. opts.actions adds buttons to
  * the sheet's foot (an editor line's Move and Remove): [{text, value, kind}], resolving with {action: value}. */
 function pickPrinting(name, opts = {}) {
-  return new Promise((resolve) => {
-    let chosen = null;
-    const sheet = openSheet({ title: opts.title || `${name}: printing`, wide: true, onClose: () => resolve(chosen) });
+  return new Promise(resolve => {
+    let chosen = null, request;
+    const profile = state.profile, token = routeToken;
+    const sheet = openSheet({ title: opts.title || `${name}: printing`, wide: true, onClose: () => {
+      request?.abort();
+      resolve(chosen);
+    } });
+    const here = () => !sheet.closed && sheet.dialog.getAttribute("open") !== null &&
+      state.profile === profile && token === routeToken;
     if (opts.onOpen) opts.onOpen(sheet);
-    const body = el("div", { class: "pp" }, loadingBox("Looking up its printings…"));
+    const body = el("div", { class: "pp" });
     sheet.body.append(body);
-    // opts.actions: more buttons for the foot ([{text, value, kind}]; destructive last), each resolving with {action: value}.
-    sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() },
-      ...(opts.actions || []).map((a) => ({ text: a.text, kind: a.kind || "", value: a.value,
-        onclick: () => { chosen = { action: a.value }; sheet.close(); } }))]);
-    // The finish picked's own row (its copies, on the way and price), with the printing's finishes as finish_choices.
-    const pick = (p, finish) => {
-      const row = (p.finishes || []).find((f) => f.finish === finish);
-      chosen = { ...p, ...(row || {}), finish, finish_choices: (p.finishes || []).map((f) => f.finish) };
-      delete chosen.finishes; sheet.close();
+    sheet.heading.setAttribute("tabindex", "-1");
+    sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() },
+      ...(opts.actions || []).map(action => ({ text: action.text, kind: action.kind || "", value: action.value,
+        onclick: () => { if (here()) { chosen = { action: action.value }; sheet.close(); } } }))]);
+    const pick = (printing, finish) => {
+      if (!here()) return;
+      const { finishes = [], ...fields } = printing;
+      const row = finishes.find(option => option.finish === finish);
+      chosen = { ...fields, ...row, finish, finish_choices: finishes.map(option => option.finish) };
+      sheet.close();
     };
-    // Fetch and draw the printings; Try again after a failure runs it once more.
-    const load = () => api(`/api/cards/printings?name=${encodeURIComponent(name)}`, {wakeHop: opts.wakeHop}).then((a) => {
-      if (sheet.closed) return;
-      const current = opts.current || null;
-      // One tile per printing; its finishes (one row each in the answer) are buttons under it.
-      const printings = [];
-      for (const p of a.printings || []) {
-        const same = printings.find((o) => o.set === p.set && o.number === p.number);
-        if (same) { same.finishes.push(p); continue; }
-        printings.push({ ...p, finishes: [p] });
+    const find = () => {
+      const matches = el("div", { "aria-live": "polite" });
+      const input = el("input", { type: "search", "aria-label": "Set and collector number", placeholder: "FDN 227",
+        autocomplete: "off", maxLength: 65 });
+      const form = el("form", { class: "actions", onsubmit: event => {
+        event.preventDefault();
+        if (!here()) return;
+        const key = /^([a-z0-9]+)\s+#?(\S+)$/i.exec(input.value.trim());
+        if (!key) {
+          request?.abort();
+          clear(matches).append(el("p", { class: "note note-warn", text: "Enter a set code and collector number, such as FDN 227." }));
+          input.focus();
+          return;
+        }
+        load(matches, { set: key[1].toLowerCase(), number: key[2] });
+      } }, input, el("button", { type: "submit", class: "btn", text: "Find printing" }));
+      return el("div", {}, el("p", { class: "sub", text: "Find another printing by its set and collector number." }), form, matches);
+    };
+    const load = async (target, exact = null) => {
+      if (!here()) return;
+      request?.abort();
+      const controller = request = new AbortController();
+      const { signal } = controller;
+      const trigger = document.activeElement;
+      clear(target).append(loadingBox("Looking up its printings…"));
+      if (trigger && !trigger.isConnected) sheet.heading.focus();
+      const focus = document.activeElement;
+      const current = () => here() && request === controller && !signal.aborted;
+      try {
+        const params = new URLSearchParams(exact || {});
+        const path = `/api/cards/printings?name=${encodeURIComponent(name)}${exact ? "&" + params : ""}`;
+        const answer = await api(path, { wakeHop: opts.wakeHop ?? false, signal });
+        if (!current()) return;
+        const tiles = printingChoices(answer, name, opts.current, pick);
+        if (exact && answer.printings.some(row => row.set !== exact.set || row.number.toLowerCase() !== exact.number.toLowerCase())) {
+          throw new ApiError(0, "The server returned a different printing.");
+        }
+        const any = !exact && answer.basic && !opts.exact ? el("div", { class: "actions" },
+          el("button", { type: "button", class: "btn", "aria-pressed": String(Boolean(opts.current && !opts.current.set)),
+            onclick: () => pick({ set: null, number: null }, "nonfoil") }, "Any printing")) : null;
+        add(clear(target), [
+          answer.inventory_available === false ? el("p", { class: "note", text: "Collection counts are unavailable." }) : null,
+          any,
+          !exact && answer.total > answer.printings.length ? find() : null,
+          tiles.length ? el("div", { class: "pp-grid" }, tiles) : emptyBox("No paper printings found."),
+        ]);
+        if (document.activeElement === focus || document.activeElement === document.body) {
+          const marked = tiles.find(tile => tile.classList.contains("is-ticked"));
+          (marked?.querySelector(".card-tile-open") || tiles[0]?.querySelector(".card-tile-open") ||
+            any?.querySelector("button") || sheet.heading).focus();
+        }
+      } catch (error) {
+        if (!current()) return;
+        const problem = loadFailed("Its printings", error, () => load(target, exact));
+        clear(target).append(problem);
+        if (document.activeElement === focus || document.activeElement === document.body) problem.querySelector("button").focus();
       }
-      const isCurrent = (p, f) => current && current.set === p.set && current.number === p.number
-        && (!f || (current.finish || "nonfoil") === f.finish);
-      const tiles = printings.map((p) => {
-        const have = p.finishes.reduce((n, f) => n + (f.owned || 0), 0);
-        const coming = p.finishes.reduce((n, f) => n + (f.on_the_way || 0), 0);
-        const first = p.finishes.find((f) => isCurrent(p, f)) || p.finishes.find((f) => f.finish === "nonfoil") || p.finishes[0];
-        const words = [`${p.set.toUpperCase()} ${p.number}`, p.released ? p.released.slice(0, 4) : null].filter(Boolean).join(" · ");
-        const counts = [have ? `${have} owned` : "", coming ? `${coming} on the way` : ""].filter(Boolean).join(" · ");
-        const finishes = p.finishes.length > 1
-          ? el("div", { class: "pp-finishes", role: "group", "aria-label": `Finish of ${words}` }, p.finishes.map((f) =>
-            el("button", { type: "button", class: "btn btn-quiet", "aria-pressed": String(Boolean(isCurrent(p, f))),
-              onclick: () => pick(p, f.finish) }, capitalise(f.finish), f.owned ? el("small", { text: ` ${f.owned}` }) : null)))
-          : null;
-        return cardTile({ name, type_line: p.set_name, img: p.img, img_small: p.img_small }, {
-          name: words, meta: p.set_name || null, finish: p.finishes.length === 1 ? p.finishes[0].finish : null,
-          ticked: Boolean(isCurrent(p)), label: `${words}, ${p.set_name || ""}${isCurrent(p) ? ", chosen now" : ""}`,
-          sizes: "(max-width: 599px) 33vw, 146px",
-          chips: [counts ? el("span", { class: "chip chip-info", text: counts }) : null, finishes].filter(Boolean),
-          state: isCurrent(p) ? el("span", { class: "card-tile-tick", "aria-hidden": "true" }) : null,
-          onclick: () => pick(p, first.finish) });
-      });
-      add(clear(body), [
-        a.basic && !opts.exact ? el("div", { class: "actions" }, el("button", { type: "button", class: "btn",
-          "aria-pressed": String(Boolean(current && !current.set)),
-          onclick: () => pick({ set: null, number: null }, "nonfoil") }, "Any printing")) : null,
-        tiles.length ? el("div", { class: "pp-grid" }, tiles) : emptyBox("No paper printings found."),
-        a.total > (a.printings || []).length ? el("p", { class: "sub",
-          text: `Showing the ${(a.printings || []).length} likeliest of ${a.total}: the ones you have first, then the cheapest.` }) : null]);
-      const mark = body.querySelector(".is-ticked .card-tile-open") || body.querySelector(".card-tile-open");
-      if (mark) mark.focus();
-    }).catch((e) => {
-      if (!(e instanceof ApiError)) throw e;
-      if (!sheet.closed) clear(body).append(loadFailed("Its printings", e, () => {
-        if (sheet.closed) return;
-        clear(body).append(loadingBox("Looking up its printings…"));
-        load();
-      }));
+    };
+    load(body);
+  });
+}
+
+function printingChoices(answer, name, current, pick) {
+  if (!Array.isArray(answer?.printings) || answer.printings.some(row =>
+    typeof row?.set !== "string" || typeof row.number !== "string" || !["nonfoil", "foil", "etched"].includes(row.finish))) {
+    throw new ApiError(0, "The server didn't return usable printing choices.");
+  }
+  const printings = new Map();
+  for (const row of answer.printings) {
+    const key = `${row.set} ${row.number}`;
+    if (!printings.has(key)) printings.set(key, { ...row, finishes: [] });
+    printings.get(key).finishes.push(row);
+  }
+  return [...printings.values()].map(printing => {
+    const marked = current?.set === printing.set && current.number === printing.number;
+    const chosen = row => marked && (current.finish || "nonfoil") === row.finish;
+    const first = printing.finishes.find(chosen) || printing.finishes.find(row => row.finish === "nonfoil") || printing.finishes[0];
+    const words = [`${printing.set.toUpperCase()} ${printing.number}`, printing.released?.slice(0, 4)].filter(Boolean).join(" · ");
+    const have = printing.finishes.reduce((n, row) => n + (row.owned || 0), 0);
+    const coming = printing.finishes.reduce((n, row) => n + (row.on_the_way || 0), 0);
+    const counts = [have && `${have} owned`, coming && `${coming} on the way`].filter(Boolean).join(" · ");
+    const finishes = printing.finishes.length > 1
+      ? el("div", { class: "pp-finishes", role: "group", "aria-label": `Finish of ${words}` }, printing.finishes.map(row =>
+        el("button", { type: "button", class: "btn btn-quiet", "aria-pressed": String(chosen(row)),
+          onclick: () => pick(printing, row.finish) }, capitalise(row.finish), row.owned ? el("small", { text: ` ${row.owned}` }) : null)))
+      : null;
+    return cardTile({ name, type_line: printing.set_name, img: printing.img, img_small: printing.img_small }, {
+      name: words, meta: printing.set_name || null, finish: printing.finishes.length === 1 ? first.finish : null,
+      ticked: marked, label: [words, printing.set_name, capitalise(first.finish), marked ? "chosen now" : null].filter(Boolean).join(", "),
+      sizes: "(max-width: 599px) 33vw, 146px",
+      chips: [counts ? el("span", { class: "chip chip-info", text: counts }) : null, finishes].filter(Boolean),
+      state: marked ? el("span", { class: "card-tile-tick", "aria-hidden": "true" }) : null,
+      onclick: () => pick(printing, first.finish),
     });
-    load();
   });
 }
