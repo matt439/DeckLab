@@ -61,7 +61,8 @@ class ScanRateTests(unittest.TestCase):
           lastImport.sheet.dialog.querySelector('.sheet-close').click();
           button(lastImport.sheet.dialog,'Discard batch').click();
           const input = openImportSheet(view).input;
-          input.files = [{name:'scan-2026-11-20.csv', size:16, text:async () => 'a different source'}];
+          input.files = [{name:'scan-2026-11-20.csv', size:16,
+            arrayBuffer:async () => new TextEncoder().encode('a different source').buffer}];
           input.fire('change'); await flush();
           now += 60000;
           await applyImport(lastImport, false);

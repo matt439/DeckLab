@@ -129,6 +129,8 @@ OUTCOMES = MappingProxyType({
                     "Windows' own engine needs Windows PowerShell."),
     "ocr_no_language": ("needs_setup", "Tesseract has no English language data; scanning is optional.",
                         "Install the tesseract-ocr-eng package, then run the preflight again."),
+    "ocr_no_limiter": ("needs_setup", "Tesseract needs a memory limiter before it can read photos.",
+                       "Install util-linux for prlimit, then run the preflight again."),
     "ocr_unusable": ("unverified", "An OCR engine was found but did not answer; scanning is optional.",
                      "Check that tesseract --list-langs runs, then run the preflight again."),
     "timezone_not_set": ("ready", "No timezone is set in config.json, so dates and the nightly run follow this PC's "
@@ -177,7 +179,7 @@ ALLOWED = MappingProxyType({
                       "java_version_unknown", "java_version_unsupported", "java_linked"}),
     "forge": frozenset({"simulations_not_set_up", "forge_files_ready", "forge_missing", "forge_incomplete", "forge_invalid", "forge_unavailable",
                         "forge_linked"}),
-    "ocr": frozenset({"ocr_ready", "ocr_missing", "ocr_no_language", "ocr_unusable"}),
+    "ocr": frozenset({"ocr_ready", "ocr_missing", "ocr_no_language", "ocr_no_limiter", "ocr_unusable"}),
     "timezone": frozenset({"timezone_not_set", "timezone_matches", "timezone_differs", "timezone_invalid",
                            "timezone_unknown"}),
     "backups": frozenset({"backups_ready", "backups_local_only", "backups_setting_invalid", "backups_unreachable",

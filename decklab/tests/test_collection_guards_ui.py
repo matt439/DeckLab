@@ -175,11 +175,11 @@ class CollectionGuardsUiTests(unittest.TestCase):
     def test_late_save_and_import_success_do_not_notify_another_profile(self):
         self.run_js("""
           const {cv, ctx: edit} = await make(); edit.sheet.close(); const said = []; toast = words => said.push(words);
-          const ctx = openImportSheet(cv); ctx.preview = {token: 'reviewed'}; let finish;
+          const ctx = openImportSheet(cv); ctx.preview = {token: 'reviewed', sha256: 's1'}; let finish;
           apiWrite = () => new Promise(resolve => { finish = resolve; });
           const pending = applyImport(ctx, false); await flush();
           colCloseSheets(); state.profile = PROFILES[2];
-          finish({sha256: 's2', added: {rows: 1, cards: 4}}); await pending;
+          finish({ok: true, sha256: 's2', added: {rows: 1, cards: 4}}); await pending;
           colChanged(cv, saved(), 'Llanowar Elves saved.'); same(said, []);
         """)
 
@@ -213,12 +213,12 @@ class CollectionGuardsUiTests(unittest.TestCase):
           apiWrite = async (path, body) => {
             if (path.endsWith('/preview')) {
               previews++; assert.equal(body.filename, 'copy.csv'); assert.equal(body.text, 'original content');
-              return {token: 't' + previews, adds: {rows: 1, cards: 2}, rows: [], problems: [],
+              return {token: 't' + previews, sha256: 's1', adds: {rows: 1, cards: 2}, rows: [], problems: [],
                 repeat_imports: previews === 1 ? [] : [{name: 'earlier.csv', imported_at: '2026-10-14', imported_by: 'Matt'},
                   {name: 'historic.csv', imported_at: null, imported_by: null}]};
             }
             applies++; if (applies === 1) throw new ApiError(409, 'Imports changed; preview again.', {repreview_required: true});
-            assert.equal(body.token, 't2'); return {sha256: 's2', added: {rows: 1, cards: 2}};
+            assert.equal(body.token, 't2'); return {ok: true, sha256: 's2', added: {rows: 1, cards: 2}};
           };
           await previewImport(ctx, 'copy.csv', 'original content'); await applyImport(ctx, false);
           assert.equal(ctx.preview, null); assert(!button(ctx.sheet.dialog, 'Import 2 cards'));
@@ -230,38 +230,87 @@ class CollectionGuardsUiTests(unittest.TestCase):
           assert.equal(applies, 1); button(ctx.sheet.dialog, 'Import 2 cards').click(); await flush(); assert.equal(applies, 2);
         """)
 
+    def test_lost_import_confirmation_checks_for_a_new_matching_saved_upload(self):
+        self.run_js("""
+          for (const committed of [true, false]) {
+            const {cv, ctx: edit} = await make(); edit.sheet.close(); const ctx = openImportSheet(cv);
+            let previews = 0, writes = 0, reloads = 0;
+            route = () => { reloads++; };
+            const earlier = {name:'earlier.csv',imported_at:'2026-10-14',imported_by:'Matt'};
+            apiWrite = async (path, body) => {
+              if (path.endsWith('/apply')) {
+                writes++;
+                if (committed) return {ok: true};
+                throw new ApiError(0, 'Connection lost');
+              }
+              assert.equal(body.text, 'reviewed source');
+              const repeats = [earlier];
+              if (++previews > 1 && committed) repeats.push({...earlier,name:'newly-saved.csv'});
+              return {token:'t'+previews,sha256:'s1',adds:{rows:1,cards:2},rows:[],problems:[],repeat_imports:repeats};
+            };
+            await previewImport(ctx, 'retained.csv', 'reviewed source');
+            await applyImport(ctx, false);
+            assert(!ctx.sheet.closed); assert(ctx.message.textContent.includes('could not be confirmed'));
+            assert(!button(ctx.sheet.dialog, 'Import 2 cards'));
+            await applyImport(ctx, false); assert.equal(writes, 1);
+            button(ctx.sheet.dialog, 'Check import history').click(); await flush();
+            assert.equal(previews, 2); assert.equal(writes, 1);
+            if (committed) {
+              assert(ctx.message.textContent.includes('new matching upload'));
+              assert(ctx.area.textContent.includes('newly-saved.csv'));
+              assert(!button(ctx.sheet.dialog, 'Import 2 cards'));
+              button(ctx.sheet.dialog, 'View collection').click(); assert.equal(reloads, 1);
+            } else {
+              assert(button(ctx.sheet.dialog, 'Import 2 cards'));
+              assert(ctx.area.textContent.includes('earlier.csv'));
+              ctx.sheet.close();
+            }
+          }
+        """)
+
+    def test_import_file_preserves_the_utf8_bom_and_rejects_undecodable_bytes(self):
+        self.run_js(r"""
+          const file = bytes => ({arrayBuffer: async () => new Uint8Array(bytes).buffer});
+          assert.equal(await readImportFile(file([0xef,0xbb,0xbf,65])), '\ufeffA');
+          await assert.rejects(readImportFile(file([0xc3,0x28])), /UTF-8/);
+        """)
+
     def test_file_selection_invalidates_old_previews_and_late_file_reads(self):
         self.run_js("""
           const {cv, ctx: edit} = await make(); edit.sheet.close(); const ctx = openImportSheet(cv);
           const files = []; let first;
-          apiWrite = async (path, body) => { files.push(body.filename); return {token: 't', adds: {rows: 1, cards: 2}, rows: [], problems: []}; };
-          ctx.input.files = [{name: 'old.csv', size: 10, text: () => new Promise(resolve => { first = resolve; })}];
+          const bytes = text => new TextEncoder().encode(text).buffer;
+          apiWrite = async (path, body) => { files.push(body.filename); return {token: 't', sha256: 's1',
+            adds: {rows: 1, cards: 2}, rows: [], problems: []}; };
+          ctx.input.files = [{name: 'old.csv', size: 10, arrayBuffer: () => new Promise(resolve => { first = resolve; })}];
           ctx.input.fire('change'); await flush();
-          ctx.input.files = [{name: 'new.csv', size: 10, text: async () => 'new'}]; ctx.input.fire('change'); await flush();
-          first('old'); await flush(); same(files, ['new.csv']);
+          ctx.input.files = [{name: 'new.csv', size: 10, arrayBuffer: async () => bytes('new')}]; ctx.input.fire('change'); await flush();
+          first(bytes('old')); await flush(); same(files, ['new.csv']);
           assert(button(ctx.sheet.dialog, 'Import 2 cards'));
           ctx.input.files = [{name: 'huge.csv', size: COL_IMPORT_MAX + 1}]; ctx.input.fire('change'); await flush();
           assert.equal(ctx.preview, null); assert(!button(ctx.sheet.dialog, 'Import 2 cards'));
         """)
 
-    def test_import_waiting_for_rows_keeps_the_reviewed_file_and_disables_selection(self):
+    def test_import_keeps_the_reviewed_hash_and_disables_selection_during_save(self):
         self.run_js("""
           const {cv, ctx: edit} = await make(); edit.sheet.close(); const ctx = openImportSheet(cv);
-          const calls = [];
+          const calls = []; let release;
           apiWrite = async (path, body) => {
             calls.push([path, body]);
-            return path.endsWith('/preview') ? {token: 'reviewed-token', adds: {rows: 1, cards: 2}, rows: [], problems: []}
-              : {sha256: 's2', added: {rows: 1, cards: 2}};
+            return path.endsWith('/preview') ? {token: 'reviewed-token', sha256: 's1', adds: {rows: 1, cards: 2}, rows: [], problems: []}
+              : new Promise(resolve => { release = resolve; });
           };
           await previewImport(ctx, 'reviewed.csv', 'reviewed content');
-          cv.rows = null; cv.sha256 = null; let rows;
-          api = () => new Promise(resolve => { rows = resolve; });
+          cv.rows = null; cv.sha256 = 'other-view-hash';
+          api = () => assert.fail('An import must use the reviewed hash without reading newer rows');
           route = () => {};
           const pending = applyImport(ctx, false); await flush(); assert.equal(ctx.input.disabled, true);
-          ctx.input.files = [{name: 'not-reviewed.csv', size: 1, text: async () => 'unseen content'}];
+          ctx.sheet.dismiss(); assert(!ctx.sheet.closed);
+          ctx.input.files = [{name: 'not-reviewed.csv', size: 1, arrayBuffer: async () => assert.fail('file picker is frozen')}];
           ctx.input.fire('change'); await flush();
-          rows({sha256: 'latest', rows: [original]}); await pending;
+          release({ok: true, sha256: 's2', added: {rows: 1, cards: 2}}); await pending;
           assert.equal(calls.length, 2); assert.equal(calls[1][1].token, 'reviewed-token');
+          assert.equal(calls[1][1].sha256, 's1');
           assert.equal(calls[0][1].filename, 'reviewed.csv');
         """)
 

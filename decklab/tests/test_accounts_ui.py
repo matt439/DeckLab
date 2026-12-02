@@ -617,7 +617,7 @@ class AccountsUiTests(unittest.TestCase):
           const calls = [];
           apiWrite = async (path, body) => {
             calls.push([path, body]);
-            if (path.endsWith("/preview")) return { token: "tok1", format: "ManaBox", dropped_basics: 2,
+            if (path.endsWith("/preview")) return { token: "tok1", sha256: "s1", format: "ManaBox", dropped_basics: 2,
               adds: { rows: 2, cards: 5 }, problems: [{ line: 4, message: "No card named Llanowar Elfs" }],
               rows: [{ line: 2, name: "Llanowar Elves", set: "fdn", collector_number: "227", finish: "nonfoil", quantity: 4,
                 condition: "", language: "", notes: "" },

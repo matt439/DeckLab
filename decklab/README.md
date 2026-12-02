@@ -462,6 +462,12 @@ If Deck Lab cannot confirm a save, choose **Reload section**. If the section and
 
 The map uses the saved storage setup and recorded locations. Expected counts exclude cards on the way and copies in built decks or intact products. Packed token cards are deducted when their counts are available. Ordinary basic lands aren't tracked, and recorded basic lands are listed outside the map because Deck Lab can't tell how many are loose. The map marks estimated counts and groups copies without a matched storage location separately. Audits are private to the collection's own space and need database migration `0031`.
 
+### Import a collection file
+
+Open **Collection → Collection tools → Scan or import… → Import a list** and choose a UTF-8 export. A plain-text file can start with an exact entry such as `1 Llanowar Elves (FDN) 227`. Review the source rows, card quantities and exact-printing warnings before importing. Deck Lab keeps the original upload. If the collection changed after your review, choose **Preview again** and check your selections against the updated collection.
+
+If Deck Lab cannot confirm the save, choose **Check import history**. A newly recorded matching upload leads to **View collection** so you can check what is already there. When the history still matches the earlier review, you can review the file again before importing.
+
 ### Scan a stack or binder page
 
 Open **Collection → Collection tools → Scan or import… → Scan** in the space where the physical copies belong. Take a photo or type a card name to record one or a few cards. For a loose stack, binder page or scanner files, open **Batch tools**. Importing a printing that is already in the collection adds the scanned quantity to its existing count. Photos are read on the Deck Lab server using Windows OCR or Tesseract. Token cards have their own **Scan token cards…** action on the Tokens page.

@@ -45,6 +45,10 @@ class ColScanLiveDetector {
     this.keepFrame = false;
   }
 
+  interrupt() {
+    this.clearSince = this.anchor = null;
+  }
+
   advance(frame, now) {
     this.keepFrame = false;
     const background = colLiveDifference(frame, this.empty);
@@ -152,12 +156,13 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     clearInterval(session.timer);
     window.removeEventListener("pagehide", session.leave);
     document.removeEventListener("visibilitychange", session.visibility);
-    for (const track of session.stream?.getTracks() || []) track.removeEventListener("ended", session.ended);
+    session.track?.removeEventListener("ended", session.ended);
     colLiveRelease(session.stream);
     video.srcObject = null;
     session.sample.width = session.still.width = 0;
     session.audio?.close().catch(() => {});
     start.hidden = false; end.hidden = preview.hidden = calibrate.hidden = picker.hidden = soundField.hidden = true;
+    camera.disabled = false;
     say(session.reading ? reason + " Live card " + presentation + " was interrupted. Present it again." : reason);
     onChange?.();
     if (restoreFocus) start.focus();
@@ -184,14 +189,22 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
       guide.style.left = (100 * c.x / w) + "%"; guide.style.top = (100 * c.y / h) + "%";
       guide.style.width = (100 * c.width / w) + "%"; guide.style.height = (100 * c.height / h) + "%";
       session.detector = null;
-      calibrate.disabled = session.reading;
-      say("Clear the outline, then choose Set empty area.");
     }
     return session.crop;
   }
 
+  function frameReady(session) {
+    return session.playing && session.track.readyState === "live" && !session.track.muted
+      && !video.paused && video.readyState >= video.HAVE_CURRENT_DATA && video.videoWidth > 0 && video.videoHeight > 0;
+  }
+
+  function focusStop(...controls) {
+    if (controls.includes(document.activeElement)) end.focus({preventScroll: true});
+  }
+
   async function read(session) {
-    session.reading = calibrate.disabled = true;
+    focusStop(calibrate, camera);
+    session.reading = calibrate.disabled = camera.disabled = true;
     const label = "Live card " + (++presentation);
     const valid = () => current(session);
     say(label + " captured. Clear the outline while it is read.");
@@ -209,8 +222,9 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
       if (valid()) outcome.textContent = label + " couldn't be read. Clear the outline and present it again.";
     } finally {
       if (run === session) {
-        session.reading = calibrate.disabled = false;
-        if (valid() && session.detector) say(session.detector.latched ? "Clear the outline for the next card."
+        session.reading = camera.disabled = false;
+        calibrate.disabled = !frameReady(session);
+        if (valid() && !calibrate.disabled && session.detector) say(session.detector.latched ? "Clear the outline for the next card."
           : "Ready for the next card.");
       }
     }
@@ -220,9 +234,22 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     if (run !== session) return;
     if (!here()) { stop(); return; }
     if (!session.playing) return;
+    if (session.track.readyState === "ended") { session.ended(); return; }
+    if (!frameReady(session)) {
+      // A stalled or muted stream cannot prove that the card was removed.
+      session.detector?.interrupt();
+      focusStop(calibrate);
+      calibrate.disabled = true;
+      if (!session.reading) say("Waiting for a camera image. If it stays blank, restart the camera or take a photo.");
+      return;
+    }
+    calibrate.disabled = session.reading;
     try {
       const crop = geometry(session);
-      if (!crop || !session.detector) return;
+      if (!session.detector) {
+        if (!session.reading) say("Clear the outline, then choose Set empty area.");
+        return;
+      }
       // Observe removal while OCR runs, but wait for its outcome before capturing another copy.
       if (!session.detector.latched && (session.reading || !canScan())) {
         if (!session.reading) say("Finish the current scan or resolve entries in Check these to continue.");
@@ -244,7 +271,7 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
     try {
       const cameras = (await devices.enumerateDevices()).filter(d => d.kind === "videoinput" && d.deviceId);
       if (!current(session)) return;
-      const chosen = session.stream.getVideoTracks?.()[0]?.getSettings?.().deviceId;
+      const chosen = session.track.getSettings?.().deviceId;
       clear(camera).append(el("option", {value: "", text: "Automatic camera"}));
       cameras.forEach((d, i) => camera.append(el("option", {value: d.deviceId, text: d.label || ("Camera " + (i + 1))})));
       camera.value = cameras.some(d => d.deviceId === chosen) ? chosen : "";
@@ -279,13 +306,15 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
         width: {ideal: 3840}, height: {ideal: 2160}, frameRate: {ideal: 15}}});
       if (!current(session)) { colLiveRelease(stream); if (run === session) stop(); return; }
       session.stream = stream;
-      for (const track of stream.getTracks()) track.addEventListener("ended", session.ended);
+      session.track = stream.getVideoTracks().find(track => track.readyState === "live");
+      if (!session.track) { session.ended(); return; }
+      session.track.addEventListener("ended", session.ended);
       video.srcObject = stream; preview.hidden = false;
       await video.play();
       if (!current(session)) { if (run === session) stop(); return; }
       session.playing = true;
       calibrate.hidden = false; calibrate.disabled = true;
-      geometry(session);
+      tick(session);
       onStart?.(); showDevices(session);
     } catch (error) {
       if (run === session) {
@@ -299,10 +328,10 @@ function colScanLive({isCurrent, canScan, submit, onStart, onChange, addedLabel}
 
   start.addEventListener("click", begin);
   end.addEventListener("click", () => stop());
-  camera.addEventListener("change", () => { if (run && here()) { stop(); begin(); } });
+  camera.addEventListener("change", () => { if (run && !run.reading && here()) { stop(); begin(); } });
   sound.addEventListener("change", () => { if (here()) enableSound(run); });
   calibrate.addEventListener("click", () => {
-    if (!run?.playing || run.reading || !here() || !canScan()) return;
+    if (!run || run.reading || !here() || !canScan() || !frameReady(run)) return;
     try {
       const crop = geometry(run);
       if (!crop) return;

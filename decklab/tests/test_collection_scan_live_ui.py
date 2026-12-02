@@ -25,6 +25,7 @@ CAMERA = r"""
     const node = create(tag);
     if (tag === 'video') {
       node.readyState = 4;
+      node.HAVE_CURRENT_DATA = 2;
       node.videoWidth = 1280;
       node.videoHeight = 720;
       node.play = async () => {};
@@ -254,6 +255,90 @@ class CollectionLiveCaptureTests(unittest.TestCase):
           assert.equal(seen, 1);
           assert(!ctx.live.active);
           assert(!video.srcObject);
+        """)
+
+    def test_waits_for_a_current_camera_image_without_ending_the_session(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let reads = 0;
+          apiWrite = async () => { reads++; return ELVES; };
+          await start(ctx);
+          const video = videos.find(node => node.srcObject);
+          const calibrate = button(ctx.live.element, 'Set empty area');
+          calibrate.focus();
+          video.readyState = 1;
+          await frames(card, 10);
+          assert.equal(reads, 0, 'Metadata alone must not capture a card');
+          assert(calibrate.disabled && ctx.live.active);
+          assert(document.activeElement === button(ctx.live.element, 'Stop camera'));
+          assert(ctx.live.element.textContent.includes('Waiting for a camera image'));
+          video.readyState = 4;
+          await frames(card, 10);
+          assert.equal(reads, 1);
+          assert(!calibrate.disabled);
+        """)
+
+    def test_a_muted_track_does_not_rearm_a_card_that_remains_in_view(self):
+        self.run_js(r"""
+          const ctx = openScanSheet(draw());
+          let reads = 0;
+          apiWrite = async () => { reads++; return ELVES; };
+          await start(ctx);
+          await frames(card, 10);
+          assert.equal(reads, 1);
+          await frames(mat, 1);
+          hardware.track.muted = true;
+          await frames(mat, 7);
+          hardware.track.muted = false;
+          await frames(card, 10);
+          assert.equal(reads, 1, 'A blank interrupted feed is not evidence that a card was removed');
+          await frames(mat, 7);
+          await frames(card, 10);
+          assert.equal(reads, 2);
+        """)
+
+    def test_an_already_ended_camera_track_leaves_the_restart_option(self):
+        self.run_js(r"""
+          hardware.track.readyState = 'ended';
+          const ctx = openScanSheet(draw());
+          showBatch(ctx);
+          clickText(ctx.live.element, 'Start live camera');
+          await flush();
+          assert(!ctx.live.active);
+          assert(!videos.some(video => video.srcObject));
+          assert(!button(ctx.live.element, 'Start live camera').hidden);
+          assert(ctx.live.element.textContent.includes('The camera disconnected'));
+        """)
+
+    def test_a_camera_switch_waits_until_the_current_card_is_read(self):
+        self.run_js(r"""
+          const next = trackFixture();
+          hardware.track.getSettings = () => ({deviceId: 'phone'});
+          next.track.getSettings = () => ({deviceId: 'webcam'});
+          navigator.mediaDevices.enumerateDevices = async () => [
+            {kind:'videoinput',deviceId:'phone',label:'Phone'},
+            {kind:'videoinput',deviceId:'webcam',label:'USB camera'},
+          ];
+          let openings = 0, finish;
+          navigator.mediaDevices.getUserMedia = async () => ++openings === 1 ? hardware.stream : next.stream;
+          apiWrite = () => new Promise(resolve => { finish = resolve; });
+          const ctx = openScanSheet(draw()), picker = ctx.live.element.querySelector('select');
+          await start(ctx);
+          picker.focus();
+          await frames(card, 10);
+          assert(finish && picker.disabled);
+          assert(document.activeElement === button(ctx.live.element, 'Stop camera'));
+          picker.value = 'webcam'; picker.fire('change');
+          assert.equal(openings, 1);
+          assert.equal(hardware.track.stops, 0);
+          finish(ELVES);
+          await frames(card, 6);
+          assert.equal(ctx.pending.length, 1);
+          assert(!picker.disabled);
+          picker.value = 'webcam'; picker.fire('change');
+          await flush();
+          assert.equal(openings, 2);
+          assert.equal(hardware.track.stops, 1);
         """)
 
     def test_a_chosen_webcam_replaces_the_initial_stream_and_requires_calibration(self):

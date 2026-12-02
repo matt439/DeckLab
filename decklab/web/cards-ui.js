@@ -215,7 +215,8 @@ function tokenTile(token, opts = {}) {
  * {set, number, finish} chosen now (marked); opts.title: the sheet's heading. Resolves with the chosen
  * {set, number, finish, set_name, img_small, img, aud, owned, on_the_way, finish_choices} (aud, owned and
  * on_the_way the finish picked's; finish_choices the printing's finishes) (a basic land's "Any printing" is
- * {set: null, number: null, finish: "nonfoil"}, hidden with opts.exact), or null when the sheet is closed. opts.actions adds buttons to
+ * {set: null, number: null, finish: "nonfoil"}, hidden with opts.exact), or null when the sheet is closed.
+ * opts.wakeHop can keep an unreachable server from leaving the page. opts.actions adds buttons to
  * the sheet's foot (an editor line's Move and Remove): [{text, value, kind}], resolving with {action: value}. */
 function pickPrinting(name, opts = {}) {
   return new Promise((resolve) => {
@@ -235,7 +236,7 @@ function pickPrinting(name, opts = {}) {
       delete chosen.finishes; sheet.close();
     };
     // Fetch and draw the printings; Try again after a failure runs it once more.
-    const load = () => api(`/api/cards/printings?name=${encodeURIComponent(name)}`).then((a) => {
+    const load = () => api(`/api/cards/printings?name=${encodeURIComponent(name)}`, {wakeHop: opts.wakeHop}).then((a) => {
       if (sheet.closed) return;
       const current = opts.current || null;
       // One tile per printing; its finishes (one row each in the answer) are buttons under it.

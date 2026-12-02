@@ -361,6 +361,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--buying")
         if suite == "precon-ideas":
             command.append("--precon-ideas")
+        if suite == "first-use":
+            command.append("--first-use")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

@@ -86,6 +86,10 @@ class ProposeTests(unittest.TestCase):
     def test_a_misread_name_is_matched_closely(self):
         self.assertEqual(top(["Llanowar Elvcs", "0227 C", "FDN • EN"])[1], ("fdn", "227", "name and number"))
 
+    def test_a_collector_number_suffix_read_in_capitals_still_matches(self):
+        self.assertEqual(top(["Very Cryptic Command", "R 0049A", "UST • EN"])[1],
+                         ("ust", "49a", "name and number"))
+
     def test_a_number_naming_another_card_is_flagged(self):
         answer, first = top(["Elvish Mystic", "0227 C", "FDN • EN"])
         self.assertEqual(first, ("fdn", "227", "number"))
@@ -95,6 +99,22 @@ class ProposeTests(unittest.TestCase):
 
     def test_without_a_set_code_the_name_and_number_still_pick_a_printing(self):
         self.assertEqual(top(["Llanowar Elves", "314/280 C"])[1], ("m19", "314", "name and number"))
+
+    def test_name_and_number_do_not_override_a_conflicting_set_code(self):
+        answer, first = top(["Llanowar Elves", "0314 C", "FDN • EN"])
+        self.assertEqual(first, ("m19", "314", "name"))
+        self.assertIn("choose the printing", answer["message"])
+        self.assertFalse(any(p["how"] == "name and number" for p in answer["proposals"]))
+
+    def test_number_only_cannot_confirm_a_name_inferred_from_a_later_line(self):
+        answer, first = top(["Unreadable title", "Llanowar Elves", "314/280 C"])
+        self.assertFalse(answer["read"]["name_exact"])
+        self.assertEqual(first, ("m19", "314", "name"))
+
+    def test_overlapping_set_code_variants_do_not_duplicate_a_printing(self):
+        answer, first = top(["Llanowar Elves", "0227 C", "FON • EN", "FDN • EN"])
+        self.assertEqual(first, ("fdn", "227", "name and number"))
+        self.assertEqual(len(answer["proposals"]), 1)
 
     def test_reprints_sharing_the_number_read_are_not_taken_as_certain(self):
         printings = [{"name": "Llanowar Elves", "set": set_code, "collector_number": "314", "finishes": ["nonfoil"]}

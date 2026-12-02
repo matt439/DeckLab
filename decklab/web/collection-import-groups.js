@@ -20,9 +20,10 @@ function colImportGroupPlan(preview, selectedIds = new Set()) {
     groups.set(group.id, {...group, sources: []});
   }
   const selected = new Set(selectedIds), lines = new Set();
+  const firstLine = preview.format === "text" ? 1 : 2;
   if ([...selected].some(id => !groups.has(id))) return null;
   for (const source of preview.source_rows) {
-    if (!source || !groups.has(source.group) || !Number.isInteger(source.line) || source.line < 2
+    if (!source || !groups.has(source.group) || !Number.isInteger(source.line) || source.line < firstLine
       || lines.has(source.line) || !source.row || typeof source.row !== "object"
       || typeof source.dropped_basic !== "boolean" || (source.problem !== null && typeof source.problem !== "string")) return null;
     const row = source.row;
@@ -115,13 +116,19 @@ function drawImportGroups(ctx) {
     return;
   }
   const review = ctx.groupReview = {preview, ids: new Set(previous), controls: new Map(),
+    summary: el("p", {class: "col-import-summary", role: "status", "aria-atomic": "true"}),
     root: el("div", {class: "col-import-group-review"}), outcome: el("div", {class: "col-import-group-outcome"})};
   const choices = el("div", {class: "col-import-groups"});
+  const labelCounts = new Map();
+  for (const group of plan.groups) {
+    const key = group.label.toLowerCase();
+    labelCounts.set(key, (labelCounts.get(key) || 0) + 1);
+  }
   for (const group of plan.groups) {
     const id = `${ctx.sheet.heading.id}-import-${group.id}`, description = `${id}-scope`;
-    const valid = group.sources.filter(source => source.problem === null && !source.dropped_basic);
+    const label = labelCounts.get(group.label.toLowerCase()) > 1
+      ? `${group.label} (first source line ${group.lines[0]})` : group.label;
     const problems = group.sources.filter(source => source.problem !== null);
-    const cards = valid.reduce((sum, source) => sum + Number(source.row.quantity), 0);
     const input = el("input", {type: "checkbox", id, class: "col-import-group-check", "data-import-group": group.id,
       "aria-describedby": description, onchange: () => {
         if (ctx.busy || input.disabled || !colImportGroupsHere(ctx, review)) {
@@ -132,16 +139,16 @@ function drawImportGroups(ctx) {
       }});
     input.checked = review.ids.has(group.id); review.controls.set(group.id, input);
     choices.append(el("section", {class: `box col-import-group${problems.length ? " box-warn" : ""}`},
-      el("h3", {text: `${group.label}: ${plural(problems.length, "problem row")}`}),
+      el("h3", {text: `${label}: ${plural(problems.length, "problem row")}`}),
       el("label", {class: "choice", for: id}, input,
-        el("span", {text: `Leave out all ${plural(group.sources.length, "source row")} from ${group.label}`})),
-      el("p", {id: description, class: "sub", text: `This includes ${plural(valid.length, "valid source row")} (${plural(cards, "card")}). `
+        el("span", {text: `Leave out all ${plural(group.rows, "source row")} from ${label}`})),
+      el("p", {id: description, class: "sub", text: `This includes ${plural(group.valid_rows, "valid source row")} (${plural(group.valid_cards, "card")}). `
         + "Valid copies in a selected set will also be left out. The original upload stays unchanged."}),
       problems.length ? el("details", {}, el("summary", {text: `Review ${plural(problems.length, "problem row")}`}),
-        el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": `${group.label} problem rows`},
+        el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": `${label} problem rows`},
           problems.map(colImportSourceItem))) : null));
   }
-  add(review.root, [colRepeatImportWarning(preview.repeat_imports),
+  add(review.root, [colRepeatImportWarning(preview.repeat_imports), review.summary,
     el("details", {class: "col-import-set-choices"},
       el("summary", {text: `Review ${plural(plan.groups.length, "source set")}`}), choices), review.outcome]);
   ctx.area.append(review.root);
@@ -153,19 +160,29 @@ function drawImportGroupOutcome(ctx, review) {
   if (!colImportGroupsHere(ctx, review)) return;
   const plan = colImportGroupPlan(review.preview, review.ids);
   if (!plan) return;
+  const excludedOpen = review.excluded?.getAttribute("open") != null;
+  const excludedScroll = review.excludedList?.scrollTop || 0, tableScroll = review.table?.scrollTop || 0;
+  review.summary.textContent = `${plural(plan.adds.cards, "card")} to add, in ${plural(plan.adds.rows, "printing row")}.`
+    + (plan.dropped_basics ? ` ${plural(plan.dropped_basics, "plain basic land")} left out (they aren't recorded).` : "")
+    + (plan.problems.length ? ` ${plural(plan.problems.length, "remaining problem row")} must be resolved.` : "");
   clear(review.outcome);
-  review.outcome.append(el("p", {class: "col-import-summary", role: "status", "aria-live": "polite", text:
-    `${plural(plan.adds.cards, "card")} to add, in ${plural(plan.adds.rows, "printing row")}.`
-    + (plan.dropped_basics ? ` ${plural(plan.dropped_basics, "plain basic land")} left out (they aren't recorded).` : "")}));
-  if (plan.excluded_rows.length) review.outcome.append(el("details", {class: "box box-warn col-import-excluded"},
+  review.excludedList = plan.excluded_rows.length ? el("ul", {class: "col-import-source-list", tabindex: 0,
+    "aria-label": "Every excluded source row"}, plan.excluded_rows.map(colImportSourceItem)) : null;
+  review.excluded = review.excludedList ? el("details", {class: "box box-warn col-import-excluded", open: excludedOpen},
     el("summary", {text: `Review ${plural(plan.excluded_rows.length, "excluded source row")} (${plural(plan.valid_excluded_cards, "valid card")} left out)`}),
-    el("ul", {class: "col-import-source-list", tabindex: 0, "aria-label": "Every excluded source row"},
-      plan.excluded_rows.map(colImportSourceItem))));
+    review.excludedList) : null;
+  if (review.excluded) {
+    review.outcome.append(review.excluded);
+    review.excludedList.scrollTop = excludedScroll;
+  }
   if (plan.problems.length) review.outcome.append(el("p", {class: "box box-warn", text:
-    `${plural(plan.problems.length, "remaining problem row")} must be resolved. Open the source sets to leave them out, or `
+    "Open the source sets to leave out rows with problems, or "
     + (ctx.scanned ? "go back to the scanned list to fix them." : "fix the file and choose it again.")}));
-  if (plan.rows.length) review.outcome.append(el("h3", {text: "Retained source rows, before combining printings"}),
-    colImportPreviewTable(plan.rows));
+  review.table = plan.rows.length ? colImportPreviewTable(plan.rows) : null;
+  if (review.table) {
+    review.outcome.append(el("h3", {text: "Retained source rows, before combining printings"}), review.table);
+    review.table.scrollTop = tableScroll;
+  }
   if (!plan.adds.cards) review.outcome.append(emptyBox("Nothing remains to import with these choices.",
     ctx.input ? el("button", {type: "button", class: "btn", text: "Choose another file", onclick: () => {
       if (!ctx.busy && colImportGroupsHere(ctx, review)) ctx.input.click();

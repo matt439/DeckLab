@@ -79,6 +79,19 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST',review.origin+'/api/collection/storage-map'), [['continue']]);
   assert.deepEqual(await request('POST','https://example.com/api/collection/storage-map'), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.packing_requests,2);
+  const intakePaths=['/api/collection/scan','/api/collection/import/preview','/api/collection/import/apply'];
+  for(const path of intakePaths)
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  review.suite='first-use';
+  for(const path of intakePaths) {
+    assert.deepEqual(await request('POST',review.origin+path), [['continue']]);
+    assert.deepEqual(await request('POST','https://example.com'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','http://127.0.0.1:18644'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('PUT',review.origin+path), [['abort','blockedbyclient']]);
+  }
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/import/apply/extra'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/collection/save'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.first_use_requests,3);
   assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
@@ -494,6 +507,26 @@ class ReviewFixtureTests(unittest.TestCase):
             self.assertEqual(config.CONFIG_FILE, old_config)
             db.assert_not_called()
             download.assert_not_called()
+
+    def test_first_use_fixture_keeps_intake_inside_its_suite_and_collection(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        intake = ("/api/collection/scan", "/api/collection/import/preview", "/api/collection/import/apply")
+        for first_use in (False, True):
+            with self.subTest(first_use=first_use), tempfile.TemporaryDirectory() as parent:
+                runtime = self.runtime(parent)
+                with review_fixture(runtime, "unit-review-test-token", first_use=first_use) as fixture:
+                    for path in intake:
+                        # A 400 from the normal endpoint proves the intake allowlist delegated to it.
+                        actual = self.request(fixture, path, method="POST", payload={"profile": "matt"},
+                                              status=400 if first_use else 403)
+                        if first_use:
+                            self.assertIn("The request needs", actual["error"])
+                            denied = self.request(fixture, path, method="POST",
+                                                  payload={"profile": "matt", "space": "user2"}, status=403)
+                            self.assertEqual(denied["error"], "That collection isn't public.")
+                        self.request(fixture, path, method="PUT", payload={}, status=403)
+                    self.request(fixture, "/api/collection/save", method="POST", payload={}, status=403)
 
     def test_controlled_adapter_states_and_profile_stay_synthetic(self):
         from decklab.ui_review.fixture import HOME_TEST, MEMBER_TEST, review_fixture

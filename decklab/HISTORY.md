@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review collection scanning and file imports (2026-12-03)
+
+Scan review keeps the batch open when printing lookup loses contact. Late replies can no longer reopen a skipped photo, and ambiguous set evidence calls for choosing the printing. Known printings offer their supported finishes. Live capture waits for current video and recovers after a camera disconnect. Grid capture cancels an interrupted read and keeps the other slots available for review.
+
+File import preserves UTF-8 upload bytes and accepts headerless text starting at line one. It handles quoted tab- and semicolon-separated exports, and reports extra cells, ambiguous headers, mismatched set names and impossible copy notes. Source exclusions retain their open review and keyboard focus. Saving is bound to the reviewed collection revision. After an unconfirmed save, **Check import history** looks for a newly recorded matching upload before offering a new review.
+
+Strict-console Chromium passed all 26 **first-use** cases with complete cleanup. At phone width it saved an OCR fixture and a manually selected printing at home, then imported a headerless file in a separate collection. The fixture withheld the second save's confirmation, and the browser recovered through import history after a single write. Guarded fixtures passed 1,007 tests with 18 skips. Evidence is in `data/ui-review/20261202T181852Z-76187d76`. Physical recognition accuracy, throughput and camera or touch use on household devices remain open. [Workflow 10](design/feature-inventory.md#walk-through-the-18-workflows) · [Physical scan trial](design/scanning-spike.md#compare-cards-per-hour)
+
 ## Review order entry and exact and partial receipts (2026-12-03)
 
 Order and receipt previews require current inventory. After an unconfirmed order save, **Check saved order** looks up the reviewed reference. Corrections, splits and cancellations check the current revision before retrying. After an unconfirmed receipt save, **Check current delivery** shows the current order or restores the retained review when its inventory revision matches. A successful receipt stays recorded if cleaning up its preview file fails.

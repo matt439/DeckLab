@@ -43,13 +43,15 @@ def convert(values, fmt, *, finish, condition, language):
     elif fmt == "dragonshield":
         name, code, number, set_name = get("card name", ""), get("set code", ""), get("card number", ""), get("set name")
     elif fmt == "delver":
-        name, code, number, set_name = get("name", ""), get("set", get("edition code", get("edition", ""))), get("collector number", ""), get("set name")
+        name = get("name", "")
+        code = get("set") or get("edition code") or get("edition", "")
+        number, set_name = get("collector number", ""), get("set name")
     else:
         name = get("simple name") or get("product name") or get("card name") or get("name", "")
-        code, number = get("set code", ""), get("card number", get("number", ""))
+        code, number = get("set code", ""), get("card number") or get("number", "")
         set_name = get("set name") or get("set")
     raw_condition = get("condition", "")
-    raw_finish = get("finish", get("printing", get("foil", get("variant", "")))).replace("_", " ")
+    raw_finish = (get("finish") or get("printing") or get("foil") or get("variant", "")).replace("_", " ")
     finish_problem = None
     if fmt == "tcgplayer":
         # The seller CSV encodes foil in Condition when no Printing field exists.
@@ -72,7 +74,7 @@ def convert(values, fmt, *, finish, condition, language):
             # condition labels; leave an uncertain cross-scale conversion unknown.
             raw_condition = ""
     row = {"name": name, "set": code.lower(), "collector_number": number,
-           "finish": finish(raw_finish, fmt), "quantity": get("quantity", get("total quantity", "")),
+           "finish": finish(raw_finish, fmt), "quantity": get("quantity") or get("total quantity", ""),
            "condition": condition(raw_condition, fmt), "language": language(get("language")), "notes": ""}
     product_line = get("product line", "").casefold()
     problem = "This import is for Magic cards only." if product_line and product_line not in ("magic", "magic: the gathering") else finish_problem

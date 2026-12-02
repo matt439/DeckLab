@@ -126,6 +126,34 @@ class OfflineFormatTests(support.CollectionEditTestCase):
               "Printing": "Normal", "Condition": "Near Mint Foil"}])
         self.assertIn("disagree about finish", imports.read_upload(text)[2][0]["message"])
 
+    def test_empty_optional_export_columns_do_not_hide_equivalent_values(self):
+        text = csv_file(["Product Name", "Set Name", "Set Code", "Card Number", "Number", "Quantity",
+                         "Total Quantity", "Finish", "Printing", "Condition"],
+            [{"Product Name": "Llanowar Elves", "Set Code": "fdn", "Number": "227", "Total Quantity": 2,
+              "Printing": "Foil", "Condition": "Near Mint"}])
+        fmt, rows, problems, _ = imports.read_upload(text)
+        self.assertEqual((fmt, problems), ("tcgplayer", []))
+        self.assertEqual(tuple(rows[0][key] for key in ("collector_number", "quantity", "finish")), ("227", "2", "foil"))
+
+    def test_collector_number_does_not_override_the_supplied_set_name(self):
+        real_printing = cards.printing
+
+        def printing_with_set_name(set_code, number):
+            printing = real_printing(set_code, number)
+            return {**printing, "set_name": "Foundations"} if printing and set_code == "fdn" else printing
+
+        with mock.patch.object(cards, "printing", side_effect=printing_with_set_name):
+            shown = self.preview(TCG.replace("Foundations", "Commander Masters"))
+            self.assertEqual(shown["adds"]["cards"], 0)
+            self.assertIn("supplied set name", shown["problems"][0]["message"])
+            self.assertApiError(400, self.apply, shown)
+            self.assertEqual(self.writes, [])
+
+            for text in (TCG, TCG.replace("Foundations", "")):
+                shown = self.preview(text)
+                self.assertEqual(shown["problems"], [])
+                self.assertEqual((shown["rows"][0]["set"], shown["rows"][0]["collector_number"]), ("fdn", "227"))
+
     def test_finish_categories_and_row_limits_keep_the_original_parser_and_owner_contract(self):
         with mock.patch.object(edits, "match", side_effect=lambda row, set_name: (row, None)):
             _, rows, problems, _ = imports.read_upload("1 Sol Ring (CMM) 410 *E* #Ramp\n")

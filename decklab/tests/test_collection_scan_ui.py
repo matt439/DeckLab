@@ -183,6 +183,74 @@ class CollectionScanUiTests(unittest.TestCase):
           assert.equal(ctx.pending.length,0); assert.equal(ctx.result.textContent,'');
         """)
 
+    def test_skipping_a_photo_retires_the_pending_lookup_and_keeps_its_status(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()); let respond;
+          api = () => new Promise(resolve => respond = resolve);
+          drawScanResult(ctx, GHALTA);
+          button(ctx.checkList, 'Find by name…').click();
+          const lookup = findScanName(ctx);
+          const skip = button(ctx.checkList, 'Skip this photo');
+          skip.focus(); skip.click();
+          respond({name: 'Ghalta, Primal Hunger', printings: [{set: 'rix', collector_number: '130', finishes: ['nonfoil']}]});
+          await lookup;
+          assert.equal(ctx.pending.length, 0);
+          assert.equal(ctx.unsure.length, 0);
+          assert.equal(ctx.result.textContent, '');
+          assert(ctx.message.textContent.includes('Skipped photo 1'));
+          assert(document.activeElement === ctx.name);
+        """)
+
+    def test_lookup_keeps_the_batch_and_visibly_follows_keyboard_focus(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          ctx.name.focus(); ctx.name.value = 'Llanowar Elves';
+          api = async (path, options) => {
+            assert.equal(path, '/api/printings?name=Llanowar%20Elves');
+            assert.equal(options?.wakeHop, false);
+            return {name: 'Llanowar Elves', printings: [{set: 'fdn', collector_number: '227', finishes: ['nonfoil', 'foil']}]};
+          };
+          await findScanName(ctx);
+          const printing = ctx.result.querySelector('.col-scan-pick');
+          assert(printing && document.activeElement === printing);
+          printing.click();
+          assert(document.activeElement === ctx.name);
+          const finish = pick(ctx, 'Finish of Llanowar Elves');
+          same(options(finish), ['Non-foil', 'Foil']);
+          finish.focus(); finish.value = 'foil'; finish.fire('change');
+          assert(document.activeElement === pick(ctx, 'Finish of Llanowar Elves'));
+          assert.equal(ctx.pending[0].finish, 'foil');
+        """)
+
+    def test_scan_rejects_an_unconfirmed_response_without_staging_a_phantom_photo(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw());
+          const answers = [{}, {...ELVES, space: 'user2'}, {...ELVES, proposals: [{}]}, ELVES];
+          apiWrite = async () => answers.shift();
+          await shoot(ctx); await shoot(ctx); await shoot(ctx);
+          assert.equal(ctx.pending.length, 0);
+          assert.equal(ctx.unsure.length, 0);
+          assert(ctx.message.textContent.includes('could not be confirmed'));
+          assert(!ctx.input.disabled);
+          await shoot(ctx);
+          assert.equal(ctx.pending.length, 1);
+        """)
+
+    def test_dismissing_the_single_photo_sheet_aborts_in_flight_recognition(self):
+        self.run_js("""
+          const ctx = openScanSheet(draw()); let signal, respond;
+          apiWrite = (_path, _body, _method, options) => {
+            signal = options.signal;
+            return new Promise(resolve => respond = resolve);
+          };
+          const reading = scanPhoto(ctx, {name: 'photo.jpg'}); await flush();
+          assert(signal && !signal.aborted);
+          ctx.sheet.dismiss();
+          assert(ctx.sheet.closed && signal.aborted);
+          respond(ELVES); await reading;
+          assert.equal(ctx.pending.length, 0);
+        """)
+
     def test_photos_fill_the_pending_list_and_review_previews_them_as_an_import(self):
         self.run_js("""
           const cv = draw();
@@ -357,9 +425,14 @@ class CollectionScanUiTests(unittest.TestCase):
           assert(ctx.list.textContent.includes('Llanowar Elves (M19 314)'), ctx.list.textContent);
           await shoot(ctx);                                             // FDN 227 again: a row of its own
           same(ctx.pending.map((c) => [c.set, c.quantity]), [['m19', 1], ['fdn', 1]]);
-          const second = ctx.list.querySelectorAll('[aria-label="Printing of Llanowar Elves"]')[1];
+          const printings = ctx.list.querySelectorAll('[data-scan-editor="printing"]');
+          assert(printings[0].getAttribute('aria-label').includes('M19 314'));
+          assert(printings[1].getAttribute('aria-label').includes('FDN 227'));
+          const second = printings[1];
+          second.focus();
           second.value = '1'; second.fire('change');                    // now the same printing: the two join
           same(ctx.pending.map((c) => [c.set, c.collector_number, c.quantity]), [['m19', '314', 2]]);
+          assert(document.activeElement === pick(ctx, 'Printing of Llanowar Elves'));
           same(options(pick(ctx, 'Printing of Llanowar Elves')), ['FDN 227 · 4 listed', 'M19 314']);
         """)
 
@@ -384,10 +457,10 @@ class CollectionScanUiTests(unittest.TestCase):
           await shoot(ctx);
           const asked = [];
           let answer = null;
-          pickPrinting = async (name, opts) => { asked.push([name, opts.current]);
+          pickPrinting = async (name, opts) => { asked.push([name, opts.current, opts.exact, opts.wakeHop]);
             const sheet = {closed: false}; opts.onOpen(sheet); assert(colSheets.has(sheet)); return answer; };
           button(ctx.list, 'Other printings…').click(); await flush();
-          same(asked[0], ['Llanowar Elves', {set: 'fdn', number: '227', finish: 'nonfoil'}]);
+          same(asked[0], ['Llanowar Elves', {set: 'fdn', number: '227', finish: 'nonfoil'}, true, false]);
           same(ctx.pending.map((c) => [c.set, c.collector_number]), [['fdn', '227']]);   // closed: nothing changes
           answer = {set: null, number: null, finish: 'nonfoil'};                          // a basic's Any printing isn't one
           button(ctx.list, 'Other printings…').click(); await flush();
@@ -486,9 +559,14 @@ class CollectionScanUiTests(unittest.TestCase):
           apiWrite = async () => answers.shift();
           await shoot(ctx); await shoot(ctx);
           same(ctx.pending.map((c) => [c.language, c.quantity]), [['en', 1], ['', 1]]);
-          const blank = ctx.list.querySelectorAll('[aria-label="Language of Llanowar Elves"]')[1];
+          const languages = ctx.list.querySelectorAll('[data-scan-editor="language"]');
+          assert(languages[0].getAttribute('aria-label').includes('English'));
+          const blank = languages[1];
+          assert(blank.getAttribute('aria-label').includes('language unrecorded'));
+          blank.focus();
           blank.value = 'en'; blank.fire('change');
           same(ctx.pending.map((c) => [c.language, c.quantity]), [['en', 2]]);
+          assert(document.activeElement === pick(ctx, 'Language of Llanowar Elves'));
         """)
 
     def test_quantity_input_refuses_overflow_and_fraction_without_clipping(self):

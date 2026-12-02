@@ -249,7 +249,9 @@ class Review {
           '/api/assembly/preview', '/api/assembly/checklist', '/api/profiles/matt/deck-checklist'].includes(url.pathname);
       const precon = this.suite === 'precon-ideas' && same && method === 'POST'
         && ['/api/decks', '/api/precons/add', '/api/precons/start', '/api/precons/trial/keep'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon)) {
+      const firstUse = this.suite === 'first-use' && same && method === 'POST'
+        && ['/api/collection/scan', '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -262,6 +264,7 @@ class Review {
       else if (precon) this.report.network.precon_requests = (this.report.network.precon_requests || 0) + 1;
       else if (buying) this.report.network.buying_requests = (this.report.network.buying_requests || 0) + 1;
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
+      else if (firstUse) this.report.network.first_use_requests = (this.report.network.first_use_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });

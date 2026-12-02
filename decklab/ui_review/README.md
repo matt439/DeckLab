@@ -77,7 +77,7 @@ python scripts/ui_review.py --suite draft-recovery --strict-console
 python scripts/ui_review.py --suite deck-evaluation --strict-console
 python scripts/ui_review.py --suite precon-ideas --strict-console
 python scripts/ui_review.py --suite precon-bonus
-python scripts/ui_review.py --suite first-use --smoke --strict-console
+python scripts/ui_review.py --suite first-use --strict-console
 python scripts/ui_review.py --suite card-viewer-details --smoke --strict-console
 python scripts/ui_review.py --suite deck-cuts --strict-console
 python scripts/ui_review.py --suite phone-workflows --strict-console
@@ -91,6 +91,8 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+
+The `first-use` suite checks Help, empty Collection, and intake guidance across phone, tablet and desktop layouts. Its two phone-width save cases use a synthetic photo with a deterministic OCR result and a manually selected printing, then import a headerless text file in a separate collection. Only this suite can call the worker's scan and import endpoints. The file case withholds a committed save's confirmation, checks import history, and verifies the one saved copy and the unchanged home collection.
 
 The `buying-list` walkthrough starts on a deck and compares two planned decks
 with one loose copy in each of two collections. Both collectors copy the missing

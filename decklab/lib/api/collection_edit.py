@@ -81,7 +81,7 @@ Scryfall's (so "+2 Mace" is fine).
 The preview is kept in IMPORTS_DIR as <profile>.json for IMPORT_TTL seconds,
 holding the upload's text, its file name and format, checked source rows and
 source-set groups before merging, the problems and basics left out, and the
-token that names it: one pending preview per profile, so a new
+collection hash the review used. The token names one pending preview per profile, so a new
 preview replaces the last (whose token then gets 410). Previews are read one
 at a time (_preview_lock): a second preview while one is being checked is
 refused at once with 429 ("another import is being checked"), rather than
@@ -387,7 +387,7 @@ def _extras(space, shown):
             "storage_setup": places.storage_setup(space, shown, storage, _picture_key, setup, location_view=locations)}
 
 
-def _stale(space, *, message=None):
+def _stale(space, *, message=None, repreview_required=False):
     """A 409 with the current rows, pictures, locations and their filing order from one snapshot."""
     with common.state_errors():
         fresh = inventory.backend().load()
@@ -395,7 +395,8 @@ def _stale(space, *, message=None):
         rows, now = _view(fresh.collection(space))
         shown = _rows_json(rows)
         return ApiError(409, message or ops.STALE.format(title=_title(space)), sha256=now, rows=shown,
-                        pictures=_pictures(shown), **_extras(space, shown))
+                        pictures=_pictures(shown), **_extras(space, shown),
+                        **({"repreview_required": True} if repreview_required else {}))
 
 
 def _request_sha(value):
@@ -424,7 +425,7 @@ def _apply(space, op, actor, reason=None, expected_revision=None, message=None, 
     except ops.RepeatsChanged as e:
         raise ApiError(409, str(e), repreview_required=True) from None
     except ops.Stale:
-        raise _stale(space) from None
+        raise _stale(space, repreview_required=op.kind == "collection.import") from None
     except ops.Missing as e:
         rows, now = _read(space, fresh=True)
         raise ApiError(409, str(e), sha256=now, rows=_rows_json(rows)) from None
@@ -511,9 +512,16 @@ def match(row, set_name=None):
     found = _card_printings(exact)
     if not set_code and set_name:
         wanted = set_name.strip().lower()
-        codes = _unique(s for s, n in found
-                        if ((cards.printing(s, n) or {}).get("set_name") or "").lower() == wanted)
-        set_code = row["set"] = codes[0] if len(codes) == 1 else ""
+        named = [(s, n, ((cards.printing(s, n) or {}).get("set_name") or "").lower()) for s, n in found]
+        matches = [(s, n) for s, n, label in named if label == wanted]
+        codes = _unique(s for s, _ in matches)
+        if len(codes) > 1 and number:
+            codes = _unique(s for s, n in matches if n == number)
+        if len(codes) == 1:
+            set_code = row["set"] = codes[0]
+        elif matches or any(n == number and label for _, n, label in named):
+            # Only an older index with missing set names may fall back to the number.
+            return row, f"printing unknown: check the supplied set name for {exact}"
     if not set_code and number:
         # No set to go by: the one printing with that collector number, if only one has it.
         codes = _unique(s for s, n in found if n == number)
@@ -865,17 +873,21 @@ def import_preview(body):
     if not _preview_lock.acquire(blocking=False):
         raise ApiError(429, "Another import is being checked right now; try again in a moment.")
     try:
-        existing, sha = _read(space)
+        with common.state_errors():
+            snapshot = inventory.current()
+        if snapshot.stale:
+            raise ApiError(503, common.DATABASE_DOWN, reason="database")
+        existing, sha = _view(snapshot.collection(space))
         review = read_review(text, {rules.ident(r) for r in existing})
         fmt, rows, problems, dropped = (review[k] for k in ("format", "rows", "problems", "dropped_basics"))
         good = [r for r in rows if not r["problem"]]
-        repeats = ops.repeat_imports(inventory.current(), space, [(filename, text)])
+        repeats = ops.repeat_imports(snapshot, space, [(filename, text)])
         token = secrets.token_hex(16)
         _prune_previews()
         # Retain unmerged contributions so leaving out a source set never removes another
         # group's copies merely because matching gave them the same final printing identity.
         record = {"version": 4, "token": token, "space": space, "profile": profile["id"], "filename": filename,
-                  "text": text, "format": fmt, "good": [{k: r[k] for k in FIELDS} for r in good],
+                  "text": text, "format": fmt, "sha256": sha, "good": [{k: r[k] for k in FIELDS} for r in good],
                   "problems": problems, "dropped_basics": dropped, "repeat_imports": repeats,
                   "source_rows": review["source_rows"], "groups": review["groups"]}
         try:
@@ -899,7 +911,6 @@ def _load_preview(token, space, profile):
                          "upload the file again.")
     try:
         if time.time() - path.stat().st_mtime > IMPORT_TTL:
-            path.unlink(missing_ok=True)
             raise FileNotFoundError(token)
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -910,6 +921,22 @@ def _load_preview(token, space, profile):
     if record.get("space") != space or record.get("profile") != profile["id"]:
         raise ApiError(400, "That preview is for another collection or person; upload the file again.")
     return path, record
+
+
+def _discard_applied_preview(token, space, profile):
+    # A preview replacing this one may be in progress. The old token's reviewed
+    # collection and repeat evidence already prevent a second write.
+    if not _preview_lock.acquire(blocking=False):
+        return
+    try:
+        path, _ = _load_preview(token, space, profile)
+        path.unlink(missing_ok=True)
+    except ApiError:
+        pass
+    except OSError:
+        common._log("A saved collection import preview could not be removed.")
+    finally:
+        _preview_lock.release()
 
 
 def _selected_import(record, value):
@@ -961,7 +988,10 @@ def import_apply(body):
     _keys(data, ("profile", "token", "sha256"), ("space", "skip_problems", "skip_groups"))
     sha = _request_sha(data["sha256"])
     skip = common._flag(data, "skip_problems")
-    preview_path, record = _load_preview(data["token"], space, profile)
+    token = data["token"]
+    _, record = _load_preview(token, space, profile)
+    if record.get("sha256") != sha:
+        raise ApiError(409, "Review the file again against the current collection before importing.", repreview_required=True)
     problems = record["problems"]
     if "skip_groups" in data:
         if "skip_problems" in data:
@@ -975,7 +1005,7 @@ def import_apply(body):
             raise ApiError(400, "There's nothing to import after leaving out those source sets.")
         raise ApiError(400, "There's nothing to import: every row has a problem or is an ordinary basic land.")
     answer = merge_upload(space, profile, sha, record, filing=True)
-    preview_path.unlink(missing_ok=True)
+    _discard_applied_preview(token, space, profile)
     return answer
 
 
@@ -1003,10 +1033,14 @@ def merge_upload(space, profile, sha, record, message=None, filing=False):
     counts = summary.counts
     shown = _rows_json(rows)
     with inventory.pinned(result) if filing else contextlib.nullcontext():
-        answer = {"ok": True, "sha256": now, "rows": shown, **_extras(space, shown),
+        answer = {"ok": True, "sha256": now, "rows": shown,
                   "added": {"rows": counts["added_rows"], "cards": counts["cards"]}, "skipped": len(problems),
                   "raw": summary.extra["raw"][0],
                   **({"excluded_groups": record["excluded_groups"]} if "excluded_groups" in record else {})}
+        try:
+            answer.update(_extras(space, shown))
+        except Exception:       # optional metadata must never hide a committed import
+            common._log("Saved collection import details could not be calculated.")
         if filing:
             facts = summary.extra.get("added_printings")
             try:

@@ -91,7 +91,10 @@ def _checked(row, set_name, problem=None):
     elif row["notes"].startswith(owner.FORMULA_STARTS):
         problem = "the notes start with = + - or @, which a spreadsheet would run as a formula"
     else:
-        row["quantity"] = str(int(row["quantity"]))
+        quantity = int(row["quantity"])
+        row["quantity"] = str(quantity)
+        if copy_notes.counts_exceed_quantity(row, quantity):
+            problem = "The notes count more copies than this row contains."
     for key in ("condition", "language", "notes"):
         limit = owner.MAX_TEXT[key]
         if key == "notes":
@@ -110,7 +113,8 @@ def _source_rows(text, fmt, reader, line_offset=0):
     for raw in reader:
         line = reader.line_num + line_offset
         values = {_norm(k): (v or "").strip() for k, v in raw.items() if k is not None}
-        if not any(values.values()):
+        extra_cells = any(value.strip() for value in raw.get(None, ()))
+        if not any(values.values()) and not extra_cells:
             continue
         if len(out) >= owner.MAX_IMPORT_ROWS:
             raise _too_many_rows()
@@ -138,6 +142,8 @@ def _source_rows(text, fmt, reader, line_offset=0):
                    "condition": _condition(get("condition"), fmt), "language": _language(get("language")),
                    "notes": ""}
             set_name = get("edition") if fmt == "deckbox" else None
+        if extra_cells:
+            problem = "This row has more values than the CSV has columns."
         row, problem = _checked(row, set_name, problem)
         if problem is None:
             marks, problem = copy_notes.source_flags(values, fmt, row["quantity"])
@@ -168,9 +174,7 @@ def _text_rows(text):
 
 
 def _looks_text(text):
-    first = next((line.strip() for line in text.splitlines() if line.strip() and not line.lstrip().startswith("#")
-                  and line.strip() not in decks.SECTIONS), "")
-    return re.match(r"\d+x?[ \t]+\S", first) is not None
+    return any(re.match(r"\d+x?[ \t]+\S", line.strip()) for line in text.splitlines())
 
 
 def _read_source(text):
@@ -183,17 +187,26 @@ def _read_source(text):
         csv_text = "".join(lines[offset:])
         choices = [directive[4:]] if offset else [",", "\t", ";"]
         fmt = None
+        header_error = None
         for separator in choices:
             reader = csv.DictReader(io.StringIO(csv_text, newline=""), delimiter=separator, strict=True)
-            headers = reader.fieldnames or []
+            try:
+                headers = reader.fieldnames or []
+            except csv.Error as error:
+                # A quoted header may fail with the wrong delimiter. Only its matching
+                # delimiter should determine whether the rows are valid CSV.
+                header_error = header_error or error
+                continue
             fmt = detect(headers)
             if fmt is not None:
                 break
         if fmt is None:
-            if _looks_text(text):
+            if not offset and _looks_text(text):
                 return "text", _text_rows(text)
+            if header_error is not None:
+                raise header_error
             raise ApiError(400, "That file isn't a known layout. Accepted: " + ACCEPTED + ".")
-        if fmt in vendors.FORMATS and len({_norm(header) for header in headers}) != len(headers):
+        if len({_norm(header) for header in headers}) != len(headers):
             raise ApiError(400, "The CSV needs unique column names. Accepted: " + ACCEPTED + ".")
         source = _source_rows(text, fmt, reader, line_offset=offset)
     except csv.Error as e:

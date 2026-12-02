@@ -78,10 +78,31 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           same(colImportGroupPlan(p).adds, {rows: 3, cards: 6});
         """)
 
+    def test_headerless_text_review_includes_the_first_physical_line(self):
+        self.run_js("""
+          const preview = groupedPreview('text-preview');
+          const row = {...preview.source_rows[0], line: 1};
+          preview.format = 'text';
+          preview.groups = [{...preview.groups[0], rows: 1, lines: [1], valid_rows: 1, valid_cards: 2,
+            problem_rows: 0, dropped_basics: 0}];
+          preview.source_rows = [row];
+          preview.rows = [{...row.row, line: 1, problem: null}];
+          preview.problems = [];
+          preview.adds = {rows: 1, cards: 2};
+          preview.dropped_basics = 0;
+          const {ctx} = await openGrouped(preview);
+          assert(importAction(ctx), 'A valid headerless upload should reach Import');
+          assert(!importAction(ctx).disabled);
+          const line = ctx.groupReview.outcome.querySelector('tbody').children[0].children[0];
+          assert.equal(line.textContent, '1');
+          same(colImportGroupRequest(ctx), {ids: []});
+        """)
+
     def test_incomplete_or_inconsistent_group_metadata_blocks_instead_of_legacy_fallback(self):
         self.run_js("""
           const changes = [p => delete p.source_rows, p => { p.groups = null; },
             p => p.groups.push({...p.groups[0]}), p => { p.source_rows[0].group = 'g99'; },
+            p => { p.source_rows[0].line = 1; p.groups[0].lines[0] = 1; },
             p => { p.source_rows[0].row.quantity = 'not a quantity'; },
             p => { p.source_rows[1].line = p.source_rows[0].line; },
             p => { p.groups[0].valid_cards = 99; }, p => { p.source_rows[0].problem = 42; }];
@@ -114,6 +135,20 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           assert(!importAction(ctx) || importAction(ctx).disabled);
         """)
 
+    def test_same_label_source_groups_identify_their_first_source_lines(self):
+        self.run_js("""
+          const preview = groupedPreview();
+          preview.source_rows = preview.source_rows.slice(0, 2);
+          preview.groups = preview.groups.slice(0, 2).map((group, index) => ({ ...group, label: 'FDN',
+            rows: 1, lines: [index + 2], problem_rows: 0, valid_rows: 1, valid_cards: index + 2, dropped_basics: 0 }));
+          const {ctx} = await openGrouped(preview);
+          assert.match(groupCheck(ctx, 'g1').parentNode.textContent, /first source line 2/);
+          assert.match(groupCheck(ctx, 'g2').parentNode.textContent, /first source line 3/);
+          chooseGroup(ctx, 'g1');
+          same(colImportGroupRequest(ctx).ids, ['g1']);
+          assert.match(importAction(ctx).textContent, /3 cards/);
+        """)
+
     def test_exclusion_review_lists_valid_problem_and_basic_rows_without_losing_control_focus(self):
         self.run_js("""
           const {ctx} = await openGrouped(); const controls = [...ctx.sheet.dialog.querySelectorAll('.col-import-group-check')];
@@ -136,19 +171,44 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           assert.equal(retained[2].textContent, '3');
         """)
 
+    def test_group_changes_update_a_live_status_and_keep_the_exclusion_review_open(self):
+        self.run_js("""
+          const {ctx} = await openGrouped();
+          const status = ctx.area.querySelector('[role=status]');
+          chooseGroup(ctx, 'g1');
+          assert(ctx.area.querySelector('[role=status]') === status, 'Assistive updates need the same status node');
+          assert.match(status.textContent, /4 cards to add/);
+          assert.match(status.textContent, /1 remaining problem row/);
+          const open = ctx.area.querySelector('.col-import-excluded');
+          open.setAttribute('open', '');
+          const table = ctx.area.querySelector('.col-import-table');
+          table.scrollTop = 40;
+          chooseGroup(ctx, 'g3');
+          assert.match(status.textContent, /4 cards to add/);
+          assert(!status.textContent.includes('remaining problem row'));
+          assert.equal(ctx.area.querySelector('.col-import-excluded').getAttribute('open'), '');
+          assert.equal(ctx.area.querySelector('.col-import-table').scrollTop, 40);
+        """)
+
     def test_busy_import_freezes_native_choices_and_sends_the_reviewed_group_snapshot(self):
         self.run_js("""
-          const {ctx, cv} = await openGrouped(); readyGroups(ctx); cv.rows = null; cv.sha256 = null;
-          let receiveRows; api = () => new Promise(resolve => receiveRows = resolve);
-          const calls = []; route = () => {}; apiWrite = async (path, body) => { calls.push({path, body}); return imported(); };
+          const {ctx, cv, preview} = await openGrouped(); readyGroups(ctx); cv.rows = null; cv.sha256 = 'unreviewed-sha';
+          let confirm;
+          const calls = []; route = () => {}; api = () => assert.fail('Save should use the reviewed SHA without another read');
+          apiWrite = (path, body) => {
+            calls.push({path, body});
+            return new Promise(resolve => { confirm = resolve; });
+          };
           const pending = applyImport(ctx, true); await flush();
+          assert.equal(calls.length, 1);
           assert(ctx.input.disabled); assert(ctx.sheet.dialog.querySelectorAll('.col-import-group-check').every(node => node.disabled));
+          ctx.sheet.dismiss(); assert(!ctx.sheet.closed);
           chooseGroup(ctx, 'g1', false); chooseGroup(ctx, 'g2', true);
           assert(groupCheck(ctx, 'g1').checked); assert(!groupCheck(ctx, 'g2').checked);
-          receiveRows({sha256: 'latest', rows: [original]}); await pending;
-          assert.equal(calls.length, 1); same(calls[0].body.skip_groups, ['g1', 'g3']);
-          assert.equal(calls[0].body.skip_problems, undefined); assert.equal(calls[0].body.token, 'reviewed-groups');
-          assert.equal(calls[0].body.sha256, 'latest');
+          await applyImport(ctx, true); assert.equal(calls.length, 1);
+          same(calls, [{path: '/api/collection/import/apply', body: {space: 'home', token: preview.token,
+            sha256: preview.sha256, skip_groups: ['g1', 'g3']}}]);
+          confirm(imported()); await pending;
         """)
 
     def test_new_file_or_preview_clears_choices_and_stale_controls_cannot_change_new_review(self):
@@ -178,23 +238,32 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           }
         """)
 
-    def test_late_rows_after_context_or_permission_change_do_not_apply(self):
+    def test_late_import_conflict_cannot_replace_review_after_context_or_permission_change(self):
         self.run_js("""
           for (const change of ['profile', 'route', 'preview', 'closed', 'editable', 'space-right']) {
-            const {ctx, cv} = await openGrouped(); readyGroups(ctx); cv.rows = null; cv.sha256 = null;
-            let release; api = () => new Promise(resolve => release = resolve); let writes = 0;
-            apiWrite = async () => { writes++; return imported(); };
-            const pending = applyImport(ctx, false); await flush(); const originalPreview = ctx.preview;
+            const {ctx, cv} = await openGrouped(); readyGroups(ctx); const retained = importAction(ctx);
+            let reject, writes = 0;
+            apiWrite = () => { writes++; return new Promise((resolve, failed) => { reject = failed; }); };
+            const pending = applyImport(ctx, false); await flush();
+            assert.equal(writes, 1);
             if (change === 'profile') state.profile = PROFILES[2];
             if (change === 'route') { colCloseSheets(); location.hash = '#/wishlist'; }
-            if (change === 'preview') { ctx.preview = groupedPreview('different-token'); ctx.seq++; }
+            if (change === 'preview') {
+              ctx.preview = groupedPreview('different-token'); ctx.seq++;
+              drawImportPreview(ctx);
+            }
             if (change === 'closed') ctx.sheet.close();
             if (change === 'editable') cv.editable = false;
             if (change === 'space-right') state.may = {...state.may, spaces: []};
-            release({sha256: 's3', rows: [original]}); await pending;
-            assert.equal(writes, 0, change);
+            const reviewedAfterChange = ctx.preview;
+            const textAfterChange = ctx.area.textContent;
+            reject(new ApiError(409, 'Old inventory conflict', {sha256: 's3'})); await pending;
+            retained.fire('click'); await flush();
+            assert.equal(writes, 1, change);
+            assert(ctx.preview === reviewedAfterChange, change);
+            assert.equal(ctx.area.textContent, textAfterChange, change);
+            assert(!ctx.message.textContent.includes('Old inventory conflict'), change);
             if (!ctx.sheet.closed) ctx.sheet.close();
-            assert.equal(originalPreview.token, 'reviewed-groups');
           }
         """)
 
@@ -213,17 +282,30 @@ class CollectionImportGroupsUiTests(unittest.TestCase):
           readyGroups(ctx); await applyImport(ctx, false); assert.equal(applies, 2);
         """)
 
-    def test_collection_sha_retry_keeps_reviewed_group_selection(self):
+    def test_collection_sha_conflict_requires_a_fresh_preview_and_explicit_exclusions(self):
         self.run_js("""
-          const {ctx} = await openGrouped(); readyGroups(ctx); const calls = []; route = () => {};
+          const {ctx, preview} = await openGrouped(); readyGroups(ctx);
+          ctx.source = {filename: 'same.csv', text: 'unchanged source'};
+          const applies = []; let previews = 0; route = () => {};
           apiWrite = async (path, body) => {
-            calls.push(body); if (calls.length === 1) throw new ApiError(409, 'Collection changed', {sha256: 's9', rows: [original]});
+            if (path.endsWith('/preview')) {
+              previews++;
+              assert.equal(body.text, 'unchanged source');
+              return {...groupedPreview('inventory-fresh-token'), sha256: 's9'};
+            }
+            applies.push(body);
+            if (applies.length === 1) throw new ApiError(409, 'Collection changed', {sha256: 's9'});
             return imported();
           };
-          await applyImport(ctx, false); assert(!ctx.sheet.closed); same([...ctx.groupReview.ids], ['g1', 'g3']);
-          button(ctx.sheet.dialog, 'Import into the latest list').click(); await flush();
-          assert.equal(calls.length, 2); same(calls[0].skip_groups, ['g1', 'g3']); same(calls[1].skip_groups, ['g1', 'g3']);
-          assert.equal(calls[1].sha256, 's9'); assert.equal(calls[1].skip_problems, undefined);
+          await applyImport(ctx, false);
+          assert(!ctx.sheet.closed); assert(!ctx.preview); assert(!ctx.groupReview); assert(!importAction(ctx));
+          assert.equal(applies.length, 1); assert.equal(applies[0].sha256, preview.sha256);
+          button(ctx.sheet.dialog, 'Preview again').click(); await flush();
+          assert.equal(previews, 1); assert.equal(applies.length, 1); assert.equal(ctx.groupReview.ids.size, 0);
+          assert(importAction(ctx).disabled);
+          readyGroups(ctx); await applyImport(ctx, false);
+          assert.equal(applies.length, 2);
+          same(applies[1], {space: 'home', sha256: 's9', token: 'inventory-fresh-token', skip_groups: ['g1', 'g3']});
         """)
 
     def test_legacy_flat_preview_keeps_existing_explicit_skip_problems_request(self):
