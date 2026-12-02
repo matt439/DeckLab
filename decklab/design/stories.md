@@ -3012,6 +3012,7 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
 - Given an ordinary built deck in my collection, when I choose **Review box**, then I can immediately count every recorded card by section. **Count by hand** in Pack decks also offers the picture checklist.
+- Given I scan a deck box, when I finish each section, then I can carry its count into **Review box**. Review identifies cards in the wrong section as well as missing and extra copies. After I fix the physical box, I can confirm a matching check. I can also preview and save a correction to the recorded contents.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
 - Given a deck not checked for a long time, when the library is shown, then it can be filtered to decks due for a check.
@@ -3039,6 +3040,8 @@ Now (2026-11-05, Matt's request): the box check is a wide sheet on a desktop, an
 - `decklab/tests/test_box_check_printings_api.py`, `test_box_check_printings_ui.py`: offers only for several printings, one save with the date, kept and cleared records, refusals, review, locking and receipt checks
 
 Since 1 December 2026, home and personal collectors can hand-check an ordinary built deck in their own collection, record its date and printings, and preview a correction to its physical contents. The public collection switch grants no box-check write access. Product box checks and household-device acceptance are still open.
+
+On 2 December 2026, section scans gained the same reviewed save path. Fixture coverage exercises a card in the wrong section, the two save outcomes and the refusal to carry over a scan with skipped photos. [Box scan guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 <a id="e7-s22"></a>
 
@@ -3261,7 +3264,7 @@ Evidence:
 
 The bulk scanning slice (2026-11-20) adds live camera capture and selectable grid slots to Collection, plus elapsed-time reporting through the completed import. Individual photos and manual entry still use the same review flow. [Guide](../README.md#scan-a-stack-or-binder-page) · [Live capture](../web/collection-scan-live.js) · [Grid capture](../web/collection-scan-grid.js) · [Import timing tests](../tests/test_collection_scan_rate_ui.py)
 
-The scan audit (2026-11-22) compares physical counts in the viewer's own space. A built deck uses its saved physical card names across all sections and shows a temporary comparison. A storage section uses loose copies by set, collector number and finish, with hand counts for printed tokens. The report names missing and extra cards and flags skipped photos. Correct the observations in the open sheet. A complete storage scan can save the same dated audit as a hand count (`E8-S28`). [Scan audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
+The scan audit compares physical counts in the viewer's own space. A built deck checks cards by name in each section and carries the count into the saved box check (`E7-S21`). A storage section uses loose copies by set, collector number and finish, with hand counts for printed tokens. The report names missing and extra cards and flags skipped photos. Correct the observations in the open sheet. A complete storage scan can save the same dated audit as a hand count (`E8-S28`). [Scan audit guide](../README.md#scan-to-audit-a-deck-or-storage-section)
 
 Gap: Real phone and webcam capture, printed card and token photos, reflection through sleeves and binder pockets, and end-to-end physical throughput await a hands-on check.
 

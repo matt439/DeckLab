@@ -4,9 +4,9 @@
 const BOX_CHECK_SECTIONS = ["Commander", "Companion", "Deck", "Sideboard"];
 let pausedBoxCheck = null;
 
-function boxCheckAddress(id, focused = false) {
+function boxCheckAddress(id, focused = false, scan = false) {
   const encoded = encodeURIComponent(id);
-  return focused === true ? `#/box-review?id=${encoded}` : `#/assembly?deck=${encoded}&version=target`;
+  return focused === true ? `#/box-review?id=${encoded}${scan ? "&scan=1" : ""}` : `#/assembly?deck=${encoded}&version=target`;
 }
 
 /** This route reviews one box independently of the packing checklist. */
@@ -33,7 +33,7 @@ function showBoxReview(id, token) {
       selected: [{ id, version: "target" }] };
     const body = el("div"), foot = el("div", { class: "actions box-check-actions" });
     root.append(body, foot);
-    packReviewBoxCheck(view, deck, { body, foot, close: () => { location.hash = deckBack[0]; },
+    packReviewBoxCheck(view, deck, { body, foot, scan: parseHash().params.get("scan") === "1", close: () => { location.hash = deckBack[0]; },
       reload: () => { window.scrollTo(0, 0); showBoxReview(id, token); } });
   }, { title: "Couldn't load the box", back });
 }
@@ -106,6 +106,38 @@ function packBoxRowWords(row) {
   return (row.name || "Unnamed physical placeholder") + (row.kind === "marker" ? " (marked for " + row.for + ")" : "");
 }
 
+function boxCheckSectionLabel(section) {
+  return section === "Deck" ? "Main deck" : section;
+}
+
+/** Count physical placeholders explicitly, so a scanned card is never assigned a stand-in role by name. */
+function startBoxSectionScan(section, rows, { space, scan, current, useCount, maxExtras }) {
+  const label = boxCheckSectionLabel(section);
+  const auditRows = rows.map(({ index, physical }) => physical.kind === "marker"
+    ? { key: String(index), name: packBoxRowWords(physical), manual: true, quantity: physical.quantity }
+    : { name: physical.name, quantity: physical.quantity });
+  return startCardAudit({ title: `Scan ${label}`, space, mode: "deck", scan, rows: auditRows, current,
+    instructions: `Count only ${label.toLowerCase()} cards. Set tokens aside. Use card names and quantities.`
+      + (auditRows.some(row => row.manual) ? " Enter counts for marked physical placeholders below, separately from the scanned cards." : ""),
+    persistence: "Use this count to carry the findings into Review box.",
+    review({ scanned, manualCounts, skipped }, capture) {
+      if (skipped) return { message: "Restart this section to include skipped photos, or enter its counts in Review box." };
+      const counts = new Map(scanned.map(row => [row.canonical_name || row.name, row.quantity]));
+      const markers = new Map(manualCounts.map(([row, quantity]) => [row.key, quantity]));
+      const quantities = rows.map(({ index, physical }) => {
+        if (physical.kind === "marker") return markers.get(String(index));
+        const quantity = counts.get(physical.name) || 0;
+        counts.delete(physical.name);
+        return quantity;
+      });
+      const extra = [...counts].map(([name, quantity]) => ({ section, name, quantity }));
+      if (extra.length > maxExtras || quantities.some(quantity => !Number.isInteger(quantity) || quantity > 9999)
+          || extra.some(row => row.quantity > 9999)) return { message: "These counts exceed what a box check can record. Review the quantities and extras." };
+      return { label: "Use this count", save: () => boxCollectionAfterSheet(capture.sheet, current, () => useCount(quantities, extra)) };
+    },
+  });
+}
+
 /** Each deficit/excess belongs to its original physical row; explicit extras never net against it. */
 function packBoxDifferences(expected, rows, extras) {
   const missing = [], extra = [];
@@ -147,6 +179,7 @@ function packReviewBoxCheck(view, deck, page = null) {
   const printingOffers = boxCheckPrintingOffers(evidence?.meta), printingControls = [], printingInputs = [], printingShown = new Set();
   const draft = packBoxCheckDraftFor(deck);
   const returning = packBoxCheckCanResume(deck, evidence) ? pausedBoxCheck : null;
+  const scannedSections = new Set(returning?.scannedSections || []);
   if (draft) pausedBoxCheck = null;
   let leavingForRepair = false, editorReading = false, sourceSha = evidence?.meta.expect;
   let stage = "edit", pending = false, saved = false, repaired = false, needsRefresh = false, refreshed = false, review = null;
@@ -170,8 +203,13 @@ function packReviewBoxCheck(view, deck, page = null) {
     && event?.currentTarget?.isConnected && part.contains(event.currentTarget);
   const error = el("p", { class: "form-error", role: "alert", tabindex: "-1" });
   const editing = el("div"), reviewing = el("div", { hidden: true }), editorChoices = el("div", { class: "box-editor-choices" });
+  const scanControls = evidence?.meta.editable && evidence.meta.scan && page ? el("details", { open: page.scan === true },
+    el("summary", { text: "Scan box by section" }),
+    el("p", { class: "sub", text: "Scan the sections with cards, including any unrecorded sideboard or companion. Review and use each count to fill the rows below." })) : null;
   const guidance = page ? el("div", { class: "box-check-guidance" },
-    el("p", { text: "Compare your box with its recorded contents. Tick a card if you find every copy. Enter a count if it differs, or 0 if the card is missing." }),
+    el("p", { text: page.scan && scanControls
+      ? "Scan the box to find missing, extra or misplaced cards. You can also enter or correct counts below."
+      : "Compare your box with its recorded contents. Tick a card if you find every copy. Enter a count if it differs, or 0 if the card is missing." }),
     draft && !returning ? el("p", { class: "box box-info", text: "The box changed since your saved count. Start a fresh count below." }) : null,
     evidence?.meta.provisional ? el("p", { class: "sub", text: "These contents were estimated from an older deck list. A matching count confirms what’s in the box." }) : null)
     : el("div", {}, el("p", { text: "Count the cards and physical placeholders in the box, then review any differences against the packed record." }),
@@ -180,6 +218,7 @@ function packReviewBoxCheck(view, deck, page = null) {
     el("p", { class: "sub", hidden: !Object.keys(printingOffers).length, text: "Where you own multiple printings, choose which you found in the box to record them with the date." }),
     el("p", { class: "sub", text: "Every count starts unreviewed. Tick a tile to fill its full recorded quantity, or enter a whole count. Use 0 when none were found." }));
   ctx.sheet.body.append(guidance, editing, reviewing, error);
+  if (scanControls) editing.append(scanControls);
   function local(input, valid = () => true) {
     acceptedValues.set(input, input.value);
     const changed = () => {
@@ -229,7 +268,7 @@ function packReviewBoxCheck(view, deck, page = null) {
   function keepCount() {
     pausedBoxCheck = { deckId: deck.id, expect: sourceSha, recipe: evidence.meta.recipe_sha256,
       resumeKey: evidence.meta.resume_key, profile: state.profile, editable: evidence.meta.editable, rows: review.rows, extras: review.extras,
-      printingOffers: JSON.stringify(printingOffers), printingValues: printingInputs.map(input => input.value) };
+      printingOffers: JSON.stringify(printingOffers), printingValues: printingInputs.map(input => input.value), scannedSections: [...scannedSections] };
   }
   function leaveForRepair(go) {
     leavingForRepair = true; lock();
@@ -246,19 +285,24 @@ function packReviewBoxCheck(view, deck, page = null) {
   function differences() {
     const changed = Boolean(review.missing.length || review.extra.length);
     const canCorrect = evidence.meta.editable && changed;
+    const scanFixes = changed && scannedSections.size > 0;
     add(clear(reviewing), [el(page ? "h2" : "h3", { text: "Review differences", tabindex: "-1" }),
       el("p", { text: page && !changed ? `All ${review.expected_cards} recorded cards matched.` :
         plural(review.expected_cards, "recorded physical card") + "; " + plural(review.found_cards, "card") + " found, including extras." }),
-      el("p", { class: "sub", text: evidence.meta.provisional && !canCorrect
+      el("p", { class: "sub", text: scanFixes
+        ? "Look for missing cards in storage or other boxes. Put back missing copies, remove extras, and move misplaced cards to their recorded sections. Then choose Physical box fixed — save check."
+        : evidence.meta.provisional && !canCorrect
         ? "Confirm box contents saves the matching physical record, today's date and any printings you chose."
         : "Save check date records today's check and any printings you chose." }),
       canCorrect ? el("p", { class: "sub",
-        text: "Correct the recorded box reviews a separate change to the packed contents and their reservations." }) : null]);
+        text: scanFixes ? "To keep the box as counted, choose Correct the recorded box to review the changes to its contents and reservations."
+          : "Correct the recorded box reviews a separate change to the packed contents and their reservations." }) : null]);
     const printingSummary = boxCheckPrintingSummary(review.printings);
     if (printingSummary) reviewing.append(printingSummary);
     if (printingSummary && canCorrect) reviewing.append(el("p", { class: "sub",
       text: "Correct the recorded box doesn't save printing choices: check the box again after correcting it, or use the deck page's Printings in box…." }));
-    if (!page || changed) reviewing.append(el("p", { class: "sub", text: "Recount and check storage or other boxes first. Review collection copies to verify the total you own. Review a deck list if your intended list needs a change. You can resume this count here after either review." }));
+    if (!page || changed) reviewing.append(el("p", { class: "sub", text: (scanFixes ? "" : "Recount and check storage or other boxes first. ")
+      + "Review collection copies to verify the total you own. Review a deck list if your intended list needs a change. You can resume this count here after either review." }));
     repairButtons.length = 0;
     for (const [key, label] of [["missing", "Missing"], ["extra", "Extra"]]) {
       if (page && !review[key].length) continue;
@@ -307,13 +351,15 @@ function packReviewBoxCheck(view, deck, page = null) {
   }
   function actions() {
     lock();
+    const scannedDifference = scannedSections.size > 0 && review && (review.missing.length || review.extra.length);
     sheetActions(ctx.sheet, [saved ? { text: "Done", kind: "primary", onclick: event => { if (here() && event.currentTarget.isConnected) ctx.sheet.close(); } }
       : needsRefresh ? { text: page ? "Reload box" : "Reload plan", kind: "primary", onclick: event => {
         if (here() && !pending && event.currentTarget.isConnected) (page?.reload || ctx.sheet.close)();
       } } : evidence && stage === "review" ? { text: pending ? "Saving check date."
-        : evidence.meta.provisional && !review.missing.length && !review.extra.length ? "Confirm box contents" : "Save check date", kind: "primary",
-        disabled: pending || editorReading || !evidence.meta.editable, onclick: save }
-        : evidence ? { text: "Review differences", kind: "primary", disabled: pending || !snapshot(), onclick: event => {
+        : scannedDifference ? "Physical box fixed — save check"
+          : evidence.meta.provisional && !review.missing.length && !review.extra.length ? "Confirm box contents" : "Save check date", kind: "primary",
+        disabled: pending || editorReading || !evidence.meta.editable, onclick: scannedDifference ? savePhysicalFixes : save }
+        : evidence ? { text: scannedSections.size ? "Review scan findings" : "Review differences", kind: "primary", disabled: pending || !snapshot(), onclick: event => {
           if (!actionable(event, ctx.sheet.foot) || stage !== "edit") return;
           review = snapshot(); if (!review) return;
           stage = "review"; guidance.hidden = true; editing.hidden = true; reviewing.hidden = false; differences(); error.textContent = ""; actions();
@@ -353,6 +399,39 @@ function packReviewBoxCheck(view, deck, page = null) {
       } }));
     extras.push(row); extraFields.append(row.node);
     return row;
+  }
+  function setCount(row, value) {
+    row.input.value = String(value);
+    acceptedValues.set(row.input, row.input.value);
+  }
+  function clearExtras(section) {
+    for (let index = extras.length - 1; index >= 0; index--) {
+      const row = extras[index];
+      if (section === undefined || row.section.value === section) {
+        row.node.remove(); extras.splice(index, 1);
+      }
+    }
+  }
+  function addSectionScans() {
+    const buttons = BOX_CHECK_SECTIONS.map(section => {
+      const label = boxCheckSectionLabel(section), sectionRows = expected.filter(row => row.section === section);
+      const carried = el("span", { class: "sub", text: scannedSections.has(section) ? " Count carried over" : "" });
+      const button = el("button", { type: "button", class: "btn", text: `Scan ${label}`, onclick: event => {
+        if (!actionable(event) || stage !== "edit") return;
+        const active = () => current() && stage === "edit" && !pending && !needsRefresh && button.isConnected;
+        startBoxSectionScan(section, sectionRows, { space: deckSpaceOf(deck.id), scan: evidence.meta.scan, current: active,
+          maxExtras: 200 - extras.filter(row => row.section.value !== section).length,
+          useCount(quantities, extra) {
+            sectionRows.forEach((row, index) => setCount(row, quantities[index]));
+            clearExtras(section); extra.forEach(appendExtra);
+            scannedSections.add(section); carried.textContent = " Count carried over";
+            error.textContent = ""; syncTicks(); actions(); button.focus();
+          } });
+      } });
+      controls.push(button);
+      return el("div", {}, button, carried);
+    });
+    scanControls.append(el("div", { class: "actions" }, buttons));
   }
   let extraFields;
   if (!evidence) {
@@ -402,6 +481,7 @@ function packReviewBoxCheck(view, deck, page = null) {
     editing.append(el("section", {}, el(page ? "h2" : "h3", { text: "Extra cards found" }),
       el("p", { class: "sub", text: page ? "Add cards you found that aren’t on the box record." : "Use the exact canonical card name; the server checks it before saving. Extras stay separate from missing recorded rows." }),
       extraFields, el("button", { type: "button", class: "btn", text: "Add extra card", onclick: addExtra })));
+    if (scanControls) addSectionScans();
     if (!evidence.meta.editable) editing.append(el("p", { class: "sub", text: evidence.meta.why_not || "You cannot save a check date for this deck." }));
     if (page && evidence.meta.checked_on) editing.append(boxCheckDateNote({ box_checked_on: evidence.meta.checked_on }));
   }
@@ -418,6 +498,13 @@ function packReviewBoxCheck(view, deck, page = null) {
     };
     if (!entry || entry.fromHistory || history.state?.sheet !== entry.token) landed();
     else { window.addEventListener("popstate", landed); window.addEventListener("hashchange", stop); }
+  }
+  function savePhysicalFixes(event) {
+    if (!actionable(event, ctx.sheet.foot) || stage !== "review" || JSON.stringify(snapshot()) !== JSON.stringify(review)) return;
+    expected.forEach(row => setCount(row, row.physical.quantity));
+    clearExtras(); syncTicks();
+    review = snapshot(); differences();
+    return save(event);
   }
   async function save(event) {
     if (!actionable(event, ctx.sheet.foot) || editorReading || stage !== "review" || !evidence.meta.editable || !review
@@ -466,10 +553,7 @@ function packReviewBoxCheck(view, deck, page = null) {
     }
   }
   if (returning) {
-    expected.forEach((row, index) => {
-      row.input.value = String(returning.rows[index].quantity);
-      acceptedValues.set(row.input, row.input.value);
-    });
+    expected.forEach((row, index) => setCount(row, returning.rows[index].quantity));
     returning.extras.forEach(appendExtra);
     if (returning.printingOffers === JSON.stringify(printingOffers)) printingInputs.forEach((input, index) => {
       input.value = returning.printingValues[index];

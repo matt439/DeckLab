@@ -211,11 +211,31 @@ async function reviewBuiltBox(review, result, deckId, packingSelections) {
     assert.deepEqual([saved.missing, saved.extra], [[], []]);
     await box.getByRole('button', {name: 'Done', exact: true}).click();
     await entry.waitFor();
+
+    await cards.getByRole('link', {name: 'Scan for differences', exact: true}).click();
+    await page.waitForURL(url => url.hash === '#/box-review?id=' + encodeURIComponent(deckId) + '&scan=1');
+    await box.getByRole('button', {name: 'Scan Main deck', exact: true}).click();
+    const scan = page.locator('dialog[open]');
+    await scan.getByRole('button', {name: 'Finish audit', exact: true}).click();
+    await scan.getByRole('heading', {name: 'Missing (1)', exact: true}).waitFor();
+    await scan.getByRole('button', {name: 'Use this count', exact: true}).click();
+    await scan.waitFor({state: 'hidden'});
+    const findings = box.getByRole('button', {name: 'Review scan findings', exact: true});
+    await findings.waitFor();
+    assert.equal(await found.inputValue(), '0');
+    await findings.click();
+    await box.getByRole('button', {name: 'Review collection copies: ' + CARD + ' (Deck, missing)'}).waitFor();
+    const fixed = await submitted(page, '/api/deck/box-check', () =>
+      box.getByRole('button', {name: 'Physical box fixed — save check', exact: true}).click());
+    assert.deepEqual([fixed.expected_cards, fixed.found_cards, fixed.missing, fixed.extra], [1, 1, [], []]);
+    await box.getByRole('button', {name: 'Done', exact: true}).click();
+    await entry.waitFor();
     assert.deepEqual(packingRequests, [], 'Box review must be independent of the saved packing checklist');
     const updatedDeck = await review.readFixture(context, '/api/deck?id=' + encodeURIComponent(deckId));
     assert.equal(updatedDeck.box_checked_on, saved.checked_on);
     assert.deepEqual(await review.readFixture(context, packingPath), original);
     result.reviewedBoxOnPhone = true;
+    result.reviewedScanFindingsOnPhone = true;
   } finally {
     await context.close();
   }

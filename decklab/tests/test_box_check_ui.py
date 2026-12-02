@@ -35,6 +35,48 @@ class BoxCheckUiTests(unittest.TestCase):
             named.value=name;named.fire('input');const input=extraInput(sheet,'Extra physical quantity');input.value=quantity;input.fire('input');
             const choice=sheet.body.querySelectorAll('select').at(-1);choice.value=section;choice.fire('change');return{named,input,choice};
           };
+          const openBoxScan=async()=>{
+            reset();state.may=null;
+            const physical=contents({sections:{Deck:[real('Recorded Elf',2),real('Forest',1,true)],
+              Sideboard:[real('Recorded Elf',1)]},card_count:4});
+            const data=boxPlan(physical,boxMeta({scan:{available:false}}));
+            load=(path,token,draw)=>{
+              assert.equal(path,'/api/assembly?deck=casual%2Fa&version=target');
+              assert.equal(token,routeToken);draw(data);
+            };
+            const oldApi=api;
+            api=async path=>{
+              const prefix='/api/printings?name=';
+              if(!path.startsWith(prefix))return oldApi(path);
+              return {name:decodeURIComponent(path.slice(prefix.length)),
+                printings:[{set:'fdn',collector_number:'1',finishes:['nonfoil']}]};
+            };
+            location.hash='#/box-review?id=casual%2Fa&scan=1';
+            showBoxReview('casual/a',routeToken);await settle();
+            return main.querySelector('.box-check-page');
+          };
+          const countScan=async(page,section,names)=>{
+            button(page,'Scan '+section).click();
+            const dialog=document.querySelectorAll('dialog[open]').at(-1);
+            const field=dialog.querySelector('input[placeholder]');
+            for(const name of names){
+              field.value=name;field.fire('input');button(dialog,'Find card').click();await settle();
+              button(dialog,name).click();
+            }
+            button(dialog,'Finish audit').click();
+            return dialog;
+          };
+          const scanMove=async(page,extras=[])=>{
+            const mainScan=await countScan(page,'Main deck',['Recorded Elf','Forest']);
+            assert(mainScan.textContent.includes('Missing (1)'));
+            button(mainScan,'Use this count').click();await settle();
+            const sideScan=await countScan(page,'Sideboard',['Recorded Elf','Recorded Elf',...extras]);
+            assert(sideScan.textContent.includes(`Extra (${1+extras.length})`));
+            button(sideScan,'Use this count').click();await settle();
+            button(page,'Review scan findings').click();
+            assert(page.textContent.includes('Deck: 1 x Recorded Elf'));
+            assert(page.textContent.includes('Sideboard: 1 x Recorded Elf'));
+          };
         ''' + scenario)
 
     def test_every_recorded_section_basic_and_installed_marker_starts_unreviewed(self):
@@ -98,6 +140,68 @@ class BoxCheckUiTests(unittest.TestCase):
           assert.equal(reads,1);
           assert(!main.querySelector('.box-check-page'));
           assert(main.textContent.includes('your own collection'));
+        ''')
+
+    def test_box_scan_finds_card_in_wrong_section_and_saves_only_once_physical_box_is_fixed(self):
+        self.run_js(r'''
+          const page=await openBoxScan(),calls=[];
+          apiWrite=async(path,body)=>{
+            calls.push([path,body]);return boxAnswer({expected_cards:4,found_cards:4});
+          };
+          await scanMove(page);
+          assert.equal(calls.length,0);
+          const fixed=button(page,'Physical box fixed — save check');
+          fixed.click();await settle();fixed.click();
+          same(calls,[['/api/deck/box-check',{id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
+            rows:[{section:'Deck',row:0,quantity:2},{section:'Deck',row:1,quantity:1},
+              {section:'Sideboard',row:0,quantity:1}],extras:[]}]]);
+          assert(page.textContent.includes('Last box check recorded: 2026-10-27'));
+          assert(button(page,'Done'));
+        ''')
+
+    def test_box_scan_can_keep_the_observed_sections_and_explicitly_correct_the_record(self):
+        self.run_js(r'''
+          const page=await openBoxScan(),calls=[];
+          apiWrite=async(path,body)=>{
+            calls.push([path,structuredClone(body)]);
+            const result={id:'casual/a',recipe_sha256:'d'.repeat(64),result_sha256:'e'.repeat(64),
+              freed:[],held:[],missing:[],extra:[]};
+            if(body.confirm)return{...result,saved:true,revision:2,sha256:'c'.repeat(64),checked_on:'2026-10-27'};
+            return {...result,preview:true,version:'owned',card_count:5,pool_unknown:false,
+              sections:{Deck:[real('Recorded Elf',1),real('Forest',1,true)],Sideboard:[real('Recorded Elf',2),real('Opt',1)]},
+              tokens:{recorded:false,cards:[],no_longer_made:[],newly_made:[]}};
+          };
+          await scanMove(page,['Opt']);
+          assert.equal(calls.length,0);
+          button(page,'Preview corrected box').click();await settle();
+          const payload={id:'casual/a',expect:'b'.repeat(64),recipe_sha256:'d'.repeat(64),
+            rows:[{section:'Deck',row:0,quantity:1},{section:'Deck',row:1,quantity:1},
+              {section:'Sideboard',row:0,quantity:2}],extras:[{section:'Sideboard',name:'Opt',quantity:1}]};
+          same(calls,[['/api/deck/box-repair',payload]]);
+          button(page,'Save corrected box').click();await settle();
+          same(calls[1],['/api/deck/box-repair',{...payload,confirm:true,result_sha256:'e'.repeat(64)}]);
+          assert(page.textContent.includes('The recorded box now matches this check'));
+          assert(button(page,'Done'));
+        ''')
+
+    def test_skipped_photo_cannot_supply_a_confirmable_box_count(self):
+        self.run_js(r'''
+          const page=await openBoxScan();
+          apiWrite=async()=>{throw Error('An incomplete scan must not write');};
+          let scan;
+          const start=startCardAudit;
+          globalThis.startCardAudit=target=>{scan=start(target);return scan;};
+          button(page,'Scan Main deck').click();
+          const dialog=scan.sheet.dialog;
+          drawScanResult(scan,{proposals:[],message:'Unreadable photo'});
+          button(dialog,'Skip this photo').click();
+          button(dialog,'Finish audit').click();
+          assert(dialog.textContent.includes('1 photo skipped'));
+          assert(!button(dialog,'Use this count'));
+          button(dialog,'Done').click();await settle();
+          const review=button(page,'Review scan findings');
+          assert(!review||review.disabled);
+          assert(!button(page,'Save check date'));
         ''')
 
     def test_paused_review_requires_same_physical_generation_and_uses_fresh_deck_hash(self):

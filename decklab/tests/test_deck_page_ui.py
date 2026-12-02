@@ -46,32 +46,23 @@ class DeckPageUiTests(unittest.TestCase):
                                 capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_scan_audit_uses_the_physical_list_and_stays_with_its_own_deck_and_viewer(self):
+    def test_scan_audit_opens_the_focused_review_for_an_editable_box(self):
         self.run_js(r"""
-          const data = makePage(), launched = [];
+          const data = makePage();
           data.summary.status = 'built';
+          data.assembled = {version: 'target', main_count: 12, sideboard_count: 0};
           data.scan_audit = {rows: [{name: 'Forest', quantity: 12}], scan: {available: true}};
-          globalThis.startCardAudit = options => launched.push(options);
           location.hash = '#/deck?id=casual%2Ftest&v=owned';
           drawDeck(data);
-          const item = buttonText(panel('cards'), 'Scan for differences');
-          assert(item.closest('.deck-assembly').textContent.includes('temporary comparison'));
-          item.click();
-          assert.equal(launched.length, 1);
-          const audit = launched[0];
-          same(audit.rows, data.scan_audit.rows); same(audit.scan, {available: true});
-          assert.equal(audit.mode, 'deck'); assert.equal(audit.space, 'home'); assert(audit.current());
-          location.hash = '#/deck?id=casual%2Fother';
-          assert(!audit.current()); item.click(); assert.equal(launched.length, 1);
-          location.hash = '#/deck?id=casual%2Ftest';
+          const scanLink = root => root.querySelectorAll('a').find(a => a.textContent === 'Scan for differences');
+          assert.equal(scanLink(panel('cards')).getAttribute('href'), '#/box-review?id=casual%2Ftest&scan=1');
           state.profile = {id: 'user2', space: 'user2'};
-          state.may = {see_inventory: ['user2']};
-          assert(!audit.current()); item.click(); assert.equal(launched.length, 1);
-          assert.equal(deckAssemblySection(data), null);
+          state.may = {see_inventory: ['home', 'user2'], spaces: ['user2']};
+          assert(!scanLink(deckAssemblySection(data)), 'Readers of another collection cannot scan its box');
           delete data.scan_audit;
           state.profile = state.profiles[0];
-          state.may = {see_inventory: ['home']};
-          assert(!buttonText(deckAssemblySection(data), 'Scan for differences'));
+          state.may = {see_inventory: ['home'], spaces: ['home']};
+          assert(!scanLink(deckAssemblySection(data)));
         """)
 
     def test_buying_link_selects_only_a_saved_deck_from_this_collection(self):

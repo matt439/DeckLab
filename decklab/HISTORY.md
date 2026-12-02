@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Resolve deck-box scan findings and save the check (2026-12-02, E7-S21)
+
+Open **Scan for differences** on a built deck and scan its physical sections separately. Each scan shows missing and extra cards and carries its count into **Review box**. If you put the cards right, **Physical box fixed — save check** records a matching check. If the counted contents are what you want to keep, preview and save **Correct the recorded box** to update the box and its reservations. [Box scan guide](README.md#scan-to-audit-a-deck-or-storage-section)
+
 ## Put the card list and physical box check first (2026-12-02)
 
 Opening a built deck shows its saved list first. **Review box** goes straight to counting the cards recorded in the box, including basic lands and the sideboard. Review differences before saving the check or correcting the recorded contents. Access collection counts through **More → Collection availability** and packing through **More → Pack or take apart**.
