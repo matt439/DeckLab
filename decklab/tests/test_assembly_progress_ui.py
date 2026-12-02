@@ -39,7 +39,7 @@ SETUP = """
     totals:{waiting:0,missing:0},tokens:[],token_plan:[],cards:{Alpha:alpha,Beta:beta},
     completion:{fingerprint,can_mark_built:false,reason:'Read only.',decks:[]}});
   const open = data => {
-    drawAssembly(data,routeToken,null,false,null,record(),true);
+    drawAssembly(data,routeToken,null,false,record(),true);
     return main.children.at(-1);
   };
   const tiles = root => root.querySelectorAll('.pack-tick');

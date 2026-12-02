@@ -79,6 +79,9 @@ run('assembly-counters', async review => {
       if(spec.takealong) {
         const section=page.locator('.pack-takealong');
         await section.waitFor({state:'visible'});
+        assert.equal(await section.getAttribute('open'),null);
+        assert.equal(await page.locator('.pack-counters').count(),0,'Counters only appear in the take-along list here');
+        await section.locator(':scope > summary').click();
         const ticks=section.locator('input[type=checkbox]');
         assert.equal(await ticks.count(),5);
         await ticks.first().check();
@@ -116,9 +119,12 @@ run('assembly-counters', async review => {
         result.status='captured';
         continue;
       }
-      const step=page.locator('.pack-deck').first().locator('.pack-step.is-optional').first();
-      if(await step.getAttribute('open')===null) await step.locator(':scope > summary').click();
-      const block=step.locator('.pack-counters');
+      const extras=page.locator('.pack-optional-extras');
+      await extras.waitFor({state:'visible'});
+      assert.equal(await extras.getAttribute('open'),null);
+      const block=extras.locator('.pack-counters');
+      assert.equal(await block.isVisible(),false);
+      await extras.locator(':scope > summary').click();
       await block.waitFor({state:'visible',timeout:10000});
       await page.evaluate(()=>document.fonts.ready);
       await block.evaluate(node=>scrollTo(0,Math.max(0,scrollY+node.getBoundingClientRect().top-90)));

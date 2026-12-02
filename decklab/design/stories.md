@@ -1739,7 +1739,7 @@ As Matt, building a deck on an iPad, I want Build decks to be easy to find and t
 - Given a card with several printings, then a drop-down on the tile and in the big view chooses one, its code and number first so a closed drop-down still tells them apart, with Split between printings for a mix.
 - Given two decks in a plan, when one picks a printing's copies, then the other is offered only what's left, so finishing them together is never refused over an optional record.
 - Given a deck's tokens, then they're pictures with a name and one short line, longer words in the big view, ticked on the tile or there; a token with no card has no tick.
-- Given tokens missing, unticked, unsaved or unreadable, then Mark as built, "All packed." and the bar's counts don't wait for them: the step is unnumbered and headed Tokens (optional).
+- Given tokens missing, unticked, unsaved or unreadable, then Mark as built, "All packed." and the bar's counts don't wait for them. **Tokens (optional)** follows the packing tasks, starts closed and has no step number.
 
 Decided (Matt, 2026-11-04, building on an iPad): "thumbnails for cards need to be bigger. need to be able to tick off cards from big view. make it easier to select printings, perhaps from drop down list. token list has a huge amount of text and no images at all. i couldnt find where to get to deck building page, despite having done it before. the button to build deck needs to be with normal deck page, not in the more dropdown. tokens should not prevent ability to build deck, they are always optional. tokens can be scraps of paper so cant gate on them."
 
@@ -1754,7 +1754,7 @@ Evidence:
 
 As Matt, packing for a Commander night, I want the counters and dice my chosen decks use shown in Build decks, and one take-along list for built decks, so that I leave home with everything the pod needs.
 
-- Given decks chosen in Build decks, when the Tokens (optional) step shows, then it lists the counter kinds and dice those decks use, merged, each naming its decks and marked covered, covered by an any-kind item, or not covered. Kinds only, never a count, labelled an estimate.
+- Given decks chosen in Build decks, then counters and dice appear once across the selected decks. Open **Token and counter details** for the kind estimate, the decks using each kind and recorded coverage. When **Take-along list** is available, open it for the counters instead.
 - Given the counters can't be worked out, then the plan, its ticks and Mark as built carry on without them, as for tokens.
 - Given a public reader of another collection, then its packing checklist and counter reminders are unavailable. A collector sees only the kit their profile may read.
 - Given every chosen ordinary deck in the collector’s space is already built, then one tickable, printable list gives each deck's box and sleeves, its Token cards line and the merged counter and dice kinds, with the viewer's own and shared playmats as a reminder line.
@@ -3011,7 +3011,7 @@ Browser geometry, touch/Safari and household-device acceptance remain unverified
 
 As an owner of built decks in the shared pool, I want to check a built deck's box against its recorded list and note any card that's missing or extra, so that the records stay true to the physical decks after many swaps between games.
 
-- Given an ordinary built deck in my collection, when I start a box check, then every card of its built list (every section) is shown as a picture tile with a tick, like Build decks.
+- Given an ordinary built deck in my collection, when I choose **Review box**, then I can immediately count every recorded card by section. **Count by hand** in Pack decks also offers the picture checklist.
 - Given the check is finished, when a card wasn't found or an extra card was found, then it lists the differences and offers to fix the list or the collection, each as its own change.
 - Given a box check is saved, when the deck page is opened, then it shows the date the box was last checked.
 - Given a deck not checked for a long time, when the library is shown, then it can be filtered to decks due for a check.

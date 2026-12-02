@@ -107,7 +107,8 @@ class DeckStandinsUiTests(unittest.TestCase):
           page.packed_placeholders = { ...page.standins, version:'owned', rows:[page.standins.rows[0]] };
           const box = deckAssemblySection(page);
           assert(box.textContent.includes('Packed in this box'));
-          assert(box.textContent.includes('Alternative list · 60 main-deck cards'));
+          assert(box.textContent.includes('60 main-deck cards'));
+          assert(box.textContent.includes('The recorded contents differ from the saved deck list.'));
           assert(box.textContent.includes('Physical marker stands for Elf'));
           assert(!box.textContent.includes('Any card stands for Bolt'));
         """)

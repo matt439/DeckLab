@@ -317,20 +317,24 @@ function deckHeader(data) {
 
 /** Build decks' address for the list shown. */
 function deckBuildHref(data) {
-  return `#/assembly?deck=${encodeURIComponent(data.summary.id)}&version=target`;
+  const { id, status } = data.summary;
+  return boxCheckAddress(id, status === "built");
 }
 
 /** The head's way to Pack decks for a collector's deck. For a deck not built yet
- * it's the next step, so the primary; a built deck's says Review box (its box check, repack and take-apart are
- * there). A product or pairing has no status of its own and stays a secondary beside Save as a new deck. */
+ * it's the next step, so the primary; a built deck's opens its box check directly.
+ * A product or pairing has no status of its own and stays a secondary beside Save as a new deck. */
 function deckBuildLink(data) {
   const s = data.summary;
-  // A trial is a precon not owned: Build decks never offers it (AGENTS.md).
-  if (s.trial || !canPackCollection(deckSpaceOf(s.id))) return null;
+  if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
-  if (!built && deckNeedsMainCards(data)) return null;
   return el("a", { class: `btn${built || s.read_only ? "" : " btn-primary"} deck-build`, href: deckBuildHref(data),
     text: built ? "Review box" : "Build deck" });
+}
+
+function deckPackingOffered(data) {
+  const { id, status, trial } = data.summary;
+  return !trial && canPackCollection(deckSpaceOf(id)) && (status === "built" || !deckNeedsMainCards(data));
 }
 
 /** The status pill: Idea, Building or Built, or what a read-only deck is. */
@@ -384,6 +388,16 @@ function deckMoreItems(data) {
   const cover = typeof openCoverPicker === "function" && !s.read_only
     && !/^(product|pairing)\//.test(s.id) && canEditDeck(s);
   return [
+    s.status === "built" && ("owned" in data || deckUpgradeChecklistOffered(data))
+      ? { label: "Collection availability", onclick: () => {
+        if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
+        openDeckTab("cards");
+        const details = document.getElementById("sec-collection-availability");
+        if (!details) return;
+        details.open = true;
+        jumpTo(details.id);
+      } } : null,
+    s.status === "built" && deckPackingOffered(data) ? { label: "Pack or take apart", href: boxCheckAddress(s.id) } : null,
     !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
     // compare.js: the other deck is chosen from the decks this viewer sees.
     typeof openCompareChooser === "function" ? { label: "Compare with…", onclick: () => {
@@ -667,9 +681,7 @@ function printingWords(printings) {
   return printings.map((p) => `${one(p) || "any printing"} ×${p.qty}`).join(" · ");
 }
 
-/** The Cards tab: the toolbar (filters for a visitor who sees the collection, List or Pictures), the
- * decklist, its Considering list (deck-considering.js), a Commander deck's EDHREC ideas (deck-edhrec.js),
- * the Tokens part and the price table. */
+/** The Cards tab leads with a built deck's list; a deck still being built shows its availability first. */
 function cardsParts(data, screen) {
   screen.view.mode = cardsMode();
   const list = el("div", { class: "deck-cards", id: "sec-cards" });
@@ -677,14 +689,18 @@ function cardsParts(data, screen) {
   screen.cardsBar = el("div", { class: "toolbar deck-cards-bar" });
   redrawCards(screen);
   // The list's own heading for a screen reader's outline: the type groups under it are h3s (E11-S55).
-  const heading = el("h2", { class: "sr-only", text: listName(data.version) });
+  const heading = el("h2", { class: "sr-only", text: "Deck list" });
   const improvements = [deckConsideringSection(data), deckEdhrecSection(data)].filter(Boolean);
   const improve = improvements.length ? el("section", { class: "deck-section", "aria-labelledby": "h-improve" },
     el("h2", { id: "h-improve", text: "Improve deck" }), improvements) : null;
   const total = copies(Object.entries(data.sections).filter(([name]) => name !== "Sideboard").flatMap(([, lines]) => lines));
-  return [availabilityBanner(data, screen), heading, screen.cardsBar, list, guideSection(data),
+  const built = data.summary.status === "built";
+  const availability = availabilityBanner(data, screen);
+  const box = deckAssemblySection(data);
+  return [built ? null : availability, heading, screen.cardsBar, list, built ? [box, availability] : null,
+    guideSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
-    keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, deckAssemblySection(data),
+    keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, built ? null : box,
     deckTokensChip(data), deckKit(data), productStorageSection(data),
     improve, tokensSection(data), ownedSection(data),
     archivedTableSection(data.archived_table)];
@@ -1010,7 +1026,7 @@ function deckKit(data) {
   const product = s.id.startsWith("product/");
   if (!product && !holdsKit(s.status)) {
     if (!canEditDeck(s)) return null;
-    if (!deckBuildLink(data)) {
+    if (!deckPackingOffered(data)) {
       return el("section", { class: "deck-section deck-kit", "aria-labelledby": "h-kit" },
         el("h2", { id: "h-kit", text: "Sleeves and deck box" }),
         el("p", { class: "sub" }, "Set Status to Building in ",

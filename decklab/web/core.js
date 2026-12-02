@@ -482,6 +482,7 @@ const ROUTES = [
   { path: "tokens", label: "Tokens", h1: "Tokens", title: "Tokens", parent: "collection" },
   { path: "accessories", label: "Sleeves & boxes", h1: "Sleeves & boxes", title: "Sleeves & boxes", parent: "collection" },
   { path: "deck", label: "Deck", h1: "Deck", title: "Deck", parent: "library" },
+  { path: "box-review", label: "Review box", h1: "Review box", title: "Review box", parent: "deck" },
   { path: "edit", label: "Edit deck", h1: "Edit deck", title: "Edit deck", parent: "deck" },
   { path: "new", label: "New deck", h1: "New deck", title: "New deck", parent: "library" },
   { path: "history", label: "History", h1: "History", title: "Deck history", parent: "deck" },

@@ -286,7 +286,8 @@ class DeckPageUiTests(unittest.TestCase):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');
           const banner = main.querySelector('.deck-avail');
-          assert(banner.textContent.includes('Planned list · 3 missing from recorded copies'), banner.textContent);
+          assert(banner.textContent.includes('3 missing from recorded copies'), banner.textContent);
+          assert(!banner.textContent.includes('Planned list'));
           assert(banner.textContent.includes('Free now 4 · On the way 2 · Held in another deck or product 1'));
           assert(!main.querySelector('.deck-lists'));
           assert(!main.querySelector('#sec-legacy'));
@@ -309,15 +310,21 @@ class DeckPageUiTests(unittest.TestCase):
           const data = makePage(), view = {tab: 'cards'};
           data.summary.status = 'built';
           data.assembled = {version: 'owned', main_count: 29, sideboard_count: 0, changed: true, remaining_count: 1};
-          const banner = () => availabilityBanner(data, {view}).textContent;
-          assert(banner().includes('Planned list · 3 missing from recorded copies'));
-          assert(banner().includes('Packed in this box: 29 main-deck cards'));
+          const details = () => availabilityBanner(data, {view});
+          const banner = () => details().textContent;
+          assert.equal(details().querySelector('summary').textContent, 'Collection availability');
+          assert.equal(details().getAttribute('open'), null);
+          assert(banner().includes('3 missing from recorded copies'));
+          assert(!banner().includes('Packed in this box'));
+          const box = deckAssemblySection(data);
+          assert(box.textContent.includes('Packed in this box'));
+          assert(box.textContent.includes('29 main-deck cards'));
+          assert(box.textContent.includes('The recorded contents differ from the saved deck list.'));
           assert(banner().includes('Here for this list 4 · On the way 2 · Held in another deck or product 1'));
           assert(!banner().includes('Free now'));
           data.owned.availability_confirmed = false;
-          assert(banner().includes('To check · Availability could not be confirmed'));
+          assert(banner().includes('Availability could not be confirmed'));
           assert(!banner().includes('missing from recorded copies'));
-          assert(banner().includes('Packed in this box'));
         """)
 
     def test_incoming_commander_does_not_make_an_empty_main_deck_ready(self):
@@ -329,7 +336,7 @@ class DeckPageUiTests(unittest.TestCase):
           page.owned.rows = [row('Commander', 1, 0, [['order x', 1]])];
           page.owned.totals.missing = 0;
           const banner = availabilityBanner(page, {view: {tab: 'cards'}});
-          assert(banner.textContent.includes('Planned list · No main-deck cards yet'), banner.textContent);
+          assert(banner.textContent.includes('No main-deck cards yet'), banner.textContent);
           assert(banner.textContent.includes('On the way 1'));
           assert(buttonText(banner, 'Show on the way'));
           assert(!banner.textContent.includes('Ready'));
@@ -359,18 +366,16 @@ class DeckPageUiTests(unittest.TestCase):
     def test_viewer_who_may_not_see_the_collection_gets_no_marks(self):
         self.run_js("""
           const page = makePage(); delete page.owned; delete page.tokens; delete page.table;
+          state.profile = {id: 'user2', space: 'user2'};
+          state.may = {spaces: ['user2'], see_inventory: ['user2']};
           clear(main); location.hash = '#/deck?id=casual%2Ftest&v=target&tab=cards';
           drawDeck(page, deckViewOf(parseHash().params));
-          const banner = main.querySelector('.deck-avail');
-          assert(banner.getAttribute('class').includes('deck-avail-plain'));      // only the list picker
-          assert(!banner.textContent.includes('missing'));
+          assert.equal(main.querySelector('.deck-avail'), null);
           assert(!main.textContent.includes('Show missing'));
           assert.equal(main.querySelector('.deck-filter'), null);
           assert.equal(main.querySelectorAll('.status').length, 0);
           assert.equal(main.querySelector('#sec-owned'), null);
-          // One list only: name the list without exposing inventory.
-          page.versions = ['target'];
-          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}).textContent, 'Planned list');
+          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}), null);
         """)
 
     def test_incoming_only_cards_name_each_source_in_banner_cards_and_prices(self):
@@ -429,7 +434,7 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(banner.querySelector('.deck-avail-sources').textContent, 'On the way: 3 from order x · ordered');
           delete page.owned;
           assert.equal(cardMarks(page).size, 0);
-          assert(!availabilityBanner(page, {view: {tab: 'cards'}}).textContent.includes('order x'));
+          assert.equal(availabilityBanner(page, {view: {tab: 'cards'}}), null);
         """)
 
     def test_cards_tab_marks_merges_and_filters(self):
@@ -796,6 +801,9 @@ class DeckPageUiTests(unittest.TestCase):
           page = makePage(); page.summary = {...page.summary, status: 'built'};
           seen = buttons(page);
           assert.equal(seen.build.textContent, 'Review box');
+          assert.equal(seen.build.getAttribute('href'), '#/box-review?id=casual%2Ftest');
+          assert(seen.more.includes('Collection availability'));
+          assert(seen.more.includes('Pack or take apart'));
           assert(!classes(seen.build).includes('btn-primary'));
           assert(classes(seen.edit).includes('btn-primary'));
           // A product keeps Save as a new deck as its primary.

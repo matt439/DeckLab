@@ -74,22 +74,30 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(nums(fresh).every(input=>input.value===''));assert.equal(localChecks(fresh).length,7);assert.equal(calls.length,0);
         ''')
 
-    def test_deck_link_opens_the_count_after_loading_the_checklist_and_only_for_that_arrival(self):
+    def test_deck_review_loads_the_box_count_without_the_packing_checklist_or_modal(self):
         self.run_js(r'''
-          const data=boxPlan(),address=boxCheckAddress('casual/a');
-          location.hash=address;requestBoxCheck(address,'casual/a');
-          let finish;
-          load=(paths,token,draw)=>{
-            same(paths,['/api/assembly?deck=casual%2Fa&version=target','/api/assembly/checklist']);
-            finish=()=>draw([data,{space:'home',revision:0,checklist:null}]);
+          reset();state.may=null;
+          let reads=0;
+          load=(path,token,draw)=>{
+            assert.equal(path,'/api/assembly?deck=casual%2Fa&version=target');
+            assert.equal(token,routeToken);reads++;
+            draw(boxPlan());
           };
-          showAssembly(parseHash().params,routeToken);assert.equal(assemblySheets.size,0);
-          finish();await settle();
-          assert.equal(assemblySheets.size,1);
-          const sheet=[...assemblySheets][0];assert(sheet.body.textContent.includes('Count the cards'));
-          button(sheet.dialog,'Cancel').click();packProgress(packingProgressView);await settle();assert.equal(assemblySheets.size,0);
-          const before=state.profile;requestBoxCheck(address,'casual/a');state.profile={...before};
-          assert.equal(takeRequestedBoxCheck(address),null);
+          location.hash=boxCheckAddress('casual/a',true);
+          showBoxReview('casual/a',routeToken);await settle();
+          assert.equal(reads,1);assert.equal(assemblySheets.size,0);
+          const page=main.querySelector('.box-check-page');
+          assert.equal(page.querySelectorAll('.box-check-row').length,7);
+          assert(page.textContent.includes('Recorded Elf'));assert(button(page,'Review differences').disabled);
+          assert(!main.querySelector('.pack-choose'));
+          button(page,'Cancel').click();assert.equal(location.hash,deckHref('casual/a'));
+
+          state.profile={id:'user2',space:'user2'};
+          state.may={spaces:['user2'],see_inventory:['home','user2']};
+          showBoxReview('casual/a',routeToken);
+          assert.equal(reads,1);
+          assert(!main.querySelector('.box-check-page'));
+          assert(main.textContent.includes('your own collection'));
         ''')
 
     def test_paused_review_requires_same_physical_generation_and_uses_fresh_deck_hash(self):

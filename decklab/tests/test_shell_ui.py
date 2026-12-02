@@ -102,12 +102,13 @@ class ShellUiTests(unittest.TestCase):
           same(names, { library: "Decks", collection: "Collection", shopping: "Shopping",
             assembly: "Pack decks", tokens: "Tokens", accessories: "Sleeves & boxes",
             wishlist: "Wishlist", activity: "Changes & undo", help: "Help", visibility: "Who sees what",
-            settings: "Administration", deck: "Deck", edit: "Edit deck",
+            settings: "Administration", deck: "Deck", "box-review": "Review box", edit: "Edit deck",
             new: "New deck", history: "History", compare: "Compare decks", variant: "Test of a change", receipt: "Receive delivery",
             matchup: "Matchup", "forge-pods": "Simulate a four-player pod" });
           for (const r of ROUTES) assert(r.nav || r.parent, r.path);
           // A child page sits under its parent's place in the nav.
           assert.equal(routeSection("deck").path, "library");
+          assert.equal(routeSection("box-review").path, "library");
           assert.equal(routeSection("history").path, "library");
           assert.equal(routeSection("receipt").path, "shopping");
           for (const path of ["assembly", "tokens", "accessories"]) assert.equal(routeSection(path).path, "collection");

@@ -670,11 +670,11 @@ class TokensUiTests(unittest.TestCase):
           const theirs = need('Spirit', 'ready', 'Have it: 1 card', {side: 'opponent', cards: [card('Spirit', '', 1, 'front', 'exact')]});
           const maybe = need('Insect', 'ready', 'Have it: 1 card', {side: 'either', cards: [card('Insect', '', 1, 'front', 'exact')]});
           const gone = need('Clue', 'none', 'None owned', {side: 'opponent'});
-          const hint = 'Anything will do: a spare token, a die or a scrap of paper.';
+          const hint = 'Bring the token cards you want to use. Markers work too.';
           const items = assemblyTokenItems({needs: [maybe, needs[4], theirs, gone]});
           same(items.map(item => item.caption), ['Grab Insect ×1 for Insect', 'Grab Zombie / Zombie Knight ×8 (Zombie side only, can be sleeved) for Zombie',
                                                  'For your opponent: Grab Spirit ×1 for Spirit',
-                                                 `For your opponent: No Clue token. ${hint}`]);
+                                                 'For your opponent: No Clue token card is available to pack.']);
           const parts = assemblyTokenTasks({needs: [theirs, gone, maybe, needs[4]]});
           assert.equal(parts[0].textContent, hint);
           same(parts[1].querySelectorAll('.card-tile-name').map(n => n.textContent), ['Insect', 'Zombie']);
@@ -898,11 +898,11 @@ class TokensUiTests(unittest.TestCase):
             decks:[deck('casual/a','Otters',deckTokensResult), deck('casual/b','Gandalf',null),
                    deck('casual/c','Other',{unavailable:'Token data is being rebuilt; refresh in a minute.'})]},routeToken);
           const text = main.textContent;
-          for (const words of ['Tokens (optional)', 'Anything will do: a spare token, a die or a scrap of paper.',
+          for (const words of ['Tokens (optional)', 'Bring the token cards you want to use. Markers work too.',
                                'Check by hand (2 cards)', 'Gandalf, Westward Voyager, Elrond',
                                'Token data is being rebuilt', 'Shared tokens', 'Both decks can use these cards.',
                                'Zombie / Zombie Knight ×8: Otters, Gandalf',
-                               'All your token cards (1)', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
+                               'Token collection', "Some token rows can't be read (1)", 'magic/tokens.csv line 4: bad']) {
             assert(text.includes(words), words);
           }
           // The long words are the viewer's, never the tile's.
@@ -913,7 +913,7 @@ class TokensUiTests(unittest.TestCase):
           for (const words of ['Grab Zombie / Zombie Knight ×8 (Zombie side only, can be sleeved) for Zombie',
                                'Grab Elf Warrior / Cat ×1 (Cat side only, can be sleeved) for Cat (details not recorded)',
                                "Stand-in for Insect: Insect / Goblin ×1 (your card says no deathtouch; Hornet Queen's Insect has deathtouch; Insect side only, can be sleeved; tell your opponent)",
-                               'No Raccoon token. Anything will do: a spare token, a die or a scrap of paper.',
+                               'No Raccoon token card is available to pack.',
                                'No Fish token yet: 2 on the way']) {
             assert(captions.includes(words), words);
           }

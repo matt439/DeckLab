@@ -54,7 +54,7 @@ function packRegisterStep(view, deck, kind, number, node) {
     badge: node.querySelector(".pack-step-n"), spoken: node.querySelector(".pack-step-spoken"),
     scope: null, manual: null, done: false, auto: false, queued: false };
   ctx.records.push(step);
-  packStepOpen(step, true);
+  packStepOpen(step, number !== null);
   step.summary.addEventListener("click", event => {
     event.preventDefault(); // Native mouse, keyboard and assistive activation use the same owned toggle.
     packStepManual(view, step, !step.node.open);
@@ -97,7 +97,7 @@ function packStepsProgress(view) {
       }
     }
     const done = ticks.length > 0 && ticks.every(tick => tick.done);
-    if (done !== step.done) {
+    if (step.number !== null && done !== step.done) {
       step.manual = null;
       step.auto = done;
       if (!done) packStepOpen(step, true); // Undo/new shared work never stays hidden behind a done row.
@@ -115,13 +115,13 @@ function packStepsProgress(view) {
   }
 }
 
-/** Same details/summary/body survive the density change; lab starts expanded and stays manually usable. */
+/** The optional disclosure keeps its open state when the density changes. */
 function packStepsResize(view, wide) {
   if (!packStepsHere(view)) return;
   const ctx = view.stepState;
   ctx.wide = wide;
   for (const step of ctx.records) {
-    if (!packStepCurrent(view, step)) continue;
+    if (!packStepCurrent(view, step) || step.number === null) continue;
     if (wide) packStepOpen(step, true);
     else if (step.done && step.manual !== true) { step.manual = null; step.auto = true; }
   }

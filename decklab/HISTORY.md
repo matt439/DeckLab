@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Put the card list and physical box check first (2026-12-02)
+
+Opening a built deck shows its saved list first. **Review box** goes straight to counting the cards recorded in the box, including basic lands and the sideboard. Review differences before saving the check or correcting the recorded contents. Access collection counts through **More → Collection availability** and packing through **More → Pack or take apart**.
+
+In **Pack decks**, tokens and reminders sit below the packing tasks in closed optional sections. Counter suggestions appear once across the selected decks. The full token inventory lives on **Tokens**.
+
 ## Retire the automatic deck builder, specialist swaps, trades and loans (2026-12-01)
 
 Choose a commander or pair, search your collection by role and build the list in the editor. The full-list generator, casual small-swap suggestions and precon early-interaction suggestions have retired. Decks keep their saved cards, drafts and test results. Older commander links open the editor, and cards in Considering can still be moved into the deck and tested.

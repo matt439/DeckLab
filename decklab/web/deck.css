@@ -89,7 +89,8 @@
   .deck-page-head > .deck-stripe { grid-row: 4; }
 }
 
-/* The availability banner (deck.js availabilityBanner): the answer, its button, the list picker. */
+/* Availability stays below a built deck's list and the More menu can jump to it. */
+.deck-avail-fold { scroll-margin-top: calc(var(--shell-top) + var(--tap) + var(--s-2)); }
 .deck-avail { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-4); max-width: none; }
 .deck-avail.box { background: var(--surface); color: var(--ink); border-color: var(--border); border-radius: var(--r-control); box-shadow: none; }
 .deck-avail.box-warn .deck-avail-head b { color: var(--warn-text); }

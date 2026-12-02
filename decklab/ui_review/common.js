@@ -238,7 +238,7 @@ class Review {
       const check = same && method === 'POST' && ['/api/deck/check', '/api/deck/cuts', '/api/deck/bracket-replacements'].includes(url.pathname);
       const packing = this.suite === 'packing-checklist' && same && method === 'POST'
         && ['/api/assembly/preview', '/api/assembly/checklist', '/api/assembly/built',
-          '/api/accessories/assign', '/api/deck/save'].includes(url.pathname);
+          '/api/accessories/assign', '/api/deck/save', '/api/deck/box-check'].includes(url.pathname);
       const evaluation = this.suite === 'deck-evaluation' && same && method === 'POST'
         && ['/api/decklist/parse', '/api/decks', '/api/deck/draft', '/api/deck/save',
           '/api/collection/save'].includes(url.pathname);
@@ -297,7 +297,7 @@ class Review {
     const url = new URL(pathname, this.origin);
     assert.equal(url.origin, this.origin);
     assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
-      '/api/collection/rows'].includes(url.pathname),
+      '/api/collection/rows'].includes(url.pathname) || this.suite === 'packing-checklist' && url.pathname === '/api/assembly/checklist',
       'Unapproved fixture proof read');
     this.checkCancelled();
     const response = await context.request.get(url.href, { timeout: 15000, maxRedirects: 0 });

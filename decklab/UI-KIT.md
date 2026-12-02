@@ -98,7 +98,7 @@ saves them together and the server refuses more than the collection has. The pic
 `assembly-steps.js` follows the finish helper; its CSS follows `assembly.css`.
 One native details/summary/body retains original tasks across toggle, polling and
 resize. Done derives from a nonempty exact subset of existing ticks. Only casual
-auto-folds confirmed completed steps to 56px; lab starts expanded and permits
+auto-folds confirmed completed packing steps to 56px; lab starts those steps expanded and permits
 manual disclosure. Focus, owned viewer return, pending/errors and modal/busy work
 defer automatic collapse. Manual reopening persists for the same task scope;
 Undo/uncheck reopens without moving focus or participant selection. Guides/viewer
@@ -107,7 +107,8 @@ activation, and queued native toggle events read current desired state. Resize
 reveals the same focused current control through the existing guarded helper.
 
 `assembly-tokens.js` follows the steps helper; its CSS follows `assembly-steps.css`.
-Tokens are always optional: one unnumbered step of token tiles, each a picture (both
+An unnumbered **Tokens (optional)** step follows the packing tasks and starts closed
+at every width. Each token tile shows a picture (both
 faces, example art dimmed for a token with no card), name and at most one short line.
 Tiles are as big as the cards' (`.pack-token-tiles`, `PACK_TILE_SIZES`) and `tokenTile`
 offers the normal picture. Longer words are the caption in the `pack-tokens` viewer
@@ -117,6 +118,9 @@ opponent's sit under their own small headings. Ticks keep their saved ids and co
 but are class `pack-tick-optional`: `tick.optional`, never `tick.tile` (`tick.pictured`
 is either kind's tile). They look like card ticks and join Clear, yet never count in the bar, "All packed.", bulk ticks or
 finishing, and their own save or its failure doesn't hold the finish back.
+Open the folded **Take-along list** for packed decks, or the folded
+**Token and counter details** for the plan-wide counter estimate when the take-along list is unavailable.
+The **Manage token cards** link opens the collection’s full gallery.
 
 `assembly-finish.js` follows the switcher helper. A retained bar under the stable
 plan column counts global card copies and separate kit steps. The visual meter
@@ -575,7 +579,7 @@ Groups wired so far:
 | Tokens | the token cards (`tokens`), the Missing and On the way tiles (`tokens-missing`) |
 | Wishlist | the cards (`wishlist`), the search results (`wishlist-search`) |
 | Shopping | a delivery's strip and its "+N" sheet (one group per delivery), the purchase queue |
-| Build decks | every card tile of the plan (`packing`), the plan's token tiles (`pack-tokens`), all your token cards (`pack-token-cards`) |
+| Build decks | every card tile of the plan (`packing`) and the plan's optional token tiles (`pack-tokens`) |
 | Activity, History | one group per change (`activity-<id>`), per revision, and the revision sheet (`history-sheet`) |
 
 ```js

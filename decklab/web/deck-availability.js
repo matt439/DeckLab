@@ -113,35 +113,41 @@ function deckNeedsMainCards(data) {
   return data.sections != null && !data.sections.Deck?.length;
 }
 
-/** Keep the selected list, its recorded availability and the actual box together. */
+/** Availability uses the collection records. The physical box has its own section. */
 function availabilityBanner(data, screen) {
   const sees = "owned" in data;
-  const current = listName(data.version);
+  const built = data.summary.status === "built";
   const buying = screen?.data === data
-    ? [findAndBuyLink(data), checklistButton(() => deckScreen === screen, data)] : [];
-  if (!sees) return el("div", { class: "deck-avail deck-avail-plain" }, el("p", { class: "sub", text: current }), buying);
+    ? [findAndBuyLink(data), checklistButton(() => deckScreen === screen, data)].filter(Boolean) : [];
+  if (!sees && !buying.length) return null;
+  const content = sees ? availabilitySummary(data, buying)
+    : el("div", { class: "deck-avail deck-avail-plain" }, buying);
+  return built ? el("details", { class: "more deck-avail-fold", id: "sec-collection-availability" },
+    el("summary", { text: "Collection availability" }), content) : content;
+}
+
+function availabilitySummary(data, buying) {
   const a = deckAvailability(data.owned);
   const needsMain = deckNeedsMainCards(data);
   const assembled = data.assembled || data.summary.assembled;
-  const boxMismatch = assembledMismatch(assembled);
   const fromBox = data.summary.status === "built" || data.summary.read_only;
   const counts = [];
   let kind, verdict, action = null;
   if (assembled?.provisional || data.owned?.provisional_box) {
     kind = "warn";
-    verdict = "Provisional availability";
+    verdict = "Some box counts need checking";
     counts.push(assembled?.provisional
-      ? "The older Alternative list is the only record of this box. Check the box to confirm its contents."
+      ? "The box count comes from an older deck list. Check the box to confirm its contents."
       : "Some copies are counted in a box that still needs a physical check.");
-    if (a && !data.owned.unresolved?.length && !data.owned.warnings?.length) {
-      counts.push(`Estimated missing copies: ${a.missing}`);
+    if (a?.missing && !data.owned.unresolved?.length && !data.owned.warnings?.length) {
+      counts.push(`${plural(a.missing, "copy", "copies")} may be missing.`);
     }
   } else if (needsMain && !a?.missing && !a?.coming) {
     kind = "info";
     verdict = "No main-deck cards yet";
   } else if (!a || !a.confirmed) {
     kind = "warn";
-    verdict = "To check · Availability could not be confirmed";
+    verdict = "Availability could not be confirmed";
     action = el("button", { type: "button", class: "btn deck-avail-action", text: "Review availability",
       onclick: () => openDeckTab("cards", { to: "sec-owned" }) });
   } else {
@@ -149,7 +155,7 @@ function availabilityBanner(data, screen) {
     const missing = `${a.missing} missing from recorded copies`;
     verdict = needsMain ? "No main-deck cards yet" : a.missing ? missing : a.coming
       ? `Ready once ${plural(a.coming, "card")} ${a.coming === 1 ? "arrives" : "arrive"}`
-      : fromBox ? "All counted copies are here" : "Ready to build from recorded copies";
+      : fromBox ? "Recorded copies cover this deck list" : "Ready to build from recorded copies";
     if (a.here) counts.push(`${fromBox ? "Here for this list" : "Free now"} ${a.here}`);
     if (a.coming) counts.push(`On the way ${a.coming}`);
     if (needsMain && a.missing) counts.push(missing);
@@ -160,12 +166,10 @@ function availabilityBanner(data, screen) {
         onclick: () => openDeckTab("cards", { filter, to: "sec-cards" }) });
     }
   }
-  return el("section", { class: `deck-avail box box-${kind}`, "aria-label": "This list and its availability" },
+  return el("section", { class: `deck-avail box box-${kind}`, "aria-label": "Deck list availability" },
     el("div", { class: "deck-avail-text" },
-      el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: `${current} · ${verdict}` })),
-      boxMismatch ? el("p", { class: "deck-box-mismatch", text: boxMismatch }) : null,
+      el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
-      a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null,
-      assembled ? el("p", { class: "sub deck-avail-assembled", text: `${assembledStateWords(assembled)} · ${listName(assembled.version)}.` }) : null),
+      a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null),
     buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
 }

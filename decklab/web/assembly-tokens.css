@@ -10,10 +10,9 @@
 .pack-token-tiles .card-tile.is-text .tile-tick:not([aria-pressed="true"])::before { box-shadow: 0 0 0 2px var(--border-strong); }
 .pack-token-group { display: grid; gap: var(--s-2); }
 .pack-token-group > h4 { margin: 0; }
-.assembly-token-list[open] > .pack-token-tiles { margin-top: var(--s-3); }
 .pack-token-problems > summary { cursor: pointer; }
 .pack-counters { display: grid; gap: var(--s-2); }
-.pack-counters > h4, .pack-counters > p { margin: 0; }
+.pack-counters > h3, .pack-counters > p { margin: 0; }
 .pack-takealong-detail { margin: var(--s-1) 0 0 var(--s-6); overflow-wrap: anywhere; }
 @media print {
   html:has(.pack-takealong-print), body:has(.pack-takealong-print) { background: #fff; }

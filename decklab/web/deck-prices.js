@@ -12,7 +12,7 @@ function ownedSection(data) {
   if (data.sections && !Object.values(data.sections).some(lines => lines.length)) return null;
   const o = data.owned;
   const section = el("section", { class: "deck-section deck-prices", id: "sec-owned", "aria-labelledby": "h-owned" },
-    el("h2", { id: "h-owned", text: `Buying estimates · ${listName(data.version)}` }));
+    el("h2", { id: "h-owned", text: "Buying estimates" }));
   if (!o) {
     section.append(el("div", { class: "box box-warn", text: "What's owned and needed couldn't be worked out. The warnings at the top say why." }));
     return section;

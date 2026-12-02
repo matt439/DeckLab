@@ -31,8 +31,9 @@ class AssemblyTokensUiTests(unittest.TestCase):
         self.run_js("""
           openPlan([tokened([zombie, noCard, coming, monarch, spirit])]); await settle();
           const step = tokenStep(), tiles = step.querySelectorAll('.card-tile');
+          assert(!step.open);
           same(tiles.map(t => t.querySelector('.card-tile-name').textContent), ['Zombie', 'Ape', 'Fish', 'The Monarch', 'Spirit']);
-          same(tiles.map(t => t.querySelector('.card-tile-meta')?.textContent ?? null), ['Zombie side', 'No card', '2 on the way', null, null]);
+          same(tiles.map(t => t.querySelector('.card-tile-meta')?.textContent ?? null), ['Zombie side', 'No card available', '2 on the way', null, null]);
           // Both faces, the copies, and a dimmed example where there's no card.
           assert.equal(tiles[0].querySelector('.card-tile-img').getAttribute('src'), '/img/tfdn/1/small');
           assert.equal(tiles[0].querySelector('.card-tile-back').getAttribute('src'), '/img/tfdn/2/small');
@@ -47,7 +48,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           // No list of sentences: one short line for the whole step.
           assert.equal(step.querySelector('.pack-list'), null);
           same(step.querySelector('.pack-step-body').children.filter(n => n.tag === 'p').map(p => p.textContent),
-            ['Anything will do: a spare token, a die or a scrap of paper.']);
+            ['Bring the token cards you want to use. Markers work too.']);
         """)
 
     def test_longer_words_open_in_the_tokens_own_viewer_group(self):
@@ -57,7 +58,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           const group = viewerGroup(opens[0]);
           assert.equal(opens[0].getAttribute('data-viewer'), 'pack-tokens');
           same(group.items.map(i => i.caption), ['Grab Zombie / Zombie Knight ×3 (Zombie side only, can be sleeved) for Zombie',
-            'No Ape token. Anything will do: a spare token, a die or a scrap of paper. Example art: printing not recorded.',
+            'No Ape token card is available to pack. Example art: printing not recorded.',
             'For your opponent: Grab Spirit ×1 for Spirit. Example art: printing not recorded.']);
           assert.equal(group.items[0].card.img, '/img/tfdn/1/normal');
           assert(group.items[1].card.name.startsWith('Example art'));
@@ -77,6 +78,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
     def test_a_token_ticks_from_the_big_view_as_a_card_does(self):
         self.run_js("""
           const v = openPlan([tokened([zombie, noCard, spirit])]); await settle();
+          tokenStep().querySelector('summary').click();
           const opens = tokenStep().querySelectorAll('.card-tile-open');
           opens[0].click(); viewerDom.dialog.open = true; viewerDom.dialog.setAttribute('open', '');
           const panel = v.viewerPanel, tick = v.ticks.find(t => t.optional);
@@ -92,7 +94,7 @@ class AssemblyTokensUiTests(unittest.TestCase):
           // No card, so no tick, but its words are in sight.
           goViewer(1);
           assert(panel.tick.hidden); assert(panel.note.hidden); assert(!viewerDom.marks.hidden);
-          assert(panel.task.textContent.startsWith('Elves: No Ape token.'));
+          assert(panel.task.textContent.startsWith('Elves: No Ape token card is available to pack.'));
           goViewer(2); assert(!panel.tick.hidden); assert.equal(panel.tick.textContent, 'Tick off');
         """)
 
@@ -102,13 +104,14 @@ class AssemblyTokensUiTests(unittest.TestCase):
           const items = viewerGroup(tokenStep().querySelector('.card-tile-open')).items;
           assert.equal(items[0].card.oracle_text, undefined);
           assert.equal(items[1].card.type_line, 'Reminder');
+          tokenStep().querySelector('summary').click();
           tokenStep().querySelector('.card-tile-open').click();
           const words = viewerDom.dialog.textContent;
           assert(words.includes('No picture of this token.'), words);
           assert(!words.includes('read the card text')); assert(!words.includes("Card text isn't available"));
         """)
 
-    def test_check_by_hand_and_all_your_token_cards_are_closed_and_pictures(self):
+    def test_token_collection_details_link_to_inventory_without_repeating_the_gallery(self):
         self.run_js("""
           const rows = [{quantity:2, front:'Zombie', back:'', notes:'', key:'2', img:'/img/tfdn/1/small', back_img:null, example_art:false}];
           openPlan([tokened([zombie], {copies:['Gandalf'], unlisted:['Elrond']})], {tokens:rows, token_problems:['line 4: bad'],
@@ -116,13 +119,12 @@ class AssemblyTokensUiTests(unittest.TestCase):
           const fold = tokenStep().querySelector('.pack-fold');
           assert.equal(fold.querySelector('summary').textContent, 'Check by hand (2 cards)');
           assert(!fold.open);
-          const panel = main.querySelector('.assembly-token-list');
+          const panel = main.querySelector('.pack-optional-extras');
           assert(!panel.open);
-          assert.equal(panel.querySelector('summary').textContent, 'All your token cards (1)');
-          assert(panel.querySelector('p').textContent.includes('approximate'), 'folded away with the list, not lost');
-          assert.equal(panel.querySelector('.card-tile-img').getAttribute('src'), '/img/tfdn/1/small');
-          assert.equal(panel.querySelector('.card-tile-open').getAttribute('data-viewer'), 'pack-token-cards');
-          assert.equal(panel.querySelector('ul'), null);
+          assert.equal(panel.querySelector('summary').textContent, 'Token collection');
+          assert(panel.querySelector('p').textContent.includes('approximate'));
+          assert.equal(panel.querySelector('a').getAttribute('href'), '#/tokens');
+          assert.equal(panel.querySelector('.card-tile-open'), null);
           const problems = main.querySelector('.pack-token-problems');
           assert(!problems.open);
           assert.equal(problems.querySelector('summary').textContent, "Some token rows can't be read (1)");
@@ -235,6 +237,14 @@ class AssemblyTokensUiTests(unittest.TestCase):
           const numbers = main.querySelectorAll('.pack-step').filter(s => s !== step).map(s => s.querySelector('.pack-step-n').textContent);
           assert(numbers.length >= 2);
           assert.equal(numbers.join(), numbers.map((_, i) => i + 1).join());
+          assert.equal(main.querySelectorAll('.pack-step').at(-1), step);
+          assert(!step.open);
+          packStepsResize(packingProgressView, true);
+          assert(!step.open);
+          step.querySelector('summary').click();
+          assert(step.open);
+          packStepsResize(packingProgressView, false);
+          assert(step.open);
         """)
 
     def test_tokens_that_cant_be_read_are_one_short_line(self):
@@ -256,14 +266,15 @@ class AssemblyTokensUiTests(unittest.TestCase):
               decks:[{id:b.id,title:b.title}]}]};
           const v = openPlan([a,b], {counters}); await settle();
           const blocks = main.querySelectorAll('.pack-counters');
-          assert.equal(blocks.length, 2);
-          assert.equal(blocks[0].querySelector('h4').textContent, 'Counters and dice (optional)');
-          assert.equal(blocks[0].querySelectorAll('li').length, 1);
-          assert.equal(blocks[1].querySelectorAll('li').length, 2);
-          assert(blocks[0].textContent.includes('Used by Elves, Burn (sideboard only)'));
-          assert(blocks[0].textContent.includes('Any-kind stands in'));
-          assert(blocks[1].textContent.includes('Not covered'));
-          assert(blocks.every(block => !block.querySelector('button') && !block.querySelector('input')));
+          assert.equal(blocks.length, 1);
+          const [block] = blocks;
+          assert(!block.closest('.pack-optional-extras').open);
+          assert.equal(block.querySelector('h3').textContent, 'Counters and dice');
+          assert.equal(block.querySelectorAll('li').length, 2);
+          assert(block.textContent.includes('Used by Elves, Burn (sideboard only)'));
+          assert(block.textContent.includes('Any-kind stands in'));
+          assert(block.textContent.includes('Not covered'));
+          assert(!block.querySelector('button') && !block.querySelector('input'));
           assert.equal(tokenTicks().length, 0);
           assert.equal(v.ticks.length, 2);
           checkCards(); await settle(); assert(packCanFinish(v));

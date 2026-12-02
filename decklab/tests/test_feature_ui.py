@@ -79,20 +79,6 @@ class FeatureUiTests(unittest.TestCase):
           assert.equal(seen.at(-1),'popular'); same(replaced,['#/library?sort=popular']);
         """)
 
-    def test_assembly_verified_single_sided_token_label(self):
-        self.run_js("""
-          window.matchMedia('(min-width: 1000px)').matches = true;
-          clear(main);
-          const deck = {id:'casual/a',title:'A',version:'target',sleeves:null,kit:null,sleeves_need:null,steps:[],
-            basics:[],returns:[],tokens:null};
-          drawAssembly({choices:[],decks:[deck],rows:[],ready:false,counts_confirmed:true,unresolved:[],warnings:[],
-            note:'',token_note:'',totals:{waiting:0,missing:0},token_plan:[],token_problems:[],
-            tokens:[{quantity:1,front:'The Monarch',back:'',notes:'single-sided verified'}]},routeToken);
-          const caption = viewerGroup(main.querySelector('.assembly-token-list').querySelector('.card-tile-open')).items[0].caption;
-          assert(caption.includes('single-sided (verified)'));
-          assert(!caption.includes('reverse not recorded'));
-        """)
-
     def test_assembly_notes_decks_in_the_same_sleeves(self):
         # E8-S20: decks chosen together in one design of sleeves get a note, never a warning box.
         self.run_js("""

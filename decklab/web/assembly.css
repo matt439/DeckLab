@@ -191,6 +191,22 @@
 .box-check-printing-count span { overflow-wrap: anywhere; }
 .box-check-printing .sub { margin: var(--s-1) 0 0; }
 
+.box-check-page { max-width: 800px; }
+.box-check-page h2[tabindex] { scroll-margin-top: calc(var(--shell-top) + var(--s-2)); }
+.box-check-guidance > p { margin: 0 0 var(--s-2); }
+.box-check-page section { margin-block: var(--s-4); }
+.box-check-rows { border-block-start: 1px solid var(--border); }
+.box-check-row {
+  display: grid; grid-template-columns: minmax(0, 1fr) 5rem; align-items: end;
+  gap: var(--s-1) var(--s-3); padding: var(--s-2) 0;
+  border-block-end: 1px solid var(--border);
+}
+.box-check-name { overflow-wrap: anywhere; }
+.box-check-found input { min-height: var(--tap); }
+.box-check-printing-option { grid-column: 1 / -1; }
+.box-check-printing-option > summary { width: fit-content; min-height: var(--tap); padding: var(--s-2) 0; cursor: pointer; }
+.box-check-actions { margin: var(--s-3) 0 var(--s-4); }
+
 .pack-order-help { flex-basis: 100%; margin: 0; }
 .pack-container-remaining { font-weight: var(--fw-semibold); margin: var(--s-1) 0 var(--s-3); }
 .pack-container-group > h4 { overflow-wrap: anywhere; }
