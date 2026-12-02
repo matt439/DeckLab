@@ -230,18 +230,29 @@ function deckPartId(part) {
 /** Keep the two everyday actions together. Optional tests and older evidence open in place. */
 function deckTestsDisclosure(data, screen) {
   const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
+  const half = data.summary.id.startsWith(BOX_PREFIX), defaultPart = half ? "matchups" : "gauntlet";
+  const token = routeToken, viewer = state.profile?.id;
+  const here = () => token === routeToken && viewer === state.profile?.id && deckScreen === screen
+    && screen.view.tab === "analysis" && details.isConnected;
+  const partChanged = (part, open) => {
+    if (!here() || !details.open) return;
+    if (open) screen.view.part = part;
+    else if (screen.view.part === part) screen.view.part = defaultPart;
+    deckAddress(screen);
+  };
   let loaded = false, advanced, changes, duels;
   screen.loadTests = () => {
-    if (!details.open || deckScreen !== screen || screen.view.tab !== "analysis" || !details.isConnected) return;
+    if (!here() || !details.open) return;
     if (!loaded) {
       loaded = true;
       const edit = variantEditLink(data);
       const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
       if (pod || crosscheck) advanced = el("details", { class: "more deck-other-tests" },
         el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" }), pod, crosscheck);
-      if (variantTestsVisible(data)) changes = deckTestHistory("Saved change tests", () => variantTestsSection(data));
-      const half = data.summary.id.startsWith(BOX_PREFIX);
-      if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data));
+      if (variantTestsVisible(data)) changes = deckTestHistory("Saved change tests", () => variantTestsSection(data),
+        open => partChanged("tests", open));
+      if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data),
+        open => partChanged("matchups", open));
       add(details, [el("div", { class: "actions" }, edit, runActivityButton()), gauntletSection(data),
         changes?.node, duels?.node, half ? deckMatchupsPart(data) : null, advanced]);
     }
@@ -251,11 +262,13 @@ function deckTestsDisclosure(data, screen) {
   };
   screen.tests = details;
   details.addEventListener("toggle", () => {
+    if (!here()) return;
     if (details.open) {
+      if (!DECK_TEST_PARTS.includes(screen.view.part)) partChanged(defaultPart, true);
       if (loaded) screen.resumeCrosscheck?.();
       else screen.loadTests();
     }
-    else if (deckScreen === screen && DECK_TEST_PARTS.includes(screen.view.part)) {
+    else if (DECK_TEST_PARTS.includes(screen.view.part)) {
       delete screen.view.part;
       deckAddress(screen);
     }
@@ -264,7 +277,7 @@ function deckTestsDisclosure(data, screen) {
 }
 
 /** A bookmarked result opens its history immediately. Other visits defer the read. */
-function deckTestHistory(label, makeSection) {
+function deckTestHistory(label, makeSection, onToggle) {
   const node = el("details", { class: "more" }, el("summary", { text: label }));
   let loaded = false;
   const load = () => {
@@ -272,7 +285,7 @@ function deckTestHistory(label, makeSection) {
     loaded = true;
     add(node, [makeSection()]);
   };
-  node.addEventListener("toggle", load);
+  node.addEventListener("toggle", () => { load(); onToggle(node.open); });
   return { node, open() { node.open = true; load(); } };
 }
 

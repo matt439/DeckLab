@@ -41,7 +41,7 @@ def read_summary(summary):
 
 
 def recheck_covers(summary, matched):
-    """A fresh check must still cover each active saved opponent, including unplayed ones."""
+    """Continuing a test requires every active saved matchup, including unplayed ones."""
     def identity(row):
         return key(row) or (row["id"], row["version"], row["card_sha"])
 

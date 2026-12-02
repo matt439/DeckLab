@@ -31,6 +31,19 @@ def _recreated_at(deck_id):
     return None
 
 
+def _sample_ids(g, archive, fmt):
+    """The recorded sample membership, independent of any current catalogue."""
+    if archive == "unlabelled":
+        return None
+    try:
+        sample = g.sample(archive)
+    except ValueError:
+        return None
+    if sample.get("format") == fmt:
+        return frozenset(deck_id for deck_id in sample["decks"] if isinstance(deck_id, str))
+    return None
+
+
 def view(g, entry, fmt, archive, list_sha):
     index = archive == "samples" and list_sha is None
     if not index and not (SHA.fullmatch(list_sha or "") and
@@ -85,9 +98,10 @@ def view(g, entry, fmt, archive, list_sha):
         raise ApiError(404, MISSING)
     tested = dict(entry, card_sha=list_sha)
     keep = gauntlet_page._keep(tested)
+    sample_ids = _sample_ids(g, archive, fmt)
     rows, cards = [], {}
     for key in sorted(group["keys"]):
-        row = g.saved_opponent(tested, key, keep)
+        row = g.saved_opponent(tested, key, keep, sample_ids)
         if row:
             captured = row.pop("tested_cards")
             if not cards:

@@ -5,6 +5,8 @@ const pairTemplate = require('./data/pair.json');
 
 const OPPONENTS = ['River Expedition', 'Lantern Assembly'];
 const OFFER = '1'.repeat(32);
+const SAMPLE = 'sample:0123456789ab';
+const STOP = 'stop:' + '2'.repeat(32);
 
 async function earlierDuel(review, page) {
   await page.unroute('**/api/gauntlet?*');
@@ -50,13 +52,13 @@ function benchmark(deck, phase) {
   }));
   return {
     deck, format: 'commander', forge: {ready: true}, catalogue: {playable: 2},
-    standard: {id: 'sample:0123456789ab', size: 2, tiers: ['precon']}, is_standard: true,
-    sample: {id: 'sample:0123456789ab', size: 2, decks: 2}, default_budget: 'fixed:100',
+    standard: {id: SAMPLE, size: 2, tiers: ['precon']}, is_standard: true,
+    sample: {id: SAMPLE, size: 2, decks: 2}, default_budget: 'fixed:100',
     budgets: {'fixed:100': {games: 100, new_games: completed ? 176 : 200}},
     opponents, of: 2, played: completed ? 2 : 0, games: completed ? 24 : 0,
     overall: completed ? {rate: .5, low: .3, high: .7} : null,
     status: completed ? 'done' : phase, notice: completed ? 'Stopped. Finished games were kept.' : null,
-    job: phase === 'running' ? {done: 24, total: 200, may_stop: true, pairs: {}} : null,
+    job: phase === 'running' ? {done: 24, total: 200, may_stop: true, stop_handle: STOP, pairs: {}} : null,
   };
 }
 
@@ -64,12 +66,14 @@ function benchmark(deck, phase) {
 async function deckBenchmark(review, context, id, profile) {
   const data = await review.readFixture(context, '/api/deck/edit?id=' + encodeURIComponent(id));
   const deck = {id, version: 'target', card_sha: data.forge_lists.target};
+  const frozen = Object.fromEntries(Object.entries(data.lists.target).filter(([zone]) => zone !== 'Sideboard')
+    .map(([zone, lines]) => [zone, lines.map(line => [line.qty, line.name])]));
   assert.match(deck.card_sha, /^[a-f0-9]{64}$/);
   const link = '#/deck?id=' + encodeURIComponent(id) + '&tab=analysis&part=gauntlet';
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   review.observe(page, review.report.page_errors, review.report.http_errors);
-  const writes = [], retired = [];
+  const writes = [], retired = [], archive = [];
   let phase = 'none', offer = true;
   try {
     page.on('request', request => {
@@ -83,15 +87,28 @@ async function deckBenchmark(review, context, id, profile) {
       for (const name of ['opponents','size','styles','tiers','commander','sample']) assert(!params.has(name));
       return route.fulfill({json: benchmark(deck, phase)});
     });
+    await page.route('**/api/gauntlet/history?*', route => {
+      const params = new URL(route.request().url()).searchParams;
+      assert.equal(params.get('id'), id);
+      archive.push(params.get('archive'));
+      if (params.get('archive') === 'samples') return route.fulfill({json: {samples: [{
+        sample: SAMPLE, list_sha: deck.card_sha, versions: ['target'], standard: true, current: true,
+        when: '2000-01-01T00:00:00Z', games_added: 24, matchups: 2,
+      }]}});
+      assert.equal(params.get('archive'), SAMPLE);
+      assert.equal(params.get('list_sha'), deck.card_sha);
+      return route.fulfill({json: {cards: frozen, runs: 1, opponents: benchmark(deck, 'stopped').opponents}});
+    });
     for (const action of ['run', 'stop']) {
       await page.route('**/api/gauntlet/' + action, route => {
         assert.equal(route.request().method(), 'POST');
         const expected = {id, profile, version: 'target'};
         if (action === 'run') {
-          Object.assign(expected, {expected_card_sha: deck.card_sha, budget: 'fixed:100'});
+          Object.assign(expected, {expected_card_sha: deck.card_sha, expected_sample: SAMPLE, budget: 'fixed:100'});
           assert.equal(phase, 'none');
           phase = 'running';
         } else {
+          expected.stop_handle = STOP;
           assert.equal(phase, 'running');
           phase = 'stopped';
         }
@@ -126,13 +143,21 @@ async function deckBenchmark(review, context, id, profile) {
       assert.equal(location.get('part'), 'matchups');
       await page.locator('.deck-tests[open] #sec-matchups').waitFor();
     }
-    await page.goto(review.pageUrl(link), {waitUntil: 'domcontentloaded'});
+    await page.goto(review.pageUrl('#/deck?id=' + encodeURIComponent(id)), {waitUntil: 'domcontentloaded'});
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    await page.locator('.deck-tests > summary').click();
+    await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('part') === 'gauntlet');
     const tests = page.locator('.deck-tests[open]');
     const duel = tests.locator('#sec-gauntlet');
     await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
     const edit = tests.getByRole('link', {name: 'Test a proposed change', exact: true});
     const editURL = new URLSearchParams((await edit.getAttribute('href')).split('?')[1]);
     assert.equal(editURL.get('id'), id);
+    await edit.click();
+    await page.waitForURL(url => url.hash.startsWith('#/edit?'));
+    await page.locator('.edit-page').waitFor();
+    await page.goBack();
+    await duel.getByRole('heading', {name: 'Test this deck'}).waitFor();
     for (const name of ['Saved change tests', 'Four-player and XMage tests', 'Saved one-on-one matchups']) {
       await tests.getByText(name, {exact: true}).waitFor();
     }
@@ -167,6 +192,16 @@ async function deckBenchmark(review, context, id, profile) {
     assert.match(await summary.innerText(), /24 games/);
     await duel.getByText('Results by group and opponent', {exact: true}).click();
     for (const title of OPPONENTS) await duel.getByText(title, {exact: true}).waitFor();
+    assert.deepEqual(archive, []);
+    await duel.locator('summary').filter({hasText: /^Earlier outside tests$/}).click();
+    await duel.locator('summary').filter({hasText: /Current saved list/}).click();
+    await duel.locator('summary').filter({hasText: /^View tested list$/}).click();
+    const recipe = duel.locator('details[open]').filter({has: page.locator('summary', {hasText: /View tested list/})}).last();
+    for (const [zone, lines] of Object.entries(frozen)) {
+      const group = recipe.locator('div').filter({has: page.locator('strong', {hasText: new RegExp('^' + zone + '$')})});
+      assert.deepEqual(await group.getByRole('listitem').allTextContents(), lines.map(([qty, name]) => `${qty} ${name}`));
+    }
+    assert.deepEqual(archive, ['samples', SAMPLE]);
     await summary.scrollIntoViewIfNeeded();
     await page.screenshot({path: path.join(review.out, profile + '-benchmark.png')});
     await activity.click();
@@ -185,4 +220,4 @@ async function deckBenchmark(review, context, id, profile) {
   }
 }
 
-module.exports = {deckBenchmark};
+module.exports = {deckBenchmark, SAMPLE};

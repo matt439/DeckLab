@@ -122,6 +122,21 @@ class GauntletUiTests(unittest.TestCase):
           assert(node.textContent.includes('This run uses an earlier opponent sample.'));
         """)
 
+    def test_an_earlier_sample_stays_selected_while_its_run_finishes(self):
+        self.run_js("""
+          const sample={id:'sample:fedcba987654',size:24,decks:3,saved:true};
+          const standard={id:'sample:0123456789ab',size:24,tiers:['hard','medium']};
+          answers=[base({sample,standard,is_standard:false,status:'running',job:{done:2,total:10,pairs:{}}})];
+          const node=await draw();
+          api=async path=>{
+            const query=new URLSearchParams(path.split('?')[1]);
+            return query.get('sample')===sample.id ? base({sample,standard,is_standard:false,status:'done',games:10}) : base();
+          };
+          flushTimers();await settle();
+          assert(buttonText(node,'Back to the standard sample'));
+          assert(node.textContent.includes('Results for an earlier opponent sample'));
+        """)
+
     def test_the_empty_state_plays_the_standard_sample_with_the_saved_list(self):
         self.run_js("""
           answers=[base()];
@@ -132,7 +147,8 @@ class GauntletUiTests(unittest.TestCase):
           const play=buttonText(node,'Start benchmark');assert(play&&!play.disabled);
           play.click();await settle();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/gauntlet/run');
-          same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',expected_card_sha:sha});
+          same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',expected_card_sha:sha,
+            expected_sample:'sample:0123456789ab'});
         """)
 
     def test_the_opponent_preview_lists_all_names_before_any_games(self):
@@ -169,7 +185,8 @@ class GauntletUiTests(unittest.TestCase):
 
     def test_a_run_polls_and_stops_after_asking(self):
         self.run_js("""
-          const job={status:'running',done:50,total:200,by:'someone',may_stop:true,ahead:0,
+          const handle='stop:'+'1'.repeat(32);
+          const job={status:'running',done:50,total:200,by:'someone',may_stop:true,stop_handle:handle,ahead:0,
             pairs:{k:{opponent:{id:'gauntlet:forge/duels/y',title:'Some Duel'},done:50,total:200,playing:true}}};
           answers=[base({status:'running',job,budgets:{}})];
           const node=await draw();
@@ -179,7 +196,7 @@ class GauntletUiTests(unittest.TestCase):
           answers=[base()];
           buttonText(node,'Stop').click();await settle();
           assert.equal(asked,1);assert.equal(writes.at(-1).path,'/api/gauntlet/stop');
-          same(writes.at(-1).body,{id:'casual/test',version:'target'});
+          same(writes.at(-1).body,{id:'casual/test',version:'target',stop_handle:handle});
           assert(buttonText(node,'Start benchmark'));
         """)
 
@@ -191,6 +208,69 @@ class GauntletUiTests(unittest.TestCase):
           let release;api=()=>new Promise(r=>{release=r;});
           flushTimers();routeToken++;release(played());await settle();
           assert(node.textContent.includes('Waiting: 2 runs ahead of it'));
+        """)
+
+    def test_the_stop_prompt_cannot_stop_a_replacement_run(self):
+        self.run_js("""
+          const job={status:'running',done:7,total:20,may_stop:true,pairs:{},stop_handle:'stop:'+'1'.repeat(32)};
+          answers=[base({status:'running',job})];
+          const node=await draw();
+          let confirm;ask=()=>new Promise(resolve=>{confirm=resolve;});
+          buttonText(node,'Stop').click();
+          answers=[base({status:'running',job:{...job,done:1,stop_handle:'stop:'+'2'.repeat(32)}})];
+          flushTimers();await settle();
+          assert(node.textContent.includes('1 of 20 games'));
+          confirm('stop');await settle();
+          assert.equal(writes.length,0);
+        """)
+
+    def test_a_poll_keeps_the_open_opponent_disclosure_and_its_focus(self):
+        self.run_js("""
+          const live={status:'running',played:1,of:3,job:{done:2,total:15,may_stop:true,pairs:{}}};
+          const opponents=[{title:'A',games:0},{title:'B',games:0},{title:'C',games:0}];
+          answers=[base({...live,opponents})];
+          const node=await draw(), content=node.querySelector('.gt-content');
+          // The fixture's minimal selector only accepts one selector per call.
+          const lookup=content.querySelectorAll.bind(content);
+          content.querySelectorAll=selector=>selector.split(',').flatMap(part=>lookup(part.trim()));
+          const disclosure=()=>content.querySelectorAll('summary').find(n=>n.textContent.startsWith('Opponents awaiting'));
+          disclosure().parentNode.setAttribute('open','');disclosure().focus();
+          const next=[{title:'A',games:2},{title:'B',games:0},{title:'C',games:0}];
+          answers=[base({...live,opponents:next,played:1,games:2})];
+          flushTimers();await settle();
+          assert.equal(disclosure().textContent,'Opponents awaiting games (2)');
+          assert(disclosure().parentNode.open);
+          assert.equal(document.activeElement,disclosure());
+        """)
+
+    def test_a_transient_poll_failure_keeps_progress_and_retries(self):
+        self.run_js("""
+          const job={status:'running',done:7,total:20,may_stop:true,pairs:{}};
+          answers=[base({status:'running',job})];
+          const node=await draw();
+          answers=[new ApiError(503,'Temporarily unavailable'),base({status:'running',job:{...job,done:9}})];
+          flushTimers();await settle();
+          assert(node.textContent.includes('7 of 20 games'));
+          assert(buttonText(node,'Stop'));
+          assert(node.textContent.includes('Showing the last update'));
+          flushTimers();await settle();
+          assert(node.textContent.includes('9 of 20 games'));
+          assert(!node.textContent.includes('Showing the last update'));
+        """)
+
+    def test_earlier_list_response_is_discarded_when_a_poll_finds_a_new_saved_list(self):
+        self.run_js("""
+          let finish;
+          const job={status:'running',done:7,total:20,may_stop:true,pairs:{}};
+          let current=base({status:'running',job});
+          api=async path=>path.startsWith('/api/gauntlet/history')?new Promise(r=>{finish=r;}):structuredClone(current);
+          const node=await draw();
+          buttonText(node,'Show earlier lists').click();await settle();
+          current=base({deck:{...current.deck,card_sha:'b'.repeat(64)}});
+          flushTimers();await settle();
+          finish({lists:[]});await settle();
+          assert(buttonText(node,'Show earlier lists'));
+          assert(!node.textContent.includes('No earlier list of this deck has results'));
         """)
 
     # ------------------------------------------------------------------ E3-S33: the standard sample and headline
@@ -341,6 +421,9 @@ class GauntletUiTests(unittest.TestCase):
           assert.equal(time().textContent,'This run: 3 opponents · 1,200 new games · about 20–40 minutes.');
           buttonText(node,'200').click();
           assert.equal(time().textContent,'Nothing new to play: every opponent has these games.');
+          const start=buttonText(node,'Start benchmark');
+          assert(start.disabled);start.click();await settle();assert.equal(writes.length,0);
+          buttonText(node,'100').click();assert(!start.disabled);
           // Without the server's overnight flag, the minutes over overnight_minutes still say it.
           same(gtRunTime({budgets:{x:{games:1,new_games:5,minutes:[100,121]}},options:{overnight_minutes:120},
             sample:{decks:1}},'x').filter(Boolean).length,2);

@@ -28,6 +28,15 @@ class SharedVariantWorkTests(GauntletVariantCase):
         self.assertEqual([call["games"] for call in self.runs.calls], [1, 1])
         self.assertEqual((progress[0], progress[-1]), ((0, 2), (2, 2)))
 
+    def test_each_saved_test_reports_only_its_look_when_a_larger_test_reuses_the_pairs(self):
+        short = self.run_test(mode=20)
+        original = variants.view(short["test"], self.folder)
+        long = self.run_test(mode=27)
+        larger = variants.view(long["test"], self.folder)
+        self.assertEqual([row["games"] for row in larger["opponents"]], [27, 27])
+        self.assertEqual(variants.view(short["test"], self.folder), original)
+        self.assertEqual([row["paired"]["n"] for row in original["opponents"]], [20, 20])
+
     def test_stop_records_shared_partial_pair_and_resume_fills_only_missing_games(self):
         self.runs(self.base, self.red, 20, by="Fixture")
         self.runs.stop_after = 5

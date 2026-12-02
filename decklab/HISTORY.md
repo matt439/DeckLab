@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review Forge benchmarks and paired change tests (2026-12-03)
+
+**Deck tests** restores the open section on return from the editor or a saved result. Benchmark and paired setup verify the reviewed opponent sample at Start, and queued work uses its verified opponent lists. The saved benchmark archive retains its original opponent labels. Polling keeps open result sections and keyboard focus in place. If a benchmark briefly loses contact with the server, it keeps the last progress visible and retries.
+
+The Stop confirmation applies to the submission shown, including in **Active and unfinished runs**. When the editor cannot confirm a Start reply, it opens a path to run activity so the collector can check whether the test started. Recovery keeps a journal claimed by an overlapping Resume. Saved results show only live progress the reader may see.
+
+Paired results report the games from their saved checkpoint. **Tested proposed list** shows the cards captured for that test, and **Review tested change in editor** checks that the current playable base still matches before preparing the draft. [Forge walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review deck analysis and proposed list comparisons (2026-12-03)
 
 **Analysis** opens flagged land, colour and casual-rule findings from the verdict. Each result states when missing card data or an unsupported mana cost limits the check. Land chart labels fit narrow screens, and resizing the mana curve keeps focus on the selected cost. The colour check accounts for which lands contribute by the relevant turn and uses the commander’s identity for abilities that depend on it. Opening model version 7 keeps distinct same-name printings and mana pools separate. Opening hands and land drops calculates a fresh estimate under this model the next time it opens.

@@ -36,9 +36,9 @@ head-to-head, never advice on what to play.
 Ties go to popularity (EDHREC rank, then deck count, then tier: for Forge's decks the duels by
 difficulty, then the precons), then to sha256(seed + id).
 
-A saved sample is decklab/data/gauntlet/samples/sample-<12 hex>.json (the id's colon can't be
-in a Windows file name): {"id", "format", "catalogue_sha", "filters": {"colours", "styles",
-"tiers"}, "size", "seed", "decks": [ids]} (and "commander": [names] for a same-commander one), so the page and the command line play the same set.
+A saved sample is decklab/data/gauntlet/samples/sample-<12 hex>.json. It records the format,
+catalogue fingerprint, filters, size, seed, ordered deck IDs and the card fingerprint of each
+opponent. Same-commander samples also record the commander names.
 """
 import hashlib
 import json
@@ -222,8 +222,8 @@ def same_commander(decks, commanders, seed=""):
 
 def standard_sample(catalogue, fmt):
     """The format's standard sample of a catalogue (STANDARD), as forge/gauntlet.draw makes it:
-    {"id", "format", "catalogue_sha", "filters", "size", "seed": "", "decks": [ids]}. Not saved
-    (a sample is saved only when it's played)."""
+    includes the catalogue fingerprint, ordered deck IDs and per-opponent card fingerprints.
+    A sample is saved when it is played."""
     if fmt not in STANDARD:
         raise ValueError(f"Unknown gauntlet format {fmt!r}")
     size = STANDARD[fmt]["size"]
@@ -231,7 +231,7 @@ def standard_sample(catalogue, fmt):
     chosen = choose((catalogue or {}).get("decks") or [], size, seed="", **filters)
     return {"id": sample_id((catalogue or {}).get("sha"), filters, size, ""), "format": fmt,
             "catalogue_sha": (catalogue or {}).get("sha"), "filters": filters, "size": size, "seed": "",
-            "decks": [d["id"] for d in chosen]}
+            "decks": [d["id"] for d in chosen], "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
 
 
 def is_standard_sample(chosen):

@@ -52,7 +52,7 @@ def results_dir():
     return _g().results_dir()
 
 
-def opponents(base_entry, against, exclude_ids=()):
+def opponents(base_entry, against, exclude_ids=(), *, allow_rebuilt=False):
     """The sample's decks as Forge entries in its order, without one whose list is the base's own
     (a mirror) or exclude_ids (a trial deck's own precon). ForgeError (a plain sentence) for an
     unknown sample, one of the other format, a catalogue without its decks, or no opponent left."""
@@ -60,10 +60,10 @@ def opponents(base_entry, against, exclude_ids=()):
         chosen = _g().sample(sample_of(against))
     except ValueError as e:
         raise ForgeError(str(e)) from None
-    return opponents_of(base_entry, chosen, exclude_ids)
+    return opponents_of(base_entry, chosen, exclude_ids, allow_rebuilt=allow_rebuilt)
 
 
-def opponents_of(base_entry, chosen, exclude_ids=()):
+def opponents_of(base_entry, chosen, exclude_ids=(), *, allow_rebuilt=False):
     """opponents() over a sample dict itself (one drawn and not saved, as the page's estimate of the
     standard sample is): the same entries, the same ForgeError sentences."""
     from decklab.lib.gauntlet import without
@@ -73,28 +73,20 @@ def opponents_of(base_entry, chosen, exclude_ids=()):
     except ValueError as e:
         raise ForgeError(str(e)) from None
     chosen = without(chosen, exclude_ids)
-    found = [e for e in g.entries(chosen["format"], chosen["decks"]) if e["card_sha"] != base_entry["card_sha"]]
+    found = [e for e in g.sample_entries(chosen, allow_rebuilt=allow_rebuilt)
+             if e["card_sha"] != base_entry["card_sha"]]
     if not found:
         raise ForgeError(NO_OPPONENTS)
     return found
 
 
-def tag(summary):
-    """Each opponent record's "group": {"identity", "style", "tier"} from the format's catalogue, kept
-    in the summary so its groups still read after a rebuild. A catalogue that can't be read leaves
-    them out (the groups then say unknown)."""
-    try:
-        cat = _g().catalogue("commander" if summary["base"]["kind"] == "commander" else "constructed")
-    except (ForgeError, ValueError):
-        return summary
-    by_id = {d.get("id"): d for d in cat.get("decks") or []}
+def tag(summary, opponents):
+    """Keep the group from the resolved opponent entry even if a catalogue rebuild follows."""
+    by_id = {entry["id"]: entry.get("gauntlet_group") for entry in opponents}
     for record in summary.get("opponents") or []:
-        deck = by_id.get(record.get("id"))
-        if deck is None:
-            continue                # not in the catalogue: its groups say unknown, never colourless
-        identity = deck.get("identity")
-        record["group"] = {"identity": identity if isinstance(identity, str) else None,
-                           "style": (deck.get("style") or {}).get("primary"), "tier": deck.get("tier")}
+        group = by_id.get(record.get("id"))
+        if group is not None:
+            record["group"] = dict(group)
     return summary
 
 

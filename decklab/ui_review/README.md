@@ -111,8 +111,11 @@ table. Adding one missing card to the personal collection reduces its deck's sho
 one on the next visit. The personal collector tests their first deck against the two
 outside opponents in the fixture. The same walkthrough at home follows the former
 Simulate bookmark back to the deck. Both collectors review the game estimate, start
-and stop the benchmark, read its retained results and open an interrupted request
-from **Active and unfinished runs**. Browser intercepts answer the engine requests.
+and stop the benchmark, read its retained results and tested list, and open an
+interrupted request from **Active and unfinished runs**. The paired walkthrough
+checks the launch request's saved list and sample, opens the matching saved result and
+tested proposal, then goes back to the open history. Browser intercepts answer the
+engine requests.
 
 The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
 personal collector. Each saves a cached published list as an idea, opens **Analysis

@@ -161,6 +161,33 @@ class NotesTests(EngineCase):
             captured[0] = revision(GRUUL, 3, "Old deck", op="A")
             self.assertIsNone(gauntlet_archive._recreated_at(GRUUL))
 
+    def test_archived_opponent_label_comes_from_the_saved_sample(self):
+        original = self.opponent(IDS[1])
+        result = self.games(self.alpha, original["id"], 50, 0.4, eng=OLD)
+        opponent = next(side for side in result["sides"] if side["card_sha"] != self.alpha["card_sha"])
+        newer = dict(original, id="gauntlet:forge/duels/new-blue", title="Later blue list")
+        # Another public catalogue entry reused this same saved matchup under its own identity.
+        runner._seen(opponent, newer, "2026-11-04T10:00:00")
+        self.samples[self.sample["id"]] = self.sample
+        field._append_note(self.alpha, self.gauntlet_dir, {
+            "sample": self.sample["id"], "deck": {"id": self.alpha["id"], "version": "target"},
+            "when": "2026-11-02T10:00:00", "played": 50, "per_opponent": {result["key"]: 50},
+        })
+        with mock.patch.object(inventory, "deck_lineage", return_value=(self.alpha["id"],)), \
+             mock.patch.object(inventory, "deck_revisions", return_value=[]), \
+             mock.patch.object(gauntlet, "catalogue", side_effect=AssertionError("catalogue read")):
+            def archived():
+                rows = gauntlet_archive.view(gauntlet, self.alpha, "constructed", self.sample["id"], self.alpha["card_sha"])
+                self.assertEqual(rows["unavailable"], 0)
+                return rows["opponents"][0]
+
+            row = archived()
+            self.assertEqual((row["title"], row["games"], row["card_sha"]),
+                             (original["title"], 50, original["card_sha"]))
+            # Run notes and the frozen list still prove the matchup if its old label is absent.
+            opponent["seen_as"] = opponent["seen_as"][-1:]
+            self.assertEqual(archived()["title"], "Outside opponent")
+
     def test_newest_runs_first_within_the_limit_and_this_space_only(self):
         self.note(self.alpha, ["k1", "k2"])
         self.note(self.alpha, ["k3", "k1"])

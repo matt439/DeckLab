@@ -152,6 +152,46 @@ class EntryTests(GauntletCase):
 
 class RunTests(GauntletCase):
 
+    def test_a_reused_opponent_id_does_not_play_changed_cards_under_an_old_sample(self):
+        old = CATALOGUE["decks"][0]
+        changed = dict(old, card_sha="e" * 64, cards={"Commander": [], "Main": [[20, "Mountain"]]})
+        rebuilt = dict(CATALOGUE, sha="b" * 64, decks=[changed, *CATALOGUE["decks"][1:]])
+        with mock.patch.object(gauntlet, "_load_catalogue", return_value=rebuilt):
+            with self.assertRaisesRegex(common.ForgeError, "opponent lists changed"):
+                gauntlet.plan(self.alpha, self.sample)
+            with self.assertRaisesRegex(common.ForgeError, "opponent lists changed"):
+                gauntlet.run(self.alpha, self.sample, inflight=1, pool=object())
+        self.assertEqual(self.gfake.calls, [])
+        self.assertFalse(self.gauntlet_dir.exists())
+
+    def test_saved_opponent_fingerprints_allow_an_unrelated_catalogue_rebuild(self):
+        chosen = gauntlet.draw("constructed", size=1)
+        self.assertEqual(chosen["opponent_card_shas"], {IDS[0]: "c" * 64})
+        other = dict(CATALOGUE["decks"][1], card_sha="e" * 64)
+        rebuilt = dict(CATALOGUE, sha="b" * 64, decks=[CATALOGUE["decks"][0], other, *CATALOGUE["decks"][2:]])
+        with mock.patch.object(gauntlet, "_load_catalogue", return_value=rebuilt):
+            self.assertEqual([pair["opponent"]["id"] for pair in gauntlet.plan(self.alpha, chosen)["pairs"]], IDS[:1])
+
+    def test_a_historical_view_does_not_use_results_for_a_known_changed_opponent(self):
+        chosen = gauntlet.draw("constructed", size=1)
+        old = CATALOGUE["decks"][0]
+        changed = dict(old, card_sha="e" * 64, cards={"Commander": [], "Main": [[20, "Mountain"]]})
+        rebuilt = dict(CATALOGUE, sha="b" * 64, decks=[changed, *CATALOGUE["decks"][1:]])
+        self.gfake.add_games(self.alpha, gauntlet._to_entry(changed), 40, rate=0.6)
+        found = gauntlet.view(self.alpha, chosen, cat=rebuilt)
+        self.assertEqual((found["opponents"], found["games"]), ([], 0))
+        self.assertIn("1 of the sample's original lists", found["notes"][0])
+
+    def test_a_queued_run_uses_its_verified_opponents_without_rereading_the_catalogue(self):
+        chosen = gauntlet.standard("constructed")
+        planned = gauntlet.plan(self.alpha, chosen, "fixed:1")
+        opponents = [pair["opponent"] for pair in planned["pairs"]]
+        with mock.patch.object(gauntlet, "_load_catalogue", side_effect=AssertionError("already resolved")):
+            note = gauntlet.run(self.alpha, chosen, "fixed:1", inflight=1, pool=object(), opponent_entries=opponents)
+        self.assertEqual(note["played"], 4)
+        self.assertTrue(note["standard"])
+        self.assertEqual(note["catalogue_sha"], chosen["catalogue_sha"])
+
     def test_all_failed_popular_matchups_report_failure_instead_of_success(self):
         self.gfake.fail = {deck_id: "Forge couldn't play this matchup." for deck_id in IDS}
         with self.assertRaises(common.ForgeError) as caught:

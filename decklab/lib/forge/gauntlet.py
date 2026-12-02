@@ -64,6 +64,7 @@ NOT_A_FORMAT = "A gauntlet's format is commander or constructed, not {fmt!r}."
 WRONG_FORMAT = "That sample is of {sample} decks, but this deck plays {deck}."
 MISSING = ("{n} of the sample's decks aren't playable in the {fmt} catalogue now (it was rebuilt?): "
            "draw a new sample.")
+SAMPLE_CHANGED = "The sample's original opponent lists changed or couldn't be verified. Draw a new sample before playing."
 ONE = "one opponent, not a group"
 OVERLAP = "overlapping: a deck of several colours counts in each"
 CAVEAT = ("Each range covers these {m} sampled opponents only, not every deck of that colour, style or "
@@ -158,8 +159,12 @@ def find(deck_id):
 
 def _to_entry(deck):
     """A catalogue entry as a Forge entry (its source kept beside the list)."""
-    return lists.entry_from_cards(deck["id"], deck["title"], deck["kind"], deck["cards"],
-                                  {"gauntlet": dict(deck.get("source") or {})})
+    entry = lists.entry_from_cards(deck["id"], deck["title"], deck["kind"], deck["cards"],
+                                   {"gauntlet": dict(deck.get("source") or {})})
+    identity = deck.get("identity")
+    entry["gauntlet_group"] = {"identity": identity if isinstance(identity, str) else None,
+                               "style": (deck.get("style") or {}).get("primary"), "tier": deck.get("tier")}
+    return entry
 
 
 def _picked(cat, ids):
@@ -183,6 +188,28 @@ def entries(fmt, ids):
     if missing:
         raise ForgeError(MISSING.format(n=len(missing), fmt=fmt))
     return [e for _, e in pairs]
+
+
+def _matches_sample(deck, fingerprints):
+    sha = fingerprints.get(deck["id"])
+    return bool(sha) and sha == deck.get("card_sha")
+
+
+def sample_entries(chosen, *, allow_rebuilt=False):
+    """Resolve a sample against one catalogue snapshot. Recovery may defer a legacy sample's check
+    to its authenticated run manifest, which verifies the actual participants before launch."""
+    fmt = chosen["format"]
+    cat = catalogue(fmt)
+    pairs, missing = _picked(cat, chosen["decks"])
+    if missing:
+        raise ForgeError(MISSING.format(n=len(missing), fmt=fmt))
+    if chosen.get("catalogue_sha") != cat.get("sha"):
+        fingerprints = chosen.get("opponent_card_shas")
+        verified = (all(_matches_sample(deck, fingerprints) for deck, _ in pairs)
+                    if isinstance(fingerprints, dict) else allow_rebuilt and fingerprints is None)
+        if not verified:
+            raise ForgeError(SAMPLE_CHANGED)
+    return [entry for _, entry in pairs]
 
 
 def filters(fmt, colours=None, styles=None, tiers=None):
@@ -211,7 +238,8 @@ def draw(fmt, size=None, colours=None, styles=None, tiers=None, seed="", save=Tr
     sid = _sample_id(cat.get("sha"), chosen_filters, size, seed or "", **({"every": True} if every else {}))
     found = {"id": sid, "format": fmt, "catalogue_sha": cat.get("sha"), "filters": chosen_filters, "size": size,
              "seed": seed or "",
-             "decks": [d["id"] for d in chosen]}
+             "decks": [d["id"] for d in chosen],
+             "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
     if every:
         found["all"] = True
     if save:
@@ -236,7 +264,8 @@ def same_commander(fmt, commanders, save=True, cat=None):
     chosen_filters = {"colours": None, "styles": None, "tiers": None}
     found = {"id": _sample_id(cat.get("sha"), chosen_filters, len(chosen), "", commander=key), "format": fmt,
              "catalogue_sha": cat.get("sha"), "filters": chosen_filters, "size": len(chosen), "seed": "",
-             "decks": [d["id"] for d in chosen], "commander": names}
+             "decks": [d["id"] for d in chosen], "commander": names,
+             "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
     if save and chosen:
         _save_sample(fmt, found)
     return found
@@ -264,13 +293,13 @@ def _check(deck_entry, chosen):
 
 # ============================================================ planning and running
 
-def plan(deck_entry, chosen, budget=DEFAULT_BUDGET, exclude_ids=()):
+def plan(deck_entry, chosen, budget=DEFAULT_BUDGET, exclude_ids=(), *, allow_rebuilt=False):
     """What a gauntlet run of deck_entry against the sample would play now (nothing plays):
     field.plan's answer over the sample's decks and the gauntlet's results, with "sample".
     exclude_ids: sample decks left out (a trial deck's own precon, gauntlet.trial_excluded)."""
     _check(deck_entry, chosen)
     chosen = without(chosen, exclude_ids)
-    opponents = entries(chosen["format"], chosen["decks"])
+    opponents = sample_entries(chosen, allow_rebuilt=allow_rebuilt)
     found = field.plan(deck_entry, budget, results_dir=results_dir(), opponent_entries=opponents)
     found["sample"] = chosen["id"]
     return found
@@ -278,15 +307,19 @@ def plan(deck_entry, chosen, budget=DEFAULT_BUDGET, exclude_ids=()):
 
 def run(deck_entry, chosen, budget=DEFAULT_BUDGET, inflight=None, progress=None, stop=None, *,
         by="command line", local=False, pool=None, seed_base=None, log_dir=None, log_every=1, space="home",
-        exclude_ids=()):
+        exclude_ids=(), opponent_entries=None):
     """Play deck_entry against the sample (field.run_field with the sample's decks as its
     opponents and the gauntlet's results folder): its note. stop, an Event, stops it at the next
     progress report as the page's Stop does (common.Stopped, raised again once every pair run has
     saved its games). ValueError for a budget or a sample of the other format, ForgeError as
-    run_field's and entries'. exclude_ids as plan's."""
+    run_field's and entries'. exclude_ids as plan's. An authenticated queued job supplies the same
+    opponent entries that were checked at submission."""
+    from decklab.lib.gauntlet.sample import is_standard_sample
+
+    standard_sample = is_standard_sample(chosen)
     _check(deck_entry, chosen)
     chosen = without(chosen, exclude_ids)
-    opponents = entries(chosen["format"], chosen["decks"])
+    opponents = sample_entries(chosen) if opponent_entries is None else opponent_entries
     folder = results_dir()
     folder.mkdir(parents=True, exist_ok=True)
 
@@ -295,10 +328,9 @@ def run(deck_entry, chosen, budget=DEFAULT_BUDGET, inflight=None, progress=None,
             raise common.Stopped("Stopped")
         if progress is not None:
             progress(done, total, detail)
-    # Which sample the run played (E3-S34): nothing reads it yet; a later slice can tell a rebuilt
-    # standard sample's runs apart.
+    # Keep the classification of the original draw, including a verified resume after a rebuild.
     extra = {"sample": chosen.get("id"), "catalogue_sha": chosen.get("catalogue_sha"),
-             "standard": chosen.get("id") == standard(chosen["format"])["id"]}
+             "standard": standard_sample}
     return field.run_field(deck_entry, budget, by=by, progress=watched, results_dir=folder, pool=pool,
                            local=local, seed_base=seed_base, log_dir=log_dir, log_every=log_every,
                            inflight=inflight, space=space, opponent_entries=opponents, note_extra=extra)
@@ -460,8 +492,7 @@ def view(deck_entry, chosen, keep=None, cat=None, exclude_ids=()):
     missing, members = _members(deck_entry, chosen, keep, cat)
     notes = []
     if missing:
-        notes.append(f"{len(missing)} of the sample's decks aren't playable in the catalogue now, so they're "
-                     "left out.")
+        notes.append(f"{len(missing)} of the sample's original lists aren't available in the catalogue now.")
     if chosen.get("catalogue_sha") != cat.get("sha"):
         notes.append("The catalogue was rebuilt after this sample was drawn.")
     rows = [row for _, row in members]
@@ -490,6 +521,10 @@ def _members(deck_entry, chosen, keep, cat):
     without a sample deck whose list is deck_entry's own (the same card_sha: a mirror, as
     field._opponents leaves out of a run)."""
     pairs, missing = _picked(cat, chosen.get("decks") or [])
+    fingerprints = chosen.get("opponent_card_shas")
+    if chosen.get("catalogue_sha") != cat.get("sha") and isinstance(fingerprints, dict):
+        missing.extend(deck["id"] for deck, _ in pairs if not _matches_sample(deck, fingerprints))
+        pairs = [(deck, entry) for deck, entry in pairs if _matches_sample(deck, fingerprints)]
     pairs = _unmirrored(deck_entry, pairs)
     rows = field._rows(deck_entry, [e for _, e in pairs], results_dir(), keep)
     # A run can save between reads of the same result. Attribute the same snapshot to every entry.
@@ -614,14 +649,20 @@ def _opponent_side(result, card_sha):
     return None, None
 
 
-def saved_opponent(deck_entry, key, keep):
-    """Evidence from the saved pair, independent of today's catalogue and engine."""
+def saved_opponent(deck_entry, key, keep, sample_ids=None):
+    """Evidence from the saved pair, labelled with an opponent of the original sample when known."""
     result = saved.load(key, results_dir())
     if not result or not keep(result):
         return None
     side, deck_id = _opponent_side(result, deck_entry["card_sha"])
-    labels = [s for s in side.get("seen_as", []) if isinstance(s, dict) and s.get("id") == deck_id]
-    title = (labels[-1] if labels else side).get("title") or deck_id
+    seen = [s for s in side.get("seen_as", []) if isinstance(s, dict)]
+    if sample_ids is not None:
+        # Another entry can reuse this pair of frozen lists. Its label belongs to its own sample.
+        original_id = side.get("id")
+        deck_id = next((s["id"] for s in reversed(seen) if isinstance(s.get("id"), str) and s["id"] in sample_ids),
+                       original_id if isinstance(original_id, str) and original_id in sample_ids else None)
+    label = next((s for s in reversed(seen) if s.get("id") == deck_id), side)
+    title = (label.get("title") or deck_id) if deck_id else "Outside opponent"
     opponent = {"title": title, "id": deck_id}
     pair = field._numbers({"key": key}, deck_entry, result)
     row = field._row(deck_entry, opponent, pair)

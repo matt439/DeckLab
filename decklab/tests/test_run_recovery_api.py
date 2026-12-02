@@ -75,6 +75,23 @@ class RecoveryTests(GauntletApiTestCase):
             self.assertEqual(recovery.dismiss(body(profile="matt", id=record["id"])), {"dismissed": True})
         self.assertEqual(journal.records("matt"), [])
 
+    def test_dismiss_preserves_a_record_claimed_after_the_offer_was_read(self):
+        journal = run_journal.store()
+        record = journal.create("matt", "gauntlet", {"profile": "matt"}, {"refs": [{"id": GRUUL}]})
+        journal.transition("matt", record["id"], "interrupted")
+        owned = recovery._owned
+
+        def claimed_after_read(*args):
+            offer = owned(*args)
+            journal.claim("matt", record["id"], record["manifest"])
+            return offer
+
+        with self.who("matt"), mock.patch.object(recovery, "_owned", side_effect=claimed_after_read):
+            with self.assertRaises(api.ApiError) as refused:
+                recovery.dismiss(body(profile="matt", id=record["id"]))
+        self.assertEqual(refused.exception.status, 409)
+        self.assertEqual(journal.get("matt", record["id"])["state"], "queued")
+
     def test_list_or_engine_change_refuses_before_work_and_current_simulation_policy_is_rechecked(self):
         record, runner = self.interrupted()
         engine = self.forge.engine.today()
@@ -101,8 +118,8 @@ class RecoveryTests(GauntletApiTestCase):
     def test_finished_checkpoint_is_not_offered_dismiss_starts_nothing_and_unreadable_visibility_is_unknown(self):
         record, runner = self.interrupted()
         original = self.g.plan
-        def complete(entry, sample, budget):
-            return {**original(entry, sample, budget), "new_games": 0}
+        def complete(entry, sample, budget, **options):
+            return {**original(entry, sample, budget, **options), "new_games": 0}
         with self.who("matt"), mock.patch.object(self.g, "plan", side_effect=complete), \
                 mock.patch.object(runner, "submit", side_effect=AssertionError("No finished replay")):
             self.assertEqual(recovery.view(), {"available": True, "unfinished": []})

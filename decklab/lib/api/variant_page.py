@@ -12,6 +12,7 @@ from .common import MAX_BODY, _SHA_RE, ApiError, _keys, _parse_body, _public
 from .editor import _snapshot_deck
 from .field_page import _field_entry
 from .forge_runs import _forge_module
+from .gauntlet_page import SAMPLE_CHANGED, expected_sample
 from . import guard
 from .settings import _writer
 
@@ -63,7 +64,7 @@ def _exclude_ids(base):
         return ()
 
 
-def _gauntlet_sample(forge, base, value, save):
+def _gauntlet_sample(forge, base, value, save, reviewed_sample=None):
     """(the sample dict, None) for "gauntlet" (the format's standard sample, saved only when save, as
     forge variant --gauntlet standard saves it) or "gauntlet:<sample id>", or (None, a plain sentence)
     when there's no catalogue, no such sample or it's of the other format."""
@@ -74,7 +75,8 @@ def _gauntlet_sample(forge, base, value, save):
     fmt = g.format_of(base)
     try:
         if value == GAUNTLET:
-            chosen = g.standard(fmt, save=save)
+            cat = g.catalogue(fmt) if reviewed_sample is not None else None
+            chosen = g.standard(fmt, save=save and reviewed_sample is None, cat=cat)
         else:
             try:
                 chosen = g.sample(vg.sample_of(value))
@@ -88,13 +90,19 @@ def _gauntlet_sample(forge, base, value, save):
         return None, _public(e)
     if chosen.get("format") != fmt:
         return None, f"That popular-decks sample is for {chosen.get('format')} decks, not {fmt}."
+    if reviewed_sample is not None:
+        if chosen["id"] != reviewed_sample:
+            raise ApiError(409, SAMPLE_CHANGED)
+        if value == GAUNTLET and save:
+            chosen = g.standard(fmt, save=True, cat=cat)
     return chosen, None
 
 
-def _gauntlet_opponents(forge, base, chosen):
+def _gauntlet_opponents(forge, base, chosen, *, allow_rebuilt=False):
     """The sample's opponents for this list (no mirror, no trial's own precon), or (None, why)."""
     try:
-        return _vg(forge).opponents_of(base, chosen, _exclude_ids(base)), None
+        options = {"allow_rebuilt": True} if allow_rebuilt else {}
+        return _vg(forge).opponents_of(base, chosen, _exclude_ids(base), **options), None
     except forge.ForgeError as e:
         return None, _public(e)
 
@@ -260,7 +268,7 @@ def _view(forge, test, seen=None):
     out = dict(_current_test(found), status=status, error=error,
                job=_job_json(job.fn, snap, found) if snap is not None and snap["status"] in WAITING else None)
     if out["job"] is not None:
-        out["job"]["may_stop"] = seen.can_stop(job, seen.coordinator(job))
+        out["job"].update(seen.stop_controls(job, seen.coordinator(job)))
         pairs = out["job"]["pairs"]
         shown = {key: pair for key, pair in pairs.items() if visible((pair.get("opponent") or {}).get("id"))}
         if len(shown) != len(pairs):
@@ -327,6 +335,7 @@ def variant_estimate(deck_id, version="target", against=None):
     looks = forge.variants._ahead_looks(True)
     out = {"against": GAUNTLET,
            "available": opponents is not None,
+           "sample": chosen["id"] if opponents is not None else None,
            "problem": problem, "opponents": len(opponents or []), "distinct_matchups": len(work),
            "quick": None, "ahead": None,
            "max": {"quick": forge.variants.QUICK_GAMES, "ahead": looks[-1]},
@@ -472,7 +481,8 @@ def run_variant(body, *, resume_saved=False):
         guard.require_sees_deck(data["id"], profile)
     guard.require_start(profile)
     forge = _forge()
-    _keys(data, ("profile", "id", "version", "list", "against"), ("mode", "expected_card_sha"))
+    _keys(data, ("profile", "id", "version", "list", "against"), ("mode", "expected_card_sha", "expected_sample"))
+    reviewed_sample = expected_sample(data)
     version = data["version"]
     _, base = _field_entry(forge, data["id"], version)
     _require_owner(base, profile)
@@ -504,10 +514,10 @@ def run_variant(body, *, resume_saved=False):
     except ValueError as e:
         raise ApiError(400, str(e)) from None
     _ready(forge)
-    chosen, problem = _gauntlet_sample(forge, base, against, save=True)
+    chosen, problem = _gauntlet_sample(forge, base, against, save=True, reviewed_sample=reviewed_sample)
     if chosen is None:
         raise ApiError(400, problem)
-    _, problem = _gauntlet_opponents(forge, base, chosen)
+    _, problem = _gauntlet_opponents(forge, base, chosen, allow_rebuilt=resume_saved)
     if problem:
         raise ApiError(400, problem)
     frozen_sample = _vg(forge).against_for(chosen["id"])
@@ -519,26 +529,25 @@ def run_variant(body, *, resume_saved=False):
 
 
 def stop_variant(body):
-    """POST /api/variant/stop {"profile", "test"} (section 11.5): Stop. A waiting test is taken off
+    """POST /api/variant/stop {"profile", "test", "stop_handle"?} (section 11.5): Stop. A waiting test is taken off
     the queue; a playing one stops its pair runs (each saves the games it finished) and makes a look
     at what's there ("Stopped early"). A visible test may be stopped by its starter, a named
     deck's space or an admin. Hidden tests answer 404. An admin can use the opaque handle from the run list."""
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
     forge = _forge()
-    _keys(data, ("profile", "test"))
+    _keys(data, ("profile", "test"), ("stop_handle",))
+    handle = forge_runs.request_stop_handle(data)
     test = _test_id(data["test"])
     seen = forge_runs._Seen(profile)
     job = forge_runs.COORD_JOBS.get(_job_key(test))
-    summary = _pending(job.fn) if job is not None else _load_summary(forge, test)
-    visible = summary is not None and _sees_test(summary, seen)
     if job is not None:
-        seen.require_stop(job, visible, TEST_NONE)
-    elif not visible:
-        raise ApiError(404, TEST_NONE)
-    stopped = job is not None and forge_runs.COORD_JOBS.cancel(_job_key(test), by=profile["name"])
-    if stopped:
-        job.wait(forge_runs.STOP_WAIT)
+        seen.require_stop(job, seen.coordinator(job), TEST_NONE)
+    else:
+        summary = _load_summary(forge, test)
+        if summary is None or not _sees_test(summary, seen):
+            raise ApiError(404, TEST_NONE)
+    forge_runs.stop_authorized_job(forge_runs.COORD_JOBS, job, profile, handle)
     return _view(forge, test, seen)
 
 

@@ -53,6 +53,18 @@ class SavedVisibilityTests(MatchupTestCase):
         self.assertTrue(all(not s["current"] for s in item["sides"]))
         self.assertEqual(deck["matchups"]["results"][0]["key"], key)
 
+    def test_visible_saved_alias_does_not_expose_a_private_runs_progress(self):
+        key = self.play(b=GRUUL_ID)["key"]
+        self.finish()
+        self.playing()
+        self.assertEqual(self.play(b=GRUUL_ID)["key"], key)
+        self.assertTrue(self.forge.started.wait(5))
+        with _as("user2"):
+            answer = api.matchup(key=key)
+        self.assertEqual(answer["status"], "done")
+        self.assertIsNone(answer["job"])
+        self.assertIsNotNone(answer["result"])
+
     def test_hidden_opponent_excludes_card_and_ai_totals(self):
         visible = self.play(b=GRUUL_ID)["key"]
         self.finish()
@@ -79,8 +91,10 @@ class SavedVisibilityTests(MatchupTestCase):
         with _as("user1"):
             running = api.matchups(running=True)["running"][0]
             self.assertTrue(running["may_stop"])
-            self.assertTrue(api.matchup(key=key)["job"]["may_stop"])
-            answer = api.stop_matchup(body(profile="user1", key=key))
+            progress = api.matchup(key=key)["job"]
+            self.assertTrue(progress["may_stop"])
+            self.assertEqual(progress["stop_handle"], running["stop_handle"])
+            answer = api.stop_matchup(body(profile="user1", key=key, stop_handle=progress["stop_handle"]))
         self.assertIn(answer["status"], ("done", "none"))
         self.finish()
 
@@ -132,6 +146,21 @@ class StopIdentityTests(unittest.TestCase):
         self.assertTrue(forge_runs._Seen(USER1).can_stop(self.job()))  # home's own deck
         target = {"visible": True, "by": "User2", "spaces": ["home"]}
         self.assertFalse(permissions.can(USER2, "run.stop", target))
+
+    def test_legacy_stop_also_uses_the_authorized_job_for_cancellation(self):
+        authorized = types.SimpleNamespace(key="gauntlet:fixture", wait=mock.Mock())
+        runner = mock.Mock()
+        runner.cancel.return_value = False
+        self.assertFalse(forge_runs.stop_authorized_job(runner, authorized, USER1))
+        runner.cancel.assert_called_once_with(authorized.key, by="User1", expected=authorized)
+        authorized.wait.assert_not_called()
+
+    def test_private_job_gets_no_visible_stop_controls_even_for_admins(self):
+        seen = forge_runs._Seen(dict(USER1, role="admin"))
+        job = self.job()
+        job.stop_handle = "stop:" + "a" * 32
+        self.assertTrue(seen.can_stop(job, visible=False))
+        self.assertEqual(seen.stop_controls(job, visible=False), {"may_stop": False})
 
     def test_unknown_and_cross_space_duplicate_names_are_anonymous(self):
         profiles = [USER2, dict(USER1, name="User2")]

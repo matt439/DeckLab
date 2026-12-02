@@ -233,12 +233,15 @@ async function stopListedRun(run, button) {
   busy(button, "Stopping...");
   try {
     if (!run.hidden && run.kind === "crosscheck") await apiWrite("/api/crosscheck/stop", {test: key.slice("crosscheck:".length)});
-    else await apiWrite("/api/matchup/stop", { key });
+    else await apiWrite("/api/matchup/stop", { key, ...(!run.hidden && run.stop_handle ? { stop_handle: run.stop_handle } : {}) });
     if (!here()) return;
     if (typeof syncRunsPill === "function") syncRunsPill(true);
     matchupRefresh?.refresh();
   } catch (error) {
-    if (here()) toast(`It couldn't be stopped: ${error.message}`);
+    if (here()) {
+      toast(`It couldn't be stopped: ${error.message}`);
+      if (error.status === 409) syncRunsPill(true);
+    }
   } finally {
     if (here()) unbusy(button);
   }

@@ -56,6 +56,37 @@ class DeckAnalysisEvidenceUiTests(unittest.TestCase):
           page.summary.read_only = true; assert.equal(variantTestsSection(page), null);
         """)
 
+    def test_manually_opened_tests_stay_in_the_deck_address(self):
+        self.run_js(r"""
+          api = async () => ({tests: []});
+          open('#/deck?id=casual%2Ftest&tab=analysis');
+          const visiblePart = () => parseHash().params.get('part');
+          const toggle = (details, value) => { details.open = value; details.fire('toggle'); };
+          const tests = panel('analysis').querySelector('.deck-tests');
+          assert.equal(visiblePart(), null);
+          toggle(tests, true);
+          assert.equal(visiblePart(), 'gauntlet');
+          const changes = tests.querySelectorAll('summary').find(node => node.textContent === 'Saved change tests').parentNode;
+          toggle(changes, true);
+          assert.equal(visiblePart(), 'tests');
+          toggle(changes, false);
+          assert.equal(visiblePart(), 'gauntlet');
+          toggle(tests, false);
+          assert.equal(visiblePart(), null);
+        """)
+
+    def test_a_late_history_read_stays_with_its_original_viewer(self):
+        self.run_js(r"""
+          let answer;
+          api = () => new Promise(resolve => { answer = resolve; });
+          const section = variantTestsSection(makePage());
+          main.append(section);
+          state.profile = {id: 'user2'};
+          answer({tests: [{test: 'a'.repeat(64), running: true, changes: {remove: [[1, 'Elf']]}}]});
+          await Promise.resolve();
+          assert.equal(section.querySelector('.vt-test-list'), null);
+        """)
+
     def test_incoming_all_tests_link_jumps_only_while_its_deck_remains(self):
         self.run_js("""
           api = async path => path === '/api/decks' ? {decks: []} : {tests: []};

@@ -94,7 +94,7 @@ class MirrorTests(unittest.TestCase):
         chosen = {"id": SAMPLE, "format": "constructed", "decks": [PRECON, "gauntlet:forge/duels/x"]}
         house = {"id": TRIAL, "kind": "constructed", "card_sha": "h" * 64}
         asked = []
-        with mock.patch.object(forge_gauntlet, "entries", lambda fmt, ids: asked.append(list(ids)) or []), \
+        with mock.patch.object(forge_gauntlet, "sample_entries", lambda sample, **kw: asked.append(sample["decks"]) or []), \
                 mock.patch.object(field, "plan", return_value={}), \
                 mock.patch.object(field, "run_field", return_value={}), \
                 mock.patch.object(forge_gauntlet, "results_dir", return_value=mock.MagicMock()),                 mock.patch.object(forge_gauntlet, "standard", return_value={"id": "sample:other"}):

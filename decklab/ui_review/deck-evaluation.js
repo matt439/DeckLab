@@ -3,11 +3,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const path = require('node:path');
 const {run} = require('./common.js');
-const {deckBenchmark} = require('./deck-benchmark.js');
+const {deckBenchmark, SAMPLE} = require('./deck-benchmark.js');
+const variantTemplate = require('./data/variant.json');
 
 const HOME = 'commander/woodland-council';
 const PERSONAL = 'user2/commander/woodland-study';
 const MANA_REVIEW = 'casual/mana-source-review';
+const TESTED_CHANGE = 'a'.repeat(64);
 const SIZE = {width: 1440, height: 960};
 
 async function post(page, endpoint, action) {
@@ -345,7 +347,7 @@ async function analysis(review, page, profile) {
   return readings;
 }
 
-async function compare(page, {keepIdea = false, testBaseline} = {}) {
+async function compare(page, {keepIdea = false, testBaseline, testProof} = {}) {
   await page.getByRole('button', {name: 'Compare lists', exact: true}).click();
   const sheet = page.getByRole('dialog', {name: 'Compare lists', exact: true});
   const table = sheet.getByRole('table', {name: 'Changes to cards and printings'});
@@ -370,37 +372,85 @@ async function compare(page, {keepIdea = false, testBaseline} = {}) {
     assert.equal(new URLSearchParams(link.split('?')[1]).get('id'), idea.id);
     await saved.getByRole('button', {name: 'Keep editing'}).click();
   } else if (testBaseline) {
-    let estimates = 0, starts = 0;
+    const estimates = [], starts = [];
     await page.route('**/api/variant/estimate?*', route => {
       const params = new URL(route.request().url()).searchParams;
-      assert.equal(params.get('id'), HOME);
-      assert.equal(params.get('against'), 'gauntlet');
-      estimates++;
-      return route.fulfill({json: {against:'gauntlet', available:true, opponents:2, default:'quick'}});
+      estimates.push([params.get('id'), params.get('against')]);
+      return route.fulfill({json: {against:'gauntlet', sample:SAMPLE, available:true, opponents:2, default:'quick'}});
     });
     await page.route('**/api/variant/run', route => {
-      const {id, version, against, profile, expected_card_sha, mode, list} = route.request().postDataJSON();
-      assert.deepEqual({id, version, against, profile, expected_card_sha, mode},
-        {id:HOME, version:'target', against:'gauntlet', profile:'matt', expected_card_sha:testBaseline, mode:'quick'});
-      assert.equal(list.Deck.find(row => row.name === 'Forest').qty, 93);
-      assert.equal(list.Deck.some(row => row.name === 'Harmonize'), false);
-      assert.equal([...list.Commander, ...list.Deck].reduce((sum,row) => sum + row.qty, 0), 100);
-      starts++;
-      return route.fulfill({status:202, json:{test:{test:'a'.repeat(64)}}});
+      starts.push(route.request().postDataJSON());
+      return route.fulfill({status:202, json:{test:{test:TESTED_CHANGE}}});
     });
     await sheet.getByRole('button', {name:'Test this change'}).click();
     const test = page.getByRole('dialog', {name:'Simulate this change'});
     await test.getByText(/same 1v1 games against 2 decks/).waitFor();
-    assert.equal(estimates, 1);
-    assert.equal(starts, 0);
+    assert.deepEqual(estimates, [[HOME, 'gauntlet']]);
+    assert.deepEqual(starts, []);
     await test.getByRole('button', {name:'Start', exact:true}).click();
     await test.getByRole('button', {name:'See the test'}).waitFor();
-    assert.equal(starts, 1);
+    assert.equal(starts.length, 1);
+    const {list, ...launch} = starts[0];
+    assert.deepEqual(launch, {id:HOME, version:'target', against:'gauntlet', profile:'matt',
+      expected_card_sha:testBaseline, expected_sample:SAMPLE, mode:'quick'});
+    assert.equal(list.Deck.find(row => row.name === 'Forest').qty, 93);
+    assert.equal(list.Deck.some(row => row.name === 'Harmonize'), false);
+    assert.equal([...list.Commander, ...list.Deck].reduce((sum,row) => sum + row.qty, 0), 100);
+    testProof.cards = {Commander: list.Commander.map(row => [row.qty, row.name]), Main: list.Deck.map(row => [row.qty, row.name])};
     await test.getByRole('button', {name:'Keep editing'}).click();
   } else {
     await sheet.getByRole('button', {name: 'Keep editing'}).click();
   }
   return values;
+}
+
+async function reviewPairedEvidence(review, context, report, baseline, proof) {
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  review.observe(page, report.page_errors, report.http_errors);
+  const result = structuredClone(variantTemplate), proposed = 'd'.repeat(64);
+  const changes = {remove: [[1, 'Harmonize']], add: [[1, 'Forest']]};
+  Object.assign(result.test, {test: TESTED_CHANGE, against: 'gauntlet:' + SAMPLE, by: 'Matt'});
+  Object.assign(result.test.base, {id: HOME, card_sha: baseline, kind: 'commander', title: 'Woodland council'});
+  Object.assign(result.test.variant, {card_sha: proposed, changes, cards: proof.cards});
+  result.sample = SAMPLE;
+  let listReads = 0;
+  try {
+    await page.route('**/api/variants?*', route => {
+      assert.equal(new URL(route.request().url()).searchParams.get('id'), HOME);
+      listReads++;
+      return route.fulfill({json: {tests: [{test: TESTED_CHANGE, changes, against:'gauntlet', delta: .03, low: .01,
+        high: .05, verdict:'better', version:'target', games_per_opponent: 200}]}});
+    });
+    await page.route('**/api/variant?*', route => {
+      assert.equal(new URL(route.request().url()).searchParams.get('test'), TESTED_CHANGE);
+      return route.fulfill({json: result});
+    });
+    await open(review, page, '#/deck?id=' + HOME);
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    await page.locator('.deck-tests > summary').click();
+    assert.equal(listReads, 0);
+    await page.locator('summary').filter({hasText: /^Saved change tests$/}).click();
+    await page.waitForURL(url => new URLSearchParams(url.hash.split('?')[1]).get('part') === 'tests');
+    const saved = page.locator('#sec-tests a.vt-test-link');
+    assert.match(await saved.innerText(), /Harmonize.*Forest/s);
+    await saved.click();
+    await page.waitForURL(url => url.hash === '#/variant?test=' + TESTED_CHANGE);
+    assert.match(await page.locator('.vt-by').innerText(), new RegExp(`${baseline.slice(0, 8)}.*${proposed.slice(0, 8)}`));
+    assert.match(await page.locator('.vt-verdict h2').innerText(), /\+3\.0 points/);
+    const recipe = page.locator('.vt-tested-list');
+    await recipe.locator('summary').click();
+    assert.deepEqual(await recipe.getByRole('listitem').allTextContents(),
+      [...proof.cards.Commander, ...proof.cards.Main].map(([qty, name]) => `${qty} × ${name}`));
+    const breakdown = page.locator('.vt-rows').filter({has: page.locator('.vt-list')});
+    await breakdown.getByText('Red Burn', {exact: true}).waitFor();
+    assert.match(await breakdown.innerText(), /opponent list could not be read/);
+    await page.goBack();
+    await saved.waitFor();
+    return {test: TESTED_CHANGE, baseline, proposal: proposed, returns_to_saved_change_tests: true};
+  } finally {
+    await page.close();
+  }
 }
 
 async function reviewManaSwap(review, report, {width, height, large = false}) {
@@ -503,11 +553,15 @@ run('deck-evaluation', async review => {
     report.home_test = await deckBenchmark(review, context, HOME, 'matt');
     assert.deepEqual(emptyFindings, homeFindings);
     report.identical_findings = homeFindings;
-    await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    await page.locator('.deck-tests > summary').click();
+    await page.getByRole('link', {name: 'Test a proposed change', exact: true}).click();
     assert.equal(await page.getByRole('button', {name: /alternative list|owned-only version/i}).count(), 0);
     await page.getByRole('button', {name: 'Remove Harmonize', exact: true}).click();
     await page.getByRole('button', {name: 'One more Forest', exact: true}).click();
-    report.proposed = await compare(page, {testBaseline:report.home_test.tested_list});
+    const testProof = {};
+    report.proposed = await compare(page, {testBaseline:report.home_test.tested_list, testProof});
+    report.paired_evidence = await reviewPairedEvidence(review, context, report, report.home_test.tested_list, testProof);
     await page.getByRole('button', {name: 'More ways to save'}).click();
     await post(page, '/api/deck/draft', () => page.getByText('Save draft for later', {exact: true}).click());
     const unchanged = await readDeck(review, context, HOME);

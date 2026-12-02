@@ -61,9 +61,9 @@ class GauntletApiCase(VariantApiCase):
                            "results_dir": results_dir, "field_options": field_options})
         variant = v.variant_entry(base_entry, variant_cards)
         tid = extend or v.test_id(base_entry, variant, against, mode)
-        entries = vg.opponents(base_entry, against, (field_options or {}).get("exclude_ids") or ())
+        entries = v._opponent_entries(base_entry, against, opponents, field_options)
         summary = v.load_summary(tid, results_dir) or vg.tag(
-            v._new_summary(tid, base_entry, variant, against, mode, entries, 0.02, by, None))
+            v._new_summary(tid, base_entry, variant, against, mode, entries, 0.02, by, None), entries)
         self.started.set()
         while not self.gate.wait(0.05):
             if progress is not None:
@@ -136,13 +136,27 @@ class RunTests(GauntletApiCase):
             self.assertEqual(caught.exception.status, status)
         self.assertEqual((self.saved, self.calls), ([], []))
 
+    def test_the_reviewed_opponent_sample_must_match_before_any_write(self):
+        expected = api.variant_estimate(GREEN_ID, "target", "gauntlet")["sample"]
+        self.assertEqual(expected, SAMPLE["id"])
+        request = dict(profile="matt", id=GREEN_ID, version="target", list=editor_list(SWAPPED), against="gauntlet")
+        for other, status in (("sample:abcdef987654", 409), ("invalid", 400)):
+            with self.subTest(other=other):
+                self.assertApiError(status, api.run_variant, body(**request, expected_sample=other))
+        self.assertEqual((self.saved, self.calls), ([], []))
+        started = api.run_variant(body(**request, expected_sample=expected))
+        self.wait_done(started["test"]["test"])
+        self.assertEqual(self.calls[0]["against"], "gauntlet:" + expected)
+
     def test_a_run_is_the_command_lines_test_in_the_gauntlets_folder(self):
         view = self.start_popular()
         test = view["test"]["test"]
         done = self.wait_done(test)
         call = self.calls[-1]
         self.assertEqual((call["against"], call["mode"], call["results_dir"]), (AGAINST, "quick", self.folder))
-        self.assertEqual(call["field_options"], {"exclude_ids": ()})
+        self.assertEqual(call["field_options"]["exclude_ids"], ())
+        self.assertEqual([row["title"] for row in call["field_options"]["opponent_entries"]],
+                         ["Red Burn", "Izzet Shocks"])
         self.assertEqual(self.saved, [SAMPLE["id"]])      # the standard sample is saved, as --gauntlet standard
         # The same id the command line gives: no field space in it.
         base = real_forge.variants.base_entry(GREEN_ID)
@@ -181,7 +195,12 @@ class RunTests(GauntletApiCase):
         self.assertIn(view["status"], ("queued", "running"))
         self.assertEqual(view["test"]["against"], AGAINST)
         self.assertIsNone(view["words"])
-        stopped = api.stop_variant(body(profile="matt", test=test))
+        handle = view["job"]["stop_handle"]
+        self.assertRegex(handle, r"^stop:[0-9a-f]{32}$")
+        stale = "stop:" + ("1" if handle.endswith("0") else "0") * 32
+        self.assertApiError(409, lambda: api.stop_variant(body(profile="matt", test=test, stop_handle=stale)))
+        self.assertEqual(api.variant_view(test)["job"]["stop_handle"], handle)
+        stopped = api.stop_variant(body(profile="matt", test=test, stop_handle=handle))
         self.assertNotIn(stopped["status"], ("queued", "running"))
 
     def test_play_more_and_stop_find_it(self):
@@ -191,7 +210,7 @@ class RunTests(GauntletApiCase):
         self.wait_done(test)
         call = self.calls[-1]
         self.assertEqual((call["extend"], call["against"], call["results_dir"]), (test, AGAINST, self.folder))
-        self.assertEqual(call["field_options"], {"exclude_ids": ()})
+        self.assertEqual(call["field_options"]["exclude_ids"], ())
         stopped = api.stop_variant(body(profile="matt", test=test))
         self.assertEqual(stopped["test"]["test"], test)
 
@@ -216,7 +235,7 @@ class RunTests(GauntletApiCase):
             test = self.start_popular()["test"]["test"]
             done = self.wait_done(test)
         self.assertEqual(estimate["opponents"], 1)
-        self.assertEqual(self.calls[-1]["field_options"], {"exclude_ids": ("gauntlet:forge/duels/red-burn",)})
+        self.assertEqual(self.calls[-1]["field_options"]["exclude_ids"], ("gauntlet:forge/duels/red-burn",))
         self.assertEqual([o["title"] for o in done["opponents"]], ["Izzet Shocks"])
 
     def test_refusals(self):
