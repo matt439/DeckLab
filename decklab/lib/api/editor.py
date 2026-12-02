@@ -20,7 +20,7 @@ from .common import LINE_FINISHES, _CONTROL_RE
 from .common import MAX_QTY, ApiError, _flag, _keys, _lazy, _parse_body, _public, _scrub, _sha, _unique
 from .drafts import (MAX_SUGGESTED, _bracket_names, _brackets, _counts, _final, _new_fields, _rule_warnings,
                      _warnings_json)
-from .library import _find_summary, _load_pool, _scrub_summary, check_deck_id
+from .library import _deck_read_message, _find_summary, _load_pool, _scrub_summary, check_deck_id
 from .settings import _writer
 
 MAX_PASTE = 64 * 1024           # bytes of pasted decklist text
@@ -101,7 +101,8 @@ def _snapshot_deck(kind, slug, space):
     except (decks.DeckNotFound, FileNotFoundError):
         raise guard.no_deck(spaces.join_deck_id(space, kind, slug)) from None
     except (decks.DeckFileError, OSError) as e:
-        raise ApiError(500, f"{spaces.join_deck_id(space, kind, slug)} can't be read: {_public(e)}") from None
+        label = f"{spaces.join_deck_id(space, kind, slug)} can't be read"
+        raise ApiError(500, _deck_read_message(space, e, label)) from None
 
 
 def _new_title(summary):

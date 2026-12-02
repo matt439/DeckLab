@@ -1026,7 +1026,8 @@ function loadFailed(what, error, retry = null) {
  * list of answers. Shows a loading state; while the card data isn't ready (503) it says so and retries;
  * any other error shows the server's message (errorBox), the database being down included (a 503 with
  * reason "database": waiting for the card data wouldn't help). token: the route it's for. title and back
- * (errorBox's) are for that error. current optionally checks that the viewer and address still match. */
+ * (errorBox's) are for that error. back can choose the link from the error. current optionally checks
+ * that the viewer and address still match. */
 async function load(path, token, draw, { title = "This page couldn't be loaded", back, cardWaitAction, current } = {}) {
   const main = $("#main");
   const isCurrent = () => token === routeToken && (!current || current());
@@ -1054,7 +1055,7 @@ async function load(path, token, draw, { title = "This page couldn't be loaded",
         if (!isCurrent()) return;
         continue;
       }
-      clear(main).append(errorBox(title, e, route, back));
+      clear(main).append(errorBox(title, e, route, typeof back === "function" ? back(e) : back));
       afterRender();
       return;
     }

@@ -31,40 +31,102 @@ function exportedDeck(data, {categories = false, missing = false} = {}) {
     return (data.owned?.rows || []).filter(row => row.missing > 0)
       .map(row => `${row.missing} ${row.name}\n`).join("");
   }
-  return Object.entries(data.sections).filter(([, lines]) => lines.length).map(([section, lines]) =>
+  const blocks = Object.entries(data.sections).filter(([, lines]) => lines.length).map(([section, lines]) =>
     [section, ...lines.map(l => `${l.qty} ${l.name}${l.set ? ` (${l.set.toUpperCase()})${l.number ? ` ${l.number}` : ""}` : ""}`
       + (l.finish === "foil" ? " *F*" : l.finish === "etched" ? " *E*" : "")
-      + (categories && l.category ? ` #${l.category}` : ""))].join("\n")).join("\n\n") + "\n";
+      + (categories && l.category ? ` #${l.category}` : ""))].join("\n"));
+  return blocks.length ? blocks.join("\n\n") + "\n" : "";
 }
 
-function downloadDeck(data) {
-  const url = URL.createObjectURL(new Blob([exportedDeck(data)], {type: "text/plain;charset=utf-8"}));
-  const link = el("a", {href: url, download: `${data.summary.id.replaceAll("/", "-")}-${data.version}.txt`});
-  document.body.append(link); link.click(); link.remove();
+const deckExportSheets = new Set();
+
+function trackDeckExportSheet(sheet) {
+  for (const old of deckExportSheets) if (old.closed) deckExportSheets.delete(old);
+  deckExportSheets.add(sheet);
+  sheet.dialog.addEventListener("close", () => deckExportSheets.delete(sheet));
+  return sheet;
+}
+
+function closeDeckExportSheets() {
+  for (const sheet of [...deckExportSheets].reverse()) sheet.close();
+  deckExportSheets.clear();
+}
+
+function deckExportStatus(trigger, text) {
+  const status = trigger?.closest("dialog")?.querySelector("[data-deck-export-status]");
+  if (status) status.textContent = text;
+  else if (text) toast(text);
+}
+
+function downloadDeck(data, trigger = null) {
+  const text = exportedDeck(data);
+  if (!text) { deckExportStatus(trigger, "This list has no cards to export."); return; }
+  deckDownloadFile(text, "text/plain;charset=utf-8", `${data.summary.id.replaceAll("/", "-")}-${data.version}.txt`,
+    trigger, "The decklist couldn't be downloaded. Try Copy decklist instead.");
+}
+
+function deckDownloadFile(text, contentType, filename, trigger, failure = "The file couldn't be downloaded. Try again.") {
+  deckExportStatus(trigger, "");
+  let url, link;
+  try {
+    url = URL.createObjectURL(new Blob([text], {type: contentType}));
+    link = el("a", {href: url, download: filename});
+    document.body.append(link);
+    link.click();
+  } catch (_) {
+    if (url) URL.revokeObjectURL(url);
+    deckExportStatus(trigger, failure);
+    return;
+  } finally {
+    link?.remove();
+  }
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** Copy the list shown to the clipboard; where that isn't allowed, a sheet with the list selected to copy. */
-async function copyDeck(data, options = {}, trigger = null) {
-  const text = exportedDeck(data, options), profile = state.profile?.id, token = routeToken, hash = location.hash;
+let deckCopyWrite = null;
+
+/** The newest requested format writes after any pending clipboard action. Refusals offer manual copy. */
+async function copyDeck(data, options = {}, trigger = null, owns = () => true) {
+  const text = exportedDeck(data, options), profile = state.profile, token = routeToken, hash = location.hash;
   const main = document.getElementById("main");
-  const current = () => (!trigger || trigger.isConnected) && profile === state.profile?.id && token === routeToken && hash === location.hash
+  const dialog = trigger ? trigger.closest("dialog") : keyboardDialog();
+  const current = () => owns() && (!trigger || trigger.isConnected)
+    && profile === state.profile && token === routeToken && hash === location.hash
     && main?.isConnected && document.getElementById("main") === main && exportedDeck(data, options) === text;
-  if (!text || !current()) return;
+  const foreground = () => current() && keyboardDialog() === dialog;
+  if (!foreground()) return;
+  if (!text) { deckExportStatus(trigger, "This list has no cards to export."); return; }
+  deckExportStatus(trigger, "");
+  const previous = deckCopyWrite;
+  let done;
+  const pending = new Promise(resolve => { done = resolve; });
+  deckCopyWrite = pending;
+  const latest = () => deckCopyWrite === pending && foreground();
   const what = options.missing ? "Missing cards" : options.categories ? "Decklist with categories" : "Decklist";
   try {
+    if (previous) await previous;
+    if (!latest()) return;
     await navigator.clipboard.writeText(text);
-    if (current()) toast(what + " copied.");
+    if (latest()) deckExportStatus(trigger, what + " copied.");
   } catch (_) {
-    if (!current()) return;
-    const area = el("textarea", {"aria-label": what + " to copy", readonly: true, rows: 14, class: "export-copy"});
+    if (!latest()) return;
+    const area = el("textarea", {"aria-label": what + " to copy", readonly: true, rows: 14, class: "export-copy", spellcheck: "false"});
     area.value = text;
-    const sheet = shopTrackQueueSheet(openSheet({
+    const instruction = options.missing ? `Select and copy the missing quantities for ${data.summary.title} (${listName(data.version)}).`
+      : "Select and copy this list. Finish marks are kept.";
+    const sheet = trackDeckExportSheet(openSheet({
       title: options.missing ? "Copy missing cards" : options.categories ? "Copy the decklist with categories" : "Copy the decklist",
-      body: [el("p", {class: "sub", text: options.missing ? `Select and copy the missing quantities for ${data.summary.title} (${listName(data.version)}).`
-        : "Select and copy this list. Finish marks are kept."}), area]}), null);
+      body: [el("p", {class: "sub", text: instruction}), area],
+      onClose: () => {
+        const focused = document.activeElement;
+        if (trigger && current() && (!focused?.isConnected || focused === document.body)) trigger.focus({preventScroll: true});
+      },
+    }));
     sheetActions(sheet, [{text: "Done", kind: "primary", onclick: () => sheet.close()}]);
     area.focus(); area.select();
+  } finally {
+    if (deckCopyWrite === pending) deckCopyWrite = null;
+    done();
   }
 }
 
@@ -91,12 +153,10 @@ function playSheet(data) {
   return sheet;
 }
 
-function printDeck(data) {
-  document.querySelector(".print-sheet")?.remove();
-  const sheet = playSheet(data);
-  document.body.append(sheet);
-  window.addEventListener("afterprint", () => sheet.remove(), {once: true});
-  window.print();
+function printDeck(data, owns = () => true, report) {
+  const standins = deckStandinsOf(data);
+  const current = () => owns() && standins === deckStandinsOf(data);
+  return printCardSheet(playSheet(data), current, { report });
 }
 
 /** Serialize only the print builder's text structure, without links, pictures or active attributes. */
@@ -120,11 +180,10 @@ function savedPlaySheet(data, when = new Date()) {
     + playSheetMarkup(saved) + playSheetMarkup(sheet) + '</body></html>\n';
 }
 
-function downloadPlaySheet(data) {
-  const url = URL.createObjectURL(new Blob([savedPlaySheet(data)], {type: "text/html;charset=utf-8"}));
-  const link = el("a", {href: url, download: `${data.summary.id.replaceAll("/", "-")}-${data.version}-play-sheet.html`});
-  document.body.append(link); link.click(); link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+function downloadPlaySheet(data, trigger) {
+  const name = `${data.summary.id.replaceAll("/", "-")}-${data.version}-play-sheet.html`;
+  deckDownloadFile(savedPlaySheet(data), "text/html;charset=utf-8", name, trigger,
+    "The play sheet couldn't be downloaded. Try Print play sheet instead.");
 }
 
 /** A pattern that finds the deck's card names (state.cards) in text, longest first, as whole words; null

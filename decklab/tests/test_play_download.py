@@ -189,3 +189,41 @@ class GameHistoryDownloadTests(MixedFixture, ApiTestCase):
         self.assertIn(played, answer["games"])
         self.assertIn(plan, answer["sideboards"])
         self.assertEqual(answer["warnings"], [])
+
+    def test_download_orders_equal_play_dates_and_saved_plans_by_instant(self):
+        ids = {}
+        hours = ("11:30:00+02:00", "10:00:00", "10:20:00Z")
+        stamps = [f"2026-10-08T{hour}" for hour in hours]
+        for kind, sample in (("games", self.home), ("sideboards", self.home_plan)):
+            record = self.box.state.play_get(kind, sample)
+            record.pop("id")
+            ids[kind] = [self.put(kind, {**record, "created_on": stamp, "updated_on": stamp}) for stamp in stamps]
+
+        answer = self.fetch("matt")
+        for kind, expected in ids.items():
+            with self.subTest(kind=kind):
+                shown = [record for record in answer[kind] if record["id"] in expected]
+                self.assertEqual([record["id"] for record in shown], expected[::-1])
+                self.assertEqual([record["updated_on"] for record in shown], stamps[::-1])
+
+    def test_archives_keep_visible_lists_after_an_opponents_space_leaves_config(self):
+        plan_id = self.stored_plan("casual/gruul-test", "user2/casual/r-elves")
+        duel = self.box.state.play_get("games", self.mixed)
+        plan = self.box.state.play_get("sideboards", plan_id)
+        self.box.state.visibility_set("user2", "decks", True, ACTOR, "Publish the fixture deck")
+        self.box.state.visibility_set("user2", "games", True, ACTOR, "Publish the fixture games")
+        profiles = [profile for profile in ROLES["profiles"] if profile["space"] != "user2"]
+        (self.box.root / "config.json").write_text(json.dumps({**ROLES, "profiles": profiles}), encoding="utf-8")
+
+        answer = self.downloaded("matt")
+        shown = answer["games"][self.mixed]
+        self.assertEqual(shown["sides"][1], duel["sides"][1])
+        self.assertEqual(shown["sides"][0]["title"], "a deck")
+        self.assertTrue(shown["sides"][0]["hidden"])
+        shown_plan = answer["sideboards"][plan_id]
+        self.assertEqual(shown_plan["after"], plan["after"])
+        self.assertEqual(shown_plan["opponent"], {"hidden": True, "title": "a deck"})
+        self.assertNotIn(self.members_game, answer["games"])
+        self.assertNotIn(self.user2_plan, answer["sideboards"])
+        for private in ("user2/casual/r-elves", "User2 Elves"):
+            self.assertNotIn(private, json.dumps(answer))

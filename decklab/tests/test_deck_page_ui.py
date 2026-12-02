@@ -339,6 +339,22 @@ class DeckPageUiTests(unittest.TestCase):
           assert(main.querySelector('#sec-cards').textContent.includes('Forest'));
         """)
 
+    def test_an_unreadable_current_deck_with_history_offers_recovery_from_cards(self):
+        self.run_js(r"""
+          location.hash = deckHref('casual/test');
+          for (const [status, data, expected] of [
+            [500, {history_available:true}, ['View saved history', deckHistoryHref('casual/test')]],
+            [500, {}, ['Back to the library', '#/library']],
+            [404, {}, ['Back to the library', '#/library']],
+          ]) {
+            api = async () => { throw new ApiError(status, 'Deck load failed', data); };
+            await showDeck(parseHash().params, routeToken);
+            await Promise.resolve();
+            const link = main.querySelector('a');
+            same([link.textContent, link.getAttribute('href')], expected);
+          }
+        """)
+
     def test_banner_answers_can_i_build_it(self):
         self.run_js("""
           open('#/deck?id=casual%2Ftest&v=target');

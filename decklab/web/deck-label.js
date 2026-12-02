@@ -23,23 +23,28 @@ function boxLabelDecks(decks) {
   return el("ul", { class: "box-label-decks" }, names.map(name => el("li", { text: name })));
 }
 
-function boxLabelPiece(data) {
+function boxLabelPiece(data, pictures = null) {
   const s = data.summary, product = productBoxLabel(data);
   const identity = deckColourPieces(product ? product.colors : deckPageColours(data));
   const title = product ? product.name : s.title;
   const namedDecks = product && (product.decks.length > 1 || product.decks[0].title !== title);
   return el("div", { class: "box-label" },
     identity ? el("p", { class: "box-label-colours", "aria-label": identity.label },
-      identity.colours.map(c => symbolImg(c, { alt: "" }))) : null,
+      identity.colours.map(c => {
+        const image = symbolImg(c, { alt: "" });
+        pictures?.set(image, { replace: () => image.replaceWith(el("span", { text: c })) });
+        return image;
+      })) : null,
     el("h1", { class: "box-label-title", text: title }),
     namedDecks ? boxLabelDecks(product.decks) : null);
 }
 
-async function printBoxLabel(data, owns = () => true) {
+async function printBoxLabel(data, owns = () => true, report) {
   const token = routeToken, profile = state.profile, hash = location.hash;
   const current = () => token === routeToken && profile === state.profile && hash === location.hash
     && deckScreen?.data === data && offersBoxLabel(data) && owns();
   if (!current()) return;
-  const sheet = el("article", { class: "print-sheet label-sheet" }, cardSizePages([boxLabelPiece(data)]));
-  await printCardSheet(sheet, current);
+  const pictures = new Map();
+  const sheet = el("article", { class: "print-sheet label-sheet" }, cardSizePages([boxLabelPiece(data, pictures)]));
+  await printCardSheet(sheet, current, { pictures, report });
 }

@@ -93,6 +93,7 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+It also retries the game-history download after one invalid reply. A household collector and a participant in a separate collection download from the disposable state store, with different results and redacted notes or opponent lists according to access.
 
 The standalone `wishlist-checks` suite saves an addition and edits notes in a disposable private list. It withholds an edit's confirmation, verifies the current entry after one write, and opens the other profile in the same browser to check isolation. Its write allowlist applies only to the two fixture wishlists. The capture suite's imported Wishlist checks remain read-only.
 
@@ -132,6 +133,8 @@ interrupted request from **Active and unfinished runs**. The paired walkthrough
 checks the launch request's saved list and sample, opens the matching saved result and
 tested proposal, then goes back to the open history. Browser intercepts answer the
 engine requests.
+
+The suite also checks the downloaded plain list and offline play sheet, copies a categorized list after withholding clipboard access, and opens saved history after an active fixture list fails to load. A separate collector prints proxies with unreadable fixture images. Chromium checks the card-size text fallback and print-sheet cleanup without opening a native print dialog.
 
 The `precon-ideas` suite opens the old precon bookmarks as a home collector and a
 personal collector. Each saves a cached published list as an idea, opens **Analysis

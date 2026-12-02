@@ -169,6 +169,23 @@ class HistoryApiTests(ApiTestCase):
         self.assertTrue(stored["current_unavailable"])
         self.assertFalse(stored["retired"])
 
+    def test_compare_only_when_the_current_text_has_a_planned_list(self):
+        for text, has_list in ((self.new.replace("## Decklist", "## Earlier plan"), False),
+                               ("# Gruul Test\n\n## Decklist\n\n```\nDeck\n```\n", True)):
+            with self.subTest(has_list=has_list):
+                self.path.write_text(text, encoding="utf-8")
+                listed = history.deck_history(self.deck_id)
+                stored = history.deck_revision(self.deck_id, 1)
+                self.assertEqual(listed["may_save"], has_list)
+                self.assertEqual(listed.get("current_unavailable", False), not has_list)
+                self.assertEqual(stored.get("current_unavailable", False), not has_list)
+                self.assertEqual(stored["sections"]["Deck"][0]["qty"], 4)
+                if has_list:
+                    self.assertEqual(stored["current"]["lists"]["target"], {})
+                else:
+                    self.assertIsNone(stored["current"])
+                    self.assertIn("Llanowar Elves", stored["legacy_alternative"]["list"])
+
     def test_a_kit_revision_s_message_is_its_actor_s_alone(self):
         from decklab.lib import access
         backend = inventory.backend()

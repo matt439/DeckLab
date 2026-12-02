@@ -29,11 +29,16 @@ let deckScreen = null;
 function showDeck(params, token) {
   const id = addressDeckId(params.get("id"));
   const view = deckViewOf(params);
+  const profile = state.profile, hash = location.hash;
   const omit = view.part === "matchups" ? "" : "&omit=matchups";
-  load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
+  return load(`/api/deck?id=${encodeURIComponent(id)}&version=target${omit}`, token, (data) => {
     canonicalDeckAddress(data.summary.id);
     if (params.get("v") === "owned") history.replaceState(history.state, "", deckHref(data.summary.id) + "&part=legacy");
     drawDeck(data, view);
+  }, {
+    current: () => profile === state.profile && hash === location.hash,
+    back: error => error.status === 500 && error.data?.history_available === true
+      ? [deckHistoryHref(id), "View saved history"] : undefined,
   });
 }
 
@@ -601,10 +606,8 @@ function markChips(mark, full = false) {
  * deck is split by card type, or with by "category" by the builder's own categories (deck-categories.js).
  * A card written twice in one section (two printings) is one line, its printings in its subtitle. */
 function deckGroups(data, by = "type") {
-  const names = Object.keys(data.sections);
-  const order = ["Commander", "Companion", "Deck", ...names.filter((n) => !["Commander", "Companion", "Deck", "Sideboard"].includes(n)), "Sideboard"];
   const groups = [];
-  for (const section of order) {
+  for (const section of deckSectionOrder(data.sections)) {
     const lines = mergedLines(data.sections[section] || [], section === "Deck" && by === "category");
     if (!lines.length) continue;
     if (section === "Deck" && by === "category") {
@@ -618,6 +621,11 @@ function deckGroups(data, by = "type") {
     }
   }
   return groups;
+}
+
+function deckSectionOrder(sections) {
+  const lead = ["Commander", "Companion", "Deck"];
+  return [...lead, ...Object.keys(sections).filter(name => !lead.includes(name) && name !== "Sideboard"), "Sideboard"];
 }
 
 /** Match the inventory and substitute results even when a list uses a front-face name or a variant spelling. */

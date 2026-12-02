@@ -19,16 +19,16 @@ const HISTORY_SECTIONS = { Deck: ["main deck", ""], Sideboard: ["sideboard", "SB
 function showHistory(params, token) {
   const id = addressDeckId(params.get("id"));
   const version = "target";
-  const profile = state.profile;
-  load(`/api/deck/history?id=${encodeURIComponent(id)}`, token, (data) => {
-    if (profile !== state.profile) return;
+  const profile = state.profile, hash = location.hash;
+  return load(`/api/deck/history?id=${encodeURIComponent(id)}`, token, (data) => {
     if (!historyDeckMatches(data, id) || typeof data.title !== "string" || !Array.isArray(data.revisions)) {
       throw new ApiError(0, "The reply could not confirm this deck's history.");
     }
     canonicalDeckAddress(data.id);
     historyDraw(data, data.id, version, token);
   },
-    { title: "This deck's history couldn't be loaded", back: [deckHref(id, version), "Back to the deck"] });
+    { title: "This deck's history couldn't be loaded", back: [deckHref(id, version), "Back to the deck"],
+      current: () => profile === state.profile && hash === location.hash });
 }
 
 /** The page: the head, then the revisions newest first, with runs of saves that didn't change the cards or the
@@ -72,6 +72,11 @@ function historyWhen(rev) {
   if (Number.isNaN(when.getTime())) return rev.date.slice(0, 10);
   const time = when.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }).replace(/\s/g, " ");
   return `${when.toLocaleDateString(LOCALE, HISTORY_MONTH)}, ${time}`;
+}
+
+function historyMeta(rev, tag, id = null) {
+  return el(tag, { class: "history-meta", id }, el("span", { text: rev.author }),
+    el("time", { datetime: rev.date, text: historyWhen(rev) }), el("span", { text: `Revision ${rev.revision}` }));
 }
 
 /** The server sends only the subject this viewer may read, or a plain summary for an outside reader. */
@@ -180,9 +185,10 @@ function historyExtra(change, list) {
 function historyItem(rev, data, id, version, token) {
   const { change, entries } = historyChange(rev);
   const showSheet = (trigger) => historySheet(rev, data, id, version, token, trigger);
+  const metaId = `history-meta-${rev.revision}`;
   const open = rev.op === "D" ? el("span", { class: "history-headline", text: historyHeadline(rev) })
     : el("button", { type: "button", class: "history-headline history-open", "aria-haspopup": "dialog",
-      text: historyHeadline(rev), onclick: (e) => showSheet(e.currentTarget) });
+      "aria-describedby": metaId, text: historyHeadline(rev), onclick: (e) => showSheet(e.currentTarget) });
   const lines = [];
   for (const list of ["target", "owned"]) {
     const cards = entries.filter((c) => c.list === list);
@@ -200,7 +206,7 @@ function historyItem(rev, data, id, version, token) {
   return el("article", { class: "history-rev" + (rev.op === "D" ? " history-deleted" : "") + (pictures ? " has-pictures" : "") },
     el("div", { class: "history-text" },
       open,
-      el("p", { class: "history-meta" }, el("span", { text: rev.author }), el("time", { datetime: rev.date, text: historyWhen(rev) })),
+      historyMeta(rev, "p", metaId),
       lines,
       fields.length ? el("p", { class: "history-fields", text: fields.map(historyFieldWords).join(" · ") }) : null,
       subject ? el("p", { class: "history-subject", text: subject }) : null),
@@ -303,7 +309,7 @@ function historyFolded(rev, data, id, version, token) {
   const subject = historySubject(rev);
   return el("button", { type: "button", class: "history-folded-row", "aria-haspopup": "dialog",
     onclick: (e) => historySheet(rev, data, id, version, token, e.currentTarget) },
-    el("span", { class: "history-meta" }, el("span", { text: rev.author }), el("time", { datetime: rev.date, text: historyWhen(rev) })),
+    historyMeta(rev, "span"),
     el("span", { class: "history-subject", text: subject || "No message" }));
 }
 
@@ -346,7 +352,8 @@ function historySheet(rev, data, id, version, token, trigger) {
       el("span", { text: `Revision ${rev.revision}${rev.commit ? ` (git ${rev.commit})` : ""}` })),
     subject ? el("p", { class: "history-subject", text: subject }) : null,
   ];
-  const saved = el("details", { class: "history-compare" }, el("summary", { text: "View saved list" }));
+  const saved = el("details", { class: "history-compare" },
+    el("summary", { text: change.size?.target === null ? "View archived records" : "View saved list" }));
   const answer = el("div", { "aria-live": "polite" });
   saved.append(answer);
   let request, loaded = false, goingToDraft = false;
@@ -368,7 +375,7 @@ function historySheet(rev, data, id, version, token, trigger) {
     if (saved.open) read(); else cancel();
   });
   if (rev.op !== "D") body.push(saved);
-  if (rev.op !== "D" && !data.retired && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
+  if (rev.op !== "D" && !data.retired && !data.current_unavailable && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
     href: compareRevisionHref(id, rev.revision, version),
     text: "Compare stats with the deck now" }));
   if (change.kind === "created" && change.size) body.push(el("p", { text: historySizes(change.size) }));
@@ -483,9 +490,8 @@ async function historyCompare(box, rev, id, version, token, { signal, current, r
 function showRevisionEditor(params, token) {
   let id = addressDeckId(params.get("id"));
   const legacy = params.get("v") === "owned", version = "target";
-  const revision = params.get("revision"), profile = state.profile;
-  load(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${encodeURIComponent(revision)}`, token, data => {
-    if (profile !== state.profile) return;
+  const revision = params.get("revision"), profile = state.profile, hash = location.hash;
+  return load(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${encodeURIComponent(revision)}`, token, data => {
     if (!historyRevisionMatches(data, id, revision, version) || (data.current && data.current.id !== data.id)) {
       add($("#main"), [crumb(deckHistoryHref(id), "History"),
         el("h1", { text: "The saved revision couldn't be verified." })]);
@@ -549,5 +555,6 @@ function showRevisionEditor(params, token) {
           el("button", { class: "btn btn-discard", type: "button", text: "Replace draft with this revision", onclick: open })),
         draftNotice]);
     } else open();
-  });
+  }, { title: "The saved revision couldn't be loaded", back: [deckHistoryHref(id, version), "Back to History"],
+    current: () => profile === state.profile && hash === location.hash });
 }

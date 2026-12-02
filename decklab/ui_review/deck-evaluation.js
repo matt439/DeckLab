@@ -10,6 +10,7 @@ const HOME = 'commander/woodland-council';
 const PERSONAL = 'user2/commander/woodland-study';
 const MANA_REVIEW = 'casual/mana-source-review';
 const COMMANDER_REVIEW = 'commander/table-rules-review';
+const ARCHIVE_REVIEW = 'casual/saved-list-recovery';
 const TESTED_CHANGE = 'a'.repeat(64);
 const SIZE = {width: 1440, height: 960};
 
@@ -104,18 +105,87 @@ async function archives(review, page, owner, editBookmark = false) {
   assert.equal(await page.locator('#sec-owned').count(), 0);
 }
 
+async function openExport(page) {
+  await page.getByRole('button', {name: 'More for this deck', exact:true}).click();
+  await page.getByRole('menuitem', {name: 'Export & print', exact: true}).click();
+  return page.getByRole('dialog', {name: 'Export & print'});
+}
+
+async function checkProxySheet(review, report) {
+  // Use a fresh context so successful images from the Cards page can't satisfy the print request.
+  const context = await review.context(SIZE);
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  review.observe(page, report.page_errors, report.http_errors);
+  let unavailableImages = 0;
+  try {
+    const personal = await readDeck(review, context, PERSONAL);
+    const missing = personal.owned.totals.missing;
+    assert(missing > 0);
+    await page.route('**/img/**', route => {
+      assert.equal(new URL(route.request().url()).origin, review.origin);
+      unavailableImages++;
+      return route.fulfill({status:200, contentType:'image/jpeg', body:'Undecodable review fixture picture.'});
+    });
+    await open(review, page, '#/deck?id=' + PERSONAL);
+    const sheet = await openExport(page);
+    await sheet.locator('summary').click();
+    await page.evaluate(() => {
+      window.print = () => {
+        const printed = document.querySelector('.proxy-sheet');
+        window.testProxySheet = {
+          pages: [...printed.querySelectorAll('.card-page')].map(row => row.querySelectorAll('.proxy-card').length),
+          textCards: [...printed.querySelectorAll('.proxy-text')].map(card => card.querySelector('.proxy-name strong').textContent),
+          unusablePictures: [...printed.querySelectorAll('img')].filter(img => !img.complete || img.naturalWidth === 0).length,
+        };
+      };
+    });
+    await sheet.getByRole('button', {name:'Print missing-card proxies', exact:true}).click();
+    await page.waitForFunction(() => !!window.testProxySheet);
+    const printed = await page.evaluate(() => window.testProxySheet);
+    assert(printed.pages.every(count => count > 0 && count <= 9));
+    assert.equal(printed.pages.reduce((sum, count) => sum + count, 0), missing);
+    assert(printed.textCards.includes('Llanowar Elves'), JSON.stringify(printed));
+    assert(unavailableImages > 0);
+    assert.equal(printed.unusablePictures, 0);
+    await page.emulateMedia({media:'print'});
+    const dimensions = await page.locator('.proxy-card').first().evaluate(card => {
+      const bounds = card.getBoundingClientRect();
+      return [bounds.width, bounds.height].map(pixels => Math.round(pixels * 25.4 / 96));
+    });
+    assert.deepEqual(dimensions, [63, 88]);
+    await page.screenshot({path:path.join(review.out, 'proxy-print-fallback.png')});
+    await page.emulateMedia({media:null});
+    await page.evaluate(() => window.dispatchEvent(new Event('afterprint')));
+    assert.equal(await page.locator('.proxy-sheet').count(), 0);
+    await sheet.getByRole('button', {name:'Close', exact:true}).click();
+
+    await open(review, page, '#/deck?id=' + HOME);
+    const publicSheet = await openExport(page);
+    await publicSheet.locator('summary').click();
+    assert(await publicSheet.getByRole('button', {name:'Download decklist', exact:true}).isVisible());
+    assert.equal(await publicSheet.getByRole('button', {name:'Print missing-card proxies', exact:true}).count(), 0);
+    await publicSheet.getByRole('button', {name:'Close', exact:true}).click();
+    return {missing, text_fallback_cards:printed.textCards.length, page_sizes:printed.pages, dimensions_mm:dimensions,
+      private_collection_not_printable:true};
+  } finally {
+    await context.close();
+  }
+}
+
 async function checkDeckRecords(review, context, page, currentList) {
   await open(review, page, '#/deck?id=' + HOME);
-  const more = page.getByRole('button', {name: 'More for this deck', exact: true});
-  await more.click();
-  await page.getByRole('menuitem', {name: 'Export & print', exact: true}).click();
-  const sheet = page.getByRole('dialog', {name: 'Export & print'});
+  const more = page.getByRole('button', {name:'More for this deck', exact:true});
+  const sheet = await openExport(page);
   const copy = sheet.getByRole('button', {name: 'Copy decklist', exact: true});
   assert.match(await copy.getAttribute('class'), /btn-primary/);
   const extras = sheet.locator('details');
   assert.equal(await extras.evaluate(node => node.open), false);
   await page.evaluate(() => {
-    navigator.clipboard.writeText = async text => { window.testClipboard = text; };
+    navigator.clipboard.writeText = async text => {
+      if (window.testClipboardDenied) throw new DOMException('Fixture clipboard denied', 'NotAllowedError');
+      window.testClipboard = text;
+    };
     window.print = () => {
       window.testPrint = document.querySelector('.print-sheet pre').innerText;
       window.dispatchEvent(new Event('afterprint'));
@@ -129,10 +199,38 @@ async function checkDeckRecords(review, context, page, currentList) {
   const saved = await fs.readFile(await file.path(), 'utf8');
   assert.equal(saved.trimEnd(), currentList);
   await extras.locator('summary').click();
-  await extras.getByRole('button', {name: 'Copy with categories', exact: true}).waitFor();
+  await page.evaluate(() => { window.testClipboardDenied = true; });
+  await extras.getByRole('button', {name:'Copy with categories', exact:true}).click();
+  const manual = page.getByRole('dialog', {name:'Copy the decklist with categories'});
+  const area = manual.getByRole('textbox', {name:'Decklist with categories to copy'});
+  await area.waitFor();
+  const copied = await area.evaluate(node => ({value:node.value, start:node.selectionStart, end:node.selectionEnd,
+    focused:document.activeElement === node}));
+  assert.equal(copied.value.trimEnd(), currentList.replace('1 Llanowar Elves (SFT) 1', '1 Llanowar Elves (SFT) 1 #Ramp'));
+  assert.deepEqual([copied.start, copied.end, copied.focused], [0, copied.value.length, true]);
+  await page.screenshot({path:path.join(review.out, 'categorized-copy-fallback.png')});
+  await manual.getByRole('button', {name:'Done', exact:true}).click();
   await extras.getByRole('button', {name: 'Print play sheet', exact: true}).click();
   assert.equal((await page.evaluate(() => window.testPrint)).trimEnd(), currentList);
-  await sheet.getByRole('button', {name: 'Close', exact: true}).click();
+  const [playFile] = await Promise.all([page.waitForEvent('download'),
+    extras.getByRole('button', {name:'Download play sheet', exact:true}).click()]);
+  assert.equal(playFile.suggestedFilename(), 'commander-woodland-council-target-play-sheet.html');
+  const playText = await fs.readFile(await playFile.path(), 'utf8');
+  const offline = await page.evaluate(html => {
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    return {list:document.querySelector('pre').textContent, links:document.querySelectorAll('a, script, img').length,
+      title:document.querySelector('h1').textContent};
+  }, playText);
+  assert.equal(offline.list.trimEnd(), currentList);
+  assert.equal(offline.links, 0);
+  assert.match(offline.title, /Woodland council/);
+  assert(!playText.includes('Check the green divider.'), 'Current play sheet contains an archived availability note');
+
+  // Route within the running app so the dialog cleanup is exercised without replacing the document.
+  await page.evaluate(() => { location.hash = '#/help'; });
+  await sheet.waitFor({state:'hidden'});
+  await page.getByRole('heading', {name:'Help', exact:true}).waitFor();
+  await open(review, page, '#/deck?id=' + HOME);
   await more.click();
   await page.getByRole('menuitem', {name: 'History', exact: true}).click();
   await page.getByRole('button', {name: 'Created the deck', exact: true}).click();
@@ -161,8 +259,50 @@ async function checkDeckRecords(review, context, page, currentList) {
   } finally {
     page.off('request', countDeckWrite);
   }
-  return {copied_and_downloaded_list: true, print_in_other_formats: true, saved_list_in_one_step: true,
+  return {copied_and_downloaded_list:true, categorized_clipboard_fallback:true, print_in_other_formats:true,
+    offline_play_sheet:true, closed_on_navigation:true, saved_list_in_one_step:true,
     historical_printing: 'SFT 9', historical_draft_undone: true};
+}
+
+async function checkHistoryRecovery(review, page, report) {
+  const recoveryRead = value => {
+    const url = new URL(value, review.origin);
+    return url.origin === review.origin && url.pathname === '/api/deck'
+      && url.searchParams.get('id') === ARCHIVE_REVIEW;
+  };
+  const knownConsole = [];
+  const listen = message => {
+    if (message.type() === 'error' && message.location().url && recoveryRead(message.location().url)
+        && /status of 500/.test(message.text())) knownConsole.push('Console error: ' + message.text());
+  };
+  page.on('console', listen);
+  try {
+    const [reply] = await Promise.all([
+      page.waitForResponse(r => recoveryRead(r.url()) && r.request().method() === 'GET'),
+      open(review, page, '#/deck?id=' + ARCHIVE_REVIEW),
+    ]);
+    assert.equal(reply.status(), 500);
+    assert.equal((await reply.json()).history_available, true);
+    await page.getByRole('link', {name:'View saved history', exact:true}).click();
+    await page.getByRole('button', {name:'Created the deck', exact:true}).click();
+    const savedList = page.locator('dialog[open] .history-compare');
+    await savedList.getByText('View saved list', {exact:true}).click();
+    assert.match(await savedList.getByRole('button', {name:/Forest/}).innerText(), /56/);
+    assert.match(await savedList.getByRole('button', {name:/Llanowar Elves/}).innerText(), /SFT 1/);
+
+    const http = report.http_errors.filter(error => error.status === 500 && recoveryRead(error.url));
+    assert.equal(http.length, 1);
+    report.http_errors.splice(report.http_errors.indexOf(http[0]), 1);
+    if (review.options.strictConsole) {
+      assert.equal(knownConsole.length, 1);
+      const index = report.page_errors.indexOf(knownConsole[0]);
+      assert(index >= 0);
+      report.page_errors.splice(index, 1);
+    }
+    return {prior_cards_visible:true, expected_http_status:http[0].status, expected_console_errors:knownConsole.length};
+  } finally {
+    page.off('console', listen);
+  }
 }
 
 async function addPersonalCopy(review, page, context, before) {
@@ -621,6 +761,7 @@ run('deck-evaluation', async review => {
     report.first_personal_test = await deckBenchmark(review, context, PERSONAL, 'user2');
     const emptyFindings = await analysis(review, page, 'personal');
     report.personal_missing_after_add = await addPersonalCopy(review, page, context, imported);
+    report.proxy_sheet = await checkProxySheet(review, report);
     await archives(review, page, false);
     report.personal_collection = await collectionAndVisits(review, page, 'user2');
 
@@ -669,6 +810,7 @@ run('deck-evaluation', async review => {
     assert.deepEqual(box(changed), packed);
     assert.equal(await archives(review, page, true), table);
     report.deck_records = await checkDeckRecords(review, context, page, listText(changed.sections));
+    report.history_recovery = await checkHistoryRecovery(review, page, report);
     report.unchanged_box = packed;
     report.pending_save = {submitted_quantity: 93, later_row_click_ignored: true, editor_unlocked: true};
     assert.deepEqual(report.page_errors, []);

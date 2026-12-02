@@ -706,7 +706,7 @@ class WebFileTests(unittest.TestCase):
         scoped = {"shopCloseCopySheets"}
         families = {row["name"] for row in found["sheetClosers"]} - {"closeAllSheets"} - scoped
         self.assertEqual(families - set(found["closeCalls"]), set())
-        self.assertEqual(found["closeCalls"], ["closeGlobalSearch", "shopCloseQueueSheets", "colCloseSheets",
+        self.assertEqual(found["closeCalls"], ["closeGlobalSearch", "shopCloseQueueSheets", "closeDeckExportSheets", "colCloseSheets",
             "closeDeckOpponentSheets", "closeVariantTestSheets", "closeDeckRetirementSheets", "closeAssemblySheets", "closeProductStorageSheets",
             "closeTokenPlanSheets", "closeAccessorySheets",
             "closeReceiptSheets", "closeWishlistSheets", "closeEdhrecSheets"])

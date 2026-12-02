@@ -40,9 +40,9 @@ from . import deck_aliases, guard
 from .activity import ACTOR_NAMES, SOMEONE
 from .card_lookup import _lines_json
 from .carddata import _require_cards
-from .common import ApiError, _public
+from .common import ApiError
 from .editor import edit_view
-from .library import check_deck_id
+from .library import _deck_read_message, check_deck_id
 
 MAX_REVISIONS = 100
 MAX_CHANGES = 60                # card changes listed per revision; the rest are counted in "more"
@@ -119,7 +119,7 @@ def _parse(data, kind, slug, space, what):
     try:
         return decks.parse_deck(data, slug, kind, None, space)
     except decks.DeckFileError as e:
-        raise ApiError(500, f"{what} can't be read: {_public(e)}") from None
+        raise ApiError(500, _deck_read_message(space, e, f"{what} can't be read")) from None
 
 
 def _viewer():
@@ -206,6 +206,8 @@ def deck_history(deck_id=None):
             if parsed is None:
                 raise
             current_unavailable = True
+        else:
+            current_unavailable = not parsed.has_decklist
         deleted = None
     viewer_id, everything = _viewer()
     people = _profiles()
@@ -236,7 +238,7 @@ def deck_history(deck_id=None):
         rows.append(row)
     # The save's own rule, as the editor's may_save: the viewer's (the login through the tunnel, the
     # profile the page's chooser names at home); a script naming nobody may.
-    may_save = not retired and not current_unavailable and permissions.reason(
+    may_save = not retired and not current_unavailable and decks.valid_slug(parsed.slug) and permissions.reason(
         guard.viewer(), "deck.edit", parsed, script=guard.script()) is None
     return deck_aliases.metadata({"id": deck_id, "title": parsed.title,
             "sha256": None if retired or current_unavailable else deck.sha256, "revisions": rows,
@@ -436,6 +438,9 @@ def _revision_address(answer, requested_id, deck_id, revision):
 
 
 def _current_editor(deck_id):
+    summary = decks.find_summary(deck_id)
+    if summary is None or "target" not in summary["versions"]:
+        return None
     try:
         return edit_view(deck_id)
     except ApiError as error:

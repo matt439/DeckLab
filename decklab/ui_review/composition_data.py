@@ -9,6 +9,7 @@ LONG = "casual/river-research"
 EMPTY = "casual/unfinished-idea"
 MANA_REVIEW = "casual/mana-source-review"
 COMMANDER_REVIEW = "commander/table-rules-review"
+ARCHIVE_REVIEW = "casual/saved-list-recovery"
 
 
 def seed_role_tags(root):
@@ -55,7 +56,8 @@ Market estimates on 2000-01-15.
 | **Total to buy** | | | **1** | | **1.25** | |
 
 """
-    archived = path.read_text(encoding="utf-8").replace("## Notes\n", legacy + "## Notes\n", 1)
+    archived = (path.read_text(encoding="utf-8").replace("## Notes\n", legacy + "## Notes\n", 1)
+                .replace("1 Llanowar Elves (SFT) 1\n", "1 Llanowar Elves (SFT) 1 #Ramp\n", 1))
     deck = decks.parse_deck(archived.encode("utf-8"), "woodland-council", "commander")
     decks.set_field(deck, "Target bracket", "2")
     assembled.install(deck, "target", deck.target)
@@ -114,6 +116,24 @@ Deck
 """
     (magic / f"decks/{COMMANDER_REVIEW}.md").write_text(commander_list, encoding="utf-8")
     fixture.inventory._remember(COMMANDER_REVIEW, commander_list, "matt", "Seed Commander table fixture", "A")
+
+    earlier = """# Saved list recovery
+
+- **Format:** Casual 60-card, 1v1
+- **Status:** idea
+
+## Decklist
+
+```
+Deck
+4 Llanowar Elves (SFT) 1
+56 Forest
+```
+"""
+    current = earlier.replace("## Decklist", "## Earlier plan", 1)
+    (magic / f"decks/{ARCHIVE_REVIEW}.md").write_text(current, encoding="utf-8")
+    fixture.inventory._remember(ARCHIVE_REVIEW, earlier, "matt", "Seed readable earlier fixture list", "A")
+    fixture.inventory._remember(ARCHIVE_REVIEW, current, "matt", "Seed fixture with no current list", "M")
 
 
 def card_rows(original, *, evaluation=False):

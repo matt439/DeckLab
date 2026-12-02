@@ -103,6 +103,7 @@ function homeProfiles() {
 function closeAllSheets() {
   closeGlobalSearch();
   shopCloseQueueSheets();
+  closeDeckExportSheets();
   colCloseSheets();
   closeDeckOpponentSheets();
   closeVariantTestSheets();
@@ -223,16 +224,16 @@ function viewerDownload(label, title, path, receive) {
   const button = el("button", { class: "btn btn-quiet", type: "button", text: label, onclick: download });
   const current = () => state.profile === profile && routeToken === token && location.hash === hash && button.isConnected;
   async function download() {
-    if (button.disabled || !current()) return;
-    button.disabled = true;
+    if (button.getAttribute("aria-disabled") === "true" || !current()) return;
+    button.setAttribute("aria-disabled", "true");
     message.textContent = `Reading ${title.toLowerCase()}…`;
     try {
-      const data = await api(path);
+      const data = await api(path, { wakeHop: current });
       if (current()) message.textContent = receive(data);
     } catch (error) {
       if (current()) message.textContent = `${title} couldn't be downloaded. ${error.message}`;
     } finally {
-      if (current()) button.disabled = false;
+      if (current()) button.removeAttribute("aria-disabled");
     }
   }
   return el("div", {}, button, message);

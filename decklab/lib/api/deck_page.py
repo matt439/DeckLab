@@ -25,7 +25,7 @@ from .deck_aliases import metadata
 from .common import _jsonable, _public, _scrub, _unique
 from .forge_runs import _deck_matchups
 from .guide import departed_cards, playing_guide
-from .library import (_deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
+from .library import (_deck_read_message, _deck_sections, _half_title, _load_pool, _named_by_id, _scrub_summary, edited_at, shelf_extras,
                       viewer_decks_revision)
 from .practice import _deck_practice
 
@@ -631,7 +631,17 @@ def deck_view(deck_id, version="target", omit=()):
     owned, tokens or matchups.
     """
     requested_id = deck_id
-    summary, sections = _deck_sections(deck_id, version)
+    try:
+        summary, sections = _deck_sections(deck_id, version)
+    except ApiError as error:
+        # _deck_sections checks visibility before reporting an unreadable saved deck.
+        if error.status == 500 and spaces.split_deck_id(deck_id)[1] in decks.KINDS:
+            try:
+                if inventory.last_revision(inventory.resolve_deck_id(deck_id)) is not None:
+                    error.extra["history_available"] = True
+            except inventory.Unavailable:
+                pass
+        raise
     deck_id = summary["id"]             # a pairing's halves in the library's order
     summary["edited"] = edited_at(deck_id)
 
@@ -643,7 +653,7 @@ def deck_view(deck_id, version="target", omit=()):
         try:
             deck_file = decks.read_deck_file(decks.find_deck_file(kind, slug, space), space=space)
         except (decks.DeckNotFound, decks.DeckFileError, OSError, ValueError) as e:
-            warnings.append(f"The deck can't be read: {_public(e)}")
+            warnings.append(_deck_read_message(space, e, "The deck can't be read"))
     # Basic lands (lines with no printing) show a printing from the deck's own sets.
     sets = Counter()
     for section in sections.values():

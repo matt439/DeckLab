@@ -1,5 +1,6 @@
 /* The deck page's tools (deck-tools.js): the copy sheet's list, and the play sheet printed from More. */
 textarea.export-copy { width: 100%; font-family: var(--font-mono); }
+.deck-export-status:empty { margin: 0; }
 .print-sheet { display: none; }
 @media print {
   body:has(.print-sheet) > :not(.print-sheet) { display: none !important; }
@@ -25,7 +26,7 @@ textarea.export-copy { width: 100%; font-family: var(--font-mono); }
     outline: .1mm solid #999; outline-offset: -.05mm; }
   .proxy-card img { display: block; width: 100%; height: 100%; object-fit: cover; }
   .proxy-text { padding: 4mm; border: .5mm solid #000; font: 8pt/1.3 sans-serif; }
-  .proxy-text p { margin: 0 0 2mm; white-space: pre-wrap; }
+  .proxy-text p { margin: 0 0 2mm; white-space: pre-wrap; overflow-wrap: anywhere; }
   .proxy-type { border-block: .2mm solid #000; padding-block: 1mm; }
   .proxy-stats { text-align: right; font-weight: bold; }
 }

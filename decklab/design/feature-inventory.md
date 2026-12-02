@@ -104,7 +104,7 @@ Start each task at its normal entry point in a fixture collection. Check that th
 | 15 | In **Shopping → More → Check copies at home**, mark a physical copy **Set aside** or **Buy**, save and reopen as the same profile. If confirmation is missing, choose **Check saved checklist**. When Shopping cannot calculate counts, open its checklist directly and check the saved deck’s list or resume the standalone list. | `buying-list` |
 | 16 | In the account menu open **Who sees what** and preview sharing. Confirm the switch and verify what a second profile can read, then return it to **Private**. In **Changes & undo**, filter changes, open **Review undo**, and check that a confirmed reversal appears alongside the original change. | `families`, `collection-undo` |
 | 17 | In Commander **Deck tests**, open **Four-player and XMage tests**. Check a pod's seats and remaining games before starting, including a published precon lineup when available. In **Open simulator checks**, choose another saved deck and compare the two results. After an unconfirmed start, refresh the check before starting again. Confirm Stop during a progress update and verify the completed games are kept. | `forge-pods`, `crosscheck` |
-| 18 | Open **More → Export & print** and copy a plain list. Open **Printing and other formats** for layouts or eligible proxies. Use **History** for earlier lists and **Help** for game-history downloads. | `deck-evaluation`, `draft-recovery` |
+| 18 | Open **More → Export & print** and copy or download the plain list. Under **Printing and other formats**, check the categorized copy, offline play sheet and eligible proxies. If clipboard access fails, copy the selected text. Use **History** or **View saved history** for an earlier list, and open **Help → Game history** to download the records visible to your profile. | `deck-evaluation`, `draft-recovery` |
 
 ## Deck library, deck pages and editor
 
@@ -168,7 +168,7 @@ Start each task at its normal entry point in a fixture collection. Check that th
 | Compare against a baseline | Supporting | Use a History revision or a published MTGJSON precon as a side. Read the changes in cards, mana, role counts and bracket using current card data. |
 | Compare shared copies and results | Supporting | For current lists, see nonbasic cards both want and how many copies their shared pool covers, when permitted. Open any available saved Forge head-to-head results with their respective list versions. |
 | Export a decklist | Supporting | **More → Export & print** leads with **Copy decklist** and **Download decklist** for the displayed list. **Printing and other formats** contains **Copy with categories** for re-import and the available print layouts. |
-| Print missing-card proxies | Supporting | Print one card-sized image per missing copy of the intended list. Requires access to the deck’s inventory. Print box labels from the deck’s box information. |
+| Print missing-card proxies | Supporting | Print a card-sized proxy per missing copy of the Planned list. If its art is unavailable, the proxy uses the card face’s text. Requires confirmed shortages and access to the deck’s inventory. Print box labels from the deck’s box information. |
 
 [Deck checks and statistics](../web/stats.js) · [Two-list comparison](../web/compare.js) · [History and precon baselines](../web/compare-baselines.js) · [Export options](../web/deck-print.js) · [Play sheet contents](../web/deck-tools.js)
 

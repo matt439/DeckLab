@@ -371,6 +371,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--wishlist-checks")
         if suite == "families":
             command.append("--sharing-review")
+        if suite == "draft-recovery":
+            command.append("--game-history")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

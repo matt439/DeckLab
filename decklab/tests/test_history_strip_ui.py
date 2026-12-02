@@ -106,6 +106,94 @@ class HistoryStripTests(unittest.TestCase):
           assert(!saved.textContent.includes('Restore the deck'));
         """)
 
+    def test_history_and_legacy_revision_do_not_replace_a_newer_address_or_view(self):
+        self.run_js(r"""
+          state.profile = {id:'matt'};
+          const pending = [];
+          api = (path, options) => new Promise(resolve => pending.push({path, options, resolve}));
+          const cases = [
+            [showHistory, '#/history?id=casual%2Fone',
+              {id:'casual/one', title:'One', revisions:[]}],
+            [showRevisionEditor, '#/edit?id=casual%2Fone&v=owned&revision=7',
+              {id:'casual/one', title:'One', revision:7, version:'target', sections:{},
+                legacy_alternative:{list:'Original list'}, archived_table:'Original shelf note'}],
+          ];
+          for (const [show, from, data] of cases) {
+            location.hash = from;
+            const response = show(parseHash().params, routeToken);
+            const read = pending.at(-1);
+            location.hash = '#/history?id=casual%2Ftwo';
+            clear(main).append(el('h1', {text:'Two: history'}));
+            read.resolve(data);
+            await response;
+            await Promise.resolve();
+            assert.equal(location.hash, '#/history?id=casual%2Ftwo');
+            assert.equal(main.textContent, 'Two: history');
+            assert.equal(read.options.wakeHop(), false);
+          }
+        """)
+
+    def test_saved_revisions_can_be_distinguished_before_opening_them(self):
+        self.run_js(r"""
+          state.profile = {id:'matt'};
+          const save = {op:'M', author:'Matt', date:'2026-10-06T12:00:00Z', subject:'Saved notes'};
+          clear(main);
+          historyDraw({title:'One', revisions:[
+            {...save, revision:9, change:{kind:'details', fields:[{key:'Status', after:'built'}]}},
+            {...save, revision:8, change:{kind:'none'}},
+            {...save, revision:7, change:{kind:'none'}},
+          ]}, 'casual/one', 'target', routeToken);
+          const open = main.querySelector('.history-open');
+          const revisionInfo = document.getElementById(open.getAttribute('aria-describedby'));
+          assert(revisionInfo?.textContent.includes('Revision 9'));
+          const buttons = main.querySelectorAll('.history-folded-row');
+          assert(buttons[0].textContent.includes('Revision 8'));
+          assert(buttons[1].textContent.includes('Revision 7'));
+        """)
+
+    def test_missing_legacy_revision_bookmark_leads_back_to_that_decks_history(self):
+        self.run_js(r"""
+          state.profile = {id:'matt'};
+          location.hash = '#/edit?id=casual%2Fone&v=owned&revision=7';
+          api = async () => { throw new ApiError(404, 'This deck has no revision 7'); };
+          const pending = showRevisionEditor(parseHash().params, routeToken);
+          await pending;
+          await Promise.resolve();
+          assert(main.textContent.includes("The saved revision couldn't be loaded"));
+          assert.equal(main.querySelector('a').getAttribute('href'), deckHistoryHref('casual/one'));
+        """)
+
+    def test_readable_old_list_and_archives_stay_available_without_a_current_list(self):
+        self.run_js(r"""
+          state.profile = {id:'matt'};
+          const rev = {revision:7, op:'M', author:'Matt', date:'2026-10-06T12:00:00Z',
+            change:{kind:'cards', cards:[], fields:[], lists:['target'], size:{target:5}}};
+          api = async () => ({id:'casual/one', revision:7, version:'target',
+            sections:{Deck:[{name:'Forest', qty:5}]}, current:null, current_unavailable:true,
+            legacy_alternative:{list:'Deck\n4 Forest'}, archived_table:'Original shelf note'});
+          const sheet = historySheet(rev, {current_unavailable:true, may_save:false}, 'casual/one', 'target', routeToken);
+          assert(!sheet.body.textContent.includes('Compare stats with the deck now'));
+          assert(!sheet.foot.textContent.includes('Open planned list as a draft'));
+          const saved = sheet.body.querySelector('.history-compare');
+          assert.equal(saved.querySelector('summary').textContent, 'View saved list');
+          saved.open = true; saved.fire('toggle');
+          await Promise.resolve(); await Promise.resolve();
+          assert(saved.textContent.includes('5 × Forest'));
+          same(saved.querySelectorAll('details').map(node => node.querySelector('summary').textContent),
+            ['Archived Alternative list', 'Archived availability table']);
+          assert(saved.textContent.includes('Original shelf note'));
+          sheet.close();
+          const notesOnly = {...rev, revision:6, change:{...rev.change, size:{target:null}}};
+          api = async () => ({id:'casual/one', revision:6, version:'target', sections:{}, has_list:false,
+            legacy_alternative:{substitutes:'Original substitution notes'}, archived_table:'Original shelf note'});
+          const notes = historySheet(notesOnly, {may_save:false}, 'casual/one', 'target', routeToken);
+          const archived = notes.body.querySelector('.history-compare');
+          assert.equal(archived.querySelector('summary').textContent, 'View archived records');
+          archived.open = true; archived.fire('toggle');
+          await Promise.resolve(); await Promise.resolve();
+          assert(archived.textContent.includes('Original substitution notes'));
+        """)
+
     def test_historical_draft_checks_identity_and_does_not_replace_a_later_local_draft(self):
         self.run_js(r"""
           clear(main); state.profile = {id:'matt'}; location.hash = '#/edit?id=casual%2Fa&revision=7';

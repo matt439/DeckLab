@@ -1,5 +1,19 @@
 # Deck Lab: history
 
+## Review exports, printing and older records (2026-12-03)
+
+**Export & print** keeps the latest copy request and closes with its deck view. It keeps success and recovery messages alongside the controls. If the clipboard is unavailable, the selected fallback keeps the requested categories and printing marks. Failed downloads clean up temporary resources and leave the sheet available to try again.
+
+Missing-card proxies use the active Planned list, apply the Cards section order to shared copies, and check that the viewer can still read the confirmed shortage. Unavailable art falls back to the ordinary image and then to the correct card face’s text at card size. Closing the export sheet cancels an unfinished print. Box labels keep readable colour codes when symbol images fail.
+
+**History** distinguishes earlier revisions and offers **View saved history** when a visible deck’s current list cannot be read and its history is available. Earlier lists and archive notes stay readable when the current list is absent. Older Alternative notes stay with the archive, and detailed diagnostics for unreadable raw records stay within the owning collection. [Export and older lists](design/feature-inventory.md#checking-comparing-and-exporting-lists)
+
+**Download game history** keeps focus during the read and allows a retry. It orders games and plans by their actual timestamps while preserving the recorded dates and offsets. A historical game or plan can still be exported when an opponent’s collection is removed from configuration, with that opponent’s list hidden. [Download game history](README.md#download-game-history)
+
+Strict-console Chromium passed **deck-evaluation** and **draft-recovery** from the same source with complete cleanup. It recovered the selected categorized text after a clipboard refusal, checked the downloaded plain list and offline play sheet, and verified seven 63 × 88 mm text proxies after image failures. The saved-history walkthrough recovered the earlier list after one expected Cards error. The Help download retried a malformed reply and verified different archived records for the household and a participant. Receipts are `data/ui-review/20261202T201420Z-e9a0b054` and `data/ui-review/20261202T201420Z-21da820f`. Native printing and the household device and assistive-technology checks remain open. [Household and live acceptance](../TODO.md#now)
+
+The final guarded run completed 694 tests with 11 skips. A second guarded run refreshed the affected fixtures for workflows 2–9 and completed 1,910 tests with 44 skips. Both runs used the same Git configuration for the runner and its child processes and finished without failures.
+
 ## Review four-player pods and XMage cross-checks (2026-12-03)
 
 The Commander **Four-player and XMage tests** panel reopens at its saved address. Opening the panel leaves both tools idle until selected. Pod reviews check all four frozen lists and the remaining games before enabling **Start**. An uncertain start keeps the chosen setup and refreshes the exact reviewed pod. Polling shows the final checkpoint when a run finishes. A failed engine setup appears as a failed attempt, and a pod stopped before its first game can still be reviewed for a restart.
@@ -100,11 +114,15 @@ A flagged **Deck rules** verdict or **Review rules** opens and focuses the detai
 
 Bracket replacement candidates must have verified Commander legality. The preview checks the same section and quantity the editor will replace, and a card written by its front-face name can open the reviewed swap. Replacement warnings wrap within the page at enlarged text sizes. [Commander walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
 
+Strict-console Chromium passed **bracket-fixes** and **deck-evaluation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T174022Z-d9da6595` and `data/ui-review/20261202T174022Z-bf1cfee8`.
+
 ## Review combined buying lists and the purchase queue (2026-12-03)
 
 Shopping keeps reviewed quantities when the same confirmed deck selection is submitted again or the active **What to buy** tab is selected. An older deck link keeps its renamed deck selected. Queue updates preserve focus on the active shopping quantity, and a new calculation updates the buying list in place. Copy operations use the list that was selected when the action began.
 
 Combined counts affected by provisional boxes or by reservations that exceed the recorded copies appear as estimates. **Check copies at home** comes before the reference rows so quantities can be checked before buying. Home's independently managed **Purchase queue** stays available. Reviewed queue additions follow deck IDs through renames and distinguish same-title decks. An unconfirmed save asks the collector to review the latest queue before trying again. [Shopping walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **buying-list** and **shopping-navigation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T172813Z-820d17ee` and `data/ui-review/20261202T172813Z-fc23ad34`.
 
 ## Review Forge benchmarks and paired change tests (2026-12-03)
 
@@ -114,6 +132,8 @@ The Stop confirmation applies to the submission shown, including in **Active and
 
 Paired results report the games from their saved checkpoint. **Tested proposed list** shows the cards captured for that test, and **Review tested change in editor** checks that the current playable base still matches before preparing the draft. [Forge walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
 
+Strict-console Chromium passed **deck-evaluation** and **hierarchy-simulation** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T171817Z-6d42fd89` and `data/ui-review/20261202T171817Z-f5779819`.
+
 ## Review deck analysis and proposed list comparisons (2026-12-03)
 
 **Analysis** opens flagged land, colour and casual-rule findings from the verdict. Each result states when missing card data or an unsupported mana cost limits the check. Land chart labels fit narrow screens, and resizing the mana curve keeps focus on the selected cost. The colour check accounts for which lands contribute by the relevant turn and uses the commander’s identity for abilities that depend on it. Opening model version 7 keeps distinct same-name printings and mana pools separate. Opening hands and land drops calculates a fresh estimate under this model the next time it opens.
@@ -122,6 +142,8 @@ Paired results report the games from their saved checkpoint. **Tested proposed l
 
 Standalone comparisons keep the selected revision while switching the opposing list and show changes in known land sources even for a colour with no spell requirements. Shared-copy counts from cached inventory or provisional boxes are marked for checking. The published-precon picker clears results that belong to a superseded search. [Deck analysis walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
 
+Strict-console Chromium passed **deck-evaluation** and **compare-baselines** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T170825Z-59746f94` and `data/ui-review/20261202T170627Z-64121137`.
+
 ## Review packing and physical box corrections (2026-12-03)
 
 **Pack decks** keeps checked pulls when a preview fails and asks for a fresh review when the physical plan changes. An older bookmark for a renamed deck can resume its saved checklist. Reopening in the same tab reads back the previous view’s outstanding save before restoring its selections and checks. Undo restores only checks that still belong to the same plan and have been left alone since clearing them.
@@ -129,6 +151,8 @@ Standalone comparisons keep the selected revision while switching the opposing l
 Packing can show last recorded numbers during a database outage. Finishing requires current inventory and a physical check of any older estimated box whose reservations affect the copies being pulled. Repacks reconcile obsolete printing assignments before saving, and the picker leaves blocked printings out of its choices.
 
 **Pause count** keeps each deck’s count in the current tab. After an interrupted or stale correction, reload to verify the box record. If it still matches, the count can continue. A name-only loss keeps the exact printing quantities the count supports, with a prompt to recheck uncertain printings. Selecting exact printings during a check is limited to the copies actually found. The correction preview and save keep keyboard focus on their results. [Packing walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **packing-checklist** and **phone-workflows** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T165306Z-e6ade2ca` and `data/ui-review/20261202T165306Z-2ecb6ffb`.
 
 ## Review collection search and exact-printing corrections (2026-12-03)
 
@@ -139,6 +163,8 @@ Packing can show last recorded numbers during a database outage. Finishing requi
 **Edit copies** is available beside the card picture on a phone. A successful correction restores keyboard focus to the edited row’s action. Edits and removals check the revision the collector reviewed. Concurrent changes to a filing location get an explicit choice, and a quantity-only correction preserves the wording and spacing of existing notes. A failed retry keeps the reviewed edit in view. Bulk condition and language retries keep their original scope and apply filters that still hold after refresh. [Collection walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
 
 At 320 px with enlarged text, the edit button stays visible and long deck names in the shared card viewer can leave the picture too small to inspect. The card-reference walkthrough includes that layout for review.
+
+Strict-console Chromium passed **deck-evaluation** and **shell-layout** on source matching this review, with complete cleanup. Receipts are `data/ui-review/20261202T164227Z-0d2d1823` and `data/ui-review/20261202T164227Z-a387181d`.
 
 ## Review the saved deck workflow (2026-12-03)
 

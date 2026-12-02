@@ -10,6 +10,11 @@ SETUP = PAGE + """
   let printed = 0; window.print = () => { printed += 1; };
   const settle = async () => { for (let i = 0; i < 5; i++) { await null; flushTimers(); } };
   const sheet = () => document.querySelector('.label-sheet');
+  const slow = new Set();
+  Object.defineProperties(Node.prototype, {
+    complete: {get() {return !slow.has(this.getAttribute('src'));}},
+    naturalWidth: {get() {return this.complete ? 63 : 0;}}
+  });
   const built = () => { const page = makePage(); page.summary.status = 'built'; return page; };
   let exports;
   const boxLabel = (page) => {
@@ -92,6 +97,7 @@ class DeckLabelUiTests(unittest.TestCase):
     def test_leaving_the_deck_during_image_load_cancels_print(self):
         self.run_js("""
           const page = built();
+          slow.add('/sym/R.svg');
           boxLabel(page).click();
           location.hash = '#/collection';
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
@@ -100,7 +106,18 @@ class DeckLabelUiTests(unittest.TestCase):
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
           boxLabel(page).click();
           exports.close();
+          assert.equal(sheet(), null, 'Closing exports retires the pending print immediately');
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
+        """)
+
+    def test_timeout_preserves_the_colour_on_the_label(self):
+        self.run_js("""
+          const page = built(); slow.add('/sym/R.svg');
+          boxLabel(page).click(); assert.equal(printed, 0);
+          await settle(); assert.equal(printed, 1);
+          const colours = sheet().querySelector('.box-label-colours');
+          assert.equal(colours.querySelector('span').textContent, 'R');
+          assert.equal(colours.querySelector('img').getAttribute('src'), '/sym/G.svg');
         """)
 
     def test_an_intact_products_label_names_its_decks(self):

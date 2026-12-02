@@ -180,6 +180,26 @@ def _seed_kept_draft(fixture):
     }
 
 
+def _seed_game_history(fixture):
+    """A household-only record alongside the composition fixture's shared game."""
+    from decklab.lib.state import Actor, rules
+
+    def side(deck_id, title, forests, player):
+        sections = {"Deck": [{"qty": forests, "name": "Forest", "set": None,
+                              "number": None, "finish": "nonfoil"}]}
+        frozen = {"id": deck_id, "version": "target", "sections": sections}
+        return {**frozen, "sha256": rules.record_sha(frozen), "title": title, "player": player, "mulligans": 0}
+
+    home = side(HOME, "Earlier woodland list", 58, "Matt")
+    other = side("casual/retired-review-list", "Retired household list", 60, "User1")
+    stamp = "2000-01-03T12:00:00+00:00"
+    fixture.state.play_put("games", {
+        "kind": "games", "id": "2" * 32, "version": 1, "revision": 1, "created_on": stamp,
+        "updated_on": stamp, "updated_by": "Matt", "date": "2000-01-03", "space": "home", "result": "a",
+        "sides": [home, other], "notes": "Fixture notes for the household only.",
+    }, None, Actor("matt", "Matt"), "Seed fixture game history")
+
+
 def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False,
                      first_use=False, counter_kit=False, wishlist_checks=False, sharing_review=False):
     base_handler = fixture.httpd.RequestHandlerClass
@@ -289,7 +309,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 @contextlib.contextmanager
 def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
                    buying=False, precon_ideas=False, first_use=False, card_viewer=False, counter_kit=False,
-                   wishlist_checks=False, sharing_review=False):
+                   wishlist_checks=False, sharing_review=False, game_history=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -422,6 +442,8 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
                          buying=buying, precon_ideas=precon_ideas, first_use=first_use, counter_kit=counter_kit,
                          wishlist_checks=wishlist_checks, sharing_review=sharing_review)
         _seed_kept_draft(fixture)
+        if game_history:
+            _seed_game_history(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
                          "base_url": fixture.base_url, "root": str(fixture.root),
@@ -458,6 +480,7 @@ def main(argv=None):
     parser.add_argument("--counter-kit", action="store_true", help="Seed a packed fixture deck and allow disposable dice edits")
     parser.add_argument("--wishlist-checks", action="store_true", help="Allow writes to two synthetic profiles' wishlists")
     parser.add_argument("--sharing-review", action="store_true", help="Allow sharing changes in the disposable fixture")
+    parser.add_argument("--game-history", action="store_true", help="Seed saved games in the disposable state store")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -472,7 +495,7 @@ def main(argv=None):
                             packing=args.packing, evaluation=args.evaluation, buying=args.buying,
                             precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer,
                             counter_kit=args.counter_kit, wishlist_checks=args.wishlist_checks,
-                            sharing_review=args.sharing_review) as fixture:
+                            sharing_review=args.sharing_review, game_history=args.game_history) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

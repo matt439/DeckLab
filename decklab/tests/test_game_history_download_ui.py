@@ -78,3 +78,53 @@ class GameHistoryDownloadUiTests(unittest.TestCase):
           }
           assert.equal(files, 0);
         ''')
+
+    def test_keyboard_focus_stays_available_while_one_download_is_pending(self):
+        self.run_js(r'''
+          as("user2", MAY.user2); location.hash = "#/help"; showTerminology();
+          const action = button(main, "Download game history (JSON)");
+          const next = button(main, "Recover a deck draft");
+          let requests = 0, reject;
+          api = () => { requests++; return new Promise((_, stop) => { reject = stop; }); };
+          action.focus(); action.click(); action.click();
+          assert.equal(requests, 1);
+          assert.equal(action.disabled, false);
+          assert.equal(action.getAttribute("aria-disabled"), "true");
+          assert.equal(document.activeElement, action);
+          assert(action.parentNode.querySelector('[role="status"]').textContent.startsWith("Reading game history"));
+          next.focus(); reject(new Error("The connection was interrupted.")); await flush();
+          assert.equal(document.activeElement, next);
+          assert.equal(action.getAttribute("aria-disabled"), null);
+          assert(main.textContent.includes("The connection was interrupted."));
+          action.click(); assert.equal(requests, 2);
+          reject(new Error("Still unavailable.")); await flush();
+        ''')
+
+    def test_only_the_current_download_view_can_follow_the_wake_gate(self):
+        self.run_js(r'''
+          const origin = "http://192.0.2.1:8642", gate = "http://192.0.2.2:8650";
+          const assigned = [], requested = [];
+          let failDownload, releaseGate;
+          Object.assign(location, { origin, pathname: "/", assign: url => assigned.push(url) });
+          window.localStorage = { getItem: key => key === STORE + "wakeGate" ? gate : null };
+          fetch = path => {
+            requested.push(path);
+            if (path === "/api/play/download") return new Promise((_, reject) => { failDownload = reject; });
+            if (path !== gate + "/__status") throw new Error("Unexpected request: " + path);
+            return new Promise(resolve => { releaseGate = () => resolve({ ok: true, json: async () => ({ pc: origin }) }); });
+          };
+          const help = () => {
+            as("matt", MAY.admin); location.hash = "#/help"; showTerminology();
+            return button(main, "Download game history (JSON)");
+          };
+          help().click(); location.hash = "#/library";
+          failDownload(new TypeError("Network lost")); await flush();
+          same(requested, ["/api/play/download"]); same(assigned, []);
+          help().click(); failDownload(new TypeError("Network lost")); await flush();
+          assert.equal(requested.at(-1), gate + "/__status");
+          state.profile = PROFILES[1]; releaseGate(); await flush();
+          same(assigned, []);
+          help().click(); failDownload(new TypeError("Network lost")); await flush();
+          releaseGate(); await flush();
+          same(assigned, [gate + "/#/help"]);
+        ''')

@@ -17,6 +17,11 @@ SETUP = PAGE + """
   const toasts = []; toast = (text) => toasts.push(text);
   const settle = async () => { for (let i = 0; i < 5; i++) { await null; flushTimers(); } };
   const sheet = () => document.querySelector('.proxy-sheet');
+  const images = new Map();
+  Object.defineProperties(Node.prototype, {
+    complete: {get() {return images.get(this.getAttribute('src')) !== 'pending';}},
+    naturalWidth: {get() {return images.has(this.getAttribute('src')) ? 0 : 672;}}
+  });
   const offersPrint = page => {
     const exports = openDeckExportSheet(page);
     const proxy = buttonText(exports.body, 'Print missing-card proxies');
@@ -138,6 +143,93 @@ class DeckProxiesUiTests(unittest.TestCase):
           printProxies(page); await settle();
           assert.equal(sheet().querySelectorAll('img').length, 0);
           assert(sheet().textContent.includes('<img src=x>'));
+        """)
+
+    def test_proxies_use_the_same_section_order_and_card_names_as_availability(self):
+        self.run_js("""
+          const page = makePage();
+          const paired = {...bolt, name: 'Bolt // Fork'};
+          const line = {...page.sections.Deck[2], qty: 1, card: paired};
+          const list = [{...line, card: {...paired, img: '/img/m21/1/normal'}}];
+          page.sections = {Sideboard: [{...line, name: paired.name}], Deck: list};
+          page.owned.rows = [row(paired.name, 2, 1)];
+          page.owned.totals.missing = 1;
+          const copies = proxyCopies(page);
+          same(copies.map(copy => [copy.name, copy.card.img]), [[paired.name, paired.img]]);
+          page.sections = {Deck: list}; page.owned.rows = [row(paired.name, 1, 1)];
+          same(proxyCopies(page).map(copy => copy.name), [paired.name]);
+        """)
+
+    def test_large_failure_can_load_the_ordinary_picture_before_printing(self):
+        self.run_js("""
+          const page = makePage(); page.owned.rows[1] = row('Bolt', 3, 1);
+          images.set('/img/fdn/1/large', 'failed');
+          images.set('/img/fdn/1/normal', 'pending');
+          const pending = printProxies(page);
+          const image = sheet().querySelector('img');
+          assert.equal(image.getAttribute('src'), '/img/fdn/1/normal');
+          await null;
+          assert.equal(printed, 0);
+          images.delete('/img/fdn/1/normal'); image.fire('load');
+          await pending;
+          assert.equal(printed, 1);
+          assert.equal(sheet().querySelector('.proxy-text'), null);
+        """)
+
+    def test_a_failed_or_timed_out_picture_prints_the_corresponding_face_as_text(self):
+        self.run_js("""
+          const page = makePage(); page.owned.rows[1] = row('Bolt', 3, 1);
+          bolt.faces = [{name:'Front name', oracle_text:'Front words', img:'/img/fdn/1/normal'},
+                        {name:'Back name', oracle_text:'Back words', img:'/img/fdn/1/normal-back'}];
+          images.set('/img/fdn/1/large', 'pending');
+          images.set('/img/fdn/1/large-back', 'pending');
+          images.set('/img/fdn/1/normal-back', 'pending');
+          const pending = printProxies(page);
+          const back = sheet().querySelectorAll('img')[1];
+          back.fire('error'); back.fire('error');
+          await settle(); await pending;
+          assert.equal(printed, 1);
+          const text = sheet().querySelectorAll('.proxy-text');
+          assert.equal(text.length, 2);
+          assert(text[0].textContent.includes('Front words') && !text[0].textContent.includes('Back words'));
+          assert(text[1].textContent.includes('Back words') && !text[1].textContent.includes('Front words'));
+          back.fire('load'); await settle(); assert.equal(printed, 1);
+        """)
+
+    def test_print_waits_for_current_permission_and_error_cleanup_allows_retry(self):
+        self.run_js("""
+          const page = makePage(); page.owned.rows[1] = row('Bolt', 3, 1);
+          images.set('/img/fdn/1/large', 'pending');
+          const pending = printProxies(page);
+          state.may = {see_inventory: []};
+          await settle(); await pending;
+          assert.equal(printed, 0); assert.equal(sheet(), null);
+
+          state.may = {see_inventory: ['home']}; images.clear();
+          const print = window.print;
+          window.print = () => {throw Error('Unavailable');};
+          await printProxies(page);
+          assert.equal(sheet(), null);
+          assert(toasts.at(-1).includes('print dialog'));
+          window.print = print;
+          await printProxies(page);
+          assert.equal(printed, 1);
+          window.fire('afterprint'); assert.equal(sheet(), null);
+        """)
+
+    def test_closing_export_during_picture_preparation_retires_the_print(self):
+        self.run_js("""
+          const page = makePage();
+          location.hash = deckHref(page.summary.id); drawDeck(page);
+          const exports = openDeckExportSheet(page);
+          images.set('/img/fdn/1/large', 'pending');
+          buttonText(exports.body, 'Print missing-card proxies').click();
+          assert(sheet());
+          assert.equal(exports.body.querySelector('[role=status]').textContent, 'Getting 3 cards ready to print…');
+          exports.close();
+          assert.equal(sheet(), null);
+          await settle();
+          assert.equal(printed, 0);
         """)
 
 

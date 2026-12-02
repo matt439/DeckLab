@@ -3,8 +3,8 @@ from . import deckfile
 from .decklist import format_decklist
 
 
-_LIST_HEADINGS = ("owned-only version", "substitute version")
-_STANDARD_TITLES = {"substitutes", *_LIST_HEADINGS, "owned-only version (build this now)",
+LIST_HEADINGS = ("owned-only version", "substitute version")
+_STANDARD_TITLES = {"substitutes", *LIST_HEADINGS, "owned-only version (build this now)",
                     "substitute version (owned and incoming cards)"}
 _GENERATED = "<!-- decklab:substitute-availability -->"
 
@@ -18,7 +18,7 @@ def published_notes(text):
     if start is None:
         return None
     end = deckfile._section_end(lines, headings, start, 2)
-    end = next((i for i, _, title in headings if start < i < end and title.lower().startswith(_LIST_HEADINGS)), end)
+    end = next((i for i, _, title in headings if start < i < end and title.lower().startswith(LIST_HEADINGS)), end)
     notes = [line.text for line in lines[start + 1:end] if not line.text.lstrip().startswith(_GENERATED)]
     return "\n".join(notes).strip("\n") or None
 
@@ -35,7 +35,7 @@ def _parts(text, *, include_availability=False):
             start = None
         title = title.strip().lower()
         if i and (level == 2 and (title == "substitutes" or include_availability and title.startswith("owned vs"))
-                  or title.startswith(_LIST_HEADINGS)):
+                  or title.startswith(LIST_HEADINGS)):
             labels.add(i)
             if start is None:
                 start, depth = i, max(2, level)
