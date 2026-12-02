@@ -221,10 +221,11 @@ function replacementSwapList(sections, name, candidate) {
   if (!["Deck", "Commander", "Companion"].includes(destination)) return null;
   const out = {};
   for (const [section, lines] of Object.entries(sections)) out[section] = (lines || []).map((l) => ({ ...l }));
-  const same = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const matches = (line, name) => line.name.toLowerCase() === name.toLowerCase()
+    || resolvedLineName(line).toLowerCase() === name.toLowerCase();
   let left = Math.max(1, candidate.max_qty || 1), taken = 0;
   for (const line of out[destination] || []) {
-    if (left && same(line.name, name)) {
+    if (left && matches(line, name)) {
       const take = Math.min(left, line.qty);
       line.qty -= take; left -= take; taken += take;
     }
@@ -238,7 +239,7 @@ function replacementSwapList(sections, name, candidate) {
     if (printing.number) line.number = printing.number;
   }
   if (printing.finish && printing.finish !== "nonfoil") line.finish = printing.finish;
-  const existing = out[destination].find((l) => same(l.name, candidate.name) && (l.set || "") === (line.set || "")
+  const existing = out[destination].find((l) => matches(l, candidate.name) && (l.set || "") === (line.set || "")
     && (l.number || "") === (line.number || "") && (l.finish || "nonfoil") === (line.finish || "nonfoil"));
   if (existing) existing.qty += taken;
   else out[destination].push(line);

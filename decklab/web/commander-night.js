@@ -4,9 +4,10 @@
 
 function commanderNightAdmin() { return ownSpace() === HOME_SPACE && isAdminProfile(); }
 
-/** Beside the deck's declared aim, without treating a matching number as a power assessment. */
-function commanderNightPart(data) {
-  if (data.summary.kind !== "commander" || deckSpaceOf(data.summary.id) !== HOME_SPACE || ownSpace() !== HOME_SPACE) return null;
+/** Compare the deck's aim with the saved notes and show any detected floor above the venue range. */
+function commanderNightPart(data, facts = null) {
+  if (!state.profile?.id || data.summary.kind !== "commander" || deckSpaceOf(data.summary.id) !== HOME_SPACE
+      || ownSpace() !== HOME_SPACE) return null;
   const saved = data.commander_night;
   if (!saved) return null;
   if (saved.unavailable) return el("div", { class: "commander-night" },
@@ -27,11 +28,20 @@ function commanderNightPart(data) {
   const outsideRange = target && low != null && (target < low || target > high);
   if (aim && outsideRange) comparison += " The deck's target is outside the recorded venue range.";
   const differs = outsideRange || (target && aim && target !== aim);
+  const floor = facts?.br?.minimum;
+  const aboveRange = Number.isInteger(high) && Number.isInteger(floor) && floor > high;
+  const venueWarning = aboveRange && (facts.cardsMinimum > high
+    ? `The checked cards indicate at least Bracket ${facts.cardsMinimum}, above the recorded venue range.`
+    : `Bracket ${floor} is above the recorded venue range if the flagged combos are intended.`);
+  const summaryHint = aboveRange ? " · Check venue range" : differs ? " · Check bracket aim" : "";
   return el("details", { class: "more commander-night" },
-    el("summary", {}, night.name, differs ? el("span", { class: "sub", text: " · Check bracket aim" }) : null),
+    el("summary", {}, night.name, summaryHint ? el("span", { class: "sub", text: summaryHint }) : null),
     night.venue ? el("p", { class: "sub", text: `Venue: ${night.venue}` }) : null,
     el("p", { text: aim ? `Household aim: Bracket ${aim}. ${range}` : `No household target recorded. ${range}` }),
     comparison ? el("p", { class: "commander-night-comparison", text: comparison }) : null,
+    venueWarning ? el("p", { class: "commander-night-comparison", text: venueWarning }) : null,
+    facts?.incomplete ? el("p", { class: "sub", text: "Some bracket checks are incomplete." }) : null,
+    facts?.br && commanderDataNeedsReview(facts.br) ? el("p", { class: "sub", text: "The bracket data may be out of date." }) : null,
     night.house_rules ? el("p", { class: "commander-night-rules", text: night.house_rules }) : null,
     el("p", { class: "sub", text: night.checked_on ? `Last checked: ${night.checked_on}.` : "Checked date unknown." }),
     el("p", { class: "sub", text: "These are notes for the pregame conversation. Deck Lab does not enforce house rules or establish that the deck meets the night's expectations." }),
@@ -89,7 +99,7 @@ function drawCommanderNightSettings(host, data, token, profile) {
   ctx.rules = el("textarea", { id: "night-rules", maxlength: 3000, rows: 4 });
   ctx.checked = el("input", { id: "night-checked", type: "date" });
   ctx.error = el("p", { class: "form-error", role: "alert" });
-  ctx.status = el("p", { class: "sub", role: "status" });
+  ctx.status = el("p", { class: "sub", role: "status", tabindex: "-1" });
   ctx.reload = el("button", { type: "button", class: "btn btn-secondary", text: "Load current saved note", hidden: true,
     onclick: () => { if (ctx.here() && !ctx.busy) loadCommanderNightSettings(token); } });
   ctx.save = el("button", { type: "submit", class: "btn btn-primary", text: "Save Commander night" });
@@ -147,6 +157,9 @@ async function saveCommanderNight(ctx, remove = false) {
       night = null;
     } else night = commanderNightInput(ctx);
   } catch (error) { ctx.error.textContent = error.message; return; }
+  const focused = ctx.form.contains(document.activeElement) ? document.activeElement : null;
+  const lostFocus = () => focused && (document.activeElement === focused
+    || !document.activeElement?.isConnected || document.activeElement === document.body);
   ctx.busy = true; ctx.error.textContent = ""; ctx.status.textContent = remove ? "Removing recorded night…" : "Saving Commander night…";
   ctx.controls.forEach((input) => { input.disabled = true; });
   ctx.save.disabled = true; if (ctx.remove) ctx.remove.disabled = true;
@@ -154,14 +167,25 @@ async function saveCommanderNight(ctx, remove = false) {
     const data = await apiWrite("/api/commander-night", { profile: ctx.profile, expect: ctx.revision, night,
       ...(remove ? { reason } : {}) }, "PUT");
     if (!ctx.here()) return;
+    const matches = night === null ? data?.night === null : Object.keys(night).every(key => data?.night?.[key] === night[key]);
+    if (!matches || data.can_edit !== true || !Number.isInteger(data.revision)
+        || data.revision < ctx.revision || data.revision > ctx.revision + 1) {
+      throw new ApiError(0, "The save reply could not be verified.");
+    }
     const next = drawCommanderNightSettings(ctx.host, data, ctx.token, ctx.profile);
-    if (next) next.status.textContent = remove ? "Recorded Commander night removed." : "Commander night saved.";
+    if (next) {
+      next.status.textContent = remove ? "Recorded Commander night removed." : "Commander night saved.";
+      if (lostFocus()) next.status.focus();
+    }
   } catch (error) {
     if (!ctx.here()) return;
-    ctx.stale = error.status === 409;
-    ctx.error.textContent = ctx.stale ? "The saved Commander night changed while this form was open. Your edits are still here. Load the current saved note to discard these edits before saving again."
-      : `The Commander night couldn't be saved: ${error.message}`;
+    const uncertain = error.status === 0 || (error.status >= 200 && error.status < 300) || error.status >= 500;
+    ctx.stale = error.status === 409 || uncertain;
+    ctx.error.textContent = uncertain ? "The save could not be confirmed. Your edits are still here. Load the current saved note to check what was saved before trying again."
+      : ctx.stale ? "The saved Commander night changed while this form was open. Your edits are still here. Load the current saved note to discard these edits before saving again."
+        : `The Commander night couldn't be saved: ${error.message}`;
     ctx.status.textContent = ""; ctx.reload.hidden = !ctx.stale;
+    if (ctx.stale && lostFocus()) ctx.reload.focus();
   } finally {
     ctx.busy = false;
     if (ctx.here()) {

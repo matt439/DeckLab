@@ -87,7 +87,7 @@ function statsSection(data, { opening = null, tests = null } = {}) {
     st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
     st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
   const reviewFinding = id => {
-    const fold = section.querySelector(`#${id}`)?.closest(".analysis-detail");
+    const fold = section.querySelector(`#${id}`)?.closest("details");
     if (!fold?.isConnected) return;
     fold.open = true;
     fold.querySelector("summary").focus({ preventScroll: true });
@@ -162,9 +162,13 @@ function statsVerdict(st, summary, reviewFinding = null) {
   }
   const k = st.commander, problems = casualRuleProblems(st, summary);
   if (k) {
-    if (commanderRulesIncomplete(st)) items.push(verdictItem("Deck rules", "Not fully checked", "see Commander rules"));
-    else items.push(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? "100 cards, one of each, in colour"
-      : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule")));
+    const simpleRules = !k.notes?.length && k.size?.maximum !== null && !k.singleton?.allowed?.length;
+    const followed = simpleRules ? "100 cards, one of each, in colour" : "see Commander rules";
+    if (commanderRulesIncomplete(st)) {
+      items.push(verdictItem("Deck rules", "Not fully checked", "see Commander rules", null, review("h-commander")));
+    } else items.push(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? followed
+      : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule"),
+      k.ok ? null : review("h-commander")));
     const br = k.bracket || {};
     if (br.label) {
       const aim = summary && summary.target_bracket;
@@ -1019,7 +1023,7 @@ function commanderUnknownCards(st) {
 
 function commanderRulesIncomplete(st) {
   const k = st.commander;
-  return k.ok !== false && (k.ok !== true || k.identity?.checked === false || commanderUnknownCards(st).length > 0);
+  return k.ok !== false && (k.ok !== true || k.checked === false || k.identity?.checked === false || commanderUnknownCards(st).length > 0);
 }
 
 function commanderPanel(st, summary) {
@@ -1032,7 +1036,8 @@ function commanderPanel(st, summary) {
     if (unknown.length && ok === true) attention.push(checkRow(status("plain", "Partly checked"), label, detail));
     else rule(ok, label, ...detail);
   };
-  rule(k.size.ok, `${k.size.cards} of ${k.size.expected} cards`, k.size.note);
+  const size = k.size.maximum === null ? plural(k.size.cards, "card") : `${k.size.cards} of ${k.size.expected} cards`;
+  rule(k.size.ok, size, k.size.note);
   const commanderRule = st.unresolved?.length && !st.unresolved.some(line => line.section === "Commander") ? rule : cardRule;
   commanderRule(k.eligibility.ok, `Commander: ${k.commanders.join(" and ") || (unknown.length ? "unconfirmed" : "none")}`,
     ...(k.eligibility.problems || []).map((p) => el("div", { text: p })));
@@ -1040,8 +1045,8 @@ function commanderPanel(st, summary) {
     k.singleton.duplicates.length ? `Too many copies: ${k.singleton.duplicates.map((d) => `${d.name} (${d.copies}, limit ${d.limit})`).join(", ")}.` : "Basic lands excepted.",
     k.singleton.allowed.length ? ` Allowed by their own text: ${k.singleton.allowed.map((a) => `${a.name} (${a.copies})`).join(", ")}.` : null);
   cardRule(k.identity.checked === false ? null : k.identity.ok, "Colour identity",
-    k.identity.checked === false ? null : k.colour_identity ? ["Commander's colours: ", colourPips(k.colour_identity.split(""))]
-      : "The commander is colourless, so every card must be too.",
+    k.identity.checked === false ? null : k.colour_identity ? ["Commander colour identity: ", colourPips(k.colour_identity.split(""))]
+      : "Commander colour identity: colourless.",
     k.identity.outside.length ? el("div", { text: `Outside: ${k.identity.outside.map((o) => `${o.name} (${o.outside})`).join(", ")}` }) : null);
   cardRule(k.legality.ok, "Ban list",
     k.legality.banned.length ? ["Banned: ", names(k.legality.banned)] : "No banned cards found among the cards checked.",
@@ -1060,24 +1065,27 @@ function commanderPanel(st, summary) {
   effect("Extra turns", br.extra_turns, names(br.extra_turns));
   effect("Two-card combos", comboCheck(br)?.matches, comboFindings(br, "names", false));
   const target = summary.target_bracket;
+  const facts = commanderTableFacts({ stats: st, summary });
   const panel = el("section", { class: "panel", "aria-labelledby": "h-commander" },
     el("h3", { id: "h-commander", text: "Commander rules" }),
     el("p", {}, commanderRulesIncomplete(st) ? "The deck rules could only be checked in part."
       : k.ok ? "Follows the deck rules." : status("crit", "Breaks a deck rule")),
     unknown.length ? el("p", { class: "sub", text: `Cards without data: ${unknown.join(", ")}. Bracket findings cover the checked cards.` }) : null,
     k.problems && k.problems.length ? el("ul", { class: "sources-list" }, k.problems.map((p) => el("li", { text: p }))) : null,
+    k.unchecked?.length ? el("ul", { class: "sources-list" }, k.unchecked.map(text => el("li", { text }))) : null,
+    k.notes?.length ? el("ul", { class: "sources-list" }, k.notes.map(text => el("li", { text }))) : null,
     attention.length ? el("ul", { class: "checks" }, attention) : null,
     passed.length ? el("details", { class: "more passed-checks" },
       el("summary", { text: `${plural(passed.length, "check")} passed` }), el("ul", { class: "checks" }, passed)) : null,
     el("div", { class: "formula", style: "margin-top: 12px" },
-      el("p", {}, el("b", { text: "Minimum bracket: " }), br.label || "?"),
+      el("p", {}, el("b", { text: "Minimum bracket: " }), commanderMinimumLabel(br, facts?.incomplete)),
       (br.reasons || []).map((r) => el("p", { class: "sub", text: r })),
       tutorFindings(br, target),
       target ? el("p", { class: "sub", text: `The deck aims for Bracket ${target}.` }) : null),
     commanderDataDisclosure(br));
   panel.append(threeComboFindings(k, "names"));
-  panel.append(explain("What are the rules and brackets?", "A Commander deck has exactly 100 cards including the " +
-    "commander, one copy of each card (basic lands excepted), and only cards within the commander's colours. Brackets " +
+  panel.append(explain("What are the rules and brackets?", "A Commander deck normally has exactly 100 cards including its " +
+    "commanders, one copy of each card (basic lands excepted), and only cards within the commander's colours. Card-specific permissions can change these requirements. Brackets " +
     "(1 to 5) describe how strong a deck is, so a table can match decks of similar power."));
   if (br.not_automatic && br.not_automatic.length) {
     panel.append(el("details", { class: "more" }, el("summary", { text: "What Deck Lab can't judge" }),

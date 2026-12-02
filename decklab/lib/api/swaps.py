@@ -209,6 +209,13 @@ def _free_for(p, mine, destination):
     return in_list, free, here
 
 
+def _replacement_spares(free, kind):
+    """Filter cards before ranking so every Commander option has verified format legality."""
+    return [(name, qty, candidate) for name, qty in free.items()
+            if qty > 0 and (candidate := cards.card(name)) is not None
+            and (kind != "commander" or candidate.get("commander_legality") == "legal")]
+
+
 def suggest_replacements(deck_id=None, version=None, card=None):
     """GET /api/deck/replacements?id=<deck id>&version=target&card=<name>: free pool cards that
     could replace a card the saved list plays in its Deck section (E3-S25: one Forge marks drawn and
@@ -240,8 +247,7 @@ def suggest_replacements(deck_id=None, version=None, card=None):
     mine = pool.self_ids(summary["id"])
     colours = _colours(deck, source)
     in_list, free, here = _free_for(p, mine, source)
-    spares = [(name, spare, cards.card(name)) for name, spare in free.items() if spare > 0]
-    found = swaps.ranked(slot, spares, colours, deck.kind, qty, in_list, here)
+    found = swaps.ranked(slot, _replacement_spares(free, deck.kind), colours, deck.kind, qty, in_list, here)
     counts = drafts._visible_counts(deck.space)
     listed = [_candidate(slot, name, spare, here.get(name, 0), take, counts, colours)
               for _, name, spare, take in found[:swaps.MAX_REPLACEMENTS]]

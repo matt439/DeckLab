@@ -24,8 +24,9 @@ run('bracket-fixes',async review=>{
   review.report.results=[];
   review.report.scope='Synthetic counted-floor plans and safe/unsafe/unknown replacement adapters in Analysis, with the ordinary editor Test-this-change entry. Backend math/privacy has separate fixtures. No save or simulation start.';
   for(const mode of ['choices','overlap','unknown','outsider','test'])for(const theme of ['light','dark'])
-    for(const width of (review.options.smoke?[393]:[393,820,1440])){
-      const spec={mode,theme,width,height:900,coarse:width<1000};
+    for(const width of (review.options.smoke?[320,393]:[320,393,820,1440])){
+      if(width===320 && !['choices','unknown'].includes(mode))continue;
+      const spec={mode,theme,width,height:900,coarse:width<1000,large:width===320};
       const result={spec,status:'failed',page_errors:[],http_errors:[],console_errors:[],requests:[]};let context;
       try{
         review.select(mode==='outsider'?'user2':'matt');context=await review.context(spec);const page=await context.newPage();
@@ -49,6 +50,7 @@ run('bracket-fixes',async review=>{
           return route.fulfill({status:200,json:{against,available:false,opponents:0,problem:'No opponents in the fixture catalogue.'}});
         });
         await page.goto(review.pageUrl(`/#/deck?id=${ID}&tab=analysis`,theme),{waitUntil:'domcontentloaded'});
+        if(spec.large)await page.evaluate(()=>{document.documentElement.style.fontSize='200%';});
         const root=page.locator('.commander-readiness .bracket-fixes');
         await root.waitFor({state:'attached'});
         assert.equal(await root.count(),1);
@@ -62,8 +64,10 @@ run('bracket-fixes',async review=>{
           if(mode==='outsider')assert.equal(await root.getByRole('button',{name:'Free replacements',exact:true}).count(),0);
           else{
             if(mode!=='overlap'){const fields=root.getByRole('checkbox');assert.equal(await fields.count(),4);assert.equal(await fields.first().isChecked(),false);await fields.first().check();}
-            await root.getByRole('button',{name:'Free replacements',exact:true}).first().click();
+            await root.getByRole('button',{name:'Free replacements',exact:true}).first().press('Enter');
             await root.getByText('Would raise the counted minimum again',{exact:true}).waitFor();
+            assert(await root.locator('.bracket-fix-replacements h4').evaluate(node=>node===document.activeElement),
+              'Free replacements should focus its results for a keyboard activation');
             const buttons=root.getByRole('button',{name:'Test this swap',exact:true});assert.equal(await buttons.count(),3);
             assert.equal(await buttons.nth(0).isDisabled(),false);assert.equal(await buttons.nth(1).isDisabled(),true);assert.equal(await buttons.nth(2).isDisabled(),true);
             if(mode==='test'){
@@ -75,7 +79,14 @@ run('bracket-fixes',async review=>{
             }
           }
         }
-        result.metrics=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>document.documentElement.clientWidth}));assert.equal(result.metrics.overflow,false);
+        result.metrics=await page.evaluate(()=>{
+          const width=document.documentElement.clientWidth, scrollWidth=document.documentElement.scrollWidth;
+          const outside=[...document.querySelectorAll('#main *')].filter(node=>node.checkVisibility()&&!node.closest('.sr-only'))
+            .filter(node=>node.getBoundingClientRect().right>width+1).slice(0,10)
+            .map(node=>[node.className,node.textContent.trim().slice(0,90)]);
+          return {overflow:scrollWidth>width,width,scrollWidth,outside};
+        });
+        assert.equal(result.metrics.overflow,false, 'Bracket review overflows: '+JSON.stringify(result.metrics));
         if(mode!=='test')await root.evaluate(node=>node.scrollIntoView({block:'start'}));result.png=`${mode}-${width}-${theme}.png`;
         await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
         assert(!result.requests.some(row=>!['GET','HEAD'].includes(row.method)&&!['/api/deck/check','/api/deck/bracket-replacements','/api/visit','/api/errors/report'].includes(row.path)));

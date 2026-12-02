@@ -685,6 +685,82 @@ class TestCommander(unittest.TestCase):
         seriema = run(deck.format(commander="The Seriema"), "commander")["commander"]
         self.assertTrue(seriema["eligibility"]["ok"], seriema["eligibility"]["problems"])
 
+    def test_a_vehicle_needs_printed_power_and_toughness(self):
+        vehicle = {"type_line": "Legendary Artifact — Vehicle", "oracle_text": "Crew 1", "power": "3"}
+        self.assertFalse(stats_commander._can_be_commander(vehicle))
+        self.assertTrue(stats_commander._can_be_commander({**vehicle, "toughness": "3"}))
+
+    def test_unknown_second_commander_withholds_identity_check(self):
+        checked = run("Commander\n1 Akiri, Line-Slinger\n1 Unknown Commander\n\nDeck\n98 Forest\n",
+                      "commander")["commander"]
+        self.assertFalse(checked["checked"])
+        self.assertFalse(checked["identity"]["checked"])
+        self.assertEqual(checked["identity"]["outside"], [])
+
+    def test_commander_colour_choice_accounts_for_the_saved_list(self):
+        name = "The Prismatic Piper"
+        piper = {**cards.card("Finneas, Ace Archer"), "name": name, "oracle_id": "fixture-piper",
+                 "color_identity": [], "oracle_text": "If The Prismatic Piper is your commander, choose a color "
+                 "before the game begins. The Prismatic Piper is the chosen color.\nPartner"}
+        resolve, card_by_name = cards.resolve, cards.card
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n == name else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: piper if n == name else card_by_name(n)):
+            possible = run(f"Commander\n1 {name}\n\nDeck\n99 Swamp\n", "commander")["commander"]
+            impossible = run(f"Commander\n1 {name}\n\nDeck\n98 Swamp\n1 Mountain\n", "commander")["commander"]
+        self.assertTrue(possible["ok"], possible["problems"])
+        self.assertEqual(possible["colour_identity"], "B")
+        self.assertEqual(possible["identity"]["chosen"], "B")
+        self.assertFalse(impossible["identity"]["ok"])
+        self.assertTrue(any("choose only 1 more colour" in problem.lower() for problem in impossible["problems"]))
+
+    def test_sideboard_is_identified_as_reference_without_affecting_main_legality(self):
+        checked = run("Commander\n1 Finneas, Ace Archer\n\nDeck\n99 Forest\n\nSideboard\n1 Primeval Titan\n",
+                      "commander")["commander"]
+        self.assertTrue(checked["ok"], checked["problems"])
+        self.assertTrue(any("sideboard" in note for note in checked["notes"]))
+
+    def test_rulebreaker_size_and_companion_are_checked_together(self):
+        whtz = "Whtz, the Bibliophile"
+        yorion = "Yorion, Sky Nomad"
+        extra = {
+            whtz: {**cards.card("Finneas, Ace Archer"), "name": whtz, "oracle_id": "fixture-whtz",
+                   "color_identity": ["W", "U"], "mana_cost": "{1}{W}{U}",
+                   "oracle_text": "Rulebreaker — A deck with this commander has no maximum deck size."},
+            yorion: {**cards.card("Serra Angel"), "name": yorion, "oracle_id": "fixture-yorion",
+                     "color_identity": ["W", "U"]},
+        }
+        resolve, card_by_name = cards.resolve, cards.card
+        deck = f"Commander\n1 {whtz}\n\nCompanion\n1 {yorion}\n\nDeck\n"
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n in extra else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: extra[n] if n in extra else card_by_name(n)):
+            large = run(deck + "119 Island\n", "commander")["commander"]
+            short = run(deck + "98 Island\n", "commander")["commander"]
+        self.assertTrue(large["ok"], large["problems"])
+        self.assertIsNone(large["size"]["maximum"])
+        self.assertEqual(large["size"]["cards"], 120)
+        self.assertFalse(short["size"]["ok"])
+        self.assertTrue(any("requires at least 120 cards" in p for p in short["problems"]))
+
+    def test_colour_rulebreaker_keeps_its_named_exceptions_inside_the_deck(self):
+        seluma = "Seluma, Light of Aysen"
+        angel = "Fallen Angel"
+        extra = {
+            seluma: {**cards.card("Finneas, Ace Archer"), "name": seluma, "oracle_id": "fixture-seluma",
+                     "color_identity": ["W"], "oracle_text": "Rulebreaker — A deck with this commander can have "
+                     "Angel cards of any color identity and any basic land cards."},
+            angel: {**cards.card("Serra Angel"), "name": angel, "oracle_id": "fixture-fallen-angel",
+                    "color_identity": ["B"]},
+        }
+        resolve, card_by_name = cards.resolve, cards.card
+        deck = f"Commander\n1 {seluma}\n\nDeck\n97 Plains\n1 Swamp\n1 {angel}\n"
+        with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n in extra else resolve(n)), \
+                mock.patch.object(cards, "card", side_effect=lambda n: extra[n] if n in extra else card_by_name(n)):
+            inside = run(deck, "commander")["commander"]
+            companion = run(deck + f"\nCompanion\n1 {angel}\n", "commander")["commander"]
+        self.assertTrue(inside["ok"], inside["problems"])
+        self.assertEqual(inside["colour_identity"], "W")
+        self.assertEqual([row["name"] for row in companion["identity"]["outside"]], [angel])
+
     def test_casual_decks_get_no_legality_checks(self):
         result = run("Deck\n24 Forest\n4 Primeval Titan\n4 Armageddon\n4 Mox Lotus\n24 Grizzly Bears\n")
         self.assertIsNone(result["commander"])

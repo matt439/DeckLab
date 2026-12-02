@@ -84,6 +84,8 @@
 - **Deck Lab's constants:** they say `brackets-2026-02`.
 - **So:** everything agrees, and no warning should show today.
 
+**Checked again on 2026-12-03.** Wizards still presents the five beta brackets and the same Game Changer limits. Its February update added Farewell and Biorhythm. The November 30 announcement covers other formats. The October 2025 guidance still treats timing as an expectation about likely games, which Deck Lab leaves for the pregame conversation. [Commander format](https://magic.wizards.com/en/formats/commander) · [February Commander update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026) · [November 30 announcement](https://magic.wizards.com/en/news/announcements/banned-and-restricted-november-30-2026) · [October bracket guidance](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-october-21-2025)
+
 ### Sources and how far each can be trusted
 
 - **Wizards' sitemap**, `https://magic.wizards.com/en/sitemap.xml`:

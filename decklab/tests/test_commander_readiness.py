@@ -122,6 +122,27 @@ class CommanderReadinessTests(FixtureStats):
         self.assertEqual(bracket["mass_land_denial"], [{"name": "Armageddon", "qty": 1}])
         self.assertEqual(bracket["extra_turns"], [{"name": "Time Warp", "qty": 1}])
 
+    def test_a_missing_effect_tag_keeps_the_other_check_and_its_floor(self):
+        text = CLEAN.replace("99 Forest", "96 Forest\n1 Armageddon\n1 Time Warp\n1 Serra Angel")
+        source = [json.loads(row) for row in TAGS.read_text(encoding="utf-8").splitlines()]
+        with tempfile.TemporaryDirectory() as tmp:
+            for missing_slug, unavailable, checked, name, floor in (
+                ("extra-turn", "extra_turns", "mass_land_denial", "Armageddon", 4),
+                ("mass-land-denial", "mass_land_denial", "extra_turns", "Time Warp", 2),
+            ):
+                with self.subTest(missing_slug=missing_slug):
+                    tags = Path(tmp) / (missing_slug + ".jsonl")
+                    tags.write_text("\n".join(json.dumps(row) for row in source if row["slug"] != missing_slug),
+                                    encoding="utf-8")
+                    with mock.patch.object(commander, "TAG_FILE", tags):
+                        bracket = self.bracket(text)
+                        clean = self.bracket()
+                    self.assertIsNone(bracket[unavailable])
+                    self.assertEqual(bracket[checked], [{"name": name, "qty": 1}])
+                    self.assertEqual((bracket["cards_minimum"], bracket["minimum"]), (floor, floor))
+                    self.assertTrue(any(match["missing"] == "Pelakka Wurm" for match in bracket["near_combos"]["matches"]))
+                    self.assertNotIn("No Game Changers, mass land denial or extra turns.", clean["reasons"])
+
     def test_unknown_names_are_deduplicated_across_relevant_sections(self):
         text = ("Commander\n1 Unknown Commander\n1 Unknown Repeat\n\n"
                 "Deck\n96 Forest\n1 Unknown Deck\n2 Unknown Repeat\n\n"

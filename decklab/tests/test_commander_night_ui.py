@@ -91,6 +91,30 @@ class CommanderNightUiTests(unittest.TestCase):
           assert(commanderNightPart(data).textContent.includes('Published venue bracket: 2'));
         """)
 
+    def test_checked_bracket_can_exceed_venue_range_despite_matching_aim(self):
+        self.run_js(r"""
+          as('matt',false);
+          const data = deckNight({...recorded(),published_min:2,published_max:2});
+          const facts = {cardsMinimum:3,br:{minimum:3},incomplete:true,raising:[]};
+          const above = commanderNightPart(data,facts);
+          assert(above.querySelector('summary').textContent.includes('Check venue range'));
+          assert(above.textContent.includes("target matches the household's Bracket 2 aim"));
+          assert(above.textContent.includes('The checked cards indicate at least Bracket 3, above the recorded venue range.'));
+          assert(above.textContent.includes('Some bracket checks are incomplete.'));
+          const combo = commanderNightPart(data,{...facts,cardsMinimum:2,raising:[{}]});
+          assert(combo.textContent.includes('Bracket 3 is above the recorded venue range if the flagged combos are intended.'));
+          assert(!combo.textContent.includes('The checked cards indicate at least Bracket 3'));
+          const uncertain = commanderNightPart(data,{...facts,cardsMinimum:2,br:{minimum:2}});
+          assert(uncertain.textContent.includes('Some bracket checks are incomplete.'));
+          assert(!uncertain.textContent.includes('above the recorded venue range'));
+          const freshFacts = {...facts,incomplete:false,br:{minimum:3,data:{dates_stale:false,official_unknown:false}}};
+          assert(!commanderNightPart(data,freshFacts).textContent.includes('The bracket data may be out of date.'));
+          freshFacts.br.data.cards_older_than_announcement = true;
+          const stale = commanderNightPart(data,freshFacts);
+          assert(stale.textContent.includes('The bracket data may be out of date.'));
+          assert(stale.textContent.includes('The checked cards indicate at least Bracket 3, above the recorded venue range.'));
+        """)
+
     def test_projection_is_quiet_when_absent_and_defends_home_boundaries(self):
         self.run_js(r"""
           as('matt',false);
@@ -108,6 +132,8 @@ class CommanderNightUiTests(unittest.TestCase):
           assert.equal(commanderNightPart(data),null);
           assert.equal(commanderNightSettings(),null);
           as('user1',false); assert.equal(commanderNightSettings(),null);
+          state.profile = null;
+          assert(commanderNightPart(data) === null);
           assert.equal(sent.length,0);
         """)
 
@@ -163,12 +189,43 @@ class CommanderNightUiTests(unittest.TestCase):
           fieldValue('night-target','2'); fieldValue('night-rules','x'.repeat(1501));
           form.fire('submit'); await flush(); assert.equal(sent.length,0);
           fieldValue('night-rules','Kept draft');
-          apiWrite = async () => { throw new ApiError(503,'Database unavailable'); };
+          apiWrite = async () => { throw new ApiError(400,'The date cannot be in the future'); };
           form.fire('submit'); await flush();
           assert.equal(byId('night-rules').value,'Kept draft');
-          assert(form.textContent.includes("couldn't be saved: Database unavailable"));
+          assert(form.textContent.includes("couldn't be saved: The date cannot be in the future"));
           assert(!form.textContent.includes('Commander night saved.'));
           assert.equal(nightButton('Save Commander night').disabled,false);
+        """)
+
+    def test_uncertain_save_preserves_edits_and_requires_a_fresh_read(self):
+        self.run_js(r"""
+          const form = await openNightSettings();
+          fieldValue('night-rules','Keep this until I know what saved.');
+          const submit = nightButton('Save Commander night');
+          submit.focus();
+          let writes = 0;
+          apiWrite = async () => {writes++; return {can_edit:true,revision:4};};
+          form.fire('submit'); await flush();
+          assert.equal(byId('night-rules').value,'Keep this until I know what saved.');
+          assert(main.textContent.includes('The save could not be confirmed.'));
+          const reload = nightButton('Load current saved note');
+          assert(document.activeElement === reload);
+          assert.equal(submit.disabled,true);
+          form.fire('submit'); await flush();
+          assert.equal(writes,1);
+          nightReply = savedNight({...recorded(),house_rules:'Current server copy'},4);
+          reload.click(); await flush();
+          assert.equal(byId('night-rules').value,'Current server copy');
+          assert.equal(nightButton('Save Commander night').disabled,false);
+        """)
+
+    def test_successful_save_moves_focus_to_the_status_of_the_replaced_form(self):
+        self.run_js(r"""
+          const form = await openNightSettings();
+          nightButton('Save Commander night').focus();
+          form.fire('submit'); await flush();
+          assert.equal(document.activeElement.getAttribute('role'),'status');
+          assert.equal(document.activeElement.textContent,'Commander night saved.');
         """)
 
     def test_unicode_notes_and_labels_round_trip_without_changing_unknown_fields(self):

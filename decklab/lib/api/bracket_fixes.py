@@ -1,5 +1,6 @@
 """Counted bracket-cut plans and inventory-private, read-only replacement checks."""
 import traceback
+from dataclasses import replace
 
 from decklab.lib import cards, decks
 from decklab.lib.stats.commander import bracket_fixes
@@ -53,6 +54,23 @@ def _add(sections, section, candidate):
     answer.setdefault(section, []).append(decks.DeckLine(max(1, candidate.get("max_qty", 1)), candidate["name"],
         printing.get("set"), printing.get("number"), printing.get("finish") or "nonfoil"))
     return answer
+
+
+def _one_swap(sections, section, name, candidate):
+    """Model the editor's bounded swap in one section, keeping all other copies."""
+    limit = left = max(1, candidate.get("max_qty", 1))
+    rows = []
+    for line in sections.get(section, ()):
+        if not left or (cards.resolve(line.name) or line.name) != name:
+            rows.append(line)
+            continue
+        taken = min(left, line.quantity)
+        left -= taken
+        if line.quantity > taken:
+            rows.append(replace(line, quantity=line.quantity - taken))
+    if left == limit:
+        return None
+    return _add({**sections, section: rows}, section, {**candidate, "max_qty": limit - left})
 
 
 def _valid_choice(plan, cuts):
@@ -118,8 +136,8 @@ def _assess(answer, source, section, name, cuts, target, read_stats):
         candidate["fit"] = "unknown" if minimum is None else "unsafe" if minimum > target else "safe"
         candidate["fit_note"] = ("The counted minimum couldn't be checked." if minimum is None else
                                  f"After all selected cuts and this replacement, the counted minimum would be Bracket {minimum}.")
-        one_swap = _add(_without(source, {name}), section, candidate)
-        checked_swap = read_stats(one_swap, "commander", [])
+        one_swap = _one_swap(source, section, name, candidate)
+        checked_swap = read_stats(one_swap, "commander", []) if one_swap is not None else None
         rules = checked_swap.get("commander") if isinstance(checked_swap, dict) else None
         candidate["one_swap_legal"] = isinstance(rules, dict) and rules.get("ok") is True
     answer.update(target=target, selected_cuts=sorted(cuts), note="Each check removes all selected cut cards and adds only this replacement. It does not name the deck's bracket. Test changes one slot; Check the complete deck before saving.")
@@ -129,6 +147,7 @@ def _assess(answer, source, section, name, cuts, target, read_stats):
 def _identity_replacements(summary, deck, source, section, name, cuts, target, version):
     """Commander/companion cuts are explicit identity changes, with their own eligibility check."""
     from decklab.lib.stats.commander import _can_be_commander
+    from decklab.lib.stats.constants import BANNED_AS_COMPANION
     from decklab.lib.decks import swaps as ranking
     from . import drafts, swaps
     from .deck_page import _deck_stats
@@ -137,11 +156,12 @@ def _identity_replacements(summary, deck, source, section, name, cuts, target, v
     colours = swaps._colours(deck, source)
     in_list, free, here = swaps._free_for(p, swaps.pool.self_ids(summary["id"]), source)
     slot = cards.card(name)
-    spares = [(candidate, qty, cards.card(candidate)) for candidate, qty in free.items() if qty > 0 and cards.card(candidate) is not None]
+    spares = swaps._replacement_spares(free, "commander")
     if section == "Commander":
         spares = [row for row in spares if _can_be_commander(row[2])]
     else:
-        spares = [row for row in spares if "Companion" in row[2].get("keywords", [])]
+        spares = [row for row in spares if row[0] not in BANNED_AS_COMPANION
+                  and "Companion" in row[2].get("keywords", [])]
     found = ranking.ranked(slot, spares, colours, "commander", 1, in_list, here)
     counts = drafts._visible_counts(deck.space)
     listed = [swaps._candidate(slot, candidate, spare, here.get(candidate, 0), take, counts, colours)

@@ -97,6 +97,21 @@ class ReplacementTests(ReplacementsTestCase):
         self.assertApiError(400, api.swaps.suggest_replacements, "commander/ghalta", None,
                             "Ghalta, Primal Hunger", contains="isn't in the Deck section")
 
+    def test_commander_replacements_exclude_illegal_cards_and_casual_preserves_them(self):
+        deck = "Commander\n1 Ghalta, Primal Hunger\n\nDeck\n1 Elvish Mystic\n98 Forest"
+        self.write("ghalta", base.deck_text(deck, title="Ghalta", fmt="Commander"), kind="commander")
+        read_card = cards.card
+        for legality in ("banned", "not_legal"):
+            def card(name):
+                result = read_card(name)
+                return {**result, "commander_legality": legality} if name == "Llanowar Elves" else result
+
+            with self.subTest(legality=legality), mock.patch.object(cards, "card", side_effect=card):
+                commander = api.swaps.suggest_replacements("commander/ghalta", card="Elvish Mystic")
+                self.assertEqual(commander["candidates"], [])
+                casual = api.swaps.suggest_replacements(DECK_ID, card="Elvish Mystic")
+                self.assertEqual(self.names(casual), [("Llanowar Elves", 3, 3, 2)])
+
     def test_refuses_archived_list(self):
         rest = ("\n## Substitutes\n\n### Substitute version (owned and incoming cards)\n\n```\n"
                 "Deck\n1 Elvish Mystic (CMM) 648\n1 Llanowar Elves (FDN) 227\n20 Forest\n```\n")

@@ -190,6 +190,65 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(note.textContent.includes('may be out of date'));
         """)
 
+    def test_detected_minimum_qualifies_incomplete_or_outdated_evidence(self):
+        self.run_js("""
+          const incomplete = readinessPage({combos:{checked:false}});
+          assert(summaryText(showReadiness(incomplete)).includes('Detected minimumPartly checked'));
+          const proved = readinessPage({minimum:3, game_changers:[{name:'Elf',qty:1}], extra_turns:null});
+          const known = summaryText(showReadiness(proved));
+          assert(known.includes('Detected minimumAt least Bracket 3'));
+          assert(known.includes('Above the declared aim'));
+          const stale = readinessPage();
+          stale.stats.commander.bracket.data.cards_older_than_announcement = true;
+          assert(summaryText(showReadiness(stale)).includes('Commander data may be out of date'));
+          const fresh = showReadiness(readinessPage());
+          assert(!summaryText(fresh).includes('Commander data may be out of date'));
+        """)
+
+    def test_flagged_commander_verdict_opens_and_focuses_the_rules_disclosure(self):
+        self.run_js("""
+          for (const [ok, checked] of [[false, true], [true, false], [true, true]]) {
+            const data = readinessPage();
+            data.stats.curve = {creatures: 0, noncreatures: 0, buckets: []};
+            data.stats.lands = {effective: 34, recommended: 34, band: 1, verdict: 'ok'};
+            Object.assign(data.stats.commander, {ok, checked, size:{cards:99,expected:100,ok}, commanders:['Elf'],
+              eligibility:{ok:true,problems:[]}, singleton:{ok:true,duplicates:[],allowed:[]},
+              identity:{checked:true,ok:true,outside:[]}, colour_identity:'G',
+              legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[]});
+            const section = statsSection(data);
+            main.append(section);
+            const rules = section.querySelector('.commander-rules');
+            const shortcut = buttonText(section.querySelector('.verdict-strip'), 'Deck rules');
+            assert(!rules.open);
+            if (ok && checked) { assert(!shortcut); continue; }
+            assert(shortcut);
+            shortcut.click();
+            assert(rules.open);
+            assert.equal(document.activeElement, rules.querySelector('summary'));
+            assert(rules.scrolled > 0);
+          }
+        """)
+
+    def test_rules_show_the_supported_size_exception_and_construction_notes(self):
+        self.run_js("""
+          const data = readinessPage();
+          const note = 'The deck may include the named off-colour cards.';
+          Object.assign(data.stats.commander, {checked:true, notes:[note],
+            size:{cards:101,expected:100,maximum:null,ok:true,note:'At least 100 cards.'},
+            commanders:['Elf'], eligibility:{ok:true,problems:[]}, singleton:{ok:true,duplicates:[],allowed:[]},
+            identity:{checked:true,ok:true,outside:[],chosen:'R'}, colour_identity:'RG',
+            legality:{ok:true,banned:[],banned_as_companion:[],not_legal:[]}, problems:[]});
+          const rules = commanderPanel(data.stats, data.summary);
+          assert(rules.textContent.includes('101 cards'));
+          assert(rules.textContent.includes('At least 100 cards.'));
+          assert(!rules.textContent.includes('101 of 100 cards'));
+          assert(!rules.textContent.includes('every card must be too'));
+          assert(rules.querySelector('[aria-label="red, green"]'));
+          assert(rules.textContent.includes(note));
+          assert(!statsVerdict(data.stats, data.summary).textContent.includes('100 cards, one of each, in colour'));
+          assert(commanderPrintPart(data).some(node => node.textContent.includes(note)));
+        """)
+
     def test_the_stats_panel_lists_combos_too(self):
         self.run_js("""
           const panelFor = (data, checks = {}) => {
@@ -228,6 +287,18 @@ class CommanderReadinessUiTests(unittest.TestCase):
           assert(broken.querySelector('.checks').textContent.includes('99 of 100 cards'));
           assert(broken.textContent.includes('Breaks a deck rule'));
           assert(statsVerdict(unknown.stats,unknown.summary).textContent.includes('Broken'));
+          const unchecked = readinessPage();
+          const uncheckedText = 'The chosen companion’s deck-building condition could not be checked.';
+          const unverified = panelFor(unchecked, {checked:false, unchecked:[uncheckedText]});
+          assert(unverified.textContent.includes('could only be checked in part'));
+          assert(unverified.textContent.includes(uncheckedText));
+          assert(statsVerdict(unchecked.stats,unchecked.summary).textContent.includes('Not fully checked'));
+          assert(showReadiness(unchecked).textContent.includes('Deck rules are only partly checked'));
+          assert(!commanderPrintPart(unchecked).some(node => node.textContent.includes('before this list can be played')));
+          assert(commanderPrintPart(unchecked).some(node => node.textContent.includes(uncheckedText)));
+          const withViolation = panelFor(unchecked, {ok:false});
+          assert(withViolation.textContent.includes('Breaks a deck rule'));
+          assert(withViolation.textContent.includes(uncheckedText));
         """)
 
     def test_wizards_latest_announcement_is_shown_and_never_called_current_unless_checked(self):

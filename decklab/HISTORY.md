@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review Commander legality and pregame disclosures (2026-12-03)
+
+A flagged **Deck rules** verdict or **Review rules** opens and focuses the detailed Commander checks. The check covers supported companion conditions and published Rulebreaker exceptions, commander eligibility and pregame colour choices. Unchecked conditions appear alongside any proven violations, and saved sideboard cards stay available for reference. [Current Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt) · [Commander ban list](https://magic.wizards.com/en/banned-restricted-list)
+
+**At the Commander table** keeps known bracket findings visible when one effect category is unavailable, qualifies its floor with evidence and freshness, and flags a floor above the recorded venue range. **What opponents will face** links to the cards and **About these checks** shows the data dates and official guidance. The bracket rules were reviewed on December 3 against the current official material, including the February 9 update. [Commander format and brackets](https://magic.wizards.com/en/formats/commander) · [February bracket update](https://magic.wizards.com/en/news/announcements/commander-brackets-beta-update-february-9-2026)
+
+Bracket replacement candidates must have verified Commander legality. The preview checks the same section and quantity the editor will replace, and a card written by its front-face name can open the reviewed swap. Replacement warnings wrap within the page at enlarged text sizes. [Commander walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review combined buying lists and the purchase queue (2026-12-03)
 
 Shopping keeps reviewed quantities when the same confirmed deck selection is submitted again or the active **What to buy** tab is selected. An older deck link keeps its renamed deck selected. Queue updates preserve focus on the active shopping quantity, and a new calculation updates the buying list in place. Copy operations use the list that was selected when the action began.

@@ -474,6 +474,7 @@ table.data tfoot .total-cost { font-weight: var(--fw-semibold); text-align: left
 .bracket-cut-row > span { min-width: 0; flex: 1; overflow-wrap: anywhere; }
 .bracket-cut-check { display: inline-flex; align-items: center; justify-content: center; min-width: var(--tap); min-height: var(--tap); }
 .bracket-cut-check input { width: 18px; height: 18px; }
+.bracket-fix-replacements .status { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 /* Whether owned dice and counters cover a need (E7-S24). */
 .token-counter .dice-cover { margin-left: var(--s-1); }
 
