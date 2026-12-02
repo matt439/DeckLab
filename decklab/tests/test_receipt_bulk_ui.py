@@ -161,6 +161,23 @@ class ReceiptBulkTests(unittest.TestCase):
           await rcptAllChecksDone(v, v.comps[0]);assert(!document.body.querySelector('dialog'));same(v.comps[0].checks, [false, false]);
         """)
 
+    def test_blank_backs_identifies_equal_split_pieces(self):
+        self.run_js("""
+          const v = fresh(), comp = v.comps[1], first = comp.rows[0];
+          const arrived = comp.section.querySelector('.rcpt-arrived').querySelector('input');
+          arrived.checked = true; arrived.fire('change');
+          rcptSplit(v, comp, first, 1);
+          const second = comp.rows[1];
+          rcptTick(v, comp, first, true); rcptTick(v, comp, second, true);
+          comp.backsBlank.click();
+          same([...document.body.querySelectorAll('.rcpt-backs-list-label')].map(label => label.textContent),
+            ['Treasure (TFDN 12) × 1 · Split 1 of 2', 'Treasure (TFDN 12) × 1 · Split 2 of 2']);
+          const skip = document.body.querySelectorAll('.rcpt-backs-list-box')[1];
+          skip.checked = false; skip.fire('change');
+          await confirm();
+          assert(!rcptBackOpen(first)); assert(rcptBackOpen(second));
+        """)
+
     def test_a_single_check_part_has_no_extra_button_and_keeps_its_one_blocker_text(self):
         self.run_js("""
           clear(main);const v = drawReceipt(delivery(), routeToken), comp = v.comps[0];
@@ -170,6 +187,69 @@ class ReceiptBulkTests(unittest.TestCase):
           assert(document.body.textContent.includes('This marks the delivery as arrived and ticks all 3 cards.'));
           await confirm();assert(comp.rows.every(r => r.ticked));
           v.everything.click();assert(!document.body.querySelector('dialog'));
+        """)
+
+    def test_bulk_confirmation_names_filtered_copies_and_keeps_split_information(self):
+        self.run_js("""
+          const v = fresh(delivery()), comp = v.comps[0];
+          rcptSetFilter(v, 'ticked');
+          v.everything.click();
+          assert(document.body.textContent.includes('This includes copies hidden by the current filter.'));
+          [...document.body.querySelectorAll('button')].find(button => button.textContent === 'Cancel').click();
+          await settle();
+          assert(comp.rows.every(row => !row.ticked));
+
+          const ticking = rcptTickAll(v, comp);
+          assert(document.body.textContent.includes('This includes copies hidden by the current filter.'));
+          await confirm(); await ticking;
+          assert(comp.rows.every(row => row.ticked));
+          rcptSplit(v, comp, comp.rows[0], 1);
+          assert.equal(v.everything.textContent, 'Check all remaining copies');
+          v.everything.click();
+          assert(document.body.textContent.includes('Check all remaining copies?'));
+          assert(document.body.textContent.includes('Your split copies and corrections stay as entered.'));
+          await confirm();
+          same(comp.rows.map(row => [row.values.name, row.values.quantity, row.ticked]),
+            [['Alpha', '1', true], ['Alpha', '1', true], ['Beta', '1', true]]);
+        """)
+
+    def test_undo_fill_blanks_preserves_later_corrections_and_splits(self):
+        self.run_js("""
+          const messages = [];
+          toast = message => messages.push(message);
+          for (const split of [false, true]) {
+            const v = fresh(delivery()), comp = v.comps[0], [alpha, beta] = comp.rows;
+            beta.values.language = '';
+            comp.fillButton.focus();
+            rcptFillBlanks(v, comp, 'NM', 'en');
+            assert(comp.fill.hidden);
+            assert.equal(document.activeElement === comp.filterButtons[0], true, 'Focus should leave the hidden fill controls');
+            if (split) rcptSplit(v, comp, alpha, 1);
+            else {
+              rcptOpenSheet(v, comp, alpha);
+              const condition = document.body.querySelector('[aria-label=Condition]');
+              [...condition.querySelectorAll('button')].find(button => button.textContent === 'LP').click();
+              v.sheet.sheet.close();
+            }
+            document.querySelector('#toast-undo').querySelector('button').click();
+            assert.equal(beta.values.language, '');
+            same(comp.rows.filter(row => row.orig === alpha.orig).map(row => [row.values.condition, row.values.language]),
+              split ? [['NM', 'en'], ['NM', 'en']] : [['LP', 'en']]);
+          }
+          same(messages, ['Earlier blanks restored on unchanged rows. Later edits kept.',
+            'Earlier blanks restored on unchanged rows. Later edits kept.']);
+        """)
+
+    def test_resetting_an_unselected_part_filter_returns_focus_to_its_arrival_switch(self):
+        self.run_js("""
+          const v = fresh(), tokens = v.comps[1];
+          rcptSetFilter(v, 'ticked');
+          tokens.grid.querySelector('.rcpt-none').querySelector('button').click();
+          const arrived = tokens.section.querySelector('.rcpt-arrived').querySelector('input');
+          assert.equal(v.filter, 'all');
+          assert.equal(document.activeElement === arrived, true);
+          assert(v.comps.every(comp => !comp.selected));
+          assert.match(document.getElementById(arrived.getAttribute('aria-describedby')).textContent, /^4 token cards/);
         """)
 
     def test_delivery_shortcut_survives_redraw_and_keeps_order_scope(self):

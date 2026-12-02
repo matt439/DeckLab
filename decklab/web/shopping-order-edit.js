@@ -188,24 +188,27 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
   const expect = view.data.queue_revision;
   const sheet = shopTrackQueueSheet(openSheet({title, wide: true, onClose: () => {
     sequence++; preview = null; if (picker) picker.close();
-    if (saved && !refreshed) {
-      refreshed = true;
-      setTimeout(() => {if (shopQueueActive(view)) {shopCloseQueueSheets(view); route();}}, 0);
-    }
+    if (saved || refreshOnClose) setTimeout(refreshOrders, 0);
   }}), view);
   const previewBox = el("div", {class: "shop-order-preview", hidden: true, "aria-live": "polite"});
-  const error = el("div", {class: "form-error", role: "alert", hidden: true});
+  const error = el("div", {class: "form-error", role: "alert", tabindex: "-1", hidden: true});
   const acceptedControls = new WeakMap();
-  let preview = null, previewBody = "", sequence = 0, busyNow = false, picking = false, picker = null, saved = false, refreshed = false;
+  let preview = null, previewBody = "", sequence = 0, busyNow = false, applying = false,
+    picking = false, picker = null, saved = false, refreshed = false, refreshOnClose = false;
   const alive = () => !sheet.closed && shopQueueActive(view) && shopMayEditOrder(view);
   const available = () => alive() && !saved && !busyNow && !picking && !view.busy && !view.stale;
   const payload = () => ({expect, order: order.id, ...values()});
-  const problem = words => {error.textContent = words; error.hidden = false;};
+  const problem = words => {error.textContent = words; error.hidden = false; error.focus();};
+  sheet.beforeDismiss = () => !applying;
   sheet.queueError = error;
   function actions() {
+    sheet.dialog.querySelector(".sheet-close").disabled = applying;
     if (saved) {sheetActions(sheet, [{text: "Done", kind: "primary", onclick: () => sheet.close()}]); shopSheetBusy(sheet, false); return;}
     sheetActions(sheet, [{text: "Cancel", disabled: busyNow || picking, onclick: () => sheet.close()},
-      preview ? {text: "Back to edit", disabled: busyNow || view.busy, onclick: () => {invalidate(); error.hidden = true;}} : null,
+      preview ? {text: "Back to edit", disabled: busyNow || view.busy, onclick: () => {
+        invalidate(); error.hidden = true;
+        (form.querySelector("input") || form.querySelector("textarea") || form.querySelector("select") || sheet.heading).focus();
+      }} : null,
       {text: preview ? options.saveText || "Save change" : "Preview change", kind: preview ? options.saveKind || "primary" : "primary", disabled: busyNow || picking || view.busy || view.stale,
         onclick: () => preview ? save() : review()}]);
     shopSheetBusy(sheet, busyNow, preview ? options.busyText || "Saving…" : "Previewing…");
@@ -221,9 +224,35 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
     actions();
   };
   function setBusy(value) {busyNow = value; shopQueueBusy(view, value);}
-  function conflictRefresh() {
-    if (view.stale) error.append(el("button", {type: "button", class: "btn btn-quiet", text: "Refresh Shopping",
-      onclick: () => {shopCloseQueueSheets(view); route();}}));
+  function refreshOrders() {
+    if (refreshed || !shopQueueActive(view)) return;
+    refreshed = true; shopCloseQueueSheets(view); route();
+  }
+  function conflictRefresh(unconfirmed = false) {
+    if (!view.stale) return;
+    refreshOnClose = true;
+    if (unconfirmed) error.append(el("button", {type: "button", class: "btn btn-quiet", text: "Check current order",
+      onclick: event => checkCurrentOrder(event.currentTarget)}));
+    error.append(el("button", {type: "button", class: "btn btn-quiet", text: "Refresh Shopping",
+      onclick: () => {if (alive() && !busyNow) refreshOrders();}}));
+  }
+  async function checkCurrentOrder(button) {
+    if (!alive() || busyNow || view.busy || !view.stale || !button.isConnected) return;
+    setBusy(true); button.disabled = true;
+    try {
+      const fresh = await api("/api/shopping", {wakeHop: false});
+      if (!alive()) return;
+      if (!fresh?.queue_revision || !Array.isArray(fresh.orders)) throw new Error("The current orders are unavailable.");
+      if (fresh.queue_revision === expect && fresh.orders.some(item => item.id === order.id)) {
+        view.stale = false; refreshOnClose = false;
+        problem("The order is unchanged. Preview the retained change again before saving.");
+      } else {
+        problem("Shopping has changed. Refresh Shopping to inspect the latest orders before making another change.");
+        conflictRefresh();
+      }
+    } catch (failure) {
+      if (alive()) {problem(`The current order couldn't be checked: ${failure.message}`); conflictRefresh(true);}
+    } finally {setBusy(false);}
   }
   async function review() {
     if (!available()) return;
@@ -238,7 +267,7 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
       if (options.validatePreview) options.validatePreview(answer, body, options.targetContext);
       preview = answer.preview; previewBody = original;
       clear(previewBox).append(shopOrderChangePreview(answer, body, false, options.targetContext));
-      previewBox.hidden = false; form.hidden = true; previewBox.scrollIntoView({block: "start"});
+      previewBox.hidden = false; form.hidden = true; previewBox.querySelector("h3").focus();
     } catch (failure) {
       if (alive()) {
         if (failure.status === 409) view.stale = true;
@@ -252,38 +281,40 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
       if (previewBody !== JSON.stringify(payload())) {invalidate(); problem("The change was edited. Preview it again before saving."); return;}
     } catch (failure) {invalidate(); problem(failure.message); return;}
     const token = preview, signedBody = JSON.parse(previewBody), targeted = Boolean(options.validatePreview && signedBody.target);
-    let uncertainTarget = false;
-    error.hidden = true; setBusy(true);
+    let unconfirmed = false;
+    error.hidden = true; applying = true; setBusy(true);
     try {
       const answer = await apiWrite("/api/shopping/order/change/apply", {preview: token});
-      if (targeted) {
-        try {
-          if (answer.saved !== true) throw new Error("No saved receipt");
-          options.validatePreview(answer, signedBody, options.targetContext);
-        } catch (failure) { uncertainTarget = true; throw failure; }
-      }
+      unconfirmed = true;
+      if (answer?.saved !== true) throw new Error("No saved receipt");
+      if (targeted) options.validatePreview(answer, signedBody, options.targetContext);
+      unconfirmed = false;
       invalidateLibrary();
       if (!alive()) {
-        if (shopQueueActive(view)) {shopCloseQueueSheets(view); route();}
+        refreshOrders();
         return;
       }
       preview = null;
       if (options.retainResult) {
+        const result = shopOrderChangePreview(answer, signedBody, true, options.targetContext);
         saved = true; error.hidden = true; form.hidden = true; previewBox.hidden = false;
-        clear(previewBox).append(shopOrderChangePreview(answer, JSON.parse(previewBody), true, options.targetContext));
-        actions(); return;
+        clear(previewBox).append(result);
+        actions(); result.querySelector("h3").focus(); return;
       }
-      shopCloseQueueSheets(view);
       toast("Order updated.");
-      route();
+      refreshOrders();
     } catch (failure) {
+      unconfirmed ||= !failure.status || failure.status === 408 || failure.status >= 500 ||
+        (failure.status >= 200 && failure.status < 300);
+      if (unconfirmed) invalidateLibrary();
       if (alive()) {
-        uncertainTarget ||= targeted && (!failure.status || failure.status >= 500);
-        invalidate(); if (failure.status === 409 || uncertainTarget) view.stale = true;
-        problem(uncertainTarget ? "The saved row association couldn't be confirmed. Refresh Shopping and inspect the saved checks before making another change."
-          : `The change couldn't be saved: ${failure.message}. Preview it again before saving.`); conflictRefresh();
-      }
-    } finally {if (alive()) setBusy(false); else shopQueueBusy(view, false);}
+        invalidate(); if (failure.status === 409 || unconfirmed) view.stale = true;
+        problem(unconfirmed ? (targeted ? "The saved row association couldn't be confirmed. Check the current order before making another change."
+          : "The save couldn't be confirmed. Check the current order before making another change.")
+          : `The change couldn't be saved: ${failure.message}. ${view.stale ? "Refresh Shopping before making another change." : "Preview it again before saving."}`);
+        conflictRefresh(unconfirmed);
+      } else if (unconfirmed || failure.status === 409) refreshOrders();
+    } finally {applying = false; setBusy(false);}
   }
   sheet.body.append(form, previewBox, error);
   form.addEventListener("submit", event => {event.preventDefault(); review();});
@@ -317,7 +348,7 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
 }
 
 function shopOrderChangePreview(answer, body = null, saved = false, targetContext = null) {
-  const record = answer.record || {}, box = el("div", {}, el("h3", {text: saved
+  const record = answer.record || {}, box = el("div", {}, el("h3", {tabindex: "-1", text: saved
     ? answer.removed ? "Order removed" : "Order change saved" : "Confirm this change"}),
     el("p", {text: answer.summary}), el("p", {text: answer.order}));
   if (body?.reason) box.append(el("p", {text: `Reason: ${body.reason}`}));

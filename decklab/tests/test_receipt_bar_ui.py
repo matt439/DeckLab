@@ -61,7 +61,9 @@ class ReceiptBarTests(unittest.TestCase):
           assert(!view.blanks.hidden);assert(!comp.rows[1].ticked);
           assert.equal(view.recordReason.textContent,'2 of 3 copies checked');
           assert.equal(view.progress.textContent,'1 unticked copy stays pending.');
-          const request=rcptRequest(view),calls=[];apiWrite=async(path,data)=>{calls.push([path,data]);return ready;};
+          const request=rcptRequest(view),calls=[];apiWrite=async(path,data)=>{
+            calls.push([path,data]);return path.endsWith('/apply') ? {received:true,totals:ready.totals} : ready;
+          };
           await rcptRecord(view);assert.equal(calls.length,1);assert.equal(calls[0][0],'/api/receipt/preview');
           same(calls[0][1],{profile:'matt',order:'test',fingerprint:'a'.repeat(64),...request});
           same(calls[0][1].components[0].take,[{row:1}]);

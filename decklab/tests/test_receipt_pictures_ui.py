@@ -9,6 +9,27 @@ from decklab.tests import test_receipts_ui as board
 class ReceiptPicturesTests(unittest.TestCase):
     run_js = board.ReceiptBoardTests.run_js
 
+    def test_same_name_token_faces_follow_the_recorded_printing_and_reversed_numbers(self):
+        self.run_js("""
+          const d=delivery();d.components=[{id:'tokens',kind:'tokens',status:'pending',checks:[],fields:""" + board.TOKEN_FIELDS + """,
+            rows:[{front:'Bird',back:'Bird',set:'tx',front_collector_number:'1',back_collector_number:'2',
+              finish:'nonfoil',quantity:'1',front_details:'1/1; blue',back_details:'1/1; white',notes:''}],
+            pictures:[{img:'/img/tx/1/normal',img_small:'/img/tx/1/small',
+              back_img:'/img/tx/2/normal',back_img_small:'/img/tx/2/small',exact:true,why:null}]}];
+          clear(main);const v=drawReceipt(d,routeToken),comp=v.comps[0],row=comp.rows[0];
+          const pictures=()=>[rcptPicture(comp,row).img,rcptPicture(comp,row).back_img];
+          same(pictures(),['/img/tx/1/normal','/img/tx/2/normal']);
+          rcptOpenSheet(v,comp,row);
+          v.sheet.sheet.body.querySelectorAll('button').find(button=>button.textContent==='Swap front and back').click();
+          same(pictures(),['/img/tx/2/normal','/img/tx/1/normal']);
+          assert(rcptPicture(comp,row).exact);
+          const back=v.sheet.sheet.body.querySelector('[aria-label="Back number"]');
+          back.value='3';back.fire('input');
+          same(pictures(),['/img/tx/2/normal','/img/tx/1/normal']);
+          assert(!rcptPicture(comp,row).exact);
+          assert.equal(rcptUnrecorded(comp,row),'Picture of the printing ordered');
+        """)
+
     def test_native_label_checks_once_and_keeps_inspection_sibling_and_shared_defaults(self):
         self.run_js("""
           const comp=view.comps[0],row=comp.rows[0],label=row.tile.querySelector('.card-tile'),input=row.tile.querySelector('.rcpt-tick');

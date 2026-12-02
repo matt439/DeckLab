@@ -274,20 +274,23 @@ class WebReceiptTests(FilesReceiptCase):
         self.assertEqual(self.owned("Llanowar Elves"), 2)
         self.assertEqual(inventory.current().token_set().rows[0].notes, "Pair inspected")
 
-    def test_index_is_required_for_corrected_cards_partial_cards_and_new_token_faces(self):
+    def test_index_is_required_for_corrected_cards_partial_cards_and_new_token_facts(self):
         whole = self.request_data()
         whole["components"][0]["rows"][0]["collector_number"] = "314"
         partial = self.request_data(components=[{"id": "cards", "verified": True,
                                                   "take": [{"row": 1, "quantity": 1}]}])
         tokens = self.request_data(("tokens",))
         tokens["components"][0]["rows"][0]["back"] = "Angel"
+        token_printing = self.request_data(("tokens",))
+        token_printing["components"][0]["rows"][0]["front_collector_number"] = "9"
         before = self.inventory.revision()
         with mock.patch.object(cards, "_get", side_effect=FileNotFoundError("fixture index")), \
                 mock.patch.object(receipts.common, "_log"):
-            for data in (whole, partial, tokens):
-                with self.subTest(components=data["components"]), self.assertRaises(ApiError) as caught:
-                    self.prepare(data)
-                self.assertEqual(caught.exception.status, 503)
+            for data in (whole, partial, tokens, token_printing):
+                with self.subTest(components=data["components"]):
+                    with self.assertRaises(ApiError) as caught:
+                        self.prepare(data)
+                    self.assertEqual(caught.exception.status, 503)
         self.assertEqual(self.inventory.revision(), before)
 
     def test_apply_says_how_ready_each_matching_deck_is_after_the_receipt(self):
@@ -364,6 +367,55 @@ class WebReceiptTests(FilesReceiptCase):
         self.assertIn("changed since this preview", str(caught.exception))
         self.assertEqual(self.owned("Llanowar Elves"), 0)
 
+    def test_cached_delivery_cannot_prepare_or_apply_a_receipt(self):
+        data = self.request_data()
+        preview = self.prepare(data)
+        cached = self.inventory.load().replace(stale="Previous snapshot after a database outage")
+        with mock.patch.object(self.inventory, "load", return_value=cached):
+            for attempt in (lambda: self.prepare(data), lambda: self.record_web(preview)):
+                with self.subTest(attempt=attempt):
+                    with self.assertRaises(ApiError) as caught:
+                        attempt()
+                    self.assertEqual(caught.exception.status, 503)
+                    self.assertEqual(caught.exception.extra["reason"], "database")
+        self.assertEqual(self.owned("Llanowar Elves"), 0)
+        self.assertTrue(self.record_web(preview)["received"])
+
+    def test_connection_lost_during_apply_cannot_claim_the_receipt_failed(self):
+        preview = self.prepare()
+        apply = inventory.apply
+
+        def apply_then_disconnect(*args, **kwargs):
+            apply(*args, **kwargs)
+            raise inventory.Unavailable("Connection closed before the commit acknowledgement")
+
+        with mock.patch.object(inventory, "apply", side_effect=apply_then_disconnect):
+            with self.assertRaises(ApiError) as caught:
+                self.record_web(preview)
+        self.assertEqual(caught.exception.status, 503)
+        self.assertEqual(caught.exception.extra["reason"], "receipt_unconfirmed")
+        self.assertEqual(receipts.receipt_view("test")["components"][0]["status"], "received")
+        with self.assertRaises(ApiError) as retry:
+            self.record_web(preview)
+        self.assertEqual(retry.exception.status, 409)
+        self.assertEqual(self.owned("Llanowar Elves"), 2)
+
+    def test_preview_cleanup_failure_cannot_hide_a_successful_receipt(self):
+        preview = self.prepare()
+        path, record = receipts._load_preview(preview["preview"], {"id": "matt"})
+        busy_file = mock.Mock(wraps=path)
+        busy_file.unlink.side_effect = PermissionError("Temporary sharing violation")
+        with (mock.patch.object(receipts, "_load_preview", return_value=(busy_file, record)),
+              mock.patch.object(receipts.common, "_log")):
+            result = self.record_web(preview)
+        self.assertTrue(result["received"])
+        busy_file.unlink.assert_called_once_with(missing_ok=True)
+        self.assertTrue(path.exists())
+        with self.assertRaises(ApiError) as retry:
+            self.record_web(preview)
+        self.assertEqual(retry.exception.status, 409)
+        self.assertEqual(self.owned("Llanowar Elves"), 2)
+
     def test_an_edited_condition_is_kept_and_never_assumed(self):
         data = self.request_data()
         data["components"][0]["rows"][0]["condition"] = ""
@@ -371,6 +423,28 @@ class WebReceiptTests(FilesReceiptCase):
         row = next(r for r in support.cards_in(self.magic / "collection.csv", existing=True)
                    if r["name"] == "Llanowar Elves")
         self.assertEqual(row["condition"], "")
+
+    def test_exact_receipt_can_use_a_large_existing_component(self):
+        printing = ("Llanowar Elves", "fdn", "227", "nonfoil")
+        self.cards_csv("orders/test.csv", *[(*printing, 1)] * 501)
+        data = self.request_data()
+        result = self.record_web(self.prepare(data))
+        self.assertEqual(result["assignments"][0]["received_quantity"], 501)
+        self.assertEqual(self.owned("Llanowar Elves"), 501)
+
+    def test_partial_receipt_accepts_row_splits_on_a_maximum_size_order(self):
+        printing = ("Llanowar Elves", "fdn", "227", "nonfoil")
+        self.cards_csv("orders/test.csv", (*printing, 2), (*printing, 2), *[(*printing, 1)] * 498)
+        data = self.request_data()
+        component = data["components"][0]
+        first, second, *rest = component["rows"]
+        component["rows"] = [{**row, "quantity": "1", "condition": condition}
+                             for row in (first, second) for condition in ("NM", "LP")] + rest
+        component["take"] = [{"row": number} for number in range(1, len(component["rows"]))]
+        result = self.record_web(self.prepare(data))
+        self.assertEqual(result["assignments"][0]["received_quantity"], 501)
+        self.assertEqual(result["assignments"][0]["pending_quantity"], 1)
+        self.assertEqual(self.owned("Llanowar Elves"), 501)
 
     def test_a_wrong_printing_or_a_changed_quantity_or_name_is_a_client_error(self):
         for field, value in (("collector_number", "99999"), ("quantity", "1"), ("name", "Elvish Mystic")):
@@ -404,6 +478,26 @@ class WebReceiptTests(FilesReceiptCase):
                          (False, ["tokens: inspect it, record the actual received facts, then confirm you did"]))
         data["components"][0]["verified"] = True
         self.assertTrue(self.prepare(data)["ready"])
+
+    def test_a_corrected_token_printing_must_match_its_face(self):
+        data = self.request_data(("tokens",))
+        row = data["components"][0]["rows"][0]
+        # Keep the Rabbit name and change only its collector number.
+        row["front_collector_number"] = "9"
+        before = inventory.current().revision
+        with (mock.patch.object(cards, "token_face", return_value="Rabbit"),
+              mock.patch.object(cards, "token_faces_at", side_effect=lambda _set, number:
+                                ("fixture", ["Bird" if number == "9" else "Rabbit"]))):
+            with self.assertRaises(ApiError) as caught:
+                self.prepare(data)
+            self.assertEqual(caught.exception.status, 400)
+            self.assertIn("tblb 9 is Bird, not Rabbit", str(caught.exception))
+            self.assertEqual(inventory.current().revision, before)
+            row["front_collector_number"] = "10"
+            result = self.record_web(self.prepare(data))
+        self.assertTrue(result["received"])
+        token, = inventory.current().token_set().rows
+        self.assertEqual((token.front_collector_number, token.back_collector_number, token.qty), ("10", "8", 2))
 
     def test_a_preview_is_used_once_by_the_profile_that_made_it(self):
         preview = self.prepare()

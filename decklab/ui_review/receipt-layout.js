@@ -74,7 +74,19 @@ async function checkCase(review,page,result,context) {
   await click(bulk.getByRole('button',{name:'Cancel',exact:true}),'close exact delivery shortcut');
   assert.equal(await page.locator('.rcpt-tick:checked, .rcpt-arrived input:checked').count(),0);
   for(let n=0;n<await parts.count();n++) await click(parts.nth(n),`select arrived part ${n+1}`,'Space');
-  if(result.spec.parcel==='split_receipt') assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
+  if(result.spec.parcel==='split_receipt') {
+    assert.equal(await parts.count(),2,'Multipart fixture is missing a part');
+    const toolbar=page.locator('.rcpt-toolbar').first();
+    await click(toolbar.locator('[data-filter=ticked]'),'filter out unchecked copies');
+    await click(exact,'open bulk action with unchecked copies hidden');
+    assert(await bulk.getByText('This includes copies hidden by the current filter.',{exact:true}).isVisible());
+    await click(bulk.getByRole('button',{name:'Cancel',exact:true}),'cancel bulk action with filtered copies');
+    await page.getByRole('button',{name:'Show all',exact:true}).first().press('Enter');
+    assert(await toolbar.locator('[data-filter=all]').evaluate(node=>node===document.activeElement),
+      'Resetting the empty filter should return focus to All');
+    assert.equal(await page.locator('.rcpt-tick:checked').count(),0);
+    result.filteredBulkScope=true;
+  }
   const first=page.locator('.rcpt-board .rcpt-tick').first();
   await click(first,'first card check','Space');
   assert(await first.isChecked(),'Initial local selection missing');
@@ -87,6 +99,12 @@ async function checkCase(review,page,result,context) {
     assert.equal(await page.locator('.rcpt-board .rcpt-tick').count(),count+1,'Split did not add one working tile');
     assert(await first.isChecked(),'Split lost the original checked part');
     assert(!await page.locator('.rcpt-board .rcpt-tick').nth(1).isChecked(),'Split marked pending copies arrived');
+    await click(page.getByRole('button',{name:'Check all remaining copies',exact:true}),'open bulk action after splitting copies');
+    const remaining=page.getByRole('dialog',{name:'Check all remaining copies?',exact:true});
+    assert(await remaining.getByText('Your split copies and corrections stay as entered.',{exact:true}).isVisible());
+    await click(remaining.getByRole('button',{name:'Cancel',exact:true}),'cancel bulk action to leave copies pending');
+    assert(!await page.locator('.rcpt-board .rcpt-tick').nth(1).isChecked(),'Cancel checked the pending split copies');
+    result.splitBulkScope=true;
     result.splitChecked=true;
   }
   await page.evaluate(()=>scrollTo(0,0));

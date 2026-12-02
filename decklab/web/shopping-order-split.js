@@ -42,9 +42,12 @@ function shopOrderSplitSheet(order, component, view) {
       title = row.name || [row.front, row.back].filter(Boolean).join(" // "),
       input = el("input", {type: "number", min: "0", max: String(row.quantity), step: "1", value: "0", inputMode: "numeric",
         id: `split-quantity-${edit.sheet.heading.id}-${index}`, "data-order-split-quantity": index});
+    const heading = el("h3", {id: `${input.id}-heading`, text: `${index + 1}. ${row.quantity} × ${title}`});
+    const label = el("span", {id: `${input.id}-label`, text: `Physical cards to new part (0–${row.quantity})`});
+    input.setAttribute("aria-labelledby", `${label.id} ${heading.id}`);
     quantities.push(input);
-    section.append(el("h3", {text: `${index + 1}. ${row.quantity} × ${title}`}), shopOrderSplitRowDetails(row, component.kind),
-      el("label", {class: "field", for: input.id}, el("span", {text: `Physical cards to new part (0–${row.quantity})`}), input));
+    section.append(heading, shopOrderSplitRowDetails(row, component.kind),
+      el("label", {class: "field", for: input.id}, label, input));
     form.append(section);
   });
   const checks = el("section", {class: "shop-order-section"}, el("h3", {text: "Checks on arrival"}));

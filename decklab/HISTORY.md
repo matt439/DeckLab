@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review order entry and exact and partial receipts (2026-12-03)
+
+Order and receipt previews require current inventory. After an unconfirmed order save, **Check saved order** looks up the reviewed reference. Corrections, splits and cancellations check the current revision before retrying. After an unconfirmed receipt save, **Check current delivery** shows the current order or restores the retained review when its inventory revision matches. A successful receipt stays recorded if cleaning up its preview file fails.
+
+**Split copies** takes a typed quantity, distributes uniform counted notes across the pieces and asks the collector to verify mixed notes. Undo preserves later changes elsewhere on the board. Bulk confirmation identifies hidden copies and warns when it includes a draft split or correction. Receipt drafts can resume from saved checks, an arrival date or a product choice alone. Keyboard focus follows reviews and row changes.
+
+Receipt validation checks the token face against a corrected printing. Queue fulfilment assigns generic and exact token requests to distinct physical copies. A compatible corrected card can satisfy generic demand on arrival, and the received claim is carried with it. The receipt can review an older large component and the extra rows produced by splitting a valid order. The pending remainder stays available for the next delivery. [Order and receipt guide](README.md#record-and-correct-an-order)
+
+Strict-console Chromium passed **buying-list** and all 24 **receipt-layout** cases with complete cleanup. The fixture recorded an exact delivery and a partial delivery, verified the home member's read-only board, then withheld the partial save's confirmation. Checking the current delivery showed the corrected printing in inventory and one unchecked copy still pending after a single write. Guarded fixtures passed 581 tests with 95 skips. Receipts are `data/ui-review/20261202T180033Z-a5265103` and `data/ui-review/20261202T180033Z-c8d8fbb7`. Touch and physical arrival checks on household devices remain open. [Workflow 9](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review kit assignment and storage counts (2026-12-03)
 
 Explicit kit moves check that the source still holds the selected sleeves or box when the change is saved. Clearing or replacing kit removes duplicate legacy headers. The catalogue counts known reservations even when a deck’s physical list cannot be read and keeps another collection’s private kit details out of product views.

@@ -330,6 +330,7 @@
 .rcpt-blank-warn .box-head { margin: 0; font-size: var(--fs-sm); }
 .rcpt-changes { margin: var(--s-3) 0; }
 .rcpt-changes summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; }
+.rcpt-partial ul, .rcpt-changes ul { padding-inline-start: 1.25em; }
 .rcpt-blockers { list-style: none; padding: 0; margin: 0; }
 /* Each blocker is a link-like button to what it names (its own element, not a .btn). */
 .rcpt-blocker {

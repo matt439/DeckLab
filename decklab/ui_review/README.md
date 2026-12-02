@@ -96,8 +96,11 @@ The `buying-list` walkthrough starts on a deck and compares two planned decks
 with one loose copy in each of two collections. Both collectors copy the missing
 card. At home it goes onto the queue, then into an order with the actual printing.
 The packing preview counts the copy when it arrives. A second order arrives in
-part with a different printing. The walkthrough checks the exact inventory rows,
-the pending copy and the saved revision of an unrelated older deck.
+part with a different printing. The browser receives an incomplete reply from
+that fixture write and uses **Check current delivery** to find the received part
+and its unchecked remainder. The walkthrough checks the exact inventory rows,
+the pending copy and the saved revision of an unrelated older deck. The second
+home profile can inspect the delivery read-only.
 
 The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
 Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
@@ -257,6 +260,8 @@ The opt-in `receipt-layout` suite qualifies ordinary pointer input, Tools layout
 switches, the last card, native date input, Record's pointer hit area without
 activating it, and keyboard clearance. It includes explicit CSS root-font stress,
 short landscape, a 24-copy parcel and a two-part parcel with a local copy split.
+It checks keyboard focus on clearing an empty filter, and reviews and cancels
+bulk actions with hidden or corrected copies.
 Reload requires explicit Resume and must retain exactly the local checking draft;
 the saved receipt response stays unchanged. No preview or arrival write is allowed.
 

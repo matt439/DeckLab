@@ -158,7 +158,7 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
 
     def test_failed_writes_keep_drafts_and_conflict_blocks_every_order_control(self):
         self.edit_js("""
-          for (const code of [503, 409]) {
+          for (const code of [400, 409]) {
             clear(main); const writes = [];
             apiWrite = async (path, body) => {writes.push([path, body]);
               if (path.endsWith("/preview")) return previewAnswer;
@@ -173,6 +173,64 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
             if (code === 409) assert(button(sheet.body, "Refresh Shopping"));
             assert.equal(writes.length, 2); sheet.close();
           }
+        """)
+
+    def test_unconfirmed_apply_checks_the_order_before_allowing_a_new_preview(self):
+        self.edit_js("""
+          for (const [reply, changed] of [[{}, true], [new ApiError(0, "Connection lost"), false],
+              [new ApiError(502, "Gateway error"), false], [new ApiError(200, "Invalid reply"), true]]) {
+            clear(main); let refreshes = 0; const writes = [];
+            route = () => {refreshes++;}; toast = () => assert.fail("An ambiguous save must never say the order was updated");
+            apiWrite = async (path, body) => {
+              writes.push([path, body]);
+              if (path.endsWith("/preview")) return previewAnswer;
+              if (reply instanceof Error) throw reply;
+              return reply;
+            };
+            api = async (path, options) => {
+              assert.equal(path, "/api/shopping");
+              assert.equal(options.wakeHop, false);
+              return {...data, queue_revision: changed ? "revision-2" : "revision-1"};
+            };
+            const sheet = openEdit(); type(sheet, "notes", "Keep my draft");
+            action(sheet, "Preview change").click(); await settle(); action(sheet, "Save change").click(); await settle();
+            assert(!sheet.closed);
+            assert(sheet.body.textContent.includes("save couldn't be confirmed"));
+            assert(action(sheet, "Preview change").disabled);
+            assert(main.querySelector(".shop-order-edit").disabled);
+            button(sheet.body, "Check current order").click(); await settle();
+            assert.equal(field(sheet, "notes").value, "Keep my draft");
+            assert.equal(action(sheet, "Preview change").disabled, changed);
+            assert.equal(refreshes, 0);
+            assert.equal(writes.length, 2);
+            if (changed) {
+              button(sheet.body, "Refresh Shopping").click();
+              assert.equal(refreshes, 1);
+            } else {
+              assert(sheet.body.textContent.includes("Preview the retained change again"));
+              action(sheet, "Preview change").click(); await settle();
+              assert.equal(writes.length, 3);
+              assert.equal(writes[2][1].values.notes, "Keep my draft");
+              sheet.close();
+            }
+          }
+        """)
+
+    def test_preview_and_back_focus_the_current_content_and_pending_apply_cant_be_dismissed(self):
+        self.edit_js("""
+          let finish; route = () => {};
+          apiWrite = path => path.endsWith("/preview") ? Promise.resolve(previewAnswer) :
+            new Promise(resolve => {finish = resolve;});
+          const sheet = openEdit(); type(sheet, "notes", "New delivery note");
+          action(sheet, "Preview change").click(); await settle();
+          assert.equal(document.activeElement.textContent, "Confirm this change");
+          action(sheet, "Back to edit").click();
+          assert.equal(document.activeElement, field(sheet, "seller"));
+          action(sheet, "Preview change").click(); await settle();
+          action(sheet, "Save change").click();
+          assert(sheet.dialog.querySelector(".sheet-close").disabled);
+          sheet.dismiss(); assert(!sheet.closed);
+          finish({saved: true}); await settle(); assert(sheet.closed);
         """)
 
 

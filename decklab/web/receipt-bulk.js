@@ -39,8 +39,63 @@ function rcptPartActions(view, comp) {
 /** What "Everything arrived" would still do: the parts not chosen and the copies not ticked. */
 function rcptEverythingLeft(view) {
   const parts = view.comps.filter((comp) => !comp.selected);
-  const rows = view.comps.flatMap((comp) => comp.kind === "product" ? [] : comp.rows.filter((row) => !row.ticked).map((row) => ({ comp, row })));
+  const rows = view.comps.flatMap((comp) => comp.kind === "product" ? [] : comp.rows.filter((row) => !row.ticked));
   return { parts, rows };
+}
+
+function rcptEverythingLabel(view) {
+  const corrections = view.comps.some((comp) => comp.kind !== "product" &&
+    (comp.rows.length !== (comp.c.rows?.length || 0) || comp.rows.some((row) => rcptEdited(comp, row))));
+  return corrections ? "Check all remaining copies" : "Everything arrived as ordered";
+}
+
+function rcptFilteredBulkHint(rows) {
+  return rows.some((row) => row.tile?.hidden) ? "This includes copies hidden by the current filter." : null;
+}
+
+async function rcptTickAll(view, comp) {
+  if (!receiptEditable(view) || !comp.selected || !view.comps.includes(comp)) return;
+  const left = comp.rows.filter((row) => !row.ticked);
+  if (!left.length) { toast("Everything here is already ticked."); return; }
+  const copies = left.reduce((n, row) => n + rcptQty(row), 0);
+  const noun = comp.kind === "tokens" ? "token card" : "card";
+  const answer = await askReceiptChoice(view, `Tick all ${plural(copies, noun)}?`,
+    [`Only do this once you've checked every ${noun} in your hands against its picture.`, rcptFilteredBulkHint(left)].filter(Boolean),
+    [{ text: "Cancel", value: null }, { text: `Tick all ${copies}`, kind: "primary", value: "yes" }]);
+  if (answer !== "yes" || !receiptEditable(view) || !comp.selected || !view.comps.includes(comp)) return;
+  for (const row of left) { row.ticked = true; rcptTidyNotes(view, comp, row); }
+  rcptDrawGrid(view, comp);
+  rcptChanged(view);
+}
+
+/** Fills blank condition and language. Undo can restore a ticked card's arrival note while its row is unchanged. */
+function rcptFillBlanks(view, comp, condition, language) {
+  if (!receiptEditable(view) || !comp.selected || !view.comps.includes(comp)) return;
+  const fillingHadFocus = comp.fill?.contains(document.activeElement);
+  const snapshot = (row) => JSON.stringify([row.values, row.before]);
+  const changed = comp.rows.filter((row) => rcptBlank(comp, row))
+    .map((row) => ({ row, condition: row.values.condition, language: row.values.language, notes: row.values.notes, before: row.before }));
+  if (!changed.length) return;
+  for (const item of changed) {
+    const { row } = item;
+    if (!row.values.condition) row.values.condition = condition;
+    if (!row.values.language) row.values.language = language;
+    rcptTidyNotes(view, comp, row);
+    item.filled = snapshot(row);
+  }
+  rcptDrawGrid(view, comp); rcptChanged(view);
+  if (fillingHadFocus && comp.fill.hidden) comp.filterButtons.find(button => button.getAttribute("aria-pressed") === "true")?.focus();
+  showToast(`${condition} · ${language.toUpperCase()} filled in on ${plural(changed.length, "card")}.`, { undo: () => {
+    if (!receiptEditable(view)) return;
+    const restorable = changed.filter(({ row, filled }) => comp.rows.includes(row) && snapshot(row) === filled);
+    for (const item of restorable) {
+      Object.assign(item.row.values, { condition: item.condition, language: item.language, notes: item.notes });
+      item.row.before = item.before;
+    }
+    if (restorable.length) { rcptDrawGrid(view, comp); rcptChanged(view); }
+    if (restorable.length < changed.length) toast(restorable.length
+      ? "Earlier blanks restored on unchanged rows. Later edits kept." : "Later edits kept. No earlier blanks restored.");
+  } });
 }
 
 /** Shows each shortcut only while it has something to do (Review arrival stays the bar's one primary). */
@@ -49,6 +104,7 @@ function rcptSyncBulk(view) {
   if (view.everythingBar) {
     const left = rcptEverythingLeft(view);
     view.everythingBar.hidden = !editable || (!left.parts.length && !left.rows.length);
+    if (!view.everythingBar.hidden) view.everything.textContent = rcptEverythingLabel(view);
   }
   for (const comp of view.comps) {
     if (!comp.partActions) continue;
@@ -77,9 +133,12 @@ async function rcptEverythingArrived(view) {
   const what = [copies("cards") ? plural(copies("cards"), "card") : null, copies("tokens") ? plural(copies("tokens"), "token card") : null]
     .filter(Boolean).join(" and ");
   const products = view.comps.filter((comp) => comp.kind === "product" && !["yes", "no"].includes(comp.intact));
-  const answer = await askReceiptChoice(view, "Everything arrived as ordered?", [
+  const label = rcptEverythingLabel(view);
+  const answer = await askReceiptChoice(view, `${label}?`, [
     `This marks ${view.comps.length > 1 ? `all ${view.comps.length} parts` : "the delivery"} as arrived${what ? ` and ticks all ${what}` : ""}.`,
     "Only do this once you've checked everything in your hands against its picture.",
+    label === "Check all remaining copies" ? "Your split copies and corrections stay as entered." : null,
+    rcptFilteredBulkHint(left.rows),
     products.length ? `You'll still choose what to do with ${products.map((comp) => rcptTitle(comp.c, view.data)).join(" and ")}.` : null,
   ].filter(Boolean), [{ text: "Cancel", value: null }, { text: "Tick everything", kind: "primary", value: "yes" }]);
   if (answer !== "yes" || !receiptEditable(view)) return;
@@ -137,6 +196,11 @@ async function rcptBacksBlank(view, comp) {
 function rcptAskBacks(view, comp, rows, flagged) {
   return new Promise((resolve) => {
     const picked = new Set(rows);
+    const label = (row) => {
+      const parts = comp.rows.filter((piece) => piece.orig === row.orig);
+      const split = parts.length > 1 ? ` · Split ${parts.indexOf(row) + 1} of ${parts.length}` : "";
+      return `${rcptRowName(comp, row)} × ${rcptQty(row)}${split}`;
+    };
     const sheet = openReceiptSheet(view, { title: "Are these backs blank?", onClose: (result) => resolve(result === "yes" ? [...picked] : null) });
     // A primary that can't act yet keeps its reason beside it, and its click goes to the first box (UI-KIT).
     const reason = el("p", { id: `${sheet.heading.id}-reason`, class: "sub rcpt-backs-reason", "aria-live": "polite" });
@@ -153,7 +217,7 @@ function rcptAskBacks(view, comp, rows, flagged) {
         el("input", { type: "checkbox", class: "rcpt-backs-list-box", checked: true, onchange: (e) => {
           if (e.currentTarget.checked) picked.add(row); else picked.delete(row);
           confirm();
-        } }), el("span", { text: `${rcptRowName(comp, row)} × ${rcptQty(row)}` }))))),
+        } }), el("span", { text: label(row) }))))),
       el("p", { class: "sub", text: "Backs already recorded need no answer here." }),
       flagged.length ? el("p", { class: "note note-warn", text: `Still to say one by one, as their pairing isn't confirmed: ${flagged.map((row) => rcptRowName(comp, row)).join(", ")}.` }) : null, reason]);
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() },

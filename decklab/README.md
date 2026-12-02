@@ -707,7 +707,7 @@ playable cards, token cards and a product. Search for a card and choose its orde
 **Arrival checks and extra copies**, **Token or reminder singles**, **A sealed product**, and **Delivery notes** open their own optional fields. Use **Apply this order to the purchase queue** to record which rows and quantities it fulfils.
 Leave unknown condition and language blank. **Preview order** shows arrival checks and queue reductions. **Save order** records everything as one
 change by Matt and refreshes On the way. If Shopping changes after the preview,
-refresh it and preview again. User1 sees orders read-only.
+refresh it and preview again. If the save cannot be confirmed, use **Check saved order** to look up the reviewed reference. An existing order opens for review. A reference still absent from current Shopping can be previewed again. User1 sees orders read-only.
 
 **Edit order…** on a delivery or history entry corrects its seller, order date,
 delivery notes and sources (one repository path per line). Blank fields clear
@@ -775,6 +775,7 @@ chips only for what needs a look ("Condition, language ?", Foil, Edited, a note 
 the decks that use it, and a tick to check it off. An order with one pending part selects it; with
 several, tick **This arrived** on each part that did. For cards and tokens, tick only the rows that came; unticked rows stay on the way. Use **Split copies** when only some copies of a tile arrived, then tick the arrived tile. Each part's **To check** list has its own ticks.
 If the full parcel arrived as ordered, **Everything arrived as ordered** above the checking board ticks all pending rows after confirmation. Any token back, product storage choice or required arrival check still needs its own answer.
+After a split or correction, **Check all remaining copies** makes the broader selection explicit. Its confirmation includes applicable copies hidden by a filter.
 Filters (All, Not checked, Needs attention), Pictures or List, **Tick all**, setting a condition and
 language on every card that has none, and clearing the "check on arrival" notes of ticked cards work
 on the whole part. Tapping a card opens its sheet (a side panel from 1,280 px): **Different printing…**,
@@ -797,7 +798,7 @@ the new cards grouped by the deck and sleeves waiting for them (a building deck'
 A preview lasts 30 minutes and is used once. After any inventory change, request a fresh preview.
 A partial cards/tokens receipt keeps the original component pending and creates a received part in that same audited save; selecting every row receives the original component without an extra split. The remainder keeps its checks and recorded fulfilment attribution. Complete edited rows are saved before partitioning, so corrections can also update the pending remainder's metadata. The preview shows **Arriving now and still on the way** with the server-assigned component ids and counts. After saving, the page lists all remaining pending parts and their quantities; **Continue pending delivery** reloads the order so those cards can be checked next. **Where these go** uses the reviewed arrived-row snapshot, so a late response cannot include later board edits. Product token checks stay open
 until those physical tokens have been inspected separately. The receipt doesn't rewrite buylist
-links to the old payload paths. A temporary database failure keeps the review and offers **Retry recording arrival** with the same opaque preview token; a changed inventory asks for **Reload the delivery**. The board draft remains, but a draft from an old inventory fingerprint cannot be applied to the refreshed delivery. Receipt dialogs close on route, person or away-lock changes; late results do not redraw a different page or person.
+links to the old payload paths. If the database is unavailable before the write starts, **Retry recording arrival** keeps the same review. If a save cannot be confirmed, **Check current delivery** reads the latest order. If the inventory revision is unchanged, review the retained count again. If it changed, the board shows the received and pending parts from the current order. A known revision conflict asks for **Reload the delivery**. Receipt dialogs close on route, person or away-lock changes. Late results stay with their original page and person.
 
 ### Prices and shop references
 

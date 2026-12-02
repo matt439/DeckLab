@@ -253,8 +253,8 @@ def prepare_preview(inv, operation, require_cards):
             elif component.kind == "cards":
                 needs_index = True
             else:
-                known = {row[side] for row in previous for side in ("front", "back")}
-                if any(row.get(side) and row[side] not in known for row in item["rows"] for side in ("front", "back")):
+                known = _recorded_token_facts(previous)
+                if any(_new_token_faces(row, known) for row in item["rows"]):
                     needs_index = True
         inputs.append(item)
     if needs_index:
@@ -286,7 +286,7 @@ def _edited(inv, component, rows, *, partial=False):
         raise Invalid("Receive a whole component. Split partial arrivals into their own component first; "
                       "total quantities cannot change here.")
     if component.kind == "tokens":
-        recorded = {row[side] for row in previous for side in ("front", "back")}
+        recorded = _recorded_token_facts(previous)
         return [_token_names({key: row[key] for key in fields}, recorded) for row in rows]
 
     def copies(items):
@@ -297,25 +297,48 @@ def _edited(inv, component, rows, *, partial=False):
     if copies(rows) != copies(previous):
         raise Invalid("Card names and total copies must match the recorded component")
     made = [{key: row[key] for key in fields} for row in rows]
+    from .copy_notes import counts_exceed_quantity
+    for row in made:
+        quantity = _quantity(row)
+        if quantity > 0 and counts_exceed_quantity(row, quantity) and row not in previous:
+            raise Invalid(f"Counted copy notes exceed the row quantity for {row['name']}. "
+                          "Check the copies and correct the notes.")
     if partial:
         return made
     _check_printings(made)
     return sorted(made, key=rules.sort_key)
 
 
+def _recorded_token_facts(rows):
+    facts = {(row[side], row["set"], row[f"{side}_collector_number"])
+             for row in rows for side in ("front", "back") if row[side]}
+    return {name for name, _, _ in facts}, facts
+
+
+def _new_token_faces(row, recorded):
+    known_names, known_printings = recorded
+    changed = []
+    for side in ("front", "back"):
+        name, code, number = row.get(side), row.get("set"), row.get(f"{side}_collector_number")
+        if name and (name not in known_names or (code and number and (name, code, number) not in known_printings)):
+            changed.append(side)
+    return changed
+
+
 def _token_names(row, recorded):
-    """A token row given at receipt, with the exact Scryfall name of each face it names that the
-    order didn't (recorded: the order's face names, checked when it was recorded); a name that
-    isn't one ("White Angel 4/4 flying": its traits go in back_details) is refused. Unchecked while
-    the card index isn't ready, as order edit is."""
-    if all(not row[side] or row[side] in recorded for side in ("front", "back")):
+    """Validate new names and printing identities while respecting untouched recorded token facts."""
+    changed = _new_token_faces(row, recorded)
+    if not changed:
         return row
     from .orders import check_token_names
+    # The other face may be older and unmatched in the current index. Only recheck new facts.
+    review = {**row, **{side: "" for side in ("front", "back") if side not in changed}}
     try:
-        return check_token_names([row])[0][0]
+        checked = check_token_names([review])[0][0]
     except Invalid as e:
         raise Invalid(f"{e} Give only the token's name; its power/toughness, colour and abilities go in "
                       f"its details.") from None
+    return {**row, **{side: checked[side] for side in changed}}
 
 
 def _check_printings(rows):

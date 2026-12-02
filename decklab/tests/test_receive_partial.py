@@ -119,6 +119,21 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         self.assertEqual(self.rows(after)[1]["notes"], "inspected; Copies: 3 altered; Copies: 3 signed")
         self.assertEqual(self.rows(after, "cards-received-1")[0]["notes"], "inspected; Copies: 1 altered; Copies: 1 signed")
 
+    def test_already_split_rows_cannot_record_more_copy_marks_than_their_quantity(self):
+        before = self.backend.load()
+        rows = self.rows(before)
+        rows[1]["notes"] = "Copies: 4 signed"
+        self.case.write("orders/partial.csv", rules.csv_bytes(rows, rules.FIELDS).decode("utf-8"))
+        split = [rows[0], dict(rows[1], quantity="2"), dict(rows[1], quantity="2")]
+        before = self.backend.load()
+        with self.assertRaisesRegex(Invalid, "Counted copy notes exceed the row quantity"):
+            self.apply({"id": "cards", "verified": True, "rows": split, "take": [{"row": 3}]})
+        self.unchanged(before)
+        split[1]["notes"] = split[2]["notes"] = "Copies: 2 signed"
+        after, _ = self.apply({"id": "cards", "verified": True, "rows": split, "take": [{"row": 3}]})
+        self.assertEqual(self.rows(after)[1]["notes"], "Copies: 2 signed")
+        self.assertEqual(self.rows(after, "cards-received-1")[0]["notes"], "Copies: 2 signed")
+
     def test_preview_and_apply_split_one_quantity_with_one_apply_and_conserve_physical_supply(self):
         before = self.backend.load()
         operation = self.operation({"id": "cards", "verified": True, "take": [{"row": 2, "quantity": 1}]})
@@ -337,6 +352,33 @@ class FilePartialReceiptTests(_Fixture, unittest.TestCase):
         self.assertEqual(summary.extra["queue"]["restored"], [])
         self.assertEqual(after.watchlist, reduced)
         self.assertEqual(self.quantity(after, "Llanowar Elves"), 1)
+
+    def test_arrived_corrected_printing_satisfies_generic_fulfilment(self):
+        ordered = support.card("Llanowar Elves", "fdn", "227", 2)
+        before = self.tracked_order(rows=[ordered], fulfilled=1)
+        rows = [dict(ordered, quantity="1"), dict(ordered, set="m19", collector_number="314", quantity="1")]
+        accepted, _ = self.apply({"id": "cards", "verified": True, "rows": rows, "take": [{"row": 2}]}, order="tracked")
+        claims = order_fulfilment.read(accepted.order("tracked"))["claims"]
+        self.assertEqual([(claim["component"], claim["row"]["set"]) for claim in claims],
+                         [("cards-received-1", "m19")])
+        after, summary = inventory.apply(inventory.Op("order.cancel", {"order": "tracked", "component": "cards",
+                 "reason": "Extra copy not supplied", "restore_queue": True}), ACTOR, "Cancel pending extra copy")
+        self.assertEqual(summary.extra["queue"]["restored"], [])
+        self.assertEqual(after.watchlist, before.watchlist)
+
+    def test_scaling_counted_notes_preserves_the_original_fulfilment_claims(self):
+        ordered = support.card("Llanowar Elves", "fdn", "227", 4, notes="Copies: 4 signed")
+        self.tracked_order(rows=[ordered], fulfilled=3)
+        after, _ = self.apply({"id": "cards", "verified": True, "take": [{"row": 1, "quantity": 2}]},
+                              order="tracked")
+        self.assertEqual(self.rows(after, order="tracked")[0]["notes"], "Copies: 2 signed")
+        self.assertEqual(self.rows(after, "cards-received-1", "tracked")[0]["notes"], "Copies: 2 signed")
+        claims = order_fulfilment.read(after.order("tracked"))["claims"]
+        self.assertEqual([(c["component"], c["quantity"], c["row"]["notes"]) for c in claims],
+                         [("cards-received-1", 2, "Copies: 2 signed"), ("cards", 1, "Copies: 2 signed")])
+        _, summary = inventory.apply(inventory.Op("order.cancel", {"order": "tracked", "component": "cards",
+                  "reason": "Remaining copies not supplied", "restore_queue": True}), ACTOR, "Cancel fixture remainder")
+        self.assertEqual([row["quantity"] for row in summary.extra["queue"]["restored"]], ["1"])
 
     def test_arrival_of_another_printing_cannot_take_an_exact_printing_fulfilment_claim(self):
         inventory.apply(inventory.Op("watchlist.set", {"select": "#1", "values": {"quantity": "1", "printing": "exact",

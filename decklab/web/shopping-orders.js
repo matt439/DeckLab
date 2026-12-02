@@ -65,9 +65,10 @@ function shopOrderSheet(view, reviewed = []) {
     name, quantity, set: "", collector_number: "", finish: "", condition: "", language: "", notes: "",
   }));
   const cardList = el("div", {class: "shop-order-cards"});
-  const error = el("div", {class: "form-error", role: "alert", hidden: true});
+  const error = el("div", {class: "form-error", role: "alert", tabindex: "-1", hidden: true});
   const previewBox = el("div", {class: "shop-order-preview", hidden: true, "aria-live": "polite"});
-  let preview = null, previewBody = "", sequence = 0, busyNow = false, nameTimer = null, nameSequence = 0, referenceTyped = false;
+  let preview = null, sequence = 0, busyNow = false, nameTimer = null, nameSequence = 0, referenceTyped = false;
+  let unconfirmed = "", recorded = "";
   let queueRevision = view.data.queue_revision, busyWords = "";
   const alive = () => !sheet.closed && sheet.dialog.getAttribute("open") !== null && shopQueueActive(view);
   sheet.orderError = error;
@@ -82,12 +83,14 @@ function shopOrderSheet(view, reviewed = []) {
   const problem = (words, focus = null) => { error.textContent = words; error.hidden = false; if (focus) focus.focus(); };
   const invalid = (words, control) => Object.assign(new Error(words), {control});
   function invalidate() {
-    sequence++; preview = null; previewBody = "";
+    sequence++; preview = null;
     if (!previewBox.hidden) { previewBox.hidden = true; form.hidden = false; actions(); }
   }
   function actions() {
     sheetActions(sheet, [{text: "Cancel", disabled: busyNow, onclick: () => sheet.close()},
-      preview ? {text: "Edit order", disabled: busyNow, onclick: () => { invalidate(); error.hidden = true; }} : null,
+      preview ? {text: "Edit order", disabled: busyNow, onclick: () => { invalidate(); error.hidden = true; reference.focus(); }} : null,
+      recorded ? {text: "Review recorded order", kind: "primary", onclick: () => leaveOrderSheet(`#/receipt?order=${encodeURIComponent(recorded)}`)} :
+      unconfirmed ? {text: "Check saved order", kind: "primary", disabled: busyNow, onclick: event => refreshQueue(event.currentTarget)} :
       view.stale ? {text: "Refresh Shopping", kind: "primary", disabled: busyNow, onclick: event => refreshQueue(event.currentTarget)} :
       {text: preview ? "Save order" : "Preview order", kind: "primary", disabled: busyNow,
         onclick: () => preview ? save() : review()}]);
@@ -127,17 +130,20 @@ function shopOrderSheet(view, reviewed = []) {
       } catch (failure) { if (alive() && seq === nameSequence) problem(`Card search couldn't load: ${failure.message}. You can still enter its full name.`); }
     }, 180);
   });
-  finder.append(el("button", {type: "button", class: "btn", text: "Choose printing and add…", onclick: async () => {
+  finder.append(el("button", {type: "button", class: "btn", text: "Choose printing and add…", onclick: async event => {
     if (!alive() || busyNow) return;
+    const trigger = event.currentTarget;
     const wanted = name.value.trim(), quantity = Number(qty.value);
     if (!wanted) return problem("Enter a card name.", name);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 9999) return problem("Copies must be a whole number from 1 to 9999.", qty);
-    const picked = await pickPrinting(wanted, {title: `Ordered printing of ${wanted}`, onOpen: picker => shopTrackQueueSheet(picker, view)});
-    if (!alive() || name.value.trim() !== wanted || !picked) return;
+    const picked = await pickPrinting(wanted, {title: `Ordered printing of ${wanted}`, exact: true,
+      onOpen: picker => shopTrackQueueSheet(picker, view)});
+    if (!alive() || name.value.trim() !== wanted) return;
+    if (!picked) {trigger.focus(); return;}
     if (!picked.set) return problem("Choose the printing that was ordered, including for basic lands.");
     cards.push({name: wanted, set: picked.set, collector_number: picked.number, finish: picked.finish,
       quantity, condition: "", language: "", notes: ""});
-    invalidate(); drawCards(); name.value = ""; qty.value = "1"; error.hidden = true;
+    invalidate(); drawCards(); name.value = ""; qty.value = "1"; error.hidden = true; name.focus();
   }}));
   const paste = el("details", {class: "shop-order-paste"}, el("summary", {text: "Paste a card list"}));
   const text = field(paste, "cards_text", "Cards to add", "textarea", {rows: 4, maxlength: 250000,
@@ -148,7 +154,9 @@ function shopOrderSheet(view, reviewed = []) {
       try {
         const added = shopOrderCards(text.value);
         if (!added.length) throw new Error("Paste at least one card.");
+        const first = cards.length;
         cards.push(...added); text.value = ""; invalidate(); drawCards(); error.hidden = true;
+        cardControl(first, added[0].set ? "quantity" : "printing")?.focus();
       } catch (failure) { problem(failure.message, text); }
     }}));
   const cardOptions = el("details", {class: "shop-order-options"},
@@ -159,25 +167,38 @@ function shopOrderSheet(view, reviewed = []) {
   singles.append(cardList, finder, names, paste, cardOptions);
   form.append(singles);
 
+  const cardControl = (index, field) => cardList.querySelector(`[data-order-card-${field}="${index}"]`);
   function drawCards() {
     cardOptions.hidden = !cards.length;
     clear(cardList);
+    const counts = new Map();
+    for (const {name} of cards) counts.set(name, (counts.get(name) || 0) + 1);
     cards.forEach((card, index) => {
+      const printing = card.set ? `${card.set.toUpperCase()} ${card.collector_number} · ${card.finish}` : "";
+      const label = counts.get(card.name) > 1 ? `${card.name}, line ${index + 1}${printing ? `, ${printing}` : ""}` : card.name;
       const quantity = el("input", {type: "number", inputmode: "numeric", min: 1, max: 9999, value: card.quantity,
-        "aria-label": `Copies of ${card.name}`, "data-order-card-quantity": index, oninput: () => {card.quantity = quantity.value; invalidate();}});
+        "aria-label": `Copies of ${label}`, "data-order-card-quantity": index, oninput: () => {card.quantity = quantity.value; invalidate();}});
       cardList.append(el("div", {class: "shop-order-card"}, el("div", {}, el("strong", {text: card.name}),
-        el("small", {text: card.set ? `${card.set.toUpperCase()} ${card.collector_number} · ${card.finish}` : "Choose the ordered printing"}),
+        el("small", {text: printing || "Choose the ordered printing"}),
         card.notes ? el("small", {text: card.notes}) : null), quantity,
-        el("button", {type: "button", class: "btn btn-quiet", text: "Printing…", "aria-label": `Printing of ${card.name}`,
+        el("button", {type: "button", class: "btn btn-quiet", text: "Printing…", "aria-label": `Printing of ${label}`,
           "data-order-card-printing": index, onclick: async () => {
-          if (!alive() || busyNow) return;
-          const picked = await pickPrinting(card.name, {current: {set: card.set, number: card.collector_number, finish: card.finish},
-            onOpen: picker => shopTrackQueueSheet(picker, view)});
-          if (alive() && cards.includes(card) && picked && picked.set) {
-            Object.assign(card, {set: picked.set, collector_number: picked.number, finish: picked.finish}); invalidate(); drawCards();
-          }
-        }}), el("button", {type: "button", class: "btn btn-quiet", text: "Remove", "aria-label": `Remove ${card.name} from this order`,
-          onclick: () => {if (!busyNow) {cards.splice(cards.indexOf(card), 1); invalidate(); drawCards();}}})));
+            if (!alive() || busyNow) return;
+            const picked = await pickPrinting(card.name, {current: {set: card.set, number: card.collector_number, finish: card.finish},
+              exact: true, onOpen: picker => shopTrackQueueSheet(picker, view)});
+            if (!alive() || !cards.includes(card)) return;
+            if (picked?.set) {
+              Object.assign(card, {set: picked.set, collector_number: picked.number, finish: picked.finish});
+              invalidate(); drawCards();
+            }
+            cardControl(cards.indexOf(card), "printing")?.focus();
+          }}), el("button", {type: "button", class: "btn btn-quiet", text: "Remove", "aria-label": `Remove ${label} from this order`,
+          "data-order-card-remove": index, onclick: () => {
+            if (!alive() || busyNow || !cards.includes(card)) return;
+            const removed = cards.indexOf(card);
+            cards.splice(removed, 1); invalidate(); drawCards();
+            (cardControl(Math.min(removed, cards.length - 1), "remove") || name).focus();
+          }})));
     });
   }
 
@@ -196,8 +217,13 @@ function shopOrderSheet(view, reviewed = []) {
     {type: "search", maxlength: 100, autocomplete: "off", placeholder: "A product or set name"});
   const publishedResults = el("div", {class: "shop-order-published", hidden: true});
   const publishedNote = el("div", {class: "shop-order-published-note", "aria-live": "polite"});
+  const publishedStatus = el("p", {class: "field-hint", "aria-live": "polite", hidden: true});
   let filled = null, publishedSeq = 0;
-  published.append(el("button", {type: "button", class: "btn", text: "Find", onclick: () => findPublished()}));
+  const reportPublished = words => {publishedStatus.textContent = words; publishedStatus.hidden = !words;};
+  published.append(el("button", {type: "button", class: "btn", text: "Find", onclick: () => findPublished()}), publishedStatus);
+  publishedQuery.addEventListener("input", () => {
+    publishedSeq++; clear(publishedResults); publishedResults.hidden = true; reportPublished("");
+  });
   publishedQuery.addEventListener("keydown", event => { if (event.key === "Enter") { event.preventDefault(); findPublished(); } });
   product.append(published, publishedResults, publishedNote,
     el("p", {class: "field-hint", text: "Fills the card list from MTGJSON, with any bonus card the box is expected to hold, so decks count it as on the way."}));
@@ -205,27 +231,41 @@ function shopOrderSheet(view, reviewed = []) {
     if (!alive() || busyNow) return;
     const q = publishedQuery.value.trim(), seq = ++publishedSeq;
     if (!q) return problem("Enter words from the product's name.", publishedQuery);
+    reportPublished("");
     error.hidden = true; clear(publishedResults).append(el("p", {class: "field-hint", text: "Looking…"})); publishedResults.hidden = false;
     try {
-      const answer = await api(`/api/precons?${new URLSearchParams({q, products: "1"})}`);
+      const answer = await api(`/api/precons?${new URLSearchParams({q, products: "1"})}`, {wakeHop: false});
       if (!alive() || seq !== publishedSeq) return;
       clear(publishedResults);
       if (!(answer.decks || []).length) publishedResults.append(el("p", {class: "field-hint", text: "MTGJSON lists nothing matching that."}));
       for (const deck of answer.decks || []) publishedResults.append(el("button", {type: "button", class: "btn btn-quiet",
         "data-order-published": deck.file, text: [deck.name, deck.set_name || deck.code.toUpperCase(), deck.type, deck.released].filter(Boolean).join(" · "),
-        onclick: () => fillPublished(deck, true)}));
+        onclick: event => fillPublished(deck, true, event.currentTarget)}));
       if (answer.more) publishedResults.append(el("p", {class: "field-hint", text: "More match: add words to narrow it."}));
     } catch (failure) {
       if (alive() && seq === publishedSeq) { publishedResults.hidden = true; problem(`MTGJSON's lists couldn't be read: ${failure.message}`); }
     }
   }
-  async function fillPublished(deck, bonus) {
+  async function fillPublished(deck, bonus, trigger, fromBonus = false) {
     if (!alive() || busyNow) return;
+    const listed = inputs.product_csv.value;
+    if (fromBonus && listed !== filled?.csv) {
+      reportPublished("The product list was edited. Change the bonus card in the CSV, or choose a published list again.");
+      return;
+    }
     const seq = ++publishedSeq; error.hidden = true;
-    clear(publishedNote).append(el("p", {class: "field-hint", text: `Reading ${deck.name}…`}));
+    reportPublished(`Reading ${deck.name}…`);
     try {
-      const answer = await api(`/api/precons/product?${new URLSearchParams(bonus ? {file: deck.file} : {file: deck.file, bonus: "0"})}`);
+      const params = new URLSearchParams(bonus ? {file: deck.file} : {file: deck.file, bonus: "0"});
+      const answer = await api(`/api/precons/product?${params}`, {wakeHop: false});
       if (!alive() || seq !== publishedSeq) return;
+      reportPublished("");
+      if (busyNow || form.hidden) return;
+      if (inputs.product_csv.value !== listed) {
+        reportPublished("The product list changed while the published list was loading. Your edits are still here.");
+        return;
+      }
+      const preserveFocus = document.activeElement === trigger;
       const previous = filled || {};
       const replace = (key, value, before) => { if (!inputs[key].value.trim() || inputs[key].value.trim() === before) inputs[key].value = value; };
       replace("product_stem", answer.stem, previous.stem);
@@ -236,22 +276,33 @@ function shopOrderSheet(view, reviewed = []) {
         .filter(line => line && !(previous.checks || []).includes(line));
       inputs.product_checks.value = [...checks, ...answer.checks].join("\n");
       // Left out by choice (the tick off): the preview then doesn't offer the bonus card back, while the list is unchanged.
-      filled = {stem: answer.stem, name: answer.name, format: answer.format, checks: answer.checks,
-        withoutBonus: !bonus && (answer.bonus || []).length ? answer.csv : null};
+      const csv = inputs.product_csv.value;
+      filled = {stem: answer.stem, name: answer.name, format: answer.format, checks: answer.checks, csv,
+        withoutBonus: !bonus && (answer.bonus || []).length ? csv : null};
       publishedResults.hidden = true; invalidate();
       clear(publishedNote).append(el("p", {text: `Filled from MTGJSON's ${answer.deck.name}.`}));
+      let nextFocus = inputs.product_csv;
       if ((answer.bonus || []).length) {
         const tick = el("input", {type: "checkbox", checked: bonus || null, "data-order-bonus": deck.file,
-          onchange: () => fillPublished(deck, tick.checked)});
+          onchange: () => {
+            const requested = tick.checked;
+            tick.checked = bonus;
+            fillPublished(deck, requested, tick, true);
+          }});
         publishedNote.append(el("label", {class: "shop-order-bonus"}, tick, el("span", {text:
           `Include its bonus card: ${answer.bonus.map(item => `${item.card.count} ${item.words}`).join(", ")}. MTGJSON lists it in every box; confirm it on arrival.`})));
+        if (fromBonus) nextFocus = tick;
       }
       const notes = [...(answer.varies || []).map(words => `Only in some editions, not added: ${words}`),
         ...(answer.random || []).map(words => `Random, not added: ${words}`),
         ...(answer.other || []).map(words => `Not a card: ${words}`), ...(answer.left_out || []).map(words => `Not listed: ${words}`)];
       if (notes.length) publishedNote.append(el("ul", {class: "field-hint"}, notes.map(words => el("li", {text: words}))));
+      if (preserveFocus) nextFocus.focus();
     } catch (failure) {
-      if (alive() && seq === publishedSeq) { clear(publishedNote); problem(`That list couldn't be filled: ${failure.message}`); }
+      if (alive() && seq === publishedSeq) {
+        reportPublished("");
+        if (!busyNow && !form.hidden) problem(`That list couldn't be filled: ${failure.message}`);
+      }
     }
   }
   const productGrid = el("div", {class: "shop-order-grid"});
@@ -355,7 +406,7 @@ function shopOrderSheet(view, reviewed = []) {
     actions();
   }
   async function review() {
-    if (!alive() || busyNow || view.busy || view.stale || !isAdminProfile()) return;
+    if (!alive() || busyNow || view.busy || view.stale || unconfirmed || recorded || !isAdminProfile()) return;
     if (queueRevision !== view.data.queue_revision) {
       view.stale = true; problem("The queue changed while this order was open. Refresh Shopping to review its current rows.");
       actions(); return;
@@ -370,13 +421,17 @@ function shopOrderSheet(view, reviewed = []) {
     try {
       const answer = await apiWrite("/api/shopping/order/preview", body);
       if (!alive() || seq !== sequence || original !== JSON.stringify(payload())) return;
-      preview = answer.preview; previewBody = original;
+      if (typeof answer?.preview !== "string" || !answer.preview || typeof answer.order !== "string" || !answer.order) {
+        throw new Error("The preview wasn't returned. Preview the order again.");
+      }
+      preview = {token: answer.preview, order: answer.order, body: original};
       add(clear(previewBox), [bonusOffer(answer), shopOrderPreview(answer, body)]); previewBox.hidden = false; form.hidden = true;
       previewBox.scrollIntoView({block: "start"});
+      previewBox.querySelector(".shop-order-confirm")?.querySelector("h3")?.focus({preventScroll: true});
     } catch (failure) {
       if (alive()) {
         if (failure.status === 409) view.stale = true;
-        problem(`The order couldn't be previewed: ${failure.message}`);
+        problem(`The order couldn't be previewed: ${failure.message}`, error);
       }
     } finally {if (alive()) setBusy(false); else shopQueueBusy(view, false);}
   }
@@ -396,13 +451,24 @@ function shopOrderSheet(view, reviewed = []) {
       }}));
   }
   async function refreshQueue(button) {
-    const mayRefresh = () => alive() && view.stale && isAdminProfile() && seesHomeInventory(state.may) && mayDo("orders");
+    const checking = unconfirmed;
+    const mayRefresh = () => alive() && (view.stale || checking === unconfirmed && Boolean(checking)) &&
+      isAdminProfile() && seesHomeInventory(state.may) && mayDo("orders");
     if (!mayRefresh() || busyNow || !button.isConnected) return;
     invalidate(); setBusy(true, "Refreshing…");
     try {
-      const fresh = await api("/api/shopping");
+      const fresh = await api("/api/shopping", {wakeHop: false});
       if (!mayRefresh()) return;
-      if (!fresh?.queue_revision || !Array.isArray(fresh.to_buy)) throw new Error("The current queue is unavailable.");
+      if (fresh?.inventory_stale || !fresh?.queue_revision || !Array.isArray(fresh.to_buy) || (checking && !Array.isArray(fresh.orders))) {
+        throw new Error("The current shopping records are unavailable.");
+      }
+      if (checking && fresh.orders.some(order => order.id === checking)) {
+        invalidateLibrary();
+        unconfirmed = ""; recorded = checking;
+        problem(`An order with reference ${recorded} is already recorded. Review its delivery details before making another order.`, error);
+        return;
+      }
+      unconfirmed = "";
       const freshView = drawShopping(fresh);
       const changes = drawQueue(fresh.to_buy);
       view.root.remove();
@@ -411,42 +477,54 @@ function shopOrderSheet(view, reviewed = []) {
       queueRevision = fresh.queue_revision;
       error.hidden = true;
       refreshNotice.hidden = false;
-      refreshNotice.textContent = changes.length ? "Order details kept. Review these changed queue allocations before previewing again."
+      const details = changes.length ? "Order details kept. Review these changed queue allocations before previewing again."
         : "Order details and queue selections kept. Preview the order again before saving.";
+      refreshNotice.textContent = checking ? `The saved orders have no current record for ${checking}. ${details}` : details;
       if (changes.length) {
         queue.open = !queue.hidden;
         refreshNotice.append(el("ul", {}, changes.map(words => el("li", {text: words}))));
       }
       refreshNotice.focus();
     } catch (failure) {
-      if (alive()) problem(`Shopping couldn't be refreshed: ${failure.message}`);
+      if (alive()) problem(`Shopping couldn't be refreshed: ${failure.message}`, error);
     } finally {if (alive()) setBusy(false); else shopQueueBusy(view, false);}
   }
+
+  function leaveOrderSheet(hash = "") {
+    // When moving to another page, reuse the form's temporary history entry.
+    const replaceForm = hash && sheet.entry && history.state?.sheet === sheet.entry.token;
+    if (replaceForm) sheet.entry.fromHistory = true;
+    preview = null; sheet.close();
+    if (!hash) route();
+    else if (replaceForm) location.replace(hash);
+    else location.hash = hash;
+  }
+
   async function save() {
     if (!alive() || busyNow || view.busy || view.stale || !preview || !isAdminProfile()) return;
     try {
-      if (previewBody !== JSON.stringify(payload())) {invalidate(); problem("The order changed. Preview it again before saving."); return;}
+      if (preview.body !== JSON.stringify(payload())) {invalidate(); problem("The order changed. Preview it again before saving.", error); return;}
     } catch (failure) {invalidate(); problem(failure.message); return;}
-    const token = preview; error.hidden = true; setBusy(true, "Saving…");
+    const {token, order} = preview; error.hidden = true; setBusy(true, "Saving…");
     sheet.beforeDismiss = () => false;
     sheet.dialog.querySelector(".sheet-close").disabled = true;
     try {
-      await apiWrite("/api/shopping/order/apply", {preview: token});
+      const answer = await apiWrite("/api/shopping/order/apply", {preview: token});
+      if (answer?.saved !== true || answer.order !== order) throw new ApiError(0, "The save reply could not be verified.");
       invalidateLibrary();
       if (!alive()) return;
       const onOrders = parseHash().params.get("view") === "orders";
-      // When moving from the purchase list, reuse the form's temporary history entry.
-      const replaceForm = !onOrders && sheet.entry && history.state?.sheet === sheet.entry.token;
-      if (replaceForm) sheet.entry.fromHistory = true;
-      preview = null; sheet.close();
+      leaveOrderSheet(onOrders ? "" : "#/shopping?view=orders");
       toast("Order recorded under On the way.");
-      if (onOrders) route();
-      else if (replaceForm) location.replace("#/shopping?view=orders");
-      else location.hash = "#/shopping?view=orders";
     } catch (failure) {
       if (alive()) {
-        invalidate(); if (failure.status === 409) view.stale = true;
-        problem(`The order couldn't be saved: ${failure.message}. ${view.stale ? "Refresh Shopping to review the current queue." : "Preview it again before saving."}`);
+        invalidate();
+        const status = failure.status;
+        const uncertain = status === 0 || status >= 500 || (status >= 200 && status < 300);
+        if (uncertain) unconfirmed = order;
+        if (status === 409) view.stale = true;
+        problem(uncertain ? "The order save could not be confirmed. Check the saved orders before trying again."
+          : `The order couldn't be saved: ${failure.message}. ${view.stale ? "Refresh Shopping to review the current queue." : "Preview it again before saving."}`, error);
       }
     } finally {
       sheet.beforeDismiss = null;
@@ -488,7 +566,7 @@ function shopOrderContentsPreview(title, component, rows, tokens = false) {
 
 /** All effects are reviewable before Save: delivery checks and queue reductions. */
 function shopOrderPreview(answer, body) {
-  const box = el("div", {class: "shop-order-confirm"}, el("h3", {text: "Confirm this order"}), el("p", {text: answer.summary || "Record this order as on the way."}));
+  const box = el("div", {class: "shop-order-confirm"}, el("h3", {tabindex: "-1", text: "Confirm this order"}), el("p", {text: answer.summary || "Record this order as on the way."}));
   box.append(el("p", {text: [body.record.id, body.record.seller,
     body.record.ordered_on ? `Ordered ${shopDay(body.record.ordered_on)}` : "Order date not recorded"].filter(Boolean).join(" · ")}));
   if (body.record.notes) box.append(el("p", {text: body.record.notes}));

@@ -38,6 +38,7 @@ class ReceiptBoardTests(unittest.TestCase):
           const ready = {{ready:true,preview:'b'.repeat(32),components:['cards'],received_on:'2026-10-08',
             changes:["Home's collection","Order test"],totals:[['playable cards',{{cards:3,added_rows:2,bumped_rows:0}}]]}};
           const body = () => document.body.textContent;
+          const buttonIn = (root, text) => [...root.querySelectorAll('button')].find(b=>b.textContent===text);
           const closeSheets = () => document.body.querySelectorAll('dialog').forEach((d) => d.remove());
           function tickAll(view) {{
             for (const comp of view.comps) {{ for (const row of comp.rows) rcptTick(view, comp, row, true);
@@ -262,6 +263,68 @@ class ReceiptBoardTests(unittest.TestCase):
           assert.equal(comp.rows.length,3);same(comp.rows.map(r=>[r.values.quantity,r.values.condition]),[['1',''],['1','LP'],['1','NM']]);
         """)
 
+    def test_split_moves_focus_and_merge_undo_leaves_other_splits_in_place(self):
+        self.run_js("""
+          const data=delivery();data.components[0].rows[1].quantity='2';
+          const view=drawReceipt(data,routeToken),comp=view.comps[0],alpha=comp.rows[0],beta=comp.rows[1];
+          rcptOpenSheet(view,comp,alpha);
+          buttonIn(view.sheet.sheet.body,'Split copies').click();
+          assert.equal(document.activeElement,view.sheet.sheet.heading);
+          const alphaSplit=view.sheet.row;
+          await rcptMerge(view,comp,alphaSplit);
+          assert.equal(document.activeElement,view.sheet.sheet.heading);
+          rcptOpenSheet(view,comp,beta);rcptSplit(view,comp,beta,1);
+          const betaSplit=view.sheet.row;
+          document.querySelector('#toast-undo').querySelector('button').click();
+          same(comp.rows.map(r=>r.key),[alpha,alphaSplit,beta,betaSplit].map(r=>r.key));
+          assert.equal(view.sheet.row,betaSplit);
+          assert.equal(rcptQty(beta),1);assert.equal(rcptQty(betaSplit),1);
+          same(JSON.parse(window.localStorage.getItem('decklab.'+rcptDraftKey(view)))
+            .comps.cards.rows.map(r=>r.orig),[0,0,1,1]);
+        """, draw=False)
+
+    def test_merge_undo_keeps_the_merged_row_if_its_facts_changed(self):
+        self.run_js("""
+          let notice;toast=message=>{notice=message;};
+          const comp=view.comps[0],alpha=comp.rows[0];
+          rcptSplit(view,comp,alpha,1);await rcptMerge(view,comp,alpha);
+          alpha.values.finish='foil';rcptRowChanged(view,comp,alpha);
+          document.querySelector('#toast-undo').querySelector('button').click();
+          assert.equal(comp.rows.length,2);
+          assert.equal(alpha.values.finish,'foil');assert.equal(rcptQty(alpha),2);
+          assert.equal(notice,'These copies changed after merging.');
+        """)
+
+    def test_split_accepts_direct_quantities_and_resizes_uniform_copy_notes(self):
+        self.run_js("""
+          const data=delivery();
+          Object.assign(data.components[0].rows[0],{quantity:'26',notes:'Shop note; Copies: 26 signed; Copies: condition 26 LP'});
+          const view=drawReceipt(data,routeToken),comp=view.comps[0],alpha=comp.rows[0];
+          rcptOpenSheet(view,comp,alpha);
+          const sheet=view.sheet.sheet, quantity=sheet.body.querySelector('.rcpt-k');
+          const split=buttonIn(sheet.body,'Split copies');
+          quantity.value='26';quantity.fire('input');assert(split.disabled);
+          quantity.value='12';quantity.fire('input');assert(!split.disabled);
+          split.click();
+          same(comp.rows.slice(0,2).map(r=>r.values.notes),
+            ['Shop note; Copies: 14 signed; Copies: condition 14 LP','Shop note; Copies: 12 signed; Copies: condition 12 LP']);
+          askReceiptChoice=async()=>{throw Error('Equivalent split copies do not require confirmation');};
+          await rcptMerge(view,comp,view.sheet.row);
+          assert.equal(alpha.values.notes,'Shop note; Copies: 26 signed; Copies: condition 26 LP');
+          document.querySelector('#toast-undo').querySelector('button').click();
+          assert.equal(alpha.values.notes,'Shop note; Copies: 14 signed; Copies: condition 14 LP');
+        """, draw=False)
+
+    def test_split_does_not_assume_which_part_has_different_counted_copies(self):
+        self.run_js("""
+          const comp=view.comps[0],alpha=comp.rows[0];
+          alpha.values.notes='Copies: 1 signed; original listing';
+          rcptOpenSheet(view,comp,alpha);
+          buttonIn(view.sheet.sheet.body,'Split copies').click();
+          assert.equal(comp.rows.length,2);assert.equal(rcptQty(alpha),2);
+          assert(view.sheet.sheet.body.textContent.includes('Counted notes differ across copies.'));
+        """)
+
     def test_fill_blanks_has_undo_and_ticking_alone_marks_nothing_edited(self):
         self.run_js("""
           const comp=view.comps[0];
@@ -299,6 +362,32 @@ class ReceiptBoardTests(unittest.TestCase):
           window.localStorage.setItem(key,JSON.stringify({v:1,comps:{cards:{selected:true,intact:'',checks:[false],
             rows:[{orig:0,values:{...delivery().components[0].rows[0],quantity:'5'},ticked:true}]}}}));
           clear(main);drawReceipt(delivery(),routeToken);assert(!main.textContent.includes('ticked)'));
+        """)
+
+    def test_unfinished_delivery_resumes_component_checks_date_and_product_choice(self):
+        self.run_js("""
+          const data=delivery();
+          data.components.push({id:'product',kind:'product',status:'pending',checks:[],items:[]});
+          const view=drawReceipt(data,routeToken);
+          view.comps[0].selected=true;view.comps[0].checks[0]=true;
+          view.comps[1].selected=true;view.comps[1].intact='no';
+          view.date={mode:'yesterday',value:'2026-10-07'};rcptChanged(view);
+          clear(main);const reopened=drawReceipt(data,routeToken);
+          buttonIn(reopened.resume,'Resume your check').click();
+          assert(reopened.comps[0].checks[0]);assert(reopened.comps[1].selected);
+          assert.equal(reopened.comps[1].intact,'no');assert.equal(reopened.date.value,'2026-10-07');
+          assert(reopened.comps[0].rows.every(row=>!row.ticked));
+        """, draw=False)
+
+    def test_malformed_local_draft_leaves_the_receipt_available(self):
+        self.run_js("""
+          const key='decklab.'+rcptDraftKey(view);
+          for (const comps of [null,{cards:{checks:[false],rows:[{orig:0,values:null}]}}]) {
+            window.localStorage.setItem(key,JSON.stringify({v:1,comps}));
+            clear(main);const opened=drawReceipt(delivery(),routeToken);
+            assert.equal(opened.primary.textContent,'Review arrival');
+            assert(!buttonIn(opened.resume,'Resume your check'));
+          }
         """)
 
     def test_a_tokens_back_must_be_confirmed_and_can_be_swapped(self):
@@ -360,6 +449,54 @@ class ReceiptBoardTests(unittest.TestCase):
           [...v.sheet.sheet.body.querySelectorAll('button')].find(b=>b.textContent==='Use Bird, with "1/1; green; flying" in Back details').click();
           same([comp.rows[1].values.back,comp.rows[1].values.back_details],['Bird','1/1; green; flying']);
           assert(!sheetText().includes("isn't a token name on Scryfall"));
+        """)
+
+    def test_confirming_an_existing_back_keeps_the_printing_and_unrelated_checks(self):
+        self.run_js("""
+          const d=delivery();d.components=[{id:'tokens',kind:'tokens',status:'pending',checks:['Check sleeve damage'],
+            fields:""" + TOKEN_FIELDS + """,rows:[{front:'Ooze',back:'Bird',set:'tm11',front_collector_number:'5',
+              back_collector_number:'6',finish:'nonfoil',quantity:'1',front_details:'2/2; green',
+              back_details:'1/1; flying',notes:'reverse face unconfirmed; brought in a sleeve'}]}];
+          clear(main);const v=drawReceipt(d,routeToken),comp=v.comps[0],row=comp.rows[0];
+          rcptOpenSheet(v,comp,row);
+          const sheet=v.sheet.sheet;
+          const findButton=text=>sheet.body.querySelectorAll('button').find(button=>button.textContent===text);
+          const confirm=findButton('Confirm this back');
+          assert(confirm);
+          confirm.focus();confirm.click();
+          assert.equal(document.activeElement,sheet.heading);
+          assert(!rcptBackOpen(row));assert(!row.ticked);same(comp.checks,[false]);
+          same([row.values.back,row.values.back_collector_number,row.values.back_details,row.values.notes],
+            ['Bird','6','1/1; flying','brought in a sleeve']);
+          assert(!findButton('Confirm this back') || findButton('Confirm this back').hidden);
+          rcptTick(v,comp,row,true);
+          const blockers=rcptClientBlockers(v).map(item=>item.text);
+          assert(!blockers.some(text=>text.includes('say what its back is')));
+          assert(blockers.some(text=>text.includes('Check sleeve damage')));
+        """)
+
+    def test_token_face_change_keeps_the_other_inspector_fields_connected(self):
+        self.run_js("""
+          const d=delivery();d.components=[{id:'tokens',kind:'tokens',status:'pending',checks:[],fields:""" + TOKEN_FIELDS + """,
+            rows:[{front:'Ooze',back:'Bird',set:'tm11',front_collector_number:'5',back_collector_number:'6',
+              finish:'nonfoil',quantity:'1',front_details:'2/2; green',back_details:'1/1; flying',
+              notes:'reverse face unconfirmed; check on arrival'}]}];
+          clear(main);const v=drawReceipt(d,routeToken),comp=v.comps[0],row=comp.rows[0];
+          rcptOpenSheet(v,comp,row);
+          const sheet=v.sheet.sheet;
+          const back=sheet.body.querySelector('[aria-label="Back token name"]');
+          const detail=sheet.body.querySelector('[aria-label="Back details"]');
+          const picture=sheet.body.querySelector('.rcpt-sheet-pic');
+          back.focus();back.value='Golem';back.fire('change');
+          assert(sheet.body.querySelector('[aria-label="Back token name"]')===back);
+          assert(sheet.body.querySelector('[aria-label="Back details"]')===detail);
+          assert(sheet.body.querySelector('.rcpt-sheet-pic')===picture);
+          assert(document.activeElement===back);
+          assert.equal(row.values.back,'Golem');assert(sheet.heading.textContent.includes('Golem'));
+          detail.focus();detail.value='3/3';detail.fire('input');assert.equal(row.values.back_details,'3/3');
+          sheet.body.querySelectorAll('button').find(button=>button.textContent==='Remove the “check on arrival” note').click();
+          assert.equal(row.values.notes,'');
+          assert(!rcptBackOpen(row));
         """)
 
     def test_token_details_say_how_they_are_read_as_they_are_typed(self):
@@ -501,20 +638,24 @@ class ReceiptBoardTests(unittest.TestCase):
           const show=comp.grid.querySelector('.rcpt-none').querySelector('button');
           assert.equal(document.activeElement,show);
           show.click();assert.equal(view.filter,'all');assert(!comp.rows[0].tile.hidden);
+          assert.equal(document.activeElement === comp.filterButtons[0],true,'Show all should focus the active filter');
         """)
 
     def test_a_changed_printing_keeps_its_picture_through_a_reload(self):
         self.run_js("""
           const comp=view.comps[0],alpha=comp.rows[0];
-          pickPrinting=async()=>({set:'abc',number:'7',finish:'nonfoil',set_name:'Another Set',
-            img:'/img/abc/7/normal',img_small:'/img/abc/7/small'});
-          api=async()=>({printings:[{set:'abc',number:'7',finish:'nonfoil',set_name:'Another Set',img:'/img/abc/7/normal',img_small:'/img/abc/7/small'},
-                                    {set:'abc',number:'7',finish:'foil',set_name:'Another Set',img:'/img/abc/7/normal',img_small:'/img/abc/7/small'}]});
+          pickPrinting=async(_name,opts)=>{assert(opts.exact);return {set:'abc',number:'7',finish:'nonfoil',set_name:'Another Set',
+            finish_choices:['nonfoil','foil'],
+            img:'/img/abc/7/normal',img_small:'/img/abc/7/small'};};
+          let lookups=0;
+          api=async()=>{lookups++;return {printings:[{set:'abc',number:'7',finish:'nonfoil',set_name:'Another Set',img:'/img/abc/7/normal',img_small:'/img/abc/7/small'},
+                                    {set:'abc',number:'7',finish:'foil',set_name:'Another Set',img:'/img/abc/7/normal',img_small:'/img/abc/7/small'}]};};
           rcptOpenSheet(view,comp,alpha);
           const settle=async()=>{for(let i=0;i<30;i++) await Promise.resolve();};
           [...document.body.querySelectorAll('button')].find(b=>b.textContent==='Different printing…').fire('click');
           await settle();
-          assert.equal(rcptPicture(comp,alpha).card.img_small,'/img/abc/7/small');closeSheets();
+          assert.equal(rcptPicture(comp,alpha).card.img_small,'/img/abc/7/small');assert.equal(lookups,0);
+          assert.equal(document.activeElement,buttonIn(view.sheet.sheet.body,'Different printing…'));closeSheets();
           // A reload, then Resume: the new printing's picture, set name and finishes, not the ordered one's.
           clear(main);const again=drawReceipt(delivery(),routeToken);
           main.querySelector('.rcpt-resume-box').querySelector('button').click();
@@ -535,6 +676,32 @@ class ReceiptBoardTests(unittest.TestCase):
           assert(rcptPicture(third.comps[0],r3).exact);assert.equal(rcptPicture(third.comps[0],r3).card.img_small,'/img/abc/7/small');
         """)
 
+    def test_a_slow_restored_picture_cannot_replace_a_newly_chosen_printing(self):
+        self.run_js("""
+          const comp=view.comps[0],alpha=comp.rows[0];
+          let complete;api=()=>new Promise(resolve=>{complete=resolve;});
+          Object.assign(alpha.values,{set:'abc',collector_number:'7'});
+          rcptRestorePicture(view,comp,alpha,null);
+          rcptOpenSheet(view,comp,alpha);
+          pickPrinting=async()=>({set:'xyz',number:'8',finish:'foil',finish_choices:['foil'],img:'/img/xyz/8/normal'});
+          buttonIn(view.sheet.sheet.body,'Different printing…').click();
+          await Promise.resolve();await Promise.resolve();
+          assert.equal(alpha.values.set,'xyz');
+          complete({printings:[{set:'abc',number:'7',finish:'nonfoil',img:'/img/abc/7/normal'}]});
+          for(let i=0;i<10;i++) await Promise.resolve();
+          assert.equal(rcptPicture(comp,alpha).card.img,'/img/xyz/8/normal');
+          same(rcptPicture(comp,alpha).finishes,['foil']);
+        """)
+
+    def test_unconfirmed_parts_do_not_read_as_received_once_the_order_is_closed(self):
+        self.run_js("""
+          const data=delivery();data.components[0].status='received';
+          data.components.push({...data.components[0],id:'cards-2',status:'cancelled'});
+          const view=drawReceipt(data,routeToken);
+          assert(!view.root.textContent.includes('Everything in this order has arrived.'));
+          assert(view.root.textContent.includes('No parts of this order are waiting for delivery.'));
+          assert(view.root.textContent.includes('(cancelled)'));
+        """, draw=False)
 
 @unittest.skipUnless(NODE, "Node.js isn't installed")
 class NoInventoryCrumbTests(unittest.TestCase):

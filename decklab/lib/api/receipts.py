@@ -22,6 +22,9 @@ page reloads the delivery before continuing with those remaining copies.
 
 Apply saves the selected arrivals together under the inventory lock. A second apply of the same
 preview finds the revision moved. Deck availability reads the resulting inventory directly.
+Preview and Apply require fresh inventory. Database unavailability before the write reports
+reason=database. During the write it reports reason=receipt_unconfirmed so the page can reload
+the delivery before offering another save.
 
 Apply's "readiness" ({deck id: {"missing", "coming"}}, E6-S26) uses each matching home deck's
 Planned list in the saved snapshot (its availability banner's counts: copies missing, copies
@@ -90,6 +93,16 @@ def _actor(profile):
     """Who receives, for the audit trail: the writer's profile, the listener the request came
     through, by a receipt."""
     return inventory.Actor(profile["id"], profile["name"], "home" if guard.local() else "tunnel", "receipt")
+
+
+def _fresh_inventory():
+    try:
+        snapshot = inventory.current()
+    except inventory.Unavailable:
+        raise ApiError(503, DATABASE_DOWN, reason="database") from None
+    if snapshot.stale:
+        raise ApiError(503, DATABASE_DOWN, reason="database")
+    return snapshot
 
 
 def receipt_view(order=None):
@@ -408,10 +421,12 @@ def _validate_request(data):
             raise ApiError(400, "verified must be true or false")
         if "intact" in item and item["intact"] not in ("yes", "no"):
             raise ApiError(400, "Choose whether the product is kept intact")
+        # The request body bounds row data. A receipt can split rows from an order already at
+        # its entry limit, and older or command-line orders may contain more stored rows.
         if "take" in item:
             take = item["take"]
-            if not isinstance(take, list) or not 1 <= len(take) <= 500:
-                raise ApiError(400, "Select 1 to 500 arrived rows")
+            if not isinstance(take, list) or not take:
+                raise ApiError(400, "Select at least one arrived row")
             selected = set()
             for choice in take:
                 if not isinstance(choice, dict):
@@ -424,8 +439,8 @@ def _validate_request(data):
                 if "quantity" in choice and (type(choice["quantity"]) is not int or choice["quantity"] < 1):
                     raise ApiError(400, "Arrived quantities must be positive integers")
         if "rows" in item:
-            if not isinstance(item["rows"], list) or not 1 <= len(item["rows"]) <= 500:
-                raise ApiError(400, "A component must have 1 to 500 card rows")
+            if not isinstance(item["rows"], list) or not item["rows"]:
+                raise ApiError(400, "A component must have at least one card row")
             for row in item["rows"]:
                 if not isinstance(row, dict) or any(not isinstance(value, str) or len(value) > 2000
                                                   or "\0" in value for value in row.values()):
@@ -438,14 +453,15 @@ def preview_receipt(body):
     profile = _validate_request(data)
     operation = receive.op(data["order"], data["components"], data["received_on"])
     try:
-        before = inventory.current()
+        before = _fresh_inventory()
         if fingerprint(before.revision) != data["fingerprint"]:
             raise ApiError(409, "Delivery or inventory changed. Reload the delivery and inspect it again.")
         found = receive.blockers(before, operation)
         if found:
             return {"ready": False, "blockers": found, "totals": [], "changes": []}
         operation = receive.prepare_preview(before, operation, _require_cards)
-        after, summary = inventory.preview(operation)
+        with inventory.pinned(before):
+            after, summary = inventory.preview(operation)
     except ApiError:
         raise
     except inventory.Unavailable:
@@ -518,11 +534,12 @@ def apply_receipt(body):
     operation = receive.op(record["order"], record["components"], record["received_on"])
     try:
         with inventory_write_lock():
-            before = inventory.current()
+            before = _fresh_inventory()
             after, summary = inventory.apply(operation, actor, f"receive {record['order']}",
                                          expected_revision=record["revision"])
     except inventory.Unavailable:
-        raise ApiError(503, DATABASE_DOWN, reason="database") from None
+        raise ApiError(503, "The receipt could not be confirmed. Reload the delivery to see what was recorded.",
+                       reason="receipt_unconfirmed") from None
     except inventory.Conflict as e:
         if str(e) == files.MOVED_MESSAGE:
             raise ApiError(409, "Inventory or delivery records changed since this preview. Reload and preview "
@@ -530,7 +547,10 @@ def apply_receipt(body):
         raise ApiError(409, f"The receipt couldn't finish: {_public(e)}") from None
     except (inventory.Invalid, ValueError, OSError, RuntimeError) as e:
         raise ApiError(409, f"The receipt couldn't finish: {_public(e)}") from None
-    path.unlink(missing_ok=True)
+    try:
+        path.unlink(missing_ok=True)
+    except OSError:
+        common._log("A saved receipt preview could not be removed.")
     # E6-S19: each home player's decks it brought cards for, told on their next visit (never fails the receipt).
     arrivals.record(before, after, record["order"], record["received_on"], actor, log=common._log)
     return {"received": True, "order": record["order"], "totals": summary.extra["totals"],

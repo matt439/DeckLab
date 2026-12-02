@@ -192,9 +192,44 @@ async function receive(review, page, id, partial) {
   const preview = await request(page, '/api/receipt/preview', 'POST', () =>
     page.getByRole('button', {name: 'Review arrival'}).click());
   assert(preview.ready, JSON.stringify(preview.blockers));
-  const saved = await request(page, '/api/receipt/apply', 'POST', () =>
-    page.getByRole('button', {name: 'Record arrival'}).click());
-  assert.deepEqual(saved.remaining.map(row => row.quantity), partial ? [1] : []);
+  const confirmation = page.getByRole('dialog', {name: 'Record this arrival?'});
+  const record = () => confirmation.getByRole('button', {name: 'Record arrival', exact: true}).press('Enter');
+  if (!partial) {
+    const saved = await request(page, '/api/receipt/apply', 'POST', record);
+    assert.deepEqual(saved.remaining, []);
+    await page.getByRole('heading', {name: 'Arrival recorded', exact: true}).waitFor();
+    return;
+  }
+  const apply = review.origin + '/api/receipt/apply';
+  let saved, applyRequests = 0;
+  const countApply = request => {
+    if (request.url() === apply && request.method() === 'POST') applyRequests++;
+  };
+  page.on('request', countApply);
+  // Use the disposable worker's real write while simulating a reply missing its confirmation.
+  const hideConfirmation = async route => {
+    assert.equal(route.request().url(), apply);
+    assert.equal(route.request().method(), 'POST');
+    const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+    assert(response.ok());
+    saved = await response.json();
+    await route.fulfill({response, json: {received: true}});
+  };
+  await page.route(apply, hideConfirmation, {times: 1});
+  await request(page, '/api/receipt/apply', 'POST', record);
+  assert.deepEqual(saved.remaining.map(row => row.quantity), [1]);
+  await confirmation.getByText('The arrival could not be confirmed', {exact: true}).waitFor();
+  assert.equal(await confirmation.getByRole('button', {name: 'Record arrival', exact: true}).count(), 0);
+  const listIndent = await confirmation.locator('.rcpt-partial li').first().evaluate(
+    node => node.getBoundingClientRect().left - node.parentElement.getBoundingClientRect().left);
+  assert(listIndent >= 12, 'The partial receipt list should have room for its markers');
+  await page.screenshot({path: path.join(review.out, 'partial-receipt-unconfirmed.png'), animations: 'disabled'});
+  await confirmation.getByRole('button', {name: 'Check current delivery', exact: true}).press('Enter');
+  await page.locator('.rcpt-done').waitFor();
+  assert.match(await page.locator('.rcpt-done').innerText(), /received/i);
+  assert.equal(await page.getByRole('checkbox', {name: 'Check off 1 copy of ' + CARD, checked: false}).count(), 1);
+  page.off('request', countApply);
+  assert.equal(applyRequests, 1);
 }
 
 async function printingCounts(review, context) {
@@ -261,6 +296,19 @@ run('buying-list', async review => {
   } finally {
     await member.context.close();
   }
+  const reader = await start('user1');
+  try {
+    await open(review, reader.page, '#/shopping?view=orders');
+    const details = reader.page.locator(`a[href="#/receipt?order=${FIRST}"]`);
+    await details.waitFor({state: 'attached'});
+    await details.locator('xpath=ancestor::details[1]/summary').click();
+    await details.click();
+    await reader.page.locator('.receipt-read-only').waitFor();
+    assert.equal(await reader.page.getByRole('button', {name: 'Review arrival'}).count(), 0);
+    result.homeMemberCanReadDelivery = true;
+  } finally {
+    await reader.context.close();
+  }
   const {context, page} = await start('matt');
   try {
     await receive(review, page, FIRST, false);
@@ -274,6 +322,7 @@ run('buying-list', async review => {
     assert.deepEqual(await printingCounts(review, context), [['11', 2, '', '']]);
     await placeOrder(review, page, PARTIAL, 2, false);
     await receive(review, page, PARTIAL, true);
+    result.recoveredPartialArrival = true;
     const remaining = await review.readFixture(context, '/api/receipt?order=' + PARTIAL);
     const pending = remaining.components.filter(part => part.status === 'pending').flatMap(part => part.rows);
     assert.deepEqual(pending.map(row => [row.name, row.collector_number, Number(row.quantity)]), [[CARD, '11', 1]]);
