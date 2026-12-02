@@ -1,4 +1,4 @@
-/* Deck exports, the play guide and historical Forge duel evidence on the deck. */
+/* Deck exports, the play guide, simulation tools and their saved results. */
 "use strict";
 
 /** The text saved with this deck or revision. It may contain a list, substitution notes, or both. */
@@ -158,7 +158,95 @@ function guideCardText(text) {
 }
 
 
-// ------------------------------------------------------- the Matchups tab
+// ------------------------------------------------------- Deck tests
+
+/** Keep the two everyday actions together. Optional tests and older evidence open in place. */
+function deckTestsDisclosure(data, screen) {
+  const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
+  const half = data.summary.id.startsWith(BOX_PREFIX), defaultPart = half ? "matchups" : "gauntlet";
+  const token = routeToken, viewer = state.profile;
+  const here = () => token === routeToken && viewer === state.profile && deckScreen === screen
+    && screen.view.tab === "analysis" && details.isConnected;
+  const partChanged = (part, open) => {
+    if (!here() || !details.open) return;
+    if (open) screen.view.part = part;
+    else if (screen.view.part === part) screen.view.part = defaultPart;
+    deckAddress(screen);
+  };
+  let loaded = false, advanced, changes, duels, closed = false, advancedClosed = false;
+  screen.rememberTestPart = part => {
+    if (advanced?.open) partChanged(part, true);
+  };
+  screen.resumeTests = () => {
+    if (!here() || !details.open || !advanced?.open) return;
+    if (!screen.view.part) partChanged("advanced", true);
+    screen.resumePod?.();
+    screen.resumeCrosscheck?.();
+  };
+  screen.loadTests = () => {
+    if (!here() || !details.open) return;
+    if (!loaded) {
+      loaded = true;
+      const edit = variantEditLink(data);
+      const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
+      if (pod || crosscheck) {
+        advanced = screen.advancedTests = el("details", { class: "more deck-other-tests", id: "sec-advanced" },
+          el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" }), pod, crosscheck);
+        advanced.addEventListener("toggle", () => {
+          if (!here() || !details.open) return;
+          if (advanced.open) {
+            if (!["pod", "crosscheck"].includes(screen.view.part)) partChanged("advanced", true);
+            if (advancedClosed) screen.resumeTests();
+          } else if (ADVANCED_DECK_TEST_PARTS.includes(screen.view.part)) {
+            partChanged(screen.view.part, false);
+          }
+          advancedClosed = !advanced.open;
+        });
+      }
+      if (variantTestsVisible(data)) changes = deckTestHistory("Saved change tests", () => variantTestsSection(data),
+        open => partChanged("tests", open));
+      if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data),
+        open => partChanged("matchups", open));
+      add(details, [el("div", { class: "actions" }, edit, runActivityButton()), gauntletSection(data),
+        changes?.node, duels?.node, half ? deckMatchupsPart(data) : null, advanced]);
+    }
+    const part = screen.view.part;
+    if (part === "tests") changes?.open();
+    if (part === "matchups") duels?.open();
+    if (ADVANCED_DECK_TEST_PARTS.includes(part)) {
+      if (!advanced || (part !== "advanced" && !advanced.querySelector(`#${deckPartId(part)}`)))
+        partChanged(advanced ? "advanced" : defaultPart, true);
+      if (advanced) advanced.open = true;
+    }
+  };
+  screen.tests = details;
+  details.addEventListener("toggle", () => {
+    if (!here()) return;
+    if (details.open) {
+      if (!DECK_TEST_PARTS.includes(screen.view.part)) partChanged(advanced?.open ? "advanced" : defaultPart, true);
+      if (closed) screen.resumeTests();
+      if (!loaded) screen.loadTests();
+    } else if (DECK_TEST_PARTS.includes(screen.view.part)) {
+      delete screen.view.part;
+      deckAddress(screen);
+    }
+    closed = !details.open;
+  });
+  return details;
+}
+
+/** A bookmarked result opens its history immediately. Other visits defer the read. */
+function deckTestHistory(label, makeSection, onToggle) {
+  const node = el("details", { class: "more" }, el("summary", { text: label }));
+  let loaded = false;
+  const load = () => {
+    if (!node.open || loaded || !node.isConnected) return;
+    loaded = true;
+    add(node, [makeSection()]);
+  };
+  node.addEventListener("toggle", () => { load(); onToggle(node.open); });
+  return { node, open() { node.open = true; load(); } };
+}
 
 /** Saved Forge duels, including earlier lists. A Beginner Box half links to its playable pairings. */
 function deckMatchupsPart(data) {

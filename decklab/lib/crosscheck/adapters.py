@@ -16,6 +16,7 @@ from .model import CrosscheckError, ENGINES, SCHEMA, canonical, digest, integer,
 MAX_OUTPUT = 1024 * 1024
 MAX_LOG = 8 * 1024 * 1024
 STARTUP_SECONDS = 60
+READINESS_ERRORS = (OSError, ValueError, RuntimeError, ImportError, KeyError)
 
 
 @lru_cache(maxsize=64)
@@ -83,7 +84,7 @@ def status():
         try:
             found = details(name)
             engines[name] = {k: found.get(k) for k in ("ready", "version", "identity", "problem")}
-        except (CrosscheckError, OSError, ValueError, RuntimeError, ImportError, KeyError):
+        except READINESS_ERRORS:
             engines[name] = {"ready": False, "version": None, "identity": None,
                              "problem": f"{'Forge' if name == 'forge' else 'XMage'} is not ready for cross-checking."}
     from .model import LIMITATIONS
@@ -164,8 +165,8 @@ def validate_response(value, name, request_data, expected_identity, provenance=N
     if not isinstance(version, str) or not version or len(version) > 160:
         raise CrosscheckError("The simulator response has no valid engine version.")
     role = request_data["decks"][0]["id"]
-    games, coverage = value.get("games"), value.get("coverage")
-    early_timeout = (value.get("status") == "timeout" and coverage == [] and isinstance(games, list)
+    status, games, coverage = value.get("status"), value.get("games"), value.get("coverage")
+    early_timeout = (status == "timeout" and coverage == [] and isinstance(games, list)
                      and len(games) == 1 and isinstance(games[0], dict) and games[0].get("status") == "timeout")
     if not isinstance(coverage, list) or (len(coverage) != 2 and not early_timeout):
         raise CrosscheckError("The simulator did not confirm both exact deck lists.")
@@ -176,29 +177,31 @@ def validate_response(value, name, request_data, expected_identity, provenance=N
     seen = set()
     unsupported = False
     for item in coverage:
-        if not isinstance(item, dict) or item.get("deck_id") not in known or item["deck_id"] in seen:
+        deck_id = item.get("deck_id") if isinstance(item, dict) else None
+        if not isinstance(deck_id, str) or deck_id not in known or deck_id in seen:
             raise CrosscheckError("The simulator returned invalid card coverage.")
-        seen.add(item["deck_id"])
+        seen.add(deck_id)
         missing = item.get("missing")
         if (not isinstance(missing, list) or len(missing) > 1000
-                or any(not isinstance(card, str) or card not in known[item["deck_id"]] for card in missing)
+                or any(not isinstance(card, str) or card not in known[deck_id] for card in missing)
                 or len(set(missing)) != len(missing) or item.get("status") not in ("supported", "unsupported", "invalid")):
             raise CrosscheckError("The simulator returned invalid card coverage.")
         if item["status"] != "invalid" and ((item["status"] == "supported") != (not missing)):
             raise CrosscheckError("The simulator returned contradictory card coverage.")
         if (name == "xmage" and item["status"] == "supported"
-                and (type(item.get("cards")) is not int or item["cards"] != counts[item["deck_id"]])):
+                and (type(item.get("cards")) is not int or item["cards"] != counts[deck_id])):
             raise CrosscheckError("The simulator did not load every requested card unchanged.")
         unsupported |= bool(missing) or item["status"] == "invalid"
     if unsupported:
+        if status not in ("unsupported", "invalid"):
+            raise CrosscheckError("The simulator did not confirm its preflight refusal.")
         if games != []:
             # XMage retains its initialized, nonplayed game stub after preflight
             # refusal. It is evidence of no game only under this exact contract.
-            if (value.get("status") not in ("unsupported", "invalid") or not isinstance(games, list)
-                    or len(games) != 1 or not isinstance(games[0], dict)):
+            if not isinstance(games, list) or len(games) != 1 or not isinstance(games[0], dict):
                 raise CrosscheckError("A simulator played a list with unsupported cards.")
             stub = games[0]
-            if (stub.get("status") not in ("unsupported", "invalid") or stub.get("winner") is not None
+            if (stub.get("status") != status or stub.get("winner") is not None
                     or type(stub.get("turns")) is not int or stub["turns"] != 0 or stub.get("arm") != role
                     or type(stub.get("number")) is not int or stub["number"] != request_data["game_number"]
                     or type(stub.get("seed")) is not int or stub["seed"] != request_data["seed"]
@@ -214,6 +217,8 @@ def validate_response(value, name, request_data, expected_identity, provenance=N
             or type(game.get("seed")) is not int or game["seed"] != request_data["seed"]
             or game.get("status") not in ("completed", "timeout", "failed")):
         raise CrosscheckError("The simulator returned an unrequested or invalid game.")
+    if game["status"] != status:
+        raise CrosscheckError("The simulator's overall status disagrees with the requested game's outcome.")
     winner = game.get("winner")
     if ((game["status"] == "completed" and winner not in ("subject", "opponent", "draw"))
             or (game["status"] != "completed" and winner is not None)):
@@ -231,10 +236,18 @@ def validate_response(value, name, request_data, expected_identity, provenance=N
     return output, coverage
 
 
-def play(name, request_data, expected_identity, folder, tick):
-    found = details(name)
+def _game_details(name, expected_identity):
+    try:
+        found = details(name)
+    except READINESS_ERRORS:
+        raise CrosscheckError("process-unavailable") from None
     if found.get("identity") != expected_identity:
         raise CrosscheckError("engine-changed")
+    return found
+
+
+def play(name, request_data, expected_identity, folder, tick):
+    found = _game_details(name, expected_identity)
     try:
         with _slot(name, tick):
             value, response_sha = _execute(found["command"], request_data, folder,
@@ -242,7 +255,6 @@ def play(name, request_data, expected_identity, folder, tick):
     except OSError:
         raise CrosscheckError("process-unavailable") from None
     game, coverage = validate_response(value, name, request_data, expected_identity, found.get("provenance"))
-    if details(name).get("identity") != expected_identity:
-        raise CrosscheckError("engine-changed")
+    _game_details(name, expected_identity)
     return {"game": game, "coverage": coverage, "response_sha256": response_sha,
             "version": value["version"], "provenance": found.get("provenance", {})}

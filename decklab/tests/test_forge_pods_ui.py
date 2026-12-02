@@ -26,27 +26,28 @@ SETUP = r"""
   const poll=async()=>{flushTimers();await settle();flushTimers();await settle();};
   const key='a'.repeat(64),otherKey='b'.repeat(64);
   const choices=['a','b','c','d','e'].map((letter)=>({id:'commander/'+letter,version:'target',
-    title:'Deck '+letter.toUpperCase(),target_bracket:2,public:false}));
+    title:'Deck '+letter.toUpperCase(),target_bracket:2,public:false,card_sha:letter.repeat(64)}));
   const packet=(extra={})=>({choices,results:[],forge:{ready:true,problem:null},
     simulations:{may_start:true,why_not:null},status:'none',key:null,sides:[],job:null,result:null,
     notice:null,error:null,game_choices:[16,32,64,128],default_games:16,...extra});
-  const planned=(extra={})=>packet({key,sides:choices.slice(0,4),plan:{key,games:16},...extra});
+  const planned=(extra={})=>packet({key,sides:choices.slice(0,4),plan:{key,games:16,completed:0,remaining:16},...extra});
   const button=(text)=>main.querySelectorAll('button').find((node)=>node.textContent===text);
   const blocked=(node)=>!node||node.disabled||node.getAttribute('aria-disabled')==='true';
   const choose=(seat,index)=>{const select=main.querySelectorAll('.fp-deck')[seat];
     const option=select.querySelectorAll('option').find((node)=>node.textContent.includes(choices[index].title));
     assert(option,'available deck choice');select.value=option.getAttribute('value');select.fire('change');};
   const chooseFour=()=>{for(let seat=0;seat<4;seat++)choose(seat,seat);};
-  const draw=async(extra={})=>{readAnswer=packet(extra);await showForgePods(new URLSearchParams(),routeToken);await settle();};
+  const draw=async(extra={})=>{readAnswer=packet(extra);location.hash=extra.key?fpHref(extra.key):'#/forge-pods';
+    await showForgePods(new URLSearchParams(extra.key?{key:extra.key}:{}),routeToken);await settle();};
   const summary={pods:13,counted:10,wins:8,draws:2,clock_stops:3,failed_batches:1,
     by_deck:Object.fromEntries(choices.slice(0,4).map((deck,i)=>[deck.id,{wins:[4,2,1,1][i],pods:10,
       rate:[.4,.2,.1,.1][i],range:[[.17,.69],[.06,.51],[.02,.4],[.02,.4]][i]}]))};
   const result={key,sides:choices.slice(0,4),games:16,planned:16,completed:13,remaining:3,
     summary,statistical_only:true,note:'Statistics only: four-player games do not replay exactly.'};
   const precons=[
-    {id:'precon:one',title:'First Precon',source_url:'https://example.com/decks/one.json',source_name:'MTGJSON'},
-    {id:'precon:two',title:'Second Precon',source_url:'https://example.com/decks/two.json',source_name:'MTGJSON'},
-    {id:'precon:three',title:'Third Precon',source_name:'Forge bundled precon'},
+    {id:'precon:one',title:'First Precon',source_url:'https://example.com/decks/one.json',source_name:'MTGJSON',card_sha:'1'.repeat(64)},
+    {id:'precon:two',title:'Second Precon',source_url:'https://example.com/decks/two.json',source_name:'MTGJSON',card_sha:'2'.repeat(64)},
+    {id:'precon:three',title:'Third Precon',source_name:'Forge bundled precon',card_sha:'3'.repeat(64)},
   ];
   const lineup={id:'published-precons',title:'Bracket 2 precons',target_bracket:2,precons};
   const preconSides=[choices[0],...precons];
@@ -175,7 +176,7 @@ class ForgePodsUiTests(unittest.TestCase):
     def test_lineup_change_invalidates_a_checked_precon_pod(self):
         self.run_js(r"""
           await draw(preconPacket());selectLineup();choose(0,0);
-          writeAnswers=[packet(preconPacket({key,lineup:lineup.id,sides:preconSides,plan:{games:16}}))];
+          writeAnswers=[packet(preconPacket({key,lineup:lineup.id,sides:preconSides,plan:{games:16,completed:0,remaining:16}}))];
           button('Check this pod').click();await settle();assert(!blocked(button('Start')));
           selectLineup('');assert(blocked(button('Start')));
           assert(main.querySelectorAll('.fp-deck').every(node=>!node.parentNode.hidden));
@@ -448,4 +449,75 @@ class ForgePodsUiTests(unittest.TestCase):
           assert(main.querySelector('.fp-live').textContent.includes('5 of 16'));
           assert(blocked(button('Start')));assert.equal(writes.length,2);
           assert.equal(writes.filter(({path})=>path.endsWith('/run')).length,1);
+        """)
+
+    def test_unmatched_pod_review_never_offers_start(self):
+        self.run_js(r"""
+          for(const reply of [planned({sides:[choices[0],choices[1],choices[2],choices[4]]}),
+            planned({sides:[{...choices[0],version:'owned'},...choices.slice(1,4)]}),
+            planned({plan:{games:32,completed:0,remaining:32}}), planned({plan:{games:16,remaining:16}}),
+            planned({plan:{games:16,completed:3,remaining:16}})]){
+            await draw();chooseFour();writeAnswers=[reply];
+            button('Check this pod').click();await settle();
+            assert(blocked(button('Start')));assert(!main.textContent.includes('Ready to start'));
+            assert(main.textContent.includes('did not return a reviewed pod'));
+          }
+          assert(!writes.some(({path})=>path.endsWith('/run')));
+        """)
+
+    def test_unmatched_start_requires_exact_read_and_preserves_the_choices(self):
+        self.run_js(r"""
+          await draw();chooseFour();
+          const running=planned({status:'running',job:{done:3,total:16,may_stop:true}});
+          writeAnswers=[planned(),{...running,key:otherKey}];
+          button('Check this pod').click();await settle();button('Start').click();await settle();
+          assert.equal(location.hash,'#/forge-pods');
+          assert(!main.textContent.includes('Playing this pod'));assert(blocked(button('Check this pod')));
+          assert(main.textContent.includes('did not confirm whether the run started'));
+          const selected=main.querySelectorAll('.fp-deck').map(select=>select.value);
+          let release;readAnswer=()=>new Promise(resolve=>{release=resolve;});
+          const before=calls.length;button('Refresh').click();button('Refresh').click();await settle();
+          assert.equal(calls.length,before+1);assert.equal(calls.at(-1).path,'/api/forge/pods?key='+key);
+          release({...running,key:otherKey});await settle();
+          assert.equal(location.hash,'#/forge-pods');assert(blocked(button('Check this pod')));
+          assert.deepEqual(main.querySelectorAll('.fp-deck').map(select=>select.value),selected);
+          readAnswer=running;button('Refresh').click();await settle();
+          assert.equal(location.hash,fpHref(key));assert(main.textContent.includes('Playing this pod'));
+          assert.equal(writes.filter(({path})=>path.endsWith('/run')).length,1);
+        """)
+
+    def test_keyboard_focus_enters_the_review_without_moving_from_another_control(self):
+        self.run_js(r"""
+          await draw();chooseFour();let release;
+          writeAnswers=[()=>new Promise(resolve=>{release=resolve;})];
+          const check=button('Check this pod');check.focus();check.click();await settle();
+          release(planned());await settle();assert.equal(document.activeElement.textContent,'Ready to start');
+          check.focus();check.click();await settle();
+          const other=el('button',{text:'Something else'});main.append(other);other.focus();
+          release(planned());await settle();assert.equal(document.activeElement,other);
+        """)
+
+    def test_stop_confirmation_cannot_stop_a_replacement_of_the_same_pod(self):
+        self.run_js(r"""
+          const live=handle=>planned({status:'running',job:{done:3,total:16,may_stop:true,stop_handle:handle}});
+          const firstHandle='stop:'+'1'.repeat(32),currentHandle='stop:'+'2'.repeat(32);
+          await draw(live(firstHandle));let answer;ask=()=>new Promise(resolve=>{answer=resolve;});
+          button('Stop').click();await settle();readAnswer=live(currentHandle);await matchupRefresh.refresh();
+          answer('stop');await settle();assert.equal(writes.length,0);
+          ask=async()=> 'stop';writeAnswers=[packet({key,result,sides:result.sides,status:'done',notice:'Stopped.'})];
+          button('Stop').click();await settle();
+          same(writes,[{path:'/api/forge/pods/stop',body:{key,stop_handle:currentHandle}}]);
+          assert(main.textContent.includes('Stopped.'));
+        """)
+
+    def test_stopping_a_queued_pod_without_a_checkpoint_keeps_its_original_budget(self):
+        self.run_js(r"""
+          const games=64,sides=choices.slice(0,4);
+          const stopped=packet({key,games,sides,status:'stopped',notice:'This pod was stopped before any games finished.'});
+          await draw(stopped);
+          assert(main.textContent.includes('64-game sample'));assert(!main.querySelector('.fp-chooser').hidden);
+          assert(!main.textContent.includes('Pod win shares'));
+          writeAnswers=[planned({games,plan:{key,games,completed:0,remaining:games}})];
+          button('Check this pod').click();await settle();
+          assert.equal(writes[0].body.games,games);assert(!blocked(button('Start')));
         """)

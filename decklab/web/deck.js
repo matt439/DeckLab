@@ -12,7 +12,8 @@ const TYPE_PRIORITY = [["Creature", "Creatures"], ["Land", "Lands"], ["Planeswal
   ["Artifact", "Artifacts"], ["Enchantment", "Enchantments"]];
 // The deck page's tabs: [name in the address, words].
 const DECK_TABS = [["cards", "Cards"], ["analysis", "Analysis"]];
-const DECK_TEST_PARTS = ["gauntlet", "tests", "pod", "crosscheck", "matchups"];
+const ADVANCED_DECK_TEST_PARTS = ["advanced", "pod", "crosscheck"];
+const DECK_TEST_PARTS = ["gauntlet", "tests", ...ADVANCED_DECK_TEST_PARTS, "matchups"];
 // The Cards tab's filters: [name in the address, words, what a card's marks must have].
 const CARD_FILTERS = [["all", "All"], ["missing", "Missing"], ["coming", "On the way"],
   ["held", "Held elsewhere"]];
@@ -191,7 +192,7 @@ function selectDeckTab(name, opts = {}) {
     const opening = panel.querySelector("#sec-practice");
     if (opening) opening.open = true;
   }
-  if (name === "analysis" && previousTab !== name) screen.resumeCrosscheck?.();
+  if (name === "analysis" && previousTab !== name) screen.resumeTests?.();
   drawCharts();
   if (opts.initial) return;
   if (opts.to) {
@@ -225,68 +226,6 @@ function deckTabParts(name, data, screen) {
 
 function deckPartId(part) {
   return part === "opening" ? "sec-practice" : `sec-${part}`;
-}
-
-/** Keep the two everyday actions together. Optional tests and older evidence open in place. */
-function deckTestsDisclosure(data, screen) {
-  const details = el("details", { class: "more deck-tests" }, el("summary", { text: "Deck tests" }));
-  const half = data.summary.id.startsWith(BOX_PREFIX), defaultPart = half ? "matchups" : "gauntlet";
-  const token = routeToken, viewer = state.profile?.id;
-  const here = () => token === routeToken && viewer === state.profile?.id && deckScreen === screen
-    && screen.view.tab === "analysis" && details.isConnected;
-  const partChanged = (part, open) => {
-    if (!here() || !details.open) return;
-    if (open) screen.view.part = part;
-    else if (screen.view.part === part) screen.view.part = defaultPart;
-    deckAddress(screen);
-  };
-  let loaded = false, advanced, changes, duels;
-  screen.loadTests = () => {
-    if (!here() || !details.open) return;
-    if (!loaded) {
-      loaded = true;
-      const edit = variantEditLink(data);
-      const pod = deckPodLink(data), crosscheck = crosscheckSection(data);
-      if (pod || crosscheck) advanced = el("details", { class: "more deck-other-tests" },
-        el("summary", { text: pod ? "Four-player and XMage tests" : "XMage cross-check" }), pod, crosscheck);
-      if (variantTestsVisible(data)) changes = deckTestHistory("Saved change tests", () => variantTestsSection(data),
-        open => partChanged("tests", open));
-      if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data),
-        open => partChanged("matchups", open));
-      add(details, [el("div", { class: "actions" }, edit, runActivityButton()), gauntletSection(data),
-        changes?.node, duels?.node, half ? deckMatchupsPart(data) : null, advanced]);
-    }
-    if (screen.view.part === "tests") changes?.open();
-    if (screen.view.part === "matchups") duels?.open();
-    if (["pod", "crosscheck"].includes(screen.view.part) && advanced) advanced.open = true;
-  };
-  screen.tests = details;
-  details.addEventListener("toggle", () => {
-    if (!here()) return;
-    if (details.open) {
-      if (!DECK_TEST_PARTS.includes(screen.view.part)) partChanged(defaultPart, true);
-      if (loaded) screen.resumeCrosscheck?.();
-      else screen.loadTests();
-    }
-    else if (DECK_TEST_PARTS.includes(screen.view.part)) {
-      delete screen.view.part;
-      deckAddress(screen);
-    }
-  });
-  return details;
-}
-
-/** A bookmarked result opens its history immediately. Other visits defer the read. */
-function deckTestHistory(label, makeSection, onToggle) {
-  const node = el("details", { class: "more" }, el("summary", { text: label }));
-  let loaded = false;
-  const load = () => {
-    if (!node.open || loaded || !node.isConnected) return;
-    loaded = true;
-    add(node, [makeSection()]);
-  };
-  node.addEventListener("toggle", () => { load(); onToggle(node.open); });
-  return { node, open() { node.open = true; load(); } };
 }
 
 /** Keep Back one step from the deck while maintaining links to the selected list and location. */

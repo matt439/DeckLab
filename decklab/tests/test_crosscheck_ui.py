@@ -18,7 +18,7 @@ SETUP = PAGE + """
     const next=answers.length>1?answers.shift():answers[0];if(next instanceof Error)throw next;return structuredClone(next);};
   syncRunsPill = () => {};
   apiWrite=async(path,body)=>{writes.push({path,body});return writeImpl?writeImpl(path,body):structuredClone(answers[0]);};
-  const sha='b'.repeat(64),otherSha='c'.repeat(64),test='d'.repeat(64);
+  const sha='b'.repeat(64),otherSha='c'.repeat(64),test='d'.repeat(64),stopHandle='stop:'+'a'.repeat(32);
   const choices=[{id:'casual/blue',version:'target',title:'Blue Deck'},
     {id:'user2/casual/elves',version:'owned',title:'Elves'}];
   const base=(extra={})=>({deck:{id:'casual/test',version:'target',title:'Test Deck',card_sha:sha},
@@ -26,11 +26,12 @@ SETUP = PAGE + """
     engines:{forge:{ready:true,version:'1'},xmage:{ready:true,version:'2'}},
     note:'These are 1v1 games; each simulator keeps its own score.',test:null,status:'none',job:null,result:null,...extra});
   const chosen=(extra={})=>base({opponent:{id:'casual/blue',version:'target',title:'Blue Deck',card_sha:otherSha},...extra});
-  const running=()=>chosen({test,status:'running',job:{test,status:'running',done:3,total:20,may_stop:true}});
+  const running=(games=10,extra={})=>chosen({test,status:'running',job:{test,status:'running',done:3,total:games*2,
+    games_per_engine:games,baseline:base().deck,opponent:chosen().opponent,may_stop:true,stop_handle:stopHandle,...extra}});
   const counts=(rate)=>({asked:10,completed:8,wins:4,losses:3,draws:1,failed:1,timeouts:1,cancelled:0,unplayed:0,
     win_rate:rate,win_rate_interval:{low:rate-20,high:rate+20,confidence:.95}});
-  const result=(extra={})=>({id:'e'.repeat(64),status:'partial',current:true,has_variant:false,
-    decks:{baseline:{id:'casual/test'},opponent:{id:'casual/blue',title:'Blue Deck'}},
+  const result=(extra={})=>({id:'e'.repeat(64),plan_id:test,status:'partial',current:true,has_variant:false,
+    decks:{baseline:{...base().deck,title:null},opponent:chosen().opponent},
     agreement:{text:'Compare the scores separately.'},engines:{forge:{baseline:counts(50)},xmage:{baseline:counts(25)}},...extra});
   const mount=()=>{const node=crosscheckSection({summary:{id:'casual/test'},version:'target'});main.append(node);return node;};
   const load=async(answer=base())=>{answers=[answer];const node=mount();
@@ -80,10 +81,10 @@ class CrosscheckUiTests(unittest.TestCase):
           const node=await load();await pick(node);
           assert(calls.at(-1).includes('opponent=casual%2Fblue'));
           const games=node.querySelector('#cc-games');games.value='20';games.fire('change');
-          answers=[running()];buttonText(node,'Run both simulators').click();await settle();
+          answers=[running(20)];buttonText(node,'Run both simulators').click();await settle();
           same(writes,[{path:'/api/crosscheck/run',body:{id:'casual/test',version:'target',opponent:'casual/blue',
             opponent_version:'target',games:20,expected_card_sha:sha,expected_opponent_card_sha:otherSha}}]);
-          assert(node.textContent.includes('3 of 20 games processed'));
+          assert(node.textContent.includes('3 of 40 games processed'));
           assert(buttonText(node,'Run both simulators').disabled);assert(buttonText(node,'Stop check'));
         """)
 
@@ -238,6 +239,60 @@ class CrosscheckUiTests(unittest.TestCase):
           assert(node.textContent.includes('The simulator check is playing'));assert.equal(writes.length,1);
         """)
 
+    def test_lost_start_refreshes_selected_pair_instead_of_old_receipt(self):
+        self.run_js("""
+          const saved=result(), node=await load(chosen({test:saved.id,result:saved,status:'done'}));
+          buttonText(node,'Refresh check').click();await settle();
+          assert(!new URLSearchParams(calls.at(-1).split('?')[1]).has('test'));
+          writeImpl=()=>Promise.reject(new Error('private diagnostic'));buttonText(node,'Run both simulators').click();await settle();
+          assert(node.textContent.includes('Refresh this check before trying again'));
+          assert(!node.textContent.includes('private diagnostic'));
+          answers=[running()];buttonText(node,'Refresh check').click();await settle();
+          const query=new URLSearchParams(calls.at(-1).split('?')[1]);
+          assert.equal(query.get('opponent'),'casual/blue'); assert(!query.has('test'));
+          assert(buttonText(node,'Run both simulators').disabled); assert.equal(writes.length,1);
+        """)
+
+    def test_mismatched_opponent_cannot_replace_selection_or_start(self):
+        self.run_js("""
+          const node=await load();node.querySelector('#cc-opponent').focus();
+          const returned=base({opponent:{id:'user2/casual/elves',version:'owned',title:'Elves',card_sha:otherSha}});
+          await pick(node,returned);assert(!node.textContent.includes('Elves'));assert(buttonText(node,'Try again'));
+          assert(!buttonText(node,'Run both simulators'));same(writes,[]);
+          assert(document.activeElement===buttonText(node,'Try again'));
+          answers=[base()];buttonText(node,'Choose an opponent').click();await settle();
+          assert(!new URLSearchParams(calls.at(-1).split('?')[1]).has('opponent'));
+          assert.equal(node.querySelector('#cc-opponent').value,'');
+        """)
+
+    def test_mismatched_archived_receipt_is_not_displayed(self):
+        self.run_js("""
+          const saved = result({plan_id:'f'.repeat(64)});
+          answers = [base({result:saved,test:saved.id,status:'partial'})];
+          location.hash += '&part=crosscheck&check=' + test;const node=mount(); await settle();
+          assert(!node.textContent.includes('Saved check')); assert(buttonText(node,'Try again'));same(writes,[]);
+        """)
+
+    def test_incomplete_start_reply_leaves_refresh_required(self):
+        self.run_js("""
+          const node=await load(chosen()); const start=buttonText(node,'Run both simulators');start.focus();
+          writeImpl=()=>running(10,{opponent:{...chosen().opponent,card_sha:'a'.repeat(64)}});
+          start.click();await settle();assert(node.textContent.includes('Refresh this check before trying again'));
+          assert(buttonText(node,'Run both simulators').disabled);assert(!node.textContent.includes('3 of 20 games processed'));
+          assert(document.activeElement===buttonText(node,'Refresh check'));assert.equal(writes.length,1);
+        """)
+
+    def test_sibling_test_bookmark_cannot_orphan_a_live_read_or_be_replaced(self):
+        self.run_js("""
+          deckScreen.advancedTests={open:true};
+          deckScreen.rememberTestPart=part=>{deckScreen.view.part=part;location.hash=location.hash.replace(/&part=[^&]+/,'')+'&part='+part;};
+          const node=await load();let resolve;readImpl=()=>new Promise(done=>resolve=done);
+          buttonText(node,'Refresh check').click();await settle();
+          deckScreen.rememberTestPart('pod');resolve(running());await settle();
+          assert(node.textContent.includes('3 of 20 games processed'));assert(!node.querySelector('.cc-content').getAttribute('aria-busy'));
+          assert.equal(parseHash().params.get('part'),'pod');same(writes,[]);
+        """)
+
     def test_stop_is_explicit_and_rechecks_original_page_before_writing(self):
         self.run_js("""
           const node=await load(running());let resolve;ask=()=>new Promise(done=>resolve=done);
@@ -245,11 +300,44 @@ class CrosscheckUiTests(unittest.TestCase):
           resolve('stop');await settle();same(writes,[]);
         """)
 
-    def test_confirmed_stop_submits_only_the_run_id_and_preserves_results(self):
+    def test_confirmed_stop_submits_the_run_id_and_handle_and_preserves_results(self):
         self.run_js("""
           const node=await load(running());ask=async()=> 'stop';
           answers=[chosen({status:'error',job:{test,status:'error',error:'stopped',may_stop:false},result:result()})];
           buttonText(node,'Stop check').click();await settle();
-          same(writes,[{path:'/api/crosscheck/stop',body:{test}}]);
+          same(writes,[{path:'/api/crosscheck/stop',body:{test,stop_handle:stopHandle}}]);
           assert(node.textContent.includes('The check was stopped'));assert(node.textContent.includes('Saved check: Checked deck vs Blue Deck'));
+        """)
+
+    def test_same_run_can_be_stopped_after_a_progress_poll(self):
+        self.run_js("""
+          const node=await load(running());let resolve;ask=()=>new Promise(done=>resolve=done);
+          const stop=buttonText(node,'Stop check');stop.focus();stop.click();await settle();
+          answers=[running(10,{done:9})];flushTimers();await settle();
+          assert(node.textContent.includes('9 of 20 games processed'));
+          assert(document.activeElement===buttonText(node,'Stop check'));
+          answers=[chosen({test,status:'error',job:{test,status:'error',error:'stopped',may_stop:false},result:result()})];
+          resolve('stop');await settle();same(writes,[{path:'/api/crosscheck/stop',body:{test,stop_handle:stopHandle}}]);
+          assert(node.textContent.includes('The check was stopped'));
+        """)
+
+    def test_replacement_run_cannot_be_stopped_through_the_old_confirmation(self):
+        self.run_js("""
+          const node=await load(running());let resolve;ask=()=>new Promise(done=>resolve=done);
+          buttonText(node,'Stop check').click();await settle();
+          answers=[running(10,{done:9,stop_handle:'stop:'+'f'.repeat(32)})];flushTimers();await settle();
+          resolve('stop');await settle();same(writes,[]);
+        """)
+
+    def test_unrun_simulator_and_unreadable_history_remain_distinct(self):
+        self.run_js("""
+          const saved=result();saved.engines.xmage={status:'not-run',baseline:null,version:null};
+          saved.engines.forge.version='Fixture Forge';
+          const node=await load(chosen({result:saved,status:'done',history_problem:'Older checks could not be read.',
+            result_problem:'The latest check could not be read.'}));
+          assert(node.textContent.includes('Older checks could not be read.'));
+          assert(node.textContent.includes('The latest check could not be read.'));
+          assert(node.textContent.includes('Fixture Forge'));
+          same(node.querySelector('tbody').children[1].children.slice(1).map(cell=>cell.querySelector('.cc-value').textContent),
+            ['Not run','—','—','—']);assert(node.querySelector('#cc-opponent'));
         """)

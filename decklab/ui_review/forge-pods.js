@@ -5,6 +5,8 @@ const assert = require('node:assert/strict');
 const {run} = require('./common.js');
 
 const KEY = 'a'.repeat(64);
+const OTHER_KEY = 'b'.repeat(64);
+const STOP = 'stop:'+'f'.repeat(32);
 const SIDES = [
   ['commander/woodland-council', 'Synthetic woodland council and the very patient forest', 2],
   ['commander/synthetic-river', 'Synthetic river explorers', 2],
@@ -12,69 +14,93 @@ const SIDES = [
   ['commander/synthetic-night', 'Synthetic midnight conclave', 3],
 ].map(([id,title,target_bracket],index) => ({id,title,target_bracket,kind:'commander',version:'target',
   card_sha:String(index+1).repeat(64),public:id.startsWith('user2/')}));
+const PRECON_SIDES = [SIDES[0], ...[
+  ['FixtureWoodland_FDC','Synthetic woodland precon'],
+  ['FixtureDragon_FDC','Synthetic dragon precon'],
+  ['FixtureRiver_FDC','Synthetic river precon'],
+].map(([file,title],i)=>({id:'gauntlet:precon/'+file,title,target_bracket:2,kind:'commander',version:'target',
+  card_sha:String(i+5).repeat(64),source_name:'MTGJSON',source_url:`https://mtgjson.com/api/v5/decks/${file}.json`}))];
+const LINEUP = {id:'published-precons',title:'Bracket 2 precons',target_bracket:2,precons:PRECON_SIDES.slice(1)};
 
-function saved(partial = false) {
+function saved(partial = false, sides = SIDES, lineup = null) {
   const counted = partial ? 6 : 16, wins = partial ? [2,1,1,1] : [5,4,4,3];
-  return {key:KEY,kind:'pods',sides:SIDES,decks:SIDES,games:16,planned:16,completed:partial?8:16,
+  return {key:KEY,kind:'pods',sides,decks:sides,lineup,games:16,planned:16,completed:partial?8:16,
     remaining:partial?8:0,state:partial?'stopped':'done',statistical_only:true,
     note:'Synthetic statistics only; clock stops are excluded.',
     summary:{pods:partial?8:16,counted,draws:partial?1:0,clock_stops:partial?2:0,failed_batches:partial?1:0,
-      by_deck:Object.fromEntries(SIDES.map((side,index) => [side.id,{wins:wins[index],pods:counted,
+      by_deck:Object.fromEntries(sides.map((side,index) => [side.id,{wins:wins[index],pods:counted,
         rate:wins[index]/counted,range:[0.08,0.62]}]))}};
 }
 
-function answer(mode, stage = 'none') {
+function answer(mode, stage = 'none', precon = false) {
   const blocked = mode === 'blocked';
-  const result = mode === 'partial' ? saved(true) : stage === 'done' ? saved() : null;
+  const sides=precon ? PRECON_SIDES : SIDES, lineup=precon ? LINEUP.id : null;
+  const result = mode === 'partial' ? saved(true,sides,lineup) : stage === 'done' ? saved(false,sides,lineup) : null;
   return {key:stage==='none' && mode!=='partial'?null:KEY,status:mode==='partial'?'done':stage,
-    sides:stage==='none' && mode!=='partial'?[]:SIDES,result,
-    job:stage==='running'?{status:'running',done:4,total:16,ahead:0,may_stop:true}:null,
+    sides:stage==='none' && mode!=='partial'?[]:sides,result,lineups:precon?[LINEUP]:[],lineup,
+    ...(stage==='none' && mode!=='partial'?{}:{games:16}),
+    job:stage==='running'?{status:'running',done:4,total:16,ahead:0,may_stop:true,stop_handle:STOP}:null,
     notice:mode==='partial'?'The pod run was stopped; every game that finished is kept.':null,error:null,
     choices:SIDES,results:result?[result]:mode==='ready'?[saved()]:[],
-    running:mode==='ready' && stage==='none'?[{key:'pods:'+'b'.repeat(64),kind:'pods',
+    running:mode==='ready' && stage==='none'?[{key:'pods:'+OTHER_KEY,kind:'pods',
       title:'Synthetic active Commander pod with a long descriptive title',status:'running',
-      done:4,total:16,may_stop:false,link:'#/forge-pods?key='+'b'.repeat(64)}]:[],
+      done:4,total:16,may_stop:false,link:'#/forge-pods?key='+OTHER_KEY}]:[],
     game_choices:[16,32,64,128],default_games:16,
     simulations:{may_start:!blocked,why_not:blocked?'Only an admin can start simulations right now.':null},
     forge:{ready:true,problem:null}};
 }
 
 run('forge-pods', async review => {
-  review.report.scope='Synthetic four-deck choices, explicit plan/Start, global progress and complete/partial win shares at phone/tablet/desktop widths. All simulator requests are intercepted; no Forge, state or inventory write.';
+  review.report.scope='Synthetic saved opponents and published-precon lineup, explicit review and Start, recovery after an unconfirmed Start, and complete or partial results. All simulator requests are intercepted; no Forge, state or inventory write.';
   review.report.results=[];
   const specs=[];
   for(const theme of ['light','dark']) {
     for(const width of (review.options.smoke?[393]:[320,393,820,1440])) specs.push({theme,width,mode:'ready'});
     specs.push({theme,width:393,mode:'blocked'},{theme,width:820,mode:'partial'});
   }
+  specs.push({theme:'light',width:393,mode:'precon'});
+  review.report.expected_captures=specs.length;
   for(const spec of specs) {
+    const precon=spec.mode==='precon', sides=precon?PRECON_SIDES:SIDES;
     const result={spec,status:'failed',page_errors:[],http_errors:[],synthetic_requests:[]};let context;
     try {
       review.select('matt');context=await review.context({...spec,height:1000,coarse:spec.width<1000});
       const page=await context.newPage();page.setDefaultTimeout(10000);review.observe(page,result.page_errors,result.http_errors);
-      let stage='none',checks=0,starts=0,finish=false;
+      let stage='none',checks=0,starts=0,stops=0,reads=0,finish=false;
       await page.route('**/api/forge/pods**',async route => {
         const request=route.request(),url=new URL(request.url());
         assert.equal(url.origin,review.origin,'Only the owned fixture origin may be intercepted');
         if(url.pathname==='/api/forge/pods') {
           assert.equal(request.method(),'GET');
+          reads++;
           if (spec.mode !== 'partial') assert.equal(url.searchParams.get('deck'), SIDES[0].id);
+          if(precon && stage!=='none') assert.equal(url.searchParams.get('key'),KEY);
           if(stage==='running' && finish) stage='done';
-          return route.fulfill({status:200,json:answer(spec.mode,stage)});
+          return route.fulfill({status:200,json:answer(stops?'partial':spec.mode,stage,precon)});
         }
         assert.equal(request.method(),'POST');
         const body=request.postDataJSON();result.synthetic_requests.push({path:url.pathname,body});
-        const selections=SIDES.map(side => ({id:side.id,version:'target'}));
+        const selections=(precon?SIDES.slice(0,1):SIDES).map(side => ({id:side.id,version:'target'}));
+        const requestChoices={profile:'matt',decks:selections,games:16,...(precon?{lineup:LINEUP.id}:{})};
         if(url.pathname==='/api/forge/pods/plan') {
-          checks++;assert.equal(starts,0);assert.deepEqual(body,{profile:'matt',decks:selections,games:16});
-          const plan=answer(spec.mode,'none');plan.key=KEY;plan.sides=SIDES;
-          plan.plan={games:16,remaining:16,completed:0};
+          checks++;assert.equal(starts,0);assert.deepEqual(body,requestChoices);
+          const plan=answer(spec.mode,'none',precon);plan.key=KEY;plan.sides=sides;
+          plan.plan=precon?{games:16,remaining:12,completed:4,estimated_seconds:864}:{games:16,remaining:16,completed:0};
           return route.fulfill({status:200,json:plan});
         }
+        if(url.pathname==='/api/forge/pods/stop') {
+          assert(precon);stops++;assert.equal(starts,1);assert.equal(stops,1);
+          assert.deepEqual(body,{profile:'matt',key:KEY,stop_handle:STOP});
+          stage='done';
+          return route.fulfill({status:200,json:answer('partial',stage,true)});
+        }
         assert.equal(url.pathname,'/api/forge/pods/run');starts++;assert.equal(checks,1);assert.equal(starts,1);
-        assert.equal(spec.mode,'ready');
-        assert.deepEqual(body,{profile:'matt',decks:selections,games:16,expected_key:KEY});
-        stage='running';return route.fulfill({status:202,json:answer(spec.mode,stage)});
+        assert(spec.mode==='ready' || precon);
+        assert.deepEqual(body,{...requestChoices,expected_key:KEY});
+        stage='running';
+        const started=answer(spec.mode,stage,precon);
+        if(precon) started.key=OTHER_KEY;
+        return route.fulfill({status:202,json:started});
       });
       await page.route('**/api/matchups**',route => {
         assert.equal(route.request().method(),'GET');
@@ -93,6 +119,7 @@ run('forge-pods', async review => {
         assert.equal(await tests.getByRole('button',{name:'Choose a pod',exact:true}).count(), 0);
         await tests.getByText('Four-player and XMage tests',{exact:true}).click();
         await tests.getByRole('heading',{name:'XMage cross-check (1v1)',exact:true}).waitFor();
+        assert.equal(reads,0);
         await tests.getByRole('button',{name:'Choose a pod',exact:true}).click();
       } else {
         await page.goto(review.pageUrl('/#/forge-pods'+(spec.mode==='partial'?'?key='+KEY:''),spec.theme),
@@ -131,7 +158,16 @@ run('forge-pods', async review => {
         assert((await page.locator('.fp-results').innerText()).includes('2 clock stops'));
         assert((await page.locator('.fp-results').innerText()).includes('1 failed batch'));
       } else {
-        for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
+        if(precon) {
+          await page.getByLabel('Lineup',{exact:true}).selectOption(LINEUP.id);
+          assert.equal(await page.getByLabel('Opponent 3',{exact:true}).isVisible(),false);
+          for(const deck of LINEUP.precons) {
+            const source=page.getByRole('link',{name:`MTGJSON list for ${deck.title}`,exact:true});
+            assert.equal(await source.getAttribute('href'),deck.source_url);
+          }
+        } else {
+          for(let index=1;index<4;index++) await page.locator('#fp-deck-'+index).selectOption(SIDES[index].id+'|target');
+        }
         const start=page.getByRole('button',{name:'Start',exact:true});
         assert.equal(await start.count(),0);assert.equal(starts,0);
         await page.getByRole('button',{name:'Check this pod',exact:true}).click();
@@ -142,25 +178,44 @@ run('forge-pods', async review => {
           assert((await page.locator('#fp-start-reason').innerText()).includes('Only an admin'));
         } else {
           assert(await start.isEnabled());
-          result.reviewPng=`review-${spec.width}-${spec.theme}.png`;
+          if(precon) {
+            const plan=page.locator('.fp-plan');
+            assert(await plan.getByText(/4 of 16.*12 remaining games.*rotating seats/).isVisible());
+            assert(await plan.getByText(/About .* for 12 remaining games with one Forge worker/).isVisible());
+          }
+          result.reviewPng=`${precon?'precon-review':'review'}-${spec.width}-${spec.theme}.png`;
           await page.screenshot({path:path.join(review.out,result.reviewPng),fullPage:false,animations:'disabled'});
-          await start.click();await page.getByRole('heading',{name:'Playing this pod',exact:true}).waitFor();
+          await start.click();
+          if(precon) {
+            const refresh=page.locator('.fp-message').getByRole('button',{name:'Refresh',exact:true});
+            await refresh.waitFor();
+            assert.equal(new URL(page.url()).hash.includes(OTHER_KEY),false);
+            await refresh.click();
+          }
+          await page.getByRole('heading',{name:'Playing this pod',exact:true}).waitFor();
           assert.equal(starts,1);assert((await page.locator('.fp-live').innerText()).includes('4 of 16'));
+          if(precon) assert.equal(new URL(page.url()).hash.includes(KEY),true);
           const activity=page.locator('#shell-status .run-activity');await activity.waitFor();await activity.click();
           await page.locator('#run-details').waitFor({state:'visible'});
           assert((await page.locator('#run-details').innerText()).includes('Four-player Commander pod'));
-          result.runningPng=`running-${spec.width}-${spec.theme}.png`;
+          result.runningPng=`${precon?'precon-running':'running'}-${spec.width}-${spec.theme}.png`;
           await page.screenshot({path:path.join(review.out,result.runningPng),fullPage:false,animations:'disabled'});
-          await page.keyboard.press('Escape');finish=true;
+          await page.keyboard.press('Escape');
+          if(precon) {
+            await page.locator('.fp-live').getByRole('button',{name:'Stop',exact:true}).click();
+            await page.getByRole('dialog').getByRole('button',{name:'Stop it',exact:true}).click();
+            await page.getByText(/The pod run was stopped/).waitFor();
+          } else finish=true;
           await page.getByRole('heading',{name:'Pod win shares',exact:true}).waitFor({timeout:15000});
           assert.equal(await page.locator('.fp-share').count(),4);
-          assert((await page.locator('.fp-results').innerText()).includes('16 counted pod games'));
+          assert((await page.locator('.fp-results').innerText()).includes(precon?'6 counted pod games':'16 counted pod games'));
+          if(precon) result.recoveredAndStoppedPublishedLineup=true;
         }
       }
       const target=spec.mode==='blocked'?page.locator('.fp-chooser'):page.locator('.fp-results');
       if(spec.mode!=='blocked') {
         const shares=target.locator('.fp-share'),details=target.locator('.fp-result-details');
-        assert.deepEqual(await shares.locator('h3').allTextContents(),SIDES.map(side=>side.title));
+        assert.deepEqual(await shares.locator('h3').allTextContents(),sides.map(side=>side.title));
         assert((await shares.allInnerTexts()).every(text=>text.includes('Range ')));
         assert.equal((await target.innerText()).split('95% Wilson intervals').length-1,1);
         assert.equal((await target.innerText()).split('25% equal share').length-1,1);
@@ -172,7 +227,7 @@ run('forge-pods', async review => {
           'Deck names and win shares must align down the four rows');
         assert(!(await target.innerText()).includes('List ID'),'A closed result exposes revision details');
         await details.locator('summary').focus();await page.keyboard.press('Enter');
-        for(const side of SIDES) assert((await details.innerText()).includes('List ID '+side.card_sha.slice(0,8)));
+        for(const side of sides) assert((await details.innerText()).includes('List ID '+side.card_sha.slice(0,8)));
         await page.keyboard.press('Enter');
         assert.equal(await details.getAttribute('open'),null);
         if(spec.width===320) {
@@ -191,7 +246,7 @@ run('forge-pods', async review => {
         clientWidth:document.documentElement.clientWidth,shares:[...document.querySelectorAll('.fp-share')].map(node=>node.innerText),
         choices:[...document.querySelectorAll('.fp-deck')].map(node=>({value:node.value,width:node.getBoundingClientRect().width}))}));
       assert(result.metrics.scrollWidth<=result.metrics.clientWidth+1,'Document overflow');
-      assert.equal(result.synthetic_requests.length,spec.mode==='ready'?2:spec.mode==='blocked'?1:0);
+      assert.equal(result.synthetic_requests.length,precon?3:spec.mode==='ready'?2:spec.mode==='blocked'?1:0);
       result.png=`${spec.mode}-${spec.width}-${spec.theme}.png`;
       await page.screenshot({path:path.join(review.out,result.png),fullPage:false,animations:'disabled'});
       assert.equal(result.page_errors.length,0,'Uncaught browser error');

@@ -149,14 +149,34 @@ def _safe(saved, seen):
 
 
 def _plan(pods, entries, games):
+    eng = _engine(pods)
     try:
-        eng = pods.engine_identity()
         return pods.plan(entries, games, eng=eng), eng
     except ValueError as error:
         raise ApiError(400, _public(error)) from None
     except Exception:
         common._log("The pod plan could not be prepared:\n" + traceback.format_exc())
         raise ApiError(503, "The pod plan can't be prepared on the PC right now.") from None
+
+
+def _engine(pods):
+    from decklab.lib.forge.common import ForgeError
+
+    try:
+        return pods.engine_identity()
+    except ForgeError as error:
+        raise ApiError(503, _public(error)) from None
+    except Exception:
+        common._log("The pod engine could not be checked:\n" + traceback.format_exc())
+        raise ApiError(503, "Forge's pod engine can't be checked on the PC right now.") from None
+
+
+def _readiness(pods, eng):
+    try:
+        identity = _engine(pods) if eng is None else eng
+    except ApiError as error:
+        return {"ready": False, "version": None, "problem": error.message}
+    return {"ready": True, "version": identity.get("version"), "problem": None}
 
 
 def _load(pods, key):
@@ -188,13 +208,24 @@ def _job(key):
     return forge_runs.COORD_JOBS.get("pods:" + key)
 
 
-def _answer(forge, pods, seen, key=None, plan=None, precons=None):
+def _answer(pods, seen, key=None, plan=None, precons=None, *, eng=None):
+    if key is not None:
+        job = _job(key)
+        if job is not None and not seen.coordinator(job):
+            job = None
+        # A terminal snapshot must precede the checkpoint read. Otherwise a job can finish
+        # between the two reads and the browser will stop polling on a stale partial tally.
+        snap = forge_runs.COORD_JOBS.snapshot(job) if job is not None else None
+        result = _safe(_load(pods, key), seen)
+        reviewed = _safe(plan, seen)
+        if job is None and result is None and reviewed is None:
+            raise ApiError(404, MISSING)
     if precons is None:
         precons = pod_lineups.entries()
     answer = {"key": key, "status": "none", "sides": [], "result": None, "job": None,
               "notice": None, "error": None, "choices": _choices(seen),
               "game_choices": list(GAME_CHOICES), "default_games": DEFAULT_GAMES,
-              "forge": forge.status(), "simulations": simulations.view(seen.profile)}
+              "forge": _readiness(pods, eng), "simulations": simulations.view(seen.profile)}
     answer["lineups"] = ([{"id": pod_lineups.LINEUP, "title": pod_lineups.TITLE,
                            "target_bracket": pod_lineups.BRACKET, "precons": [_side(side) for side in precons]}]
                          if precons else [])
@@ -205,16 +236,9 @@ def _answer(forge, pods, seen, key=None, plan=None, precons=None):
         answer["running"] = [item for item in forge_runs._running_items(seen=seen)
                              if item.get("kind") == "pods" and not item.get("hidden")]
         return answer
-    job = _job(key)
-    if job is not None and not seen.coordinator(job):
-        job = None
-    saved = _load(pods, key)
-    result = _safe(saved, seen) if saved is not None else None
-    reviewed = _safe(plan, seen) if plan is not None else None
-    if job is None and result is None and reviewed is None:
-        raise ApiError(404, MISSING)
     answer["result"] = result
     answer["sides"] = (result or reviewed or {}).get("sides") or [_side(side) for side in job.fn.sides]
+    answer["games"] = job.fn.games if job is not None else (result or reviewed)["games"]
     lineup = (result or reviewed or {}).get("lineup") or (getattr(job.fn, "lineup", None) if job else None)
     if lineup:
         answer["lineup"] = lineup
@@ -233,20 +257,24 @@ def _answer(forge, pods, seen, key=None, plan=None, precons=None):
             answer["notice"] = "The pod run was stopped; every game that finished is kept."
         elif result.get("remaining") and result.get("state") == "running" and job is None:
             answer["notice"] = "This saved pod run is incomplete; every game that finished is kept."
-    if job is not None:
-        snap = forge_runs.COORD_JOBS.snapshot(job)
+    if snap is not None:
         if snap["status"] in forge_runs.MATCHUP_WAITING:
             answer["status"] = snap["status"]
             answer["job"] = {**jobs.queue_work(snap), "done": snap["progress"]["done"],
-                             "total": snap["progress"]["total"], "status": snap["status"],
+                             "total": job.fn.games, "status": snap["status"],
                              "ahead": snap["ahead"], "seconds": snap["seconds"], "by": seen.name(job.fn.by),
-                             "may_stop": seen.can_stop(job)}
+                             **seen.stop_controls(job)}
         elif snap["status"] == jobs.ERROR:
             if snap["error"] == jobs.STOPPED:
-                answer["notice"] = "The pod run was stopped; every game that finished is kept."
+                if result is None:
+                    answer.update(status="stopped", notice="The pod run was stopped before any saved games were available.")
+                else:
+                    answer["notice"] = "The pod run was stopped; every game that finished is kept."
             else:
                 answer["error"] = FAILED if snap["error"] == forge_runs.MATCHUP_FAILED else snap["error"]
                 answer["status"] = "error"
+        elif snap["status"] == jobs.DONE and result is None:
+            answer.update(status="error", error="The saved pod results couldn't be read. Refresh to check them again.")
     return seen.mask(answer)
 
 
@@ -256,7 +284,7 @@ def pods_view(key=None, deck=None):
         guard.require_sees_deck(deck)
     forge = forge_runs._forge_module()
     pods, seen = _pods(forge), forge_runs._Seen()
-    answer = _answer(forge, pods, seen, _key(key) if key else None)
+    answer = _answer(pods, seen, _key(key) if key else None)
     if not deck:
         return answer
     deck_ids = set(inventory.deck_lineage(deck))
@@ -294,8 +322,8 @@ def plan_pods(body):
     pods, seen = _pods(forge), forge_runs._Seen()
     precons = _precons(data)
     entries, games = _entries(forge, selections, precons), _games(data.get("games"))
-    plan, _ = _plan(pods, entries, games)
-    return _answer(forge, pods, seen, plan["key"], plan, precons)
+    plan, eng = _plan(pods, entries, games)
+    return _answer(pods, seen, plan["key"], plan, precons, eng=eng)
 
 
 def run_pods(body):
@@ -312,31 +340,28 @@ def run_pods(body):
     plan, eng = _plan(pods, entries, games)
     if _key(data["expected_key"]) != plan["key"]:
         raise ApiError(409, CHANGED)
-    readiness = forge.status()
-    if not readiness.get("ready"):
-        raise ApiError(503, readiness.get("problem") or "Forge isn't ready to play games on the PC.")
     run = _PodJob(forge, pods, entries, games, plan, eng, profile)
     try:
         from . import run_recovery
         run_recovery.submit(forge, "pods", run, profile, data, "pods:" + run.key, rerun=True)
     except jobs.Busy as error:
         raise ApiError(503, forge_runs.MATCHUP_STOPPING if error.stopping else BUSY) from None
-    return _answer(forge, pods, seen, run.key, plan, precons)
+    return _answer(pods, seen, run.key, plan, precons, eng=eng)
 
 
 def stop_pods(body):
     data = _parse_body(body, MAX_BODY)
     profile = _writer(data)
-    _keys(data, ("profile", "key"))
+    _keys(data, ("profile", "key"), ("stop_handle",))
     key = _key(data["key"])
+    handle = forge_runs.request_stop_handle(data)
     forge, seen = forge_runs._forge_module(), forge_runs._Seen(profile)
     pods, job = _pods(forge), _job(key)
     if job is None:
         saved = _load(pods, key)
         if saved is None or not _visible(saved, seen):
             raise ApiError(404, MISSING)
-        return _answer(forge, pods, seen, key)
-    seen.require_stop(job, seen.coordinator(job), MISSING)
-    if forge_runs.COORD_JOBS.cancel(job.key, by=profile["name"]):
-        job.wait(forge_runs.STOP_WAIT)
-    return _answer(forge, pods, seen, key)
+    else:
+        seen.require_stop(job, seen.coordinator(job), MISSING)
+    forge_runs.stop_authorized_job(forge_runs.COORD_JOBS, job, profile, handle)
+    return _answer(pods, seen, key)

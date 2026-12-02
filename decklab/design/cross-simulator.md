@@ -14,6 +14,8 @@ Missing cards, failed imports, unsupported formats, engine errors, timeouts, tur
 
 On a deck, open **Analysis → Deck tests → Four-player and XMage tests** for Commander or **XMage cross-check** for a 60-card deck. Choose **Open simulator checks** and one visible saved opponent of the same format. The command line also accepts a bounded card swap. Freeze the baseline, optional changed list and opponent before queuing. The page requires both current saved-list fingerprints when starting. An updated list needs a fresh start. All engine work is local and begins after an explicit action.
 
+If Start cannot be confirmed, **Refresh check** looks for the selected pair. During an active run **Stop check** refers to the run shown when the confirmation opened. The result keeps completed games and shows unfinished games separately.
+
 The existing deck visibility, simulations mode and stop permissions apply. Every participant must still be visible when reading a job or saved receipt. A private deck is answered exactly like a missing deck, before engine readiness or detailed run errors. No inventory, kit or other private-derived information belongs in a receipt's web answer. A public deck does not grant the right to save a change to it.
 
 Cross-check results live under the gitignored `decklab/data/crosscheck/`, separate from Forge’s duel results, outside benchmark and card statistics. Reading or installing this feature does not rewrite existing results or database records.

@@ -1178,7 +1178,8 @@ decks, or choose the published precon lineup. The recorded target brackets
 must be at most one apart. **Check this pod** opens a review of the lists and game count and reveals **Start**.
 For 16, 32, 64 or 128 games, seats rotate between four-game batches.
 The simulations setting controls who can start a run. Progress and Stop are
-available while it plays.
+available while it plays. If Start cannot be confirmed, use **Refresh** to look
+for the reviewed pod before starting again.
 
 Each saved result shows the four decks' win shares and 95% Wilson ranges.
 Draws count in the denominator; clock stops do not, and their counts and failed

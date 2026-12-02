@@ -381,7 +381,7 @@ class AdaptiveRunTests(MatchupTestCase):
         self.assertEqual(running, [{"key": job.key, "kind": "variant", "title": "Test of a change to Gruul Test",
                                     "by": "User1", "done": 140, "total": 400,
                                     "link": "#/variant?test=" + "9" * 64, "status": "running",
-                                    "ahead": 0, "sides": None, "may_stop": True}])
+                                    "ahead": 0, "sides": None, "may_stop": True, "stop_handle": job.stop_handle}])
         self.assertEqual([r["key"] for r in api.deck_view(GRUUL_ID, "target")["matchups"]["running"]], [job.key])
         self.assertEqual(api.deck_view(ELF_TEST_ID, "target")["matchups"]["running"], [])
         # The pair's record, as a matchup page of that pair shows it (F's _job_for_key hands the job over).

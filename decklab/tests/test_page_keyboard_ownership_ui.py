@@ -367,10 +367,13 @@ class ViewerKeyboardOwnershipTests(unittest.TestCase):
             assert(event.defaultPrevented);
           }
           same(moves, [['step', 1], ['step', 1], ['step', -1], ['go', 0], ['go', 2]]);
-          // Reading-pane navigation remains the existing policy; it is not an editor.
-          const paragraph = el('p', {text: 'Read-only card rules'}); viewerDom.text.append(paragraph); viewerDom.text.focus();
-          const reading = viewerDom.dialog.fire('keydown', {key: 'Home', target: paragraph});
-          assert(reading.defaultPrevented); same(moves.at(-1), ['go', 0]);
+          // Home and End keep their native scrolling behaviour inside the reading panes.
+          for (const pane of [viewerDom.text, viewerDom.use]) {
+            const paragraph = el('p', {text: 'Read-only card details'}); pane.append(paragraph); pane.focus();
+            for (const key of ['Home', 'End']) blockedViewer({key}, paragraph, false, 'reading pane ' + key);
+            const reading = viewerDom.dialog.fire('keydown', {key: 'ArrowRight', target: paragraph});
+            assert(reading.defaultPrevented); same(moves.at(-1), ['step', 1]);
+          }
           main.focus(); const fallback = document.fire('keydown', {key: 'ArrowLeft', target: main, repeat: true});
           assert(fallback.defaultPrevented); same(moves.at(-1), ['step', -1]); unchangedPage();
         """)

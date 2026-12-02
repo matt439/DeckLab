@@ -253,9 +253,11 @@ class ForgeStopUiTests(unittest.TestCase):
           assert.equal(stop.getAttribute('aria-label'),'Stop the simulator check');stop.click();await flush();
           same(writes,[['/api/matchup/stop',{key}]]);
           const test='b'.repeat(64);
-          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck'}]);
+          const handle='stop:'+'c'.repeat(32);
+          noteRuns([{...run,hidden:false,key:'crosscheck:'+test,link:'#/deck?id=fixture&tab=analysis&part=crosscheck',
+            stop_handle:handle}]);
           button(details).click();await flush();
-          same(writes[1],['/api/crosscheck/stop',{test}]);
+          same(writes[1],['/api/crosscheck/stop',{test,stop_handle:handle}]);
         """)
 
     def test_stop_rechecks_rights_person_and_route_after_confirmation(self):

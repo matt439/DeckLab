@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review four-player pods and XMage cross-checks (2026-12-03)
+
+The Commander **Four-player and XMage tests** panel reopens at its saved address. Opening the panel leaves both tools idle until selected. Pod reviews check all four frozen lists and the remaining games before enabling **Start**. An uncertain start keeps the chosen setup and refreshes the exact reviewed pod. Polling shows the final checkpoint when a run finishes. A failed engine setup appears as a failed attempt, and a pod stopped before its first game can still be reviewed for a restart.
+
+The XMage comparison checks the chosen pair and its saved lists. After an uncertain start, **Refresh check** looks for that pair. **Stop check** stays tied to the same run while its progress updates. Each engine keeps its own completed games and failure reasons, including if readiness changes during play. An unavailable or unreadable receipt is reported without substituting the previous attempt. [Published precon pods](README.md#four-player-commander-pods) · [XMage comparison](design/cross-simulator.md)
+
+Strict-console Chromium passed 13 **forge-pods** and 18 **crosscheck** cases from the same source with complete cleanup. Both recovered a start through a read after one original write. The published-precon case checked the sources and time estimate, then stopped the run and confirmed its partial results. The Commander comparison reopened from the saved panel address, kept Stop active across a progress update, and showed separate scores. Simulator replies were intercepted in the browser, and the local engine code was verified with guarded fixtures. Receipts are `data/ui-review/20261202T195248Z-207aae07` and `data/ui-review/20261202T195248Z-75262776`. Household Safari and touch acceptance, the published-precon run on installed Forge, and the corrected installed XMage bridge remain open.
+
+The broad guarded run completed 2,025 tests with 37 skips. A stale coordinator fixture now checks the submission's Stop handle, and a stale card-viewer fixture now checks the existing Home and End behaviour in the reading panes. The successful Windows run preserved the inherited Git configuration for child processes when test cleanup would otherwise drop its empty values.
+
 ## Review selective sharing and Activity Undo (2026-12-03)
 
 **Who sees what** checks the active profile on its read, preview and save replies. A preview with unreadable records reports unavailable counts. The confirmation stays with the switch and closes on navigation or profile changes. **Check saved sharing** verifies the current setting after an unconfirmed save.

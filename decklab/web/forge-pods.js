@@ -19,10 +19,15 @@ function deckPodLink(data) {
     el("p", { class: "sub", text: "Forge tests this deck against three Commander opponents. Seats rotate between games." }));
   const { params } = parseHash();
   const key = params.get("part") === "pod" ? params.get("pod") : null;
-  const open = el("button", { type: "button", class: "btn", text: "Choose a pod", onclick: () => {
+  const open = el("button", { type: "button", class: "btn", text: "Choose a pod", onclick: async () => {
     if (!root.isConnected || open.hidden) return;
+    const screen = deckScreen, token = routeToken, profile = state.profile;
+    const from = document.activeElement === open ? open : null;
+    screen?.rememberTestPart?.("pod");
     open.hidden = true;
-    fpLoad(root, routeToken, key, { id: data.summary.id, version: data.version });
+    await fpLoad(root, token, key, { id: data.summary.id, version: data.version });
+    if (token === routeToken && profile === state.profile && root.isConnected && screen === deckScreen
+        && fpInAnalysis(screen)) fpMoveFocus(from, root.querySelector("#fp-choose-heading, .load-failed button"));
   } });
   root.append(open);
   if (params.get("part") === "pod") Promise.resolve().then(() => open.click());
@@ -30,14 +35,63 @@ function deckPodLink(data) {
 }
 
 function fpHere(ctx) {
-  return ctx.token === routeToken && ctx.profile === state.profile?.id && ctx.root.isConnected &&
+  return ctx.token === routeToken && ctx.profile === state.profile && ctx.root.isConnected &&
     (ctx.origin ? ctx.screen === deckScreen : ctx.address === location.hash);
+}
+
+function fpInAnalysis(screen) {
+  return screen?.view.tab === "analysis" && screen.tests?.open !== false && screen.advancedTests?.open !== false;
+}
+
+function fpMoveFocus(from, target) {
+  if (!from || !target || ![from, document.body].includes(document.activeElement)) return;
+  if (target.tagName !== "BUTTON") target.setAttribute("tabindex", "-1");
+  target.focus();
 }
 
 function fpChoiceKey(deck) { return `${deck.id}|${deck.version || "target"}`; }
 function fpPlaying(answer) { return ["queued", "running"].includes(answer?.status); }
 function fpSignature(ctx) { return JSON.stringify({ lineup: ctx.lineup, decks: fpSelected(ctx), games: ctx.games }); }
 function fpSelected(ctx) { return ctx.lineup ? ctx.selected.slice(0, 1) : ctx.selected; }
+
+function fpBusy(ctx) { return ctx.busy || ctx.reading; }
+
+function fpMatchingSides(sides, expected) {
+  return Array.isArray(sides) && sides.length === 4 && expected.length === 4 && sides.every((side, i) =>
+    side && fpChoiceKey(side) === fpChoiceKey(expected[i]) && typeof side.title === "string" && side.title
+    && FP_KEY.test(side.card_sha || "") && (!expected[i].card_sha || side.card_sha === expected[i].card_sha));
+}
+
+function fpReviewPlan(answer, body, sides) {
+  const plan = answer?.plan;
+  if (!FP_KEY.test(answer?.key || "") || (answer.lineup || "") !== (body.lineup || "")
+      || !fpMatchingSides(answer.sides, sides) || plan?.games !== body.games
+      || !Number.isInteger(plan.completed) || plan.completed < 0 || !Number.isInteger(plan.remaining)
+      || plan.remaining < 0 || plan.completed + plan.remaining !== body.games) {
+    throw new Error("The PC did not return a reviewed pod matching your choices. Refresh and check it again.");
+  }
+  return plan;
+}
+
+function fpReadAnswer(answer, key) {
+  if (answer?.key !== key || !Array.isArray(answer.sides) || answer.sides.length !== (key ? 4 : 0)) {
+    throw new Error("The PC did not return the requested pod. Try refreshing again.");
+  }
+  return answer;
+}
+
+function fpRunConfirmed(answer, attempt) {
+  if (answer?.key !== attempt.key || (answer.lineup || "") !== attempt.lineup || !fpMatchingSides(answer.sides, attempt.sides)) return false;
+  const saved = answer.result;
+  if (saved && (saved.key !== attempt.key || (saved.planned ?? saved.games) !== attempt.games
+      || !fpMatchingSides(saved.sides, attempt.sides))) return false;
+  if (fpPlaying(answer)) {
+    const job = answer.job;
+    return job?.total === attempt.games && Number.isInteger(job.done) && job.done >= 0 && job.done <= job.total;
+  }
+  return answer.status === "done" && !!saved || answer.status === "error" && (!!saved || !!answer.error)
+    || answer.status === "stopped" && answer.games === attempt.games;
+}
 
 function fpChosen(ctx) {
   return fpSelected(ctx).map(value => (ctx.answer?.choices || []).find(deck => fpChoiceKey(deck) === value));
@@ -75,24 +129,26 @@ function fpStartProblem(ctx) {
 }
 
 function fpControls(ctx) {
-  const problem = fpChoiceProblem(ctx);
-  ctx.check.disabled = !!ctx.busy || !!problem || fpPlaying(ctx.answer) || ctx.uncertain;
-  ctx.start.disabled = !!ctx.busy || !!fpStartProblem(ctx);
+  const problem = fpChoiceProblem(ctx), busy = fpBusy(ctx);
+  ctx.check.disabled = busy || !!problem || fpPlaying(ctx.answer) || ctx.uncertain;
+  ctx.start.disabled = busy || !!fpStartProblem(ctx);
   ctx.startActions.hidden = !ctx.plan;
   ctx.reason.textContent = ctx.plan || ctx.uncertain ? fpStartProblem(ctx) || "" : problem || "";
   ctx.reason.hidden = !ctx.reason.textContent;
   if (!ctx.savedDetail) {
-    ctx.selectedControls.forEach((control, i) => { control.disabled = !!ctx.busy || i === ctx.fixedSeat; });
-    ctx.lineupControl.disabled = !!ctx.busy;
-    ctx.gamesControl.disabled = !!ctx.busy;
+    ctx.selectedControls.forEach((control, i) => { control.disabled = busy || i === ctx.fixedSeat; });
+    ctx.lineupControl.disabled = busy;
+    ctx.gamesControl.disabled = busy;
   }
+  const stop = ctx.live?.querySelector('[data-refresh-key="fp-stop"]');
+  if (stop) stop.disabled = busy;
   if (!ctx.plan) clear(ctx.review);
 }
 
 function fpInvalidate(ctx) {
-  if (!fpHere(ctx) || ctx.busy) return;
+  if (!fpHere(ctx) || fpBusy(ctx)) return;
   ctx.plan = null;
-  clear(ctx.message);
+  if (!ctx.uncertain) clear(ctx.message);
   fpControls(ctx);
 }
 
@@ -154,17 +210,17 @@ function fpForm(ctx) {
   ctx.deckLabels = [];
   ctx.deckFields = [0, 1, 2, 3].map(selectDeck);
   ctx.gamesControl = el("select", { class: "fp-games", id: "fp-games", onchange: () => {
-    if (!fpHere(ctx) || ctx.busy) return;
+    if (!fpHere(ctx) || fpBusy(ctx)) return;
     ctx.games = Number(ctx.gamesControl.value);
     fpInvalidate(ctx);
   } }, FP_GAMES.map(games => el("option", { value: String(games), text: `${games} pod games` })));
   ctx.gamesControl.value = String(ctx.games);
   return el("section", { class: "box fp-chooser", "aria-labelledby": "fp-choose-heading" },
     el("h2", { id: "fp-choose-heading", text: "Choose the pod" }),
-    el("label", { class: "fp-field", for: "fp-lineup" }, "Lineup", ctx.lineupControl),
+    el("div", { class: "fp-field" }, el("label", { for: "fp-lineup", text: "Lineup" }), ctx.lineupControl),
     ctx.lineupHelp, ctx.lineupInfo,
     el("div", { class: "fp-choices" }, ctx.deckFields),
-    el("label", { class: "fp-field", for: "fp-games" }, "How many games?", ctx.gamesControl),
+    el("div", { class: "fp-field" }, el("label", { for: "fp-games", text: "How many games?" }), ctx.gamesControl),
     el("p", { class: "sub", text: "Four-player games can take considerably longer than a head-to-head test. The PC stays awake while they play." }),
     actions);
 }
@@ -186,10 +242,10 @@ async function showForgePods(params, token) {
 }
 
 async function fpLoad(root, token, key, origin, back = null, returnDeck = null) {
-  const ctx = { root, token, profile: state.profile?.id, address: location.hash, origin, back, returnDeck,
+  const ctx = { root, token, profile: state.profile, address: location.hash, origin, back, returnDeck,
     screen: origin ? deckScreen : null, fixedSeat: origin ? 0 : null, savedDetail: !!key && !origin,
-    key, answer: null, selected: [origin ? fpChoiceKey(origin) : "", "", "", ""], games: FP_GAMES[0],
-    selectedControls: [], lineup: "", plan: null, busy: false, uncertain: false, initialized: false, watcher: null,
+    key: key || null, answer: null, selected: [origin ? fpChoiceKey(origin) : "", "", "", ""], games: FP_GAMES[0],
+    selectedControls: [], lineup: "", plan: null, busy: false, reading: false, uncertain: false, initialized: false, watcher: null,
     choicesSignature: null, lineupsSignature: null };
   if (ctx.key && !FP_KEY.test(ctx.key)) {
     root.append(errorBox("This pod couldn't be opened", new ApiError(404, "That link is not a pod run's address."), null,
@@ -199,41 +255,57 @@ async function fpLoad(root, token, key, origin, back = null, returnDeck = null) 
   ctx.refresh = matchupRefreshStatus();
   ctx.content = el("div", { class: "fp-content" });
   root.append(ctx.refresh.node, ctx.content);
+  if (ctx.screen) ctx.screen.resumePod = () => {
+    if (!fpHere(ctx) || !fpInAnalysis(ctx.screen)) return;
+    if (ctx.key && ctx.screen.view.part === "pod") fpAddress(ctx, ctx.key);
+    ctx.watcher?.refresh();
+  };
   ctx.content.append(loadingBox("Loading four-player pods…"));
   await fpRead(ctx);
 }
 
-async function fpRead(ctx) {
-  if (!fpHere(ctx) || ctx.busy) return;
+async function fpRead(ctx, trigger = null) {
+  if (!fpHere(ctx) || fpBusy(ctx)) return;
+  const from = trigger === document.activeElement ? trigger : null;
+  ctx.reading = true;
+  if (ctx.initialized) fpControls(ctx);
+  if (trigger) trigger.disabled = true;
   ctx.watcher?.stop();
-  const requestedKey = ctx.uncertain && ctx.attemptedKey ? ctx.attemptedKey : ctx.key;
+  const attempt = ctx.uncertain ? ctx.attempt : null;
+  const current = () => fpHere(ctx);
+  let requestedKey = attempt?.key || ctx.key;
+  const read = key => api(fpUrl(ctx, key), { wakeHop: () => current() && (!ctx.origin || fpInAnalysis(ctx.screen)) });
   try {
     let answer;
     try {
-      answer = await api(fpUrl(ctx, requestedKey));
+      answer = fpReadAnswer(await read(requestedKey), requestedKey);
+      if (attempt && !fpRunConfirmed(answer, attempt)) throw new Error("The run is still unconfirmed on the PC.");
     } catch (error) {
       // After an unconfirmed Start, read that exact run first. A definite missing run permits
       // a fresh read of the chooser, without repeating a write or assuming it started.
-      if (!ctx.uncertain || error.status !== 404 || !fpHere(ctx)) throw error;
-      answer = await api(fpUrl(ctx, null));
+      if (!attempt || requestedKey === ctx.key || error.status !== 404 || !current()) throw error;
+      requestedKey = ctx.key;
+      answer = fpReadAnswer(await read(requestedKey), requestedKey);
     }
-    if (!fpHere(ctx) || ctx.busy) return;
+    if (!current()) return;
     ctx.uncertain = false;
+    ctx.attempt = null;
     ctx.privacyRefused = false;
-    if (requestedKey && answer.key === requestedKey) fpAddress(ctx, requestedKey);
-    clear(ctx.message || el("div"));
+    if (requestedKey && requestedKey !== ctx.key) fpAddress(ctx, requestedKey);
+    if (ctx.message) clear(ctx.message);
     fpAnswer(ctx, answer);
     fpWatch(ctx);
+    if (!ctx.origin || fpInAnalysis(ctx.screen)) {
+      fpMoveFocus(from, ctx.live.querySelector("h2") || ctx.result.querySelector("h2") || ctx.form.querySelector("h2"));
+    }
   } catch (error) {
-    if (!fpHere(ctx) || ctx.busy) return;
-    ctx.plan = null;
-    ctx.answer = null;
-    fpBack(ctx);
-    clear(ctx.content).append(loadFailed("Four-player pods", error, () => fpRead(ctx)));
-    ctx.initialized = false;
-    ctx.selectedControls = [];
-    ctx.choicesSignature = null;
-    ctx.lineupsSignature = null;
+    if (!current()) return;
+    if (attempt && ![403, 404].includes(error.status)) fpWriteFailure(ctx, error, { uncertain: true });
+    else fpReadFailure(ctx, error);
+    if (!ctx.origin || fpInAnalysis(ctx.screen)) fpMoveFocus(from, (ctx.initialized ? ctx.message : ctx.content).querySelector("button"));
+  } finally {
+    ctx.reading = false;
+    if (current() && ctx.initialized) fpControls(ctx);
   }
 }
 
@@ -241,7 +313,7 @@ function fpAddress(ctx, key) {
   ctx.key = key;
   if (ctx.origin) {
     const { path, params } = parseHash();
-    if (path !== "deck" || ctx.screen?.view.tab !== "analysis") return;
+    if (path !== "deck" || !fpInAnalysis(ctx.screen) || ctx.screen.view.part === "crosscheck") return;
     ctx.screen.view.part = "pod";
     params.set("part", "pod");
     params.set("pod", key);
@@ -255,17 +327,15 @@ function fpAddress(ctx, key) {
 function fpWatch(ctx) {
   ctx.watcher?.stop();
   if (ctx.privacyRefused) return;
+  const key = ctx.key;
   ctx.watcher = watchMatchupUpdates({ token: ctx.token, host: () => ctx.root, url: fpUrl(ctx),
     active: () => fpPlaying(ctx.answer), interval: 2000, embedded: !!ctx.origin, view: ctx.refresh,
-    onFresh: answer => { if (fpHere(ctx)) fpAnswer(ctx, answer); },
+    onFresh: answer => { if (fpHere(ctx)) fpAnswer(ctx, fpReadAnswer(answer, key)); },
     onLost: error => {
       if (!fpHere(ctx)) return;
       if ([403, 404].includes(error.status)) {
         ctx.watcher?.stop();
-        ctx.plan = null;
-        ctx.answer = null;
-        fpBack(ctx);
-        clear(ctx.content).append(loadFailed("This pod", error));
+        fpReadFailure(ctx, error);
       }
     } });
 }
@@ -286,7 +356,7 @@ function fpAnswer(ctx, answer) {
   fpBack(ctx);
   if (!ctx.initialized) {
     ctx.initialized = true;
-    const games = answer.result?.planned ?? answer.result?.games ?? answer.plan?.games ?? answer.job?.total ?? answer.default_games;
+    const games = answer.result?.planned ?? answer.result?.games ?? answer.games ?? answer.plan?.games ?? answer.job?.total ?? answer.default_games;
     if (FP_GAMES.includes(games)) ctx.games = games;
     ctx.form = fpForm(ctx);
     ctx.live = el("div", { class: "fp-live" });
@@ -348,7 +418,8 @@ function fpAnswer(ctx, answer) {
   if (ctx.savedDetail) {
     const saved = answer.result;
     const remaining = answer.plan?.remaining ?? saved?.remaining ?? (ctx.games - (saved?.completed ?? saved?.summary?.pods));
-    ctx.form.hidden = fpPlaying(answer) || !Number.isInteger(remaining) || remaining <= 0;
+    const canCheck = !saved && FP_GAMES.includes(answer.games) && ["stopped", "error"].includes(answer.status);
+    ctx.form.hidden = fpPlaying(answer) || (!canCheck && (!Number.isInteger(remaining) || remaining <= 0));
   }
   fpControls(ctx);
 }
@@ -371,34 +442,48 @@ function fpLineupDeck(deck) {
   return el("li", {}, deck.title, source ? [" · ", source] : null);
 }
 
-function fpWriteFailure(ctx, error, uncertain = false) {
+function fpReadFailure(ctx, error) {
+  ctx.plan = null;
+  ctx.answer = null;
+  ctx.initialized = false;
+  ctx.selectedControls = [];
+  ctx.choicesSignature = null;
+  ctx.lineupsSignature = null;
+  if ([403, 404].includes(error.status)) {
+    // Do not retain a no-longer-visible deck's title, options or reviewed result.
+    ctx.privacyRefused = true;
+    ctx.selected = ["", "", "", ""];
+    ctx.lineup = "";
+    ctx.attempt = null;
+    ctx.uncertain = false;
+  }
+  fpBack(ctx);
+  const failure = loadFailed("Four-player pods", error, () => fpRead(ctx, failure.querySelector("button")));
+  clear(ctx.content).append(failure);
+}
+
+function fpWriteFailure(ctx, error, { uncertain = false, stopping = false } = {}) {
   ctx.plan = null;
   ctx.uncertain = uncertain;
   if ([403, 404].includes(error.status)) {
-    // A selected public deck may have become private. A refusal cannot keep its old title,
-    // saved result or chooser options visible while another read is being considered.
-    ctx.privacyRefused = true;
     ctx.watcher?.stop();
-    ctx.answer = null;
-    fpBack(ctx);
-    ctx.initialized = false;
-    ctx.selected = ["", "", "", ""];
-    ctx.lineup = "";
-    ctx.selectedControls = [];
-    ctx.choicesSignature = null;
-    ctx.lineupsSignature = null;
-    clear(ctx.content).append(loadFailed("This pod", error, () => fpRead(ctx)));
+    fpReadFailure(ctx, error);
     return;
   }
+  const detail = uncertain ? "The PC did not confirm whether the run started. Refresh before starting again. Your choices are kept."
+    : stopping ? "Refresh to check the current run before trying to stop it again."
+    : "Your choices are kept. Check this pod again before starting.";
   clear(ctx.message).append(el("p", { class: "note note-crit", text: error.message || "The PC could not complete this request." }),
-    el("p", { class: "sub", text: uncertain ? "The PC did not confirm whether the run started. Refresh before doing anything else. Your choices are kept."
-      : "Your choices are kept. Check this pod again before starting." }),
-    el("button", { type: "button", class: "btn", text: "Refresh", onclick: () => fpRead(ctx) }));
+    el("p", { class: "sub", text: detail }),
+    el("button", { type: "button", class: "btn", text: "Refresh", onclick: (event) => fpRead(ctx, event.currentTarget) }));
 }
 
 async function fpCheck(ctx) {
-  if (!fpHere(ctx) || ctx.busy || fpChoiceProblem(ctx) || fpPlaying(ctx.answer) || ctx.uncertain) return;
+  if (!fpHere(ctx) || fpBusy(ctx) || fpChoiceProblem(ctx) || fpPlaying(ctx.answer) || ctx.uncertain) return;
   const signature = fpSignature(ctx), body = fpBody(ctx);
+  const expected = [...body.decks, ...(fpLineup(ctx)?.precons || [])];
+  const from = document.activeElement === ctx.check ? ctx.check : null;
+  ctx.screen?.rememberTestPart?.("pod");
   ctx.busy = true;
   ctx.watcher?.hold();
   clear(ctx.message).append(loadingBox("Checking this pod…", { small: true }));
@@ -406,23 +491,20 @@ async function fpCheck(ctx) {
   try {
     const answer = await apiWrite("/api/forge/pods/plan", body);
     if (!fpHere(ctx) || signature !== fpSignature(ctx)) return;
-    if (!FP_KEY.test(answer.key || "")) throw new Error("The PC did not return a reviewed pod. Refresh and check it again.");
+    const { completed, remaining, estimated_seconds: estimate } = fpReviewPlan(answer, body, expected);
     if (ctx.savedDetail && answer.key !== ctx.key) throw new Error(
       "The saved lists or Forge engine have changed. Open Deck analysis to choose a new pod.");
     fpAnswer(ctx, answer);
     if (signature !== fpSignature(ctx) || fpChoiceProblem(ctx)) {
       throw new Error("The available decks changed. Choose the pod and check it again.");
     }
-    const remaining = Number.isInteger(answer.plan?.remaining) ? answer.plan.remaining : ctx.games;
-    const completed = Number.isInteger(answer.plan?.completed) ? answer.plan.completed : Math.max(0, ctx.games - remaining);
-    ctx.plan = { key: answer.key, signature, remaining };
+    ctx.plan = { key: answer.key, signature, remaining, sides: answer.sides };
     clear(ctx.message);
     clear(ctx.review).append(el("h3", { text: remaining === 0 ? "This sample is complete" : "Ready to start" }),
-      el("ul", {}, (answer.sides || fpChosen(ctx)).map(fpLineupDeck)),
+      el("ul", {}, answer.sides.map(fpLineupDeck)),
       el("p", { text: remaining === 0 ? `All ${ctx.games} planned pod games are already saved. No new games are needed.`
         : completed > 0 ? `${completed} of ${ctx.games} planned pod games are already saved. Start resumes the ${remaining} remaining games, keeping completed games and rotating seats between batches.`
         : `${ctx.games} pod games, with seats rotated between batches. No games have started.` }));
-    const estimate = answer.plan?.estimated_seconds;
     if (remaining > 0 && fpFinite(estimate) && estimate > 0) {
       ctx.review.append(el("p", { class: "sub",
         text: `About ${durationWords(estimate)} for ${plural(remaining, "remaining game")} with one Forge worker. Timing varies.` }));
@@ -430,30 +512,48 @@ async function fpCheck(ctx) {
   } catch (error) {
     if (fpHere(ctx)) fpWriteFailure(ctx, error);
   } finally {
-    if (fpHere(ctx)) { ctx.busy = false; fpControls(ctx); ctx.watcher?.release(); }
+    if (fpHere(ctx)) {
+      ctx.busy = false;
+      if (ctx.initialized) fpControls(ctx);
+      ctx.watcher?.release();
+      if (!ctx.origin || fpInAnalysis(ctx.screen)) fpMoveFocus(from, ctx.initialized
+        ? ctx.review.querySelector("h3") || ctx.message.querySelector("button") : ctx.content.querySelector("button"));
+    }
   }
 }
 
 async function fpStart(ctx) {
-  if (!fpHere(ctx) || ctx.busy || fpStartProblem(ctx)) return;
+  if (!fpHere(ctx) || fpBusy(ctx) || fpStartProblem(ctx)) return;
   const body = { ...fpBody(ctx), expected_key: ctx.plan.key };
+  const from = document.activeElement === ctx.start ? ctx.start : null;
+  const attempt = { key: body.expected_key, lineup: body.lineup || "", games: body.games, sides: ctx.plan.sides };
+  ctx.screen?.rememberTestPart?.("pod");
   ctx.busy = true;
-  ctx.attemptedKey = body.expected_key;
+  ctx.attempt = attempt;
   ctx.watcher?.hold();
   clear(ctx.message).append(loadingBox("Starting this pod…", { small: true }));
   fpControls(ctx);
   try {
     const answer = await apiWrite("/api/forge/pods/run", body);
     if (!fpHere(ctx)) return;
+    if (!fpRunConfirmed(answer, attempt)) throw new Error("The PC did not confirm the requested pod run.");
     ctx.plan = null;
-    if (FP_KEY.test(answer.key || "")) fpAddress(ctx, answer.key);
+    ctx.attempt = null;
+    fpAddress(ctx, attempt.key);
     clear(ctx.message);
     fpAnswer(ctx, answer);
     if (typeof syncRunsPill === "function") syncRunsPill(true);
   } catch (error) {
-    if (fpHere(ctx)) fpWriteFailure(ctx, error, !error.status || error.status >= 500);
+    if (fpHere(ctx)) fpWriteFailure(ctx, error, { uncertain: !error.status || error.status >= 500 });
   } finally {
-    if (fpHere(ctx)) { ctx.busy = false; fpControls(ctx); fpWatch(ctx); }
+    if (fpHere(ctx)) {
+      ctx.busy = false;
+      if (ctx.initialized) fpControls(ctx);
+      fpWatch(ctx);
+      if (!ctx.origin || fpInAnalysis(ctx.screen)) fpMoveFocus(from, ctx.initialized
+        ? ctx.message.querySelector("button") || ctx.live.querySelector("h2") || ctx.result.querySelector("h2")
+        : ctx.content.querySelector("button"));
+    }
   }
 }
 
@@ -467,7 +567,7 @@ function fpLivePart(ctx, answer) {
     el("p", { text: waiting && job.ahead > 0 ? `${plural(job.ahead, "run")} ahead of this pod.`
       : `${thousands(done)} of ${thousands(total)} pod games completed.` }), bar.node);
   if (job.may_stop && answer.key) node.append(el("button", { type: "button", class: "btn btn-danger", text: "Stop",
-    onclick: () => fpStop(ctx, answer.key) }));
+    "data-refresh-key": "fp-stop", disabled: fpBusy(ctx), onclick: (event) => fpStop(ctx, answer.key, event.currentTarget) }));
   return node;
 }
 
@@ -483,25 +583,45 @@ function fpRunningPart(running, deck) {
           : `${thousands(run.done || 0)} of ${thousands(run.total || 0)} pod games completed` }))))));
 }
 
-async function fpStop(ctx, key) {
-  if (!fpHere(ctx) || ctx.busy || ctx.questionPending || !fpPlaying(ctx.answer) || !ctx.answer.job?.may_stop || ctx.answer.key !== key) return;
+async function fpStop(ctx, key, trigger) {
+  if (!fpHere(ctx) || fpBusy(ctx) || ctx.questionPending || !fpPlaying(ctx.answer) || !ctx.answer.job?.may_stop || ctx.answer.key !== key) return;
+  const original = ctx.answer.job, handle = original.stop_handle;
+  const from = document.activeElement === trigger ? trigger : null;
   ctx.questionPending = true;
   const question = await ask("Stop this pod run?", ["Every completed pod game is kept."],
     [{ value: "stop", text: "Stop it", kind: "danger" }, { value: "keep", text: "Keep playing", kind: "primary" }]);
   ctx.questionPending = false;
-  if (question !== "stop" || !fpHere(ctx) || ctx.busy || !fpPlaying(ctx.answer) || ctx.answer.key !== key || !ctx.answer.job?.may_stop) return;
+  if (!fpHere(ctx) || fpBusy(ctx)) return;
+  if (!ctx.origin || fpInAnalysis(ctx.screen)) {
+    fpMoveFocus(from, ctx.live.querySelector('[data-refresh-key="fp-stop"]') || ctx.result.querySelector("h2"));
+  }
+  if (question !== "stop") return;
+  const active = ctx.answer?.job;
+  if (!fpPlaying(ctx.answer) || ctx.answer.key !== key || (handle ? active?.stop_handle !== handle : active !== original)) {
+    toast("This pod run changed while you were confirming. Check its current progress before stopping.");
+    return;
+  }
+  if (!active?.may_stop) return;
   ctx.busy = true;
   ctx.watcher?.hold();
   fpControls(ctx);
   try {
-    const answer = await apiWrite("/api/forge/pods/stop", { key });
+    const answer = await apiWrite("/api/forge/pods/stop", { key, ...(handle ? { stop_handle: handle } : {}) });
     if (!fpHere(ctx)) return;
-    fpAnswer(ctx, answer);
+    fpAnswer(ctx, fpReadAnswer(answer, key));
+    clear(ctx.message);
     if (typeof syncRunsPill === "function") syncRunsPill(true);
   } catch (error) {
-    if (fpHere(ctx)) fpWriteFailure(ctx, error);
+    if (fpHere(ctx)) fpWriteFailure(ctx, error, { stopping: true });
   } finally {
-    if (fpHere(ctx)) { ctx.busy = false; fpControls(ctx); ctx.watcher?.release(); }
+    if (fpHere(ctx)) {
+      ctx.busy = false;
+      if (ctx.initialized) fpControls(ctx);
+      ctx.watcher?.release();
+      if (!ctx.origin || fpInAnalysis(ctx.screen)) fpMoveFocus(from, ctx.initialized
+        ? ctx.message.querySelector("button") || ctx.live.querySelector('[data-refresh-key="fp-stop"]') || ctx.result.querySelector("h2")
+        : ctx.content.querySelector("button"));
+    }
   }
 }
 

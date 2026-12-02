@@ -177,6 +177,70 @@ class DeckPageUiTests(unittest.TestCase):
           same(deckViewOf(new URLSearchParams('id=a&tab=stats')), {tab: 'analysis', filter: 'all'});
         """)
 
+    def test_the_optional_tests_location_survives_reopening_the_deck(self):
+        self.run_js(r"""
+          const page = makePage();
+          page.summary.id = 'commander/test'; page.summary.kind = 'commander';
+          gauntletSection = deckMatchupsPart = () => null;
+          variantTestsVisible = () => false;
+          let activations = 0;
+          deckPodLink = () => el('section', {id: 'sec-pod'},
+            el('button', {text: 'Choose a pod', onclick: () => { activations++; }}));
+          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
+          const draw = hash => { clear(main); location.hash = hash; drawDeck(page, deckViewOf(parseHash().params)); };
+          const part = () => parseHash().params.get('part');
+          const toggle = (node, open) => { node.open = open; node.fire('toggle'); };
+          draw(deckHref(page.summary.id) + '&tab=analysis');
+          const tests = main.querySelector('.deck-tests');
+          toggle(tests, true); assert.equal(part(), 'gauntlet');
+          toggle(main.querySelector('.deck-other-tests'), true);
+          assert.equal(part(), 'advanced');
+          assert.equal(activations, 0);
+          draw(location.hash);
+          const advanced = main.querySelector('.deck-other-tests');
+          assert(main.querySelector('.deck-tests').open);
+          assert(advanced.open);
+          assert.equal(activations, 0);
+          toggle(advanced, false); assert.equal(part(), 'gauntlet');
+          toggle(advanced, true); assert.equal(part(), 'advanced');
+          toggle(main.querySelector('.deck-tests'), false); assert.equal(part(), null);
+          toggle(main.querySelector('.deck-tests'), true); assert.equal(part(), 'advanced');
+        """)
+
+    def test_opening_a_specific_test_bookmark_keeps_its_key_until_its_part_closes(self):
+        self.run_js(r"""
+          const page = makePage();
+          page.summary.id = 'commander/test'; page.summary.kind = 'commander';
+          gauntletSection = deckMatchupsPart = () => null;
+          variantTestsVisible = () => false;
+          deckPodLink = () => el('section', {id: 'sec-pod'});
+          crosscheckSection = () => el('section', {id: 'sec-crosscheck'});
+          const key = 'a'.repeat(64);
+          for (const [part, field] of [['pod', 'pod'], ['crosscheck', 'check']]) {
+            clear(main);
+            location.hash = `${deckHref(page.summary.id)}&tab=analysis&part=${part}&${field}=${key}`;
+            drawDeck(page, deckViewOf(parseHash().params));
+            const tests = main.querySelector('.deck-tests');
+            const advanced = main.querySelector('.deck-other-tests');
+            assert(tests.open && advanced.open);
+            tests.fire('toggle'); advanced.fire('toggle');
+            assert.equal(parseHash().params.get('part'), part);
+            assert.equal(parseHash().params.get(field), key);
+            advanced.open = false; advanced.fire('toggle');
+            assert.equal(parseHash().params.get('part'), 'gauntlet');
+            assert.equal(parseHash().params.get(field), null);
+          }
+          // The next deck can have a different format even though the navigation keeps this part.
+          clear(main); deckPodLink = () => null;
+          page.summary.id = 'casual/test'; page.summary.kind = 'casual';
+          location.hash = `${deckHref(page.summary.id)}&part=pod&pod=${key}`;
+          drawDeck(page, deckViewOf(parseHash().params));
+          assert(main.querySelector('.deck-other-tests').open);
+          assert(main.querySelector('#sec-crosscheck'));
+          assert.equal(parseHash().params.get('part'), 'advanced');
+          assert.equal(parseHash().params.get('pod'), null);
+        """)
+
     def test_guide_destination_opens_cards_and_focuses_after_reading_restore(self):
         self.run_js("""
           for (const kind of ['casual', 'commander']) {

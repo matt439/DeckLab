@@ -80,6 +80,7 @@ def run(request_data, request_sha):
     # out of successful-game rates, alongside the game's own wall-clock timeout.
     if game.get("ai_to", 0):
         state, winner = "timeout", None
+    response["status"] = state
     response["games"].append({"arm": role, "number": request_data["game_number"],
                               "seed": request_data["seed"], "status": state, "winner": winner,
                               "starting_player": None if game.get("first") is None else

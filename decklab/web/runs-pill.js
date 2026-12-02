@@ -224,6 +224,7 @@ function runStop(run, named) {
 
 async function stopListedRun(run, button) {
   const profile = state.profile?.id, token = routeToken, key = run.key;
+  const handle = !run.hidden && run.stop_handle ? { stop_handle: run.stop_handle } : {};
   const here = () => state.profile?.id === profile && routeToken === token && button.isConnected &&
     ["queued", "running"].includes(run.status) && mayStopRuns(run);
   if (!profile || !here()) return;
@@ -232,8 +233,9 @@ async function stopListedRun(run, button) {
   if (answer !== "stop" || !here()) return;
   busy(button, "Stopping...");
   try {
-    if (!run.hidden && run.kind === "crosscheck") await apiWrite("/api/crosscheck/stop", {test: key.slice("crosscheck:".length)});
-    else await apiWrite("/api/matchup/stop", { key, ...(!run.hidden && run.stop_handle ? { stop_handle: run.stop_handle } : {}) });
+    if (!run.hidden && run.kind === "crosscheck") {
+      await apiWrite("/api/crosscheck/stop", { test: key.slice("crosscheck:".length), ...handle });
+    } else await apiWrite("/api/matchup/stop", { key, ...handle });
     if (!here()) return;
     if (typeof syncRunsPill === "function") syncRunsPill(true);
     matchupRefresh?.refresh();
