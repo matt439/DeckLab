@@ -38,6 +38,8 @@ def combined_view(decks=None):
 
     A counted list stays readable when box records need checking. Its estimates have
     counts_confirmed=False until the reservations support the physical stock count.
+    A single selected deck includes the readable planned list as checklist_cards, independent
+    of shortages and availability.
     """
     profile = guard.viewer()
     if not profile and not guard.script():
@@ -109,7 +111,7 @@ def _combined(ids, space=spaces.HOME):
     summaries = _summaries(ids, space)
     chosen = [_deck(s) for s in summaries]
     errors, merged, demand = [], {}, {}
-    for summary in summaries:
+    for summary, selected in zip(summaries, chosen):
         deck_id = summary["id"]
         problem = None
         if summary.get("error") or "target" not in summary.get("versions", []):
@@ -117,6 +119,9 @@ def _combined(ids, space=spaces.HOME):
         else:
             try:
                 sections = decks.load_deck(deck_id, "target")
+                if len(chosen) == 1:
+                    selected["checklist_cards"] = [{"name": line.name, "qty": line.quantity}
+                                                  for lines in sections.values() for line in lines]
                 unknown = {}
                 counts = pool._count_sections(sections, "decklist", unknown)
                 if unknown:

@@ -196,6 +196,8 @@ For a saved deck in your space, choose a card and quantity from the displayed li
 
 For example, enter Mind Stone twice. If you find one copy and decide to buy the other, mark one **Set aside** and the other **Buy**. The shop list will contain “1 Mind Stone”. These choices record your plan and leave your collection counts, decklists and purchase queue alone. If you saved a newer version on another device, **Reload saved checklist** loads that version so you can review it before editing again.
 
+If a save cannot be confirmed, choose **Check saved checklist** before trying again. The checklist uses the saved deck list for its picker even when Shopping cannot calculate availability, provided the deck list can be read.
+
 ### A deck's page
 
 **Cards** opens first. Use it to read the list and its notes, edit or import cards, see which copies are available and review the physical box. **Analysis** checks the displayed list even when your collection is empty. Older deck bookmarks still open the corresponding section.

@@ -32,6 +32,23 @@ def by_name(answer):
 
 
 class CombinedShortfallTests(_Combined, unittest.TestCase):
+    def test_single_deck_checklist_includes_the_saved_list_even_without_shortages_or_counts(self):
+        self.case.cards_csv("collection.csv", ("Elvish Mystic", "cmm", "648", "nonfoil", 1))
+        self.case.cards_csv("orders/incoming.csv")
+        self.case.deck("check", "Check the copies", "idea", "Deck\n1 Elvish Mystic\n3 Forest\n")
+        cards = [{"name": "Elvish Mystic", "qty": 1}, {"name": "Forest", "qty": 3}]
+
+        answer = self.combined("casual/check")
+        self.assertTrue(answer["ready"], answer)
+        self.assertEqual(answer["rows"], [])
+        self.assertEqual(answer["decks"][0]["checklist_cards"], cards)
+
+        with mock.patch.object(pool, "load_pool", side_effect=ValueError("The pool could not be read")):
+            answer = self.combined("casual/check")
+        self.assertFalse(answer["ready"], answer)
+        self.assertEqual(answer["rows"], [])
+        self.assertEqual(answer["decks"][0]["checklist_cards"], cards)
+
     def test_shared_pool_counts_selected_lists_once_and_never_uses_queued_copies_as_supply(self):
         before = self.backend.load()
         with mock.patch.object(inventory, "apply", side_effect=AssertionError("read only")), \

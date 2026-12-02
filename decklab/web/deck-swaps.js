@@ -73,7 +73,12 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
   const s = data.summary;
   const editable = canEditDeck(s);
   const canCheck = deckUpgradeChecklistOffered(data);
-  const sheet = openSheet({ title: `Substitutes for ${entry.name}`, side: true });
+  const screen = deckScreen, profile = state.profile, token = routeToken, hash = location.hash;
+  const here = () => screen?.data === data && deckScreen === screen && state.profile === profile
+    && routeToken === token && location.hash === hash;
+  const sheet = colOpenSheet(`Substitutes for ${entry.name}`, { side: true, onClose: name => {
+    if (name && here()) openDeckUpgradeChecklist(data, [name]);
+  } });
   sheet.dialog.classList.add("swap-sheet");
   add(sheet.body, [
     el("p", { class: "sub swap-head", text: `${plural(missing, "copy", "copies")} missing in ${section === "Deck" ? "the main deck" : "the sideboard"} · ${swapLooksFor(entry)}` }),
@@ -83,9 +88,8 @@ function openDeckSwapSheet(data, entry, section, printings, missing) {
       el("p", { class: "sub swap-note", text: c.note.text }),
       canCheck ? el("button", { type: "button", class: "btn btn-quiet", text: "Add one to checklist",
         "aria-label": `Add one copy of ${c.name} to the checklist`, onclick: event => {
-          if (!event.currentTarget.isConnected || sheet.closed || deckScreen?.data !== data) return;
-          sheet.close();
-          openDeckUpgradeChecklist(data, [c.name]);
+          if (!event.currentTarget.isConnected || sheet.closed || !here()) return;
+          sheet.close(c.name);
         } }) : null))),
     entry.more ? el("p", { class: "sub", text: `${plural(entry.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
   if (editable) {

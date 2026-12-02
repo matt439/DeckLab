@@ -34,12 +34,13 @@ function shopCloseQueueSheets(view = null) {
 }
 
 async function showShopping(token) {
+  const profile = state.profile;
   const home = ownSpace() === HOME_SPACE && seesHomeInventory(state.may);
-  const current = () => token === routeToken && parseHash().path === "shopping";
+  const current = () => state.profile === profile && token === routeToken && parseHash().path === "shopping";
   const manual = () => el("button", {type: "button", class: "btn", text: "Check copies at home…",
-    onclick: () => { if (current()) openUpgradeChecklist(current); }});
+    onclick: event => { if (current() && event.currentTarget.isConnected) openUpgradeChecklist(current); }});
   await load(home ? "/api/shopping" : "/api/shopping/combined", token,
-    data => drawShopping(home ? data : {shopping_decks: data.choices}, home),
+    data => { if (current()) drawShopping(home ? data : {shopping_decks: data.choices}, home); },
     {title: "Shopping couldn't be loaded", cardWaitAction: manual});
   const failure = current() && $("#main").querySelector(".box-crit");
   if (failure && !$("#main").querySelector(".shop-page")) failure.append(manual());

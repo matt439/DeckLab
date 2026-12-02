@@ -113,7 +113,7 @@ class DeckSwapsUiTests(unittest.TestCase):
           const previousApi = api;
           const linked = '/api/profiles/matt/deck-checklist?deck=casual%2Ftest';
           api = async path => path === linked
-            ? {revision: 1, title: '', rows: [{name: 'Forest', choice: 'set_aside'}]}
+            ? {profile: 'matt', deck: 'casual/test', revision: 1, title: '', rows: [{name: 'Forest', choice: 'set_aside'}]}
             : previousApi(path);
           apiWrite = async () => assert.fail('Choosing a stand-in must not save any lists');
           showMissing(makePage()); await settle();
@@ -126,6 +126,36 @@ class DeckSwapsUiTests(unittest.TestCase):
           assert(rows.textContent.includes('Shock'));
           same(rows.querySelectorAll('select').map(field => field.value), ['set_aside', 'check']);
           assert.equal(buttonText(checklist, 'Save checklist').disabled, false);
+        """)
+
+    def test_leaving_the_deck_closes_its_stand_in_checklist_entry_point(self):
+        self.run_js(r"""
+          showMissing(makePage()); await settle();
+          substitutes().click();
+          const standIns = document.body.querySelectorAll('dialog').pop();
+          const add = buttonText(standIns, 'Add one to checklist');
+          state.profile = {id: 'user1', space: 'home', name: 'User1'};
+          colCloseSheets(); // Called by route and profile changes.
+          assert(!standIns.isConnected);
+          add.click(); await settle();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+        """)
+
+    def test_stand_in_handoff_checks_the_page_again_after_native_close(self):
+        self.run_js(r"""
+          showMissing(makePage()); await settle();
+          substitutes().click();
+          const standIns = document.body.querySelectorAll('dialog').pop();
+          // Browsers dispatch close after closing the dialog, so a route can change first.
+          standIns.open = true;
+          standIns.close = () => { standIns.open = false; };
+          buttonText(standIns, 'Add one to checklist').click();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+          location.hash = '#/library';
+          routeToken++;
+          standIns.fire('close'); await settle();
+          assert(!calls.some(path => path.includes('deck-checklist')));
+          assert.equal(document.body.querySelectorAll('dialog').length, 0);
         """)
 
     def test_no_match_exclusions_and_retry_are_distinct(self):

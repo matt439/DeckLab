@@ -52,6 +52,21 @@ class ShoppingInteractionTests(unittest.TestCase):
           same(reads, ["/api/shopping", "/api/shopping"]);
         """)
 
+    def test_failed_shopping_read_still_opens_the_manual_checklist_for_the_same_profile(self):
+        self.run_js("""
+          api = async () => {throw new ApiError(503, "Shop unavailable", {reason:"database"});};
+          let opens = 0;
+          openUpgradeChecklist = (current, deck) => {assert(current());assert.equal(deck,undefined);opens++;};
+          await showShopping(routeToken);
+          const fallback=main.querySelectorAll("button").find(n=>n.textContent==="Check copies at home…");
+          assert(fallback);
+          fallback.click();
+          assert.equal(opens,1);
+          state.profile=state.profiles[1];
+          fallback.click();
+          assert.equal(opens,1);
+        """)
+
     def test_deliveries_are_titled_by_seller_and_topic_with_pictures_checks_and_receive(self):
         self.run_orders_js("""
           const card = name => ({name, type_line: "Creature", mana_cost: "", img: `/img/x/${name}/normal`,

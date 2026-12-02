@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review checklists for partially recorded collections (2026-12-03)
+
+Shopping uses the selected deck's readable Planned list for its checklist picker, including cards already covered by the collection. **Check copies at home** remains available when the buying calculation cannot count a list. A linked checklist follows the canonical deck through a rename and verifies the deck's identity with the stored checklist.
+
+Checklist saves check the profile, requested deck and revision. After an unconfirmed save, **Check saved checklist** checks the recorded choices and offers a retry when the original revision still matches. A newer checklist can be loaded explicitly. Standalone and linked lists remain private to the chosen profile. [Check copies at home](design/feature-inventory.md#check-copies-at-home)
+
+Strict-console Chromium passed **buying-list** with complete cleanup. The browser recovered a saved **Set aside** choice after one write, reopened the separate deck checklist, verified privacy between two home profiles, and used both standalone and deck-linked checklists while counting was unavailable. Guarded fixtures passed 745 tests with 110 skips. The focused store suite passed 15 tests against an isolated PostgreSQL 18 cluster, including eight database integration cases. The browser receipt is `data/ui-review/20261202T192736Z-d3caac6e`. The household trial during a physical deck change remains open. [Workflow 15](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review deck history, drafts and private wishlists (2026-12-03)
 
 **View saved list** verifies the deck and revision before showing the earlier printing, finish and quantity. History identifies redistribution between printings even when the combined quantity stays the same. Opening an earlier revision is one draft edit that Undo can reverse. A newer draft saved in another tab stays available when the replacement prompt is open.

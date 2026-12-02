@@ -24,10 +24,12 @@ function shopCombinedQuantityFocus(view) {
 }
 
 function shopCombinedChecklist(view, seed = []) {
+  if (!shopQueueActive(view)) return null;
   const {chosen, result} = shopCombinedState(view);
-  const single = chosen.length === 1 && view.data.shopping_decks?.find(deck => deck.id === chosen[0]);
-  const cards = (result?.rows || []).map(row => ({name: row.name, qty: row.need}));
-  const deck = single ? {summary: single, version: "target", sections: {cards}} : null;
+  const single = chosen.length === 1 && (result?.decks?.find(deck => deck.id === chosen[0])
+    || view.data.shopping_decks?.find(deck => deck.id === chosen[0]));
+  const {checklist_cards: cards = [], ...summary} = single || {};
+  const deck = single ? {summary, version: "target", sections: {cards}} : null;
   return openUpgradeChecklist(() => shopQueueActive(view), deck, seed);
 }
 
@@ -135,7 +137,7 @@ async function shopCombinedLoad(view, ids, focus = true) {
   redraw();
   if (focus) view.root.querySelector(".shop-combined-choose")?.focus();
   try {
-    const result = await api(`/api/shopping/combined?decks=${encodeURIComponent(ids.join(","))}`);
+    const result = await api(`/api/shopping/combined?decks=${encodeURIComponent(ids.join(","))}`, {wakeHop: false});
     if (combined.request !== request || !shopQueueActive(view)) return;
     combined.result = result;
     if (result.decks?.length === ids.length) combined.chosen = result.decks.map(deck => deck.id);

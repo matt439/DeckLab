@@ -81,7 +81,7 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
   return both;
 }
 
-async function checklist(page, profile, save) {
+async function checklist(review, page, profile, save) {
   const manualCheck = async () => {
     await page.locator('.shop-page .page-head-buttons').getByRole('button', {name: 'More', exact: true}).click();
     await page.getByRole('menuitem', {name: 'Check copies at home…'}).click();
@@ -100,8 +100,24 @@ async function checklist(page, profile, save) {
     assert.equal(await add.evaluate(node => node.open), false);
     await add.locator('summary').click();
     await sheet.getByLabel('Deck name (optional)').fill('Check my loose copy');
-    await request(page, '/api/profiles/' + profile + '/deck-checklist', 'POST', () =>
-      sheet.getByRole('button', {name: 'Save checklist'}).click());
+    await lines.getByRole('combobox').selectOption('set_aside');
+    const address = review.origin + '/api/profiles/' + profile + '/deck-checklist';
+    let writes = 0;
+    const countWrite = request => { if (request.url() === address && request.method() === 'POST') writes++; };
+    page.on('request', countWrite);
+    await page.route(address, async route => {
+      assert.equal(route.request().method(), 'POST');
+      const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+      assert(response.ok());
+      const saved = await response.json();
+      assert.deepEqual(saved.rows, [{name: CARD, choice: 'set_aside'}]);
+      await route.fulfill({response, json: {revision: saved.revision}});
+    }, {times: 1});
+    await sheet.getByRole('button', {name: 'Save checklist'}).click();
+    await sheet.getByRole('button', {name: 'Check saved checklist', exact: true}).press('Enter');
+    await sheet.getByText('Checklist saved', {exact: true}).waitFor();
+    page.off('request', countWrite);
+    assert.equal(writes, 1);
   } else {
     assert.equal(await sheet.getByLabel('Deck name (optional)').inputValue(), '');
     assert.equal(await lines.count(), 0);
@@ -111,15 +127,73 @@ async function checklist(page, profile, save) {
     await manualCheck();
     await sheet.getByText('Check my loose copy', {exact: true}).waitFor();
     assert.equal(await lines.count(), 1, 'Resuming must leave the selected seed at its saved quantity');
+    assert.equal(await lines.getByRole('combobox').inputValue(), 'set_aside');
     assert.equal(await add.evaluate(node => node.open), false);
     await lines.getByRole('combobox').selectOption('buy');
     await sheet.getByRole('button', {name: 'Copy buy list', exact: true}).click();
     await sheet.getByText('Buy list copied.', {exact: true}).waitFor();
+    assert.equal(await page.evaluate(() => window.fixtureCopy), '1 ' + CARD);
     assert.equal(await sheet.getByLabel('Buy list', {exact: true}).isVisible(), false);
     await request(page, '/api/profiles/' + profile + '/deck-checklist', 'POST', () =>
       sheet.getByRole('button', {name: 'Save checklist'}).click());
     await sheet.getByRole('button', {name: 'Close', exact: true}).last().click();
   }
+}
+
+async function linkedChecklist(review, page) {
+  const deck = ids('matt')[0];
+  await open(review, page, '#/deck?id=' + encodeURIComponent(deck));
+  const openLinked = async () => {
+    await page.getByRole('button', {name: 'More for this deck', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Check copies at home', exact: true}).click();
+  };
+  await openLinked();
+  const dialog = page.getByRole('dialog', {name: 'Check copies at home', exact: true});
+  const rows = dialog.getByRole('list', {name: 'Cards to check'}).getByRole('listitem');
+  const fromList = dialog.getByRole('group', {name: 'Add cards from this list'});
+  await fromList.waitFor();
+  assert.equal(await rows.count(), 0, 'A deck checklist must start independently of the general checklist');
+  await fromList.getByRole('combobox', {name: 'Card', exact: true}).selectOption(CARD);
+  await fromList.getByRole('button', {name: 'Add from list', exact: true}).press('Enter');
+  await rows.getByRole('combobox').selectOption('set_aside');
+  const reply = await request(page, '/api/profiles/matt/deck-checklist', 'POST', () =>
+    dialog.getByRole('button', {name: 'Save checklist', exact: true}).press('Enter'));
+  assert.deepEqual(reply.rows, [{name: CARD, choice: 'set_aside'}]);
+  await dialog.getByText('Checklist saved', {exact: true}).waitFor();
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
+  await openLinked();
+  assert.equal(await rows.getByRole('combobox').inputValue(), 'set_aside');
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
+}
+
+async function checklistWhenCountsFail(review, page) {
+  const intercept = () => page.route(url => url.origin === review.origin && url.pathname === '/api/shopping/combined'
+    && url.searchParams.has('decks'), async route => {
+    assert.equal(route.request().method(), 'GET');
+    const response = await route.fetch({maxRedirects: 0, maxRetries: 0});
+    assert(response.ok());
+    const plan = await response.json();
+    await route.fulfill({response, json: {...plan, ready: false, rows: [], errors: [{message: 'Fixture counts are unavailable.'}]}});
+  }, {times: 1});
+  await intercept();
+  await open(review, page, '#/shopping?decks=' + encodeURIComponent(ids('matt').join(',')));
+  const fallback = page.locator('[aria-labelledby="shop-combined"]').getByRole('button', {name: 'Check copies at home…', exact: true});
+  await fallback.press('Enter');
+  const dialog = page.getByRole('dialog', {name: 'Check copies at home', exact: true});
+  await dialog.getByText('Check my loose copy', {exact: true}).waitFor();
+  const rows = dialog.getByRole('list', {name: 'Cards to check'}).getByRole('listitem');
+  assert.equal(await rows.count(), 1);
+  assert.equal(await rows.getByRole('combobox').inputValue(), 'buy');
+  await page.screenshot({path: path.join(review.out, 'checklist-while-counts-unavailable.png'), animations: 'disabled'});
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
+  await intercept();
+  await open(review, page, '#/shopping?deck=' + encodeURIComponent(ids('matt')[0]));
+  await fallback.press('Enter');
+  await dialog.getByText('Add more copies', {exact: true}).click();
+  const fromList = dialog.getByRole('group', {name: 'Add cards from this list'});
+  await fromList.getByRole('option', {name: CARD + ' (1)', exact: true}).waitFor({state: 'attached'});
+  assert.equal(await rows.getByRole('combobox').inputValue(), 'set_aside');
+  await dialog.getByRole('button', {name: 'Close', exact: true}).last().click();
 }
 
 async function pack(review, page, profile, owned) {
@@ -257,7 +331,8 @@ run('buying-list', async review => {
   const home = await start('matt');
   try {
     result.home = (await inspectList(review, home.page, 'matt', 0)).totals;
-    await checklist(home.page, 'matt', true);
+    await checklist(review, home.page, 'matt', true);
+    result.recoveredChecklistSave = true;
     await moreBuying(home.page);
     await home.page.getByRole('button', {name: 'Review queue…'}).click();
     const queueRefresh = home.page.waitForResponse(response =>
@@ -282,6 +357,8 @@ run('buying-list', async review => {
     await placeOrder(review, home.page, FIRST, 1, true);
     result.ordered = (await inspectList(review, home.page, 'matt', 1)).totals;
     await pack(review, home.page, 'matt', 1);
+    await linkedChecklist(review, home.page);
+    result.independentDeckChecklist = true;
   } finally {
     await home.context.close();
   }
@@ -290,7 +367,7 @@ run('buying-list', async review => {
   const member = await start('user2');
   try {
     result.personal = (await inspectList(review, member.page, 'user2', 0)).totals;
-    await checklist(member.page, 'user2', false);
+    await checklist(review, member.page, 'user2', false);
     assert.equal(await member.page.getByRole('button', {name: 'Review queue…'}).count(), 0);
     assert.equal(await member.page.getByRole('link', {name: /Orders & deliveries/}).count(), 0);
   } finally {
@@ -298,6 +375,9 @@ run('buying-list', async review => {
   }
   const reader = await start('user1');
   try {
+    await open(review, reader.page, '#/shopping');
+    await checklist(review, reader.page, 'user1', false);
+    result.sameCollectionChecklistIsPrivate = true;
     await open(review, reader.page, '#/shopping?view=orders');
     const details = reader.page.locator(`a[href="#/receipt?order=${FIRST}"]`);
     await details.waitFor({state: 'attached'});
@@ -311,6 +391,8 @@ run('buying-list', async review => {
   }
   const {context, page} = await start('matt');
   try {
+    await checklistWhenCountsFail(review, page);
+    result.resumedDuringCountFailure = true;
     await receive(review, page, FIRST, false);
     await pack(review, page, 'matt', 2);
     result.received = (await inspectList(review, page, 'matt', 0, true)).totals;

@@ -2,7 +2,7 @@
 import json
 from unittest import mock
 
-from decklab.lib import access, cards, inventory, state
+from decklab.lib import access, cards, decks, inventory, state
 from decklab.lib.api import deck_checklist
 from decklab.lib.api.common import ApiError, MAX_EDIT_BODY
 from decklab.lib.state.upgrade_checklist import MissingSchema
@@ -10,6 +10,17 @@ from decklab.tests.test_api_permissions import PermissionTestCase
 
 
 class DeckChecklistTests(PermissionTestCase):
+    def test_alias_receipts_bind_the_requested_deck_and_keep_the_canonical_checklist(self):
+        alias, canonical = "casual/former-name", "casual/gruul-test"
+        rows = [{"name": "Mind Stone", "choice": "set_aside"}]
+        summary = decks.find_summary(canonical)
+        with access.viewing("matt"), mock.patch.object(decks, "find_summary", return_value=summary):
+            result = deck_checklist.save("matt", self.body("matt", expect=0, title="", rows=rows), alias)
+            self.assertEqual(result, {"profile": "matt", "deck": alias, "revision": 1, "title": "", "rows": rows})
+            self.assertEqual(deck_checklist.view("matt", alias), result)
+            self.assertEqual(deck_checklist.view("matt", canonical), {**result, "deck": canonical})
+            self.assertEqual(self.box.state.checklist("matt", deck_id=alias)["rows"], [])
+
     def test_linked_lists_are_private_to_each_profile_and_separate_by_deck(self):
         deck = "casual/gruul-test"
         rows = [{"name": "Mind Stone", "choice": "buy"}, {"name": "Mind Stone", "choice": "set_aside"}]
@@ -42,10 +53,10 @@ class DeckChecklistTests(PermissionTestCase):
                 mock.patch.object(inventory, "current", side_effect=AssertionError("unexpected inventory read")), \
                 mock.patch.object(cards, "resolve", side_effect=AssertionError("unexpected card lookup")):
             start = deck_checklist.view("user2")
-            self.assertEqual(start, {"revision": 0, "title": "", "rows": []})
+            self.assertEqual(start, {"profile": "user2", "deck": None, "revision": 0, "title": "", "rows": []})
             body = {"title": "Friday upgrades", "rows": rows, "expect": start["revision"]}
             saved = deck_checklist.save("user2", json.dumps(body))
-            self.assertEqual(saved, {"revision": 1, "title": body["title"], "rows": rows})
+            self.assertEqual(saved, {"profile": "user2", "deck": None, "revision": 1, "title": body["title"], "rows": rows})
             self.assertEqual(deck_checklist.view("user2"), saved)
             with self.assertRaises(ApiError) as stale:
                 deck_checklist.save("user2", json.dumps(dict(body, rows=[])))

@@ -77,13 +77,24 @@ def _scope(profile_id, deck_id):
     return (_STANDALONE, (pid,)) if deck_id is None else (_LINKED, (pid, deck_id))
 
 
-def _read(cur, spec, values):
+def _read(cur, spec, values, *, lock_deck=False):
     table, columns = spec
     if not cur.execute("select to_regclass(%s) is not null", (table,)).fetchone()[0]:
         raise MissingSchema("The deck checklist needs the database migration.")
-    where = " and ".join(f"{column} = %s" for column in columns)
-    row = cur.execute(f"select revision, title, rows from {table} where {where}", values).fetchone()
-    return {"revision": row[0], "title": row[1], "rows": row[2]} if row else empty()
+    if spec is _LINKED:
+        # Read membership and the private checklist together. A deck can move
+        # after the request resolves its alias and before this query starts.
+        lock = " for key share of d" if lock_deck else ""
+        row = cur.execute(
+            "select checklist.revision, checklist.title, checklist.rows "
+            "from public.deck d join public.profile p on p.space_id = d.space_id "
+            f"left join {table} checklist on checklist.profile_id = p.id and checklist.deck_id = d.id "
+            "where p.id = %s and d.id = %s" + lock, values).fetchone()
+        if row is None:
+            raise Conflict(DECK_CHANGED)
+    else:
+        row = cur.execute(f"select revision, title, rows from {table} where {columns[0]} = %s", values).fetchone()
+    return {"revision": row[0], "title": row[1], "rows": row[2]} if row and row[0] is not None else empty()
 
 
 def pg_get(store, profile_id, *, deck_id=None):
@@ -111,13 +122,7 @@ def pg_put(store, profile_id, title, rows, expect, *, deck_id=None):
         with c.transaction(), c.cursor() as cur:
             space_members.admit(cur, profile_ids=(values[0],))
             store._lock(cur, "upgrade-checklist:" + "\n".join(values))
-            before = _read(cur, spec, values)
-            if deck_id is not None:
-                found = cur.execute(
-                    "select 1 from public.deck d join public.profile p on p.space_id = d.space_id "
-                    "where p.id = %s and d.id = %s for key share of d", values).fetchone()
-                if found is None:
-                    raise Conflict(DECK_CHANGED)
+            before = _read(cur, spec, values, lock_deck=True)
             after = transition(before, title, rows, expect)
             if after is not before:
                 cur.execute(f"insert into {table} as checklist ({names}, revision, title, rows) "

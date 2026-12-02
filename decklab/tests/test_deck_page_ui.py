@@ -89,7 +89,7 @@ class DeckPageUiTests(unittest.TestCase):
           drawDeck(page, deckViewOf(parseHash().params));
           const path = '/api/profiles/matt/deck-checklist?deck=casual%2Ftest';
           const reads = [], writes = [];
-          let saved = {revision: 0, title: '', rows: []};
+          let saved = {profile: 'matt', deck: 'casual/test', revision: 0, title: '', rows: []};
           const previousApi = api;
           api = async requested => {
             if (requested !== path) return previousApi(requested);
@@ -98,9 +98,10 @@ class DeckPageUiTests(unittest.TestCase):
           };
           apiWrite = async (requested, body) => {
             assert.equal(requested, path);
+            assert.equal(body.profile, 'matt');
             assert.equal(body.expect, saved.revision);
             writes.push(structuredClone(body));
-            saved = {revision: saved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
+            saved = {...saved, revision: saved.revision + 1, title: body.title, rows: structuredClone(body.rows)};
             return structuredClone(saved);
           };
           const banner = main.querySelector('.deck-avail');

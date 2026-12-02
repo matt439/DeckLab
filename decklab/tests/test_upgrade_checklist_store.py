@@ -2,6 +2,7 @@
 import threading
 import unittest
 from concurrent.futures import ThreadPoolExecutor
+from unittest import mock
 
 from decklab.db import conn as db, migrate
 from decklab.lib.state import Conflict, Invalid, Unavailable
@@ -82,6 +83,25 @@ class MemoryChecklistTests(ChecklistContract, unittest.TestCase):
         self.assertEqual(self.store.checklist("user1"), first)
 
 
+class LinkedChecklistReadTests(unittest.TestCase):
+    def lookup(self, result):
+        cur = mock.MagicMock()
+        cur.__enter__.return_value = cur
+        cur.execute.return_value.fetchone.side_effect = [(True,), result]
+        conn = mock.Mock()
+        conn.cursor.return_value = cur
+        store = mock.Mock()
+        store._call.side_effect = lambda work: work(conn)
+        return upgrade_checklist.pg_get(store, "user1", deck_id=DECK)
+
+    def test_a_linked_deck_that_moved_before_the_read_is_not_an_empty_checklist(self):
+        with self.assertRaisesRegex(Conflict, "deck moved"):
+            self.lookup(None)
+
+    def test_an_existing_linked_deck_without_a_checklist_returns_the_initial_revision(self):
+        self.assertEqual(self.lookup((None, None, None)), upgrade_checklist.empty())
+
+
 class DatabaseChecklistTests(ChecklistContract, db_support.DbTestCase):
     def setUp(self):
         db_support.reset(self.dbname)
@@ -109,6 +129,8 @@ class DatabaseChecklistTests(ChecklistContract, db_support.DbTestCase):
 
     def test_rename_carries_the_list_delete_clears_it_and_other_spaces_cannot_write(self):
         with self.assertRaises(Conflict):
+            self.store.checklist("user2", deck_id=DECK)
+        with self.assertRaises(Conflict):
             self.store.checklist_put("user2", "Another space", [], 0, deck_id=DECK)
         saved = self.store.checklist_put("user1", "Working choice", [], 0, deck_id=DECK)
         with self.connect("owner") as c:
@@ -116,11 +138,14 @@ class DatabaseChecklistTests(ChecklistContract, db_support.DbTestCase):
                 cur.execute("update deck set id = %s, slug = %s where id = %s", (RENAMED, RENAMED.split("/")[1], DECK))
         self.assertEqual(self.store.checklist("user1", deck_id=RENAMED), saved)
         with self.assertRaises(Conflict):
+            self.store.checklist("user1", deck_id=DECK)
+        with self.assertRaises(Conflict):
             self.store.checklist_put("user1", "Stale after rename", [], saved["revision"], deck_id=DECK)
         with self.connect("owner") as c:
             with db.change("test", "test", "Delete deck fixture", conn=c) as (cur, _):
                 cur.execute("delete from deck where id = %s", (RENAMED,))
-        self.assertEqual(self.store.checklist("user1", deck_id=RENAMED), upgrade_checklist.empty())
+        with self.assertRaises(Conflict):
+            self.store.checklist("user1", deck_id=RENAMED)
         with self.assertRaises(Conflict):
             self.store.checklist_put("user1", "Stale after delete", [], 1, deck_id=RENAMED)
         self.assertTrue(self.store.reachable())

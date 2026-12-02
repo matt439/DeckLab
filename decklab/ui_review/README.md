@@ -109,6 +109,11 @@ and its unchecked remainder. The walkthrough checks the exact inventory rows,
 the pending copy and the saved revision of an unrelated older deck. The second
 home profile can inspect the delivery read-only.
 
+The same suite saves a per-copy decision and checks the saved checklist after
+withholding the acknowledgement. It reopens progress in a fresh browser context,
+checks a separate deck checklist, and exercises Shopping's direct fallback
+when availability cannot be calculated. A second home profile sees its own checklist.
+
 The `deck-evaluation` suite pastes a 100-card Commander list into an empty personal collection.
 Its Cards and Analysis tabs show the same list, rules, mana curve, roles and opening odds as
 the stocked home deck. The collector compares a proposed swap, keeps the draft, resumes it

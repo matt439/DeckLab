@@ -185,13 +185,14 @@ class ShoppingCombinedTests(unittest.TestCase):
     def test_personal_deep_link_reads_no_home_records_and_uses_own_checklist(self):
         self.scenario("""
           const mine = {id:"user2/casual/idea",title:"My deck",kind:"casual",space:"user2"};
+          const planned = [{name:"Opt",qty:3},{name:"Shock",qty:2},{name:"Forest",qty:5}];
           state.profile = {id:"user2",space:"user2",role:"member"};
           state.may = {orders:false,see_home_records:false,spaces:["user2"]};
           location.hash = "#/shopping?deck=" + encodeURIComponent(mine.id);
           const reads=[];
           api = async path => {
             reads.push(path);
-            return path.endsWith("/combined") ? {choices:[mine]} : {...result,decks:[mine],
+            return path.endsWith("/combined") ? {choices:[mine]} : {...result,decks:[{...mine,checklist_cards:planned}],
               warnings:["Check those boxes before buying."]};
           };
           await showShopping(routeToken); await flush();
@@ -204,12 +205,30 @@ class ShoppingCombinedTests(unittest.TestCase):
           openUpgradeChecklist = (current, deck, seed) => { assert(current()); checked={deck, seed}; };
           button("Check copies at home…").click();
           same(checked.deck.summary,mine);
-          same(checked.deck.sections.cards,[{name:"Opt",qty:3},{name:"Shock",qty:2}]);
+          same(checked.deck.sections.cards,planned);
           same(checked.seed,[]);
           button("Check selected copies…").click(); same(checked.seed,["Opt","Opt","Shock"]);
           button("Copy list").click(); await flush();
           const area = document.body.querySelector("textarea");
           assert.equal(area.value,"2 Opt\\n1 Shock"); assert(area.selected);
+        """)
+
+    def test_unavailable_counts_open_the_canonical_linked_checklist_from_its_saved_list(self):
+        self.scenario("""
+          const view=drawShopping(data);
+          const canonical = {id:"casual/renamed-a",title:"Renamed deck",kind:"casual"};
+          const planned = [{name:"Opt",qty:3},{name:"Forest",qty:5}];
+          api=async (path, options) => {
+            assert.equal(options?.wakeHop,false);
+            return {...result,ready:false,rows:[],decks:[{...canonical,checklist_cards:planned}]};
+          };
+          await shopCombinedLoad(view,[decks[0].id]);
+          let checked;
+          openUpgradeChecklist=(current,deck,seed)=>{assert(current());checked={deck,seed};};
+          main.querySelector(".shop-combined-check").click();
+          same(checked.deck.summary,canonical);
+          same(checked.deck.sections.cards,planned);
+          same(checked.seed,[]);
         """)
 
     def test_limit_only_applies_to_checklist_and_stale_copy_fallback_is_discarded(self):

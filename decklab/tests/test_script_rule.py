@@ -99,14 +99,16 @@ class HomeListenerTests(unittest.TestCase):
     def test_member_reopens_their_deck_checklist_without_a_deck_or_recorded_card(self):
         path = "/api/profiles/user2/deck-checklist"
         email = "user2@example.com"
-        self.assertEqual(self.remote_get(path, email), (200, {"revision": 0, "title": "", "rows": []}))
+        self.assertEqual(self.remote_get(path, email),
+                         (200, {"profile": "user2", "deck": None, "revision": 0, "title": "", "rows": []}))
         headers = {"Host": HOSTS[0], "Cf-Access-Jwt-Assertion": token(claims(email=email)), **WRITE}
         rows = [{"name": "Unknown printing", "choice": "check"}, {"name": "Unknown printing", "choice": "buy"}]
         form = {"expect": 0, "title": "A deck change", "rows": rows}
         status, saved = self.request(self.remote, "POST", path, json.dumps(form).encode(), headers)
         self.assertEqual(status, 200, saved)
         self.assertGreater(saved["revision"], 0)
-        self.assertEqual(saved, {"revision": saved["revision"], "title": form["title"], "rows": rows})
+        self.assertEqual(saved, {"profile": "user2", "deck": None, "revision": saved["revision"],
+                                 "title": form["title"], "rows": rows})
         self.assertEqual(self.remote_get(path, email), (200, saved))
         self.assertEqual(self.request(self.remote, "POST", path, json.dumps(dict(form, rows=[])).encode(), headers)[0], 409)
         # The login is an owner, but cannot submit an edit sent in another viewer's context.
@@ -134,9 +136,11 @@ class HomeListenerTests(unittest.TestCase):
         linked = standalone + "?deck=casual%2Fgruul-test"
         headers = {access.VIEWER_HEADER: "user1"}
         form = {"expect": 0, "title": "", "rows": [{"name": "Mind Stone", "choice": "buy"}]}
-        self.assertEqual(self.home_get(linked, headers), (200, {"revision": 0, "title": "", "rows": []}))
+        self.assertEqual(self.home_get(linked, headers),
+                         (200, {"profile": "user1", "deck": "casual/gruul-test", "revision": 0, "title": "", "rows": []}))
         status, saved = self.request(self.home, "POST", linked, json.dumps(form).encode(), {**WRITE, **headers})
         self.assertEqual(status, 200, saved)
+        self.assertEqual((saved["profile"], saved["deck"]), ("user1", "casual/gruul-test"))
         self.assertEqual(self.home_get(linked, headers), (200, saved))
         self.assertEqual(self.home_get(standalone, headers)[1]["rows"], [])
 
