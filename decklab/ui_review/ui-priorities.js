@@ -97,7 +97,9 @@ run('ui-priorities', async review => {
       assert((await dialog.innerText()).includes('Review and save the count.'));
       await capture('storage-check');
       await dialog.locator('[data-action=close]').click();
-      await page.getByRole('button',{name:'Storage setup',exact:true}).click();
+      assert.equal(await page.getByRole('button',{name:'Storage setup',exact:true}).count(),0);
+      await page.getByRole('button',{name:'Collection tools',exact:true}).click();
+      await page.getByRole('menuitem',{name:'Storage setup',exact:true}).click();
       dialog=page.locator('dialog[open]').last();
       await dialog.locator('.storage-name').fill('Synthetic renamed box');
       assert.equal(await dialog.locator('.storage-container > fieldset > legend').innerText(),'Synthetic renamed box');

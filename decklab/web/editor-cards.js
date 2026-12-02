@@ -223,8 +223,7 @@ function filterCount(ac) { return (ac.colors.size ? 1 : 0) + (ac.type ? 1 : 0) +
 /** True when the results come from the filters (or My collection, EDHREC ideas or Free only), with or without a name. */
 function browsing(ac) { return ac.mode === "collection" || ac.mode === "edhrec" || ac.mode === "wishlist" || ac.owned || filterCount(ac) > 0; }
 
-/** The search's filters on one row: My collection (a tick, not a second switch beside Add to's: every card
- * when it's off), Free only, then "Filters" (colours, type and mana value, folded away until opened). */
+/** Keep the collection and copy filters beside search. Other source lists open separately. */
 function drawSearchControls(ac) {
   const mine = ac.sees ? el("label", { class: "choice ac-mine", title: "Find copies available for this deck in the recorded collection or on the way" },
     el("input", { type: "checkbox", checked: ac.mode === "collection" || null, onchange: (e) => {
@@ -253,10 +252,14 @@ function drawSearchControls(ac) {
       const again = ac.filters.querySelector(".ac-filter-toggle");
       if (again) again.focus();
     } }, n ? `Filters · ${n}` : "Filters", el("span", { class: "caret", "aria-hidden": "true" }));
+  const ideas = editorEdhrecToggle(ac), wishlist = editorWishlistToggle(ac);
+  const openSources = ac.filters.querySelector(".ac-sources")?.getAttribute("open") != null;
+  const source = ac.mode === "edhrec" ? "EDHREC ideas" : ac.mode === "wishlist" ? "My wishlist" : null;
+  const sources = ideas || wishlist ? el("details", { class: "ac-sources", open: openSources },
+    el("summary", { text: source ? `Source: ${source}` : "Other card sources" }),
+    el("div", { class: "ac-source-options" }, ideas, wishlist)) : null;
   add(clear(ac.filters), [
     mine,
-    editorEdhrecToggle(ac),
-    editorWishlistToggle(ac),
     ac.sees && ac.mode === "search" ? el("label", { class: "choice ac-owned",
       title: "Only cards with a copy free for this deck: owned or on the way, and not held by another built deck" },
     el("input", { type: "checkbox", checked: ac.owned || null,
@@ -264,7 +267,8 @@ function drawSearchControls(ac) {
     toggle,
     el("div", { class: "ac-filter-more", id: "ac-filter-more", hidden: !ac.filtersOpen || null },
       el("div", { class: "ac-colours", role: "group", "aria-label": "Colours the cards fit" }, colourButtons),
-      type, mv)]);
+      type, mv),
+    sources]);
   if (ac.mode !== "edhrec" && ac.mode !== "wishlist") drawEditorEdhrecNote(ac);
 }
 

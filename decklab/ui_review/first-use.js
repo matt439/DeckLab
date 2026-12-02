@@ -29,14 +29,24 @@ run('first-use', async review => {
           await glossary.locator('summary').click();
           assert((await page.locator('#main').innerText()).includes('Purchase list'));
         } else {
-          const start = page.getByRole('button',{name:'Add cards',exact:true});
+          const start = page.getByRole('button',{name:'Add a card',exact:true});
           await start.waitFor();
           assert.equal(await start.count(),1);
           assert.equal(await page.getByRole('navigation',{name:'Collection view'}).count(),0);
           assert.equal(await page.getByRole('button',{name:'Filter cards'}).count(),0);
-          const methods = ['Enter one','Scan','Import a list','Add a precon'];
+          const methods = ['Scan','Import a list','Add a precon'];
           for(const name of methods) assert.equal(await page.getByRole('button',{name,exact:true}).count(),0);
-          if(mode!=='empty') await start.click();
+          const openBatch = async () => {
+            await page.getByRole('button',{name:'Collection tools',exact:true}).click();
+            await page.getByRole('menuitem',{name:'Scan or import…',exact:true}).click();
+          };
+          if(mode==='empty') {
+            await start.click();
+            const sheet = page.locator('dialog[open]').last();
+            await sheet.getByLabel('Card name',{exact:true}).waitFor();
+            for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),0);
+            await sheet.locator('[data-action=cancel]').click();
+          } else await openBatch();
           if(mode==='pile') {
             let sheet=page.locator('dialog[open]').last();
             for(const name of methods) assert.equal(await sheet.getByRole('button',{name,exact:true}).count(),1);
@@ -100,7 +110,7 @@ run('first-use', async review => {
             }
             await sheet.getByRole('button',{name:'Cancel',exact:true}).click();
             await sheet.getByRole('button',{name:'Discard batch',exact:true}).click();
-            await start.click();
+            await openBatch();
             await page.locator('dialog[open]').last().locator('[data-action=cancel]').click();
             assert.equal(await page.locator('dialog[open]').count(),0);
           }

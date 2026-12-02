@@ -30,7 +30,8 @@ function openDeckExportSheet(data) {
         button("Copy with categories", trigger => copyDeck(data, { categories: true }, trigger)),
         button("Print play sheet", () => printDeck(data)),
         button("Download play sheet", () => downloadPlaySheet(data)),
-        offersProxies(data) ? button("Print missing-card proxies", () => printProxies(data, current)) : null))]);
+        offersProxies(data) ? button("Print missing-card proxies", () => printProxies(data, current)) : null,
+        offersBoxLabel(data) ? button("Print box label", () => printBoxLabel(data, current)) : null))]);
   return sheet;
 }
 

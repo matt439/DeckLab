@@ -335,20 +335,22 @@ function colHead(cv, query) {
   const pack = canAdd && canPackCollection(cv.space)
     ? el("a", { class: "btn", href: "#/assembly", text: routeH1("assembly") }) : null;
   const canExplore = !cv.editable && cv.data.space === cv.space && seesInventory(cv.space);
-  const action = (text, open) => el("button", { type: "button", class: "btn btn-primary col-mutate", text,
-    "data-focus": "add", "aria-haspopup": "dialog", onclick: event => {
-      if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
-    } });
-  const primary = canAdd ? action(cv.kind === "map" ? "Storage setup" : "Add cards",
-    cv.kind === "map" ? openStorageSetup : openCollectionAddSheet) : null;
+  const edit = open => event => {
+    if (event.currentTarget.isConnected && colActive(cv) && !cv.busy) open(cv);
+  };
+  const primary = canAdd && cv.kind !== "map"
+    ? el("button", { type: "button", class: "btn btn-primary col-mutate", text: "Add a card",
+      "data-focus": "add", "aria-haspopup": "dialog", onclick: edit(openCollectionSheet) }) : null;
   const explore = open => event => {
     if (event.currentTarget.isConnected && colActive(cv) && seesInventory(cv.space)) open(cv);
   };
-  const destinations = [
-    canAdd && cv.kind !== "map" ? { label: "Storage map", href: colHash(cv.space, "map") } : null,
-    seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
+  const physicalTools = [
+    canAdd ? (cv.kind === "map" ? { label: "Storage setup", onclick: edit(openStorageSetup) }
+      : { label: "Storage map", href: colHash(cv.space, "map") }) : null,
     cv.space === ownSpace() && mayDo("see_accessories")
       ? { label: routeH1("accessories"), href: "#/accessories" } : null,
+    canAdd && cv.kind !== "map" ? { label: "Scan or import…", onclick: edit(openCollectionAddSheet) } : null,
+    seesInventory(cv.space) ? { label: routeH1("tokens"), href: tokHash(cv.space) } : null,
   ].filter(Boolean);
   const exploreItems = canExplore && cv.kind !== "map" ? [
     { label: "Find commanders…", onclick: explore(openCommanderCandidates) },
@@ -359,8 +361,8 @@ function colHead(cv, query) {
     typeof memberOwnSpace === "function" && memberOwnSpace() && cv.space === ownSpace()
       ? { label: "Download my space (zip)", onclick: () => openCollectionDownload(cv) } : null,
   ];
-  const tools = [...exploreItems, exploreItems.length && destinations.length ? "sep" : null, ...destinations,
-    (exploreItems.length || destinations.length) && downloads.length ? "sep" : null, ...downloads];
+  const tools = [...physicalTools, physicalTools.length && exploreItems.length ? "sep" : null, ...exploreItems,
+    (physicalTools.length || exploreItems.length) && downloads.length ? "sep" : null, ...downloads];
   const manage = cv.unsupported || !tools.some(Boolean) ? null
     : menuButton(canExplore && cv.kind !== "map" ? "Explore collection" : "Collection tools", tools, { buttonClass: "btn btn-quiet" });
   return [

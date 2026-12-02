@@ -8,8 +8,8 @@ P1 (design/visual-design.md 4.1-4.6, E11-S30 slice 8): under 1000 px the tiles a
 with the pips over it, a status pill only for Building and Idea, and a single availability result;
 two across from 600 px). From 1000 px (LIB_LAB_QUERY) the lab: each deck a 54 px row under Built, Building
 and Ideas headings in a list pane, and the selected deck's overview in a detail pane beside it (libDetail). A
-click selects a row (kept in the address as ?deck=), Enter or Open deck opens it, and J and K move the
-selection. Products stay tiles in both.
+row opens the deck. Its Preview button selects the overview (kept in the address as ?deck=), and J and K
+move the selection. Products stay tiles in both.
 
 Decks are grouped by whose they are: the home decks first, then each person's (their own space, lib/spaces.py),
 by name, in a part that folds away; within each, Commander then 60-card (kind "casual"). Products (sealed decks, read only)
@@ -208,13 +208,13 @@ function drawLibrary(data, filters) {
     syncControls();
   };
   // The lab's selection: kept in the address, so "← Decks" comes back to it; the rows and the detail pane follow.
-  view.select = (id, focus = false) => {
+  view.select = (id, focus) => {
     if (!results.isConnected || filters.deck === id) return;
     filters.deck = id;
     syncAddress();
     refresh();
     if (focus) {
-      const row = Array.from(results.querySelectorAll(".deck-row")).find((r) => r.getAttribute("data-id") === id);
+      const row = Array.from(results.querySelectorAll(focus)).find((r) => r.getAttribute("data-id") === id);
       if (row) row.focus();
     }
   };
@@ -291,21 +291,18 @@ function drawLibrary(data, filters) {
   const space = ownSpace();
   const canDiscover = () => state.profile && seesInventory(space) && createTargets().some(target => target.space === space);
   const more = [];
+  if (data.decks.filter(d => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
+  if (state.profile) more.push({ label: "Find and buy cards", href: "#/shopping" });
   if (canDiscover()) more.push({ label: "Find a deck to build…", onclick: () => {
     const here = () => view.current() && canDiscover();
     if (here()) libDiscoverDeck(space, here);
   } });
-  if (data.decks.filter(d => !d.error).length > 1) more.push({ label: "Compare two decks…", onclick: () => openCompareFirst(data.decks) });
+  if (state.profile) more.push({ label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
   if (pickable) more.push({ label: "Choose deck pictures", onclick: () => {
     view.picking = true; picking.hidden = false; refresh();
     const first = results.querySelector(".lib-pick");
     if (first) first.focus();
   } });
-  if (state.profile) {
-    if (more.length) more.push("sep");
-    more.push({ label: "Find and buy cards", href: "#/shopping" },
-      { label: "Check copies at home", onclick: () => openUpgradeChecklist(view.current) });
-  }
   // New deck is the page's one primary action for whoever may make a deck (on a phone it opens in the Quick
   // edit); without it, More ("⋯") sits at the end of the filter row instead of on a row of its own under the title.
   const primary = createTargets().length
@@ -317,13 +314,13 @@ function drawLibrary(data, filters) {
   add(main, [
     ...pageHead({ title: routeH1("library"), primary, more: rowMore ? [] : more }),
     warningsBox(data.warnings, "Warnings"),
-    libOfficialPanel(data),           // library-official.js: Game Changer and ban changes (E9-S36)
     titleSearch,
     el("div", { class: "lib-filters", role: "group", "aria-label": "Filter the decks" },
       otherCollections ? el("div", { class: "segmented", role: "group", "aria-label": "Collections" }, mine, all) : null,
       el("div", { class: "lib-selects lib-quick-filters" }, selects),
       el("div", { class: "lib-row-end" + (rowMore ? " has-more" : "") }, filterButton, rowMore),
       moreFilters),
+    libOfficialPanel(data),
     picking,
     results]);
   syncControls();
@@ -528,7 +525,10 @@ function statusRows(decks, ctx) {
     words ? el("p", { class: `lib-status-head lib-status-${status}` }, words,
       el("span", { class: "lib-status-count", text: String(group.length) })) : null,
     el("ul", { class: "deck-rows", "aria-label": words || "Other decks" },
-      sortDecks(group, ctx.sort).map((d) => el("li", {}, deckRow(d, ctx))))));
+      sortDecks(group, ctx.sort).map((d) => el("li", { class: ctx.picking ? null : "lib-deck-row" }, deckRow(d, ctx),
+        ctx.picking ? null : el("button", { type: "button", class: "btn btn-quiet btn-inline lib-preview", text: "Preview",
+          "data-id": d.id, "aria-label": `Preview ${d.title}`, "aria-controls": "lib-selected-deck",
+          onclick: () => ctx.select(d.id, ".lib-preview") }))))));
 }
 
 /** A person's decks: a part that folds away (remembered on this device), named for them. */
@@ -834,9 +834,7 @@ function deckArtThumb(d, colours = libColours(d), cls = "deck-row-art") {
   return thumb;
 }
 
-/** A deck's row in the lab (4.2): a 56 x 38 art thumbnail with a 3 px stripe under it, the title with 16 px
- * pips and the meta line, and the owned bar with mono words. It's a link to the deck page: a click selects it
- * (the detail pane shows it), Enter (a click with no pointer) or a click with a modifier opens it. */
+/** The row is a direct link. Preview, including when the user navigates with J or K, is a separate action. */
 function deckRow(d, ctx) {
   const colours = libColours(d);
   const thumb = deckArtThumb(d, colours);
@@ -855,12 +853,7 @@ function deckRow(d, ctx) {
   if (ctx.picking) return libPickButton(d, d.title, body, "deck-row", ctx);
   const selected = ctx.selected === d.id;
   return el("a", { class: "deck-row", href: deckHref(d.id),
-    "data-id": d.id, "aria-current": selected ? "true" : null,
-    onclick: (event) => {
-      if (event.detail === 0 || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      ctx.select(d.id);
-    } }, body);
+    "data-id": d.id, "aria-current": selected ? "true" : null }, body);
 }
 
 /** The lab's detail pane (5, Library): the selected deck's overview, with its art, colours, status,
@@ -876,7 +869,7 @@ function libDetail(d, ctx) {
     href: `${open}&tab=cards&filter=${ready.filter}`, text: ready.filter === "missing" ? "Missing cards" : "Incoming cards" }) : null;
   const edit = canEditDeck(d) && !d.error ? el("a", { class: "btn", href: editHref(d.id), text: "Edit cards" }) : null;
   const glance = libGlance(d);                                  // library-glance.js
-  return el("section", { class: "lib-detail", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
+  return el("section", { class: "lib-detail", id: "lib-selected-deck", "aria-label": `Selected deck: ${d.title}`, "data-id": d.id },
     el("div", { class: "lib-detail-card" },
       colours ? colours.stripe() : null,
       deckCover(d, colours, true),
@@ -940,7 +933,7 @@ function libKeys(results, view) {
     const at = rows.findIndex((r) => r.getAttribute("aria-current") === "true");
     const next = rows[Math.max(0, Math.min(rows.length - 1, at + (key === "j" ? 1 : -1)))];
     event.preventDefault();
-    view.select(next.getAttribute("data-id"), true);
+    view.select(next.getAttribute("data-id"), ".deck-row");
   };
   document.addEventListener("keydown", keys);
 }

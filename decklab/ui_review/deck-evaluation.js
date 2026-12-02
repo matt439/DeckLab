@@ -113,8 +113,7 @@ async function addPersonalCopy(review, page, context, before) {
   const banner = page.locator('.deck-avail');
   assert((await banner.innerText()).includes(before.owned.totals.missing + ' missing from recorded copies'));
   await open(review, page, '#/collection?space=user2');
-  await page.getByRole('button', {name: 'Add cards', exact: true}).click();
-  await page.getByRole('button', {name: 'Enter one', exact: true}).click();
+  await page.getByRole('button', {name: 'Add a card', exact: true}).click();
   const sheet = page.locator('dialog[open]');
   await sheet.getByLabel('Card name', {exact: true}).fill('Harmonize');
   await sheet.getByRole('button', {name: 'Find its printings'}).click();
@@ -178,8 +177,7 @@ async function collectionAndVisits(review, page, space) {
   const menu = page.getByRole('menu');
   await menu.getByRole('menuitem', {name:'Download collection (CSV)', exact:true}).waitFor();
   assert.equal(await menu.getByRole('menuitem', {name:/trade|loan/i}).count(), 0);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', {name:'Add cards', exact:true}).click();
+  await menu.getByRole('menuitem', {name:'Scan or import…', exact:true}).click();
   await page.getByRole('button', {name:'Scan', exact:true}).click();
   await page.getByRole('dialog').getByRole('button', {name:'Find its printings'}).waitFor();
   await page.getByRole('button', {name:'Cancel', exact:true}).click();
@@ -411,6 +409,7 @@ run('deck-evaluation', async review => {
     ({context, page} = await session('matt'));
     await open(review, page, '#/deck?id=' + HOME);
     await page.getByRole('link', {name: 'Edit cards', exact: true}).click();
+    await page.getByText('A draft kept for later', {exact: true}).click();
     await page.getByRole('button', {name: 'Resume draft', exact: true}).click();
     await page.getByRole('heading', {name: 'You picked up the draft kept for later'}).waitFor();
     assert.deepEqual(await compare(page, {keepIdea:true}), report.proposed);

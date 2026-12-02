@@ -59,25 +59,28 @@ class FirstUseUiTests(unittest.TestCase):
           state.may={admin:true,see_accessories:true};assert(!mayDo('accessories'));
         """)
 
-    def test_empty_collection_has_one_entry_and_four_reviewed_methods(self):
+    def test_empty_collection_adds_one_directly_and_groups_batch_methods(self):
         self.run_js("""
           as('matt',MAY.admin);
+          const calls=[];openImportSheet=()=>calls.push('import');openPreconSheet=()=>calls.push('precon');
+          openScanSheet=()=>calls.push('scan');openCollectionSheet=()=>calls.push('one');
           const data={space:'home',cards:[],total:0,editable:true};
           const cv=drawCollection(data,new URLSearchParams(),'home');
           assert(!cv.results.querySelector('button'));
           assert(cv.filters.hidden); assert(cv.views.hidden);
-          const add=button(main,'Add cards'); assert(add);
-          const calls=[];openImportSheet=()=>calls.push('import');openPreconSheet=()=>calls.push('precon');
-          openScanSheet=()=>calls.push('scan');openCollectionSheet=()=>calls.push('one');
-          for(const label of ['Enter one','Scan','Import a list','Add a precon']) {
-            assert(!button(main,label)); add.click(); button(openDialog(),label).click();
+          const add=button(main,'Add a card'); assert(add);
+          add.click(); same(calls,['one']); assert(!openDialog());
+          const batch=()=>{button(main,'Collection tools').click(); button(main,'Scan or import…').click();};
+          for(const label of ['Scan','Import a list','Add a precon']) {
+            assert(!button(main,label)); batch(); button(openDialog(),label).click();
           }
           same(calls,['one','scan','import','precon']);
-          add.click(); const stale=button(openDialog(),'Import a list');
+          batch(); const stale=button(openDialog(),'Import a list');
           state.profile=PROFILES[1];stale.click();assert.equal(calls.length,4);
           colCloseSheets(); clear(main);
           drawCollection({...data,editable:false},new URLSearchParams(),'home');
-          assert.equal(button(main,'Add cards'),null);
+          assert.equal(button(main,'Add a card'),null);
+          assert.equal(button(main,'Scan or import…'),null);
         """)
 
     def test_import_help_names_formats_printing_requirement_and_blank_template(self):

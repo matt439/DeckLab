@@ -26,8 +26,10 @@ SETUP = PAGE + """
   const cardsPanel = () => main.querySelector('.deck-cards');
   const finder = () => cardsPanel().querySelector('.deck-card-substitutes');
   const substitutes = () => buttonText(cardsPanel(), '1 substitute');
-  const showMissing = (page) => { clear(main); location.hash = '#/deck?id=casual%2Ftest&tab=cards&filter=missing';
-    drawDeck(page, deckViewOf(parseHash().params)); };
+  const findSubstitutes = () => buttonText(cardsPanel(), 'Find substitutes');
+  const showMissing = (page, open = true) => { clear(main); location.hash = '#/deck?id=casual%2Ftest&tab=cards&filter=missing';
+    drawDeck(page, deckViewOf(parseHash().params));
+    if (open) findSubstitutes()?.click(); };
 """
 
 
@@ -41,7 +43,10 @@ class DeckSwapsUiTests(unittest.TestCase):
 
     def test_substitutes_are_a_separate_target_on_the_missing_card(self):
         self.run_js("""
-          showMissing(makePage());
+          showMissing(makePage(), false);
+          assert(!finder());
+          same(calls, []);
+          findSubstitutes().click();
           assert(finder());
           await settle();
           same(calls, ['/api/deck/swaps?id=casual%2Ftest&version=target']);
@@ -56,6 +61,8 @@ class DeckSwapsUiTests(unittest.TestCase):
           // Asked for once: back to All and Missing again uses the same answer.
           buttonText(main, 'All').click(); assert.equal(finder(), null);
           main.querySelectorAll('button').find((b) => b.textContent.startsWith('Missing')).click();
+          assert(!finder());
+          findSubstitutes().click();
           await settle();
           same(calls.length, 1);
           // See them: the stand-ins, with the way into the editor's proposed change.

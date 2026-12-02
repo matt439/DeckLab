@@ -184,9 +184,11 @@ async function navigationChecks(page, result) {
   assert.equal(await page.getByRole('menuitem',{name:'Tokens',exact:true}).count(),0);
   await tools.click();
   const collectionMenu = page.getByRole('menu');
-  for(const label of ['Storage map','Tokens','Sleeves & boxes']) {
+  const order = ['Storage map','Sleeves & boxes','Scan or import…','Tokens'];
+  for(const label of order) {
     await collectionMenu.getByRole('menuitem',{name:label,exact:true}).waitFor();
   }
+  assert.deepEqual((await collectionMenu.getByRole('menuitem').allTextContents()).slice(0,order.length),order);
   await collectionMenu.getByRole('menuitem',{name:'Tokens',exact:true}).click();
   await page.locator('h1').filter({hasText:/tokens/i}).waitFor();
   assert.equal(await nav.getByRole('link',{name:'Collection',exact:true}).getAttribute('aria-current'),'page');

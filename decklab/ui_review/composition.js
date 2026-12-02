@@ -163,14 +163,14 @@ run('composition', async review => {
         result.checkedLibraryFilters = true;
       }
       if(spec.name.startsWith('library-') && spec.width >= 1000 && !spec.case) {
-        await page.locator('a.deck-row').filter({hasText:'Synthetic home woodland deck'}).click();
+        await page.getByRole('button', {name:'Preview Synthetic home woodland deck', exact:true}).click();
         await page.waitForFunction(() => document.querySelector('.lib-detail')?.dataset.id === 'casual/safari-fixture');
         assert(new URLSearchParams((await page.evaluate(() => location.hash)).split('?')[1]).get('deck') === 'casual/safari-fixture');
         result.selection = { selected:'casual/safari-fixture', originalControls:true };
       }
       if (['library-393-light', 'library-1470-light'].includes(spec.name)) {
         const open = spec.width < 600 ? page.locator('a.deck-card').filter({hasText: 'Synthetic home woodland deck'})
-          : page.getByRole('link', {name: 'Open deck', exact: true});
+          : page.locator('a.deck-row').filter({hasText: 'Synthetic home woodland deck'});
         assert.doesNotMatch(await open.getAttribute('href'), /filter=/);
         await open.click();
         await page.locator('#sec-cards').waitFor();
@@ -219,8 +219,12 @@ run('composition', async review => {
         const curve = page.locator('#h-curve');
         result.analysisCurveY = await curve.evaluate(node => scrollY + node.getBoundingClientRect().top);
         assert(result.analysisCurveY < 1600, 'Analysis buries the mana curve');
-        await page.getByRole('button', {name:'At the Commander table', exact:true}).click();
-        assert(await page.locator('#h-commander-table').evaluate(node => node === document.activeElement));
+        const analysisOrder = await page.evaluate(() => ['#h-curve', '#sec-practice', '#h-lands', '#h-colours',
+          '#h-types', '.deck-tests', '#h-commander-table'].map(selector => document.querySelector(selector))
+          .every((node, i, nodes) => node && (!i ||
+            nodes[i - 1].compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)));
+        assert(analysisOrder, 'Mana and card-role analysis must come before optional testing and pregame details');
+        assert.equal(await page.locator('.deck-tests').evaluate(node => node.open), false);
         const commanderRules = page.locator('.commander-rules > summary');
         const passed = page.locator('#sec-stats .passed-checks > summary');
         assert.equal(await passed.isVisible(),false);

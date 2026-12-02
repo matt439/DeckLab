@@ -106,8 +106,9 @@ class DeckPageUiTests(unittest.TestCase):
           const banner = main.querySelector('.deck-avail');
           const link = banner.querySelectorAll('a').find(node => node.textContent === 'Find and buy cards');
           assert.equal(link.getAttribute('href'), '#/shopping?deck=casual%2Ftest');
-          const launch = buttonText(banner, 'Check copies at home');
-          assert(launch, 'Checklist should work without inventory data');
+          assert(!buttonText(banner, 'Check copies at home'));
+          const launch = buttonText(main.querySelector('.deck-head-actions'), 'Check copies at home');
+          assert(launch, 'More should offer a checklist without inventory data');
           assert.equal(reads.length, 0, 'Loading a deck must not read its private checklist');
           const openChecklist = async () => {
             launch.click(); await flush();
@@ -612,6 +613,8 @@ class DeckPageUiTests(unittest.TestCase):
             commander: {ok: true, problems: [], bracket: {label: 'Bracket 2'}}};
           const strip = statsVerdict(st, {target_bracket: 2});
           const text = strip.textContent;
+          same(strip.querySelectorAll('.verdict-label').map(label => label.textContent),
+            ['Average mana value', 'Lands', 'Colour sources', 'Deck rules', 'Bracket']);
           for (const words of ['Average mana value', '2.5', 'Lands', '22', 'the formula says 24.7', 'Low', 'Red',
                                'Deck rules', 'Followed', 'Bracket 2', 'aims for Bracket 2']) assert(text.includes(words), words);
           // Chips only where something's off.
@@ -763,15 +766,15 @@ class DeckPageUiTests(unittest.TestCase):
             return {head, build: head.querySelector('.deck-build'), edit: head.querySelector('.deck-actions')?.querySelector('a'),
               more: head.querySelectorAll('[role=menuitem]').map((i) => i.textContent)}; };
           const classes = (node) => node.getAttribute('class').split(' ');
-          // Not built yet: the head's one primary, in the row with Edit, with the deck and list in its address.
+          // Edit cards is primary. Packing stays beside it with the deck and list in its address.
           open('#/deck?id=casual%2Ftest&v=target');
           const headRow = main.querySelector('.deck-head-actions');
           const link = headRow.querySelector('.deck-build');
           assert.equal(link.textContent, 'Build deck');
           assert.equal(link.getAttribute('href'), '#/assembly?deck=casual%2Ftest&version=target');
-          assert(classes(link).includes('btn-primary'));
+          assert(!classes(link).includes('btn-primary'));
           assert.equal(main.querySelector('.deck-page-head').querySelectorAll('.btn-primary').length, 1);
-          assert(!classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
+          assert(classes(headRow.querySelector('.deck-actions').querySelector('a')).includes('btn-primary'));
           same(headRow.children.map((n) => classes(n)[0]), ['deck-actions', 'btn', 'menu-wrap']);
           // The head stays over every tab.
           tab('analysis').click();
@@ -795,6 +798,9 @@ class DeckPageUiTests(unittest.TestCase):
           assert.equal(seen.build.getAttribute('href'), '#/box-review?id=casual%2Ftest');
           assert(seen.more.includes('Collection availability'));
           assert(seen.more.includes('Pack or take apart'));
+          assert(seen.more.indexOf('Pack or take apart') < seen.more.indexOf('Compare with…'));
+          assert(seen.more.indexOf('Compare with…') < seen.more.indexOf('History'));
+          assert(seen.more.indexOf('History') < seen.more.indexOf('Check copies at home'));
           assert(!classes(seen.build).includes('btn-primary'));
           assert(classes(seen.edit).includes('btn-primary'));
           // A product keeps Save as a new deck as its primary.

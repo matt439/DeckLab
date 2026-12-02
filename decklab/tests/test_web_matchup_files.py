@@ -59,7 +59,7 @@ class MatchupFileTests(unittest.TestCase):
         tabs = re.search(r"const DECK_TABS = \[(.*?)\];", app, re.S).group(1)
         self.assertEqual(tabs, '["cards", "Cards"], ["analysis", "Analysis"]')
         parts = _function(app, "deckTabParts")
-        self.assertIn("statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)])", parts)
+        self.assertIn("opening: practiceSection(data), tests: deckTestsDisclosure(data, screen)", parts)
         disclosure = _function(app, "deckTestsDisclosure")
         for name in ["gauntletSection", "variantTestsSection", "deckPodLink", "crosscheckSection", "deckMatchupsPart"]:
             self.assertIn(f"{name}(data)", disclosure)

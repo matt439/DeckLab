@@ -183,9 +183,10 @@ function drawBanners() {
   const ed = editor;
   const host = ed.dom.banners;
   if (!host) return;
+  const offer = host.querySelector(".edit-kept-offer");
+  const keepOfferOpen = offer && offer.dataset.revision === String(ed.kept?.revision) && offer.getAttribute("open") !== null;
   clear(host);
   if (typeof boxEditorContextBanner === "function") add(host, [boxEditorContextBanner(ed)]);
-  if (typeof keptDraftBanner === "function") add(host, [keptDraftBanner(ed)]);
   if (ed.draftRemoveFailed) {
     host.append(el("div", { class: "box box-warn banner", role: "alert" },
       el("h2", { text: ed.pendingDraftKey ? "The deck was saved, but its old draft couldn't be removed"
@@ -233,6 +234,7 @@ function drawBanners() {
           onclick: (e) => reapplyLatest(null, null, e.currentTarget) }),
         el("button", { type: "button", class: "btn btn-discard", text: "Discard my changes", onclick: () => askDiscardChanges(null) }))));
   }
+  if (typeof keptDraftBanner === "function") add(host, [keptDraftBanner(ed, keepOfferOpen)]);
 }
 
 /** "Discard my changes" (the banner, the review, a save's 409) asks first; sheet: the one it's in, or null. */

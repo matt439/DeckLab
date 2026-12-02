@@ -521,7 +521,7 @@ function packRuleGroups(view, sorted, container, heading) {
 /** A Ref's name in a sentence: its label when it's in the accessories list, else the text as written. */
 function assemblyKitName(ref) { return ref.state === "linked" ? ref.label : `“${ref.value}”`; }
 
-/** Show sleeves and the box together before pulling cards. The existing kit picker owns assignment. */
+/** Show sleeves and the box together. The existing kit picker owns assignment. */
 function assemblyKit(deck, need, view = null) {
   if (!mayDo("see_accessories")) return null;      // kit isn't shown to someone who sees none
   const kit = deck.kit;
@@ -645,14 +645,14 @@ function packDeck(view, deck) {
       packCurrentBox(view, deck)),
     packBulkControl(view, deck),
     packStandinsPart(view, deck),
-    step("sleeves", "Sleeves and deck box", kitNode, sleeves && need ? el("ul", { class: "pack-list" },
-      assemblyTick(`Get out ${need} ${assemblyKitName(sleeves)} sleeves`, 1, [sleeves.id || sleeves.value, need], "sleeves")) : null),
     cardStep("pull", "Pull from storage", packFilesBasics(view) ? [...pulls, ...basics] : pulls, pulls.length ? packLocationNote(view) : null),
     moves.length && view.data.transfer_issue ? step("move", "Unavailable transfers",
       el("ul", {}, moves.map(row => el("li", { text: row.review })))) : cardStep("move", "Move from other decks", moves),
     !packFilesBasics(view) ? cardStep("basic", "Basic lands", basics) : null,
     cardStep("standin", "Physical placeholders", markers),
     cardStep("return", "Return to storage", returns, el("p", { class: "sub", text: `Return these from ${deck.title} to storage${view.storageRule.sleeved ? "" : ", unsleeved"}.` })),
+    step("sleeves", "Sleeves and deck box", kitNode, sleeves && need ? el("ul", { class: "pack-list" },
+      assemblyTick(`Get out ${need} ${assemblyKitName(sleeves)} sleeves`, 1, [sleeves.id || sleeves.value, need], "sleeves")) : null),
     step("box", "Pack", box ? el("ul", { class: "pack-list" },
       assemblyTick(`Pack into ${assemblyKitName(box)}`, 1, [box.id || box.value], "box")) : null),
     keptNode,
@@ -719,10 +719,7 @@ function renderAssemblyPlan(view, data) {
       data.totals.missing ? `${plural(data.totals.missing, "copy", "copies")} not available for this plan` : null]
       .filter(Boolean).join("; ") + ".");
   add(view.results, [el("p", { class: data.ready ? "box box-good" : "box box-warn", text: statusText }),
-    warningsBox(data.warnings, "Inventory needs attention"), packOverlapNotice(view),
-    // Decks in the same sleeves (one design may sleeve several decks): a note, never a block.
-    (data.sleeve_notes || []).length ? el("div", { class: "pack-sleeve-notes" },
-      note(...data.sleeve_notes.map((n) => n.note))) : null]);
+    warningsBox(data.warnings, "Inventory needs attention"), packOverlapNotice(view)]);
   if (data.unresolved.length) view.results.append(el("p", { class: "box box-warn",
     text: `Unresolved card names: ${data.unresolved.join(", ")}` }));
   const panels = data.decks.map(deck => ({ deck, node: packDeck(view, deck) }));
@@ -738,6 +735,9 @@ function renderAssemblyPlan(view, data) {
       row.held_elsewhere.map((holder, index) => [index ? "; " : "", `${holder.quantity} in `,
         el("a", { href: deckHref(holder.id), text: holder.title })]))))));
   add(view.results, [packIntactProductsPart(view, data)]);
+  if ((data.sleeve_notes || []).length) {
+    view.results.append(el("div", { class: "pack-sleeve-notes" }, note(...data.sleeve_notes.map((n) => n.note))));
+  }
   add(view.results, [assemblyTakeAlong(view, data)]);
   add(view.results, [assemblyOptionalExtras(data)]);
   view.results.append(el("p", { class: "sub", text: data.note }));

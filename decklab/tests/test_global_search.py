@@ -91,6 +91,37 @@ class GroupsTests(GlobalSearchTestCase):
         self.assertEqual(decks["items"], [])
         self.assertEqual(gs._title_rank(gs._title_key("ＥＬＶ"), gs._title_key("Elves")), 0)
 
+    def test_deck_title_search_is_independent_of_the_card_index(self):
+        with self.at_home("matt"), mock.patch.object(gs, "_require_cards") as require_cards:
+            groups = self.groups(gs.search_view("elv", group="decks"))
+        require_cards.assert_not_called()
+        self.assertEqual(list(groups), ["decks"])
+        self.assertEqual([deck["id"] for deck in groups["decks"]["items"]], ["product/fdn-beginner-box/elves"])
+
+    def test_combined_search_keeps_own_decks_and_recovers_on_the_next_query(self):
+        outage = gs.ApiError(503, "Card data is still loading.")
+        with self.as_("user2"), mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"home"})), \
+                mock.patch.object(gs, "_require_cards", side_effect=[outage, None]):
+            partial = self.groups(gs.search_view("elv"))
+            recovered = self.groups(gs.search_view("elv"))
+        self.assertEqual(list(partial), ["decks", "cards"])
+        self.assertEqual([deck["id"] for deck in partial["decks"]["items"]], ["user2/casual/r-elves"])
+        self.assertEqual(partial["cards"]["items"], [])
+        self.assertEqual(partial["cards"]["error"], "Card data is still loading.")
+        self.assertIs(partial["cards"]["retry"], True)
+        self.assertEqual(list(recovered), ["decks", "collection", "cards"])
+        self.assertNotIn("error", recovered["cards"])
+
+    def test_card_only_search_and_guests_keep_the_card_data_error(self):
+        outage = gs.ApiError(503, "Card data is still loading.")
+        with mock.patch.object(gs, "_require_cards", side_effect=outage):
+            with self.at_home("matt"):
+                for group in ("cards", "collection"):
+                    with self.subTest(group=group):
+                        self.assertApiError(503, gs.search_view, "elv", group=group)
+            with self.at_home(None):
+                self.assertApiError(503, gs.search_view, "elv")
+
     def test_bad_input_is_refused_and_blank_text_answers_nothing(self):
         self.assertEqual(gs.search_view("   "), {"q": "", "groups": []})
         self.assertApiError(400, gs.search_view, "x" * 101)

@@ -25,6 +25,9 @@ With `group`, only that group comes back, up to 50 items (its See all). The text
 characters; blank text answers empty groups. Nothing here names a space, person or deck the viewer can't
 see: a viewer who sees no collection (a request naming nobody, a login that isn't set up) simply gets no
 collection group, and an unreadable collection says only that it couldn't be read. Nothing is written.
+Deck title search can still answer while card data is unavailable. A combined search with deck access
+keeps its deck results and includes a retryable card-search message, while requests for one card group
+return the card-data error as usual.
 """
 import csv
 import unicodedata
@@ -201,14 +204,23 @@ def search_view(q=None, group=None, limit=None):
     limit = _limit(limit, group)
     if not q:
         return {"q": q, "groups": []}
-    _require_cards()
-    key = cards.fold(q)
     profile, is_script = _viewer()
     wanted = (group,) if group else GROUPS
     groups, owned, p = [], set(), None
     space = _own_space(profile, is_script)
     if "decks" in wanted and space is not None:
         groups.append(_decks(space, q, limit))
+    if group == "decks":
+        return {"q": q, "groups": groups}
+    try:
+        _require_cards()
+    except ApiError as error:
+        if group or space is None or error.status != 503:
+            raise
+        unavailable = _group("cards", [], 0, limit)
+        unavailable.update(error=error.message, retry=True)
+        return {"q": q, "groups": [*groups, unavailable]}
+    key = cards.fold(q)
     if space is not None and not guard.sees_inventory(space):
         space = None
     if space is not None and ("collection" in wanted or "cards" in wanted):

@@ -145,6 +145,21 @@ run('editor', async review => {
     await page.getByRole('button', { name: 'More for Forest', exact: true }).waitFor({ timeout: 15000 });
     await checksSettled(page);
     assert.equal(await page.locator('#f-player').count(), 0);
+    await page.getByRole('button', { name: 'Add cards', exact: true }).click();
+    const searchField = page.getByRole('searchbox', { name: 'Card name', exact: true });
+    const collection = page.getByRole('checkbox', { name: 'My collection', exact: true });
+    const wishes = page.getByRole('checkbox', { name: 'My wishlist', exact: true });
+    assert(await searchField.isVisible() && await collection.isVisible());
+    assert.equal(await wishes.isVisible(), false);
+    const otherSources = page.getByText('Other card sources', { exact: true });
+    await otherSources.press('Enter');
+    assert(await wishes.isVisible());
+    await otherSources.press('Enter');
+    assert.equal(await wishes.isVisible(), false);
+    assert(await searchField.isVisible());
+    await page.getByRole('button', { name: 'Close Add cards', exact: true }).click();
+    await searchField.waitFor({ state: 'hidden' });
+    report.cases.add_source_priority = { search_and_collection_direct: true, wishlist_on_request: true };
     report.cases.empty_blocker = { before: await state(page), actions: [] };
     for (const name of ['Llanowar Elves', 'Elvish Mystic', 'Forest']) {
       review.checkCancelled();
@@ -188,6 +203,8 @@ run('editor', async review => {
     assert(keptBefore.draft, 'Disposable fixture must provide a seeded kept draft');
     report.kept_before = { present: true, digest: digest(keptBefore) };
     const resume = page.getByRole('button', { name: 'Resume draft', exact: true });
+    assert.equal(await resume.isVisible(), false, 'An unselected kept draft must leave the editing path clear');
+    await page.getByText('A draft kept for later', { exact: true }).click();
     assert.equal(await resume.count(), 1, 'Seeded kept draft Resume draft control is missing');
     await resume.click();
     await page.waitForFunction(() => [...document.querySelectorAll('h2')].some(node =>

@@ -121,8 +121,8 @@ function keptNewerWords(ed, savedMs) {
   return ed.dirty ? "This editor has unsaved changes of its own: resuming replaces them." : null;
 }
 
-/** drawBanners' part for a kept draft: an offer to resume or discard it, or what was resumed here. */
-function keptDraftBanner(ed) {
+/** Disclose a kept draft on request. A resumed draft still explains what Save will publish. */
+function keptDraftBanner(ed, open = false) {
   const k = ed && ed.kept;
   if (!k || k.loading || !k.draft) return null;
   const d = k.draft;
@@ -138,12 +138,13 @@ function keptDraftBanner(ed) {
       el("div", { class: "actions" }, discard));
   }
   const newer = keptNewerWords(ed, savedMs);
-  return el("div", { class: "box box-info banner", role: "status" },
-    el("h2", { text: ed.mode === "new" ? "A new deck kept for later" : "A draft kept for later" }),
-    el("p", { text: ed.mode === "edit" && !d.started?.current ? `${kept} ${keptOlderRevisionWords(d.started, k.deckRevision)}` : kept }),
-    newer ? el("p", { text: newer }) : null,
+  return el("details", { class: "more edit-kept-offer", "data-revision": k.revision, open },
+    el("summary", { text: ed.mode === "new" ? "A new deck kept for later" : "A draft kept for later" }),
+    el("p", { class: "sub", text: ed.mode === "edit" && !d.started?.current
+      ? `${kept} ${keptOlderRevisionWords(d.started, k.deckRevision)}` : kept }),
+    newer ? el("p", { class: "sub", text: newer }) : null,
     el("div", { class: "actions" },
-      el("button", { type: "button", class: "btn btn-primary", text: "Resume draft", onclick: () => resumeKeptDraft(ed) }),
+      el("button", { type: "button", class: "btn", text: "Resume draft", onclick: () => resumeKeptDraft(ed) }),
       discard));
 }
 

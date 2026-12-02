@@ -53,12 +53,12 @@ function libOfficialBody(data) {
   const since = change.old_date ? `Compared with the card data of ${change.old_date}.` : "The earlier card data's date isn't known.";
   const unread = Number.isInteger(data.unread) && data.unread > 0
     ? el("p", { class: "note", text: `${plural(data.unread, "Commander deck")} couldn't be read, so ${data.unread === 1 ? "it wasn't" : "they weren't"} checked.` }) : null;
-  const details = el("details", { open: held.size > 0 },
-    el("summary", {}, el("h2", { text: `Game Changer and ban changes in ${when}` })),
+  const details = el("details", {},
+    el("summary", {}, el("h2", { text: `Game Changer and ban changes${held.size ? ` · ${plural(held.size, "deck")} to re-check` : ""}` })),
     el("p", { class: "sub" }, `${plural(cards.length, "card")} changed; `,
       held.size ? `${plural(held.size, "of your Commander decks", "of your Commander decks")} hold${held.size === 1 ? "s" : ""} one. Re-check ${held.size === 1 ? "it" : "them"} before the next Commander night.`
         : "none of your Commander decks hold one.",
-      ` ${since} Brackets are counted minimums, not a certificate.`),
+      ` Recorded in ${when}. ${since} Brackets are counted minimums, not a certificate.`),
     unread,
     el("ul", { class: "lib-official-cards" }, cards.map(libOfficialCard)));
   return details;

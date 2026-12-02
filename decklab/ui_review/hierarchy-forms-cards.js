@@ -110,11 +110,9 @@ async function commanderCase(review,page,result) {
   await page.route('**/api/deck?*',route => route.fulfill({json:deck}));
   await page.goto(review.pageUrl(review.config.ready.routes.commander,result.theme));
   await page.getByRole('tab',{name:'Analysis',exact:true}).click();
-  await page.getByRole('button',{name:'At the Commander table',exact:true}).press('Enter');
   const section = page.locator('.commander-readiness');
   await section.waitFor();
   assert.equal(await section.count(),1);
-  assert(await section.locator('h2').evaluate(n => document.activeElement === n));
   const effects = section.locator('#commander-effects');
   const rules = section.locator('.commander-rules');
   assert.equal(await rules.evaluate(n => n.open),false);

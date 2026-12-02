@@ -174,8 +174,10 @@ class PageSourceTests(unittest.TestCase):
                      "/api/precons/coverage?", "/api/precons/coverage/deck?", '"/api/precons/start"'):
             with self.subTest(path=path):
                 self.assertIn(path, script)
-        for choice in ("openPreconSheet", "openImportSheet", "openScanSheet", "openCollectionSheet"):
+        for choice in ("openPreconSheet", "openImportSheet", "openScanSheet"):
             self.assertIn(choice, _function(script, "openCollectionAddSheet"))
+        self.assertIn("onclick: edit(openCollectionSheet)", _function(script, "colHead"))
+        self.assertNotIn("openCollectionSheet", _function(script, "openCollectionAddSheet"))
         self.assertNotIn("Record a trade", _function(script, "colHead"))
         self.assertIn("openStorageSetup", _function(script, "colHead"))       # E8-S25 slice 4: storage-setup.js
         self.assertIn("seq !== ctx.seq", _function(script, "searchPrecons"))

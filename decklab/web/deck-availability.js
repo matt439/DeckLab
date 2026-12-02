@@ -117,9 +117,8 @@ function deckNeedsMainCards(data) {
 function availabilityBanner(data, screen) {
   const sees = "owned" in data;
   const built = data.summary.status === "built";
-  const buying = screen?.data === data
-    ? [findAndBuyLink(data), checklistButton(() => deckScreen === screen, data)].filter(Boolean) : [];
-  if (!sees && !buying.length) return null;
+  const buying = screen?.data === data ? findAndBuyLink(data) : null;
+  if (!sees && !buying) return null;
   if (sees) return availabilitySummary(data, buying, built);
   const content = el("div", { class: "deck-avail deck-avail-plain" }, buying);
   return built ? foldedAvailability(content) : content;
@@ -177,6 +176,6 @@ function availabilitySummary(data, buying, built = false) {
       built ? null : el("p", { class: "deck-avail-head", role: "status" }, el("b", { text: verdict })),
       counts.length ? el("p", { class: "sub deck-avail-more", text: counts.join(" · ") }) : null,
       a?.confirmed && a.here + a.coming + a.missing > 0 ? el("p", { class: "sub", text: "Basic lands are outside this count." }) : null),
-    buying, action, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
+    action, buying, a?.confirmed && a.coming ? incomingBannerSources(data.owned) : null);
   return built ? foldedAvailability(content, verdict, kind) : content;
 }

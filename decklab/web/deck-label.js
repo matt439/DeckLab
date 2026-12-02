@@ -3,7 +3,7 @@
 
 function offersBoxLabel(data) {
   const s = data.summary;
-  if (s.id.startsWith("product/")) return Boolean(productBoxLabel(data));
+  if (s.id.startsWith("product/")) return seesHomeInventory(state.may) && seesInventory(HOME_SPACE) && Boolean(productBoxLabel(data));
   return s.status === "built" && !s.read_only && !s.id.startsWith("pairing/");
 }
 
@@ -35,10 +35,11 @@ function boxLabelPiece(data) {
     namedDecks ? boxLabelDecks(product.decks) : null);
 }
 
-async function printBoxLabel(data) {
+async function printBoxLabel(data, owns = () => true) {
   const token = routeToken, profile = state.profile, hash = location.hash;
   const current = () => token === routeToken && profile === state.profile && hash === location.hash
-    && deckScreen?.data === data;
+    && deckScreen?.data === data && offersBoxLabel(data) && owns();
+  if (!current()) return;
   const sheet = el("article", { class: "print-sheet label-sheet" }, cardSizePages([boxLabelPiece(data)]));
   await printCardSheet(sheet, current);
 }

@@ -85,6 +85,15 @@ async function checkSelectedList(page, review, spec) {
   await quantity.waitFor();
   assert.equal(await quantity.inputValue(), '2');
   const copy = page.getByRole('button', {name: 'Copy list', exact: true});
+  assert.equal(await page.getByRole('menuitem', {name: 'Check copies at home…'}).isVisible(), false);
+  const tasks = page.getByRole('navigation', {name: 'Shopping tasks'});
+  await tasks.getByRole('link', {name: /^Orders & deliveries/}).click();
+  await page.getByRole('heading', {name: 'On the way', exact: true}).waitFor();
+  assert.equal(new URL(page.url()).hash, '#/shopping?view=orders&decks=' + encodeURIComponent(ids));
+  await tasks.getByRole('link', {name: 'What to buy'}).click();
+  await quantity.waitFor();
+  assert.equal(new URL(page.url()).hash, '#/shopping?view=buy&decks=' + encodeURIComponent(ids));
+  assert.equal(await quantity.inputValue(), '2');
   await quantity.fill('0');
   assert(await copy.isDisabled());
   await quantity.fill('1');

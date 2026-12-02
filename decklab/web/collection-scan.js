@@ -24,13 +24,13 @@ const COL_SCAN_UNSURE_MAX = 50;         // bounded proposal metadata only; never
 const COL_AUDIT_UNLISTED_MAX = 2000;    // distinct unlisted printings and finishes in a storage audit
 const COL_SCAN_OFF = "Photos can't be read on this server, so type each card's name instead.";
 
-/** One collection entry sends each method to its existing editor or review. */
+/** Optional batch intake sends each method to its existing editor or review. */
 function openCollectionAddSheet(cv) {
   if (!colActive(cv) || cv.busy || !cv.editable || cv.unsupported) return null;
   const profile = state.profile, hash = location.hash;
   const current = () => state.profile === profile && location.hash === hash && colActive(cv)
     && !cv.busy && cv.editable && !cv.unsupported;
-  const sheet = colOpenSheet("Add cards", {wide: true});
+  const sheet = colOpenSheet("Scan or import cards", {wide: true});
   const choose = (text, help, open) => el("li", {},
     el("button", {type: "button", class: "btn", text, "aria-haspopup": "dialog", onclick: event => {
       if (sheet.closed || keyboardDialog() !== sheet.dialog || !current() || !event.currentTarget.isConnected) return;
@@ -39,7 +39,6 @@ function openCollectionAddSheet(cv) {
   sheet.body.append(
     el("p", {text: "Start with a small pile. Keep recorded copies separate so each one is entered once."}),
     el("ul", {class: "lib-start-ways"},
-      choose("Enter one", "Choose a printing and the number of identical copies to add.", openCollectionSheet),
       choose("Scan", scanAvailable(cv.data)
         ? "Use a camera, image files or typed names. Check the printings and review the batch together."
         : "Photo reading is unavailable on this server. Type names and review the batch together.", openScanSheet),

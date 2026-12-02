@@ -212,7 +212,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           open.click(); assert.equal(inspections.length, 1); assert.equal(inspections[0].card.name, known.name);
           assert.equal(inspections[0].trigger, open);
           assert.equal(captionFor(open).querySelector('.col-viewer-edit'), null);
-          assert.equal(button(main, 'Add cards'), null); assert.equal(changes, 0);
+          assert.equal(button(main, 'Add a card'), null); assert.equal(changes, 0);
         """)
 
     def test_existing_edit_and_active_page_guards_apply_to_casual_actions(self):
@@ -379,7 +379,7 @@ class CollectionFindLayoutUiTests(unittest.TestCase):
           button(beyond.results, 'Go to the first page').click();
           assert.equal(new URLSearchParams(asked[0].split('?')[1]).get('page'), null);
           drawFind({cards: [], total: 0, editable: false});
-          assert(main.textContent.includes('No cards recorded yet.')); assert.equal(button(main, 'Add cards'), null);
+          assert(main.textContent.includes('No cards recorded yet.')); assert.equal(button(main, 'Add a card'), null);
         """)
 
 

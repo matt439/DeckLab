@@ -136,6 +136,8 @@ async function deckBenchmark(review, context, id, profile) {
     for (const name of ['Saved change tests', 'Four-player and XMage tests', 'Saved one-on-one matchups']) {
       await tests.getByText(name, {exact: true}).waitFor();
     }
+    const order = await tests.locator(':scope > details > summary').allTextContents();
+    assert.deepEqual(order, ['Saved change tests', 'Saved one-on-one matchups', 'Four-player and XMage tests']);
     assert.equal(await tests.getByRole('heading', {name: 'Four-player Commander pod', exact: true}).count(), 0,
       'The benchmark should not open the optional pod setup');
     assert.equal(await tests.locator('#sec-matchups').count(), 0, 'Read saved duels only when opened');

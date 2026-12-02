@@ -83,6 +83,12 @@ class KeptDraftUiTests(unittest.TestCase):
           device();ed=full();await flush();               // the other device, same profile
           assert(text().includes('A draft kept for later'));assert(text().includes('Kept on iPad at'));assert.equal(server.posts[0].device,'iPad');
           assert(!text().includes('earlier save'));
+          const offer = main.querySelector('.edit-kept-offer');
+          assert.equal(offer.getAttribute('open'), null);
+          assert.equal(offer.querySelector('summary').textContent, 'A draft kept for later');
+          offer.setAttribute('open', '');
+          drawBanners();
+          assert.equal(main.querySelector('.edit-kept-offer').getAttribute('open'), '', 'the same expanded offer is still open');
           button(main,'Resume draft').click();await flush();
           ed=editor;assert.equal(ed.lists.Deck[0].qty,6);assert(ed.dirty);
           same([ed.kept.ours,ed.kept.resumed,ed.kept.revision],[1,true,1]);

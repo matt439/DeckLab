@@ -75,13 +75,16 @@ async function deckCards(review, page, result) {
   const rows = page.locator('#sec-cards .card-list li');
   const first = rows.filter({has: page.locator('.card-row small', {hasText: /SFT 9$/})}).filter({hasText: spell.name});
   const candidatesButton = first.getByRole('button', {name: '2 substitutes for Harmonize'});
-  await candidatesButton.waitFor();
+  await first.waitFor();
   await page.waitForFunction(() => document.activeElement?.id === 'sec-cards');
   const firstName = await rows.first().locator('.name').boundingBox();
   const stickyTabs = await page.locator('.deck-tabs').boundingBox();
   const bottomBar = await page.locator('#tabbar').boundingBox();
   assert(firstName && stickyTabs && firstName.y >= stickyTabs.y + stickyTabs.height - 1 &&
     firstName.y + firstName.height <= (bottomBar?.y ?? result.spec.height), 'The linked card list starts out of view');
+  assert.equal(lookups, 0, 'Opening missing cards should not request substitutions');
+  await page.getByRole('button', {name: 'Find substitutes', exact: true}).click();
+  await candidatesButton.waitFor();
   assert.equal(await rows.count(), 4, 'Filtered list lost a section or repeated a missing card');
   assert.equal(await rows.filter({hasText: 'Harmonize'}).count(), 2, 'Same card in two sections lost its printing line');
   assert.match(await rows.filter({hasText: 'SFT 99'}).innerText(), /Harmonize/);

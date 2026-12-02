@@ -63,7 +63,7 @@ class PracticeInsightUiTests(unittest.TestCase):
             let draws = 0;
             drawPractice = (body, value) => { draws++; body.textContent = value.games + ' games'; };
             api = () => { throw Error('A saved opening result never needs another request'); };
-            clear(main).append(statsSection(page, [practiceSection(page)]));
+            clear(main).append(statsSection(page, {opening: practiceSection(page)}));
             const fold = main.querySelector('#sec-practice');
             assert(!fold.open);
             assert.equal(draws, 0);

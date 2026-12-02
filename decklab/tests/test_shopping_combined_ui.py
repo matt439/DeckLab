@@ -35,6 +35,10 @@ class ShoppingCombinedTests(unittest.TestCase):
           api = async path => { reads.push(path); return result; };
           history.replaceState = (s, unused, url) => { location.hash = url; };
           drawShopping(data);
+          const tasks = main.querySelector(".shop-tasks");
+          assert(button("Choose decks…").matches(".btn-primary"));
+          assert(!main.querySelector(".shop-combined-check"));
+          assert.equal(button("Check copies at home…").getAttribute("role"),"menuitem");
           button("Choose decks…").click();
           let sheet = document.body.querySelector(".sheet");
           let apply = sheet.querySelector(".btn-primary");
@@ -42,6 +46,8 @@ class ShoppingCombinedTests(unittest.TestCase):
           tick(sheet,"casual/a"); assert(!apply.disabled); apply.click();
           await flush();
           assert.equal(location.hash,"#/shopping?deck=casual%2Fa");
+          assert.equal(tasks.querySelector('[data-shop-task="orders"]').getAttribute("href"),
+            "#/shopping?view=orders&deck=casual%2Fa");
           button("Change decks…").click();
           sheet = document.body.querySelector(".sheet");
           assert(sheet.querySelectorAll("input")[0].checked);
@@ -49,6 +55,8 @@ class ShoppingCombinedTests(unittest.TestCase):
           await flush();
           same(reads,["/api/shopping/combined?decks=casual%2Fa","/api/shopping/combined?decks=casual%2Fa%2Ccasual%2Fb"]);
           assert.equal(location.hash,"#/shopping?decks=casual%2Fa%2Ccasual%2Fb");
+          assert.equal(tasks.querySelector('[data-shop-task="orders"]').getAttribute("href"),
+            "#/shopping?view=orders&decks=casual%2Fa%2Ccasual%2Fb");
           assert(main.textContent.includes("3 copies to buy"));
           assert(main.textContent.includes("A$0.40 for 2 priced copies"));
           assert(main.textContent.includes("ECB rate of 2026-11-28"));
@@ -67,6 +75,11 @@ class ShoppingCombinedTests(unittest.TestCase):
             assert.equal(owner,view); same(selection,decks); calls.push(quantities);
           };
           openUpgradeChecklist = (current, deck, seed) => {assert(current()); assert.equal(deck,null); calls.push(seed);};
+          assert(!main.querySelector(".shop-combined-check"));
+          const more = main.querySelector(".shop-buying-actions");
+          assert(!more.open && more.contains(button("Check selected copies…")) && !more.contains(button("Copy list")));
+          const actions = more.querySelectorAll("button").map(node => node.textContent);
+          assert(actions.indexOf("Record ordered cards…") < actions.indexOf("Check selected copies…"));
           setQty("Opt","1"); setQty("Shock","0");
           button("Review queue…").click(); button("Copy list").click(); button("Record ordered cards…").click();
           button("Check selected copies…").click(); await flush();
@@ -139,7 +152,12 @@ class ShoppingCombinedTests(unittest.TestCase):
           assert(main.textContent.includes("1 available now · 1 incoming"));
           assert(main.textContent.includes("Waiting order"));
           assert(!button("Copy list") && !button("Review queue…"));
-          assert(main.querySelectorAll("a").some(n=>n.textContent === "Pack these decks"));
+          const pack = () => main.querySelectorAll("a").find(n=>n.textContent === "Pack these decks");
+          assert(main.querySelector(".shop-buying-actions").contains(pack()));
+          api = async () => ({...result, totals:{copies:0,cards:0,on_the_way:0}, rows:[]});
+          await shopCombinedLoad(view,decks.map(deck=>deck.id));
+          assert(pack().matches(".btn-primary"));
+          assert(!main.querySelector(".shop-buying-actions"));
         """)
 
     def test_error_and_late_reply_preserve_the_current_view(self):
@@ -151,7 +169,7 @@ class ShoppingCombinedTests(unittest.TestCase):
           api=async()=>{throw new ApiError(503,"Card data unavailable")};
           await shopCombinedLoad(view,["casual/b"]);
           assert(main.textContent.includes("Card data unavailable"));
-          assert(button("Check copies at home…")); assert(!button("Copy list"));
+          assert(main.querySelector(".shop-combined-check")); assert(!button("Copy list"));
           finish(result); await old;
           assert(main.textContent.includes("Card data unavailable"));
           api=()=>new Promise(resolve=>{finish=resolve;});

@@ -120,29 +120,19 @@ function deckAssemblySection(data) {
   const info = data.assembled || summary.assembled;
   const packed = info || summary.status === "built";
   if (!packed) return deckStandinsSection(data);
-  const label = typeof offersBoxLabel === "function" && offersBoxLabel(data);
   const review = info && canPackCollection(space);
-  const token = routeToken, profile = state.profile?.id;
-  const current = () => {
-    const { path, params } = parseHash();
-    return token === routeToken && profile === state.profile?.id && seesInventory(space)
-      && deckScreen?.data === data && path === "deck" && addressDeckId(params.get("id")) === summary.id;
-  };
   const checkAddress = review ? boxCheckAddress(summary.id, true) : null;
   const scanLink = review && data.scan_audit && space === ownSpace()
     ? el("a", { class: "btn", href: boxCheckAddress(summary.id, true, true), text: "Scan for differences" }) : null;
-  const printLabel = label ? el("button", { type: "button", class: "btn btn-quiet", text: "Print box label", onclick: event => {
-    if (current() && event.currentTarget.isConnected) printBoxLabel(data);
-  } }) : null;
   return el("section", { class: "deck-section deck-assembly", "aria-label": "Physically assembled cards" },
     el("h2", { text: "Packed in this box" }),
     info ? el("p", { text: assembledCountWords(info) }) : null,
     info?.provisional ? el("p", { class: "sub", text: "This count came from an older deck list. Check the cards in the box to confirm it." }) : null,
     boxCheckDateNote(data),
     info?.changed ? el("p", { class: "sub", text: "The recorded contents differ from the saved deck list." }) : null,
-    checkAddress || scanLink || printLabel ? el("div", { class: "actions" },
+    checkAddress || scanLink ? el("div", { class: "actions" },
       checkAddress ? el("a", { class: "btn", href: checkAddress, text: "Check packed cards by hand" }) : null,
-      scanLink, printLabel) : null,
+      scanLink) : null,
     deckStandinsSection(data, true),
     remainingIntentPart(info?.remaining, "Saved deck list cards outside the box"),
     deckPrintingsSection(data));

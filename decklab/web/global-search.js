@@ -190,31 +190,31 @@ async function gsAsk(box, text, seq) {
   const profile = state.profile?.id;
   const current = () => seq === box.sequence && profile === state.profile?.id && box.input.value.trim() === text
     && box.root.isConnected;
+  const retry = (words) => el("button", { type: "button", class: "gs-all gs-pick", text: words, onclick: () => {
+    if (!current()) return;
+    box.input.focus();
+    gsTyped(box);
+  } });
   let answer;
   try {
     answer = await api(`/api/search?q=${encodeURIComponent(text)}`);
   } catch (error) {
     if (!current()) return;
     box.answer = null;
-    clear(box.results).append(el("p", { class: "gs-note", text: error.message || "The search didn't work." }),
-      el("button", { type: "button", class: "gs-all gs-pick", text: "Try again", onclick: () => {
-        if (!current()) return;
-        box.input.focus();
-        gsTyped(box);
-      } }));
+    clear(box.results).append(el("p", { class: "gs-note", text: error.message || "The search didn't work." }), retry("Try again"));
     box.status.textContent = "The search didn't work.";
     gsShow(box);
     return;
   }
   if (!current()) return;
   box.answer = answer;
-  gsDraw(box, answer);
+  gsDraw(box, answer, retry);
   gsShow(box);
 }
 
 // ---------------------------------------------------------------- drawing
 
-function gsDraw(box, answer) {
+function gsDraw(box, answer, retry) {
   const groups = (answer.groups || []).filter((g) => g.items.length || g.error);
   clear(box.results);
   if (!groups.length) {
@@ -226,7 +226,10 @@ function gsDraw(box, answer) {
     const headId = `${box.input.id}-${group.id}`;
     const part = el("section", { class: `gs-group gs-${group.id}`, "aria-labelledby": headId },
       el("h3", { class: "gs-head", id: headId, text: group.label }));
-    if (group.error) part.append(el("p", { class: "gs-note", text: group.error }));
+    if (group.error) {
+      part.append(el("p", { class: "gs-note", text: group.error }));
+      if (group.retry) part.append(retry("Retry card search"));
+    }
     if (group.items.length) part.append(el("ul", { class: "gs-list" }, group.items.map((item) => el("li", {}, gsItem(box, group, item)))));
     if (group.more) {
       part.append(gsSeeAll(box, group, answer.q));
@@ -236,8 +239,11 @@ function gsDraw(box, answer) {
     }
     box.results.append(part);
   }
-  const total = groups.reduce((n, g) => n + g.items.length, 0);
-  box.status.textContent = `${plural(total, "result")}: ${groups.map((g) => g.label).join(", ")}.`;
+  const found = groups.filter((g) => g.items.length);
+  const unavailable = groups.filter((g) => g.error).map((g) => g.label);
+  const total = found.reduce((n, g) => n + g.items.length, 0);
+  box.status.textContent = (total ? `${plural(total, "result")}: ${found.map((g) => g.label).join(", ")}.` : "No results.")
+    + (unavailable.length ? ` Unavailable: ${unavailable.join(", ")}.` : "");
 }
 
 /** A result: a deck opens its page; a card opens the card viewer. */

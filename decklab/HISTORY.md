@@ -1,5 +1,9 @@
 # Deck Lab: history
 
+## Give higher-ranked workflows the direct path (2026-12-02)
+
+Deck rows open the saved list directly. **Edit cards** takes the primary position, and checking missing cards offers substitutes on request. Collection opens the exact-printing form from **Add a card**, with scanning and imports under Collection tools. Packing puts available card work before equipment and groups box labels with printing. Shopping preserves the selected decks when checking deliveries and moves the private checklist under More when Deck Lab can count the collection. Analysis runs from core checks to Forge tests and then Commander disclosures. Global search can still find visible decks when card data is unavailable. The [feature ranking](design/feature-inventory.md#features-by-importance) sets the order where workflows compete.
+
 ## Simplify the 18 ranked workflows (2026-12-02)
 
 Decks leads with the list, Collection puts search and single-card intake first, and Shopping surfaces the combined list and exact receipts. Packing keeps the physical tasks ahead of display options and can pause an unfinished box count in the same tab. Analysis leads with the verdict, the curve and Commander readiness, with advanced diagnostics and secondary simulators in named disclosures. The card viewer puts rulings ahead of related links. Tokens exposes shortages and table kit, and Changes & undo makes reversals easier to find. The [workflow walkthroughs](design/feature-inventory.md#walk-through-the-18-workflows) cover entry points and the controls that open when needed.

@@ -122,7 +122,7 @@ class CommanderCandidatesUiTests(unittest.TestCase):
           as('user2', {...MAY.user2, see_inventory:['home', 'user2']});
           location.hash = '#/collection?space=home';
           drawCollection({space:'home', cards:[], total:0, editable:false}, new URLSearchParams(), 'home');
-          assert.equal(button(main, 'Add cards'), null);
+          assert.equal(button(main, 'Add a card'), null);
           button(main, 'Explore collection').click();
           button(main, 'Find commanders…').click(); await flush();
           const commanders = openDialog();

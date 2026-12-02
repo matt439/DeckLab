@@ -77,7 +77,16 @@ class EditorWishlistUiTests(unittest.TestCase):
     def test_wished_cards_list_without_the_draft_and_keep_their_printing(self):
         self.run_js(r"""
           const ac = deckEditor();
+          const sources = ac.filters.querySelector('.ac-sources');
+          assert.equal(sources.getAttribute('open'), null);
+          assert.equal(sources.querySelector('summary').textContent, 'Other card sources');
+          assert.equal(sources.querySelector('.ac-wishlist').textContent, 'My wishlist');
+          assert.equal(sources.querySelector('.ac-mine'), null);
+          sources.setAttribute('open', '');
           tick(ac); await settle();
+          const selected = ac.filters.querySelector('.ac-sources');
+          assert.equal(selected.getAttribute('open'), '');
+          assert.equal(selected.querySelector('summary').textContent, 'Source: My wishlist');
           same(wishAsks(), ['/api/deck/wishlist?id=commander%2Ftest&commander=Ghalta%2C+Primal+Hunger']);
           same(names(ac), ['Elvish Mystic', 'Pick Your Poison'], 'the wishlist order, the draft\'s Llanowar Elves left out');
           const note = ac.note.textContent;

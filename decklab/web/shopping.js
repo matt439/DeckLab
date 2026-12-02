@@ -767,10 +767,17 @@ function shopSection(id, title, count, description, ...content) {
     description ? el("p", { class: "shop-description", text: description }) : null, content);
 }
 
-function shopTaskLinks(task, waiting) {
+function shopTaskHref(task, params) {
+  const query = new URLSearchParams({view: task});
+  for (const key of ["deck", "decks"]) if (params.has(key)) query.set(key, params.get(key));
+  return `#/shopping?${query}`;
+}
+
+function shopTaskLinks(task, waiting, params) {
   return el("nav", { class: "segmented shop-tasks", "aria-label": "Shopping tasks" },
-    el("a", { href: "#/shopping?view=buy", "aria-current": task === "buy" ? "page" : null, text: "What to buy" }),
-    el("a", { href: "#/shopping?view=orders", "aria-current": task === "orders" ? "page" : null,
+    el("a", { href: shopTaskHref("buy", params), "data-shop-task": "buy", "aria-current": task === "buy" ? "page" : null,
+      text: "What to buy" }),
+    el("a", { href: shopTaskHref("orders", params), "data-shop-task": "orders", "aria-current": task === "orders" ? "page" : null,
       "aria-label": waiting ? `Orders & deliveries, ${plural(waiting, "order")} on the way` : null },
     "Orders & deliveries", waiting ? el("span", { class: "shop-task-count", "aria-hidden": "true", text: String(waiting) }) : null));
 }
@@ -861,10 +868,14 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
     summary.focus({preventScroll: true});
     summary.scrollIntoView({block: "nearest"});
   }} : null;
+  const checkCopies = task === "buy" ? {label: "Check copies at home…", onclick: () => {
+    if (shopQueueActive(view)) shopCombinedChecklist(view);
+  }} : null;
+  view.tasks = home ? shopTaskLinks(task, waiting.length, params) : null;
   view.root = el("div", {class: "shop-page"},
     pageHead({title: routeH1("shopping"), primary: task === "orders" ? record : null,
-      more: [openQueue, {label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
-    home ? shopTaskLinks(task, waiting.length) : null, warningsBox(data.warnings, "Some shopping records need attention"),
+      more: [openQueue, checkCopies, {label: routeFor("wishlist").label, href: "#/wishlist"}, {label: "Refresh", onclick: () => route()}]}),
+    view.tasks, warningsBox(data.warnings, "Some shopping records need attention"),
     jumps, el("div", {class: "shop-layout"}, pane));
   $("#main").append(view.root);
   if (task === "orders") registerShoppingKeyboardHelp(view);

@@ -66,6 +66,7 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
     const copy = page.getByRole('button', {name: 'Copy list', exact: true});
     assert(await copy.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('[data-combined-card]'))
       & Node.DOCUMENT_POSITION_FOLLOWING)), 'Copy list should precede the card rows');
+    assert.equal(await page.getByRole('menuitem', {name: 'Check copies at home…'}).isVisible(), false);
     assert.equal(await page.getByRole('button', {name: 'Check selected copies…'}).isVisible(), false);
     assert.equal(await page.getByRole('button', {name: 'Add card to the purchase queue'}).isVisible(), false);
     assert.equal(await quantity.inputValue(), '1');
@@ -81,8 +82,14 @@ async function inspectList(review, page, profile, incoming, afterArrival = false
 }
 
 async function checklist(page, profile, save) {
-  if (save) await moreBuying(page);
-  await page.getByRole('button', {name: save ? 'Check selected copies…' : 'Check copies at home…'}).click();
+  const manualCheck = async () => {
+    await page.locator('.shop-page .page-head-buttons').getByRole('button', {name: 'More', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Check copies at home…'}).click();
+  };
+  if (save) {
+    await moreBuying(page);
+    await page.getByRole('button', {name: 'Check selected copies…'}).click();
+  } else await manualCheck();
   const sheet = page.locator('dialog[open]');
   const lines = sheet.getByRole('list', {name: 'Cards to check'}).getByRole('listitem');
   const add = sheet.locator('details.upgrade-checklist-add');
@@ -101,7 +108,7 @@ async function checklist(page, profile, save) {
   }
   await sheet.getByRole('button', {name: 'Close', exact: true}).last().click();
   if (save) {
-    await page.getByRole('button', {name: 'Check copies at home…'}).click();
+    await manualCheck();
     await sheet.getByText('Check my loose copy', {exact: true}).waitFor();
     assert.equal(await lines.count(), 1, 'Resuming must leave the selected seed at its saved quantity');
     assert.equal(await add.evaluate(node => node.open), false);

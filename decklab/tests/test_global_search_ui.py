@@ -134,6 +134,27 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert(box().results.textContent.includes("database can't be reached"));
         ''')
 
+    def test_unavailable_cards_leave_deck_links_first_and_can_retry(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          const unavailable = { ...ANSWER.groups[2], items: [], more: false, total: 0,
+            error: "Card data is still loading.", retry: true };
+          await answer({ q: "elv", groups: [ANSWER.groups[0], unavailable] });
+          const deck = box().results.querySelector(".gs-item");
+          assert.equal(deck.getAttribute("href"), "#/deck?id=user2%2Fcasual%2Fr-elves&v=target");
+          assert(box().status.textContent.includes("Unavailable: Card catalogue."));
+          box().input.fire("keydown", { key: "ArrowDown" });
+          assert.equal(document.activeElement, deck);
+          const retry = box().results.querySelector(".gs-cards").querySelector("button");
+          assert.equal(retry.textContent, "Retry card search");
+          retry.click(); flushTimers(); await flush();
+          assert.equal(document.activeElement, box().input);
+          same(searches, ["/api/search?q=elv", "/api/search?q=elv"]);
+          await answer();
+          assert.equal(box().results.querySelectorAll(".gs-card").length, 2);
+          assert(!box().status.textContent.includes("Unavailable"));
+        ''')
+
     def test_new_query_removes_previous_targets_and_cancels_pending_browse(self):
         self.run_js(r'''
           start(); box().input.focus(); await type("elv"); await answer();

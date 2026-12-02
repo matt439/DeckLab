@@ -54,12 +54,13 @@ class LibraryOfficialTests(_Shelf):
           await flush();
           assert(!official().hidden);
           assert(asked.includes("/api/official-changes"));
-          // After the Tables out of date list, before the filters.
-          assert(main.children.indexOf(official()) < main.children.indexOf(main.querySelector(".lib-filters")));
+          // The search and its filters come first. An affected deck is reported without expanding the advisory.
+          assert(main.children.indexOf(official()) > main.children.indexOf(main.querySelector(".lib-filters")));
           const details = official().querySelector("details");
-          assert(details.open === true || details.getAttribute("open") !== null);     // a deck holds one: open
-          assert.equal(official().querySelector("h2").textContent, "Game Changer and ban changes in the card data of 2026-11-10");
+          assert(!(details.open || details.getAttribute("open") !== null));
+          assert.equal(official().querySelector("h2").textContent, "Game Changer and ban changes · 1 deck to re-check");
           const text = official().textContent;
+          assert(text.includes("Recorded in the card data of 2026-11-10."));
           assert(text.includes("3 cards changed; 1 of your Commander decks holds one."));
           assert(text.includes("Compared with the card data of 2026-11-03."));
           assert(text.includes("Rhystic Study: Became a Game Changer."));
@@ -125,7 +126,8 @@ class LibraryOfficialTests(_Shelf):
           drawLibrary(DATA, libraryFilters(new URLSearchParams("all=1")));
           await flush();
           const text = official().textContent;
-          assert.equal(official().querySelector("h2").textContent, "Game Changer and ban changes in the latest card data");
+          assert.equal(official().querySelector("h2").textContent, "Game Changer and ban changes · 1 deck to re-check");
+          assert(text.includes("Recorded in the latest card data."));
           assert(text.includes("The earlier card data's date isn't known."));
           assert(text.includes("Giada (its minimum couldn't be counted)"));
           assert(!text.includes("Above its aim."));

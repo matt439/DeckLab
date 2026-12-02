@@ -219,7 +219,7 @@ function revealTab(strip, button) {
 /** The tab name's parts, drawn when it first opens. */
 function deckTabParts(name, data, screen) {
   if (name === "cards") return cardsParts(data, screen);
-  const checks = statsSection(data, [practiceSection(data), deckTestsDisclosure(data, screen)]);
+  const checks = statsSection(data, { opening: practiceSection(data), tests: deckTestsDisclosure(data, screen) });
   return [checks, deckOpponentsSection(data)];
 }
 
@@ -243,7 +243,7 @@ function deckTestsDisclosure(data, screen) {
       const half = data.summary.id.startsWith(BOX_PREFIX);
       if (!half) duels = deckTestHistory("Saved one-on-one matchups", () => deckMatchupsPart(data));
       add(details, [el("div", { class: "actions" }, edit, runActivityButton()), gauntletSection(data),
-        changes?.node, advanced, duels?.node, half ? deckMatchupsPart(data) : null]);
+        changes?.node, duels?.node, half ? deckMatchupsPart(data) : null, advanced]);
     }
     if (screen.view.part === "tests") changes?.open();
     if (screen.view.part === "matchups") duels?.open();
@@ -319,9 +319,7 @@ function deckHeader(data) {
   const edit = actions && /desktop-build-note/.test(actions.getAttribute("class") || "") ? null : actions;
   const said = [];
   if (edit) for (const words of edit.querySelectorAll(".sub")) { said.push(words.textContent); words.remove(); }
-  const build = deckBuildLink(data);
-  // One primary a view (components.css): while building is the next step, Edit steps back beside it.
-  if (edit && build?.matches(".btn-primary")) edit.querySelector(".btn-primary")?.setAttribute("class", "btn");
+  const build = deckBuildLink(data, !edit?.querySelector(".btn-primary"));
   const more = menuButton([el("span", { class: "deck-more-words", text: "More" }),
     el("span", { class: "deck-more-dots", "aria-hidden": "true", text: "⋯" })], deckMoreItems(data),
   { aria: "More for this deck" });
@@ -346,14 +344,12 @@ function deckBuildHref(data) {
   return boxCheckAddress(id, status === "built");
 }
 
-/** The head's way to Pack decks for a collector's deck. For a deck not built yet
- * it's the next step, so the primary; a built deck's opens its box check directly.
- * A product or pairing has no status of its own and stays a secondary beside Save as a new deck. */
-function deckBuildLink(data) {
+/** Keep packing beside Edit cards. Built decks go directly to the focused box review. */
+function deckBuildLink(data, primary) {
   const s = data.summary;
   if (!deckPackingOffered(data)) return null;
   const built = s.status === "built";
-  return el("a", { class: `btn${built || s.read_only ? "" : " btn-primary"} deck-build`, href: deckBuildHref(data),
+  return el("a", { class: `btn${primary && !built && !s.read_only ? " btn-primary" : ""} deck-build`, href: deckBuildHref(data),
     text: built ? "Review box" : "Build deck" });
 }
 
@@ -413,7 +409,7 @@ function deckMoreItems(data) {
   const cover = typeof openCoverPicker === "function" && !s.read_only
     && !/^(product|pairing)\//.test(s.id) && canEditDeck(s);
   return [
-    s.status === "built" && ("owned" in data || deckUpgradeChecklistOffered(data))
+    s.status === "built" && "owned" in data
       ? { label: "Collection availability", onclick: () => {
         if (token !== routeToken || profile !== state.profile?.id || deckScreen?.data !== data) return;
         openDeckTab("cards");
@@ -423,17 +419,17 @@ function deckMoreItems(data) {
         jumpTo(details.id);
       } } : null,
     s.status === "built" && deckPackingOffered(data) ? { label: "Pack or take apart", href: boxCheckAddress(s.id) } : null,
-    !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
     // compare.js: the other deck is chosen from the decks this viewer sees.
     typeof openCompareChooser === "function" ? { label: "Compare with…", onclick: () => {
       if (token === routeToken && profile === state.profile?.id) openCompareChooser(data);
     } } : null,
+    !s.read_only ? { label: "History", href: `#/history?id=${id}&v=${data.version}` } : null,
+    deckUpgradeChecklistOffered(data) ? { label: "Check copies at home", onclick: () => {
+      if (token === routeToken && profile === state.profile?.id) openDeckUpgradeChecklist(data);
+    } } : null,
     { label: "Export & print", onclick: () => {
       if (token === routeToken && profile === state.profile?.id && deckScreen?.data === data) openDeckExportSheet(data);
     } },
-    !("owned" in data) && offersBoxLabel(data) ? { label: "Print box label", onclick: () => {
-      if (token === routeToken && profile === state.profile?.id && deckScreen?.data === data) printBoxLabel(data);
-    } } : null,
     cover ? "sep" : null,
     // The library package's cover picker (cover.js), when it's there. A save (or its Undo) draws the page
     // again, so the head shows the new picture; the library is read again when it next opens.
@@ -722,12 +718,10 @@ function cardsParts(data, screen) {
   const built = data.summary.status === "built";
   const availability = availabilityBanner(data, screen);
   const box = deckAssemblySection(data);
-  return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, built ? box : null,
-    guideSection(data),
+  return [built ? null : availability, heading, screen.cardsBar, built ? availability : null, list, box,
+    guideSection(data), keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null,
+    deckKit(data), productStorageSection(data), deckTokensChip(data), tokensSection(data), improve, ownedSection(data),
     legacyAlternativeSection(data.legacy_alternative, { id: "sec-legacy", open: screen.view.part === "legacy", drafts: true }),
-    keyCardsPart(data, total), data.summary.trial ? ptrDeckNotice(data) : null, built ? null : box,
-    deckTokensChip(data), deckKit(data), productStorageSection(data),
-    improve, tokensSection(data), ownedSection(data),
     archivedTableSection(data.archived_table)];
 }
 
@@ -757,6 +751,7 @@ function redrawCards(screen) {
     all.reduce((n, l) => n + (markPasses(marks.get(l), name) ? markCopies(marks.get(l), name, l) : 0), 0)]));
   // A filter with nothing in it isn't offered; one asked for that has nothing shows all.
   if (view.filter !== "all" && !counts.get(view.filter)) view.filter = "all";
+  if (view.filter !== "missing") view.findSubstitutes = false;
   const filters = CARD_FILTERS.filter(([name]) => name === "all" || counts.get(name) > 0);
   const choose = (patch) => {
     delete view.part;
@@ -781,7 +776,8 @@ function redrawCards(screen) {
         onclick: () => { local.set(CARDS_VIEW_KEY, mode); choose({ mode }); } }))),
     cardsGroupingToggle(data, () => redrawCards(screen))]);
   const shown = new Set(), parts = [], swapSlots = [];
-  const showSwaps = view.filter === "missing" && deckSwapsOffered(data);
+  const offerSwaps = view.filter === "missing" && deckSwapsOffered(data);
+  const showSwaps = offerSwaps && view.findSubstitutes;
   const filterWords = { missing: "missing", coming: "on the way", held: "held elsewhere" }[view.filter];
   for (const group of groups) {
     const lines = group.lines.filter((l) => markPasses(marks.get(l), view.filter));
@@ -807,7 +803,13 @@ function redrawCards(screen) {
   const names = new Set(all.map((l) => l.name)).size;
   add(clear(screen.cardsHost), [view.filter === "all" ? null : el("p", { class: "result-count", role: "status" },
     `${shown.size} of ${names} different cards. `,
-    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }) })),
+    el("button", { type: "button", class: "btn btn-quiet", text: "Show all", onclick: () => choose({ filter: "all" }) }),
+    offerSwaps ? el("button", { type: "button", class: "btn btn-quiet deck-swap-toggle",
+      text: showSwaps ? "Hide substitutes" : "Find substitutes", onclick: () => {
+        view.findSubstitutes = !showSwaps;
+        redrawCards(screen);
+        screen.cardsHost.querySelector(".deck-swap-toggle")?.focus({ preventScroll: true });
+      } }) : null),
   showSwaps ? deckSwapFinder(screen, swapSlots) : null, parts]);
 }
 

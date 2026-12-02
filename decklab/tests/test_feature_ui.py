@@ -95,6 +95,8 @@ class FeatureUiTests(unittest.TestCase):
             decks:[deck('casual/a','A'), deck('casual/b','B')]},routeToken);
           const shown = main.querySelector('.pack-sleeve-notes');
           assert(shown); assert.equal(shown.textContent, words);
+          const ordered = [...main.querySelector('.pack-results').children];
+          assert(ordered.indexOf(shown) > ordered.indexOf(main.querySelector('.pack-decks')));
           assert.equal(shown.querySelectorAll('.box-warn').length, 0);
           assert.equal(main.querySelectorAll('.box-warn').length, 0);
           clear(main);
@@ -203,8 +205,8 @@ class FeatureUiTests(unittest.TestCase):
           assert(steps.every(s => s.querySelector('.pack-step-n').getAttribute('aria-hidden') === 'true'));
           same(steps.map(s => s.querySelector('.pack-step-spoken').textContent),
             ['Step 1. ', 'Step 2. ', 'Step 3. ', 'Step 4. ', 'Step 5. ']);
-          const titles = ['Sleeves and deck box', 'Pull from storage (2 cards)', 'Move from other decks (1 card)',
-            'Basic lands (20 cards)', 'Return to storage (1 card)'];
+          const titles = ['Pull from storage (2 cards)', 'Move from other decks (1 card)', 'Basic lands (20 cards)',
+            'Return to storage (1 card)', 'Sleeves and deck box'];
           assert(steps.every((s, i) => s.querySelector('h3').textContent.endsWith(titles[i])));
           // Kept and still-waiting cards are folded, never ticks.
           const folds = main.querySelectorAll('.pack-fold');

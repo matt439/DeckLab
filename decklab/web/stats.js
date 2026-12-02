@@ -56,7 +56,7 @@ function deckAnalysisOwner(root, data) {
   };
 }
 
-function statsSection(data, disclosures = []) {
+function statsSection(data, { opening = null, tests = null } = {}) {
   const st = data.stats;
   const section = el("section", { class: "deck-section", id: "sec-stats", "aria-labelledby": "h-stats" },
     el("h2", { id: "h-stats", text: `Checks for the ${listName(data.version, true)}` }));
@@ -66,7 +66,7 @@ function statsSection(data, disclosures = []) {
       el("h3", { class: "box-head", text: "Deck checks couldn't be worked out" }),
       el("p", { text: "The warnings at the top say why." }),
       el("div", { class: "actions" }, el("button", { type: "button", class: "btn", text: "Try again", onclick: () => route() }))));
-    add(section, [commanderReadiness(data), ...disclosures]);
+    add(section, [opening, tests, commanderReadiness(data)]);
     return section;
   }
   const notes = [];
@@ -79,18 +79,19 @@ function statsSection(data, disclosures = []) {
   const rules = casualRulesPanel(st, data.summary);
   const casualProblems = casualRuleProblems(st, data.summary)?.length;
   const table = commanderReadiness(data, st.commander ? commanderPanel(st, data.summary) : null);
-  const tableJump = table ? el("button", { type: "button", class: "btn btn-quiet", text: "At the Commander table",
-    onclick: () => jumpTo("h-commander-table") }) : null;
-  add(section, [statsVerdict(st, data.summary), limitations.length ? explain(limitationLabel, ...limitations) : null,
-    casualProblems ? rules : null, tableJump, ...disclosures, curvePanel(st), table]);
   const composition = compositionPanel(st, data);
   const details = [landPanel(st, data), colourPanel(st, data), composition,
-    st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null];
+    st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null,
+    casualProblems ? rules : null];
   const other = [casualProblems ? null : rules, categoriesPanel(data),
     st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
     st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
-  section.append(el("div", { class: "deck-check-detail" }, details.filter(Boolean).map(analysisDetail),
-    other.length ? el("details", { class: "more" }, el("summary", { text: "More analysis" }), other.map(analysisDetail)) : null));
+  add(section, [statsVerdict(st, data.summary),
+    limitations.length ? explain(limitationLabel, ...limitations) : null, curvePanel(st),
+    el("div", { class: "deck-check-detail" }, opening, details.filter(Boolean).map(analysisDetail)),
+    tests, table,
+    other.length ? el("div", { class: "deck-check-detail" },
+      el("details", { class: "more" }, el("summary", { text: "More analysis" }), other.map(analysisDetail))) : null]);
   return section;
 }
 
@@ -143,8 +144,8 @@ function statsVerdict(st, summary) {
   }
   const k = st.commander, problems = casualRuleProblems(st, summary);
   if (k) {
-    if (commanderRulesIncomplete(st)) items.unshift(verdictItem("Deck rules", "Not fully checked", "see Commander rules"));
-    else items.unshift(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? "100 cards, one of each, in colour"
+    if (commanderRulesIncomplete(st)) items.push(verdictItem("Deck rules", "Not fully checked", "see Commander rules"));
+    else items.push(verdictItem("Deck rules", k.ok ? "Followed" : "Broken", k.ok ? "100 cards, one of each, in colour"
       : ruleProblemShort(k.problems) || "see Commander rules", k.ok ? null : status("crit", "Breaks a rule")));
     const br = k.bracket || {};
     if (br.label) {
@@ -156,7 +157,7 @@ function statsVerdict(st, summary) {
       const floor = br.minimum > 1 ? `At least ${br.minimum}` : "Partly checked";
       const hint = [incomplete ? "Some checks unavailable" : m[2], aim ? `aims for Bracket ${aim}` : null]
         .filter(Boolean).join(" · ");
-      items.splice(1, 0, verdictItem("Bracket", incomplete ? floor : m[1] || br.label, hint));
+      items.push(verdictItem("Bracket", incomplete ? floor : m[1] || br.label, hint));
     }
   } else if (problems) {
     items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : "Followed",

@@ -33,7 +33,11 @@ async function printedLabel(review, page, deckId, title, decks, profile) {
     window.printCalled = false;
     window.print = () => { window.printCalled = true; };
   });
-  await page.getByRole('button', {name: 'Print box label', exact: true}).click();
+  await page.getByRole('button', {name: 'More for this deck'}).click();
+  await page.getByRole('menuitem', {name: 'Export & print'}).click();
+  const exports = page.getByRole('dialog', {name: 'Export & print'});
+  await exports.getByText('Printing and other formats', {exact: true}).click();
+  await exports.getByRole('button', {name: 'Print box label', exact: true}).click();
   await page.waitForFunction(() => window.printCalled);
   await page.emulateMedia({media: 'print'});
   const label = page.locator('.label-sheet .box-label');
@@ -273,6 +277,8 @@ run('packing-checklist', async review => {
       assert.equal(await page.locator('[data-pack-control="version:owned"]').count(), 0);
 
       const kit = page.getByRole('button', {name: 'Choose a deck box', exact: true});
+      await kit.waitFor();
+      assert.match(await page.locator('.pack-step:visible h3').first().innerText(), /Pull from storage/);
       await kit.click();
       await submitted(page, '/api/accessories/assign', () =>
         page.locator('dialog[open] .acc-pick-tile').filter({hasText: 'Packing box'}).click());

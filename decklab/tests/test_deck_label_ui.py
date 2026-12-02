@@ -11,11 +11,23 @@ SETUP = PAGE + """
   const settle = async () => { for (let i = 0; i < 5; i++) { await null; flushTimers(); } };
   const sheet = () => document.querySelector('.label-sheet');
   const built = () => { const page = makePage(); page.summary.status = 'built'; return page; };
+  let exports;
   const boxLabel = (page) => {
+    exports?.close();
     clear(main);
     location.hash = '#/deck?id=' + encodeURIComponent(page.summary.id);
     drawDeck(page);
-    return buttonText(panel('cards'), 'Print box label');
+    assert(!buttonText(panel('cards'), 'Print box label'));
+    assert(!deckMoreItems(page).some(item => item?.label === 'Print box label'));
+    exports = openDeckExportSheet(page);
+    const print = buttonText(exports.body, 'Print box label');
+    if (print) {
+      const formats = print.closest('details');
+      assert.equal(formats.querySelector('summary').textContent, 'Printing and other formats');
+      assert.equal(formats.getAttribute('open'), null);
+      formats.open = true;
+    }
+    return print;
   };
 """
 
@@ -33,18 +45,19 @@ class DeckLabelUiTests(unittest.TestCase):
           assert(!boxLabel(makePage()));
           const idea = makePage(); idea.summary.status = 'idea';
           assert(!boxLabel(idea));
-          assert(boxLabel(built()).closest('.deck-assembly'));
+          assert(boxLabel(built()));
           const publicDeck = built(); delete publicDeck.owned;
-          boxLabel(publicDeck);
-          const menuLabel = deckMoreItems(publicDeck).find(item => item?.label === 'Print box label');
-          menuLabel.onclick(); await settle();
+          boxLabel(publicDeck).click(); await settle();
           assert.equal(printed, 1);
           const product = built(); product.summary.id = 'product/fdc-test'; product.summary.read_only = true;
           assert(!boxLabel(product));
           product.box_label = {name: 'Test Box', colors: ['G'], decks: [{id: 'product/fdc-test', title: 'Test Box'}]};
-          assert(boxLabel(product).closest('.product-storage'));
+          assert(boxLabel(product));
           const pairing = built(); pairing.summary.id = 'pairing/a+b'; pairing.summary.read_only = true;
           assert(!boxLabel(pairing));
+          state.profile = {id: 'user2', space: 'user2'};
+          state.may = {see_home_records: false, see_inventory: ['home', 'user2']};
+          assert(!boxLabel(product), 'A published home inventory cannot grant product label access');
         """)
 
     def test_prints_the_deck_identity_even_with_a_long_route(self):
@@ -84,6 +97,9 @@ class DeckLabelUiTests(unittest.TestCase):
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
           boxLabel(page).click();
           state.profile = {id: 'user2', space: 'user2'};
+          await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
+          boxLabel(page).click();
+          exports.close();
           await settle(); assert.equal(printed, 0); assert.equal(sheet(), null);
         """)
 
