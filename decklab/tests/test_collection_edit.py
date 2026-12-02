@@ -179,9 +179,8 @@ class RowsTests(CollectionEditTestCase):
                             printings=Counter({("Llanowar Elves", "fdn", "227", "foil"): 1,
                                                ("Elvish Mystic", "m19", "1", "nonfoil"): 1}))]
         fake = pool.Pool(Counter(), {}, decks)
-        prices = ce._prices(rows)
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertIsNone(storage["error"])
         self.assertEqual(storage["rows"], {
             "fdn|227|foil": {"held": 1, "guess": False},         # the printing the deck's list names
@@ -191,25 +190,25 @@ class RowsTests(CollectionEditTestCase):
         # Two rows with room for a copy no list names: the cheaper one gets it, as a guess.
         decks[0].printings.clear()
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"]["fdn|227|nonfoil"], {"held": 2, "guess": True})
         self.assertNotIn("fdn|227|foil", storage["rows"])
         # An unpriced row isn't known to be cheap: the priced one gets the copies first.
-        unpriced = {**prices, "rows": {k: v for k, v in prices["rows"].items() if k != "fdn|227|nonfoil"}}
-        with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, unpriced))
+        with (mock.patch.object(pool, "load_pool", return_value=fake),
+              mock.patch.object(ce.cards, "printing_usd", side_effect=lambda _s, _n, finish: 1 if finish == "foil" else None)):
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"]["fdn|227|foil"], {"held": 1, "guess": True})
         self.assertEqual(storage["rows"]["fdn|227|nonfoil"], {"held": 1, "guess": True})
         # Copies enough to fill every row: no choice, so no guess.
         decks[0].cards["Llanowar Elves"] = 3
         with mock.patch.object(pool, "load_pool", return_value=fake):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual((storage["rows"]["fdn|227|nonfoil"], storage["rows"]["fdn|227|foil"]),
                          ({"held": 2, "guess": False}, {"held": 1, "guess": False}))
         with mock.patch.object(ce, "_ready", return_value=False):
-            self.assertEqual(ce._storage("home", rows, prices), {"rows": {}, "error": "The card data isn't ready yet."})
+            self.assertEqual(ce._storage("home", rows), {"rows": {}, "error": "The card data isn't ready yet."})
         with mock.patch.object(pool, "load_pool", side_effect=ValueError("bad pool")):
-            storage = counts(ce._storage("home", rows, prices))
+            storage = counts(ce._storage("home", rows))
         self.assertEqual(storage["rows"], {})
         self.assertIn("bad pool", storage["error"])
         # Through the rows view, against the sandbox's real built decks.

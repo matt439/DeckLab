@@ -98,15 +98,18 @@ def _set_kit_line(deck, key, value):
     """Set one of a building or built deck's (HOLDER_STATUSES) accessory
     lines (Sleeves or Deck box) to one line of text, trimmed: an accessory id
     or free text. None removes the field. A field that already says that
-    value is left as written."""
-    if value is None:
-        set_field(deck, key, None)
-        return
-    value = value.strip()
-    _one_line(value)
-    if not value:
-        raise ValueError(f"{key} needs a value (or None to remove the field)")
-    if (deck.get_field(key) or "").strip() != value:
+    value is left as written. A clear or replacement removes duplicate lines."""
+    if value is not None:
+        value = value.strip()
+        _one_line(value)
+        if not value:
+            raise ValueError(f"{key} needs a value (or None to remove the field)")
+        if (deck.get_field(key) or "").strip() == value:
+            return
+    indices = [i for i, field in enumerate(deck.header) if field.key.casefold() == key.casefold()]
+    for index in reversed(indices if value is None else indices[1:]):
+        del deck.header[index]
+    if value is not None:
         set_field(deck, key, value)
 
 

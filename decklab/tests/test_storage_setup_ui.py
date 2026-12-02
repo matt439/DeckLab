@@ -109,13 +109,17 @@ class StorageSetupUiTests(unittest.TestCase):
           const ctx = await openStorageSetup(cv); await flush();
           button(ctx.edit, 'Move down').click();
           same(ctx.edit.querySelectorAll('.storage-name').map(i => i.value), ['Storage box', 'Binder'].reverse());
+          assert.equal(document.activeElement.getAttribute('aria-label'), 'Move Storage box up');
           const removes = ctx.edit.querySelectorAll('button').filter(b => b.textContent === 'Remove');
           removes[1].click();                                        // the box, now second, was the default
           same(ctx.edit.querySelectorAll('.storage-name').map(i => i.value), ['Binder']);
+          assert.equal(document.activeElement.value, 'Binder');
           same(storageRecord(ctx), {default: null, containers: [{id: 'binder', name: 'Binder', kind: 'binder', capacity: null,
             sections: [], order: 'set', sleeved: true}]});
           same(storageSections('4 rows'), ['Row 1', 'Row 2', 'Row 3', 'Row 4']);
           same(storageSections(' Page 1-20 \\n\\n Page  21-40'), ['Page 1-20', 'Page 21-40']);
+          button(ctx.edit, 'Remove').click();
+          assert.equal(document.activeElement.textContent, 'Add a container');
         """)
 
     def test_a_setup_saved_meanwhile_offers_the_latest_and_saves_nothing(self):
@@ -137,6 +141,90 @@ class StorageSetupUiTests(unittest.TestCase):
           assert.equal(ctx.revision, 2);
           assert.equal(ctx.edit.querySelectorAll('.storage-container').length, 0);
           assert(ctx.edit.textContent.includes('the built-in storage box is turned off once this is saved'));
+        """)
+
+    def test_dismissal_waits_for_a_storage_setup_save(self):
+        self.run_js("""
+          const cv = draw();
+          api = async () => VIEW;
+          const ctx = await openStorageSetup(cv);
+          let finish;
+          apiWrite = async (path) => {
+            if (path === '/api/storage/preview') return {space: 'home', storage: VIEW.storage, counts_error: 'No counts'};
+            return new Promise(resolve => { finish = resolve; });
+          };
+          foot(ctx, 'preview').click(); await flush();
+          foot(ctx, 'save').click(); await flush();
+          ctx.sheet.dismiss();
+          assert(!ctx.sheet.closed, 'dismissing the sheet during a PUT hides its result');
+          assert(ctx.sheet.dialog.querySelector('.sheet-close').disabled);
+          finish({...VIEW, revision: 1, source: 'saved'}); await flush();
+          assert(ctx.sheet.closed);
+          assert(main.querySelector('.col-message').textContent.includes('Storage setup saved.'));
+        """)
+
+    def test_lost_save_reply_checks_the_record_before_allowing_another_write(self):
+        self.run_js("""
+          const cv = draw();
+          let record = VIEW, gets = 0, failRead = false;
+          api = async (path, options) => {
+            if (path === '/api/storage?space=home') {
+              gets += 1;
+              if (gets > 1) assert.equal(options.wakeHop, false);
+              if (failRead) throw new ApiError(503, 'Try again later');
+              return record;
+            }
+            assert.equal(path, '/api/collection/rows?space=home');
+            return {space: 'home', rows, sha256: 's1'};
+          };
+          const ctx = await openStorageSetup(cv);
+          type(ctx.edit.querySelector('.storage-name'), 'Shelf');
+          const proposed = {...VIEW.storage, containers: [{...BOX, name: 'Shelf',
+            holds: {'Row 1': 'creatures', 'Row 2': 'lands'}}]};
+          let writes = 0;
+          apiWrite = async (path) => {
+            if (path === '/api/storage/preview') return {space: 'home', storage: proposed, counts_error: 'No counts'};
+            writes += 1;
+            if (writes === 1) throw new ApiError(0, 'Connection closed');
+            // A success response for a different record cannot confirm the changes.
+            return {...VIEW, revision: 1, source: 'saved'};
+          };
+          foot(ctx, 'preview').click(); await flush();
+          const save = foot(ctx, 'save');
+          save.click(); await flush();
+          assert(!ctx.sheet.closed);
+          assert(!foot(ctx, 'save'), 'Save should wait until the current storage setup has been checked');
+          assert(ctx.reviewBox.textContent.includes('Shelf'));
+          assert(ctx.message.textContent.includes('The save could not be confirmed.'));
+          assert.equal(gets, 1);
+          save.click(); await flush();
+          assert.equal(writes, 1);
+
+          failRead = true;
+          foot(ctx, 'check-saved').click(); await flush();
+          assert.equal(gets, 2);
+          assert(ctx.message.textContent.includes('Try again later'));
+          assert(!foot(ctx, 'save'));
+          failRead = false;
+          foot(ctx, 'check-saved').click(); await flush();
+          assert.equal(gets, 3);
+          foot(ctx, 'back').click(); await flush();
+          assert.equal(ctx.edit.querySelector('.storage-name').value, 'Shelf');
+          foot(ctx, 'preview').click(); await flush();
+          foot(ctx, 'save').click(); await flush();
+          assert.equal(writes, 2);
+          assert(!foot(ctx, 'save'), 'A mismatched response cannot re-enable Save');
+          assert(!ctx.sheet.closed);
+
+          // A committed setup can come back with object keys in a different order.
+          record = {...VIEW, revision: 1, source: 'saved', storage: {
+            containers: [{...BOX, name: 'Shelf', holds: {'Row 2': 'lands', 'Row 1': 'creatures'}}],
+            default: 'box', v: 1,
+          }};
+          foot(ctx, 'check-saved').click(); await flush();
+          assert.equal(gets, 4);
+          assert(ctx.sheet.closed);
+          assert(main.querySelector('.col-message').textContent.includes('Storage setup saved.'));
         """)
 
     def test_before_the_migration_and_for_a_reader_nothing_can_be_saved(self):

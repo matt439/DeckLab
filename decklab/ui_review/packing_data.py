@@ -25,6 +25,8 @@ def seed(fixture):
         for owner in ("home", "user2"):
             writer.writerow(dict(id=f"{owner}-packing-box", kind="deck_box", owner=owner, name="Packing box",
                                  quantity="1", capacity="100"))
+            writer.writerow(dict(id=f"{owner}-packing-sleeves", kind="sleeves", owner=owner, name="Packing sleeves",
+                                 quantity="80"))
 
     for root, player in ((magic, "matt"), (magic / "people/user2", "user2")):
         space = "home" if player == "matt" else player

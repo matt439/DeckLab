@@ -371,6 +371,25 @@ class AssignTests(AccessoriesApiTestCase):
         self.assertNotIn("Sleeves", self.deck_text("otters"))
         self.assertEqual(applied.call_args.args[2], "clear sleeves for Izzet Otters")
 
+    def test_clearing_removes_every_legacy_kit_header_of_that_kind(self):
+        deck = deck_md("Izzet Otters", sleeves=BLACK, deck_box=BOX)
+        for primary in (BLACK, ""):
+            with self.subTest(primary=primary):
+                self.write("decks/casual/otters.md", deck.replace(
+                    f"- **Sleeves:** {BLACK}\n", f"- **Sleeves:** {primary}\n- **sleeves:** old red sleeves\n"))
+                self.assign("casual/otters", None)
+                self.assertNotIn("sleeves:**", self.deck_text("otters").lower())
+                self.assertIn(f"- **Deck box:** {BOX}", self.deck_text("otters"))
+
+    def test_replacing_legacy_kit_headers_keeps_only_the_new_choice(self):
+        deck = deck_md("Izzet Otters", sleeves="old red sleeves", deck_box=BOX)
+        self.write("decks/casual/otters.md", deck.replace(
+            "- **Sleeves:** old red sleeves", "- **Sleeves:** old red sleeves\n- **sleeves:** old blue sleeves"))
+        self.assign("casual/otters", BLACK)
+        self.assertEqual(self.deck_text("otters").lower().count("sleeves:**"), 1)
+        self.assertIn(f"- **Sleeves:** {BLACK}", self.deck_text("otters"))
+        self.assertIn(f"- **Deck box:** {BOX}", self.deck_text("otters"))
+
     def test_a_product_gets_its_status_row(self):
         answer = self.assign("product/test-product", BLACK)
         text = (self.magic / "products/status.csv").read_text(encoding="utf-8")
@@ -416,6 +435,64 @@ class AssignTests(AccessoriesApiTestCase):
         self.assertEqual(applied.call_args.args[2], "move sleeves from Izzet Otters to Gruul Ramp")
         self.assertNotIn("Sleeves", self.deck_text("otters"))
         self.assertIn(f"Sleeves:** {BLACK}", self.deck_text("gruul"))
+
+    def test_move_box_clears_duplicate_headers_and_transfers_its_only_copy(self):
+        deck = deck_md("Izzet Otters", sleeves=BLACK, deck_box=BOX)
+        self.write("decks/casual/otters.md", deck.replace(
+            f"- **Deck box:** {BOX}", f"- **Deck box:** {BOX}\n- **deck box:** {BOX}"))
+        self.assign("product/test-product", BOX, field="deck_box", move_from="casual/otters")
+        self.assertNotIn("deck box:**", self.deck_text("otters").lower())
+        self.assertIn(f"- **Sleeves:** {BLACK}", self.deck_text("otters"))
+        self.assertEqual(inventory.current().status.rows[0].text("deck_box"), BOX)
+
+    def test_a_move_refuses_when_the_source_no_longer_holds_the_accessory(self):
+        for source, destination, field, item in (
+            ("casual/otters", "product/test-product", "sleeves", BLACK),
+            ("product/test-product", "casual/otters", "deck_box", BOX),
+        ):
+            with self.subTest(source=source):
+                self.assign(source, item, field=field)
+                target_sha = (self.status_sha() if destination.startswith("product/") else self.deck_sha("otters"))
+                self.assign(source, None, field=field)
+                before = (self.deck_text("otters"), inventory.current().status.rows)
+                e = self.error(api_acc.assign_accessory, holder=destination, field=field, id=item,
+                               holder_sha256=target_sha, move_from=source)
+                self.assertEqual(e.status, 409)
+                self.assertEqual(e.extra["conflict"]["reason"], "source_changed")
+                self.assertEqual((self.deck_text("otters"), inventory.current().status.rows), before)
+
+    def test_a_move_refuses_when_the_source_can_no_longer_hold_kit(self):
+        self.write("products/status.csv", STATUS_HEADER + f"test-product.csv,owned,no,{BLACK},,\n")
+        before = (self.deck_text("otters"), inventory.current().status.rows)
+        e = self.error(api_acc.assign_accessory, holder="casual/otters", field="sleeves", id=BLACK,
+                       holder_sha256=self.deck_sha("otters"), move_from="product/test-product")
+        self.assertEqual((e.status, e.extra["conflict"]["reason"]), (409, "source_changed"))
+        self.assertEqual((self.deck_text("otters"), inventory.current().status.rows), before)
+
+    def test_a_move_keeps_an_independent_edit_to_the_source(self):
+        self.assign("casual/otters", BLACK)
+        self.write("decks/casual/otters.md", self.deck_text("otters") + "\nA changed note.\n")
+        self.assign("product/test-product", BLACK, move_from="casual/otters")
+        self.assertNotIn("Sleeves", self.deck_text("otters"))
+        self.assertIn("A changed note.", self.deck_text("otters"))
+        self.assertEqual(inventory.current().status.rows[0].text("sleeves"), BLACK)
+
+    def test_a_move_checks_a_source_changed_after_the_request_read_it(self):
+        self.assign("casual/otters", BLACK)
+        before = inventory.current().status.rows
+        new_source = self.deck_text("otters").replace(f"- **Sleeves:** {BLACK}", "- **Sleeves:** another design")
+        apply = self.inventory.apply
+
+        def change_source_then_apply(*args, **kwargs):
+            self.write("decks/casual/otters.md", new_source)
+            return apply(*args, **kwargs)
+
+        with mock.patch.object(self.inventory, "apply", side_effect=change_source_then_apply):
+            e = self.error(api_acc.assign_accessory, holder="product/test-product", field="sleeves", id=BLACK,
+                           holder_sha256=self.status_sha(), move_from="casual/otters")
+        self.assertEqual((e.status, e.extra["conflict"]["reason"]), (409, "source_changed"))
+        self.assertEqual(self.deck_text("otters"), new_source)
+        self.assertEqual(inventory.current().status.rows, before)
 
     def test_move_from_a_deck_to_a_product_and_back_is_one_change_each(self):
         self.assign("casual/otters", BLACK)
@@ -618,6 +695,27 @@ class ViewTests(AccessoriesApiTestCase):
         self.add({**SLEEVES, "quantity": 60})
         self.assign("casual/otters", BLACK)
         self.assertEqual(self.view()["items"][0]["short"], 15)
+
+    def test_unreadable_card_count_does_not_free_assigned_kit(self):
+        self.add(BOX_ROW)
+        self.add({**SLEEVES, "quantity": 1})
+        deck = deck_md("Izzet Otters", deck_box=BOX, sleeves=BLACK)
+        for damaged in (deck.replace("## Decklist", "## Notes"),
+                        deck.replace("- **Status:** built", "- **Status:** built\n- **Assembled:** invalid")):
+            with self.subTest(text=damaged):
+                self.write("decks/casual/otters.md", damaged)
+                view = self.view()
+                self.assertTrue(view["problems"])
+                items = {item["id"]: item for item in view["items"]}
+                for row in items.values():
+                    self.assertEqual([(u["holder"], u["need"]) for u in row["used_by"]], [("casual/otters", None)])
+                self.assertEqual(items[BLACK]["short"], 0)
+                self.assertNotIn("casual/otters", [h["id"] for h in view["holders_options"]])
+                error = self.error(api_acc.assign_accessory, holder="casual/gruul", field="deck_box",
+                                   id=BOX, holder_sha256=self.deck_sha("gruul"))
+                self.assertEqual(error.status, 409)
+                self.assertEqual(self.error(api_acc.save_accessory, action="remove", id=BOX,
+                                            sha256=view["sha256"]).status, 409)
 
     def test_a_bad_row_is_a_problem_not_an_error(self):
         self.write("accessories.csv", ",".join(accessories.FIELDS) + "\nBad Id,sleeves,,x,,1,,,,,,\n")

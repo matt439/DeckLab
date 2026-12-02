@@ -339,13 +339,15 @@ member identity transport are fixtures, not measured games or authentication.
   accident guards, not an OS sandbox or protection against malicious code.
 - The worker and browser permit dry-run deck checks. The dedicated
   `packing-checklist` suite also permits packing previews, checklist saves,
-  kit assignments, build confirmation, take-apart, box checks and corrections on
+  kit assignments, storage section audits, build confirmation, take-apart, box checks and corrections on
   its temporary inventory. It previews and saves a physical box correction,
   checks that the intended list still matches its earlier revision and verifies
   the released printing in Collection.
   It tests the shared-copy shortage, reopening a saved checklist in a fresh browser
   context and reserving and releasing the chosen card at home and in a personal collection.
-  Each collector opens their own deck box in Sleeves & boxes and checks its quantity and capacity.
+  Each collector opens their own deck box in Sleeves & boxes, checks its quantity and capacity,
+  and chooses sleeves and a box through Pack decks. At phone width they search for an exact printing
+  in the Storage map, save and reopen a count difference and verify that the inventory rows and hash are unchanged.
   Both collectors review the source, destination and recorded printing of a transfer,
   confirm it and check the same copy in its new box. Their Card list and Storage map show
   the current over-capacity container. Headless print media checks the card-size deck

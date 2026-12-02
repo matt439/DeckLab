@@ -11,7 +11,7 @@ from decklab.lib import access, accessories, profiles, config, inventory, permis
 from decklab.lib.api import accessories as api_acc, guard
 from decklab.lib.api.common import ApiError
 from decklab.tests.test_api_accessories import AccessoriesApiTestCase, BLACK, BOX_ROW, SLEEVES
-from decklab.tests.test_accessories import PROFILES, deck_md
+from decklab.tests.test_accessories import PROFILES, STATUS_HEADER, deck_md
 from decklab.tests.test_accessory_fetch import png
 
 ELVES = "user2/casual/elves"
@@ -159,6 +159,15 @@ class MemberAccessoryTests(AccessoriesApiTestCase):
                                       action="add", row={**HIS, "owner": "user3"})["changed_id"]
         self.assertEqual((matt, his_neighbour), ("kmc-hyper-matte-green", "user3-kmc-hyper-matte-green"))
         self.assertEqual(accessories.new_id({**HIS, "owner": "home"}, {matt}), "kmc-hyper-matte-green-2")
+
+    def test_an_old_product_assignment_does_not_resolve_private_kit(self):
+        self.add_his()
+        box = self.add_his({**BOX_ROW, "owner": "user2", "capacity": 120})["changed_id"]
+        self.write("products/status.csv", STATUS_HEADER + f"test-product.csv,owned,yes,{HIS_ID},{box},\n")
+        product = self.view("matt")["products"][0]
+        for field, value in (("sleeves", HIS_ID), ("deck_box", box)):
+            with self.subTest(field=field):
+                self.assertEqual(product[field], accessories.resolve(value, field, accessories.Inventory()))
 
     def test_owner_rules(self):
         member = {"id": "user2", "space": "user2", "role": "member"}

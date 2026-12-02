@@ -140,6 +140,57 @@ async function openFromCollection(review, context, result, checkStorage = false)
   return page;
 }
 
+async function reviewStorageAudit(review, result) {
+  const context = await review.context({width: 393, height: 852, coarse: true});
+  try {
+    const page = await context.newPage();
+    page.setDefaultTimeout(8500);
+    review.observe(page, result.page_errors, result.http_errors);
+    const home = result.profile === 'matt';
+    const collection = '/api/collection/rows?space=' + (home ? 'home' : result.profile);
+    const before = await review.readFixture(context, collection);
+    await page.goto(review.pageUrl('/#/collection'), {waitUntil: 'domcontentloaded'});
+    await page.getByRole('button', {name: 'Collection tools', exact: true}).click();
+    await page.getByRole('menuitem', {name: 'Storage map', exact: true}).click();
+    const section = page.locator('.col-map-row .col-map-section').filter({hasText: home ? 'Household box' : 'Personal box'});
+    await section.click();
+    const dialog = page.getByRole('dialog');
+    const expected = dialog.locator('.col-map-contents');
+    await expected.getByRole('searchbox', {name: 'Find in this section'}).fill('SFT #11');
+    assert.equal(await expected.getByRole('listitem').count(), 1);
+    assert.match(await expected.getByRole('listitem').innerText(), /Synthetic spare Elf[\s\S]*SFT 11/);
+    await dialog.locator('.col-map-check > summary').click();
+    await dialog.getByRole('button', {name: 'Count by hand', exact: true}).click();
+    await dialog.getByRole('button', {name: 'Unentered counts match', exact: true}).click();
+    await dialog.getByRole('textbox', {name: /^Counted for Synthetic spare Elf, SFT 11/}).fill('0');
+    await dialog.getByRole('button', {name: 'Review count', exact: true}).press('Enter');
+    const discrepancy = dialog.getByText('1 card missing', {exact: false});
+    await discrepancy.waitFor();
+    const answer = await submitted(page, '/api/collection/storage-map', () =>
+      dialog.getByRole('button', {name: 'Save audit', exact: true}).press('Enter'));
+    const audit = answer.section.audit;
+    assert.equal(audit.revision, 1);
+    assert.equal(audit.missing, 1);
+    assert.deepEqual(audit.differences.map(row => [row.name, row.collector_number, row.finish, row.expected, row.observed]),
+      [[CARD, '11', 'nonfoil', 1, 0]]);
+    const after = await review.readFixture(context, collection);
+    assert.deepEqual([after.sha256, after.rows], [before.sha256, before.rows], 'An audit changes observations only');
+    const history = dialog.getByRole('heading', {name: /^Last audited /});
+    await history.waitFor();
+    assert(await history.evaluate(node => node === document.activeElement), 'Focus must move to the saved audit');
+    await page.screenshot({path: path.join(review.out, result.profile + '-storage-audit.png'), animations: 'disabled'});
+    await dialog.getByRole('button', {name: 'Keep for later', exact: true}).click();
+    assert.match(await section.innerText(), /Needs review/);
+    await section.click();
+    await dialog.locator('.col-map-check > summary').click();
+    await history.waitFor();
+    await discrepancy.waitFor();
+    result.savedStorageAuditWithoutChangingCopies = true;
+  } finally {
+    await context.close();
+  }
+}
+
 async function reviewBuiltBox(review, result, deckId, packingSelections) {
   const context = await review.context({width: 393, height: 852, coarse: true});
   try {
@@ -310,6 +361,7 @@ run('packing-checklist', async review => {
     let context = await review.context(WIDTH);
     let page = await openFromCollection(review, context, result, true);
     try {
+      await reviewStorageAudit(review, result);
       // Each selection goes through the normal chooser and real preview API.
       await choose(page, a, true);
       const both = await choose(page, b, true);
@@ -319,13 +371,16 @@ run('packing-checklist', async review => {
       await choose(page, b, false);
       assert.equal(await page.locator('[data-pack-control="version:owned"]').count(), 0);
 
-      const kit = page.getByRole('button', {name: 'Choose a deck box', exact: true});
-      await kit.waitFor();
       assert.match(await page.locator('.pack-step:visible h3').first().innerText(), /Pull from storage/);
-      await kit.click();
-      await submitted(page, '/api/accessories/assign', () =>
-        page.locator('dialog[open] .acc-pick-tile').filter({hasText: 'Packing box'}).click());
-      await page.locator('.pack-kit-row').filter({hasText: 'Deck box: Packing box'}).waitFor();
+      for (const [choice, item, assignment] of [
+        ['Choose sleeves', 'Packing sleeves', 'Sleeves: Packing sleeves'],
+        ['Choose a deck box', 'Packing box', 'Deck box: Packing box'],
+      ]) {
+        await page.getByRole('button', {name: choice, exact: true}).click();
+        await submitted(page, '/api/accessories/assign', () =>
+          page.locator('dialog[open] .acc-pick-tile').filter({hasText: item}).click());
+        await page.locator('.pack-kit-row').filter({hasText: assignment}).waitFor();
+      }
       const pull = '[data-pack-tick="pull|' + CARD + '"]';
       const saved = page.waitForResponse(async response => {
         if (new URL(response.url()).pathname !== '/api/assembly/checklist' || response.request().method() !== 'POST') return false;
@@ -343,6 +398,7 @@ run('packing-checklist', async review => {
       assert(await page.locator('[data-pack-control="choose"][data-pack-id="' + a + '"]').isChecked());
       assert.equal(await page.locator('[data-pack-control="choose"]:checked').count(), 1);
       assert(await page.locator('.pack-kit-row').filter({hasText: 'Deck box: Packing box'}).isVisible());
+      assert(await page.locator('.pack-kit-row').filter({hasText: 'Sleeves: Packing sleeves'}).isVisible());
       result.resumed = true;
       await page.locator('.pack-built[aria-disabled="false"]').click();
       const built = await submitted(page, '/api/assembly/built', () =>

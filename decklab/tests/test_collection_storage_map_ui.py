@@ -96,6 +96,36 @@ class StorageMapUiTests(unittest.TestCase):
           assert(main.textContent.includes('Storage box · No section assigned'));
         """)
 
+    def test_section_search_accepts_exact_printing_with_hash_and_location_queries(self):
+        self.run_js("""
+          render();
+          const other = {...rows[0], key: 'fdn|11|nonfoil', collector_number: '11', location: 'Row 1 #2'};
+          const token = {key: 'token-card', name: 'Elf Warrior / Copy', set: 'tfdn', collector_number: '4', finish: 'etched',
+            quantity: 1, manualLabel: 'Elf Warrior · #4 / Copy · #3 · TFDN · etched', token: {back_collector_number: '3'}};
+          api = async () => detail({rows: [...rows, other, token]});
+          chooseSection('white').click(); await flush();
+          const cards = openDialog().querySelector('.col-map-contents');
+          const search = cards.querySelector('input');
+          const find = query => {
+            search.value = query; search.fire('input');
+            return cards.querySelectorAll('li').map(row => row.textContent);
+          };
+          const first = find('FDN #1');
+          assert.equal(first.length, 2);
+          assert(first.every(row => row.includes('FDN 1 ·')));
+          const precise = find('fdn# 1 non-foil');
+          assert.equal(precise.length, 1);
+          assert(precise[0].includes('Row 1 B'));
+          const foilOnly = find('FDN #1 · Foil');
+          assert.equal(foilOnly.length, 1);
+          assert(foilOnly[0].includes('FDN 1 · Foil'));
+          assert.equal(find('FDN 1 · Foil').join(), foilOnly.join());
+          assert.equal(find('FDN 1').join(), first.join());
+          assert.equal(find('Row 1 #2').length, 1);
+          assert.equal(find('TFDN #3 · Etched').length, 1);
+          assert.equal(find('fdn #123').length, 0);
+        """)
+
     def test_capacity_uses_each_collections_current_container_counts(self):
         self.run_js("""
           const containers = [{name: 'Storage box', sections: ['Row 1', 'Row 2'], capacity: 6},
@@ -117,6 +147,53 @@ class StorageMapUiTests(unittest.TestCase):
           assert.equal(personal.length, 1);
           assert.match(personal[0].textContent, /At least 2 of 6 places/);
           assert.doesNotMatch(personal[0].textContent, /over capacity/);
+        """)
+
+    def test_a_detail_refresh_keeps_other_open_empty_sections_visible(self):
+        self.run_js("""
+          render();
+          physicalRows()[0].setAttribute('open', '');
+          physicalRows()[1].setAttribute('open', '');
+          chooseSection('green').closest('details').setAttribute('open', '');
+          api = async () => detail({section: {...white, quantity: 7}});
+          chooseSection('white').click(); await flush(); action('Close').click();
+          assert(chooseSection('white').textContent.includes('7 cards'));
+          assert.equal(chooseSection('green').closest('details').getAttribute('open'), '');
+          assert.equal(physicalRows()[1].getAttribute('open'), '');
+          assert.equal(document.activeElement, chooseSection('white'));
+        """)
+
+    def test_stale_inventory_marks_the_loose_counts_and_capacity_above_the_map(self):
+        self.run_js("""
+          const cached = 'Deck Lab is showing its last available collection. Reload before recording an audit.';
+          const containers = [{name: 'Storage box', sections: ['Row 1'], capacity: 4}];
+          render({containers, sections: [white], ready: false, inventory_stale: 'Database unavailable', message: cached});
+          const overview = main.querySelector('.col-map-overview');
+          assert.equal(overview.children[0].textContent, cached);
+          assert(overview.querySelector('h2').textContent.includes('Last recorded'));
+          assert.match(overview.querySelector('.col-map-capacity').textContent, /Last recorded · About 5 of 4 places/);
+          clear(main);
+          render({containers, sections: [white], ready: false, message: 'Update the database to record an audit.'});
+          assert.equal(main.querySelector('.col-map-overview').querySelector('h2').textContent, 'Expected loose cards');
+          assert.match(main.querySelector('.col-map-capacity').textContent, /^About 5 of 4 places/);
+        """)
+
+    def test_unavailable_current_counts_keep_audit_history_without_claiming_contents_matched(self):
+        self.run_js("""
+          const audit = {current: null, expected: 5, observed: 5, mismatch_rows: 0, extra: 0, differences: []};
+          const cached = {...white, audit};
+          const reviewed = {...red, audit: {...audit, needs_review: true}};
+          render({ready: false, sections: [cached, reviewed]});
+          assert(chooseSection('white').textContent.includes('Current counts unavailable'));
+          assert(!chooseSection('white').textContent.includes('Count matched'));
+          assert(chooseSection('red').textContent.includes('Needs review'));
+          assert(chooseSection('red').textContent.includes('Current counts unavailable'));
+          api = async () => detail({section: cached, ready: false, editable: false});
+          chooseSection('white').click(); await flush();
+          const history = openDialog().querySelector('.col-map-history');
+          assert(history.textContent.includes('Last audited'));
+          assert(history.textContent.includes('Current counts are unavailable for comparison.'));
+          assert(!history.textContent.includes('contents have changed'));
         """)
 
     def test_one_place_container_names_the_limit_and_warns_only_above_it(self):
@@ -206,6 +283,45 @@ class StorageMapUiTests(unittest.TestCase):
           assert.equal(action('Save audit'), null);
           action('Reload section').click(); await flush();
           assert.equal(reads, 3); assert(action('Count by hand')); assert.equal(writes, 1);
+        """)
+
+    def test_unconfirmed_save_rechecks_revision_before_resuming_the_count(self):
+        self.run_js("""
+          const recorded = {...white, audit: {current: true, needs_review: true, expected: 5, observed: 2,
+            missing: 3, mismatch_rows: 1, extra: 0, differences: [{...rows[0], expected: 3, observed: 0}]}};
+          for (const committed of [false, true]) {
+            clear(main); render(); let writes = 0, reads = 0;
+            api = async () => {
+              reads++;
+              if (reads === 2) throw new ApiError(0, 'Section read interrupted');
+              return committed && reads > 2 ? detail({expect: 'new-proof', section: recorded}) : detail();
+            };
+            apiWrite = async () => {
+              writes++;
+              if (committed) return {};
+              throw new ApiError(0, 'Connection lost');
+            };
+            chooseSection('white').click(); await flush();
+            action('Count by hand').click(); countInput(nonfoil).value = '0';
+            action('Unentered counts match').click(); action('Review count').click();
+            action('Save audit').click(); await flush();
+            assert.equal(action('Save audit'), null);
+            assert(openDialog().textContent.includes('save could not be confirmed'));
+            action('Reload section').click(); await flush();
+            action('Try again').click(); await flush();
+            assert.equal(writes, 1);
+            if (committed) {
+              assert(openDialog().textContent.includes('Last audited'));
+              assert.equal(action('Save audit'), null);
+              assert(openDialog().textContent.includes('3 expected · 0 counted'));
+            } else {
+              assert(openDialog().textContent.includes('Review your count'));
+              assert(action('Save audit'));
+              action('Edit count').click();
+              assert.equal(countInput(nonfoil).value, '0');
+            }
+            colCloseSheets();
+          }
         """)
 
     def test_late_section_read_and_detached_controls_stay_with_the_original_profile(self):

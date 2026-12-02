@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review kit assignment and storage counts (2026-12-03)
+
+Explicit kit moves check that the source still holds the selected sleeves or box when the change is saved. Clearing or replacing kit removes duplicate legacy headers. The catalogue counts known reservations even when a deck’s physical list cannot be read and keeps another collection’s private kit details out of product views.
+
+Kit forms stay open while saving and keep the draft available after a rejection. When a save reply is missing, the catalogue checks its current revision before offering a retry. The picker refreshes a box that was taken while it was open, and a new item created there keeps the requested kind. Storage setup also verifies interrupted saves and keeps keyboard focus with the container being moved or removed.
+
+The Card list, Storage map and storage setup preview use the same per-printing allocation. The map marks allocations from ambiguous list hints or provisional boxes as estimates, keeps the distinction on a matching audit, and identifies cached or unavailable counts. Search accepts exact printing references, finishes, locations and either side of a printed token. An unconfirmed audit save reloads the section and keeps the reviewed count when its revision still matches.
+
+Source-stable Chromium passed **packing-checklist** and **ui-priorities** with strict console checks and completed fixture cleanup. The browser assigned both sleeves and boxes in disposable home and personal collections, then saved and reopened an exact-printing discrepancy in each at 393 px and verified that the inventory rows and hash stayed the same. Guarded fixtures passed 478 tests with three skips. Receipts are `data/ui-review/20261202T174912Z-94f359ae` and `data/ui-review/20261202T174912Z-ae4a1de0`. Physical kit fit, stock counts and camera or touch use on household devices remain separate. [Workflow 8](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review Commander legality and pregame disclosures (2026-12-03)
 
 A flagged **Deck rules** verdict or **Review rules** opens and focuses the detailed Commander checks. The check covers supported companion conditions and published Rulebreaker exceptions, commander eligibility and pregame colour choices. Unchecked conditions appear alongside any proven violations, and saved sideboard cards stay available for reference. [Current Comprehensive Rules](https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt) · [Commander ban list](https://magic.wizards.com/en/banned-restricted-list)

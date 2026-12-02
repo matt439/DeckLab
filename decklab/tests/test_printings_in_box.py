@@ -210,7 +210,7 @@ class CollectionStorageTests(unittest.TestCase):
                 mock.patch.object(ce.guard, "deck_reader", return_value=lambda deck_id: True), \
                 mock.patch.object(ce.guard, "sees_home_records", return_value=True), \
                 mock.patch.object(ce.cards, "resolve", side_effect=lambda name: name):
-            storage = ce._storage("home", rows, {"rows": {}})
+            storage = ce._storage("home", rows)
         self.assertNotIn("fdn|227|nonfoil", storage["rows"])
         recorded = storage["rows"]["m19|314|nonfoil"]
         self.assertEqual((recorded["held"], recorded["recorded"], recorded["guess"]), (2, 2, False))

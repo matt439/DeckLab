@@ -212,6 +212,7 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
                 if packing and self.command == "POST" and path in {
                     "/api/assembly/preview", "/api/assembly/checklist", "/api/assembly/built",
                     "/api/accessories/assign", "/api/deck/save", "/api/deck/box-check", "/api/deck/box-repair",
+                    "/api/collection/storage-map",
                 }:
                     return super()._route()
                 if self.command != "POST" or path not in {"/api/deck/check", "/api/deck/cuts", "/api/deck/bracket-replacements"}:

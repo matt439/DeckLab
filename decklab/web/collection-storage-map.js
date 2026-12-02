@@ -47,8 +47,11 @@ function storageMapTotal(sections) {
 }
 
 function drawStorageMapContent(cv) {
-  const expanded = new Set([...cv.mapContent.querySelectorAll("details[open][data-map-row]")]
-    .map(row => row.dataset.mapRow));
+  const expanded = {
+    rows: new Set([...cv.mapContent.querySelectorAll("details[open][data-map-row]")].map(row => row.dataset.mapRow)),
+    empty: new Set([...cv.mapContent.querySelectorAll(".col-map-empty[open]")].flatMap(group =>
+      [...group.querySelectorAll("[data-section]")].map(button => button.dataset.section))),
+  };
   const content = clear(cv.mapContent);
   const sections = cv.mapSections;
   const groups = storageMapGroup(sections);
@@ -60,9 +63,11 @@ function drawStorageMapContent(cv) {
     return;
   }
   const total = storageMapTotal(sections);
+  const stale = Boolean(cv.data.inventory_stale);
   const intro = el("section", { class: "panel col-map-overview", "aria-label": "Storage overview" },
+    cv.data.message ? el("p", { class: "box box-info", text: cv.data.message }) : null,
     el("div", { class: "col-map-overview-head" },
-      el("h2", { text: "Expected loose cards" }),
+      el("h2", { text: stale ? "Last recorded loose cards" : "Expected loose cards" }),
       el("strong", { class: "col-map-total", text: storageMapCount(total) })),
     el("p", { class: "sub", text: "Open a section to see its cards." }));
   const unplaced = [];
@@ -72,12 +77,11 @@ function drawStorageMapContent(cv) {
     const rows = places.length ? places : [null];
     intro.append(el("section", { class: "col-map-container" },
       places.length ? el("h3", { text: name }) : null,
-      storageMapCapacity(capacity, items, places.length ? null : name), rows.map(place => storageMapRow(cv, name, place,
+      storageMapCapacity(capacity, items, places.length ? null : name, stale), rows.map(place => storageMapRow(cv, name, place,
         items.filter(section => (section.place ?? null) === place), total, expanded))));
     const outside = items.filter(section => !rows.includes(section.place ?? null));
     if (outside.some(section => section.quantity || section.audit)) unplaced.push([`${name} · No section assigned`, outside]);
   }
-  if (cv.data.message) intro.append(el("p", { class: "box box-info", text: cv.data.message }));
   if (cv.data.notice) intro.append(el("p", { class: "sub col-map-excluded", text: cv.data.notice }));
   const excluded = cv.data.excluded || [];
   if (excluded.length) intro.append(el("p", { class: "sub col-map-excluded",
@@ -90,11 +94,11 @@ function drawStorageMapContent(cv) {
   for (const [container, items] of [...unplaced, ...groups]) {
     content.append(el("section", {},
       el("div", { class: "col-map-container-head" }, el("h3", { text: container || "Other locations" }),
-        el("span", { class: "sub", text: storageMapCount(storageMapTotal(items)) })), storageMapDividers(cv, items)));
+        el("span", { class: "sub", text: storageMapCount(storageMapTotal(items)) })), storageMapDividers(cv, items, expanded.empty)));
   }
 }
 
-function storageMapCapacity(capacity, sections, label) {
+function storageMapCapacity(capacity, sections, label, stale) {
   if (!Number.isSafeInteger(capacity) || capacity < 1) return null;
   const quantity = storageMapTotal(sections);
   const tokens = sections.reduce((sum, section) => sum + (section.token_quantity || 0), 0);
@@ -103,7 +107,7 @@ function storageMapCapacity(capacity, sections, label) {
   if (tokens) text += `, including ${plural(tokens, "loose token card")}`;
   if (quantity > capacity) text += ` · ${thousands(quantity - capacity)} over capacity`;
   return el("p", { class: quantity > capacity ? "col-map-capacity box box-warn" : "col-map-capacity sub",
-    text: label ? `${label} · ${text}` : text });
+    text: [label, stale ? "Last recorded" : null, text].filter(Boolean).join(" · ") });
 }
 
 function storageMapRow(cv, container, place, sections, total, expanded) {
@@ -120,20 +124,20 @@ function storageMapRow(cv, container, place, sections, total, expanded) {
   const count = el("span", { class: "col-map-section-count", text: storageMapCount(quantity) });
   if (!sections.length) return el("div", row, el("div", { class: "col-map-row-label" }, title, count, bar));
   const pending = sections.filter(section => storageAuditNeedsReview(section.audit)).length;
-  return el("details", { ...row, open: expanded.has(key) },
+  return el("details", { ...row, open: expanded.rows.has(key) },
     el("summary", { class: "col-map-row-label" }, title, count,
       pending ? el("span", { class: "col-map-needs-review" }, `Needs review · ${plural(pending, "section")}`) : null,
-      bar), storageMapDividers(cv, sections));
+      bar), storageMapDividers(cv, sections, expanded.empty));
 }
 
-function storageMapDividers(cv, sections) {
+function storageMapDividers(cv, sections, openedEmpty) {
   const populated = sections.filter(section => section.quantity > 0 || section.audit);
   const empty = sections.filter(section => section.quantity === 0 && !section.audit);
   const buttons = list => el("ul", { class: "col-map-sections" },
     list.map(section => el("li", {}, storageMapButton(cv, section))));
   if (sections.length === 1) return buttons(sections);
   return [populated.length ? buttons(populated) : null,
-    empty.length ? el("details", { class: "col-map-empty" },
+    empty.length ? el("details", { class: "col-map-empty", open: empty.some(section => openedEmpty.has(section.id)) },
       el("summary", { text: `Empty sections (${thousands(empty.length)})` }), buttons(empty)) : null];
 }
 
@@ -143,9 +147,10 @@ function storageAuditNeedsReview(audit) {
 
 function storageMapAuditStatus(audit) {
   if (!audit) return ["Never audited"];
-  const stale = audit.current === false;
-  if (storageAuditNeedsReview(audit)) return stale ? ["Needs review", "Changed since audit"] : ["Needs review"];
-  return [stale ? "Changed since audit" : "Count matched"];
+  const comparison = audit.current === null ? "Current counts unavailable"
+    : audit.current === false ? "Changed since audit" : null;
+  if (storageAuditNeedsReview(audit)) return ["Needs review", comparison].filter(Boolean);
+  return [comparison || (audit.estimated ? "Count matched estimates" : "Count matched")];
 }
 
 function storageMapButton(cv, section, bar) {
@@ -208,7 +213,7 @@ function storageMapDetailPath(ctx) {
   return colPath(COL_STORAGE_MAP_API, ctx.cv.space, new URLSearchParams({ section: ctx.id }));
 }
 
-async function loadStorageMapSection(ctx) {
+async function loadStorageMapSection(ctx, resume = null) {
   clear(ctx.status);
   clear(ctx.content).append(loadingBox("Loading section…", { small: true }));
   storageMapSheetActions(ctx);
@@ -218,12 +223,18 @@ async function loadStorageMapSection(ctx) {
     if (data.space !== ctx.cv.space || data.section?.id !== ctx.id) throw new Error("This section is unavailable.");
     ctx.data = data;
     syncStorageMapSection(ctx.cv, data.section);
-    drawStorageMapDetail(ctx);
+    if (resume && data.ready && data.editable && data.expect === resume.expect) {
+      drawStorageMapCountReview(ctx, resume.review, resume.canEdit);
+      storageMapReport(ctx, "The section is unchanged. Review your retained count before saving.", "info");
+    } else {
+      drawStorageMapDetail(ctx);
+      if (ctx.auditOpen) ctx.content.querySelector(".col-map-history h3, .col-map-contents h3")?.focus();
+    }
   } catch (error) {
     if (!storageMapSheetHere(ctx)) return;
     clear(ctx.content);
     storageMapReport(ctx, error.message, "crit");
-    storageMapSheetActions(ctx, { text: "Try again", value: "retry", onclick: () => loadStorageMapSection(ctx) });
+    storageMapSheetActions(ctx, { text: "Try again", value: "retry", onclick: () => loadStorageMapSection(ctx, resume) });
   }
 }
 
@@ -267,12 +278,25 @@ function storageMapContents(rows) {
   const search = rows.length > 1 ? el("input", { type: "search", "aria-label": "Find in this section",
     placeholder: "Card name, printing or location", oninput: event => draw(event.currentTarget.value) }) : null;
   const entries = rows.map(row => ({
-    words: [row.name, storageMapRowPrinting(row), row.location].filter(Boolean).join(" ").toLocaleLowerCase(),
+    words: tokFold([row.name, storageMapRowPrinting(row), row.location].filter(Boolean).join(" ")),
+    set: tokFold(row.set),
+    numbers: [row.collector_number, row.token?.back_collector_number].filter(Boolean).map(tokFold),
+    finish: row.finish,
     line: el("li", {}, storageMapRowIdentity(row), el("span", { class: "sub", text: storageMapExpected(row) })),
   }));
   function draw(query = "") {
-    const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-    const matching = entries.filter(entry => words.every(word => entry.words.includes(word)));
+    const text = tokFold(query);
+    const words = text.split(/\s+/).filter(Boolean);
+    const [, set, hash, number, tail] = /^([a-z0-9]+)(?:\s*(#)\s*|\s+)(\S+)(?:\s+(.+))?$/.exec(text) || [];
+    const printing = set && entries.some(entry => entry.set === set &&
+      (hash || /^\d/.test(number) || entry.numbers.includes(number)));
+    const qualifiers = tail?.split(/\s+/).filter(word => word !== "·") || [];
+    const matching = entries.filter(entry => printing
+      ? entry.set === set && entry.numbers.includes(number) && qualifiers.every(word => {
+        const finish = word.replace("-", "");
+        return Object.hasOwn(COL_FINISH_WORDS, finish) ? entry.finish === finish : entry.words.includes(word);
+      })
+      : words.every(word => entry.words.includes(word)));
     clear(list).append(...matching.map(entry => entry.line));
     list.hidden = !matching.length;
     empty.textContent = matching.length ? "" : rows.length ? "No cards match that search." : "No cards are expected here.";
@@ -335,6 +359,7 @@ function storageMapAuditHistory(ctx, audit) {
     el("h3", { tabindex: "-1" }, "Last audited ", date),
     storageAuditNeedsReview(audit) ? el("p", { class: "col-map-needs-review", text: "Needs review" }) : null,
     audit.current === false ? el("p", { class: "box box-warn", text: "The expected contents have changed since this audit." }) : null,
+    audit.current === null ? el("p", { class: "box box-info", text: "Current counts are unavailable for comparison." }) : null,
     storageMapAuditSummary(audit),
     storageMapDifferenceList(audit.differences, ctx),
     storageMapUnidentified(audit),
@@ -479,11 +504,15 @@ function reviewStorageMapAudit(ctx) {
   if (extra === null) return storageMapReport(ctx, "Enter a whole number of zero or more for unidentified copies.");
   const review = storageMapMakeReview(ctx.data, counts, ctx.unlisted, extra);
   if (!review) return storageMapReport(ctx, "The total is too large. Check the counts you entered.");
+  drawStorageMapCountReview(ctx, review);
+}
+
+function drawStorageMapCountReview(ctx, review, canEdit = true) {
   storageMapReport(ctx, null);
   const heading = el("h3", { text: "Review your count", tabindex: "-1" });
   add(clear(ctx.content), [heading, ...storageMapReviewContent(review.audit, 0, true)]);
-  storageMapSheetActions(ctx, { text: "Edit count", value: "edit", onclick: () => editStorageMapAudit(ctx) },
-    { text: "Save audit", value: "save", kind: "primary", onclick: () => saveStorageMapAudit(ctx, review) });
+  storageMapSheetActions(ctx, canEdit ? { text: "Edit count", value: "edit", onclick: () => editStorageMapAudit(ctx) } : null,
+    { text: "Save audit", value: "save", kind: "primary", onclick: () => saveStorageMapAudit(ctx, review, { canEdit }) });
   heading.focus();
 }
 
@@ -537,11 +566,11 @@ function reviewStorageMapScan(ctx, data, { scanned, manualCounts, skipped }, cap
     content: [status, ...(review ? storageMapReviewContent(review.audit, skipped, canSave) : []),
       !review || unlisted.size > 2000 ? el("p", { class: "box box-warn",
         text: "This audit has too many counted copies or unlisted printings. Check your counts." }) : null],
-    save: canSave ? () => saveStorageMapAudit(ctx, review, capture, status) : null,
+    save: canSave ? () => saveStorageMapAudit(ctx, review, { capture, status }) : null,
   };
 }
 
-async function saveStorageMapAudit(ctx, review, capture, status = ctx.status) {
+async function saveStorageMapAudit(ctx, review, { capture, status = ctx.status, canEdit = !capture }) {
   const { cv, id } = ctx, data = ctx.data;
   const controls = capture?.sheet || ctx.sheet;
   const here = () => storageMapSheetHere(ctx) && ctx.data === data && !controls.closed &&
@@ -558,7 +587,7 @@ async function saveStorageMapAudit(ctx, review, capture, status = ctx.status) {
       counts: Object.fromEntries(counts), extra, ...(unlisted.length ? { unlisted: unlisted.map(row =>
         ({ set: row.set, collector_number: row.collector_number, finish: row.finish, quantity: row.quantity })) } : {}) });
     if (!here()) return;
-    if (answer.section?.id !== id || !answer.section.audit) throw new Error("The audit could not be confirmed. Reload this section to check.");
+    if (answer?.section?.id !== id || !answer.section.audit) throw new ApiError(0, "The audit could not be confirmed.");
     ctx.busy = false;
     if (capture) capture.busy = false;
     ctx.saved = true;
@@ -575,19 +604,26 @@ async function saveStorageMapAudit(ctx, review, capture, status = ctx.status) {
     if (!here()) return;
     ctx.busy = false;
     if (capture) capture.busy = false;
-    if (error.status === 409) {
-      say(`${error.message} Reload this section to start a new count.`);
+    const uncertain = error.status === 0 || error.status >= 500 || (error.status >= 200 && error.status < 300);
+    if (error.status === 409 || uncertain) {
+      const resume = uncertain ? { expect: data.expect, review, canEdit } : null;
+      say(uncertain ? "The audit save could not be confirmed. Reload this section to check." :
+        `${error.message} Reload this section to start a new count.`);
       const reload = { text: "Reload section", value: "reload", kind: "primary", onclick: () => {
         if (!here() || ctx.busy || [...document.querySelectorAll("dialog[open]")].at(-1) !== controls.dialog) return;
+        ctx.auditOpen = true;
         if (capture) {
-          capture.afterClose = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx); };
+          capture.afterClose = () => { if (storageMapSheetHere(ctx)) loadStorageMapSection(ctx, resume); };
           controls.close();
-        } else loadStorageMapSection(ctx);
+        } else loadStorageMapSection(ctx, resume);
       } };
       if (capture) sheetActions(controls, [{ text: "Done", value: "done", onclick: () => {
         if (here() && !ctx.busy) controls.close();
       } }, reload]);
       else storageMapSheetActions(ctx, reload);
+      if (!document.activeElement?.isConnected || document.activeElement === document.body) {
+        controls.foot.querySelector('[data-action="reload"]')?.focus();
+      }
     } else {
       say(error.message, "crit");
       for (const button of controls.foot.querySelectorAll("button")) button.disabled = false;

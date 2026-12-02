@@ -277,7 +277,7 @@ def _prices(rows):
     return answer
 
 
-def _storage(space, rows, prices, *, sources=True):
+def _storage(space, rows, *, sources=True):
     """Card list allocation counts by printing (E7-S28, E7-S42). Held counts built decks and intact
     products and is null for untracked basics. For each card name, deck allocations follow Printings in box
     records first, then saved list hints, then the cheapest available printings (unpriced last).
@@ -285,8 +285,8 @@ def _storage(space, rows, prices, *, sources=True):
     A nonbasic row with no held copies has no entry. Collection sources adds visible,
     uncontested hints as listed_holders and leaves the remaining deck copies unattributed.
     The rows are already only for viewers who may see this space's inventory.
-    Error says why counts are unavailable, or is None. Without sources, callers get just the
-    allocation counts and a flag for deck warnings, without fetching any holder visibility."""
+    Error says why counts are unavailable, or is None. Without sources, return the allocation
+    counts and their uncertainty for the physical map without fetching any holder visibility."""
     answer = {"rows": {}, "error": None}
     if not rows:
         return answer
@@ -305,13 +305,15 @@ def _storage(space, rows, prices, *, sources=True):
                 by_name.setdefault(name, []).append(row)
                 capacity[key] = max(0, int(row["quantity"]))
         held, hinted, recorded = Counter(), Counter(), Counter()
+        estimated_names = set()
         for deck in p.in_use:
             held.update(deck.cards)
+            if not sources and deck.provisional:
+                estimated_names.update(deck.cards)
             # A Printings in box record says where a card's copies are; its saved list's hints don't.
             exact = {key[0] for key, copies in deck.recorded.items() if copies > 0}
             recorded.update(deck.recorded)
             hinted.update({key: copies for key, copies in deck.printings.items() if key[0] not in exact})
-        aud = {k: v["aud"] for k, v in prices["rows"].items()}
         for name, named in by_name.items():
             left = held[name]
             if not left:
@@ -327,14 +329,27 @@ def _storage(space, rows, prices, *, sources=True):
                         left -= take
                         if source is recorded:
                             exact[key] = take
+            if not sources and name not in estimated_names:
+                # Saved list hints choose where to display held copies. Only a box record
+                # can rule out other printings when distributing those copies.
+                slots = [capacity[key] - exact.get(key, 0) for key in map(_picture_key, named)]
+                unrecorded = held[name] - sum(exact.values())
+                if sum(slot > 0 for slot in slots) > 1 and 0 < unrecorded < sum(slots):
+                    estimated_names.add(name)
             room = [r for r in named if capacity[_picture_key(r)] > given.get(_picture_key(r), 0)]
             spare = sum(capacity[_picture_key(r)] - given.get(_picture_key(r), 0) for r in room)
             # A guess only when there's a choice: more rows with room, and fewer copies to place than room.
             choice = len(room) > 1 and left < spare
             guessed = set()
-            # Cheapest first; an unpriced row isn't known to be cheap, so it comes after the priced ones.
-            for row in sorted(room, key=lambda r: (aud.get(_picture_key(r)) is None, aud.get(_picture_key(r), 0),
-                                                   rules.sort_key(r))):
+            if left and choice:
+                # Use local source prices so currency conversion and rounding can't change
+                # which printing is estimated to be in storage. Unpriced printings go last.
+                def price_rank(row):
+                    usd = cards.printing_usd(row["set"], row["collector_number"], row["finish"])
+                    return (usd is None, usd or 0, rules.sort_key(row))
+
+                room.sort(key=price_rank)
+            for row in room:
                 if not left:
                     break
                 key = _picture_key(row)
@@ -351,7 +366,7 @@ def _storage(space, rows, prices, *, sources=True):
         return {"rows": {}, "error": "The copies in decks couldn't be worked out"
                 + ("." if space == spaces.HOME and not guard.sees_home_records() else f": {_public(error)}")}
     if not sources:
-        return {**answer, "estimate": bool(p.warning_decks)}
+        return {**answer, "estimate": bool(p.warning_decks), "estimated_names": estimated_names}
     from .collection_sources import VISIBILITY_READ_ERRORS, annotate, anonymous
     try:
         sees, records = guard.deck_reader(), guard.sees_home_records()
@@ -364,7 +379,7 @@ def _extras(space, shown):
     """The rows' prices, locations and current storage counts for this collection."""
     from . import collection_locations as places
     prices = _prices(shown)
-    storage = _storage(space, shown, prices)
+    storage = _storage(space, shown)
     setup = places.setup_view(space)        # the space's storage setup (E8-S25), read once
     box = places.storage_box(space, shown, storage, _picture_key, setup)
     locations = places.locations(space, _picture_key)

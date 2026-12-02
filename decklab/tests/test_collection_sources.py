@@ -332,18 +332,18 @@ class CollectionSourcePrivacyTests(ApiTestCase):
         before = copy.deepcopy((rows, fake))
         with self.as_("matt"), mock.patch.object(pool, "load_pool", return_value=fake) as load, \
                 mock.patch.object(decks, "load_deck", side_effect=AssertionError("no deck reload")):
-            result = ce._storage("home", rows, {"rows": {}})
+            result = ce._storage("home", rows)
         load.assert_called_once_with()
         self.assertEqual(result["rows"][KEY], {"held": 2, "guess": False,
             "listed_holders": [{"id": "casual/a", "title": "A", "quantity": 1, "version": "target"}], "unattributed": 1})
         self.assertEqual((rows, fake), before)
         self.publish("home", "collection")
         with self.as_("user2"), mock.patch.object(pool, "load_pool", side_effect=ValueError("private deck and order name")):
-            failed = ce._storage("home", rows, {"rows": {}})
+            failed = ce._storage("home", rows)
         self.assertEqual(failed["rows"], {})
         self.assertNotIn("private", failed["error"])
         with mock.patch.object(ce, "_ready", return_value=False):
-            unavailable = ce._storage("home", rows, {"rows": {}})
+            unavailable = ce._storage("home", rows)
         self.assertEqual(unavailable["rows"], {})
         self.assertTrue(unavailable["error"])
 
@@ -356,7 +356,7 @@ class CollectionSourcePrivacyTests(ApiTestCase):
                 with self.subTest(guard=guard_name, error=error_type.__name__):
                     with self.as_("matt"), mock.patch.object(pool, "load_pool", return_value=fake) as load, \
                             mock.patch.object(ce.guard, guard_name, side_effect=error_type("Secret private policy diagnostic")):
-                        result = ce._storage("home", rows, {"rows": {}})
+                        result = ce._storage("home", rows)
                     load.assert_called_once_with()
                     self.assertEqual(result, {"rows": {KEY: {"held": 2, "guess": False,
                                      "listed_holders": [], "unattributed": 2}}, "error": None})
@@ -372,7 +372,7 @@ class CollectionSourcePrivacyTests(ApiTestCase):
                     error = error_type("fixture programming error")
                     with self.as_("matt"), mock.patch.object(pool, "load_pool", return_value=fake) as load, \
                             mock.patch.object(owner, method, side_effect=error), self.assertRaises(error_type) as caught:
-                        ce._storage("home", rows, {"rows": {}})
+                        ce._storage("home", rows)
                     load.assert_called_once_with()
                     self.assertIs(caught.exception, error)
 
@@ -401,7 +401,7 @@ class CollectionSourcePrivacyTests(ApiTestCase):
             self.assertEqual(use.standin_names, {NAME, "Pick Your Poison"})
             self.assertEqual(use.standin_warnings, [])
             with mock.patch.object(pool, "load_pool", return_value=actual):
-                result = ce._storage("home", rows, {"rows": {}})
+                result = ce._storage("home", rows)
         self.assertEqual(read.call_count, 1)
         self.assertEqual(result["rows"][KEY],
                          {"held": 2, "guess": False, "listed_holders": [], "unattributed": 2})
@@ -450,7 +450,7 @@ class CollectionSourcePrivacyTests(ApiTestCase):
                              ("target", "intact product"))
             reads_before_projection = deck_read.call_count
             with mock.patch.object(pool, "load_pool", return_value=actual):
-                result = ce._storage("home", rows, {"rows": {}})
+                result = ce._storage("home", rows)
                 with self.as_("user2"):
                     hidden = ce.rows_view("home")["storage"]
             self.assertEqual(deck_read.call_count, reads_before_projection)

@@ -114,7 +114,7 @@ def preview(body):
         with state_errors():
             rows, _sha = ce._view(inventory.current().collection(space))
         shown = ce._rows_json(rows)
-        held = ce._storage(space, shown, ce._prices(shown))
+        held = ce._storage(space, shown, sources=False)
         answer["now"] = places.storage_setup(space, shown, held, ce._picture_key, current)
         answer["after"] = places.storage_setup(space, shown, held, ce._picture_key, proposed)
         answer["moves"] = _moves(space, current["storage"], record)

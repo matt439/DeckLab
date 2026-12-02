@@ -17,8 +17,9 @@ const STORAGE_ROWS = /^\s*(\d{1,2})\s+rows?\s*$/i;
 async function openStorageSetup(cv) {
   if (!colActive(cv) || cv.busy || !cv.editable) return null;
   const sheet = colOpenSheet(`Storage setup for ${colWhose(cv.space)}`, { wide: true });
-  const ctx = { cv, sheet, busy: false, review: null, keys: 0, profile: state.profile && state.profile.id };
+  const ctx = { cv, sheet, busy: false, uncertain: false, review: null, keys: 0, profile: state.profile && state.profile.id };
   ctx.here = () => !sheet.closed && colActive(cv) && ctx.profile === (state.profile && state.profile.id);
+  sheet.beforeDismiss = () => !ctx.busy || !ctx.review;
   ctx.message = el("div", { class: "col-sheet-message", role: "status", "aria-live": "polite" });
   ctx.edit = el("div", { class: "col-form storage-setup" });
   ctx.reviewBox = el("div", { class: "storage-review", hidden: true });
@@ -115,6 +116,7 @@ function storageLimits(ctx) {
 }
 
 function showStorageEdit(ctx) {
+  ctx.uncertain = false;
   ctx.review = null;
   ctx.reviewBox.hidden = true;
   ctx.edit.hidden = false;
@@ -130,7 +132,7 @@ function drawStorageEdit(ctx) {
   const home = ctx.cv.space === HOME_SPACE;
   const intro = el("p", { text: "List your boxes, binders and shelves in the order you look through them. Choose how you file cards in each one." });
   const list = el("ol", { class: "storage-containers" }, ctx.containers.map((c, i) => storageFieldset(ctx, c, i, id)));
-  const adder = el("button", { type: "button", class: "btn btn-secondary", text: "Add a container",
+  const adder = el("button", { type: "button", class: "btn btn-secondary storage-add", text: "Add a container",
     disabled: ctx.containers.length >= limits.containers || null, onclick: () => {
       ctx.containers.push(storageDraft(ctx, { kind: ctx.containers.length ? "binder" : "box" }));
       if (ctx.containers.length === 1) ctx.defaultKey = ctx.containers[0].key;
@@ -193,8 +195,9 @@ function storageFieldset(ctx, c, i, id) {
     [ctx.containers[i], ctx.containers[j]] = [ctx.containers[j], ctx.containers[i]];
     drawStorageEdit(ctx);
     const row = ctx.edit.querySelector(`[data-storage="${c.key}"]`);
-    const again = row && row.querySelector(`[data-move="${by < 0 ? "up" : "down"}"]`);
-    if (again && !again.disabled) again.focus();
+    const again = row.querySelector(`[data-move="${by < 0 ? "up" : "down"}"]`);
+    const reverse = row.querySelector(`[data-move="${by < 0 ? "down" : "up"}"]`);
+    (again.disabled ? reverse : again).focus();
   };
   const label = c.name.trim() || `Container ${i + 1}`;
   return el("li", { class: "storage-container", "data-storage": c.key },
@@ -226,6 +229,8 @@ function storageFieldset(ctx, c, i, id) {
           ctx.containers.splice(i, 1);
           if (ctx.defaultKey === c.key) ctx.defaultKey = "";
           drawStorageEdit(ctx);
+          const names = ctx.edit.querySelectorAll(".storage-name");
+          (names[i] || names[i - 1] || ctx.edit.querySelector(".storage-add")).focus();
         } }))));
 }
 
@@ -259,6 +264,7 @@ function storageBusy(ctx, busy) {
   ctx.busy = busy;
   for (const control of ctx.sheet.body.querySelectorAll("button, input, select, textarea")) control.disabled = busy;
   for (const button of ctx.sheet.foot.querySelectorAll("button")) button.disabled = busy;
+  ctx.sheet.dialog.querySelector(".sheet-close").disabled = busy && Boolean(ctx.review);
 }
 
 async function previewStorage(ctx) {
@@ -367,32 +373,68 @@ function storageHoldsReview(storage) {
   return lines.length ? [el("h3", { text: "What each section holds" }), el("ul", { class: "storage-holds-list" }, lines)] : null;
 }
 
+function storageReadMatchesScope(ctx, data) {
+  return data?.space === ctx.cv.space && data.ready === true && data.can_edit === true
+    && Number.isSafeInteger(data.revision) && data.revision >= ctx.revision
+    && data.storage?.v === ctx.review.storage.v && Array.isArray(data.storage.containers);
+}
+
+/** Compare normalized records without relying on JSONB object key order. Container and section order matters. */
+function storageRecordKey(record) {
+  return JSON.stringify(record, (_key, value) => {
+    if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]));
+  });
+}
+
+function storageMatchesReview(ctx, data) {
+  return data.source === "saved" && data.revision > 0
+    && storageRecordKey(data.storage) === storageRecordKey(ctx.review.storage);
+}
+
+function offerLatestStorage(ctx, latest, message) {
+  storageSay(ctx, "warn", message, "Load the latest to start again from it (your changes here are discarded), or Back to keep them for now.");
+  sheetActions(ctx.sheet, [{ text: "Back", value: "back", onclick: () => { clear(ctx.message); showStorageEdit(ctx); } },
+    { text: "Load the latest", kind: "primary", value: "latest", onclick: () => { clear(ctx.message); storageTake(ctx, latest); } }]);
+}
+
+async function checkStorageSave(ctx) {
+  if (ctx.busy || !ctx.here() || !ctx.uncertain) return;
+  storageBusy(ctx, true);
+  clear(ctx.message).append(loadingBox("Checking the saved storage setup…", { small: true }));
+  try {
+    const latest = await api(`/api/storage?space=${encodeURIComponent(ctx.cv.space)}`, { wakeHop: false });
+    if (!ctx.here()) return;
+    if (!storageReadMatchesScope(ctx, latest)) throw new Error("Deck Lab couldn't verify the current storage setup.");
+    if (storageMatchesReview(ctx, latest)) return storageSaveComplete(ctx, latest);
+    storageBusy(ctx, false);
+    if (latest.revision !== ctx.revision) {
+      offerLatestStorage(ctx, latest, "The current storage setup differs from your reviewed changes.");
+      return;
+    }
+    storageSay(ctx, "info", "The reviewed changes aren't in the saved setup. Go back to your changes and preview them again.");
+    sheetActions(ctx.sheet, [{ text: "Close", value: "cancel", onclick: () => ctx.sheet.close() },
+      { text: "Back to your changes", kind: "primary", value: "back", onclick: () => { clear(ctx.message); showStorageEdit(ctx); } }]);
+    ctx.sheet.foot.querySelector('[data-action="back"]').focus();
+  } catch (error) {
+    if (!ctx.here()) return;
+    storageBusy(ctx, false);
+    storageSay(ctx, "crit", `The saved storage setup couldn't be checked: ${error.message}`);
+    ctx.sheet.foot.querySelector('[data-action="check-saved"]').focus();
+  }
+}
+
 async function saveStorage(ctx) {
   const cv = ctx.cv;
-  if (ctx.busy || !ctx.here() || !ctx.review) return;
-  const answer = ctx.review;
+  if (ctx.busy || !ctx.here() || !ctx.review || ctx.uncertain) return;
   storageBusy(ctx, true);
   clear(ctx.message).append(loadingBox("Saving the storage setup…", { small: true }));
+  let saved;
   try {
-    const saved = await apiWrite("/api/storage", { profile: ctx.profile, space: cv.space, expect: ctx.revision, storage: answer.storage }, "PUT");
+    saved = await apiWrite("/api/storage", { profile: ctx.profile, space: cv.space, expect: ctx.revision, storage: ctx.review.storage }, "PUT");
     if (!ctx.here()) return;
-    ctx.sheet.close();
-    if (cv.kind === "map") { colReload(cv, "Storage setup saved."); return; }
-    const setup = answer.after && !answer.counts_error ? { ...answer.after, source: saved.source || "saved" }
-      : { source: "saved", default: saved.storage.default, containers: saved.storage.containers.map(c => ({ ...c, cards: null })),
-        suggestions: saved.storage.containers.flatMap(c => c.sections.length ? c.sections : [c.name]) };
-    colTakeLocations(cv, { storage_setup: setup });
-    if (cv.kind === "rows") drawColRowList(cv);
-    colSay(cv, "Storage setup saved.");
-    if (cv.kind === "rows" && setup.containers.length) {
-      // The preview contains counts. The fresh rows answer supplies each printing's filing location.
-      const revision = cv.rowsRevision, hash = location.hash, profile = state.profile;
-      try {
-        if (await colEnsureRows(cv, { refresh: true }) && colActive(cv)) drawColRowList(cv);
-      } catch {
-        if (colActive(cv) && state.profile === profile && location.hash === hash && cv.rowsRevision === revision)
-          colSay(cv, "Storage setup saved. Reload the Card list to refresh its storage order.");
-      }
+    if (!storageReadMatchesScope(ctx, saved) || saved.revision > ctx.revision + 1 || !storageMatchesReview(ctx, saved)) {
+      throw new ApiError(0, "The save reply could not be verified.");
     }
   } catch (error) {
     if (!ctx.here()) return;
@@ -402,13 +444,41 @@ async function saveStorage(ctx) {
       return;
     }
     if (error.status === 409 && error.data && error.data.latest) {
-      const latest = error.data.latest;
-      storageSay(ctx, "warn", "The storage setup was changed somewhere else while this sheet was open. Nothing was saved.",
-        "Load the latest to start again from it (your changes here are discarded), or Back to keep them for now.");
-      sheetActions(ctx.sheet, [{ text: "Back", value: "back", onclick: () => { if (!ctx.busy) { clear(ctx.message); showStorageEdit(ctx); } } },
-        { text: "Load the latest", kind: "primary", value: "latest", onclick: () => { clear(ctx.message); storageTake(ctx, latest); } }]);
+      offerLatestStorage(ctx, error.data.latest, "The storage setup was changed somewhere else while this sheet was open. Nothing was saved.");
+      return;
+    }
+    if (error.status === 0 || (error.status >= 200 && error.status < 300) || error.status >= 500) {
+      ctx.uncertain = true;
+      storageSay(ctx, "warn", "The save could not be confirmed. Your changes are still here. Check the saved setup before trying again.");
+      sheetActions(ctx.sheet, [{ text: "Close", value: "cancel", onclick: () => ctx.sheet.close() },
+        { text: "Check saved setup", kind: "primary", value: "check-saved", onclick: () => checkStorageSave(ctx) }]);
+      ctx.sheet.foot.querySelector('[data-action="check-saved"]').focus();
       return;
     }
     storageSay(ctx, "crit", `The storage setup couldn't be saved: ${error.message}`);
+    return;
+  }
+  return storageSaveComplete(ctx, saved);
+}
+
+async function storageSaveComplete(ctx, saved) {
+  const { cv, review } = ctx;
+  ctx.sheet.close();
+  if (cv.kind === "map") { colReload(cv, "Storage setup saved."); return; }
+  const setup = review.after && !review.counts_error ? { ...review.after, source: saved.source }
+    : { source: saved.source, default: saved.storage.default, containers: saved.storage.containers.map(c => ({ ...c, cards: null })),
+      suggestions: saved.storage.containers.flatMap(c => c.sections.length ? c.sections : [c.name]) };
+  colTakeLocations(cv, { storage_setup: setup });
+  if (cv.kind === "rows") drawColRowList(cv);
+  colSay(cv, "Storage setup saved.");
+  if (cv.kind === "rows" && setup.containers.length) {
+    // The preview contains counts. The fresh rows answer supplies each printing's filing location.
+    const revision = cv.rowsRevision, hash = location.hash, profile = state.profile;
+    try {
+      if (await colEnsureRows(cv, { refresh: true }) && colActive(cv)) drawColRowList(cv);
+    } catch {
+      if (colActive(cv) && state.profile === profile && location.hash === hash && cv.rowsRevision === revision)
+        colSay(cv, "Storage setup saved. Reload the Card list to refresh its storage order.");
+    }
   }
 }

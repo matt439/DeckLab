@@ -111,20 +111,6 @@ def _filing(record, seen):
     return destination, ordered
 
 
-def _storage_rows(space, rows):
-    # The Card list allocates recorded printings, list printing hints and then the cheapest
-    # copies. Use the stored USD prices for the last step, keeping exchange-rate I/O out of the audit.
-    prices = {}
-    for row in rows:
-        price = cards.printing_usd(row["set"], row["collector_number"], row["finish"])
-        if price is not None:
-            prices[collection._picture_key(row)] = {"aud": price}
-    storage = collection._storage(space, rows, {"rows": prices}, sources=False)
-    if storage["error"]:
-        raise ApiError(409, "The loose card counts couldn't be worked out. Check the collection and card data.")
-    return storage
-
-
 def _token_scan_label(row):
     faces = []
     for side in ("front", "back"):
@@ -170,7 +156,9 @@ def build(space, setup, saved):
     if rows and not collection._ready():
         raise ApiError(409, "The card data isn't ready yet. Try again when it has loaded.")
     try:
-        storage = _storage_rows(space, rows)
+        storage = collection._storage(space, rows, sources=False)
+        if storage["error"]:
+            raise ApiError(409, "The loose card counts couldn't be worked out. Check the collection and card data.")
         return _map(space, setup["storage"], rows, locations["rows"], storage, saved)
     except (RuntimeError, ValueError, OSError) as exc:
         raise ApiError(409, "The loose card counts couldn't be worked out. Check the collection and card data.") from exc
@@ -180,7 +168,7 @@ def _map(space, record, rows, locations, storage, saved):
     destination, ordered = _filing(record, saved)
     allocations = storage["rows"]
     names = {name: cards.resolve(name) or name for name in {row["name"] for row in rows}}
-    estimated = {names[row["name"]] for row in rows if allocations.get(collection._picture_key(row), {}).get("guess")}
+    estimated = storage.get("estimated_names", ())
     excluded, basics = [], 0
     for row in rows:
         key = collection._picture_key(row)

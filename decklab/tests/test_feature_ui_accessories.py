@@ -280,6 +280,107 @@ class AccessoriesUiTests(unittest.TestCase):
           assert(main.textContent.includes('Dragon Shield Matte Dual saved.'));
         """)
 
+    def test_catalogue_keeps_open_playmats_and_focus_after_refresh(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const mat = {...box, id:'blue-mat', kind:'playmat', name:'Blue playmat'};
+          const catalogue = {...data, items:[...data.items, mat]};
+          const view = drawAccessories(catalogue, routeToken);
+          const playmats = () => view.lists.querySelector('details[aria-labelledby="acc-playmat-title"]');
+          playmats().open = true;
+          playmats().querySelector('summary').focus();
+          api = async () => catalogue;
+          await refreshAccessories(view);
+          assert.equal(playmats().getAttribute('open'), '');
+          assert.equal(document.activeElement, playmats().querySelector('summary'));
+          button(view.root, 'Deck boxes').click();
+          assert(!playmats());
+          button(view.root, 'All').click();
+          assert.equal(playmats().getAttribute('open'), '');
+        """)
+
+    def test_accessory_save_keeps_the_form_open_and_restores_focus_after_rejection(self):
+        self.run_js(self.ACCESSORIES + """
+          let rejectWrite, completeWrite, calls = 0, shown;
+          apiWrite = () => new Promise((resolve, reject) => { calls++; completeWrite = resolve; rejectWrite = reject; });
+          const sheet = openAccessorySheet({row: otterSleeves, sha256: data.sha256,
+            onSaved: answer => { shown = answer; }});
+          const save = sheet.foot.querySelector('[data-action="save"]');
+          const quantity = sheet.body.querySelector('[type="number"]');
+          const pack = sheet.body.querySelector('.acc-pack');
+          save.focus(); save.click();
+          const form = sheet.body.querySelector('form');
+          assert.equal(form.getAttribute('aria-busy'), 'true');
+          assert(quantity.disabled); assert(pack.disabled); assert(save.disabled);
+          sheet.dialog.querySelector('.sheet-close').click();
+          assert(sheet.dialog.fire('cancel').defaultPrevented);
+          sheet.dismiss();
+          assert(!sheet.closed); assert.equal(calls, 1);
+          rejectWrite(new ApiError(400, 'Check the quantity.')); await settle();
+          assert(!sheet.closed); assert(!quantity.disabled); assert(!pack.disabled);
+          assert(sheet.body.textContent.includes('Check the quantity.'));
+          assert.equal(document.activeElement, save);
+          save.click();
+          const answer = {saved: true, changed_id: otterSleeves.id, data, warnings: []};
+          completeWrite(answer); await settle();
+          assert(sheet.closed); assert.equal(shown, answer); assert.equal(calls, 2);
+        """)
+
+    def test_accessory_link_validation_reveals_the_field(self):
+        self.run_js(self.ACCESSORIES + """
+          const sheet = openAccessorySheet({row: otterSleeves, sha256: data.sha256});
+          const details = sheet.body.querySelector('.acc-photo-settings');
+          const link = details.querySelector('[type="url"]');
+          apiWrite = () => { assert.fail('An invalid link must not be saved'); };
+          link.value = 'broken link';
+          sheet.foot.querySelector('[data-action="save"]').click();
+          assert(details.open); assert.equal(document.activeElement, link);
+          assert(sheet.body.textContent.includes('The link must be a web address'));
+        """)
+
+    def test_unconfirmed_accessory_add_checks_the_catalogue_before_retrying(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const view = drawAccessories(data, routeToken);
+          addAccessory(view);
+          const sheet = sheets()[0];
+          const form = sheet.querySelector('form');
+          const name = form.querySelector('.acc-field-name').querySelector('input');
+          name.value = 'Blue sleeves';
+          form.querySelector('[type="number"]').value = '100';
+          const added = {...otterSleeves, id:'blue-sleeves', brand:'', name:name.value,
+            quantity:100, used_by:[]};
+          const committed = {...data, sha256:'b'.repeat(64), items:[...data.items, added]};
+          let writes = 0, reads = 0;
+          apiWrite = async () => {
+            if (++writes === 1) throw new ApiError(0, 'Connection lost');
+            throw new ApiError(409, 'Accessories changed.', {latest:committed});
+          };
+          api = async path => { assert.equal(path, '/api/accessories'); return ++reads === 1 ? data : committed; };
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert(sheet.textContent.includes('The save could not be confirmed'));
+          form.fire('submit'); await settle(); assert.equal(writes, 1);
+          button(sheet, 'Check latest accessories').click(); await settle();
+          assert.equal(name.value, added.name);
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert.equal(writes, 2);
+          assert(!button(sheet, 'Load the latest and re-apply my changes'));
+          button(sheet, 'Check latest accessories').click(); await settle();
+          button(sheet, 'Open current accessories').click(); await settle();
+          assert.equal(sheets().length, 0); assert.equal(writes, 2);
+          assert(view.root.textContent.includes(added.name));
+        """)
+
+    def test_add_from_one_kit_kind_keeps_the_kind_fixed(self):
+        self.run_js(self.ACCESSORIES + """
+          const sheet = openAccessorySheet({kind: 'deck_box', lockKind: true, sha256: data.sha256});
+          const kind = sheet.body.querySelector('select');
+          assert.equal(kind.value, 'deck_box'); assert(kind.disabled);
+          sheet.close();
+          const catalogue = openAccessorySheet({kind: 'deck_box', sha256: data.sha256});
+          assert(!catalogue.body.querySelector('select').disabled);
+        """)
+
     def test_accessory_conflict_clash_and_removed_row(self):
         self.run_js(self.ACCESSORIES + """
           const out = rebaseAccessory({...accBase(otterSleeves), name: 'Mine'}, accBase(otterSleeves),
