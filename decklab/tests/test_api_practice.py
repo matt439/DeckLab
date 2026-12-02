@@ -160,7 +160,8 @@ class GoldfishTests(ApiTestCase):
     def test_a_deck_too_small_to_deal(self):
         self.fake.key_error = ValueError("the deck has 3 cards to draw from; the simulation needs at least 8")
         self.assertEqual(api.goldfish("commander/elf-commander"), {
-            "status": "error", "error": "This deck can't be dealt practice hands: the deck has 3 cards to "
+            "status": "error", "retryable": False,
+            "error": "This deck can't be dealt practice hands: the deck has 3 cards to "
                                         "draw from; the simulation needs at least 8."})
         self.assertEqual(self.fake.runs, [])
 

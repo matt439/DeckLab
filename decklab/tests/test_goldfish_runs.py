@@ -200,8 +200,10 @@ class TestSimulate(unittest.TestCase):
         # Review finding: a 20-card half ran dry by turn 14 with --turns 20 and nothing said so.
         text = "Deck\n8 Forest\n12 Grizzly Bears\n"
         result = goldfish.simulate(parse(text), "constructed", games=20, turns=20, seed=1, workers=1)
-        self.assertIn("This deck has 20 cards to draw from, so from turn 14 on the draw (turn 15 on the play) "
-                      "there's no card left to draw", result["warnings"][-1])
+        warning = result["warnings"][-1]
+        self.assertIn("Keeping seven cards can leave you with an empty draw "
+                      "on turn 14 on the draw or turn 15 on the play", warning)
+        self.assertIn("Mulliganing to fewer cards or searching the library changes when that happens", warning)
         result = goldfish.simulate(parse(text), "constructed", games=20, turns=8, seed=1, workers=1)
         self.assertEqual(result["warnings"], [])
 
@@ -302,7 +304,7 @@ class TestCache(unittest.TestCase):
         self.assertTrue(self.run_cached(other)["cached"])
         self.assertEqual(self.run_cached(other)["cache_key"], first["cache_key"])
 
-    def test_v6_annotated_baseline_survives_drill_retirement(self):
+    def test_v6_baseline_remains_on_disk_and_new_model_uses_a_fresh_result(self):
         # Captured v6 cache address for this fixture before the category drill was retired.
         key = "eb8c694cdb84a9c5144be2500090abb9ef78ab3d"
         source = "Deck\n10 Forest\n4 Llanowar Elves #Ramp\n"
@@ -311,17 +313,18 @@ class TestCache(unittest.TestCase):
                     "results": {"play": {"mulligans": {"rate": .2}, "categories": [{"name": "Ramp"}]}}}
         path = self.dir / f"{key}.json"
         path.write_text(json.dumps(original), encoding="utf-8")
-        with mock.patch.object(goldfish.runs, "simulate", side_effect=AssertionError("cache miss")):
-            saved = self.run_cached(source, games=10, turns=2)
-        self.assertTrue(saved["cached"])
-        self.assertEqual(saved["results"]["play"], {"mulligans": {"rate": .2}})
-        self.assertEqual(saved["definitions"], {"castability": "Colour waits"})
-        self.assertNotIn("land_trials", saved)
+        self.assertIsNone(goldfish.saved_result(key, self.dir))
+        fresh = self.run_cached(source, games=10, turns=2)
+        fresh_key = fresh["cache_key"]
+        self.assertNotEqual(fresh_key, key)
+        self.assertFalse(fresh["cached"])
+        self.assertTrue(self.run_cached(source, games=10, turns=2)["cached"])
         self.assertEqual(json.loads(path.read_text(encoding="utf-8")), original)
         for invalid in ({"definitions": []}, {"results": None}, {"results": {"play": 1}}):
             with self.subTest(invalid=invalid):
-                path.write_text(json.dumps({**original, **invalid}), encoding="utf-8")
-                self.assertIsNone(goldfish.saved_result(key, self.dir))
+                fresh_path = self.dir / f"{fresh_key}.json"
+                fresh_path.write_text(json.dumps({**fresh, **invalid}), encoding="utf-8")
+                self.assertIsNone(goldfish.saved_result(fresh_key, self.dir))
 
     def test_damaged_file_is_recomputed_and_refresh(self):
         first = self.run_cached()

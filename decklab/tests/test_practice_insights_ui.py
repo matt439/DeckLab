@@ -75,6 +75,28 @@ class PracticeInsightUiTests(unittest.TestCase):
           }
         ''')
 
+    def test_short_list_opens_the_editor_only_for_an_editable_deck(self):
+        self.run_js(r'''
+          const reply = {status: 'error', error: 'The simulation needs at least 8 cards.', retryable: false};
+          for (const loadedWithDeck of [true, false]) {
+            for (const editable of [true, false]) {
+              const page = makePage();
+              state.may = {deck_spaces: editable ? ['home'] : ['user2']};
+              page.practice = loadedWithDeck ? reply : null;
+              api = async () => reply;
+              const fold = practiceSection(page); clear(main).append(fold);
+              openModel(fold); await flush();
+              assert(fold.textContent.includes('at least 8 cards'));
+              assert(!buttonText(fold, 'Try again'));
+              const edit = fold.querySelector('a');
+              if (editable) {
+                assert.equal(edit.textContent, 'Edit cards');
+                assert.equal(edit.getAttribute('href'), editHref(page.summary.id, page.version));
+              } else assert.equal(edit, null);
+            }
+          }
+        ''')
+
     def test_new_model_uses_current_list_and_background_polls_only_after_request(self):
         self.run_js(r'''
           const calls = [];

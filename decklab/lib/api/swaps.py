@@ -136,8 +136,6 @@ def _suggest(deck_id, deck, source, wanted=None):
     (a name) keeps only that card's entry: 400 when it isn't missing."""
     warnings = []
     p = _space_pool(deck.space, warnings)
-    if inventory.pinned_stale():
-        raise ApiError(503, "The collection can't be checked right now. Try again when Deck Lab reconnects.")
     mine = pool.self_ids(deck_id)
     result = pool.compare(source, p, mine)
     card_of = cards.card
@@ -181,10 +179,12 @@ def _suggest(deck_id, deck, source, wanted=None):
 
 
 def _space_pool(space, warnings):
-    """The deck's space's Pool (500 when its inventory can't be read)."""
+    """The deck's current Pool. Cached counts cannot confirm that a copy is free."""
     p = _load_pool(warnings, space)
     if p is None:
         raise ApiError(500, warnings[0] if warnings else "The collection couldn't be read.")
+    if inventory.pinned_stale():
+        raise ApiError(503, "The collection can't be checked right now. Try again when Deck Lab reconnects.")
     return p
 
 
@@ -265,7 +265,8 @@ def suggest_dual_lands(deck_id=None, version=None):
     verdict: False without stats or Karsten's table, when nothing can be short), "short": [{"colour", "name",
     "have", "needed"}], "basics" (copies of basic lands in the Deck section), "lands": [{"name", "card",
     "default", "free", "here", "max_qty" (copies it could replace), "makes", "fixes", "replaces" {"name",
-    "qty"}, "tapped" ("always", "maybe" or None), "note", "basic" (False), "aud"}], "more", "rate",
+    "qty"}, "tapped" ("always", "maybe" or None), "note", "basic" (False), "aud", "expected_sha256"
+    (revision of the list checked, available to the deck's editors)}], "more", "rate",
     "rate_date", "price_date", "warnings"}.
 
     It reads as GET /api/deck/replacements does (a hidden deck's 404, then a product or pairing's 400, then a
@@ -288,6 +289,9 @@ def suggest_dual_lands(deck_id=None, version=None):
         spares = [(name, spare, cards.card(name)) for name, spare in free.items() if spare > 0]
         found = dual_lands.dual_lands(spares, colours, deck.kind, {s["colour"] for s in short}, basics, margins,
                                       in_list, here)
+    profile = guard.viewer()
+    editable = profile is not None and decks.valid_slug(deck.slug) and guard.allowed(profile, "deck.edit", deck)
+    receipt = deck.sha256 if editable else None
     counts = drafts._visible_counts(deck.space)
     listed = []
     for _, entry in found[:swaps.MAX_REPLACEMENTS]:
@@ -295,7 +299,8 @@ def suggest_dual_lands(deck_id=None, version=None):
         printing = cards.printing(chosen["set"], chosen["number"]) if chosen else None
         card, price = cards.card(entry["name"]), cards.price_aud(entry["name"])
         listed.append({**entry, "card": _card_json(card, printing or _shown_printing(card)), "default": chosen,
-                       "here": here.get(entry["name"], 0), "basic": False, "aud": price.aud if price else None})
+                       "here": here.get(entry["name"], 0), "basic": False, "aud": price.aud if price else None,
+                       "expected_sha256": receipt})
     stamp = pool.compare({}, p, mine)       # only its price stamp, as suggest_replacements
     return {"deck_id": summary["id"], "version": "target", "kind": deck.kind,
             "colours": [c for c in swaps.COLOURS if c in colours], "checked": checked, "short": short,

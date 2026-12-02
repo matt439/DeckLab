@@ -12,9 +12,12 @@ decks share a space: each space is a separate physical collection. The counts ar
 decks' own holds counted free (pool.free_copies with both decks' self_ids). No answer names the
 decks holding copies.
 
+Unconfirmed counts remain available for reference. A cached collection or a relevant
+provisional box cannot establish that the shared cards are available now.
+
 Compare sums copies across distinct decks. A deck compared with itself counts its copies once.
 """
-from decklab.lib import pool, spaces
+from decklab.lib import inventory, pool, spaces
 
 from . import guard
 from .common import ApiError
@@ -38,6 +41,18 @@ def _side(deck_id, version, name):
     return summary, pool._count_sections(sections, summary["id"], {})
 
 
+def _unconfirmed_counts(p, names):
+    """Give an availability warning without exposing the owner of a reservation."""
+    provisional = any(box.provisional and not names.isdisjoint(box.cards) for box in p.in_use)
+    if pool.availability_confirmed({"unresolved": p.unresolved, "warnings": p.warnings, "provisional_box": provisional}):
+        return None
+    if inventory.pinned_stale():
+        return "These are the last recorded collection counts. Reconnect before relying on them."
+    if provisional:
+        return "Some shared cards depend on a physical box that still needs checking."
+    return "The shared collection counts could not be confirmed."
+
+
 def shared_view(a=None, av=None, b=None, bv=None):
     """GET /api/compare/shared: {"a", "b" ({"id", "version"}: the library's ids), "together"
     (true when the need is both lists' copies added up, false for one deck's lists: the larger),
@@ -46,8 +61,9 @@ def shared_view(a=None, av=None, b=None, bv=None):
     may not see the inventory), "cards" ([{"name", "a", "b" (each list's copies), "need", and
     with counts "owned" (on the way included), "on_the_way", "free" (copies no other built deck
     or intact product holds) and "short" (need less free, at least 0)}], the shortest first,
-    then by name), "warnings"}. 400 for a bad id or version; 404 for a deck or list the viewer
-    can't see or that doesn't exist (as GET /api/deck)."""
+    then by name), "warnings"}. Optional "counts_confirmed": false marks reference-only pool
+    counts. 400 for a bad id or version; 404 for a deck or list the viewer can't see or that
+    doesn't exist (as GET /api/deck)."""
     sa, ca = _side(a, av, "a")
     sb, cb = _side(b, bv, "b")
     ida, idb = sa["id"], sb["id"]
@@ -62,8 +78,12 @@ def shared_view(a=None, av=None, b=None, bv=None):
         if p is None:
             why = "The collection couldn't be read, so no copies are counted."
     free = pool.free_copies(p, own_a | own_b) if p is not None else None
+    names = set(ca) & set(cb)
+    unconfirmed = _unconfirmed_counts(p, names) if p is not None and names else None
+    if unconfirmed:
+        warnings.append(unconfirmed)
     cards = []
-    for name in sorted(set(ca) & set(cb)):
+    for name in sorted(names):
         need = ca[name] + cb[name] if together else max(ca[name], cb[name])
         row = {"name": name, "a": ca[name], "b": cb[name], "need": need}
         if free is not None:
@@ -75,5 +95,5 @@ def shared_view(a=None, av=None, b=None, bv=None):
         cards.sort(key=lambda row: (row["short"] == 0, row["name"]))
     return {"a": {"id": ida, "version": av or "target"}, "b": {"id": idb, "version": bv or "target"},
             "together": together, "counts": free is not None, "why_no_counts": why, "cards": cards,
-            "warnings": warnings}
+            "warnings": warnings, **({"counts_confirmed": False} if unconfirmed else {})}
 

@@ -37,72 +37,104 @@ function editorWriteOwner(ed, sheet = null) {
 /** Compare the proposed list on this device with a fresh read of the saved list. The source
  * may have changed since this draft started, including on a second device. */
 async function compareEditorLists(ed) {
-  const sheet = openSheet("Saved list and proposed edit", { wide: true });
+  const sheet = openSheet("Compare lists", { wide: true });
   const frame = keyboardEditorFrame(ed), proposed = sendList(ed.lists);
-  const proposedStats = proposalManaStats(ed.lists);
   const current = () => editorKeyboardCurrent(ed) && !ed.leaving && keyboardEditorFrame(ed) === frame
     && !sheet.closed && keyboardDialog() === sheet.dialog;
-  const back = { text: "Keep editing", onclick: () => sheet.close() };
+  sheetActions(sheet, [{ text: "Keep editing", kind: "primary", onclick: () => sheet.close() }]);
   async function loadSaved() {
-    clear(sheet.body).append(loadingBox("Loading the saved list…"));
-    sheetActions(sheet, [back]);
-    let view;
+    if (!current()) return;
+    const retrying = sheet.body.contains(document.activeElement);
+    const progress = loadingBox("Loading the saved list…");
+    progress.setAttribute("tabindex", "-1");
+    clear(sheet.body).append(progress);
+    if (retrying) progress.focus({ preventScroll: true });
+    let comparison;
     try {
-      view = await api(`/api/deck/edit?id=${encodeURIComponent(ed.id)}`);
+      comparison = await apiWrite("/api/deck/check", { id: ed.id, lists: { target: proposed }, compare_lists: true });
+      if (!proposalComparisonValid(comparison)) throw new Error("The saved list comparison couldn't be read. Try again.");
     } catch (e) {
-      if (current()) clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+      if (current()) {
+        const progressFocused = document.activeElement === progress;
+        clear(sheet.body).append(errorBox("Couldn't load the saved list", e, loadSaved, null));
+        if (progressFocused) sheet.body.querySelector("button")?.focus({ preventScroll: true });
+      }
       return;
     }
     if (!current()) return;
-    const saved = view.lists.target || {};
+    const { saved, mana, sha256, status } = comparison;
     const cards = listChanges(saved, proposed), categories = categoryChanges(saved, proposed);
+    const progressFocused = document.activeElement === progress;
     clear(sheet.body);
-    if (view.sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
+    if (sha256 !== ed.sha256) sheet.body.append(el("p", { class: "box box-warn",
       text: "The deck changed since this draft started. The comparison uses the latest saved list. Reload the editor to reapply your draft before testing it." }));
-    if (cards.some(card => card.section === "Deck" && card.before !== card.after)) {
-      add(sheet.body, [proposalManaChanges(proposalManaStats(saved), proposedStats)]);
+    if (cards.some(card => card.section !== "Sideboard")) {
+      add(sheet.body, [proposalManaChanges(mana.saved, mana.proposed)]);
     }
-    if (cards.length) {
-      const cell = (count, printing) => el("td", { class: "num" }, String(count),
-        printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null);
-      sheet.body.append(el("table", { class: "data proposal-differences" },
-        el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
-        el("thead", {}, el("tr", {}, ["Section", "Card", "Saved list", "Proposed edit"].map(
-          (label, i) => el("th", { scope: "col", class: i >= 2 ? "num" : null, text: label })))),
-        el("tbody", {}, cards.map(c => el("tr", {}, el("td", { text: c.section }), el("th", { scope: "row", text: c.name }),
-          cell(c.before, c.from), cell(c.after, c.to))))));
-    }
+    if (cards.length) sheet.body.append(proposalDifferences(cards));
     if (categories.length) sheet.body.append(el("h3", { text: "Changed categories" }),
       el("ul", {}, categories.map(c => el("li", { text: `${c.section} · ${categoryChangeWords(c)}` }))));
     if (!cards.length && !categories.length) sheet.body.append(el("p", { text: listSignature(saved) === listSignature(proposed)
       ? "The two lists match." : "The card quantities, printings and categories match. The lines are arranged differently." }));
-    if (view.fields?.status === "built") sheet.body.append(el("p", { class: "sub",
+    if (status === "built") sheet.body.append(el("p", { class: "sub",
       text: "The cards recorded in the box stay reserved until you confirm a physical change." }));
     const canCreate = () => createTargets().some(t => t.space === ownSpace());
-    const test = view.sha256 === ed.sha256 && vtTestState(ed);
+    const test = sha256 === ed.sha256 && vtTestState(ed);
     if (test?.why) sheet.body.append(el("p", { class: "sub", text: test.why }));
-    sheetActions(sheet, [{ ...back, kind: "primary" }, test?.show ? { text: "Test this change", disabled: !test.ok,
-      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } } : null,
-      canCreate() ? { text: "Keep as separate idea",
-      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } } : null]);
+    const simulate = test?.show ? el("button", { type: "button", class: "btn", text: "Test this change",
+      disabled: !test.ok, "aria-haspopup": "dialog",
+      onclick: () => { if (current() && test.ok) { sheet.close(); vtOpenTestSheet(); } } }) : null;
+    const separate = canCreate() ? el("button", { type: "button", class: "btn", text: "Keep as separate idea",
+      onclick: () => { if (current() && canCreate()) nameProposedIdea(ed, proposed, sheet, current, canCreate); } }) : null;
+    if (simulate || separate) sheet.body.append(el("div", { class: "actions" }, simulate, separate));
+    if (progressFocused) {
+      sheet.heading.setAttribute("tabindex", "-1");
+      sheet.heading.focus({ preventScroll: true });
+    }
   }
   await loadSaved();
 }
 
-/** Compare the cards in the library, and report when a list lacks card data. */
-function proposalManaStats(lists) {
-  const lines = lists.Deck || [];
-  if (lines.some(({ card }) => !card || typeof card.type_line !== "string" || !Number.isFinite(card.cmc) || card.cmc < 0)) {
-    return null;
-  }
-  const stats = listStats({ lists: { Deck: lines } });
-  return { lands: String(stats.lands), average: stats.spells ? num(stats.average) : "no spells" };
+function proposalComparisonValid(comparison) {
+  const record = value => value && typeof value === "object" && !Array.isArray(value);
+  const stats = value => value === null || (record(value) && Number.isFinite(value.lands)
+    && (value.average === null || Number.isFinite(value.average)) && record(value.land_sources)
+    && Object.keys(COLOUR_WORDS).every(colour => Number.isFinite(value.land_sources[colour])));
+  return typeof comparison?.sha256 === "string" && record(comparison.saved)
+    && Object.values(comparison.saved).every(lines => Array.isArray(lines) && lines.every(line => record(line)
+      && typeof line.name === "string" && Number.isSafeInteger(line.qty) && line.qty > 0
+      && [line.set, line.number, line.finish, line.category].every(field => field == null || typeof field === "string")))
+    && record(comparison.mana) && stats(comparison.mana.saved) && stats(comparison.mana.proposed);
+}
+
+/** The narrow layout places both amounts under their card. Keep the table's header associations. */
+function proposalDifferences(cards) {
+  const columns = ["Section", "Card", "Saved list", "Proposed edit"];
+  const cell = (label, count, printing) => el("td", { class: "num", role: "cell" },
+    el("span", { text: String(count) }),
+    printing && printing !== "Any printing" ? el("small", { class: "compare-difference-printing", text: ` ${printing}` }) : null,
+    el("span", { class: "proposal-side-label", "aria-hidden": "true", text: label }));
+  const rows = cards.map(c => el("tr", { role: "row" }, el("td", { role: "cell", text: c.section }),
+    el("th", { scope: "row", role: "rowheader", text: c.name }),
+    cell(columns[2], c.before, c.from), cell(columns[3], c.after, c.to)));
+  return el("table", { class: "data proposal-differences", role: "table" },
+    el("caption", { class: "sr-only", text: "Changes to cards and printings" }),
+    el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, columns.map(
+      (label, i) => el("th", { scope: "col", role: "columnheader", class: i >= 2 ? "num" : null, text: label })))),
+    el("tbody", { role: "rowgroup" }, rows));
 }
 
 function proposalManaChanges(saved, proposed) {
-  if (!saved || !proposed) return el("p", { class: "sub", text: "Mana changes are unavailable while some main-deck cards have no card data." });
+  if (!saved || !proposed) return el("p", { class: "sub", text: "Mana changes couldn't be worked out for one of these lists." });
+  const average = stats => stats.average === null ? "no spells" : num(stats.average);
   const changes = [saved.lands !== proposed.lands ? `Lands ${saved.lands} to ${proposed.lands}` : null,
-    saved.average !== proposed.average ? `average mana value ${saved.average} to ${proposed.average}` : null].filter(Boolean);
+    saved.average !== proposed.average ? `average mana value ${average(saved)} to ${average(proposed)}` : null].filter(Boolean);
+  for (const colour of Object.keys(COLOUR_WORDS)) {
+    const before = saved.land_sources[colour], after = proposed.land_sources[colour];
+    if (Number.isFinite(before) && Number.isFinite(after) && before !== after) {
+      changes.push(`${COLOUR_WORDS[colour]} land sources ${num(before)} to ${num(after)}`);
+    }
+  }
   return changes.length ? el("p", { class: "note proposal-mana", text: capitalise(changes.join(" · ")) }) : null;
 }
 

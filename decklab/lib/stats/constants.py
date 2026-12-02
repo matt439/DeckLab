@@ -245,8 +245,11 @@ COLOUR_SOURCE_RULES = (
     "Mana rocks: 0.75 from the turn after they're cast (turn 3 at the earliest). 2-mana land "
     "ramp: 0.75 from turn 3; 3-mana land ramp: 0.5 from turn 5. Each only when the deck can "
     "cast the card itself consistently.",
-    "Cheap card draw (mana value 2 or less): each digs for lands, worth (sources of the colour / "
-    "deck size) rounded down to a quarter, for spells cast after it; the first 10 only.",
+    "Cheap card draw (mana value 2 or less): each digs for lands, worth (land sources of the colour "
+    "by the spell's turn / deck size) rounded down to a quarter. Only the first 10 draw effects count "
+    "and only for later spells.",
+    "Mana that depends on a commander, such as Command Tower or Arcane Signet, uses the chosen "
+    "commanders' combined colour identity.",
     "Exotic Orchard 0.75 and Fellwar Stone 0.5 of any colour (opponents unknown).",
     "Not counted: Treasure, scry, and a Verge land's condition (it counts fully for both colours).",
 )

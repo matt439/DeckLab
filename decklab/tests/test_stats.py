@@ -362,7 +362,7 @@ class TestColours(unittest.TestCase):
     def test_partial_sources(self):
         # 14 Forest, 2 Plains, 4 Uncharted Haven (enters tapped), 2 Evolving Wilds (finds a
         # tapped Forest or Plains), 2 Kazandu Mammoth (0.8, tapped), 4 Llanowar Elves (0.5 from
-        # turn 2), 2 Arcane Signet (0.75 from turn 3).
+        # turn 2), 2 Arcane Signet (no commander in this deck).
         result = run("Deck\n14 Forest\n2 Plains\n4 Uncharted Haven\n2 Evolving Wilds\n"
                      "4 Llanowar Elves\n2 Kazandu Mammoth\n2 Arcane Signet\n4 Garruk's Companion\n"
                      "4 Pelakka Wurm\n1 Serra Angel\n21 Mox Lotus\n")
@@ -370,11 +370,11 @@ class TestColours(unittest.TestCase):
         self.assertEqual(check(result, "G", "C")["have"], 14.0)
         # Turn 2 (GG): 14 + 4 Haven + 2 Wilds + 2 x 0.8 + 4 x 0.5 = 23.6.
         self.assertEqual(check(result, "G", "CC")["have"], 23.6)
-        # Turn 7 (4GGG): 21.6 + 2 + 2 x 0.75 = 25.1.
-        self.assertEqual(check(result, "G", "4CCC")["have"], 25.1)
-        # Serra Angel 3WW (15 needed): 2 Plains + 4 Haven + 2 Wilds + 1.5 = 9.5.
+        # Turn 7 (4GGG): 21.6 + 2 = 23.6.
+        self.assertEqual(check(result, "G", "4CCC")["have"], 23.6)
+        # Serra Angel 3WW (15 needed): 2 Plains + 4 Haven + 2 Wilds = 8.
         angel = check(result, "W", "3CC")
-        self.assertEqual((angel["needed"], angel["have"], angel["have_lands"]), (15, 9.5, 8.0))
+        self.assertEqual((angel["needed"], angel["have"], angel["have_lands"]), (15, 8.0, 8.0))
         sources = {s["name"]: s for s in result["colours"]["sources"]}
         self.assertEqual((sources["Uncharted Haven"]["kind"], sources["Uncharted Haven"]["turn_one"]),
                          ("land", False))
@@ -383,7 +383,35 @@ class TestColours(unittest.TestCase):
         self.assertEqual((sources["Kazandu Mammoth // Kazandu Valley"]["kind"],
                           sources["Kazandu Mammoth // Kazandu Valley"]["weight"]), ("mdfc", 0.8))
         self.assertEqual((sources["Llanowar Elves"]["from_turn"], sources["Llanowar Elves"]["counted"]), (2, True))
-        self.assertEqual((sources["Arcane Signet"]["kind"], sources["Arcane Signet"]["from_turn"]), ("rock", 3))
+        self.assertEqual((sources["Arcane Signet"]["kind"], sources["Arcane Signet"]["counted"]), ("rock", False))
+
+    def test_commander_dependent_mana_uses_the_commanders_colour_identity(self):
+        deck = "Deck\n20 Forest\n4 Command Tower\n4 Arcane Signet\n1 Opt\n1 Serra Angel\n30 Mox Lotus\n"
+        casual = run(deck)
+        commander = run("Commander\n1 Finneas, Ace Archer\n\n" + deck.replace("30 Mox Lotus", "69 Mox Lotus"),
+                        "commander")
+        self.assertEqual(check(casual, "W", "3CC")["have"], 0)
+        self.assertEqual(check(commander, "W", "3CC")["have"], 7)
+        for result, expected in ((casual, ""), (commander, "WG")):
+            colours = result["colours"]
+            self.assertEqual(by(colours["sources"], "name", "Command Tower")["colours"], expected)
+            self.assertEqual(by(colours["sources"], "name", "Arcane Signet")["colours"], expected)
+            self.assertEqual(check(result, "U", "C")["have"], 0)
+
+    def test_a_land_with_commander_mana_can_still_have_an_independent_ability(self):
+        lookup = cards.card
+
+        def tower_with_an_independent_ability(name):
+            card = lookup(name)
+            if name == "Command Tower":
+                return {**card, "oracle_text": "{T}: Add {C}.\n" + card["oracle_text"],
+                        "produced_mana": [*card["produced_mana"], "C"]}
+            return card
+
+        with mock.patch.object(cards, "card", side_effect=tower_with_an_independent_ability):
+            result = run("Deck\n20 Forest\n4 Command Tower\n36 Grizzly Bears\n")
+        tower = by(result["colours"]["sources"], "name", "Command Tower")
+        self.assertEqual((tower["colours"], tower["counted"]), ("C", True))
 
     def test_a_land_whose_search_costs_mana_finds_colours_late(self):
         # Myriad Landscape makes {C} and enters tapped; its search costs {2}, which takes two
@@ -451,6 +479,38 @@ class TestColours(unittest.TestCase):
         self.assertEqual(check(result, "G", "CC")["have"], 8.0)
         self.assertEqual(check(result, "U", "C")["have"], 16.0)      # turn 1: no digging yet
         self.assertTrue(by(result["colours"]["sources"], "name", "Opt")["counted"])
+
+    def test_cantrip_uses_lands_available_by_the_spell_turn(self):
+        result = run("Deck\n16 Island\n14 Plains\n1 Myriad Landscape\n4 Opt\n"
+                     "4 Hare Apparent\n4 Serra Angel\n17 Mox Lotus\n")
+        # On turn two the Landscape cannot find Plains. On turn five it counts,
+        # giving 15/60 white sources, so each of four Opts then adds 0.25.
+        hare = check(result, "W", "1C")
+        angel = check(result, "W", "3CC")
+        self.assertEqual((hare["have_lands"], hare["have"]), (14, 14))
+        self.assertEqual((angel["have_lands"], angel["have"]), (15, 16))
+
+    def test_colour_verdict_preserves_a_cost_without_a_table_entry(self):
+        lookup = cards.card
+
+        def card_with_six_pips(name):
+            card = lookup(name)
+            return {**card, "cmc": 6, "mana_cost": "{G}" * 6} if name == "Pelakka Wurm" else card
+
+        with mock.patch.object(cards, "card", side_effect=card_with_six_pips):
+            for sources, verdict in ((24, None), (8, False)):
+                with self.subTest(sources=sources):
+                    result = run(f"Deck\n{sources} Forest\n1 Pelakka Wurm\n{59 - sources} Grizzly Bears\n")
+                    self.assertIsNone(check(result, "G", "CCCCCC")["ok"])
+                    self.assertIs(by(result["colours"]["colours"], "colours", "G")["ok"], verdict)
+                    self.assertIs(result["colours"]["ok"], verdict)
+
+    def test_unresolved_main_card_withholds_the_overall_colour_verdict(self):
+        result = run("Deck\n24 Forest\n35 Grizzly Bears\n1 Not A Real Card\n")
+        self.assertTrue(by(result["colours"]["colours"], "colours", "G")["ok"])
+        self.assertIsNone(result["colours"]["ok"])
+        sideboard = run("Deck\n24 Forest\n36 Grizzly Bears\n\nSideboard\n1 Not A Real Card\n")
+        self.assertTrue(sideboard["colours"]["ok"])
 
     def test_x_and_turns_past_seven(self):
         result = run("Deck\n24 Mountain\n12 Forest\n4 Fireball\n1 Pelakka Wurm\n1 Worldspine Wurm\n18 Mox Lotus\n")

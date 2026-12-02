@@ -21,7 +21,7 @@ import unittest
 from unittest import mock
 
 from decklab.lib import access, accessories, api, cards, decks
-from decklab.tests.test_api import FIXTURES, ApiTestCase, _write
+from decklab.tests.test_api import BULK_DATES, FIXTURES, ApiTestCase, _write, real_stats
 from decklab.tests.test_decks import prose
 
 TODAY = "2026-10-05"
@@ -270,6 +270,35 @@ class ParseListTests(EditorTestCase):
 
 
 class CheckTests(EditorTestCase):
+
+    def test_compare_lists_uses_analysis_land_sources_without_using_the_pool(self):
+        index = cards.build_index(FIXTURES / "stats_cards.jsonl", FIXTURES / "stats_tags.jsonl",
+                                  BULK_DATES, log=lambda *args: None)
+        path = self.box.root / "comparison-index.json.gz"
+        cards.write_index(index, path)
+        cards.load(path)
+        self.box.stats.side_effect = real_stats.deck_stats
+        deck_path = self.box.magic / "decks/casual/mana-test.md"
+        _write(deck_path, "# Mana Test\n\n- **Status:** building\n\n## Decklist\n\n"
+                          "```\nDeck\n20 Forest\n1 Evolving Wilds\n```\n")
+        original = deck_path.read_bytes()
+        data = {"id": "casual/mana-test", "compare_lists": True, "lists": {"target": {"Deck": [
+            {"qty": 19, "name": "Forest"}, {"qty": 1, "name": "Island"}, {"qty": 1, "name": "Evolving Wilds"}]}}}
+        with mock.patch.object(api.editor, "_load_pool", side_effect=AssertionError("Compare doesn't need inventory")):
+            answer = self.check(**data)
+            data["lists"]["target"]["Deck"].append({"qty": 1, "name": "Unknown test spell"})
+            blocked = self.check(**data)
+
+        self.assertEqual(answer["sha256"], hashlib.sha256(original).hexdigest())
+        self.assertEqual(answer["status"], "building")
+        self.assertEqual([(row["qty"], row["name"]) for row in answer["saved"]["Deck"]],
+                         [(20, "Forest"), (1, "Evolving Wilds")])
+        saved, proposed = (answer["mana"][key] for key in ("saved", "proposed"))
+        self.assertEqual((saved["lands"], proposed["lands"]), (21, 21))
+        self.assertEqual((saved["land_sources"]["U"], proposed["land_sources"]["U"]), (0, 2))
+        self.assertEqual(blocked["mana"]["saved"], saved)
+        self.assertIsNone(blocked["mana"]["proposed"])
+        self.assertEqual(deck_path.read_bytes(), original)
 
     def test_draft_availability_counts_the_current_list(self):
         view, lists = self.gruul()

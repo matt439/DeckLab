@@ -135,8 +135,8 @@ Colour check (Karsten, "How Many Sources Do You Need...?", 2022 update)
       ramp 0.75 from turn 3 and 3-mana land ramp 0.5 from turn 5, each only
       when the deck can cast the card itself consistently;
     - each cheap card draw spell (mana value 2 or less, castable) digs for
-      lands: (sources of the colour / deck size) rounded down to a quarter,
-      for spells cast after it, the first 10 only;
+      lands: (land sources of the colour by the spell's turn / deck size)
+      rounded down to a quarter, for spells cast after it, the first 10 only;
     - Exotic Orchard 0.75, Fellwar Stone 0.5 (unknown opponents).
     Not counted: Treasure, scry, a Verge land's condition (it counts fully
     for both colours), and any other nonland card: only creatures and
@@ -198,13 +198,14 @@ Result (every key is always there; None where it doesn't apply)
                     found_from_turn is the turn the colours a land's paid-for
                     search finds start counting (None for every other source)
         rules       [str]: how sources were counted
-        ok          all requirements met (None without a table)
+        ok          all requirements met (None when a complete verdict is unavailable)
         source      "karsten-sources"
     colour summary  {"colours": "G", or "WU" when sources of any of them count
                     (a gold card's colours together, or a hybrid symbol),
                     "name" ("green", "white or blue"), "land_sources": lands
-                    making it (weights applied), "ok" (None without a table),
-                    "hardest": check, "short": [check], "checks": [check]}
+                    making it (weights applied), "ok" (None when some requirements are
+                    unchecked and no shortage is known), "hardest": check,
+                    "short": [check], "checks": [check]}
     check           {"colours", "cost": Karsten's notation ("1CC": two symbols
                     of the colour and one other mana), "cost_in_colours": "1GG",
                     or "1{W/U}{W/U}" for hybrid symbols, or for a gold card's
@@ -371,7 +372,9 @@ def deck_stats(sections, kind):
 
     curve = _curve(library, outside)
     lands = _lands(library, sum(e.qty for e in by_section["Companion"]), kind, guidance)
-    colours, sideboard_checks = _colour_check(main, library, by_section["Sideboard"], guidance, lands, kind)
+    colours, sideboard_checks = _colour_check(
+        main, library, by_section["Sideboard"], guidance, lands, kind,
+        complete=all(section == "Sideboard" for section, _ in unresolved))
     commander = _commander_checks(by_section, sections, unresolved, warnings) if kind == "commander" else None
     sources = {key: dict(value) for key, value in SOURCES.items()}
     if kind != "commander":       # the role targets' template is cited only where they show

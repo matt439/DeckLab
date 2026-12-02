@@ -425,6 +425,26 @@ def _new_source(data):
     return kind, sections, summary
 
 
+def _proposal_mana(sections, kind):
+    """The same library and weighted land-source measures used on Analysis."""
+    from .deck_page import _deck_stats
+
+    stats = _deck_stats(sections, kind, [])
+    if stats is None or any(row["section"] != "Sideboard" for row in stats["unresolved"]):
+        return None
+    return {"lands": stats["lands"]["lands"], "average": stats["curve"]["average_mv"],
+            "land_sources": stats["colours"]["land_sources_by_colour"]}
+
+
+def _compare_draft(deck, draft):
+    """One saved revision and the proposed mana figures, without reading collection availability."""
+    kind = decks.engine_kind({"kind": deck.kind})
+    blocked = any(problem["list"] == "target" and problem["section"] != "Sideboard" for problem in draft.blocks)
+    return {"sha256": deck.sha256, "status": deck.status, "saved": _lines_json(deck.target, []),
+            "mana": {"saved": _proposal_mana(deck.target, kind),
+                     "proposed": None if blocked else _proposal_mana(_final(draft, deck), kind)}}
+
+
 def check_draft(body):
     """POST /api/deck/check: what a save would do, without saving.
 
@@ -453,13 +473,19 @@ def check_draft(body):
     "confirm" is "confirm_empty") unless the body has "confirm_empty": true,
     as for save_deck. prose and mark_current are save_deck's (a saved deck
     only). A new deck is checked with the header fields
-    create_deck would give it (_new_fields: Target bracket 2 by default)."""
+    create_deck would give it (_new_fields: Target bracket 2 by default).
+    compare_lists=true with a saved deck and target draft requests only the latest
+    saved list and both lists' intrinsic mana figures, taken from one snapshot."""
     data = _parse_body(body)
     profile = _writer(data)
     _keys(data, ("profile",), ("lists", "fields", "id", "sha256", "kind", "from", "from_version", "space", "confirm_empty",
-                               "prose", "mark_current", "kit_rows"))
+                               "prose", "mark_current", "kit_rows", "compare_lists"))
     _flag(data, "confirm_empty")
     _flag(data, "mark_current")
+    compare = _flag(data, "compare_lists")
+    lists = data.get("lists")
+    if compare and (data.get("id") is None or not isinstance(lists, dict) or not isinstance(lists.get("target"), dict)):
+        raise ApiError(400, "Compare lists needs a saved deck and a proposed list")
     prose_problems = []
     deck = source = deck_id = file_changed = None
     if data.get("id") is not None:
@@ -480,6 +506,8 @@ def check_draft(body):
         kind, source, _ = _new_source(data)
     prose = drafts._read_prose(data, prose_problems)
     draft = drafts._read_draft(data, kind, deck, source, space)
+    if compare:
+        return _compare_draft(deck, draft)
     if "kit_rows" in data:
         from .saving import reviewed_kit_rows
         reviewed_kit_rows(data, deck, draft.fields, profile)

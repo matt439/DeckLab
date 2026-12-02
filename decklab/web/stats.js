@@ -77,16 +77,23 @@ function statsSection(data, { opening = null, tests = null } = {}) {
   const limitations = [...notes, ...(st.warnings || [])];
   const limitationLabel = st.unresolved?.length ? "Some cards were left out of the checks" : "Check limitations";
   const rules = casualRulesPanel(st, data.summary);
-  const casualProblems = casualRuleProblems(st, data.summary)?.length;
+  const casualReview = rules && (casualRuleProblems(st, data.summary).length || st.unresolved?.length);
   const table = commanderReadiness(data, st.commander ? commanderPanel(st, data.summary) : null);
   const composition = compositionPanel(st, data);
   const details = [landPanel(st, data), colourPanel(st, data), composition,
     st.answers ? answersPanel(st.answers, composition.querySelector(".role-pool-part")) : null,
-    casualProblems ? rules : null];
-  const other = [casualProblems ? null : rules, categoriesPanel(data),
+    casualReview ? rules : null];
+  const other = [casualReview ? null : rules, categoriesPanel(data),
     st.sideboard?.count ? sideboardPanel(st) : null, drawOddsPanel(data), tribesPanel(st),
     st.commander ? nearCombosPanel(data) : null, sourcesPanel(st)].filter(Boolean);
-  add(section, [statsVerdict(st, data.summary),
+  const reviewFinding = id => {
+    const fold = section.querySelector(`#${id}`)?.closest(".analysis-detail");
+    if (!fold?.isConnected) return;
+    fold.open = true;
+    fold.querySelector("summary").focus({ preventScroll: true });
+    fold.scrollIntoView({ block: "start" });
+  };
+  add(section, [statsVerdict(st, data.summary, reviewFinding),
     limitations.length ? explain(limitationLabel, ...limitations) : null, curvePanel(st),
     el("div", { class: "deck-check-detail" }, opening, details.filter(Boolean).map(analysisDetail)),
     tests, table,
@@ -112,7 +119,8 @@ function casualRulesPanel(st, summary) {
   const rules = el("section", { class: "panel", "aria-labelledby": "h-casual-rules" },
     el("h3", { id: "h-casual-rules", text: "Casual 60-card rules" }),
     problems.length ? el("ul", { class: "checks" }, problems.map(problem => checkItem(false, problem)))
-      : el("p", { text: "Meets the local 60-card rules." }),
+      : st.unresolved?.length ? null : el("p", { text: "Meets the local 60-card rules." }),
+    st.unresolved?.length ? el("p", { class: "note note-warn", text: "Card-specific copy limits require recognised names." }) : null,
     explain("Which rules apply?", "At least 60 cards and normally up to four copies of each nonbasic card across the deck and sideboard. Card text can change its own copy limit. All printings are welcome in casual play."));
   return rules;
 }
@@ -120,27 +128,37 @@ function casualRulesPanel(st, summary) {
 /** The stats' answers in one strip, before any chart: the average mana value, the lands against the
  * formula, whether every colour has enough sources, and for Commander the deck rules and the lowest bracket.
  * Chips only where something's off. null when there's nothing to say. */
-function statsVerdict(st, summary) {
+function statsVerdict(st, summary, reviewFinding = null) {
   const items = [];
+  const review = id => reviewFinding ? () => reviewFinding(id) : null;
+  const libraryIncomplete = st.unresolved?.some(row => row.section === "Deck");
+  const manaIncomplete = st.unresolved?.some(row => row.section !== "Sideboard");
   const curve = st.curve;
-  if (curve && curve.average_mv != null) items.push(verdictItem("Average mana value", num(curve.average_mv), "lands left out"));
+  if (curve && curve.average_mv != null) items.push(verdictItem("Average mana value", num(curve.average_mv),
+    libraryIncomplete ? "recognised nonland cards" : "lands left out"));
   const lands = st.lands;
   if (lands) {
     const off = lands.verdict && lands.verdict !== "ok";
-    const hint = (lands.verdict === "ok" ? "Ok; " : "") +
+    const landIncomplete = st.unresolved?.some(row => ["Deck", "Companion"].includes(row.section));
+    const hint = landIncomplete ? "recognised cards only" : (lands.verdict === "ok" ? "Ok; " : "") +
       (lands.recommended != null ? `the formula says ${num(lands.recommended, 1)}` : "in the deck");
     items.push(verdictItem("Lands", num(lands.effective), hint,
-      off ? status(VERDICT_KIND[lands.verdict] || "warn", capitalise(lands.verdict)) : null));
+      off && !landIncomplete ? status(VERDICT_KIND[lands.verdict] || "warn", capitalise(lands.verdict)) : null,
+      off || landIncomplete ? review("h-lands") : null));
   }
   const c = st.colours;
   if (c && c.colours && c.colours.length) {
     const short = c.colours.filter((x) => x.ok === false);
-    const known = c.colours.every((x) => x.ok != null);
+    const known = !manaIncomplete && (c.ok === undefined ? c.colours.every((x) => x.ok != null) : c.ok === true);
+    const partial = c.colours.some(x => x.ok != null || x.hardest?.needed != null);
     items.push(short.length
       ? verdictItem("Colour sources", short.length > 2 ? `${short.length} short` : capitalise(short.map((x) => x.name).join(", ")),
-        "too few to cast on time",
-        status("warn", "Short"))
-      : verdictItem("Colour sources", known ? "Enough" : "Not checked", known ? `for ${plural(c.colours.length, "colour")}` : null));
+        manaIncomplete ? "recognised cards only" : "too few to cast on time",
+        status("warn", "Short"), review("h-colours"))
+      : verdictItem("Colour sources", known ? "Enough" : partial ? "Partly checked" : "Not checked",
+        known ? `for ${plural(c.colours.length, "colour")}` : null, null, known ? null : review("h-colours")));
+  } else if (manaIncomplete) {
+    items.push(verdictItem("Colour sources", "Not checked", "recognised cards only", null, review("h-colours")));
   }
   const k = st.commander, problems = casualRuleProblems(st, summary);
   if (k) {
@@ -160,16 +178,19 @@ function statsVerdict(st, summary) {
       items.push(verdictItem("Bracket", incomplete ? floor : m[1] || br.label, hint));
     }
   } else if (problems) {
-    items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : "Followed",
-      ruleProblemShort(problems) || "local 60-card rules", problems.length ? status("crit", "Breaks a rule") : null));
+    const incomplete = Boolean(st.unresolved?.length);
+    items.unshift(verdictItem("Deck rules", incomplete ? "Partly checked" : problems.length ? "Broken" : "Followed",
+      ruleProblemShort(problems) || "local 60-card rules", problems.length && !incomplete ? status("crit", "Breaks a rule") : null,
+      incomplete || problems.length ? review("h-casual-rules") : null));
   }
   if (!items.length) return null;
   return el("ul", { class: "verdict-strip", "aria-label": "The stats in brief" }, items);
 }
 
-function verdictItem(label, value, hint, chip = null) {
+function verdictItem(label, value, hint, chip = null, review = null) {
   return el("li", { class: "verdict" },
-    el("span", { class: "verdict-label", text: label }),
+    review ? el("button", { type: "button", class: "verdict-label verdict-review", text: label, onclick: review })
+      : el("span", { class: "verdict-label", text: label }),
     el("span", { class: "verdict-value", text: value }),
     hint ? el("span", { class: "verdict-hint", text: hint }) : null,
     chip);
@@ -279,6 +300,7 @@ function barPath(x, y, w, h, r) {
 /** The curve's chart, width wide; onPick(i) on a bar's tap, hover or focus. top: the scale's least top, so two
  * curves drawn side by side (compare.js) share one scale. */
 function drawCurve(host, curve, width, onPick, top = 0) {
+  const focused = [...host.querySelectorAll(".col")].indexOf(document.activeElement);
   const buckets = curve.buckets;
   const height = 236;
   const m = { top: 22, right: 6, bottom: 48, left: 30 };
@@ -339,6 +361,7 @@ function drawCurve(host, curve, width, onPick, top = 0) {
   });
   svg.append(svgEl("line", { class: "base", x1: m.left, x2: width - m.right, y1: base, y2: base }));
   host.replaceChildren(svg);
+  if (focused >= 0) svg.querySelectorAll(".col")[focused]?.focus({ preventScroll: true });
 }
 
 // Land count ----------------------------------------------------------------
@@ -376,12 +399,14 @@ function landPanel(st, data) {
   const lands = st.lands;
   const sources = st.sources;
   const f = lands.formula || {};
+  const incomplete = st.unresolved?.some(row => ["Deck", "Companion"].includes(row.section));
   const chart = el("div", { class: "chart land-chart" });
   // The count, the formula's and the verdict are the verdict strip's (statsVerdict), above the panels: the panel
   // leads with its chart, and says only what the strip doesn't (spell // land cards counted in).
   const modal = lands.mdfc && (lands.mdfc.tapped || lands.mdfc.untapped);
   const panel = el("section", { class: "panel", "aria-labelledby": "h-lands" },
     el("h3", { id: "h-lands", text: "Land count" }),
+    incomplete ? el("p", { class: "note note-warn", text: "Land figures come from recognised cards only." }) : null,
     modal ? el("p", { class: "sub", text: `${num(lands.effective)} counted: ${lands.lands} lands + spell // land cards.` }) : null,
     chart);
   if (lands.recommended != null) {
@@ -449,8 +474,10 @@ function drawLandChart(host, lands, width) {
   svg.append(
     svgEl("rect", { class: "band-slight", x: x(rec - 2 * b), y: top, width: x(rec + 2 * b) - x(rec - 2 * b), height: h }),
     svgEl("rect", { class: "band-ok", x: x(rec - b), y: top, width: x(rec + b) - x(rec - b), height: h }));
-  const step = hi - lo > 14 ? 2 : 1;
-  for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+  const labelWidth = 48;
+  const minimumStep = Math.ceil((hi - lo) * labelWidth / Math.max(1, width - m.left - m.right));
+  const step = [1, 2, 5, 10, 20, 25, 50, 100].find(value => value >= minimumStep) || minimumStep;
+  for (let v = Math.max(0, Math.ceil(lo / step) * step); v <= hi; v += step) {
     svg.append(svgEl("line", { class: "base", x1: x(v), x2: x(v), y1: top + h + 4, y2: top + h + 8 }),
       svgEl("text", { class: "axis-text", x: x(v), y: top + h + 22, "text-anchor": "middle", text: String(v) }));
   }
@@ -479,6 +506,7 @@ function checkWords(check) {
 
 function colourPanel(st, data) {
   const c = st.colours;
+  const incomplete = st.unresolved?.some(row => row.section !== "Sideboard");
   const panel = el("section", { class: "panel", "aria-labelledby": "h-colours" },
     el("h3", { id: "h-colours", text: "Colour sources" }));
   const how = explain(null, "A colour source is anything that can make mana of that colour: mostly lands, plus some mana " +
@@ -486,9 +514,11 @@ function colourPanel(st, data) {
       "more sources you need. Frank Karsten's tables give the number for about a 90% chance of casting each " +
       "spell on the turn matching its mana value.");
   if (!c || !c.colours || !c.colours.length) {
-    panel.append(el("p", { class: "sub", text: "This deck's spells need no coloured mana." }));
+    panel.append(el("p", { class: "sub", text: incomplete ? "No coloured mana requirements among the recognised cards."
+      : "This deck's spells need no coloured mana." }));
     return panel;
   }
+  if (incomplete) panel.append(el("p", { class: "note note-warn", text: "Sources and requirements shown use recognised cards only." }));
   if (c.table_note) how.append(el("p", { class: "sub", text: c.table_note }));
   if (c.land_note) how.append(el("p", { class: "sub", text: c.land_note }));
   if (c.table != null) {
@@ -537,7 +567,7 @@ function colourPanel(st, data) {
 function colourRow(summary, scaleMax) {
   const h = summary.hardest;
   const hasTable = h.needed != null;
-  const verdict = summary.ok == null ? null
+  const verdict = summary.ok == null ? hasTable ? status("warn", "Partly checked") : null
     : summary.ok ? el("span", { class: "numbers", text: "enough" }) : status("warn", `Short by ${num(-h.margin)}`);
   const numbers = hasTable ? `${num(h.have)} of ${h.needed} needed` : `${num(h.have)} sources`;
   const bar = el("div", { class: "chart colour-bar", "aria-hidden": "true" });

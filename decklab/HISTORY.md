@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review deck analysis and proposed list comparisons (2026-12-03)
+
+**Analysis** opens flagged land, colour and casual-rule findings from the verdict. Each result states when missing card data or an unsupported mana cost limits the check. Land chart labels fit narrow screens, and resizing the mana curve keeps focus on the selected cost. The colour check accounts for which lands contribute by the relevant turn and uses the commander’s identity for abilities that depend on it. Opening model version 7 keeps distinct same-name printings and mana pools separate. Opening hands and land drops calculates a fresh estimate under this model the next time it opens.
+
+**Propose in editor** opens a suggested dual-land swap as a draft when its analysed saved list is still current. **Compare lists** reads the current saved list and shows weighted turn-two land sources by colour, card quantities, printings and category changes. Narrow screens show both amounts under each card. Testing a change or keeping it as a separate idea comes after the results in the scrollable sheet. Cached inventory pauses free-card suggestions until availability can be checked again.
+
+Standalone comparisons keep the selected revision while switching the opposing list and show changes in known land sources even for a colour with no spell requirements. Shared-copy counts from cached inventory or provisional boxes are marked for checking. The published-precon picker clears results that belong to a superseded search. [Deck analysis walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review packing and physical box corrections (2026-12-03)
 
 **Pack decks** keeps checked pulls when a preview fails and asks for a fresh review when the physical plan changes. An older bookmark for a renamed deck can resume its saved checklist. Reopening in the same tab reads back the previous view’s outstanding save before restoring its selections and checks. Undo restores only checks that still belong to the same plan and have been left alone since clearing them.

@@ -658,6 +658,67 @@ class DeckPageUiTests(unittest.TestCase):
           assert(!unknown.textContent.includes('Ok'));
         """)
 
+    def test_stats_flags_incomplete_casual_and_colour_checks(self):
+        self.run_js("""
+          const data = makePage();
+          const rows = [{section: 'Deck', name: 'Unrecognised card', qty: 1}];
+          const st = {unresolved: rows, casual_problems: [],
+            colours: {ok: null, colours: [{name: 'green', ok: true}]}};
+          const verdict = statsVerdict(st, data.summary);
+          assert(!verdict.textContent.includes('Enough'));
+          assert(verdict.textContent.includes('Deck rulesPartly checked'));
+          assert(verdict.textContent.includes('Colour sourcesPartly checked'));
+          const rules = casualRulesPanel(st, data.summary);
+          assert(rules.textContent.includes('Card-specific copy limits'));
+          assert(!rules.textContent.includes('Meets the local 60-card rules'));
+          assert(landPanel({...st, lands: {effective: 20, lands: 20}}).textContent.includes('from recognised cards only'));
+          const colours = colourPanel({unresolved: rows, colours: {ok: null, colours: []}});
+          assert(colours.textContent.includes('among the recognised cards'));
+          const assessed = statsVerdict({colours: {ok: null, colours: [{name: 'green', ok: true}]}}, {});
+          assert(assessed.textContent.includes('Partly checked'));
+        """)
+
+    def test_analysis_verdict_opens_the_finding_with_keyboard_focus(self):
+        self.run_js("""
+          const data = makePage();
+          data.stats = {casual_problems: ['This draft has too few cards.'],
+            curve: {creatures: 0, noncreatures: 0, buckets: []},
+            lands: {effective: 12, recommended: 24, band: 1, verdict: 'low'},
+            colours: {ok: false, colours: [{colours: 'G', name: 'green', ok: false,
+              hardest: {cost_in_colours: 'G', turn: 1, needed: 14, have: 4, have_lands: 4, margin: -10}}]}};
+          const section = statsSection(data); main.append(section);
+          for (const [name, id] of [['Lands', 'h-lands'], ['Colour sources', 'h-colours'], ['Deck rules', 'h-casual-rules']]) {
+            const detail = section.querySelector('#'+id).closest('details');
+            assert(!detail.open);
+            buttonText(section.querySelector('.verdict-strip'), name).click();
+            assert(detail.open);
+            assert(document.activeElement === detail.querySelector('summary'), `Focus missing for ${name}`);
+            assert(detail.scrolled > 0);
+          }
+          assert(!statsVerdict(data.stats, data.summary).querySelector('button'), 'Library glance stays read-only');
+        """)
+
+    def test_land_chart_keeps_tick_labels_apart_on_a_narrow_screen(self):
+        self.run_js("""
+          const host = el('div');
+          drawLandChart(host, {effective: 92, recommended: 34, band: 2}, 240);
+          const positions = host.querySelectorAll('.axis-text').map(node => Number(node.getAttribute('x')));
+          assert(positions.length >= 3);
+          assert(positions.slice(1).every((x, i) => x - positions[i] >= 32), positions.join(', '));
+          drawLandChart(host, {effective: 0, recommended: 34, band: 2}, 240);
+          assert(host.querySelectorAll('.axis-text').every(node => Number(node.textContent) >= 0));
+        """)
+
+    def test_mana_curve_keeps_focus_on_the_same_bucket_after_resizing(self):
+        self.run_js("""
+          const host = el('div'); main.append(host);
+          const buckets = ['0', '1', '2'].map((mv, total) => ({mv, total, creatures: total, noncreatures: 0}));
+          drawCurve(host, {buckets}, 640, () => {});
+          host.querySelectorAll('.col')[1].focus();
+          drawCurve(host, {buckets}, 240, () => {});
+          assert(document.activeElement === host.querySelectorAll('.col')[1], 'Focus lost across curve redraw');
+        """)
+
     def test_matchups_tab_one_row_per_opponent(self):
         self.run_js("""
           const side = (id, title, version = 'target') => ({id, title, version, current: true});

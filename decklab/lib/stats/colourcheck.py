@@ -10,14 +10,15 @@ from .constants import (
     COLOUR_SOURCE_RULES, COLOUR_TABLES, COLOUR_X_VALUE, DORK_FIRST_TURN, DORK_WEIGHT, GOLD_EXTRA,
     LAND_KINDS, LAND_SOURCE, MANA_COLOURS, MDFC_SOURCE_WEIGHTS, MULTICOLOUR_FETCH_WEIGHT,
     RAMP2_FIRST_TURN, RAMP2_WEIGHT, RAMP3_FIRST_TURN, RAMP3_WEIGHT, REMINDER_RE, ROCK_FIRST_TURN,
-    ROCK_WEIGHT, SPECIAL_SOURCE_WEIGHTS)
+    ROCK_WEIGHT, SPECIAL_SOURCE_WEIGHTS, SYMBOL_RE)
 from .cardtext import (
     Entry, _cheap_kind, _colour_name, _faces, _parse_cost, _r, _searchable_colours, card_list,
-    cast_faces, colour_label, front_text, is_land, land_face, land_search, mana_ability,
+    cast_faces, colour_label, front_text, is_land, land_face, land_search, mana_abilities, mana_ability,
     search_cost, type_words, untapped_on_turn_one)
 
 
 # ----------------------------------------------------------- colour check
+COMMANDER_MANA = "commander's color identity"
 
 @dataclass
 class _Source:
@@ -103,9 +104,10 @@ def _cost_key(turn, n):
 class _Sources:
     """The deck's coloured sources, counted per requirement."""
 
-    def __init__(self, library, deck_colours, library_size, multiplayer=False):
+    def __init__(self, library, deck_colours, library_size, multiplayer=False, commander_identity=()):
         self.library_size = max(library_size, 1)
         self.multiplayer = multiplayer
+        self.commander_identity = frozenset(commander_identity)
         self.list = []
         land_entries = [e for e in library if is_land(e.card)]
         many_colours = len(set(deck_colours) & set(COLOURS)) >= 3
@@ -117,7 +119,7 @@ class _Sources:
                 face = land_face(card)
                 untapped = untapped_on_turn_one(face.get("oracle_text", ""))
                 self.list.append(_Source(
-                    e.name, e.qty, "mdfc", frozenset(card.get("produced_mana", [])),
+                    e.name, e.qty, "mdfc", self._produced(card, face.get("oracle_text", "").lower()),
                     MDFC_SOURCE_WEIGHTS["untapped" if untapped else "tapped"], 1, untapped,
                     note="modal card: its land " + ("can enter untapped" if untapped else "enters tapped")))
         self.pure_lands = sum(e.qty for e in land_entries)
@@ -133,12 +135,12 @@ class _Sources:
             text = REMINDER_RE.sub("", front_text(card).lower())
             search = land_search(text)
             if ability == "creature":
-                source = _Source(e.name, e.qty, "creature", frozenset(card["produced_mana"]),
+                source = _Source(e.name, e.qty, "creature", self._produced(card, text),
                                  DORK_WEIGHT, max(DORK_FIRST_TURN, int(mv) + 1), False, mv,
                                  note="mana creature")
             elif ability == "rock":
                 weight = SPECIAL_SOURCE_WEIGHTS.get(e.name, ROCK_WEIGHT)
-                source = _Source(e.name, e.qty, "rock", frozenset(card["produced_mana"]), weight,
+                source = _Source(e.name, e.qty, "rock", self._produced(card, text), weight,
                                  max(ROCK_FIRST_TURN, int(mv) + 1), False, mv, note="mana rock")
             elif search and search[1] and mv <= 3 and "sacrifice a land" not in text:
                 colours = frozenset(_searchable_colours(search[0], land_entries))
@@ -153,12 +155,30 @@ class _Sources:
                                  int(mv) + 1, False, mv, note="cheap card draw: digs for lands")
             else:
                 continue
+            if ability and not source.colours:
+                source.counted = False
+                source.note += "; needs a commander with a coloured identity"
             self.pending.append((source, e))
+
+    def _produced(self, card, text):
+        """Use the resolved commander's colours for dependent mana abilities."""
+        produced = frozenset(card.get("produced_mana", []))
+        if COMMANDER_MANA not in text:
+            return produced
+        clauses = [clause for _, clause, trouble, _ in mana_abilities(REMINDER_RE.sub("", text)) if not trouble]
+        if not any(COMMANDER_MANA in clause for clause in clauses):
+            return produced
+        available = set(self.commander_identity)
+        for clause in clauses:
+            if COMMANDER_MANA not in clause:
+                symbols = set(SYMBOL_RE.findall(clause.upper())).intersection(MANA_COLOURS)
+                available.update(symbols or produced)
+        return produced & available
 
     def _land(self, e, land_entries, many_colours):
         card = e.card
         text = front_text(card).lower()
-        produced = frozenset(card.get("produced_mana", []))
+        produced = self._produced(card, text)
         search = land_search(REMINDER_RE.sub("", text))
         if e.name in SPECIAL_SOURCE_WEIGHTS:
             return _Source(e.name, e.qty, "special", produced, SPECIAL_SOURCE_WEIGHTS[e.name], 1,
@@ -187,6 +207,9 @@ class _Sources:
                 and all("Land" in type_words(f.get("type_line", "")) for f in faces)):
             weight = MULTICOLOUR_FETCH_WEIGHT     # a Pathway: one colour or the other
         untapped = untapped_on_turn_one(text, self.multiplayer)
+        if not produced and card.get("produced_mana"):
+            return _Source(e.name, e.qty, "land", produced, weight, 1, untapped, counted=False,
+                           note="needs a commander with a coloured identity")
         return _Source(e.name, e.qty, "land", produced, weight, 1, untapped,
                        note="" if untapped else "can't enter untapped on turn 1")
 
@@ -202,6 +225,9 @@ class _Sources:
     def check_castable(self, table, doubt):
         """Count each pending nonland source only if the lands alone cast it consistently."""
         for source, entry in self.pending:
+            if not source.counted:
+                self.list.append(source)
+                continue
             ok = True
             for _, turn, pips, hybrid, _ in _requirements(entry):
                 for label, n, extra in _checks(pips, hybrid, doubt):
@@ -225,7 +251,7 @@ class _Sources:
     def have(self, colours, turn):
         """Sources of any of colours for a requirement on turn."""
         total = 0.0
-        dig = math.floor(CANTRIP_ROUNDING * self.lands_for(colours) / self.library_size) / CANTRIP_ROUNDING
+        dig = math.floor(CANTRIP_ROUNDING * self.lands_for(colours, turn) / self.library_size) / CANTRIP_ROUNDING
         for s in self.list:
             if s.kind != "cantrip":
                 total += s.amount(colours, turn)
@@ -309,7 +335,15 @@ def _hardest_first(check):
     return (1, -check["pips"], check["turn"])
 
 
-def _colour_check(main, library, sideboard, guidance, lands, kind):
+def _verdict(checks, *, complete=True):
+    if any(check["ok"] is False for check in checks):
+        return False
+    if not complete or any(check["ok"] is None for check in checks):
+        return None
+    return True
+
+
+def _colour_check(main, library, sideboard, guidance, lands, kind, *, complete=True):
     table = COLOUR_TABLES.get(guidance["size"])
     deck_colours = set()
     for e in main:
@@ -317,7 +351,10 @@ def _colour_check(main, library, sideboard, guidance, lands, kind):
             deck_colours.update(c for c in pips if pips[c])
             deck_colours.update(c for pair in hybrid for c in pair.split("/"))
     library_size = sum(e.qty for e in library)
-    sources = _Sources(library, deck_colours, library_size, multiplayer=kind == "commander")
+    identity = {colour for e in main if kind == "commander" and e.section == "Commander"
+                for colour in e.card.get("color_identity", [])}
+    sources = _Sources(library, deck_colours, library_size, multiplayer=kind == "commander",
+                       commander_identity=identity)
     doubt = sources.in_doubt()
     sources.check_castable(table, doubt)
     groups = _colour_groups(main, sources, table, doubt)
@@ -332,7 +369,7 @@ def _colour_check(main, library, sideboard, guidance, lands, kind):
         summaries.append({
             "colours": label, "name": _colour_name(label),
             "land_sources": _r(sources.lands_for(frozenset(label))),
-            "ok": None if table is None else not short,
+            "ok": _verdict(checks),
             "hardest": checks[0], "short": short, "checks": checks})
 
     assumed = COLOUR_ASSUMED_LANDS.get(table)
@@ -364,6 +401,6 @@ def _colour_check(main, library, sideboard, guidance, lands, kind):
             colour: _r(sources.lands_for(frozenset(colour))) for colour in MANA_COLOURS},
         "sources": sources.as_json(),
         "rules": list(COLOUR_SOURCE_RULES),
-        "ok": None if table is None else all(s["ok"] for s in summaries),
+        "ok": _verdict(summaries, complete=complete and table is not None),
         "source": "karsten-sources",
     }, sideboard_checks

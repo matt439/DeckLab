@@ -13,6 +13,8 @@ from .common import (ALWAYS_KEEP, ANY_MANA, BIG_SPELL, BOTTOM_LANDS_ABOVE, COLOU
                      FLOOD_GAME_TURNS, FREE_KEEP_LANDS, IF_BASICS, IF_EARLY, IF_FEW, IF_MANY, IF_MANY_TYPE, IF_REVEAL,
                      IF_TYPE, KEEP_LANDS, MISSED_DROP_TURNS, POP, SETUPS, STUCK_TURNS, TAPPED, UNTAPPED, _colour_bits)
 
+_POOL_MEMO_LIMIT = 200_000
+
 
 # ================================================================ engine
 
@@ -89,16 +91,19 @@ class _Engine:
             self.RANK[i] = r
         self.memo = {}          # (pool id, generic, pips) -> payable
         self.pool_ids = {}      # sorted pool -> small int
+        self.next_pool_id = 0
         self.hall = {}          # pips -> Hall's condition table
 
     def pool_id(self, pool):
         key = tuple(sorted(pool))
         pid = self.pool_ids.get(key)
         if pid is None:
-            if len(self.pool_ids) > 200_000:        # keep memory bounded on long runs
+            if len(self.pool_ids) > _POOL_MEMO_LIMIT:
                 self.pool_ids.clear()
                 self.memo.clear()
-            pid = self.pool_ids[key] = len(self.pool_ids)
+            # A nested calculation can clear the memo while its caller still holds an ID.
+            pid = self.pool_ids[key] = self.next_pool_id
+            self.next_pool_id += 1
         return pid
 
     def payable(self, pool, pid, g, pips):

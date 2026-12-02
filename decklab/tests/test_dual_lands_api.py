@@ -9,7 +9,7 @@ lib/stats' "colours"). Nothing here writes to a database or plays a game.
 import json
 from unittest import mock
 
-from decklab.lib import api, cards
+from decklab.lib import api, cards, inventory
 from decklab.lib.api import guard
 from decklab.lib.decks import dual_lands, swaps
 from decklab.tests import test_swaps_api as base
@@ -91,6 +91,12 @@ class DualLandsTestCase(base.SwapsTestCase):
 
 
 class DualLandTests(DualLandsTestCase):
+
+    def test_cached_pool_cannot_certify_lands_as_free(self):
+        with mock.patch.object(inventory, "pinned_stale", return_value="Private backing-store detail"):
+            error = self.assertApiError(503, api.swaps.suggest_dual_lands, DECK_ID,
+                                        contains="The collection can't be checked")
+            self.assertNotIn("Private backing-store detail", error.message)
 
     def test_free_duals_making_the_short_colour_and_another(self):
         answer = api.swaps.suggest_dual_lands(DECK_ID)
@@ -268,6 +274,20 @@ class DualLandPrivacyTests(DualLandsTestCase):
             answer = api.swaps.suggest_dual_lands("user2/casual/r-gruul")
         # Only User2's one Temple: home's Crags and Temples don't count here.
         self.assertEqual(self.names(answer), [("Temple of Abandon", 1, 1, 1, "Forest")])
+
+    def test_only_an_editor_gets_the_analysed_deck_receipt(self):
+        deck_id = "user2/casual/r-gruul"
+        with _as("user2"):
+            expected = api.editor.edit_view(deck_id)["sha256"]
+            answer = api.swaps.suggest_dual_lands(deck_id)
+        self.assertRegex(expected, "^[a-f0-9]{64}$")
+        self.assertEqual([row.get("expected_sha256") for row in answer["lands"]], [expected])
+
+        with mock.patch.object(guard, "public_deck_spaces", return_value={"user2"}), \
+                mock.patch.object(guard, "public_spaces", return_value={"user2"}), _as("matt"):
+            answer = api.swaps.suggest_dual_lands(deck_id)
+        self.assertEqual(self.names(answer), [("Temple of Abandon", 1, 1, 1, "Forest")])
+        self.assertTrue(all(row.get("expected_sha256") is None for row in answer["lands"]))
 
     def test_no_other_decks_title_in_the_answer(self):
         self.write("holder", base.deck_text("Deck\n1 Rootbound Crag (XLN) 256\n20 Forest", title="Secret Holder",

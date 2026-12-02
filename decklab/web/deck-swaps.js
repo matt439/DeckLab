@@ -159,15 +159,18 @@ function drawReplacements(box, data, answer) {
     answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more card fits", "more cards fit")}; these are the closest.` }) : null]);
 }
 
-/** "Test this swap": the editor opens with the swap as its draft (asking first when it already holds other
- * unsaved changes to that list, as the test page's Save this change does) and its Test this change sheet
- * open (variant.js vtOpenTestFromRoute). Copies the list no longer plays aren't swapped. Nothing more is done
- * once the person has left the page or switched profile, and the button waits while it works. */
-async function testReplacementSwap(data, card, candidate, button, ownership = null) {
+/** Open a proposed swap in the editor, with the test sheet open for the explicit testing action. */
+function testReplacementSwap(data, card, candidate, button, ownership = null) {
+  return openReplacementSwap(data, card, candidate, button, { ownership, test: true });
+}
+
+async function openReplacementSwap(data, card, candidate, button, { ownership = null, test = false } = {}) {
   if (data.version === "owned" || button?.disabled) return;
   const version = "target";
   const token = routeToken, hash = location.hash, profile = state.profile && state.profile.id;
-  const here = () => token === routeToken && hash === location.hash && (state.profile && state.profile.id) === profile && (!ownership || ownership());
+  const here = () => token === routeToken && hash === location.hash && (state.profile && state.profile.id) === profile
+    && (test || canEditDeck(data.summary)) && (!ownership || ownership());
+  if (!here() || (!test && !/^[a-f0-9]{64}$/.test(candidate.expected_sha256 || ""))) return;
   if (button) button.disabled = true;
   try {
     let view;
@@ -179,7 +182,7 @@ async function testReplacementSwap(data, card, candidate, button, ownership = nu
     }
     if (!here()) return;
     if (candidate.expected_sha256 && view.sha256 !== candidate.expected_sha256) {
-      toast("The deck changed. Reload its bracket counts before testing this swap.");
+      toast("The deck changed. Reload Analysis to check this swap against the latest list.");
       return;
     }
     const id = view.id || data.summary.id;
@@ -200,10 +203,11 @@ async function testReplacementSwap(data, card, candidate, button, ownership = nu
       base: { lists: sections, fields: pickFields(view.fields) },
       lists: swapped, fields: pickFields(view.fields), addSection: "Deck" }));
     if (!stored) {
-      toast("The swap couldn't be kept on this device, so it can't be tested. Make it in the editor instead.");
+      toast(test ? "The swap couldn't be kept on this device, so it can't be tested. Make it in the editor instead."
+        : "The swap couldn't be kept on this device. Make it in the editor instead.");
       return;
     }
-    location.hash = `${editHref(id, version)}&test=change`;
+    location.hash = editHref(id, version) + (test ? "&test=change" : "");
   } finally {
     if (button) button.disabled = false;
   }
@@ -253,7 +257,7 @@ function shortColours(st) {
 /** "Free dual lands" under the Stats tab's colour sources (stats.js colourPanel), or null: only when a colour
  * is short, on an ordinary deck whose collection the visitor may see (as the free replacements). Opening it asks
  * GET /api/deck/dual-lands once; a refusal (400, 403, 404) takes the part away, any other failure says so with
- * Try again. Each land's Test this swap swaps it for the basic it would replace (testReplacementSwap). */
+ * Try again. An editor can propose a swap for the basic it would replace. */
 function shortColourLands(data) {
   const short = shortColours(data && data.stats);
   if (!short.length || !data.summary || !deckSwapsOffered(data)
@@ -296,8 +300,12 @@ function dualLandsBody(data, answer) {
         viewerGroup: "deck-dual-lands", chips: !c.here ? [status("info", "On the way")] : [],
         caption: `${c.name} for ${c.replaces.name}` }),
       el("p", { class: "sub swap-note", text: c.note && c.note.text }),
-      el("button", { type: "button", class: "btn swap-use", text: "Test this swap",
-        "aria-label": `Test ${c.name} for ${c.replaces.name}`,
-        onclick: (e) => testReplacementSwap(data, { name: c.replaces.name }, c, e.currentTarget) })))),
+      canEditDeck(data.summary) && /^[a-f0-9]{64}$/.test(c.expected_sha256 || "")
+        ? el("button", { type: "button", class: "btn swap-use", text: "Propose in editor",
+          "aria-label": `Propose ${c.name} for ${c.replaces.name} in the editor`,
+          onclick: event => {
+            const button = event.currentTarget;
+            openReplacementSwap(data, { name: c.replaces.name }, c, button, { ownership: () => button.isConnected });
+          } }) : null))),
     answer.more ? el("p", { class: "sub", text: `${plural(answer.more, "more land fits", "more lands fit")}; these fix the most.` }) : null];
 }

@@ -7,6 +7,7 @@ import shutil
 COMMANDER = "commander/woodland-council"
 LONG = "casual/river-research"
 EMPTY = "casual/unfinished-idea"
+MANA_REVIEW = "casual/mana-source-review"
 
 
 def seed_role_tags(root):
@@ -69,7 +70,29 @@ Market estimates on 2000-01-15.
         for row in recorded:
             writer.writerow([row.name, row.set, row.number, row.finish, row.quantity, "", "", ""])
         writer.writerow(["Synthetic spare Elf", "sft", "11", "nonfoil", "1", "", "", ""])
+        writer.writerow(["Synthetic woodland shore", "sft", "13", "nonfoil", "1", "", "", ""])
     (magic / "people/user2/collection.csv").write_text(HEADER, encoding="utf-8")
+    for source in (fixture.root / "decklab/data/images").glob("*/sft/11.jpg"):
+        for number in (12, 13):
+            shutil.copyfile(source, source.with_name(f"{number}.jpg"))
+
+    mana_list = """# Mana source review
+
+- **Format:** Casual 60-card, 1v1
+- **Status:** idea
+
+## Decklist
+
+```
+Deck
+4 Opt (SFT) 3
+2 Llanowar Elves (SFT) 1
+53 Forest
+1 Island
+```
+"""
+    (magic / f"decks/{MANA_REVIEW}.md").write_text(mana_list, encoding="utf-8")
+    fixture.inventory._remember(MANA_REVIEW, mana_list, "matt", "Seed mana source fixture", "A")
 
 
 def card_rows(original, *, evaluation=False):
@@ -93,6 +116,16 @@ def card_rows(original, *, evaluation=False):
         for row in rows:
             if "{T}: Add" in row["oracle_text"]:
                 row["produced_mana"] = ["G"]
+        forest = next(row for row in rows if row["name"] == "Forest")
+        for number, name, kind, colours, text in (
+            (12, "Island", "Basic Land — Island", ["U"], "{T}: Add {U}."),
+            (13, "Synthetic woodland shore", "Land", ["U", "G"], "{T}: Add {G} or {U}."),
+        ):
+            row = copy.deepcopy(forest)
+            row.update(id=f"review-printing-{number}", oracle_id=f"review-card-{number}", name=name,
+                       collector_number=str(number), type_line=kind, color_identity=colours,
+                       produced_mana=colours, oracle_text=text)
+            rows.append(row)
     return rows
 
 

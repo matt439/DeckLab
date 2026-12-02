@@ -247,21 +247,31 @@ function listChanges(base, now) {
   return out.sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name));
 }
 
-/** The lines whose own category (E2-S24) changed, the same printing in both lists:
- * [{section, name, from, to}], each category "" for none. Added and removed lines are listChanges'. */
+/** Category changes for printings present in both lists. Compare counts by category so older split
+ * lines can be reordered, and describe a redistribution using its totals when the copies have no distinct IDs. */
 function categoryChanges(base, now) {
-  const before = new Map();
-  for (const [section, lines] of Object.entries(base || {})) {
-    for (const line of lines) before.set(`${section}\n${lineKey(line)}`, line.category || "");
-  }
-  const out = [];
-  for (const [section, lines] of Object.entries(now || {})) {
+  const before = tally(base);
+  const categories = lines => {
+    const counts = new Map();
     for (const line of lines) {
-      const key = `${section}\n${lineKey(line)}`;
-      if (before.has(key) && before.get(key) !== (line.category || "")) {
-        out.push({ section, name: line.name, from: before.get(key), to: line.category || "" });
-      }
+      const name = line.category || "";
+      counts.set(name, (counts.get(name) || 0) + line.qty);
     }
+    return counts;
+  };
+  const gained = (previous, current) => [...current].some(([name, qty]) => qty > (previous.get(name) || 0));
+  const words = counts => [...counts].sort(([left], [right]) => left.localeCompare(right))
+    .map(([name, qty]) => `${qty} ${name || "uncategorised"}`).join(" + ");
+  const out = [];
+  for (const [key, { section, line, lines }] of tally(now)) {
+    const original = before.get(key);
+    if (!original) continue;
+    const previous = categories(original.lines), current = categories(lines);
+    // A change that only adds or removes copies is already in the card quantities.
+    if (!gained(previous, current) || !gained(current, previous)) continue;
+    const single = previous.size === 1 && current.size === 1;
+    out.push({ section, name: line.name, from: single ? [...previous.keys()][0] : words(previous),
+      to: single ? [...current.keys()][0] : words(current) });
   }
   return out;
 }

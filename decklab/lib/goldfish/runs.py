@@ -29,7 +29,7 @@ from .workers import _NewProcessGroups, _run_chunk, _start_worker
 # Saved results are keyed by GOLDFISH_VERSION. The rules are in model.py (how a
 # card is read) and engine.py (how a game is played): a change there that can
 # change a result must raise it.
-GOLDFISH_VERSION = 6        # cast/category/colour-wait counters and finite mana-source rules
+GOLDFISH_VERSION = 7        # mana-pool identity and same-name Oracle variants
 CACHE_DIR = config.DATA / "goldfish"
 CACHE_MAX_FILES = 1000      # the oldest saved results go past this
 DEFAULT_GAMES = 100_000     # per setup (PLAN.md part 5: "about 100,000 games per deck")
@@ -81,6 +81,15 @@ def _setup_text(setup, kind):
     if kind == "commander" and setup != "multiplayer":
         text += " " + COMMANDER_1V1_NOTE
     return text
+
+
+def _short_library_warning(size, turns):
+    first = f"on turn {size - 6} on the draw"
+    if size - 5 <= turns:
+        first += f" or turn {size - 5} on the play"
+    return (f"This deck has {size} cards to draw from. Keeping seven cards can leave you with an empty draw {first}. "
+            "Mulliganing to fewer cards or searching the library changes when that happens. A real game ends on "
+            "an empty draw. The model continues without that draw, so later estimates can be misleading.")
 
 
 def default_workers():
@@ -145,11 +154,7 @@ def simulate(sections, kind, games=DEFAULT_GAMES, turns=DEFAULT_TURNS, seed=None
     warnings = list(info["warnings"])
     size = len(model["deck"])
     if size < 7 + turns:
-        # On the draw a game sees 7 + turns cards; a real game is lost on drawing from an empty library.
-        play = f" (turn {size - 5} on the play)" if size - 5 <= turns else ""
-        warnings.append(f"This deck has {size} cards to draw from, so from turn {size - 6} on the draw{play} "
-                        "there's no card left to draw, and a real game would be lost then. Here those turns go on "
-                        "without a draw, so the numbers for them mean little.")
+        warnings.append(_short_library_warning(size, turns))
     return {
         "version": GOLDFISH_VERSION,
         "kind": kind,
@@ -196,17 +201,11 @@ def saved_result(key, cache_dir=None):
         return None
     if (isinstance(result, dict) and result.get("cache_key") == key
             and result.get("version") == GOLDFISH_VERSION):
-        # Earlier v6 caches also saved the retired drills. Read the same baseline
-        # without sending their per-category histograms or land substitutions.
         definitions, setups = result.get("definitions", {}), result.get("results", {})
         if not isinstance(definitions, dict) or not isinstance(setups, dict):
             return None
-        result.pop("land_trials", None)
-        definitions.pop("category_casts", None)
-        for setup in setups.values():
-            if not isinstance(setup, dict):
-                return None
-            setup.pop("categories", None)
+        if any(not isinstance(setup, dict) for setup in setups.values()):
+            return None
         result["cached"] = result["saved"] = True
         return result
     return None

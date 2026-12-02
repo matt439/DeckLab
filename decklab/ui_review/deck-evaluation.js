@@ -7,6 +7,7 @@ const {deckBenchmark} = require('./deck-benchmark.js');
 
 const HOME = 'commander/woodland-council';
 const PERSONAL = 'user2/commander/woodland-study';
+const MANA_REVIEW = 'casual/mana-source-review';
 const SIZE = {width: 1440, height: 960};
 
 async function post(page, endpoint, action) {
@@ -346,7 +347,7 @@ async function analysis(review, page, profile) {
 
 async function compare(page, {keepIdea = false, testBaseline} = {}) {
   await page.getByRole('button', {name: 'Compare lists', exact: true}).click();
-  const sheet = page.getByRole('dialog', {name: 'Saved list and proposed edit'});
+  const sheet = page.getByRole('dialog', {name: 'Compare lists', exact: true});
   const table = sheet.getByRole('table', {name: 'Changes to cards and printings'});
   await table.waitFor();
   assert.match(await sheet.locator('.proposal-mana').innerText(), /Lands 92 to 93 · average mana value/);
@@ -402,10 +403,63 @@ async function compare(page, {keepIdea = false, testBaseline} = {}) {
   return values;
 }
 
+async function reviewManaSwap(review, report, {width, height, large = false}) {
+  const context = await review.context({width, height, coarse: true, theme: large ? 'dark' : 'light'});
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  review.observe(page, report.page_errors, report.http_errors);
+  try {
+    const before = await readDeck(review, context, MANA_REVIEW);
+    const blue = before.stats.colours.colours.find(colour => colour.colours === 'U');
+    assert.equal(blue.ok, false);
+    assert.equal(blue.land_sources, 1);
+    await open(review, page, '#/deck?id=' + MANA_REVIEW);
+    if (large) await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await page.getByRole('tab', {name: 'Analysis', exact: true}).click();
+    const colour = page.locator('details.analysis-detail').filter({
+      has: page.locator('section[aria-labelledby="h-colours"]'),
+    });
+    await page.locator('.verdict-strip').getByRole('button', {name: 'Colour sources', exact: true}).press('Enter');
+    assert(await colour.evaluate(node => node.open && document.activeElement === node.querySelector('summary')),
+      'A verdict action should open and focus its finding');
+    await colour.locator('summary').filter({hasText: /^Free dual lands for blue$/}).click();
+    const candidate = colour.locator('.swap-row').filter({hasText: 'Synthetic woodland shore'});
+    assert.match(await candidate.innerText(), /1 free · for 1 Forest/);
+    await candidate.getByRole('button', {name: /^Propose Synthetic woodland shore for Forest/}).click();
+    await page.waitForURL(url => url.hash.startsWith('#/edit?'));
+    await page.getByRole('button', {name: 'Compare lists', exact: true}).click();
+    const sheet = page.getByRole('dialog', {name: 'Compare lists', exact: true});
+    const table = sheet.getByRole('table', {name: 'Changes to cards and printings'});
+    await table.waitFor();
+    const forest = table.getByRole('row').filter({has: page.getByRole('rowheader', {name: 'Forest', exact: true})});
+    const shore = table.getByRole('row').filter({has: page.getByRole('rowheader', {name: 'Synthetic woodland shore', exact: true})});
+    assert.deepEqual(await forest.locator('td.num > span:first-child').allTextContents(), ['53', '52']);
+    assert.deepEqual(await shore.locator('td.num > span:first-child').allTextContents(), ['0', '1']);
+    assert.equal((await shore.locator('.compare-difference-printing').innerText()).trim(), 'SFT 13');
+    assert.match(await sheet.locator('.proposal-mana').innerText(), /blue land sources 1 to 2/i);
+    assert(await forest.getByRole('rowheader').evaluate(node => {
+      const bounds = node.getBoundingClientRect();
+      const scrollArea = node.closest('.sheet-body').getBoundingClientRect();
+      return bounds.top >= scrollArea.top && bounds.bottom <= scrollArea.bottom;
+    }), 'The comparison starts with its card differences below the visible area');
+    assert.deepEqual((await readDeck(review, context, MANA_REVIEW)).sections, before.sections);
+    assert(await sheet.locator('.sheet-body').evaluate(node => node.scrollWidth <= node.clientWidth + 1),
+      'The proposed list expands the comparison beyond the sheet');
+    report.mana_swaps_from_analysis.push({width, large, blue_lands: [1, 2], reviewed_printing: 'SFT 13'});
+    await page.screenshot({path: path.join(review.out, `analysis-proposed-swap-${width}.png`)});
+  } catch (error) {
+    report.mana_swap_stage = (await page.locator('#main').innerText({timeout: 1000}).catch(() => '')).slice(-3000);
+    throw error;
+  } finally {
+    await context.close();
+  }
+}
+
 run('deck-evaluation', async review => {
   const report = review.report;
   report.page_errors = [];
   report.http_errors = [];
+  report.mana_swaps_from_analysis = [];
   const session = async profile => {
     review.select(profile);
     const context = await review.context({...SIZE, acceptDownloads: true});
@@ -417,6 +471,8 @@ run('deck-evaluation', async review => {
 
   let {context, page} = await session('matt');
   try {
+    await reviewManaSwap(review, report, {width: 393, height: 852});
+    if (!review.options.smoke) await reviewManaSwap(review, report, {width: 320, height: 700, large: true});
     const home = await readDeck(review, context, HOME);
     const packed = box(home);
     assert.equal(home.owned.totals.missing, 0);
@@ -487,7 +543,8 @@ run('deck-evaluation', async review => {
     assert.deepEqual(report.http_errors, []);
   } catch (error) {
     const sheet = page.locator('dialog[open]');
-    report.stage = (await (await sheet.count() ? sheet : page.locator('#main')).innerText()).slice(-3000);
+    const content = await sheet.count() ? sheet.last() : page.locator('#main');
+    report.stage = (await content.innerText({timeout: 1000}).catch(() => '')).slice(-3000);
     report.failure_line = error.stack?.match(/deck-evaluation\.js:(\d+:\d+)/)?.[1];
     throw error;
   } finally {

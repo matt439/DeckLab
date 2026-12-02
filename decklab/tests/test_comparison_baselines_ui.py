@@ -58,17 +58,48 @@ class ComparisonBaselineUiTests(unittest.TestCase):
           same(cells.find(row=>row[0]==='Green land sources'),['Green land sources','+2']);
         ''')
 
+    def test_land_source_delta_includes_colours_neither_lists_spells_require(self):
+        self.run_js(r'''
+          const current=deckA(),old=oldRevision();
+          current.stats.colours.land_sources_by_colour={G:14,U:2,W:0};
+          old.stats.colours.land_sources_by_colour={G:12,U:5,W:0};
+          answers={'/api/compare/deck?':current,'/api/deck/revision?':old};await show(compareRevisionHref('casual/test',3));
+          const cells=main.querySelector('#h-compare-deltas').parentNode.querySelector('tbody').children
+            .map(row=>[row.querySelector('th').textContent,row.querySelector('td').textContent]);
+          const blue=cells.find(row=>row[0]==='Blue land sources');assert(blue,'No blue land-source change');
+          same(blue,['Blue land sources','−3']);
+          assert(!cells.some(row=>row[0]==='White land sources'));
+        ''')
+
     def test_precon_side_never_uses_a_fake_deck_route_and_swap_keeps_the_public_selector(self):
         self.run_js(r'''
           const published=deckB();published.summary.id=null;published.comparison={kind:'precon',file:'TestDinos_TST',label:'Published precon: Test Dinos'};
           answers={'/api/compare/deck?':deckA(),'/api/compare/precon?':published};
-          await show(comparePreconHref('casual/test','TestDinos_TST'));
+          await show(compareAddress({id:'casual/test'},{precon:'TestDinos_TST'}));
           same(asked,['/api/compare/deck?id=casual%2Ftest&version=target','/api/compare/precon?file=TestDinos_TST']);
           const heads=main.querySelectorAll('.compare-title');assert.equal(heads[1].textContent,'Published precon: Test Dinos');
           assert.equal(heads[1].getAttribute('href'),null);assert.equal(main.querySelector('#h-compare-h2h'),null);
           main.querySelector('.menu-wrap').querySelector('button').click();
           const swap=main.querySelector('.menu-wrap').querySelectorAll('[role=menuitem]')[0].getAttribute('href');
           assert(swap.includes('ap=TestDinos_TST'));assert(swap.includes('b=casual%2Ftest'));assert(!swap.includes('null'));
+        ''')
+
+    def test_changing_the_other_side_preserves_a_numbered_revision(self):
+        self.run_js(r'''
+          const revision=oldRevision(),published=deckB();
+          published.summary.id=null;published.comparison={kind:'precon',file:'TestDinos_TST',label:'Published precon: Test Dinos'};
+          answers={'/api/deck/revision?':revision,'/api/compare/precon?':published,
+            '/api/precons?q=':{decks:[{file:'Another_TST',name:'Another precon'}]}};
+          const earlier=compareSideOf(revision);
+          await show(compareAddress(earlier,compareSideOf(published)));
+          const historyLink='#/history?id=casual%2Ftest&v=target';
+          assert.equal(main.querySelector('.crumbs').querySelector('a').getAttribute('href'),historyLink);
+          const opened=[],originalOpen=openSheet;openSheet=(...args)=>{const value=originalOpen(...args);opened.push(value);return value;};
+          const chooser=openCompareChooser(revision,[{id:'casual/burn',title:'Burn'}]);
+          const other=chooser.body.querySelectorAll('a').find(a=>a.textContent==='Burn');
+          assert.equal(other.getAttribute('href'),compareAddress(earlier,{id:'casual/burn'}));
+          buttonText(chooser.body,'Compare with a published precon…').click();await settle();
+          assert.equal(opened.at(-1).body.querySelector('a').getAttribute('href'),compareAddress(earlier,{precon:'Another_TST'}));
         ''')
 
     def test_unknown_stats_stay_unknown_and_bracket_is_judged_by_todays_lists(self):
@@ -91,10 +122,23 @@ class ComparisonBaselineUiTests(unittest.TestCase):
           const sheet=opened.at(-1);
           assert(chooser.closed);assert.notEqual(sheet,chooser);assert.equal(document.querySelectorAll('dialog[open]').length,1);
           const link=sheet.body.querySelector('a');assert.equal(link.textContent,'Test Dinos');
-          assert.equal(link.getAttribute('href'),comparePreconHref('casual/test','TestDinos_TST'));
+          assert.equal(link.getAttribute('href'),'#/compare?a=casual%2Ftest&bp=TestDinos_TST');
           sheet.close();let resolve;api=()=>new Promise(done=>resolve=done);
           const pending=comparePreconChooser(data);state.profile={...state.profile};resolve({decks:[{file:'PrivateOld',name:'Late stale result'}]});
           await settle();assert(!pending.body.textContent.includes('Late stale result'));
+        ''')
+
+    def test_published_precon_links_stop_being_usable_immediately_when_the_query_changes(self):
+        self.run_js(r'''
+          answers={'/api/precons?q=Newest':{decks:[{file:'Newest_TST',name:'Newest deck'}]},
+            '/api/precons?q=':{decks:[{file:'Initial_TST',name:'Initial deck'}]}};
+          const sheet=comparePreconChooser(deckA());await settle();
+          const result=sheet.body.querySelector('a'),search=sheet.body.querySelector('input');
+          assert.equal(result.textContent,'Initial deck');
+          search.value='Newest';search.fire('input');
+          assert(!sheet.body.querySelector('a'),'The previous choice must leave the list during the debounce.');
+          assert(result.fire('click').defaultPrevented);
+          await settle();assert.equal(sheet.body.querySelector('a').textContent,'Newest deck');
         ''')
 
     def test_history_sheet_links_to_read_only_stats_comparison(self):
