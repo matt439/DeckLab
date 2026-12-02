@@ -75,6 +75,34 @@ function originalKitNotesDownload() {
       }));
 }
 
+/** Renames preserve the deck's collection and format. */
+function recoveryDeckScope(id) {
+  if (typeof id !== "string") return null;
+  const parts = id.split("/");
+  if (parts.length < 2 || parts.length > 3 || !["casual", "commander"].includes(parts.at(-2)) ||
+      parts.some(part => !part || part.startsWith(".") || /[\\:\u0000-\u001f\u007f]/.test(part))) return null;
+  return parts.slice(0, -1).join("/");
+}
+
+function verifiedDraftRecovery(ed, answer) {
+  const invalid = () => new Error("The draft response could not be verified.");
+  if (!answer || typeof answer.available !== "boolean") throw invalid();
+  if (answer.profile !== ed.profile) throw new Error("Reopen Help under the account that made the draft.");
+  const aliases = answer.aliases ?? [];
+  if (ed.mode === "edit") {
+    const scope = recoveryDeckScope(ed.id);
+    if (!scope || recoveryDeckScope(answer.id) !== scope || answer.version !== ed.version ||
+        !Array.isArray(aliases) || new Set(aliases).size !== aliases.length ||
+        aliases.some(id => id === answer.id || recoveryDeckScope(id) !== scope)) throw invalid();
+    if (answer.id !== ed.id && (answer.requested_id !== ed.id || !aliases.includes(ed.id))) throw invalid();
+  } else if (answer.space !== ed.space || answer.source !== ed.from) throw invalid();
+
+  const kept = answer.draft ?? null;
+  if (kept !== null && (!answer.available || !draftEnvelope(kept.content))) throw invalid();
+  if (answer.available && answer.draft === undefined) throw invalid();
+  return { aliases, kept };
+}
+
 /** Read a kept draft and the matching device draft under the same profile used by the editor. */
 function recoverDeckDrafts() {
   const profile = state.profile, space = ownSpace(), token = routeToken, hash = location.hash;
@@ -107,8 +135,10 @@ function recoverDeckDrafts() {
     kind.focus();
     // Suggestions are optional. A pasted link works for a pairing or an older source too.
     try {
-      const library = await api("/api/decks");
-      if (current()) for (const d of library.decks) names.append(el("option", { value: d.id, label: d.title }));
+      const library = await api(`/api/decks?profile=${encodeURIComponent(profile.id)}`, { wakeHop: false });
+      if (current() && Array.isArray(library?.decks)) for (const d of library.decks) {
+        if (typeof d?.id === "string" && typeof d.title === "string") names.append(el("option", { value: d.id, label: d.title }));
+      }
     } catch (_) { /* The profile-scoped draft endpoint checks the selected source on download. */ }
 
     async function recover() {
@@ -120,23 +150,24 @@ function recoverDeckDrafts() {
         const query = new URLSearchParams(input.slice(fragment + 2).split("?")[1] || "");
         id = addressDeckId(query.get("id") || query.get("from"));
       }
-      if (mode !== "scratch" && !id) { message.textContent = "Choose the original deck or paste its link."; return; }
+      if (mode !== "scratch" && !id) {
+        message.textContent = "Choose the original deck or paste its link.";
+        deck.focus();
+        return;
+      }
       const ed = mode === "copy" || mode === "scratch"
         ? { profile: profile.id, mode: "new", space, from: mode === "copy" ? id : null }
         : { profile: profile.id, mode: "edit", id, version: mode };
       const at = keptDraftAt(ed);
+      const focused = document.activeElement === download;
       kind.disabled = deck.disabled = download.disabled = true;
       message.textContent = "Reading your draft…";
       try {
-        const answer = await api(at.read);
+        const answer = await api(at.read, { wakeHop: false });
         if (!current()) return;
-        if (answer.profile !== profile.id) throw new Error("Reopen Help under the account that made the draft.");
-        const matches = ed.mode === "edit" ? (answer.id === ed.id || answer.requested_id === ed.id && answer.aliases?.includes(ed.id))
-          && answer.version === ed.version
-          : answer.space === space && (answer.source || null) === ed.from;
-        if (!matches || typeof answer.available !== "boolean") throw new Error("The draft response could not be verified.");
-        const device = readDraft(ed.mode === "edit" ? {...ed, id: answer.id} : ed), kept = answer.draft || null;
-        const older = ed.mode === "edit" ? (answer.aliases || []).map(id => ({id, device: readDraft({...ed, id})}))
+        const { aliases, kept } = verifiedDraftRecovery(ed, answer);
+        const device = readRecoveryDraft(ed.mode === "edit" ? { ...ed, id: answer.id } : ed);
+        const older = ed.mode === "edit" ? aliases.map(id => ({ id, device: readRecoveryDraft({ ...ed, id }) }))
           .filter(row => row.device) : [];
         if (!device && !kept && !older.length) {
           message.textContent = "No draft was found for this choice. A device-only draft is on the browser where you edited it.";
@@ -148,7 +179,10 @@ function recoverDeckDrafts() {
       } catch (error) {
         if (current()) message.textContent = `Couldn't recover this draft. ${error.message}`;
       } finally {
-        if (current()) kind.disabled = deck.disabled = download.disabled = false;
+        if (current()) {
+          kind.disabled = deck.disabled = download.disabled = false;
+          if (focused && document.activeElement === document.body) download.focus();
+        }
       }
     }
   }

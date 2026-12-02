@@ -377,7 +377,7 @@ class FeatureUiTests(unittest.TestCase):
           const shock = {name:'Shock', type_line:'Instant', mana_cost:'{R}', img_small:'/img/m19/156/small'};
           const gnaw = {name:'Rabid Gnaw', type_line:'Instant', mana_cost:'{1}{R}', img_small:'/img/woe/147/small'};
           const none = {kind:'none', cards:[], more:0, fields:[], size:{target:60, owned:null}, lists:[]};
-          const data = {id:'casual/a', title:'A', revisions:[
+          const data = {id:'casual/a', title:'A', may_save:true, revisions:[
             {revision:5, date:'2026-10-07T08:21:15+10:00', op:'D', actor:'matt', author:'Matt', subject:'Retire A',
              commit:null, change:{...none, kind:'deleted', size:null}},
             {revision:4, date:'2026-10-06T09:00:00+10:00', op:'M', actor:'user1', author:'User1', subject:null,
@@ -391,11 +391,11 @@ class FeatureUiTests(unittest.TestCase):
              commit:null, change:none},
             {revision:1, date:'2026-10-01T09:00:00+10:00', op:'A', actor:'claude', author:'Claude', subject:'Add A',
              commit:'abcdef1', change:{...none, kind:'created'}}]};
-          const old = {sections:{Deck:[]}, current:{lists:{target:{Deck:[]}}}, fields:{}, warnings:[]};
+          const old = {sections:{Deck:[]}, current:{id:'casual/a',lists:{target:{Deck:[]}}}, fields:{}, warnings:[]};
           let asked = null;
           const settle = async () => { for (let i = 0; i < 30; i++) await null; };
           load=(path,token,draw)=>draw(data); canBuildDecks=()=>true;
-          api = async (path) => { asked = path; return old; };
+          api = async (path) => { asked = path; return {...old, id:'casual/a', revision:1, version:'target'}; };
           showHistory(new URLSearchParams('id=casual/a'), routeToken);
           assert.equal(main.querySelector('h1').textContent, 'History');
           const heads = main.querySelectorAll('.history-headline');
@@ -499,7 +499,7 @@ class FeatureUiTests(unittest.TestCase):
     def test_history_opens_draft_against_current_hash_and_respects_existing_draft(self):
         self.run_js("""
           clear(main); state.profile={id:'matt'};
-          const old = {sections:{Deck:[{qty:4,name:'Alpha'}]},current:{editable:true,id:'casual/a',sha256:'current',
+          const old = {id:'casual/a',revision:7,version:'target',sections:{Deck:[{qty:4,name:'Alpha'}]},current:{editable:true,id:'casual/a',sha256:'current',
             lists:{target:{Deck:[{qty:3,name:'Alpha'}]}},fields:{status:'built'}}};
           let opened=0,saved=0,checked=0;
           load=(path,token,draw)=>draw(old); local.get=()=>null;
@@ -507,11 +507,11 @@ class FeatureUiTests(unittest.TestCase):
             editor={...opts,hasFileList:true,fields:{...opts.view.fields},base:{lists:opts.view.lists.target,fields:opts.view.fields}}; };
           syncSections=()=>{}; isDirty=()=>true; drawEditor=()=>{}; saveDraft=()=>{saved++;}; scheduleCheck=()=>{checked++;}; toast=()=>{};
           apiWrite=()=>{throw new Error('Restoring must not write a deck');};
-          showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
           assert.equal(opened,1); assert.equal(editor.lists.Deck[0].qty,4); assert.equal(editor.fields.status,'built');
           assert.equal(saved,1); assert.equal(checked,1);
           clear(main); local.get=()=>'{existing draft}';
-          showRevisionEditor(new URLSearchParams('id=casual/a&revision=abc'),routeToken);
+          showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'),routeToken);
           assert.equal(opened,1); assert(main.textContent.includes('Keep my existing draft'));
           main.querySelector('button').fire('click'); assert.equal(opened,2);
         """)
@@ -519,7 +519,7 @@ class FeatureUiTests(unittest.TestCase):
     def test_history_recovers_substitution_notes_without_creating_a_draft(self):
         self.run_js("""
           clear(main); state.profile = {id:'matt'};
-          const old = {title:'Elf deck', id:'casual/a', revision:7, current:{lists:{target:{}}},
+          const old = {title:'Elf deck', id:'casual/a', revision:7, version:'target', current:{id:'casual/a', lists:{target:{}}},
             sections:{}, warnings:[], archived_table:'Prices pulled 2026-09-21. Handwritten shelf note.',
             legacy_alternative:{list:null, substitutes:'Compare Elf and Scout.'}};
           const read = path => { assert(path.includes('version=target&revision=7')); return old; };

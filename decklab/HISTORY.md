@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Review deck history, drafts and private wishlists (2026-12-03)
+
+**View saved list** verifies the deck and revision before showing the earlier printing, finish and quantity. History identifies redistribution between printings even when the combined quantity stays the same. Opening an earlier revision is one draft edit that Undo can reverse. A newer draft saved in another tab stays available when the replacement prompt is open.
+
+Kept draft saves verify the profile and saved revision, and checking the current draft resolves unconfirmed saves. Draft recovery binds downloads to the profile, draft slot and deck lineage. Help can still export a recoverable payload that needs manual review before it can open in the editor.
+
+Wishlist edits check the reviewed entry to catch changes from another tab. An unconfirmed edit or conflict offers **Check current wishlist** before another attempt, and Undo and private notices are scoped to the account session. Saved notes remain available when collection counts are unknown. The editor uses verified printing finishes and evaluates wishlist suggestions against the current draft commander. [History, draft and wishlist walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
+Strict-console Chromium passed **draft-recovery**, **deck-evaluation** and the standalone **wishlist-checks** suite from the same source with complete cleanup. The browser restored a prior printing and quantity as a draft and undid it. It recovered local and kept drafts with profile isolation, and recovered a committed wishlist edit after one write. The read-only **capture** smoke check also passed. Guarded fixtures passed 731 tests with 14 skips, and all 11 inventory contract checks passed. Receipts are `data/ui-review/20261202T192013Z-bd34d419`, `data/ui-review/20261202T192013Z-db402e1a`, `data/ui-review/20261202T192013Z-d916871e` and `data/ui-review/20261202T192034Z-f8de3f2e`. Household device and cross-device usability checks remain open.
+
 ## Review commander and published-precon discovery (2026-12-03)
 
 The commander and precon rankings keep physical stock and incoming copies separate when a box reservation exceeds recorded stock. Incomplete, estimated or cached evidence qualifies the coverage. The commander search folds accents and can find an eligible named partner beyond the browse shortlist. Pregame colour choices have their own note. Precon details show matching copies held elsewhere without identifying hidden holders, and complete published lists rank ahead of partial ones.

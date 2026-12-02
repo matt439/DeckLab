@@ -552,6 +552,8 @@ its picture to swipe through the wishlist. Open **Edit source link** to change i
 then choose **Save**. **Remove** at the bottom of the sheet takes the card off your wishlist at once,
 with an **Undo** that puts it back at its old place with its notes, printing and source.
 
+If a save reply is missing or another tab edited the same entry, use **Check current wishlist**. When the saved entry changed, **Open current entry** shows its latest details. If it still matches the version you opened, review your retained edits before saving. Undo belongs to the current account session.
+
 **While building a deck:** the editor's Add panel keeps the search and collection filters visible. Open
 **Other card sources → My wishlist** to list your own wishlist's cards that fit the deck (a Commander deck's:
 inside its commander's colour identity and legal in Commander), in your list's order, each marked free,

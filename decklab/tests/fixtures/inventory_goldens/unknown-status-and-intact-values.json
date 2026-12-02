@@ -1165,18 +1165,12 @@
   "user1": {
    "entries": [],
    "profile": "user1",
-   "warnings": [
-    "status.csv line 2: x.csv has intact 'maybe', not yes or no; treated as no",
-    "status.csv line 2: x.csv has status 'preorder', not one of owned, preordered, ordered, cancelled; it is left out of every count"
-   ]
+   "warnings": []
   },
   "matt": {
    "entries": [],
    "profile": "matt",
-   "warnings": [
-    "status.csv line 2: x.csv has intact 'maybe', not yes or no; treated as no",
-    "status.csv line 2: x.csv has status 'preorder', not one of owned, preordered, ordered, cancelled; it is left out of every count"
-   ]
+   "warnings": []
   },
   "user3": {
    "entries": [],

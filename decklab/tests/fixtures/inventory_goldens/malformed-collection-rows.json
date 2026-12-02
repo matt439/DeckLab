@@ -272,16 +272,12 @@
   "user1": {
    "entries": [],
    "profile": "user1",
-   "warnings": [
-    "Owned vs needed can't be worked out: magic/collection.csv line 2: bad quantity 'lots'"
-   ]
+   "warnings": []
   },
   "matt": {
    "entries": [],
    "profile": "matt",
-   "warnings": [
-    "Owned vs needed can't be worked out: magic/collection.csv line 2: bad quantity 'lots'"
-   ]
+   "warnings": []
   },
   "user3": {
    "entries": [],

@@ -42,7 +42,7 @@ from .card_lookup import _lines_json
 from .carddata import _require_cards
 from .common import ApiError, _public
 from .editor import edit_view
-from .library import _find_summary, check_deck_id
+from .library import check_deck_id
 
 MAX_REVISIONS = 100
 MAX_CHANGES = 60                # card changes listed per revision; the rest are counted in "more"
@@ -194,14 +194,21 @@ def deck_history(deck_id=None):
     # with: one read (a deck with 100 saves is one query, not 101 connections).
     found = inventory.deck_revisions_with_text(deck_id, MAX_REVISIONS + 1)
     retired = deck is None
+    current_unavailable = False
+    texts = [_revision_deck(rev, kind, slug, space) for rev in found]
     if retired:
         _, _, _, _, parsed, deleted = _retired_from(deck_id, space, kind, slug, found)
     else:
-        parsed = _parse(deck.data, kind, slug, space, deck_id)
+        try:
+            parsed = _parse(deck.data, kind, slug, space, deck_id)
+        except ApiError:
+            parsed = next((stored for stored in texts if stored), None)
+            if parsed is None:
+                raise
+            current_unavailable = True
         deleted = None
     viewer_id, everything = _viewer()
     people = _profiles()
-    texts = [_revision_deck(rev, kind, slug, space) for rev in found]
     cards_ready = _cards_ready()
     kit = _RevisionKit(viewer_id, everything)
     rows = []
@@ -218,19 +225,23 @@ def deck_history(deck_id=None):
             j += 1
         if j < len(found):
             older, older_deck = found[j], texts[j]
-        elif j > i + 1:
+            skipped = rev.revision - older.revision - 1
+        elif rev.revision > 1:
             older, older_deck = rev, False      # nothing earlier that was read can be
+            skipped = rev.revision - 1
         else:
             older, older_deck = None, None      # the first revision
-        row["change"] = revision_change(rev, texts[i], older, older_deck, cards_ready, skipped=j - i - 1, kit=kit)
+            skipped = 0
+        row["change"] = revision_change(rev, texts[i], older, older_deck, cards_ready, skipped=skipped, kit=kit)
         rows.append(row)
     # The save's own rule, as the editor's may_save: the viewer's (the login through the tunnel, the
     # profile the page's chooser names at home); a script naming nobody may.
-    why = permissions.reason(guard.viewer(), "deck.edit", parsed if retired else _find_summary(deck_id),
-                             script=guard.script())
+    may_save = not retired and not current_unavailable and permissions.reason(
+        guard.viewer(), "deck.edit", parsed, script=guard.script()) is None
     return deck_aliases.metadata({"id": deck_id, "title": parsed.title,
-            "sha256": None if retired else deck.sha256, "revisions": rows,
-            "truncated": len(found) > MAX_REVISIONS, "may_save": not retired and why is None,
+            "sha256": None if retired or current_unavailable else deck.sha256, "revisions": rows,
+            "truncated": len(found) > MAX_REVISIONS, "may_save": may_save,
+            **({"current_unavailable": True} if current_unavailable else {}),
             "versions": ["target", *(["owned"] if retired and parsed.owned is not None else [])],
             "retired": retired, "may_restore": retired and _may_restore(parsed), "retired_revision": deleted},
             requested_id, deck_id)
@@ -291,7 +302,12 @@ def _list_changes(version, before, after, cards_ready):
     for key in {**old, **new}:
         was, now = old.get(key), new.get(key)
         delta = (now[0] if now else 0) - (was[0] if was else 0)
-        printing = bool(was and now and set(was[1]) != set(now[1]))
+        printing = False
+        if was and now:
+            old_printings, new_printings = was[1], now[1]
+            printing = old_printings.keys() != new_printings.keys() or (
+                any(old_printings[p] < new_printings[p] for p in old_printings)
+                and any(old_printings[p] > new_printings[p] for p in old_printings))
         if not delta and not printing:
             continue
         section, name = key
@@ -413,12 +429,28 @@ def _number(deck_id, revision):
     raise ApiError(400, "Choose a revision from this deck's history")
 
 
+def _revision_address(answer, requested_id, deck_id, revision):
+    if isinstance(revision, str) and _COMMIT.fullmatch(revision):
+        answer["requested_revision"] = revision
+    return deck_aliases.metadata(answer, requested_id, deck_id)
+
+
+def _current_editor(deck_id):
+    try:
+        return edit_view(deck_id)
+    except ApiError as error:
+        if error.status < 500:
+            raise
+    except inventory.Unavailable:
+        pass
+    return None
+
+
 def deck_revision(deck_id=None, revision="", version="target", stats=None):
     requested_id = deck_id
     deck_id = deck_aliases.canonical_id(deck_id)
     if stats not in (None, "", "0", "1"):
         raise ApiError(400, "stats must be 0 or 1")
-    _require_cards()
     if version not in ("target", "owned"):
         raise ApiError(400, "Choose target or owned")
     space, kind, slug = _parts(deck_id)
@@ -434,8 +466,10 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
     rev = inventory.deck_revision(deck_id, number)
     if rev is None:
         raise ApiError(404, f"This deck has no revision {number}")
-    if rev.op == "D" or rev.text is None:
+    if rev.op == "D":
         raise ApiError(404, f"Revision {number} deleted the deck: it has no list")
+    if rev.text is None:
+        raise ApiError(500, "This revision's list couldn't be read safely.")
     raw = rev.text.encode("utf-8")
     if len(raw) > 1024 * 1024:
         raise ApiError(400, "This historical deck text is too large")
@@ -449,6 +483,7 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
     if stats == "1":
         if sections is None:
             raise ApiError(404, "This revision has no selected list")
+        _require_cards()
         from .comparison_lists import snapshot
         answer = snapshot(sections, {"id": deck_id, "title": old.title, "kind": kind,
                                     "format": old.format, "colors": None}, version,
@@ -457,8 +492,16 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
                            "bracket_note": "Bracket judged using today's card data and Commander lists."})
         answer["versions"] = [name for name, present in (("target", old.has_decklist), ("owned", old.owned is not None))
                               if present]
-        return deck_aliases.metadata(answer, requested_id, deck_id)
+        return _revision_address(answer, requested_id, deck_id, revision)
     warnings = []
+    cards_ready = True
+    try:
+        _require_cards()
+    except ApiError as error:
+        if error.status != 503:
+            raise
+        cards_ready = False
+        warnings.append("Card data is unavailable. Showing the list as saved.")
     viewer_id, everything = _viewer()
     kit = _RevisionKit(viewer_id, everything)
     hidden = () if kit.sees(rev, old) else ("Sleeves", "Deck box")
@@ -474,14 +517,18 @@ def deck_revision(deck_id=None, revision="", version="target", stats=None):
     archived_table = old.archived_table if own_space else None
     if sections is None and (version != "target" or alternative is None and archived_table is None):
         raise ApiError(404, "This revision has no selected list")
+    current = None if retired or not cards_ready else _current_editor(deck_id)
+    lines = _lines_json(sections or {}, warnings) if cards_ready else _lines_json(sections or {}, warnings, with_cards=False)
     answer = {"id": deck_id, "revision": number, "version": version, "title": old.title,
-            "sections": _lines_json(sections or {}, warnings), "legacy_alternative": alternative,
+            "sections": lines, "legacy_alternative": alternative,
             "fields": {key: None if key in hidden else old.get_field(key) for key in decks.OWNED_FIELDS},
             "history": revision_json(rev, viewer_id, everything, people, space=space, table_refresh=table_refresh,
                                     kit_subject=kit.subject(rev, old, older, previous_deck)),
-            "current": None if retired else edit_view(deck_id), "retired": retired, "warnings": warnings}
+            "current": current, "retired": retired, "warnings": warnings}
+    if not retired and current is None:
+        answer["current_unavailable"] = True
     if sections is None:
         answer["has_list"] = False
     if archived_table is not None:
         answer["archived_table"] = archived_table
-    return deck_aliases.metadata(answer, requested_id, deck_id)
+    return _revision_address(answer, requested_id, deck_id, revision)

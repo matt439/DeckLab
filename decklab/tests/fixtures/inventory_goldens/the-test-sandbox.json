@@ -7722,6 +7722,7 @@
       "toughness": "5",
       "type_line": "Legendary Creature — Astartes Warrior"
      },
+     "expect": "5bb5c911c726b451872c3a414b537048d3f5c8b877b04038b343b16bfe29639e",
      "have": {
       "on_the_way": 1,
       "owned": 0
@@ -7749,6 +7750,7 @@
       "toughness": null,
       "type_line": "Artifact"
      },
+     "expect": "a95538f757ed63d86ad215a775f8a9684ffe20fc0b80fee16057fca7f8644f7d",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7782,6 +7784,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7815,6 +7818,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 5
@@ -7844,6 +7848,7 @@
       "toughness": null,
       "type_line": "Artifact"
      },
+     "expect": "3a0c20299f2b967a39e18f7dc94631736009b544111908a91396ee2ae50d9d5b",
      "have": {
       "on_the_way": 1,
       "owned": 0
@@ -7887,6 +7892,7 @@
       "toughness": "5",
       "type_line": "Legendary Creature — Astartes Warrior"
      },
+     "expect": "5bb5c911c726b451872c3a414b537048d3f5c8b877b04038b343b16bfe29639e",
      "have": {
       "on_the_way": 1,
       "owned": 0
@@ -7914,6 +7920,7 @@
       "toughness": null,
       "type_line": "Artifact"
      },
+     "expect": "a95538f757ed63d86ad215a775f8a9684ffe20fc0b80fee16057fca7f8644f7d",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7947,6 +7954,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -7980,6 +7988,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 5
@@ -8009,6 +8018,7 @@
       "toughness": null,
       "type_line": "Artifact"
      },
+     "expect": "3a0c20299f2b967a39e18f7dc94631736009b544111908a91396ee2ae50d9d5b",
      "have": {
       "on_the_way": 1,
       "owned": 0

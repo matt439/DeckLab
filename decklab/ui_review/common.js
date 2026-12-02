@@ -252,7 +252,9 @@ class Review {
       const firstUse = this.suite === 'first-use' && same && method === 'POST'
         && ['/api/collection/scan', '/api/collection/import/preview', '/api/collection/import/apply'].includes(url.pathname);
       const dice = this.suite === 'assembly-counters' && same && method === 'POST' && url.pathname === '/api/dice/save';
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice)) {
+      const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
+        && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -267,6 +269,7 @@ class Review {
       else if (evaluation) this.report.network.evaluation_requests = (this.report.network.evaluation_requests || 0) + 1;
       else if (firstUse) this.report.network.first_use_requests = (this.report.network.first_use_requests || 0) + 1;
       else if (dice) this.report.network.dice_requests = (this.report.network.dice_requests || 0) + 1;
+      else if (wishlist) this.report.network.wishlist_requests = (this.report.network.wishlist_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });
@@ -311,7 +314,8 @@ class Review {
     assert.equal(url.origin, this.origin);
     assert(['/api/deck', '/api/cards/lookup', '/api/deck/edit', '/api/deck/draft', '/api/profiles/matt/wishlist', '/api/receipt',
       '/api/collection/rows'].includes(url.pathname) || this.suite === 'packing-checklist' && url.pathname === '/api/assembly/checklist'
-      || this.suite === 'assembly-counters' && url.pathname === '/api/dice',
+      || this.suite === 'assembly-counters' && url.pathname === '/api/dice'
+      || this.suite === 'wishlist-checks' && url.pathname === '/api/profiles/user1/wishlist',
       'Unapproved fixture proof read');
     this.checkCancelled();
     const response = await context.request.get(url.href, { timeout: 15000, maxRedirects: 0 });

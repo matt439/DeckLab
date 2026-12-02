@@ -715,7 +715,7 @@ class Handler(BaseHTTPRequestHandler):
                 self._no_query(query)
                 if self.command == "POST":
                     self._own_profile_only(route[1])
-                    return self._send_json(200, api.change_wishlist(route[1], self._write_body(api.MAX_BODY)))
+                    return self._send_json(200, api.change_wishlist(route[1], self._write_body(api.MAX_WISHLIST_BODY)))
                 return self._send_json(200, api.get_wishlist(route[1]))
             if len(route) == 3 and route[0] == "profiles" and route[2] == "deck-checklist":
                 from decklab.lib.api import deck_checklist
@@ -735,9 +735,15 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(200, api.shopping_overview())
             if route == ["decks"]:
                 self._allow(*GET, "POST")
-                self._no_query(query)
                 if self.command == "POST":
+                    self._no_query(query)
                     return self._send_json(201, api.create_deck(self._write_body()))
+                expected = self._query(query, ("profile",)).get("profile")
+                if expected is not None:
+                    from decklab.lib.api import guard
+                    viewer = guard.viewer()
+                    if viewer is None or viewer["id"] != expected:
+                        raise api.ApiError(403, "Reopen Help under the account that made the draft.")
                 return self._send_json(200, api.decks_index())
             if route == ["deck"]:
                 self._allow(*GET)

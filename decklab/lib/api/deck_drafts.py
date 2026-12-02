@@ -69,9 +69,12 @@ def _summary(deck_id, profile):
 
 
 def _deck_now(deck_id):
-    """(the deck text's sha256, its revision or None when unknown) in this request's snapshot."""
+    """(the deck text's sha256, its revision) from the request's fresh snapshot when known."""
     with state_errors():
-        found = inventory.current().deck(deck_id)
+        snapshot = inventory.current()
+        if snapshot.stale:
+            return None, None
+        found = snapshot.deck(deck_id)
     if found is None or found.text is None:
         return None, None
     return found.sha256, found.revision or None
@@ -79,7 +82,8 @@ def _deck_now(deck_id):
 
 def _answer(summary, version, saved):
     sha, revision = _deck_now(summary["id"])
-    out = {"available": True, "id": summary["id"], "version": version, "deck_revision": revision, **saved}
+    out = {"available": True, "id": summary["id"], "version": version, "deck_revision": revision,
+           "deck_sha256": sha, **saved}
     if out["draft"] is not None:
         content = out["draft"]["content"]
         started = content.get("deck_revision")
@@ -102,7 +106,8 @@ def _stamped(content, deck_id):
 
 def draft_view(deck_id=None, version=None):
     """GET /api/deck/draft?id=<deck id>&version=target|owned: the viewer's own draft of that
-    list, {available, id, version, revision, deck_revision (the deck's now, None when unknown),
+    list, {profile, available, id, version, revision, deck_revision, deck_sha256 (the deck's now,
+    each None when unknown),
     draft: {saved_at, device, content, started: {revision, current}} or None}. revision is 0
     with no draft yet; send it back as expect. available False (and nothing
     else of a draft) before migration 0018."""
@@ -147,7 +152,7 @@ def save_draft(body):
                                                  data["expect"], device=data.get("device"))
         except rules.MissingSchema:
             raise ApiError(503, rules.MIGRATE, reason="drafts") from None
-    return _answer(summary, version, saved)
+    return {"profile": profile["id"], **_answer(summary, version, saved)}
 
 
 # ------------------------------------------------------------------ a new deck's draft
@@ -206,4 +211,4 @@ def save_new_draft(body):
                                                      device=data.get("device"))
         except rules.MissingSchema:
             raise ApiError(503, rules.MIGRATE, reason="drafts") from None
-    return _new_answer(space, source, saved)
+    return {"profile": profile["id"], **_new_answer(space, source, saved)}

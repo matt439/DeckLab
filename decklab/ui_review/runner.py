@@ -27,7 +27,7 @@ SUITES = ("capture", "editor", "composition", "variant-layout", "shell-layout", 
           "receipt-layout", "families", "zoom", "crosscheck", "assembly-counters", "precon-bonus", "compare-baselines", "first-use", "card-viewer-details", "deck-cuts", "bracket-fixes", "shopping-reviews", "shopping-queue-cards", "practice-insights", "accessory-photo-record", "collection-undo", "product-kit-undo", "order-queue-undo", "queue-workload", "forge-pods", "ui-priorities",
           "phone-workflows", "hierarchy-simulation", "hierarchy-forms-cards", "hierarchy-secondary",
           "packing-checklist", "draft-recovery", "deck-evaluation", "buying-list", "shopping-navigation",
-          "precon-ideas")
+          "precon-ideas", "wishlist-checks")
 
 
 class ReviewError(RuntimeError):
@@ -367,6 +367,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--card-viewer")
         if suite == "assembly-counters":
             command.append("--counter-kit")
+        if suite == "wishlist-checks":
+            command.append("--wishlist-checks")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

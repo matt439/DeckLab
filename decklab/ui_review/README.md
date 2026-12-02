@@ -74,6 +74,7 @@ python scripts/ui_review.py --suite assembly-counters --strict-console
 python scripts/ui_review.py --suite packing-checklist --strict-console
 python scripts/ui_review.py --suite buying-list --strict-console
 python scripts/ui_review.py --suite draft-recovery --strict-console
+python scripts/ui_review.py --suite wishlist-checks --strict-console
 python scripts/ui_review.py --suite deck-evaluation --strict-console
 python scripts/ui_review.py --suite precon-ideas --strict-console
 python scripts/ui_review.py --suite precon-bonus
@@ -91,6 +92,8 @@ python scripts/ui_review.py --browser "C:/Program Files/Google/Chrome/Applicatio
 
 The `draft-recovery` suite uses two synthetic home profiles in the same browser to check Help’s
 downloads of saved-list, new-deck and device-only drafts and each former owner’s private accessory notes after the one-collector conversion.
+
+The standalone `wishlist-checks` suite saves an addition and edits notes in a disposable private list. It withholds an edit's confirmation, verifies the current entry after one write, and opens the other profile in the same browser to check isolation. Its write allowlist applies only to the two fixture wishlists. The capture suite's imported Wishlist checks remain read-only.
 
 The `first-use` suite checks Help, empty Collection, and intake guidance across phone, tablet and desktop layouts. Its two phone-width save cases use a synthetic photo with a deterministic OCR result and a manually selected printing, then import a headerless text file in a separate collection. Only this suite can call the worker's scan and import endpoints. The file case withholds a committed save's confirmation, checks import history, and verifies the one saved copy and the unchanged home collection.
 

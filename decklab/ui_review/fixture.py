@@ -181,7 +181,7 @@ def _seed_kept_draft(fixture):
 
 
 def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=False, buying=False, precon_ideas=False,
-                     first_use=False, counter_kit=False):
+                     first_use=False, counter_kit=False, wishlist_checks=False):
     base_handler = fixture.httpd.RequestHandlerClass
     profile_path, case_path = runtime / "profile.txt", runtime / "case.txt"
 
@@ -196,6 +196,10 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
             split = urlsplit(self.path)
             path, query = split.path, parse_qs(split.query)
             if self.command not in {"GET", "HEAD"}:
+                if wishlist_checks and self.command == "POST" and path in {
+                    "/api/profiles/matt/wishlist", "/api/profiles/user1/wishlist",
+                }:
+                    return super()._route()
                 if counter_kit and self.command == "POST" and path == "/api/dice/save":
                     return super()._route()
                 if first_use and self.command == "POST" and path in {
@@ -282,7 +286,8 @@ def _install_handler(fixture, runtime, run_id, *, packing=False, evaluation=Fals
 
 @contextlib.contextmanager
 def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing=False, evaluation=False,
-                   buying=False, precon_ideas=False, first_use=False, card_viewer=False, counter_kit=False):
+                   buying=False, precon_ideas=False, first_use=False, card_viewer=False, counter_kit=False,
+                   wishlist_checks=False):
     """Real web assets over disposable inventory; restore all patches on exit.
 
     Call only inside a dedicated worker or the guarded fixture test runner. This
@@ -412,7 +417,8 @@ def review_fixture(runtime, run_id, *, lifecycle=None, _validated=False, packing
             from .precon_data import seed
             seed(fixture)
         _install_handler(fixture, runtime, run_id, packing=packing, evaluation=evaluation,
-                         buying=buying, precon_ideas=precon_ideas, first_use=first_use, counter_kit=counter_kit)
+                         buying=buying, precon_ideas=precon_ideas, first_use=first_use, counter_kit=counter_kit,
+                         wishlist_checks=wishlist_checks)
         _seed_kept_draft(fixture)
         fixture.runtime = runtime
         fixture.ready = {"fixture_type": FIXTURE_TYPE, "run_id": run_id, "pid": os.getpid(),
@@ -448,6 +454,7 @@ def main(argv=None):
     parser.add_argument("--first-use", action="store_true", help="Allow disposable collection imports and simulated OCR")
     parser.add_argument("--card-viewer", action="store_true", help="Seed a second printing for read-only lookup")
     parser.add_argument("--counter-kit", action="store_true", help="Seed a packed fixture deck and allow disposable dice edits")
+    parser.add_argument("--wishlist-checks", action="store_true", help="Allow writes to two synthetic profiles' wishlists")
     args = parser.parse_args(argv)
     runtime = validate_runtime(args.runtime, args.run_id)
     from scripts.fixture_runtime import install
@@ -461,7 +468,7 @@ def main(argv=None):
         with review_fixture(runtime, args.run_id, lifecycle=lifecycle, _validated=True,
                             packing=args.packing, evaluation=args.evaluation, buying=args.buying,
                             precon_ideas=args.precon_ideas, first_use=args.first_use, card_viewer=args.card_viewer,
-                            counter_kit=args.counter_kit) as fixture:
+                            counter_kit=args.counter_kit, wishlist_checks=args.wishlist_checks) as fixture:
             _write_json(runtime / "ready.json", fixture.ready)
             while not (runtime / "stop").exists():
                 if time.monotonic() - started > 1800:

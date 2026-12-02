@@ -229,22 +229,24 @@ class MemoryStore:
             self._log(actor, message, None, changes)
             return True, self._entries(pid)
 
-    def wishlist_remove(self, profile_id, name, actor, message, reason=None, *, allow_orphan=False):
+    def wishlist_remove(self, profile_id, name, actor, message, reason=None, *, allow_orphan=False, expect=None):
         pid = rules.profile_id(profile_id)
         rules.check_write(actor, message, reason)
         rules.wishlist_orphan(allow_orphan, actor)
         with self._lock:
             self._check()
             rows = self._wishlists.get(pid, [])
-            i = rules.find(self._entries(pid), name)
+            entries = self._entries(pid)
+            i = rules.find(entries, name)
+            rules.check_wishlist_expect(entries[i] if i is not None else None, expect)
             if i is None:
-                return False, self._entries(pid)
+                return False, entries
             row = rows.pop(i)
             self._log(actor, message, reason, [("wishlist_entry", "DELETE", ("profile_id", "position"), row, None)])
             return True, self._entries(pid)
 
     def wishlist_set(self, profile_id, name, actor, message, *, notes=None, source=None, set=None,
-                     number=None, allow_orphan=False):
+                     number=None, allow_orphan=False, expect=None):
         pid = rules.profile_id(profile_id)
         rules.check_write(actor, message)
         rules.wishlist_orphan(allow_orphan, actor)
@@ -253,6 +255,7 @@ class MemoryStore:
             rows = self._wishlists.get(pid, [])
             entries = self._entries(pid)
             i = rules.find(entries, name)
+            rules.check_wishlist_expect(entries[i] if i is not None else None, expect)
             if i is None:
                 raise Invalid(f"{name} isn't on the wishlist")
             new = rules.edited(entries[i], notes=notes, source=source, set=set, number=number)

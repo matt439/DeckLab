@@ -255,7 +255,10 @@ class PageSourceTests(unittest.TestCase):
         self.assertIn("have.owned ? ", _function(script, "wishlistAvailability"))
         # Undo sends its own add for the captured profile: the toast outlives the page.
         undo = _function(script, "undoWishlistRemove")
-        self.assertIn("apiWrite(`/api/profiles/${encodeURIComponent(view.profile.id)}/wishlist`", undo)
+        self.assertIn("apiWrite(wishlistPath(view.profile), body)", undo)
+        self.assertIn("/api/profiles/${encodeURIComponent(profile.id)}/wishlist", _function(script, "wishlistPath"))
+        self.assertIn("state.profile === view.profile", undo)
+        self.assertIn("wishlistSession === session", undo)
         self.assertIn("wishlistActive(view)", undo)
 
     def test_no_nodelist_is_used_as_an_array(self):

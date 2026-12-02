@@ -118,6 +118,7 @@ function closeAllSheets() {
 
 async function chooseProfile(profile) {
   closeAllSheets();
+  clearWishlistNotices();
   state.profile = profile;
   resetVersionAudience();
   session.set("profile", profile.id);
@@ -252,6 +253,7 @@ function downloadJsonFile(data, filename) {
 
 function drawWho() {
   closeAllSheets();
+  clearWishlistNotices();
   stopMatchupRefresh();
   routeToken += 1;
   setTitle("Who are you?");

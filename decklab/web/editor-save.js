@@ -798,6 +798,7 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   const current = editorWriteOwner(ed, sheet);
   if (!current() || ed.committing || ed.asking || ed.consideringUnavailable || ed.promotionUnavailable
     || ed.promoting || editorPromotionReviewNeeded(ed)) return;
+  if (ed.keptBusy) { toast("Wait for the kept draft check before saving this deck."); return; }
   const page = ed.dom.page, focus = document.activeElement, beforeDismiss = sheet?.beforeDismiss;
   const body = ed.mode === "new" ? { title: norm("title", ed.fields.title), ...draftBody() } : draftBody();
   // The pre-save check stays editable. Once the submitted list is frozen, keep edits out
@@ -883,7 +884,7 @@ async function doSave(sheet, button, { viewAfter = false } = {}) {
   clearTimeout(ed.draftTimer);
   ed.leaving = true;
   startEditor({ mode: "edit", view: answer.deck, version, restoreDraft: false, pendingDraftKey: oldKey,
-    keptAfter: published });
+    keptAfter: published, deviceDrafts: ed.deviceDrafts });
   Object.assign(editor, keep);
   drawEditor();
   if (!removed) {

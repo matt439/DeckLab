@@ -59,6 +59,9 @@ def short_decks(profile, names, supply, warnings):
         return None
     if supply is None or getattr(supply, "space", spaces.HOME) != space:
         return None
+    if inventory.pinned_stale():
+        warnings.append(UNCOUNTED)
+        return None
     if supply.unresolved or supply.warnings:
         warnings.append(INCOMPLETE)
         return None
@@ -66,8 +69,6 @@ def short_decks(profile, names, supply, warnings):
     found = {name: [] for name in wanted}
     try:
         summaries, skipped = _own_decks(space, profile)
-    except inventory.Unavailable:
-        raise
     except Exception as error:  # noqa: BLE001 - the list itself stays available
         common._log(f"Wishlist: the decks couldn't be listed: {error}")
         warnings.append(UNCOUNTED)
@@ -75,13 +76,13 @@ def short_decks(profile, names, supply, warnings):
     for summary in summaries:
         try:
             result = pool.owned_vs_needed(summary["id"], "target", pool=supply, prices=False)
-        except inventory.Unavailable:
-            raise
         except Exception as error:  # noqa: BLE001 - one unreadable deck leaves the others counted
             common._log(f"Wishlist: {summary['id']} couldn't be counted: {error}")
             skipped += 1
             continue
         problem = buying_needs.incomplete(result, common._public)
+        if not problem and result.get("provisional_box"):
+            problem = "Physical box counts are estimated."
         if problem:
             common._log(f"Wishlist: {summary['id']} couldn't be counted: {problem}")
             skipped += 1

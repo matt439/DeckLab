@@ -2044,18 +2044,12 @@
   "user1": {
    "entries": [],
    "profile": "user1",
-   "warnings": [
-    "unlisted.csv isn't in products/status.csv, so it counts as owned and not intact",
-    "products/status.csv lists gone.csv, which isn't in magic/products/"
-   ]
+   "warnings": []
   },
   "matt": {
    "entries": [],
    "profile": "matt",
-   "warnings": [
-    "unlisted.csv isn't in products/status.csv, so it counts as owned and not intact",
-    "products/status.csv lists gone.csv, which isn't in magic/products/"
-   ]
+   "warnings": []
   },
   "user3": {
    "entries": [],

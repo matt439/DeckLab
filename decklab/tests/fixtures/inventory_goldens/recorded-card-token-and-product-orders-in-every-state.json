@@ -702,6 +702,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 1,
       "owned": 0
@@ -714,6 +715,7 @@
     },
     {
      "card": null,
+     "expect": "26a6a815b01c1878a3013f47a598e35373686d2ed448f8ec227d1f7e5ba75485",
      "have": {
       "on_the_way": null,
       "owned": null
@@ -756,6 +758,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 1,
       "owned": 0
@@ -768,6 +771,7 @@
     },
     {
      "card": null,
+     "expect": "26a6a815b01c1878a3013f47a598e35373686d2ed448f8ec227d1f7e5ba75485",
      "have": {
       "on_the_way": null,
       "owned": null

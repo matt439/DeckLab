@@ -19,7 +19,7 @@ SETUP = r"""
   const ANSWER = (marks = true) => ({profile: 'matt', space: 'home', kind: 'commander', identity: 'G', left_out: 2,
     marks, rate: marks ? 1.43 : null, rate_date: '2026-10-27', price_date: '2026-10-28', price_error: null, warnings: [],
     cards: [
-      wish('Elvish Mystic', Object.assign({set: 'cmm', number: '648'}, marks ? {status: 'free', free: 2, on_the_way: 1} : {})),
+      wish('Elvish Mystic', Object.assign({set: 'cmm', number: '648', finish: 'nonfoil'}, marks ? {status: 'free', free: 2, on_the_way: 1} : {})),
       wish('Pick Your Poison', marks ? {status: 'to_buy', free: 0, on_the_way: 0, aud_each: 0.39} : {}, {type: 'Sorcery', cmc: 1}),
       wish('Llanowar Elves', marks ? {status: 'in_deck', in_deck: true} : {in_deck: true})]});
   state.profile = {id: 'matt', name: 'Matt', space: 'home'};
@@ -115,15 +115,88 @@ class EditorWishlistUiTests(unittest.TestCase):
 
     def test_no_marks_without_the_inventory_and_a_new_deck_asks_by_kind(self):
         self.run_js(r"""
-          answer = ANSWER(false);
+          answer = {...ANSWER(false), kind: 'casual'};
           let ac = deckEditor({mode: 'new', id: null, kind: undefined, space: 'home', fields: {kind: 'casual'}}, {Deck: []});
           tick(ac); await settle();
           same(wishAsks(), ['/api/deck/wishlist?kind=casual&space=home'], 'a casual deck sends no commander');
           const sides = ac.list.querySelectorAll('.ac-side').map((n) => n.textContent).join(' ');
           assert(!sides.includes('free') && !sides.includes('To buy'), sides);
-          assert(ac.note.textContent.includes("isn't yours to see"), ac.note.textContent);
+          assert(ac.note.textContent.includes("Collection counts are private"), ac.note.textContent);
           answer = Object.assign(new Error('Choose who you are to see your wishlist.'), {status: 403});
           ac = deckEditor({sha256: 'b'.repeat(64)});
           tick(ac); await settle();
           assert(ac.list.textContent.includes("Your wishlist couldn't be loaded. Choose who you are"), ac.list.textContent);
+        """)
+
+    def test_clearing_draft_commander_replaces_old_results_without_reusing_saved_colours(self):
+        self.run_js(r"""
+          const ac = deckEditor();
+          tick(ac); await settle();
+          same(names(ac), ['Elvish Mystic', 'Pick Your Poison']);
+          const stale = ac.list.querySelector('.ac-add');
+          editor.lists.Commander = [];
+          answer = {...ANSWER(), identity: null, cards: [wish('Lightning Bolt', {}, {identity: ['R']})]};
+          editorWishlistDraftChanged(ac);
+          stale.click();
+          assert.equal(changes, 0);
+          assert(!ac.list.textContent.includes('Elvish Mystic'));
+          await settle();
+          same(names(ac), ['Lightning Bolt']);
+          assert(new URL(wishAsks().at(-1), 'https://example.com').searchParams.has('draft'));
+          assert(ac.note.textContent.includes('No commander yet'));
+        """)
+
+    def test_wishlist_uses_the_verified_finish_and_leaves_unavailable_printings_unassigned(self):
+        self.run_js(r"""
+          answer.cards = [
+            wish('Elvish Mystic', {set: 'cmm', number: '648', finish: 'foil'}),
+            wish('Pick Your Poison', {set: 'tst', number: '1', printing_unavailable: true}),
+          ];
+          const ac = deckEditor();
+          tick(ac); await settle();
+          const sides = ac.list.querySelectorAll('.ac-side').map((n) => n.textContent);
+          assert(sides[0].includes('CMM 648 · Foil'), sides[0]);
+          assert(sides[1].includes('Wished printing unavailable'), sides[1]);
+          ac.list.querySelectorAll('.ac-add')[0].click();
+          ac.list.querySelectorAll('.ac-add')[1].click();
+          const foil = editor.lists.Deck.find((l) => l.name === 'Elvish Mystic');
+          const missing = editor.lists.Deck.find((l) => l.name === 'Pick Your Poison');
+          same([foil.set, foil.number, foil.finish], ['cmm', '648', 'foil']);
+          assert(!missing.set && !missing.number);
+        """)
+
+    def test_arriving_wishlist_copies_are_not_presented_as_free_or_to_buy(self):
+        self.run_js(r"""
+          answer.cards = [wish('Pick Your Poison', {status: 'on_the_way', free: 0, on_the_way: 2})];
+          const ac = deckEditor();
+          tick(ac); await settle();
+          same(names(ac), ['Pick Your Poison']);
+          const side = ac.list.querySelector('.ac-side').textContent;
+          assert(side.includes('2 on the way'), side);
+          assert(!side.includes('free') && !side.includes('To buy'), side);
+        """)
+
+    def test_scope_mismatch_is_not_rendered_and_reselecting_refreshes_the_private_list(self):
+        self.run_js(r"""
+          const ac = deckEditor();
+          const authentic = ANSWER();
+          const opts = [];
+          api = async (path, options) => { if (!path.startsWith('/api/deck/wishlist')) return {cards: [], pages: 1};
+            opts.push(options);
+            return answer; };
+          for (const flags of [{profile: 'user1'}, {space: 'user2'}, {kind: 'casual'}]) {
+            answer = {...authentic, ...flags};
+            tick(ac); await settle();
+            assert(!names(ac).length);
+            assert(ac.list.textContent.includes("Your wishlist couldn't be loaded"));
+            tick(ac, false); await settle();
+          }
+          answer = {...authentic, marks: false, collection_unavailable: true, identity_unavailable: true,
+            identity: null, cards: [wish('Elvish Mystic')]};
+          tick(ac); await settle();
+          same(names(ac), ['Elvish Mystic']);
+          assert(ac.note.textContent.includes('Current collection counts'));
+          assert(ac.note.textContent.includes('colour identity could not be checked'));
+          assert.equal(opts.length, 4);
+          assert(opts.every((params) => params.wakeHop === false));
         """)

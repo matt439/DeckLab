@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 
 from decklab.db import migrate
-from decklab.lib import access, feature_routes, state
+from decklab.lib import access, feature_routes, inventory, state
 from decklab.lib.api import deck_drafts, guard
 from decklab.lib.state import Conflict, deck_drafts as rules
 from decklab.lib.state.memory import MemoryStore
@@ -84,9 +84,9 @@ class DraftApiTests(PermissionTestCase):
         with ipad():
             first = deck_drafts.draft_view(DECK)
             self.assertEqual(first, {"profile": "matt", "available": True, "id": DECK, "version": "target", "deck_revision": None,
-                                     "revision": 0, "draft": None})
+                                     "deck_sha256": self.sha(DECK), "revision": 0, "draft": None})
             saved = self.post("matt", content=draft(1), device="iPad")
-        self.assertEqual(saved["revision"], 1)
+        self.assertEqual((saved["profile"], saved["revision"], saved["deck_sha256"]), ("matt", 1, self.sha(DECK)))
         with pc():
             shown = deck_drafts.draft_view(DECK, "target")
             self.assertEqual((shown["revision"], shown["draft"]["device"], shown["draft"]["content"]), (1, "iPad", draft(1)))
@@ -97,8 +97,9 @@ class DraftApiTests(PermissionTestCase):
             self.assertApiError(409, lambda: self.post("matt", expect=1))
             newer = deck_drafts.draft_view(DECK)
             self.assertEqual((newer["revision"], newer["draft"]["device"], newer["draft"]["content"]), (2, "PC", draft(2)))
-            self.assertEqual(self.post("matt", expect=2), {"available": True, "id": DECK, "version": "target",
-                                                           "deck_revision": None, "revision": 3, "draft": None})
+            self.assertEqual(self.post("matt", expect=2), {"profile": "matt", "available": True, "id": DECK, "version": "target",
+                                                           "deck_revision": None, "deck_sha256": self.sha(DECK),
+                                                           "revision": 3, "draft": None})
         with pc():
             self.assertEqual(deck_drafts.draft_view(DECK)["draft"], None)
             self.assertApiError(409, lambda: self.post("matt", expect=2, content=draft(2)))
@@ -121,6 +122,31 @@ class DraftApiTests(PermissionTestCase):
         with tunnel("matt"), mock.patch.object(deck_drafts, "_deck_now", return_value=("1" * 64, 9)):
             shown = deck_drafts.draft_view(DECK)
             self.assertEqual((shown["deck_revision"], shown["draft"]["started"]), (9, {"revision": 8, "current": False}))
+            self.assertEqual(shown["deck_sha256"], "1" * 64)
+
+    def test_a_cached_deck_cannot_supply_a_current_draft_base(self):
+        inv = self.box.inventory.load()
+        stored = inv.deck(DECK).replace(revision=7)
+        fresh = inv.with_deck(stored)
+        with tunnel("matt"), inventory.pinned(fresh):
+            self.post("matt", content=draft(2, sha256=stored.sha256))
+        with tunnel("matt"), inventory.pinned(fresh.replace(stale="Fixture inventory cached")):
+            shown = deck_drafts.draft_view(DECK)
+            self.assertIsNone(shown["deck_sha256"])
+            self.assertIsNone(shown["deck_revision"])
+            self.assertEqual(shown["draft"]["started"], {"revision": 7, "current": False})
+
+    def test_a_draft_with_unusable_lists_is_refused_before_it_reaches_resume(self):
+        bad = (draft(v=True), draft(lists={"Deck": "Forest"}),
+               draft(lists={"Deck": [None]}), draft(base={"lists": {"Deck": {}}, "fields": {}}))
+        with tunnel("matt"):
+            for value in bad:
+                with self.subTest(value=value):
+                    self.assertApiError(400, lambda: self.post("matt", content=value))
+                    body = self.body("matt", space="home", expect=0, draft=value)
+                    self.assertApiError(400, deck_drafts.save_new_draft, body)
+            self.assertEqual(deck_drafts.draft_view(DECK)["revision"], 0)
+            self.assertEqual(deck_drafts.new_draft_view("home")["revision"], 0)
 
     def test_a_draft_is_only_its_own_profiles(self):
         with tunnel("matt"):
@@ -233,7 +259,7 @@ class NewDeckDraftApiTests(PermissionTestCase):
             self.assertEqual(deck_drafts.new_draft_view("home"), {"profile": "matt", "available": True, "space": "home", "source": None,
                                                                   "revision": 0, "draft": None})
             saved = self.post("matt", content=draft(1), device="iPad")
-            self.assertEqual((saved["revision"], saved["source"]), (1, None))
+            self.assertEqual((saved["profile"], saved["revision"], saved["source"]), ("matt", 1, None))
         with access.viewing("matt"):
             shown = deck_drafts.new_draft_view()            # no space given: the profile's own
             self.assertEqual((shown["space"], shown["draft"]["device"], shown["draft"]["content"]), ("home", "iPad", draft(1)))

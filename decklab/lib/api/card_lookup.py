@@ -140,14 +140,19 @@ def reference_url(name, printing=None):
     return "https://scryfall.com/search?" + urllib.parse.urlencode({"q": f'!"{quoted}"'})
 
 
-def _line_json(line, section, warnings, deck_sets=()):
-    """One decklist line for the page, with its card's data and image.
-    deck_sets: the sets the deck's lines name, most used first, for lines that name none."""
+def _stored_line_json(line):
     out = {"qty": line.quantity, "name": line.name, "set": line.set, "number": line.number,
            "finish": line.finish, "card": None}
     category = getattr(line, "category", None)      # activity.row_cards passes a plain namespace
     if category:
         out["category"] = category          # the builder's own (E2-S24); absent when it has none
+    return out
+
+
+def _line_json(line, section, warnings, deck_sets=()):
+    """One decklist line for the page, with its card's data and image.
+    deck_sets: the sets the deck's lines name, most used first, for lines that name none."""
+    out = _stored_line_json(line)
     exact = _resolve(line.name)
     card = cards.card(exact) if exact else None
     if card is None:
@@ -305,10 +310,12 @@ def _default_printing(exact, counts):
     return None
 
 
-def _lines_json(sections, warnings):
+def _lines_json(sections, warnings, *, with_cards=True):
     """A decklist's lines for the page, as deck_view gives them (None stays None)."""
     if sections is None:
         return None
+    if not with_cards:
+        return {name: [_stored_line_json(line) for line in lines] for name, lines in sections.items()}
     sets = Counter()
     for lines in sections.values():
         for line in lines:

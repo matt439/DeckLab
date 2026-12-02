@@ -327,16 +327,12 @@
   "user1": {
    "entries": [],
    "profile": "user1",
-   "warnings": [
-    "magic/products/status.csv is missing, so every product counts as owned and not intact"
-   ]
+   "warnings": []
   },
   "matt": {
    "entries": [],
    "profile": "matt",
-   "warnings": [
-    "magic/products/status.csv is missing, so every product counts as owned and not intact"
-   ]
+   "warnings": []
   },
   "user3": {
    "entries": [],

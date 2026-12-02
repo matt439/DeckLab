@@ -21,6 +21,7 @@ from unittest import mock
 
 from decklab.lib import api, config, inventory
 from decklab.lib.api import history
+from decklab.lib.api.common import ApiError
 from decklab.lib.inventory import files, rules
 from decklab.lib.inventory.model import DeckRevision
 from decklab.lib.state import Actor
@@ -103,6 +104,7 @@ class HistoryApiTests(ApiTestCase):
             self.assertEqual(value["current"]["lists"]["target"]["Deck"][0]["qty"], 3)
             self.assertEqual(value["current"]["sha256"], api.edit_view(self.deck_id)["sha256"])
             self.assertEqual(value["history"]["subject"], "Add Gruul")
+            self.assertEqual(value.get("requested_revision"), SHA_A if named == SHA_A else None)
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(len(history.deck_revision(self.deck_id, "1", "owned")["sections"]["Deck"]), 1)
 
@@ -137,6 +139,35 @@ class HistoryApiTests(ApiTestCase):
         self.assertEqual([r["op"] for r in history.deck_history(self.deck_id)["revisions"]], ["A", "D", "M", "A"])
         self.assertApiError(404, history.deck_revision, self.deck_id, "3")
         self.assertEqual(history.deck_revision(self.deck_id, "4")["revision"], 4)
+
+    def test_a_non_deletion_with_no_stored_text_is_unreadable(self):
+        inventory.backend().revisions[self.deck_id].append(revision(self.deck_id, 3, None))
+        self.assertApiError(500, history.deck_revision, self.deck_id, 3, contains="couldn't be read safely")
+
+    def test_a_revision_can_be_read_without_the_card_index(self):
+        with mock.patch.object(history, "_require_cards", side_effect=ApiError(503, "Card data unavailable")):
+            stored = history.deck_revision(self.deck_id, 1)
+            self.assertApiError(503, history.deck_revision, self.deck_id, 1, "target", "1")
+        self.assertEqual(stored["sections"]["Deck"][0], {
+            "qty": 4, "name": "Llanowar Elves", "set": "fdn", "number": "227", "finish": "nonfoil", "card": None,
+        })
+        self.assertIsNone(stored["current"])
+        self.assertTrue(stored["current_unavailable"])
+        self.assertFalse(stored["retired"])
+        self.assertIn("Card data", stored["warnings"][0])
+
+    def test_a_valid_revision_is_readable_when_the_active_deck_cannot_be_parsed(self):
+        self.path.write_text("not a deck", encoding="utf-8")
+        listed = history.deck_history(self.deck_id)
+        self.assertEqual(listed["title"], "Gruul Test")
+        self.assertEqual([rev["revision"] for rev in listed["revisions"]], [2, 1])
+        self.assertTrue(listed["current_unavailable"])
+        self.assertFalse(listed["may_save"])
+        stored = history.deck_revision(self.deck_id, 1)
+        self.assertEqual(stored["sections"]["Deck"][0]["qty"], 4)
+        self.assertIsNone(stored["current"])
+        self.assertTrue(stored["current_unavailable"])
+        self.assertFalse(stored["retired"])
 
     def test_a_kit_revision_s_message_is_its_actor_s_alone(self):
         from decklab.lib import access
@@ -223,6 +254,25 @@ class RevisionChangeTests(ApiTestCase):
         with mock.patch.object(history, "MAX_CHANGES", 1):
             cards = self.changes()[3]
         self.assertEqual((len(cards["cards"]), cards["more"]), (1, 1))
+
+    def test_a_redistribution_between_existing_printings_is_a_card_change(self):
+        backend = inventory.backend()
+        old = GRUUL.replace("4 Llanowar Elves (FDN) 227", "3 Llanowar Elves (FDN) 227\n1 Llanowar Elves (M19) 314", 1)
+        updated = old.replace("3 Llanowar Elves (FDN) 227\n1 Llanowar Elves (M19) 314",
+                              "2 Llanowar Elves (FDN) 227\n2 Llanowar Elves (M19) 314", 1)
+        backend.revisions[self.deck_id] = [revision(self.deck_id, 1, old, op="A"), revision(self.deck_id, 2, updated)]
+        latest, _ = self.changes()
+        self.assertEqual(latest["kind"], "cards")
+        self.assertEqual([(c["name"], c["delta"], c["printing"]) for c in latest["cards"]],
+                         [("Llanowar Elves", 0, True)])
+
+    def test_missing_predecessors_are_counted_instead_of_implying_creation(self):
+        backend = inventory.backend()
+        backend.revisions[self.deck_id] = [revision(self.deck_id, 3, GRUUL),
+                                           revision(self.deck_id, 5, self.texts[1])]
+        latest, first_readable = self.changes()
+        self.assertEqual((latest["kind"], latest["skipped"]), ("cards", 1))
+        self.assertEqual((first_readable["kind"], first_readable["skipped"]), ("unreadable_before", 2))
 
     def test_deleted_and_made_again(self):
         backend = inventory.backend()

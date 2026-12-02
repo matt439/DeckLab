@@ -104,7 +104,7 @@ async function archives(review, page, owner, editBookmark = false) {
   assert.equal(await page.locator('#sec-owned').count(), 0);
 }
 
-async function checkDeckRecords(review, page, currentList) {
+async function checkDeckRecords(review, context, page, currentList) {
   await open(review, page, '#/deck?id=' + HOME);
   const more = page.getByRole('button', {name: 'More for this deck', exact: true});
   await more.click();
@@ -135,15 +135,34 @@ async function checkDeckRecords(review, page, currentList) {
   await sheet.getByRole('button', {name: 'Close', exact: true}).click();
   await more.click();
   await page.getByRole('menuitem', {name: 'History', exact: true}).click();
-  await page.locator('.history-open').first().click();
+  await page.getByRole('button', {name: 'Created the deck', exact: true}).click();
   const revision = page.locator('dialog[open]');
   const savedList = revision.locator('.history-compare');
   assert.equal(await savedList.evaluate(node => node.open), false);
   await savedList.locator('summary').click();
   await savedList.getByRole('heading', {name: 'Commander', exact: true}).waitFor();
-  assert.match(await savedList.innerText(), /Forest/);
-  await revision.getByRole('button', {name: 'Open planned list as a draft'}).waitFor();
-  return {copied_and_downloaded_list: true, print_in_other_formats: true, saved_list_in_one_step: true};
+  assert.match(await savedList.getByRole('button', {name: /Harmonize/}).innerText(), /SFT 9/);
+  assert.match(await savedList.getByRole('button', {name: /Forest/}).innerText(), /92/);
+
+  let writes = 0;
+  const countDeckWrite = request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/deck/save') writes++;
+  };
+  page.on('request', countDeckWrite);
+  try {
+    await revision.getByRole('button', {name: 'Open planned list as a draft', exact: true}).click();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Copies of Forest"]')?.value === '92');
+    assert.equal(await page.locator('input[aria-label="Copies of Harmonize"]').inputValue(), '1');
+    await page.getByRole('button', {name: 'Undo last change', exact: true}).click();
+    await page.waitForFunction(() => document.querySelector('input[aria-label="Copies of Forest"]')?.value === '93');
+    assert.equal(await page.locator('input[aria-label="Copies of Harmonize"]').count(), 0);
+    assert.equal(writes, 0);
+    assert.equal(listText((await readDeck(review, context, HOME)).sections), currentList);
+  } finally {
+    page.off('request', countDeckWrite);
+  }
+  return {copied_and_downloaded_list: true, print_in_other_formats: true, saved_list_in_one_step: true,
+    historical_printing: 'SFT 9', historical_draft_undone: true};
 }
 
 async function addPersonalCopy(review, page, context, before) {
@@ -649,7 +668,7 @@ run('deck-evaluation', async review => {
     assert.equal(changed.assembled.changed, true);
     assert.deepEqual(box(changed), packed);
     assert.equal(await archives(review, page, true), table);
-    report.deck_records = await checkDeckRecords(review, page, listText(changed.sections));
+    report.deck_records = await checkDeckRecords(review, context, page, listText(changed.sections));
     report.unchanged_box = packed;
     report.pending_save = {submitted_quantity: 93, later_row_click_ignored: true, editor_unlocked: true};
     assert.deepEqual(report.page_errors, []);

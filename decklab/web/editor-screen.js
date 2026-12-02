@@ -197,8 +197,10 @@ function drawBanners() {
   }
   if (ed.draftFailed) {
     host.append(el("div", { class: "box box-warn banner", role: "alert" },
-      el("h2", { text: "Your changes couldn't be kept on this device" }),
-      el("p", { text: "The browser's storage is full or unavailable. Your changes are still in this open editor. Save the deck before closing or reloading this tab." })));
+      el("h2", { text: ed.draftConflict ? "A different draft is stored for this deck" : "Your changes couldn't be kept on this device" }),
+      el("p", { text: ed.draftConflict
+        ? "Your current changes are still in this open editor. Save the deck before closing or reloading this tab."
+        : "The browser's storage is full or unavailable. Your changes are still in this open editor. Save the deck before closing or reloading this tab." })));
   }
   const n = ed.notice;
   const notes = (list) => (list && list.length ? el("ul", {}, list.map((t) => el("li", { text: t }))) : null);

@@ -98,6 +98,20 @@ const {Review} = require('./decklab/ui_review/common.js');
   assert.deepEqual(await request('POST','https://example.com/api/dice/save'), [['abort','blockedbyclient']]);
   assert.deepEqual(await request('POST',review.origin+'/api/tokens/save'), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.dice_requests,1);
+  const wishlists=['/api/profiles/matt/wishlist','/api/profiles/user1/wishlist'];
+  review.suite='capture';
+  for (const path of wishlists)
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  review.suite='wishlist-checks';
+  for (const path of wishlists) {
+    assert.deepEqual(await request('POST',review.origin+path), [['continue']]);
+    assert.deepEqual(await request('PUT',review.origin+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','https://example.com'+path), [['abort','blockedbyclient']]);
+    assert.deepEqual(await request('POST','http://127.0.0.1:18644'+path), [['abort','blockedbyclient']]);
+  }
+  for (const path of ['/api/profiles/user2/wishlist','/api/profiles/matt/wishlist/extra','/api/decks'])
+    assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.wishlist_requests,2);
   assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
@@ -556,6 +570,32 @@ class ReviewFixtureTests(unittest.TestCase):
                         self.assertEqual(self.request(fixture, "/api/dice")["space"], "home")
                         self.request(fixture, "/api/dice/save", method="POST",
                                      payload={"profile": "matt", "space": "user2"}, status=403)
+
+    def test_wishlist_fixture_limits_writes_and_keeps_normal_profile_permissions(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for wishlist_checks in (False, True):
+            with self.subTest(wishlist_checks=wishlist_checks), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token",
+                                    wishlist_checks=wishlist_checks) as fixture:
+                    login = Path(fixture.ready["profile_control"])
+                    for owner, other in (("matt", "user1"), ("user1", "matt")):
+                        login.write_text(owner, encoding="utf-8")
+                        own = f"/api/profiles/{owner}/wishlist"
+                        foreign = f"/api/profiles/{other}/wishlist"
+                        body = {"profile": owner, "action": "add", "name": "Opt", "notes": f"{owner} fixture note"}
+                        self.request(fixture, foreign, method="POST", payload=body, status=403)
+                        self.request(fixture, own, method="PUT", payload=body, status=403)
+                        self.request(fixture, own + "/extra", method="POST", payload=body, status=403)
+                        self.request(fixture, foreign, status=403)
+                        self.request(fixture, own, method="POST", payload=body, status=200 if wishlist_checks else 403)
+                        entries = self.request(fixture, own)["entries"]
+                        self.assertEqual([row["notes"] for row in entries if row["name"] == "Opt"],
+                                         [body["notes"]] if wishlist_checks else [])
+                    login.write_text("user2", encoding="utf-8")
+                    self.request(fixture, "/api/profiles/user2/wishlist", method="POST",
+                                 payload={"profile": "user2", "action": "add", "name": "Opt"}, status=403)
+                    self.assertEqual(self.request(fixture, "/api/profiles/user2/wishlist")["entries"], [])
 
     def test_controlled_adapter_states_and_profile_stay_synthetic(self):
         from decklab.ui_review.fixture import HOME_TEST, MEMBER_TEST, review_fixture

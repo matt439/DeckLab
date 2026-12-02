@@ -263,7 +263,7 @@ from .saving import MAX_TITLE, _save_lock, create_deck, save_deck
 from .settings import (DEFAULT_SETTINGS, SETTINGS, _config_profiles, _current_settings, _parse_settings,
                        _require_profile, _valid_profile_id, _writer, get_settings, profiles, put_settings)
 from .variant_page import more_variant, run_variant, stop_variant, variant_estimate, variant_tests, variant_view
-from .wishlists import change_wishlist, get_wishlist
+from .wishlists import MAX_WISHLIST_BODY, change_wishlist, get_wishlist
 from .shopping import shopping_overview
 from .simulations import change as change_simulations, view as simulations_view
 from .commander_night import (MAX_BODY as MAX_COMMANDER_NIGHT_BODY,

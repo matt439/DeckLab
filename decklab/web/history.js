@@ -19,9 +19,14 @@ const HISTORY_SECTIONS = { Deck: ["main deck", ""], Sideboard: ["sideboard", "SB
 function showHistory(params, token) {
   const id = addressDeckId(params.get("id"));
   const version = "target";
+  const profile = state.profile;
   load(`/api/deck/history?id=${encodeURIComponent(id)}`, token, (data) => {
-    canonicalDeckAddress(data.id || id);
-    historyDraw(data, data.id || id, version, token);
+    if (profile !== state.profile) return;
+    if (!historyDeckMatches(data, id) || typeof data.title !== "string" || !Array.isArray(data.revisions)) {
+      throw new ApiError(0, "The reply could not confirm this deck's history.");
+    }
+    canonicalDeckAddress(data.id);
+    historyDraw(data, data.id, version, token);
   },
     { title: "This deck's history couldn't be loaded", back: [deckHref(id, version), "Back to the deck"] });
 }
@@ -30,7 +35,7 @@ function showHistory(params, token) {
  * header folded into one line. */
 function historyDraw(data, id, version, token) {
   setTitle(`${data.title}: history`);
-  const profile = state.profile?.id; data._historyProfile = profile;
+  const profile = state.profile; data._historyProfile = profile?.id;
   const revisions = data.revisions || [];
   const list = el("ol", { class: "history-revs" });
   let fold = null;
@@ -53,7 +58,7 @@ function historyDraw(data, id, version, token) {
     data.retired ? el("div", { class: "box box-info" }, el("h2", { class: "box-head", text: "Retired deck" }),
       el("p", { text: `${data.title} is no longer in the library. Its saved revisions and matchup results are kept.` }),
       data.may_restore ? el("button", { type: "button", class: "btn btn-primary", text: "Restore deck", onclick: () => {
-        if (token === routeToken && profile === state.profile?.id) openRestoreDeck(data);
+        if (token === routeToken && profile === state.profile) openRestoreDeck(data);
       } }) : null) : null,
     revisions.length ? list : el("div", { class: "empty" }, el("p", { text: "No saved changes yet." }),
       el("a", { class: "btn", href: data.retired ? "#/library" : deckHref(id, version), text: data.retired ? "Back to Decks" : "Back to the deck" })),
@@ -308,11 +313,32 @@ function historyHasEditor() {
   return typeof showEditor === "function";
 }
 
+function historyDeckMatches(data, id) {
+  return typeof data?.id === "string" && !!data.id &&
+    (data.id === id || (data.requested_id === id && deckSpaceOf(data.id) === deckSpaceOf(id)));
+}
+
+function historySectionsValid(sections) {
+  return !!sections && typeof sections === "object" && !Array.isArray(sections) &&
+    Object.values(sections).every(lines => Array.isArray(lines) && lines.every(line =>
+      typeof line?.name === "string" && Number.isSafeInteger(line.qty) && line.qty > 0 &&
+      (line.set == null || typeof line.set === "string")));
+}
+
+function historyRevisionMatches(data, id, revision, version) {
+  const namedCommit = typeof revision === "string" && /^[0-9a-f]{40,64}$/.test(revision) &&
+    data?.requested_revision === revision;
+  return historyDeckMatches(data, id) && data.version === version && Number.isSafeInteger(data.revision) &&
+    data.revision > 0 && (String(data.revision) === String(revision) || namedCommit) &&
+    historySectionsValid(data.sections);
+}
+
 /** A revision's sheet: everything it changed (each card a row that opens the viewer), its message, a comparison
  * with the deck now (fetched when asked for), and Open as a draft for someone who may save the deck. */
 function historySheet(rev, data, id, version, token, trigger) {
   if (token !== routeToken || (data._historyProfile != null && data._historyProfile !== state.profile?.id)) return null;
-  const profile = state.profile?.id;
+  const profile = state.profile, hash = location.hash;
+  const here = () => token === routeToken && profile === state.profile && hash === location.hash;
   const { change, entries } = historyChange(rev);
   const subject = historySubject(rev);
   const body = [
@@ -323,11 +349,23 @@ function historySheet(rev, data, id, version, token, trigger) {
   const saved = el("details", { class: "history-compare" }, el("summary", { text: "View saved list" }));
   const answer = el("div", { "aria-live": "polite" });
   saved.append(answer);
-  let asked = false;
+  let request, loaded = false, goingToDraft = false;
+  const cancel = () => {
+    request?.abort();
+    request = null;
+  };
+  const read = async () => {
+    if (!saved.open || loaded || request || !here() || !saved.isConnected) return;
+    const controller = request = new AbortController();
+    const current = () => request === controller && saved.open && here() && saved.isConnected;
+    const confirmed = await historyCompare(answer, rev, id, version, token, { signal: controller.signal, current, retry: read });
+    if (request === controller) {
+      request = null;
+      loaded = confirmed;
+    }
+  };
   saved.addEventListener("toggle", () => {
-    if (!saved.open || asked || token !== routeToken || profile !== state.profile?.id || !saved.isConnected) return;
-    asked = true;
-    historyCompare(answer, rev, id, version, token);
+    if (saved.open) read(); else cancel();
   });
   if (rev.op !== "D") body.push(saved);
   if (rev.op !== "D" && !data.retired && change.kind !== "unreadable" && change.size?.target != null) body.push(el("a", { class: "btn",
@@ -359,42 +397,68 @@ function historySheet(rev, data, id, version, token, trigger) {
   }
   // Restoring is offered only to someone who may save this deck (the server's may_save, as the editor's), and
   // only where the editor opens; anyone else gets neither the action nor a note about it.
-  const restorable = !data.retired && data.may_save !== false && rev.op !== "D" && change.kind !== "unreadable"
+  const restorable = !data.retired && data.may_save === true && rev.op !== "D" && change.kind !== "unreadable"
     && change.size && change.size.target != null;
   const editable = historyHasEditor();
   if (restorable && !editable) {
     body.push(el("p", { class: "history-meta", text: "Restoring a list needs the editor: open this page on a tablet or computer." }));
   }
-  const sheet = openDeckRetirementSheet({ title: historyHeadline(rev), wide: true });
+  const sheet = openDeckRetirementSheet({ title: historyHeadline(rev), wide: true, onClose: () => {
+    cancel();
+    if (here() && !goingToDraft && trigger?.isConnected) trigger.focus();
+  } });
   add(sheet.body, body);
   sheetActions(sheet, restorable && editable ? [{ text: "Open planned list as a draft", kind: "primary",
-    onclick: () => { sheet.close(); location.hash = `${editHref(id, "target")}&revision=${rev.revision}`; } }] : []);
-  if (trigger) sheet.dialog.addEventListener("close", () => { if (trigger.isConnected) trigger.focus(); });
+    onclick: () => {
+      if (!here() || sheet.closed || !canEditDeck({id})) return;
+      goingToDraft = true;
+      sheet.close();
+      location.hash = `${editHref(id, "target")}&revision=${encodeURIComponent(rev.revision)}`;
+    } }] : []);
   return sheet;
 }
 
 /** The revision's list against the deck now (GET /api/deck/revision: its lines and the current lists). */
-async function historyCompare(box, rev, id, version, token) {
-  if (token !== routeToken || !box.isConnected) return;
-  const profile = state.profile?.id;
+async function historyCompare(box, rev, id, version, token, { signal, current, retry } = {}) {
+  const profile = state.profile, hash = location.hash;
+  const here = () => token === routeToken && profile === state.profile && hash === location.hash &&
+    box.isConnected && !signal?.aborted && (!current || current());
+  if (!here()) return false;
+  const retryFocus = box.contains(document.activeElement);
   clear(box).append(loadingBox("Loading saved list…"));
+  const focusResult = () => {
+    if (!retryFocus || (document.activeElement?.isConnected && document.activeElement !== document.body)) return;
+    const first = box.querySelector("button") || box.closest("details")?.querySelector("summary");
+    first?.focus();
+  };
   try {
-    const old = await api(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${rev.revision}`);
-    if (token !== routeToken || profile !== state.profile?.id || !box.isConnected) return;
+    const old = await api(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${encodeURIComponent(rev.revision)}`,
+      { signal, wakeHop: false });
+    if (!here()) return false;
+    if (!historyRevisionMatches(old, id, rev.revision, version)) throw new ApiError(0, "The reply could not confirm this saved revision.");
     const archives = [legacyAlternativeSection(old.legacy_alternative), archivedTableSection(old.archived_table)];
     if (old.has_list === false) {
       add(clear(box), [el("p", { text: "This revision has no saved planned list." }),
         warningsBox(old.warnings, "Revision warnings"), ...archives]);
-      return;
+      focusResult();
+      return true;
     }
-    const sections = Object.entries(old.sections || {}).map(([name, lines]) => el("section", {}, el("h4", { text: name }),
-      el("ul", {}, lines.map(line => el("li", {}, line.card ? cardRow(line.card, { qty: line.qty, meta: null, aside: null })
-        : `${line.qty} × ${line.name}`)))));
-    if (!old.current) {
-      add(clear(box), [el("p", { class: "history-meta", text: "Restore the deck from History to open this list as an editable draft." }),
+    const sections = Object.entries(old.sections).map(([name, lines]) => el("section", {}, el("h4", { text: name }),
+      el("ul", {}, lines.map(line => {
+        const printing = line.set || (line.finish && line.finish !== "nonfoil") ? printingText(line) : null;
+        return el("li", {}, line.card ? cardRow(line.card, { qty: line.qty, name: line.name, meta: printing, aside: null })
+          : `${line.qty} × ${line.name}${printing ? ` (${printing})` : ""}`);
+      }))));
+    if (old.current?.id !== old.id || !old.current.lists || !Object.hasOwn(old.current.lists, version) ||
+        !historySectionsValid(old.current.lists[version] || {})) {
+      const message = old.retired
+        ? "Restore the deck from History to open this list as an editable draft."
+        : "The current deck list is unavailable for comparison.";
+      add(clear(box), [el("p", { class: "history-meta", text: message }),
         warningsBox(old.warnings, "Revision warnings"),
         sections, ...archives]);
-      return;
+      focusResult();
+      return true;
     }
     const changes = listChanges(old.current.lists[version] || {}, old.sections);
     add(clear(box), [
@@ -404,19 +468,30 @@ async function historyCompare(box, rev, id, version, token) {
         el("ul", { class: "history-field-list" }, changes.map((c) => el("li", { text: changeWords(c) }))))
         : el("p", { text: "The cards match the deck now." }),
       ...archives]);
+    focusResult();
+    return true;
   } catch (e) {
-    if (token === routeToken && profile === state.profile?.id && box.isConnected) clear(box).append(errorBox("The revision couldn't be loaded", e,
-      () => historyCompare(box, rev, id, version, token), null));
+    if (here()) {
+      clear(box).append(errorBox("The revision couldn't be loaded", e,
+        retry || (() => historyCompare(box, rev, id, version, token)), null));
+      focusResult();
+    }
+    return false;
   }
 }
 
 function showRevisionEditor(params, token) {
   let id = addressDeckId(params.get("id"));
   const legacy = params.get("v") === "owned", version = "target";
-  const revision = params.get("revision"), profile = state.profile?.id;
+  const revision = params.get("revision"), profile = state.profile;
   load(`/api/deck/revision?id=${encodeURIComponent(id)}&version=${version}&revision=${encodeURIComponent(revision)}`, token, data => {
-    if (profile !== state.profile?.id) return;
-    id = data.id || data.current?.id || id;
+    if (profile !== state.profile) return;
+    if (!historyRevisionMatches(data, id, revision, version) || (data.current && data.current.id !== data.id)) {
+      add($("#main"), [crumb(deckHistoryHref(id), "History"),
+        el("h1", { text: "The saved revision couldn't be verified." })]);
+      return;
+    }
+    id = data.id;
     canonicalDeckAddress(id);
     if (legacy || data.has_list === false) {
       add($("#main"), [crumb(deckHistoryHref(id), "History"), el("h1", { text: `${data.title} · revision ${data.revision}` }),
@@ -425,37 +500,54 @@ function showRevisionEditor(params, token) {
       return;
     }
     if (!data.current) {
-      add($("#main"), [crumb(deckHistoryHref(id, version), "History"), el("h1", { text: "This deck is retired" }),
-        el("p", { text: "Its saved list is still readable in History. Restore the deck there before opening a historical list as a draft." }),
+      const retired = data.retired === true;
+      add($("#main"), [crumb(deckHistoryHref(id, version), "History"),
+        el("h1", { text: retired ? "This deck is retired" : "The current deck list is unavailable" }),
+        el("p", { text: retired ? "Its saved list is still readable in History. Restore the deck there before opening a historical list as a draft."
+          : "The saved list is still readable in History. Open the current deck again when its list is available to edit." }),
         el("a", { class: "btn btn-primary", href: deckHistoryHref(id, version), text: "View retained history" })]);
       return;
     }
-    if (!data.current.editable) {
+    if (data.current.editable !== true || data.current.may_save === false || !canEditDeck(data.current)) {
       add($("#main"), [crumb(`#/history?id=${encodeURIComponent(id)}&v=${version}`, "History"),
         el("h1", { text: "This deck cannot be edited" }), el("p", { text: data.current.why_not })]);
       return;
     }
-    const key = draftKey({mode: "edit", profile: state.profile.id, id, version});
+    if (!data.current.lists || !Object.hasOwn(data.current.lists, version) ||
+        !historySectionsValid(data.current.lists[version] || {}) || !data.current.sha256) {
+      add($("#main"), [crumb(deckHistoryHref(id, version), "History"),
+        el("h1", { text: "The current deck list couldn't be verified." })]);
+      return;
+    }
+    const key = draftKey({mode: "edit", profile: profile.id, id, version});
+    const expected = local.get(key), address = location.hash;
+    const draftNotice = el("p", { role: "status" });
     const open = () => {
-      if (token !== routeToken || profile !== state.profile?.id) return;
+      if (token !== routeToken || profile !== state.profile || address !== location.hash || !canEditDeck(data.current)) return;
+      if (local.get(key) !== expected) {
+        draftNotice.textContent = "The draft changed since you opened this revision. Review your latest draft before replacing it.";
+        return;
+      }
       history.replaceState(history.state, "", editHref(id, version));
       clear($("#main"));
       startEditor({mode: "edit", view: data.current, version, restoreDraft: false});
       editor.lists = copyList(data.sections);
       syncSections();
       editor.dirty = isDirty();
+      recordHistory(editor);
       drawEditor();
       saveDraft(editor);
       scheduleCheck(0);
       toast("Historical list opened as a draft. Review the changes before saving.");
     };
-    if (local.get(key)) {
+    if (expected) {
       add($("#main"), [crumb(`#/history?id=${encodeURIComponent(id)}&v=${version}`, "History"),
         el("h1", { text: "You already have a draft" }),
         el("p", { text: "Opening this revision replaces the unsaved draft for this list on this device." }),
         el("div", { class: "actions" },
           el("a", { class: "btn btn-primary", href: editHref(id, version), text: "Keep my existing draft" }),
-          el("button", { class: "btn btn-discard", type: "button", text: "Replace draft with this revision", onclick: open }))]);
+          el("button", { class: "btn btn-discard", type: "button", text: "Replace draft with this revision", onclick: open })),
+        draftNotice]);
     } else open();
   });
 }

@@ -125,7 +125,7 @@ function clear(node) { node.replaceChildren(); return node; }
 function storage(kind) {
   // Storage can be blocked (private windows, headless runs): never let that break the page.
   return {
-    get(key) { try { return window[kind].getItem(STORE + key); } catch (e) { return null; } },
+    get(key, onFailure = null) { try { return window[kind].getItem(STORE + key); } catch (e) { return onFailure; } },
     set(key, value) { try { window[kind].setItem(STORE + key, value); return true; } catch (e) { return false; } },
     remove(key) { try { window[kind].removeItem(STORE + key); return true; } catch (e) { return false; } },
   };

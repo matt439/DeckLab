@@ -12,7 +12,7 @@ import json
 import re
 from datetime import datetime
 
-from . import Invalid
+from . import Conflict, Invalid
 from .play import REMOVED_DECK, is_removed_deck, record_deck_ids
 
 PROFILE_ID = re.compile(r"[A-Za-z0-9_-]{1,64}")         # migration 0003's check, as the file names were
@@ -89,6 +89,18 @@ def find(entries, name):
     """The index of the entry whose name is casefold-equal to name, or None."""
     key = name.casefold() if isinstance(name, str) else None
     return next((i for i, e in enumerate(entries) if e["name"].casefold() == key), None)
+
+
+def wishlist_expect(row):
+    """Token for the saved values of one card, independent of list order and live card details."""
+    values = [row[key] for key in ENTRY_KEYS]
+    return hashlib.sha256(json.dumps(values, separators=(",", ":")).encode("ascii")).hexdigest()
+
+
+def check_wishlist_expect(row, expect):
+    """Refuse a staged edit or removal when another device changed the saved card."""
+    if expect is not None and (row is None or wishlist_expect(row) != expect):
+        raise Conflict("This wishlist card changed. Open the current entry before trying again.")
 
 
 def add_plan(entries, new):

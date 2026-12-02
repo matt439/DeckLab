@@ -59,6 +59,22 @@ class WishlistRouteTests(WishlistDbTestCase):
                             "where r.table_name = 'wishlist_entry' order by s.id").fetchall()
         self.assertEqual([op for (op,) in ops], ["INSERT", "INSERT", "DELETE"])
 
+    def test_reviewed_wishlist_values_are_required_inside_postgresql_writes(self):
+        first = api.change_wishlist("user1", body(notes="First draft."))
+        expect = first["entries"][0]["expect"]
+        api.change_wishlist("user1", body(name="Elvish Mystic"))
+        changed = api.change_wishlist("user1", body("set", expect=expect, notes="New note."))
+        actor = state.Actor("user1", "User1", "home")
+        with self.assertRaises(state.Conflict):
+            self.store.wishlist_set("user1", "Llanowar Elves", actor, "Edit wishlist", expect=expect, notes="Old draft.")
+        with self.assertRaises(state.Conflict):
+            self.store.wishlist_remove("user1", "Llanowar Elves", actor, "Remove wishlist entry", expect=expect)
+        self.assertEqual(self.store.wishlist("user1")[0]["notes"], "New note.")
+        self.assertEqual(len(self.trail()), 3)
+        fresh = changed["entries"][0]["expect"]
+        answer = api.change_wishlist("user1", body("remove", expect=fresh))
+        self.assertEqual([entry["name"] for entry in answer["entries"]], ["Elvish Mystic"])
+
 
 class WishlistCliTests(WishlistDbTestCase):
     def run_cli(self, *argv):

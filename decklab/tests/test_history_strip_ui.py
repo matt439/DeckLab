@@ -54,7 +54,8 @@ class HistoryStripTests(unittest.TestCase):
           state.profile = { id: 'matt' };
           api = async (path) => {
             reads.push(path);
-            return { current: { lists: { target: { Deck: [{ name: 'Forest', qty: 60 }] } } },
+            return { id:'casual/test', revision:7, version:'target',
+              current: { id:'casual/test', lists: { target: { Deck: [{ name: 'Forest', qty: 60 }] } } },
               sections: { Deck: [{ name: 'Forest', qty: 59 }] }, archived_table: 'An archived table' };
           };
           const sheet = historySheet(rev, { may_save: true }, 'casual/test', 'target', routeToken);
@@ -62,7 +63,7 @@ class HistoryStripTests(unittest.TestCase):
           assert.equal(saved.querySelector('summary').textContent, 'View saved list');
           same(reads, []);
           saved.open = true; saved.fire('toggle');
-          await Promise.resolve();
+          await Promise.resolve(); await Promise.resolve();
           same(reads, ['/api/deck/revision?id=casual%2Ftest&version=target&revision=7']);
           const card = saved.querySelectorAll('li').find(node => node.textContent === '59 × Forest');
           assert(card); assert.equal(card.closest('details'), saved);
@@ -71,6 +72,70 @@ class HistoryStripTests(unittest.TestCase):
           assert(sheet.foot.textContent.includes('Open planned list as a draft'));
           saved.open = false; saved.fire('toggle'); saved.open = true; saved.fire('toggle');
           assert.equal(reads.length, 1);
+        """)
+
+    def test_saved_list_cancels_obsolete_reads_and_checks_the_returned_revision(self):
+        self.run_js(r"""
+          const rev = {revision:7, op:'M', author:'Matt', date:'2026-10-06T12:00:00Z'};
+          const pending = [], flush = async () => { for (let i = 0; i < 8; i++) await null; };
+          state.profile = {id:'matt'};
+          api = (path, options) => new Promise(resolve => pending.push({path, options, resolve}));
+          const sheet = historySheet(rev, {may_save:true}, 'casual/test', 'target', routeToken);
+          const saved = sheet.body.querySelector('.history-compare');
+          const toggle = open => { saved.open = open; saved.fire('toggle'); };
+          const reply = (revision, name) => ({id:'casual/test', revision, version:'target', current:null,
+            current_unavailable:true, retired:false, sections:{Deck:[{qty:2, name, set:'fdn', number:'227', finish:'foil'}]}});
+          toggle(true);
+          assert.equal(pending[0].options.wakeHop, false);
+          toggle(false);
+          assert(pending[0].options.signal.aborted);
+          toggle(true);
+          assert.equal(pending.length, 2);
+          pending[0].resolve(reply(7, 'Old request'));
+          await flush();
+          assert(!saved.textContent.includes('Old request'));
+          pending[1].resolve(reply(8, 'Wrong revision'));
+          await flush();
+          assert(!saved.textContent.includes('Wrong revision'));
+          assert(saved.textContent.includes("couldn't be loaded"));
+          saved.querySelector('button').click();
+          pending[2].resolve(reply(7, 'Forest'));
+          await flush();
+          assert(saved.textContent.includes('2 × Forest (FDN 227 · foil)'));
+          assert(saved.textContent.includes('The current deck list is unavailable'));
+          assert(!saved.textContent.includes('Restore the deck'));
+        """)
+
+    def test_historical_draft_checks_identity_and_does_not_replace_a_later_local_draft(self):
+        self.run_js(r"""
+          clear(main); state.profile = {id:'matt'}; location.hash = '#/edit?id=casual%2Fa&revision=7';
+          const sections = {Deck:[{qty:4, name:'Alpha'}]};
+          const old = {id:'casual/a', version:'target', revision:7, sections,
+            current:{id:'casual/a', editable:true, sha256:'current',
+              lists:{target:{Deck:[{qty:3, name:'Alpha'}]}}, fields:{status:'built'}}};
+          let answer = {...old, revision:8}, saved = 0, opened = 0, localDraft = '{observed draft}';
+          load = (path, token, draw) => draw(answer);
+          local.get = () => localDraft;
+          startEditor = options => { opened++; editor = {...options, history:[], lists:options.view.lists.target,
+            fields:options.view.fields, snap:null}; editor.snap = snapshot(editor); };
+          syncSections = () => {}; isDirty = () => true; drawEditor = () => {}; scheduleCheck = () => {}; toast = () => {};
+          saveDraft = () => { saved++; };
+          const open = () => showRevisionEditor(new URLSearchParams('id=casual/a&revision=7'), routeToken);
+          open();
+          assert(!main.textContent.includes('You already have a draft'));
+          assert.equal(opened, 0); assert.equal(saved, 0);
+          clear(main); answer = old; open();
+          assert(main.textContent.includes('You already have a draft'));
+          const replace = main.querySelector('button');
+          localDraft = '{newer draft}';
+          replace.click();
+          assert.equal(opened, 0); assert.equal(saved, 0);
+          assert(main.textContent.includes('The draft changed'));
+          clear(main); localDraft = null; open();
+          assert.equal(opened, 1); assert.equal(saved, 1);
+          assert.equal(editor.lists.Deck[0].qty, 4);
+          assert.equal(editor.history.length, 1);
+          assert.equal(JSON.parse(editor.history[0]).lists.Deck[0].qty, 3);
         """)
 
 

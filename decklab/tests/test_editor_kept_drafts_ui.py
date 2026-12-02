@@ -43,6 +43,68 @@ class KeptDraftUiTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, keyboard.FIXTURE + SERVER + scenario)
 
+    def test_an_incomplete_keep_reply_checks_the_server_before_sending_anything_again(self):
+        self.run_js(r'''
+          const ed=full();await flush();setQty(ed.lists.Deck[0].uid,6);
+          const write=apiWrite, say=[];let release;
+          toast=text=>say.push(text);
+          apiWrite=async(path,body)=>{
+            const saved=await write(path,body);
+            await new Promise(resolve=>release=resolve);
+            return {available:true,id:saved.id,version:saved.version,revision:saved.revision};
+          };
+          const keeping=keepDraftForLater(ed);await flush();
+          const duplicate=keepDraftForLater(ed);await flush();assert.equal(server.posts.length,1);
+          await doSave(null);assert(say.some(words=>words.includes('before saving this deck')));
+          release();await Promise.all([keeping,duplicate]);
+          assert.equal(server.rev,1);assert.equal(server.reads.length,2);
+          same([ed.kept.ours,ed.kept.revision],[1,1]);
+          assert(say.some(words=>words.startsWith('Kept for later.')));
+        ''')
+
+    def test_resume_refreshes_a_superseded_offer_before_replacing_the_open_editor(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draftRecord(ed),
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          server.rev=3;server.draft={...server.draft,device:'Windows PC'};
+          server.draft.content.lists.Deck[0].qty=7;
+          button(main,'Resume draft').click();await flush();
+          assert(editor===ed);assert(text().includes('Windows PC'));assert.equal(ed.kept.revision,3);
+          button(main,'Resume draft').click();await flush();
+          assert(editor!==ed);assert.equal(editor.lists.Deck[0].qty,7);
+        ''')
+
+    def test_resume_uses_a_current_snapshot_when_the_saved_deck_moved(self):
+        self.run_js(r'''
+          const ed=full();await flush();
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draftRecord(ed),
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          const newSha='f'.repeat(64), read=api, latest=view({sha256:newSha});let latestReads=0;
+          api=async path=>{
+            if(path.startsWith('/api/deck/edit?')){latestReads++;return latest;}
+            return {...await read(path),deck_sha256:newSha};
+          };
+          button(main,'Resume draft').click();await flush();
+          assert.equal(latestReads,1);assert.equal(editor.sha256,newSha);
+          assert.equal(editor.notice.kind,'draft-changed');
+        ''')
+
+    def test_a_malformed_older_kept_record_stays_available_for_recovery(self):
+        self.run_js(r'''
+          const ed=full(), say=[];await flush();
+          toast=text=>say.push(text);
+          const draft=draftRecord(ed);draft.lists.Deck={old:'unreadable'};
+          server.rev=2;server.draft={saved_at:'2026-10-29T01:00:00Z',device:'iPad',content:draft,
+            started:{revision:4,current:true}};
+          await loadKeptDraft(ed);
+          await resumeKeptDraft(ed);
+          assert(editor===ed);assert.equal(ed.kept.revision,2);assert.equal(server.posts.length,0);
+          assert(say.some(words=>words.includes('Recover its file from Help')));
+        ''')
+
     def test_kept_private_substitution_draft_stays_recoverable_until_explicit_download(self):
         self.run_js(r'''
           const ed=full();await flush();
@@ -290,7 +352,7 @@ class KeptDraftUiTests(unittest.TestCase):
     def test_new_deck_drafts_follow_only_the_current_profile_and_collection(self):
         self.run_js(r"""
           const reads=[];
-          api=async path=>{reads.push(path);return {available:true,space:'x',source:null,revision:0,draft:null};};
+          api=async path=>{reads.push(path);return {available:true,space:new URLSearchParams(path.split('?')[1]).get('space'),source:null,revision:0,draft:null};};
           for (const profile of [state.profiles[1],state.profiles[2]]) {
             state.profile=profile; state.may={...state.may,create:[{space:profile.space}]};
             startEditor({mode:'new',kind:'casual',space:'elsewhere',restoreDraft:false});await flush();

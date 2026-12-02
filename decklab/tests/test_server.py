@@ -431,6 +431,16 @@ class ApiEndpointTests(ServerTestCase):
         self.assertError("/api/decks?player=user", 400)
         self.assertError("/api/decks", 405, "PUT", b"{}")
 
+    def test_deck_recovery_choices_require_the_named_viewer_before_reading(self):
+        url = "/api/decks?profile=user1"
+        with mock.patch.object(api, "decks_index", return_value={"decks": []}) as index:
+            self.assertEqual(self.get_json(url, headers={"X-Deck-Lab-Viewer": "user1"}), {"decks": []})
+            index.assert_called_once_with()
+            self.get_json(url, 403, headers={"X-Deck-Lab-Viewer": "matt"})
+            self.get_json(url, 403)
+            index.assert_called_once_with()
+        self.assertError(url, 400, "POST", b"{}")
+
     def test_omit_leaves_out_the_matchups(self):
         # The deck page asks for its matchups (the answer's slowest part) only when its Matchups tab opens:
         # omit=matchups leaves the key out (not None, which says they couldn't be loaded) and never runs them.

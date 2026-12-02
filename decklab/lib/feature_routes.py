@@ -401,7 +401,7 @@ def route_tables():
         ("deck", "draft"): (deck_drafts.draft_view, ("id", "version")),
         ("deck", "new-draft"): (deck_drafts.new_draft_view, ("space", "source")),
         ("deck", "edhrec"): (edhrec.edhrec_view, ("id", "commander", "commander2", "space", "page", "view")),
-        ("deck", "wishlist"): (wishlist_ideas.wishlist_ideas_view, ("id", "commander", "commander2", "space", "kind")),
+        ("deck", "wishlist"): (wishlist_ideas.wishlist_ideas_view, ("id", "commander", "commander2", "space", "kind", "draft")),
         ("receipt",): (receipts.receipt_view, ("order",)),
         ("arrivals",): (arrivals.arrivals_view, ()),
         ("crosscheck",): (_crosscheck_view, ("id", "version", "opponent", "opponent_version", "test")),

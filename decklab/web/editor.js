@@ -668,7 +668,7 @@ function startEditor(opts) {
   const ed = { mode: opts.mode, version: "target", profile: profile.id, checkSeq: 0, check: null, checkError: null,
     notice: null, lastAdded: null, flash: null, addSection: "Deck", leaving: false, asking: false,
     brackets: [], sent: {}, removed: [], pos: entryPos(), entryHash: location.hash, entryToken: routeToken,
-    pendingDraftKey: opts.pendingDraftKey || null,
+    pendingDraftKey: opts.pendingDraftKey || null, deviceDrafts: opts.deviceDrafts,
     draftRemoveFailed: !!opts.pendingDraftKey, quick: quickEditing(), history: [], snap: null,
     side: local.get("editSide") || "add", look: local.get("editLook") === "visual" ? "visual" : "list",
     tab: "cards", prose: null, markCurrent: false };
@@ -698,7 +698,8 @@ function startEditor(opts) {
   ed.lists = copyList(ed.base.lists);
   ed.fields = { ...ed.base.fields };
   if (ed.base.prose) ed.prose = { ...ed.base.prose };
-  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : readDraft(ed));
+  const deviceDraft = readDraft(ed);
+  const draft = opts.keptDraft || (opts.restoreDraft === false ? null : deviceDraft);
   if (ed.mode === "edit" && draftHasPrivateSubstitutionEdit(draft)) {
     if (editor) { editor.leaving = true; closeEditor(); }
     recoverPrivateEditorDraft(ed, opts, draft);

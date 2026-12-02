@@ -10525,6 +10525,7 @@
       "toughness": "3",
       "type_line": "Creature — Bird Wizard"
      },
+     "expect": "5c75a62c160f3403b0e2c057a7a584710364bba61383ce15b4b58665ac4843e5",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -10558,6 +10559,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -10591,6 +10593,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 2
@@ -10624,6 +10627,7 @@
       "toughness": null,
       "type_line": "Sorcery"
      },
+     "expect": "fb70ca1f72030c458714afa89b978c90032237b9a79bdbd64bc93b7d195e7808",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -10665,6 +10669,7 @@
       "toughness": "3",
       "type_line": "Creature — Bird Wizard"
      },
+     "expect": "5c75a62c160f3403b0e2c057a7a584710364bba61383ce15b4b58665ac4843e5",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -10698,6 +10703,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "a740a54abd4690bd350f74aef504c0f797503f673bb13437ea0ef2c80b46cafb",
      "have": {
       "on_the_way": 0,
       "owned": 1
@@ -10731,6 +10737,7 @@
       "toughness": "1",
       "type_line": "Creature — Elf Druid"
      },
+     "expect": "998a4c815feecf5f2edb95318836b098baebfa5bc0e3c060efb8ccbda0bce88f",
      "have": {
       "on_the_way": 0,
       "owned": 2
@@ -10764,6 +10771,7 @@
       "toughness": null,
       "type_line": "Sorcery"
      },
+     "expect": "fb70ca1f72030c458714afa89b978c90032237b9a79bdbd64bc93b7d195e7808",
      "have": {
       "on_the_way": 0,
       "owned": 1
