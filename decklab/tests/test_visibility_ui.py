@@ -8,23 +8,26 @@ from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SETUP = SHELL + r"""
   let switches = [{owner:'home',thing:'decks',public:false},{owner:'home',thing:'accessories',public:false}];
-  let sent = [], refreshes = [], previews = [], failSave = false, failRefresh = false, failPreview = false;
-  let pendingPreview = null;
+  let sent = [], refreshes = [], previews = [], sharingReads = [], failSave = false, failRefresh = false, failPreview = false;
+  let pendingPreview = null, pendingSave = null, incompleteSave = false;
   let previewAnswer = {available:true,counts:{decks:3},mentions:[{id:'casual/shop',title:'Shop Deck'}],more_mentions:0};
   const otherApi = api;
-  api = async (path) => {
-    if (path === '/api/visibility') return {switches};
+  api = async (path, options) => {
+    if (path === '/api/visibility') {sharingReads.push(options); return {profile:state.profile.id,switches};}
     if (path.startsWith('/api/visibility/preview?')) {previews.push(path); if(failPreview) throw new Error('preview down');
-      return pendingPreview || previewAnswer;}
+      const query = new URLSearchParams(path.split('?')[1]);
+      return {profile:state.profile.id,owner:query.get('owner'),thing:query.get('thing'),more_mentions:0,
+        ...(await (pendingPreview || previewAnswer))};}
     if (path === '/api/me') {refreshes.push(path); if(failRefresh) throw new Error('refresh down');
       return {profile:state.profile.id,may:{...state.may,visibility:switches}};}
     if (path === '/api/profiles') {refreshes.push(path); return {profiles:PROFILES,admins:['Admin']};}
     return otherApi(path);
   };
   apiWrite = async (path,body,method) => {
-    sent.push({path,body,method}); if(failSave) throw new Error('database down');
+    sent.push({path,body,method}); if(failSave) throw new ApiError(409, 'switch unavailable');
+    if(pendingSave) await pendingSave;
     switches = switches.map(row => row.owner===body.owner && row.thing===body.thing ? {...row,public:body.public} : row);
-    return {switches};
+    return incompleteSave ? {} : {profile:body.profile,switches};
   };
   const openVisibility = async (rows=switches) => {
     as('matt',false); switches=rows; state.may={...state.may,visibility:rows}; location.hash='#/visibility';
@@ -86,7 +89,7 @@ class VisibilityUiTests(unittest.TestCase):
           await openVisibility(); failSave=true;
           const node=row('home','decks'); node.querySelector('[data-public=true]').fire('click'); await flush();
           await answer('confirm');
-          assert(node.textContent.includes("Couldn't save: database down"));
+          assert(node.textContent.includes("Couldn't save: switch unavailable"));
           assert.equal(node.querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
           assert(node.querySelectorAll('button').every(button=>!button.disabled));
           assert.equal(refreshes.length,0);
@@ -153,6 +156,87 @@ class VisibilityUiTests(unittest.TestCase):
           resolvePreview(previewAnswer); await flush();
           assert.equal(document.querySelectorAll('dialog').length,0);
           assert.equal(sent.length,0);
+        """)
+
+    def test_already_open_confirmation_closes_when_leaving_and_old_controls_do_not_open_another(self):
+        self.run_js(r"""
+          await openVisibility();
+          const oldSwitch=row('home','decks').querySelector('[data-public=true]');
+          oldSwitch.fire('click'); await flush();
+          assert(sheet().textContent.includes('Shop Deck'));
+          closeAllSheets();
+          as('user1',false);
+          await flush();
+          assert.equal(document.querySelectorAll('dialog').length,0);
+          oldSwitch.fire('click'); await flush();
+          assert.equal(previews.length,1);
+          assert.equal(sent.length,0);
+        """)
+
+    def test_mismatched_or_incomplete_preview_does_not_claim_known_counts(self):
+        self.run_js(r"""
+          await openVisibility();
+          previewAnswer={...previewAnswer,owner:'user2'};
+          row('home','decks').querySelector('[data-public=true]').fire('click'); await flush();
+          assert(sheet().textContent.includes('Make public without preview'));
+          assert(!sheet().textContent.includes('Shop Deck'));
+          await answer('cancel');
+          previewAnswer={available:true,counts:{}};
+          row('home','decks').querySelector('[data-public=true]').fire('click'); await flush();
+          assert(sheet().textContent.includes('Make public without preview'));
+          assert(!sheet().textContent.includes('0 decks'));
+          await answer('cancel');
+        """)
+
+    def test_account_switch_before_initial_read_finishes_does_not_replace_new_view(self):
+        self.run_js(r"""
+          as('matt',false); location.hash='#/visibility';
+          let finish;
+          api=()=>new Promise(resolve=>{finish=resolve;});
+          const pending=showVisibility(new URLSearchParams(),routeToken);
+          await flush();
+          as('user1',false);
+          main.textContent='New view';
+          finish({profile:'matt',switches}); await pending;
+          assert.equal(main.textContent,'New view');
+          assert.equal(sent.length,0);
+        """)
+
+    def test_pending_save_blocks_old_events_in_other_categories(self):
+        self.run_js(r"""
+          await openVisibility();
+          let finish;
+          pendingSave = new Promise(resolve=>{finish=resolve;});
+          row('home','decks').querySelector('[data-public=true]').fire('click'); await flush(); await answer('confirm');
+          const accessory = row('home','accessories').querySelector('[data-public=true]');
+          assert(accessory.disabled);
+          accessory.fire('click'); await flush();
+          assert.equal(previews.length,1);
+          finish(); await flush();
+          assert.equal(sent.length,1);
+          assert(!row('home','accessories').querySelector('[data-public=true]').disabled);
+        """)
+
+    def test_incomplete_save_requires_read_only_check_before_accepting_current_setting(self):
+        self.run_js(r"""
+          await openVisibility();
+          incompleteSave = true;
+          row('home','decks').querySelector('[data-public=true]').fire('click'); await flush(); await answer('confirm');
+          const previous = row('home','decks');
+          assert(previous.textContent.includes('The save could not be confirmed'));
+          assert.equal(previous.querySelector('[data-public=false]').getAttribute('aria-pressed'),'true');
+          assert(previous.querySelector('[data-public=true]').disabled);
+          const check = previous.querySelector('[data-visibility-check]');
+          assert.equal(check.textContent,'Check saved sharing');
+          assert.equal(document.activeElement,check);
+          assert.equal(sent.length,1);
+          check.click(); await flush();
+          assert.equal(sent.length,1);
+          assert.equal(sharingReads.at(-1).wakeHop,false);
+          assert.equal(sharingReads.at(-1).cache,'no-store');
+          assert(row('home','decks').textContent.includes('Current setting: Public.'));
+          assert.equal(document.activeElement,row('home','decks').querySelector('[data-public=true]'));
+          assert.equal(row('home','decks').querySelector('[data-public=true]').getAttribute('aria-pressed'),'true');
         """)
 
     def test_only_server_offered_controls_appear_and_empty_ready_list_has_no_buttons(self):

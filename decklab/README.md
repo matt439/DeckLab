@@ -613,6 +613,8 @@ rows of a multi-record change with links to decks, receipts and cards. **Filter 
 kind or person and **Load older** keeps those filters. **Review undo** is available directly on the
 change when the server identifies a candidate.
 
+The Undo sheet stays open while saving. If Deck Lab cannot confirm the result, use **Reload Activity** to see the current record before trying another Undo.
+
 **Review undo** is an advisory candidate button; its separate server preview decides whether the change can be reversed now. Single-row inventory support requires exactly one audited row globally, in the viewer's own space: an UPDATE of collection quantity/condition/language/notes on the same printing identity, an UPDATE of token quantity/notes on the same stable row, a collection INSERT whose whole nonbasic printing row can safely be removed, a collection DELETE whose exact historical row can be restored, or an unused token INSERT with verified physical pairing and a stable row identity. For updates the review shows the authoritative current row and restored values, including notes only to its authorized editor. **Save Undo** creates one new audited inverse and keeps the original change immutable. It checks the original audit row is still latest, the required current state, and both inventory and deck revisions under the normal write lock. Collisions, unknown holdings, later touches and unsafe held-card reductions refuse; any in-use acknowledgement belongs to the normal editor, not Undo.
 
 **Purchase-queue updates** (E11-S08, 2026-10-30): a change whose audited rows are only 1-50 `watchlist_item` UPDATEs, each keeping its row's id and position (a `watchlist set`, or a shop check's `watchlist apply` that changed values only), is reviewed and saved on `/api/activity/undo` as `watchlist_update`. It's home's record: only a viewer who may change the orders and see home's records gets the hint and the review (User1 gets 403 after the review; a member's space answers as a missing change). All 14 queue fields are restored by id, so the other rows, their order and every position stay as they are. A change that also added, removed or reordered queue rows, an order's `--fulfils`, and a cancellation or removal that gave copies back aren't eligible, and a later touch of a row, its position included, refuses. The review shows reference prices, notes and sources as Shopping does; refusals and the saved summary name only counts and fixed reasons. Save takes only `id` and `expect`; before commit the database's own audit rows must show exactly those UPDATEs.
@@ -1963,6 +1965,8 @@ does before reading anything, so anyone else, an admin and a script included, ge
 same 403; it writes nothing. When the counts can't be worked out the sheet says so and
 still offers Make public. The sheet names both audiences before the switch is
 saved. Turning a switch Private stays one tap.
+
+If the save cannot be confirmed, choose **Check saved sharing** to read the current switch before making another change.
 
 `python -m decklab.db visibility list` reports every switch. The documented
 `visibility set OWNER THING on|off -m "..."` changes only home's collection,

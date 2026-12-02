@@ -1,5 +1,6 @@
 """Home-only complete order/queue reviews use source receipts, not submitted row authority."""
 import copy
+from dataclasses import replace
 import json
 import unittest
 from unittest import mock
@@ -78,6 +79,30 @@ class OrderQueueUndoApiTests(unittest.TestCase):
         self.assertEqual(self.writes[0][0].kind, "inventory.undo_order_queue")
         self.error(409, self.post, shown)
         self.assertEqual(len(self.writes), 1)
+
+    def assert_unconfirmed_after_write(self, change_receipt):
+        shown = self.get()
+
+        def apply_with_altered_receipt(*args, **kwargs):
+            after, summary = self.database_apply(*args, **kwargs)
+            receipt = dict(summary.extra["order_queue_receipt"])
+            change_receipt(receipt)
+            return after, replace(summary, extra={**summary.extra, "order_queue_receipt": receipt})
+
+        with mock.patch.object(self.store, "apply", side_effect=apply_with_altered_receipt):
+            with self.assertRaises(api.ApiError) as error:
+                self.post(shown)
+        self.assertEqual((error.exception.status, error.exception.message), (503, order_api.UNCONFIRMED))
+        self.assertEqual(len(self.writes), 1)
+        self.assertEqual(self.store.snapshot.watchlist.rows[0].as_dict(), facts.queued())
+        self.error(409, self.post, shown)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_missing_queue_proof_after_commit_requires_an_activity_reload(self):
+        self.assert_unconfirmed_after_write(lambda receipt: receipt.pop("queue_summary"))
+
+    def test_wrong_queue_action_after_commit_requires_an_activity_reload(self):
+        self.assert_unconfirmed_after_write(lambda receipt: receipt.update(queue_action="watchlist_remove"))
 
     def test_home_reader_has_no_write_review_and_other_spaces_do_not_read_complete_source(self):
         self.error(403, self.get, "user1")

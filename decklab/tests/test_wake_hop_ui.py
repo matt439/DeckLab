@@ -89,6 +89,32 @@ class WakeHopTests(unittest.TestCase):
         self.assertEqual(self.statuses(out), [GATE + "/__status"])
         self.assertEqual([f["mode"] for f in out["fetched"] if f["path"].endswith("/__status")], ["cors"])
 
+    def test_a_scoped_read_keeps_its_wake_hop_on_the_page_that_started_it(self):
+        out = self.run_scenario("""
+          let checking, reply;
+          const checked = new Promise(resolve => { checking = resolve; });
+          globalThis.fetch = (path, opts) => {
+            if (!path.endsWith("/__status")) return down(path, opts);
+            return new Promise(resolve => { reply = () => resolve(down(path, opts)); checking(); });
+          };
+          location.hash = "#/activity";
+          const read = () => api("/api/activity?before=2", { wakeHop: () => location.hash === "#/activity" });
+          const pending = attempt(read);
+          await checked;
+          location.hash = "#/library";
+          reply();
+          const stale = await pending;
+          const alreadyLeft = await attempt(read);
+          globalThis.fetch = down;
+          location.hash = "#/activity";
+          return [stale, alreadyLeft, await attempt(read)];
+        """)
+        self.assertEqual(out["assigned"], [GATE + "/#/activity"])
+        self.assertIn("can't be reached", out["result"][0][1])
+        self.assertIn("can't be reached", out["result"][1][1])
+        self.assertIn("waking up", out["result"][2][1])
+        self.assertEqual(self.statuses(out), [GATE + "/__status"] * 2)
+
     def test_only_once_a_minute(self):
         out = self.run_scenario('await attempt(() => api("/api/decks"));'
                                 'return await attempt(() => api("/api/decks"));')

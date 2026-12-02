@@ -7,7 +7,9 @@ from unittest import mock
 from decklab.lib import access, accessories, inventory, server_http, state, visibility
 from decklab.lib.api import visibility_preview as preview
 from decklab.lib.api.visibility import NOT_READY, OWNER_ONLY
+from decklab.lib.inventory import paths
 from decklab.lib.state import visibility as values
+from decklab.tests.game_history_fixtures import snapshot
 from decklab.tests.test_activity import _game
 from decklab.tests.test_api import _write
 from decklab.tests.test_api_permissions import PermissionTestCase, R_DECK
@@ -41,6 +43,7 @@ class VisibilityPreviewTests(PermissionTestCase):
             writer.writerow({**dict.fromkeys(accessories.FIELDS, ""), "id": row_id, "kind": "playmat", "owner": owner,
                              "name": "Fixture", "quantity": "1", "image": image})
         _write(magic / "accessories.csv", out.getvalue())
+        _write(self.box.root / paths.image("a-mat.jpg"), "Fixture picture")
 
     def ask(self, profile, owner, thing):
         with access.answering(False), access.viewing(profile):
@@ -49,9 +52,11 @@ class VisibilityPreviewTests(PermissionTestCase):
     def test_collection_counts_come_from_the_owners_own_space_only(self):
         home = self.ask("matt", "home", "collection")
         self.assertTrue(home["available"])
+        self.assertEqual(home["profile"], "matt")
         self.assertEqual(home["counts"], {"collection_rows": 2, "collection_cards": 7, "token_rows": 0, "token_cards": 0})
         self.assertFalse(home["public"])
         mine = self.ask("user2", "user2", "collection")
+        self.assertEqual(mine["profile"], "user2")
         self.assertEqual(mine["counts"]["collection_cards"], 9)
         self.assertEqual(mine["mentions"], [])
 
@@ -103,15 +108,52 @@ class VisibilityPreviewTests(PermissionTestCase):
     def test_games_count_only_records_naming_a_deck_of_the_space(self):
         store = self.box.state
         actor = state.Actor("matt", "Matt", "home")
-        store.play_put("games", _game("a" * 32, ("casual/gruul-test", "G"), ("user2/casual/r-elves", "E")), None, actor, "x")
-        store.play_put("games", _game("b" * 32, ("user2/casual/r-elves", "E"), ("user2/casual/r-elves", "E")),
-                       None, actor, "x")
+        sides = [dict(snapshot(deck_id), player="Player", mulligans=0)
+                 for deck_id in ("casual/gruul-test", "user2/casual/r-elves")]
+        mixed = dict(_game("a" * 32, ("casual/gruul-test", "G"), ("user2/casual/r-elves", "E")), sides=sides)
+        member = dict(mixed, id="b" * 32, sides=[sides[1], sides[1]])
+        store.play_put("games", mixed, None, actor, "x")
+        store.play_put("games", member, None, actor, "x")
         self.assertEqual(self.ask("matt", "home", "games")["counts"], {"games": 1})
         self.assertEqual(self.ask("user2", "user2", "games")["counts"], {"games": 2})
+        with mock.patch.object(store, "play_list", return_value=[mixed, dict(member, date="invalid")]):
+            self.assertEqual(self.ask("matt", "home", "games")["counts"], {"games": 1})
+            self.assertFalse(self.ask("user2", "user2", "games")["available"])
 
     def test_kit_counts_only_that_owners_rows(self):
         self.assertEqual(self.ask("matt", "home", "accessories")["counts"], {"kit_rows": 3, "kit_pictures": 1})
         self.assertEqual(self.ask("user2", "user2", "accessories")["counts"], {"kit_rows": 1, "kit_pictures": 0})
+        path = self.box.magic / "accessories.csv"
+        # A malformed row is omitted by the kit reader. An absent image is not an offered picture.
+        _write(path, path.read_text(encoding="utf-8").replace("b-box,playmat,home", "b-box,unknown,home"))
+        (self.box.root / paths.image("a-mat.jpg")).unlink()
+        self.assertEqual(self.ask("matt", "home", "accessories")["counts"], {"kit_rows": 2, "kit_pictures": 0})
+        self.assertEqual(self.ask("user2", "user2", "accessories")["counts"], {"kit_rows": 1, "kit_pictures": 0})
+
+    def test_unreadable_inventory_is_unavailable_without_affecting_other_spaces(self):
+        for filename, thing in (("collection.csv", "collection"), ("tokens.csv", "collection"),
+                                ("decks/casual/shop-elves.md", "decks"), ("accessories.csv", "accessories")):
+            path = self.box.magic / filename
+            existed = path.exists()
+            original = path.read_bytes() if existed else b""
+            with self.subTest(filename=filename):
+                path.write_bytes(b"\xff")
+                try:
+                    answer = self.ask("matt", "home", thing)
+                    self.assertEqual((answer["available"], answer["counts"], answer["mentions"]), (False, {}, []))
+                    if thing != "accessories":
+                        self.assertTrue(self.ask("user2", "user2", thing)["available"])
+                finally:
+                    if existed:
+                        path.write_bytes(original)
+                    else:
+                        path.unlink()
+
+    def test_malformed_quantity_does_not_turn_into_a_zero_count(self):
+        _write(self.box.magic / "collection.csv", HEADER + "Llanowar Elves,fdn,227,nonfoil,lots,,,\n")
+        answer = self.ask("matt", "home", "collection")
+        self.assertFalse(answer["available"])
+        self.assertEqual(answer["counts"], {})
 
     def test_anyone_but_the_owner_is_refused_before_anything_is_read(self):
         reads = mock.patch.object(inventory, "current", side_effect=AssertionError("read before refusal"))

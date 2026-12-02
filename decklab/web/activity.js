@@ -30,8 +30,11 @@ const ACTIVITY_ORDER_TABLES = ["purchase_order", "order_component", "order_card_
 
 function showActivity(params, token) {
   const filter = activityFilter(params);
-  return load(activityPath(filter), token, (data) => activityDraw(data, token, filter),
-    { title: "Changes couldn't be loaded" });
+  const owner = state.profile, hash = location.hash;
+  return load(activityPath(filter), token, (data) => {
+    activityCheckPage(data);
+    activityDraw(data, token, filter);
+  }, { title: "Changes couldn't be loaded", current: () => owner === state.profile && hash === location.hash });
 }
 
 /** The filter the address asks for: {kind, actor}, each null for all (an unknown kind is ignored). */
@@ -52,6 +55,18 @@ function activityPath(filter, before = null) {
   return text ? `/api/activity?${text}` : "/api/activity";
 }
 
+/** Accept a complete page before touching the visible list or advancing its cursor. */
+function activityCheckPage(data, before = null) {
+  const olderId = (id) => Number.isSafeInteger(id) && id > 0 && (before === null || id < before);
+  if (!Array.isArray(data?.changes) || (data.next !== null && !olderId(data.next))
+      || !data.changes.every((change) => change && olderId(change.id) && (data.next === null || data.next <= change.id)
+        && typeof change.at === "string" && Number.isFinite(Date.parse(change.at))
+        && Array.isArray(change.rows) && change.rows.every((row) => typeof row?.summary === "string"))
+      || new Set(data.changes.map((change) => change.id)).size !== data.changes.length) {
+    throw new ApiError(0, "Deck Lab didn't return a usable Activity page.");
+  }
+}
+
 /** The page's own address for a filter (the chips are links, so Back steps through them). */
 function activityHref(filter) {
   const query = new URLSearchParams();
@@ -63,7 +78,7 @@ function activityHref(filter) {
 
 /** The first page: the head, the filters, the changes grouped by day, and "Load older" while there are more. */
 function activityDraw(data, token, filter = { kind: null, actor: null }) {
-  const view = { token, filter, seq: 0, profile: state.profile?.id, hash: location.hash, loadedPages: 1,
+  const view = { token, filter, seq: 0, owner: state.profile, profile: state.profile?.id, hash: location.hash, loadedPages: 1,
     next: data.next, days: el("div", { class: "activity-days" }),
     lastDay: null, lastList: null, shown: 0, empty: null, everything: data.everything,
     cards: { ...(data.cards || {}) }, people: new Map(), peopleRow: null };
@@ -101,12 +116,16 @@ function activityKinds(filter) {
 function activityPeople(view) {
   const { filter } = view;
   const people = [...view.people];
-  clear(view.peopleRow);
   if (people.length < 2 && !filter.actor) return;
   const chip = (actor, label) => el("a", { class: "filter-chip", href: activityHref({ ...filter, actor }),
     "aria-current": filter.actor === actor ? "page" : null, text: label });
-  view.peopleRow.append(el("div", { class: "filter-chips filter-chips-scroll" }, chip(null, "Everyone"),
-    people.map(([id, name]) => chip(id, name))));
+  let list = view.peopleRow.querySelector(".filter-chips");
+  if (!list) {
+    list = el("div", { class: "filter-chips filter-chips-scroll" }, chip(null, "Everyone"));
+    view.peopleRow.append(list);
+  }
+  // Older pages only add people. Keep the existing links, including any that have focus.
+  list.append(...people.slice(list.children.length - 1).map(([id, name]) => chip(id, name)));
 }
 
 /** What the page says while it shows no change, with the one action that helps: there may be more further
@@ -219,7 +238,13 @@ function activityRow(row, change, view, cards = []) {
   if (card) {
     const index = cards.push({ card, caption: row.summary }) - 1;
     const node = cardRow(card, { qty: null, name: row.summary, meta: null, aside: null,
-      onclick: (e) => openCardViewer(cards, index, { trigger: e.currentTarget }) });
+      onclick: (e) => {
+        const trigger = e.currentTarget;
+        if (view.token !== routeToken || view.hash !== location.hash || view.profile !== state.profile?.id
+            || !view.days.isConnected || !view.days.contains(trigger)) return;
+        // Activity always shows the viewer's own space, regardless of extra address parameters.
+        openCardViewer(cards, index, { trigger, inventorySpace: ownSpace() });
+      } });
     node.setAttribute("aria-haspopup", "dialog");
     return viewerItem(node, card, `activity-${change.id}`, row.summary);
   }
@@ -243,15 +268,20 @@ function activityRowCard(row, record, view) {
  * When the button had focus and goes (the end of the trail), focus moves to the first change it
  * added, or to the note, rather than falling back to the top of the page. */
 async function activityOlder(view, button, note) {
-  if (view.undoBusy || view.undoRefreshNeeded) return;
+  const ownsView = () => view.token === routeToken && view.hash === location.hash
+    && view.owner === state.profile && button.isConnected;
+  if (view.undoBusy || view.undoRefreshNeeded || !view.next || !ownsView()) return;
   const seq = ++view.seq;
+  const current = () => ownsView() && view.seq === seq;
+  const before = view.next;
   const hadFocus = document.activeElement === button;
   button.disabled = true;
   // The spinner goes when the answer's words replace the note's text.
   note.replaceChildren(el("span", { class: "spinner spinner-small", "aria-hidden": "true" }), " Loading older changes…");
   try {
-    const data = await api(activityPath(view.filter, view.next));
-    if (view.token !== routeToken || seq !== view.seq) return;
+    const data = await api(activityPath(view.filter, before), { wakeHop: current });
+    if (!current()) return;
+    activityCheckPage(data, before);
     Object.assign(view.cards, data.cards || {});
     const first = activityAppend(view, data.changes);
     view.loadedPages = (view.loadedPages || 1) + 1;
@@ -263,10 +293,10 @@ async function activityOlder(view, button, note) {
     const stillOwned = document.activeElement === button || !document.activeElement || document.activeElement === document.body;
     if (hadFocus && button.hidden && stillOwned) (first || note).focus({ preventScroll: !first });
   } catch (e) {
-    if (view.token !== routeToken || seq !== view.seq) return;
+    if (!current()) return;
     note.textContent = `Older changes couldn't be loaded: ${e.message}`;
   } finally {
-    if (view.token === routeToken && seq === view.seq) {
+    if (current()) {
       button.disabled = false;
       // Disabling it may have dropped the focus: give it back while the button stays.
       const lost = !document.activeElement || document.activeElement === document.body;

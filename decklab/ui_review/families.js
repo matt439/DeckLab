@@ -1,5 +1,5 @@
 'use strict';
-// Remaining real page renderers, with explicitly synthetic GET-only state adapters.
+// Real page renderers, disposable read adapters and a scoped sharing change.
 const path = require('node:path');
 const assert = require('node:assert/strict');
 const { run } = require('./common.js');
@@ -241,6 +241,104 @@ function qualifyFailedReads(result, injected, consoleErrors, strictConsole) {
   }
 }
 
+async function sharingWalkthrough(review) {
+  const spec = {name:'visibility', state:'share-and-revoke', width:393, height:852, coarse:true, theme:'light'};
+  const result = {spec, status:'failed', page_errors:[], http_errors:[]};
+  const withPage = async (profile, walk) => {
+    review.select(profile);
+    const context = await review.context(spec);
+    try {
+      const page = await context.newPage();
+      page.setDefaultTimeout(10000);
+      review.observe(page, result.page_errors, result.http_errors);
+      return await walk(page);
+    } finally {
+      await context.close();
+    }
+  };
+  const responseFor = (page, method, pathname) => page.waitForResponse(response =>
+    response.request().method() === method && new URL(response.url()).pathname === pathname);
+  const switches = page => page.getByRole('group', {name:'Collection and tokens', exact:true});
+  const openSharing = async page => {
+    await page.goto(review.pageUrl('/#/library'), {waitUntil:'domcontentloaded'});
+    await page.locator('#avatar-button').click();
+    const read = responseFor(page, 'GET', '/api/visibility');
+    await page.locator('#menu-visibility').click();
+    const response = await read;
+    assert(response.ok());
+    return response.json();
+  };
+  const checkMember = (space, canEdit) => withPage('user2', async page => {
+    const read = responseFor(page, 'GET', '/api/collection');
+    await page.goto(review.pageUrl('/#/collection?space=home'), {waitUntil:'domcontentloaded'});
+    const response = await read;
+    assert(response.ok());
+    const data = await response.json();
+    assert.equal(data.space, space);
+    await page.locator('.collection-page').waitFor();
+    assert.equal(await page.getByRole('button', {name:'Add a card', exact:true}).count(), Number(canEdit));
+  });
+  try {
+    await checkMember('user2', true);
+    await withPage('matt', async page => {
+      const before = await openSharing(page);
+      const row = switches(page);
+      assert.equal(await row.getByRole('button', {name:'Private', exact:true}).getAttribute('aria-pressed'), 'true');
+      const endpoint = review.origin + '/api/visibility';
+      let writes = 0, committed;
+      page.on('request', request => { if (request.url() === endpoint && request.method() === 'PUT') writes++; });
+      // Complete the actual isolated settings write, then deliver an incomplete reply to the page.
+      await page.route(endpoint, async route => {
+        if (route.request().method() !== 'PUT') return route.fallback();
+        assert.deepEqual(route.request().postDataJSON(), {profile:'matt', owner:'home', thing:'collection', public:true});
+        const response = await route.fetch({maxRedirects:0, maxRetries:0});
+        assert(response.ok());
+        committed = await response.json();
+        await route.fulfill({response, json:{switches:[]}});
+      });
+      const previewRead = responseFor(page, 'GET', '/api/visibility/preview');
+      await row.getByRole('button', {name:'Public', exact:true}).press('Enter');
+      const preview = page.getByRole('dialog', {name:'Make collection and tokens Public?', exact:true});
+      await preview.getByText(/Public gives read-only access/).waitFor();
+      const previewResponse = await previewRead;
+      assert(previewResponse.ok());
+      assert.equal((await previewResponse.json()).available, true);
+      await preview.getByRole('button', {name:'Make public', exact:true}).press('Enter');
+      await page.getByRole('button', {name:'Check saved sharing', exact:true}).press('Enter');
+      const selected = switches(page).getByRole('button', {name:'Public', exact:true, pressed:true});
+      await selected.waitFor();
+      await page.getByText('Current setting: Public.', {exact:true}).waitFor();
+      assert(await selected.evaluate(node => node === document.activeElement));
+      assert.equal(writes, 1);
+      assert.equal(committed.switches.find(item => item.thing === 'collection').public, true);
+      const other = data => data.switches.filter(item => item.thing !== 'collection');
+      assert.deepEqual(other(committed), other(before));
+    });
+    await checkMember('home', false);
+    await withPage('matt', async page => {
+      await openSharing(page);
+      const reversed = responseFor(page, 'PUT', '/api/visibility');
+      await switches(page).getByRole('button', {name:'Private', exact:true}).press('Enter');
+      const response = await reversed;
+      assert(response.ok());
+      assert.equal((await response.json()).switches.find(item => item.thing === 'collection').public, false);
+      await switches(page).getByRole('button', {name:'Private', exact:true, pressed:true}).waitFor();
+      result.png = 'sharing-revoked.png';
+      await page.screenshot({path:path.join(review.out, result.png), animations:'disabled'});
+    });
+    await checkMember('user2', true);
+    assert.deepEqual(result.page_errors, []);
+    assert.deepEqual(result.http_errors, []);
+    result.memberReadAfterPublishAndRevoke = true;
+    result.status = 'captured';
+  } catch (error) {
+    result.error = review.safeText(error.message);
+  } finally {
+    review.report.results.push(result);
+    review.save();
+  }
+}
+
 run('families', async review => {
   review.report.results=[];
   review.report.scope='Synthetic remaining page families; GET adapters for empty, unavailable and pending reads. No final writes.';
@@ -257,7 +355,7 @@ run('families', async review => {
       specs.push({...p,theme,width:393,height:700,coarse:true,state});
     }
   }
-  review.report.expected_captures=specs.length;
+  review.report.expected_captures=specs.length+1;
   for(const spec of specs) {
     const result={spec,status:'failed',page_errors:[],http_errors:[]};let context,release;
     const injectedFailures=new Map(), consoleErrors=[];
@@ -295,7 +393,7 @@ run('families', async review => {
         });
       }
       if(spec.name==='visibility') {
-        await page.route('**/api/visibility/preview?*',route=>route.fulfill({json:{available:true,
+        await page.route('**/api/visibility/preview?*',route=>route.fulfill({json:{profile:'matt',owner:'home',thing:'collection',available:true,
           counts:{collection_cards:2,collection_rows:1,token_cards:1,token_rows:1}}}));
       }
       if(spec.state!=='populated') {
@@ -383,5 +481,6 @@ run('families', async review => {
     finally {if(release)release();if(context)await context.close();review.report.results.push(result);review.save();}
     review.checkCancelled();
   }
+  await sharingWalkthrough(review);
   assert.equal(review.report.results.filter(r=>r.status!=='captured').length,0,'Page-family capture failed');
 });

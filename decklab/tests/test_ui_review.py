@@ -112,6 +112,13 @@ const {Review} = require('./decklab/ui_review/common.js');
   for (const path of ['/api/profiles/user2/wishlist','/api/profiles/matt/wishlist/extra','/api/decks'])
     assert.deepEqual(await request('POST',review.origin+path), [['abort','blockedbyclient']]);
   assert.equal(review.report.network.wishlist_requests,2);
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility'), [['abort','blockedbyclient']]);
+  review.suite='families';
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility'), [['continue']]);
+  assert.deepEqual(await request('POST',review.origin+'/api/visibility'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('PUT','https://example.com/api/visibility'), [['abort','blockedbyclient']]);
+  assert.deepEqual(await request('PUT',review.origin+'/api/visibility/preview'), [['abort','blockedbyclient']]);
+  assert.equal(review.report.network.sharing_requests,1);
   assert.equal(review.report.network.dry_checks,3);
   assert.equal(review.report.network.allowed_reads,1);
 })().catch(error => {console.error(error);process.exitCode=1;});
@@ -555,6 +562,16 @@ class ReviewFixtureTests(unittest.TestCase):
                             self.assertEqual(denied["error"], "That collection isn't public.")
                         self.request(fixture, path, method="PUT", payload={}, status=403)
                     self.request(fixture, "/api/collection/save", method="POST", payload={}, status=403)
+
+    def test_sharing_fixture_delegates_only_the_visibility_put(self):
+        from decklab.ui_review.fixture import review_fixture
+
+        for sharing_review in (False, True):
+            with self.subTest(sharing_review=sharing_review), tempfile.TemporaryDirectory() as parent:
+                with review_fixture(self.runtime(parent), "unit-review-test-token", sharing_review=sharing_review) as fixture:
+                    self.request(fixture, "/api/visibility", method="PUT", payload={}, status=400 if sharing_review else 403)
+                    self.request(fixture, "/api/visibility", method="POST", payload={}, status=403)
+                    self.request(fixture, "/api/visibility/preview", method="PUT", payload={}, status=403)
 
     def test_counter_kit_fixture_delegates_only_the_dice_write(self):
         from decklab.ui_review.fixture import review_fixture

@@ -254,7 +254,8 @@ class Review {
       const dice = this.suite === 'assembly-counters' && same && method === 'POST' && url.pathname === '/api/dice/save';
       const wishlist = this.suite === 'wishlist-checks' && same && method === 'POST'
         && ['/api/profiles/matt/wishlist', '/api/profiles/user1/wishlist'].includes(url.pathname);
-      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist)) {
+      const sharing = this.suite === 'families' && same && method === 'PUT' && url.pathname === '/api/visibility';
+      if (!same || (!['GET', 'HEAD'].includes(method) && !check && !packing && !evaluation && !buying && !precon && !firstUse && !dice && !wishlist && !sharing)) {
         const telemetry = same && method === 'POST' && ['/api/visit', '/api/errors/report'].includes(url.pathname);
         this.report.network.blocked.push({ method, url: this.safeUrl(url.href),
           category: telemetry ? 'expected_fixture_telemetry' : 'unexpected_blocked_request' });
@@ -270,6 +271,7 @@ class Review {
       else if (firstUse) this.report.network.first_use_requests = (this.report.network.first_use_requests || 0) + 1;
       else if (dice) this.report.network.dice_requests = (this.report.network.dice_requests || 0) + 1;
       else if (wishlist) this.report.network.wishlist_requests = (this.report.network.wishlist_requests || 0) + 1;
+      else if (sharing) this.report.network.sharing_requests = (this.report.network.sharing_requests || 0) + 1;
       else this.report.network[check ? 'dry_checks' : 'allowed_reads']++;
       return route.continue();
     });

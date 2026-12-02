@@ -500,19 +500,27 @@ function openActivityUndo(view, id, endpoint = "/api/activity/undo") {
     pending: false, saved: false, needsRefresh: false, refreshing: false, refreshed: false, preview: null };
   view.undoCtx = ctx; view.undoBusy = true;
   const sheet = ctx.sheet = colOpenSheet("Review undo", { wide: true, onClose: () => {
+    ctx.previewRequest?.abort();
     ctx.photoRelease?.();
     if (!activityUndoOwner(ctx) || ctx.pending) return;
     if (ctx.saved || ctx.needsRefresh) activityUndoAfterClose(ctx);
     else { view.undoCtx = null; view.undoBusy = false; }
   } });
+  sheet.beforeDismiss = () => !ctx.pending;
   ctx.current = () => activityUndoOwner(ctx) && ctx.endpoint === endpoint && !sheet.closed;
   ctx.here = () => ctx.current() && [...document.querySelectorAll("dialog[open]")].at(-1) === sheet.dialog;
   // Fetch the preview; Try again on a failure runs this again in the same sheet.
   const fetchPreview = () => {
+    ctx.previewRequest?.abort();
+    const request = ctx.previewRequest = new AbortController(), focused = document.activeElement;
+    const current = () => ctx.current() && ctx.previewRequest === request && !request.signal.aborted;
     clear(sheet.body).append(loadingBox("Checking whether this change can be undone…"));
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.close() }]);
-    api(endpoint + "?" + new URLSearchParams({ id })).then(data => {
-      if (!ctx.current()) return;
+    if (focused && !focused.isConnected) {
+      sheet.heading.setAttribute("tabindex", "-1"); sheet.heading.focus({ preventScroll: true });
+    }
+    api(endpoint + "?" + new URLSearchParams({ id }), { signal: request.signal, wakeHop: false, cache: "no-store" }).then(data => {
+      if (!current()) return;
       if (data?.available === false && data.id === id && typeof data.reason === "string") {
         clear(sheet.body).append(el("p", { text: "Undo is not available for this change." }), el("p", { class: "sub", text: data.reason }));
         sheetActions(sheet, [{ text: "Close", onclick: () => sheet.close() }]); return;
@@ -524,7 +532,7 @@ function openActivityUndo(view, id, endpoint = "/api/activity/undo") {
       ctx.preview = preview;
       if (preview.kind === "mixed") activityUndoMixedShow(ctx); else activityUndoShow(ctx);
     }).catch(failure => {
-      if (!ctx.current()) return;
+      if (!current()) return;
       clear(sheet.body).append(errorBox("The Undo preview couldn't be loaded", failure, () => { if (ctx.here()) fetchPreview(); }, null));
       sheetActions(sheet, [{ text: "Close", onclick: () => sheet.close() }]);
     });
@@ -995,6 +1003,8 @@ function activityUndoMixedShow(ctx) {
     if (!reasonInput.isConnected || reasonInput.value !== acceptedReason || !reviewedReason || activityUndoRemovalReason(reasonInput.value) !== reviewedReason) {
       error.textContent = "Enter and review a nonblank reason of at most 200 characters before saving Undo."; return;
     }
+    const trigger = document.activeElement;
+    const focusOwned = () => document.activeElement === trigger || document.activeElement === document.body || !document.activeElement?.isConnected;
     ctx.pending = true; error.textContent = ""; actions();
     try {
       const answer = await apiWrite(endpoint, { id: ctx.id, expect: preview.expect, reason: reviewedReason });
@@ -1004,14 +1014,14 @@ function activityUndoMixedShow(ctx) {
       ctx.saved = true;
       if (ctx.current()) {
         const confirmation = el("p", { role: "status", tabindex: "-1" }, "Undo saved as a new change. " + answer.summary);
-        sheet.body.append(confirmation); actions(); if (ctx.here()) confirmation.focus();
+        sheet.body.append(confirmation); actions(); if (ctx.here() && focusOwned()) confirmation.focus();
       }
     } catch (failure) {
       invalidateLibrary();
       if (!activityUndoOwner(ctx)) return;
       ctx.needsRefresh = true;
       error.textContent = (failure.status ? failure.message : "The Undo result could not be confirmed.") + " Reload Activity before reviewing another Undo.";
-      if (ctx.current() && ctx.here()) error.focus();
+      if (ctx.current() && ctx.here() && focusOwned()) error.focus();
     } finally {
       ctx.pending = false;
       if (activityUndoOwner(ctx)) {
@@ -1030,7 +1040,7 @@ async function activityUndoRefresh(ctx) {
   const depth = view.loadedPages || 1, pages = []; let cursor = null;
   try {
     for (let page = 0; page < depth; page++) {
-      const data = await api(activityPath(ctx.filter, cursor));
+      const data = await api(activityPath(ctx.filter, cursor), { wakeHop: false, cache: "no-store" });
       if (!activityUndoOwner(ctx) || document.querySelector("dialog[open]")) return;
       if (!data || !Array.isArray(data.changes) || !(data.next === null || Number.isSafeInteger(data.next) && data.next > 0)
           || typeof data.everything !== "boolean" || data.changes.some(change => !change || !Number.isSafeInteger(change.id) || change.id < 1

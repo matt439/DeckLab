@@ -64,6 +64,7 @@ python scripts/ui_review.py --suite shell-layout
 python scripts/ui_review.py --suite task-layout
 python scripts/ui_review.py --suite receipt-layout
 python scripts/ui_review.py --suite families --strict-console
+python scripts/ui_review.py --suite collection-undo --strict-console
 python scripts/ui_review.py --suite shopping-navigation
 python scripts/ui_review.py --suite shopping-queue-cards
 python scripts/ui_review.py --suite zoom
@@ -283,8 +284,8 @@ the saved receipt response stays unchanged. No preview or arrival write is allow
 
 The opt-in `families` suite covers Collection Find/Card list, Shopping, Tokens,
 accessories, Activity, Settings and Wishlist in both themes at phone,
-tablet and desktop widths. Its 110 cases include empty primary lists, unavailable
-and pending GET responses. The smoke run captures 42 cases. Settings additionally covers
+tablet and desktop widths. Its 111 cases include empty primary lists, unavailable
+and pending GET responses. The smoke run captures 43 cases. Settings additionally covers
 320/375/393/430/820/1440px (320/393/1440px in smoke), with explicit 200% CSS root-font
 stress at 320px and 393px in both themes. Its loaded forms include the condition/language
 preferences and a long member email. The Chromium assertions check document width,
@@ -294,6 +295,8 @@ list walkthrough opens **Storage capacity** and reads the current count against 
 The Activity and database-only Settings panels use invented read adapters. Tokens,
 accessories, queued cards and larger parcels are seeded only in the owned temporary
 inventory. The Tokens walkthrough opens from Collection tools, finds the same physical card from either face, inspects its two faces and checks the missing-token entry and personal collection access. The known resource messages for injected 503 cases are recorded separately from unexpected console errors.
+
+One `families` case uses the account menu to preview a real sharing change in the disposable fixture. It checks the saved switch after withholding its reply, verifies a second profile can read the published collection, revokes the grant and checks that profile again. Only the fixture's visibility route accepts these writes. `collection-undo` uses an in-memory Activity feed and intercepted receipts to verify that a pending save keeps the sheet open, an uncertain reply asks for a reload, and a confirmed reversal appears beside its original entry.
 
 The opt-in `zoom` suite uses fresh owned Chrome profiles below the private runtime
 to compare 100% and 200% **actual browser page zoom** at fixed physical window sizes.

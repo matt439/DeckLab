@@ -97,7 +97,9 @@ class ActivityInteractionTests(unittest.TestCase):
           const reads = [];
           noteVisit = () => {};          // the router's visits beacon (test_visits) isn't one of the page's reads
           api = async path => { reads.push(path);
-            return page([change(9), change(8, {actor: "matt", actor_name: "Matt", headline: "Matt saved Gruul"})], 8); };
+            return path.includes("before=") ? page([change(7, {kinds: ["decks"]})])
+              : page([change(9, {kinds: ["decks"]}), change(8, {actor: "matt", actor_name: "Matt",
+                headline: "Matt saved Gruul", kinds: ["decks"]})], 8); };
           location.hash = "#/activity?kind=decks";
           await route();
           same(reads, ["/api/activity?kind=decks"]);
@@ -187,6 +189,46 @@ class ActivityInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".activity-headline").querySelector("a"), null);
         """)
 
+    def test_card_review_uses_the_scope_of_the_current_activity(self):
+        self.run_js("""
+          const card = {name: "Llanowar Elves", img_small: "/img/fdn/227/small"};
+          const rows = [{table: "collection_card", op: "INSERT", summary: "Added Llanowar Elves",
+            after: {space_id: "home", name: card.name, set_code: "fdn", collector_number: "227"}}];
+          state.may.see_inventory.push("user2");
+          const deckReads = [];
+          api = async (path) => {
+            if (path.startsWith("/api/cards/decks?")) {
+              deckReads.push(path);
+              return {space: "home", holds: [], wants: [], owned: 2, free: 2, incoming: 0};
+            }
+            return page([change(5, {rows})], null, {"Llanowar Elves|fdn|227": card});
+          };
+          location.hash = "#/activity?space=user2";
+          await route();
+          const button = main.querySelector(".activity-change").querySelector("button");
+          button.click();
+          await settle();
+          same(deckReads, ["/api/cards/decks?name=Llanowar+Elves"]);
+          assert.equal(viewerDom.use.textContent, "2 free now");
+          viewerClosed();
+          assert.equal(document.activeElement, button);
+
+          // A card button can still be in the DOM while a new address waits for its route handler.
+          location.hash = "#/activity?kind=collection";
+          button.click();
+          assert.equal(viewerState, null);
+
+          location.hash = "#/activity?space=user2";
+          state.profile = state.profiles[0];
+          button.click();
+          assert.equal(viewerState, null);
+
+          state.profile = state.profiles[1];
+          main.querySelector(".activity-change").remove();
+          button.click();
+          assert.equal(viewerState, null);
+        """)
+
     def test_focus_moves_when_load_older_goes(self):
         self.run_js("""
           const answers = {"/api/activity": page([change(9)], 9), "/api/activity?before=9": page([change(8)], 8),
@@ -273,22 +315,82 @@ class ActivityInteractionTests(unittest.TestCase):
 
     def test_late_older_answers_are_dropped(self):
         self.run_js("""
-          api = async () => page([change(3)], 3);
+          api = async () => page([change(4)], 4);
           await route();
           const older = olderButton();
           const pending = [];
           api = () => new Promise(resolve => pending.push(resolve));
           older.click(); older.disabled = false; older.click();     // a second click supersedes the first
-          pending[1](page([change(2)], null)); await settle();
-          pending[0](page([change(1)], 1)); await settle();
+          pending[1](page([change(3)], 3)); await settle();
+          pending[0](page([change(2)], null)); await settle();
           assert.equal(main.querySelectorAll(".activity-change").length, 2);
-          assert(!main.textContent.includes("Change 1"));
-          assert.equal(older.hidden, true);
+          assert(!main.textContent.includes("dark 2"));
+          assert.equal(older.hidden, false);
           // An answer for a page that was left is dropped too.
-          older.hidden = false; older.disabled = false; older.click();
+          older.click();
           routeToken += 1;
-          pending[2](page([change(0)], null)); await settle();
-          assert(!main.textContent.includes("Change 0"));
+          pending[2](page([change(1)], null)); await settle();
+          assert(!main.textContent.includes("dark 1"));
+        """)
+
+    def test_an_invalid_older_page_leaves_the_cursor_and_cards_unchanged(self):
+        self.run_js("""
+          noteVisit = () => {};
+          api = async () => page([change(3)], 3);
+          await route();
+          const paths = [];
+          const answers = [page([change(2), change(1, {rows: null})]),
+                           page([change(3)], 2), page([], 3), page([change(2)])];
+          api = async path => { paths.push(path); return answers.shift(); };
+          const older = olderButton();
+          for (let attempt = 0; attempt < 3; attempt += 1) {
+            older.click(); await settle();
+            same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["3"]);
+            assert(main.querySelector(".activity-note").textContent.includes("Older changes couldn't be loaded"));
+            assert.equal(older.disabled, false);
+            assert.equal(older.hidden, false);
+          }
+          older.click(); await settle();
+          same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["3", "2"]);
+          assert.equal(older.hidden, true);
+          same(paths, Array(4).fill("/api/activity?before=3"));
+        """)
+
+    def test_an_older_page_keeps_focus_on_a_person_filter(self):
+        self.run_js("""
+          api = async () => page([change(3), change(2, {actor: "matt", actor_name: "Matt"})], 2);
+          location.hash = "#/activity?kind=settings";
+          await route();
+          let reply;
+          api = () => new Promise(resolve => { reply = resolve; });
+          const older = olderButton();
+          older.focus(); older.click();
+          chips('"Whose changes"').find(a => a.textContent === "Matt").focus();
+          reply(page([change(1, {actor: "claude", actor_name: "Claude"})])); await settle();
+          const people = chips('"Whose changes"');
+          same(people.map(a => a.textContent), ["Everyone", "User1", "Matt", "Claude"]);
+          assert(document.activeElement === people[2], "the Matt filter keeps focus");
+          assert.equal(document.activeElement.getAttribute("href"), "#/activity?kind=settings&actor=matt");
+        """)
+
+    def test_activity_answers_stay_with_the_requesting_viewer_and_address(self):
+        self.run_js("""
+          noteVisit = () => {};
+          let reply;
+          api = () => new Promise(resolve => { reply = resolve; });
+          const first = route();
+          state.profile = state.profiles[0];
+          state.may = deriveMay(state.profile);
+          reply(page([change(3)], 3)); await first;
+          assert.equal(main.querySelectorAll(".activity-change").length, 0);
+
+          api = async () => page([change(2, {actor: "matt", actor_name: "Matt"})], 2);
+          await route();
+          api = () => new Promise(resolve => { reply = resolve; });
+          olderButton().click();
+          location.hash = "#/activity?kind=settings";
+          reply(page([change(1, {actor: "matt", actor_name: "Matt"})])); await settle();
+          same([...main.querySelectorAll(".activity-change")].map(c => c.getAttribute("data-activity-id")), ["2"]);
         """)
 
     # The other area's change to core.js load() (a 503 with reason "database" shows the error box,

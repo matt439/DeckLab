@@ -1,5 +1,13 @@
 # Deck Lab: history
 
+## Review selective sharing and Activity Undo (2026-12-03)
+
+**Who sees what** checks the active profile on its read, preview and save replies. A preview with unreadable records reports unavailable counts. The confirmation stays with the switch and closes on navigation or profile changes. **Check saved sharing** verifies the current setting after an unconfirmed save.
+
+Activity ignores superseded reads, preserves filter focus and loads older changes without repeating rows. Undo cancels a dismissed preview read and keeps its sheet open while saving. The server requires current inventory for a collection Undo and confirms the saved rows and locations before reporting success. Other supported undo families check the matching source and receipt. A new reversal leaves the original audit entry available. [Sharing and Activity walkthrough](design/feature-inventory.md#sharing-personal-spaces-and-changes)
+
+Strict-console Chromium passed all 111 **families** cases and 13 **collection-undo** cases from the same source with complete cleanup. The disposable fixture saved sharing changes, and a second profile gained read-only access and lost it again. The in-memory Undo walkthrough kept its sheet open through Escape during Save and showed the reversal beside the original Activity entry. The guarded run completed 1,658 tests with 36 skips and no failures. The first disposable PostgreSQL 18 run passed 96 of 97 Undo tests. The remaining case passed with 21 related tests after its setup supplied a valid purchase state, exercising the transaction rollback and saved inverse. Both temporary clusters were removed. Browser receipts are `data/ui-review/20261202T193750Z-8d584e1d` and `data/ui-review/20261202T193750Z-c788daa9`. Native Safari, touch and VoiceOver checks on household devices remain open.
+
 ## Review checklists for partially recorded collections (2026-12-03)
 
 Shopping uses the selected deck's readable Planned list for its checklist picker, including cards already covered by the collection. **Check copies at home** remains available when the buying calculation cannot count a list. A linked checklist follows the canonical deck through a rename and verifies the deck's identity with the stored checklist.

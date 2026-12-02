@@ -2,6 +2,7 @@
 import copy
 import json
 import unittest
+from dataclasses import replace
 from unittest import mock
 
 from decklab.lib import access, inventory
@@ -273,6 +274,29 @@ class CollectionChangesApiTests(CollectionChangesCase):
             self.post(source, expect=shown["expect"], reason=REASON, confirm_owned=True)
         self.assertEqual(changed.exception.status, 409)
         self.assertEqual(self.store.snapshot.locations_of("home"), {rules.ident(OTHER): "Row 3"})
+
+    def test_saved_receipt_requires_a_readable_collection_and_the_reviewed_locations(self):
+        def unreadable(snapshot):
+            sheet = replace(snapshot.collection("home"), error="Fixture unreadable")
+            return snapshot.replace(collections={**snapshot.collections, "home": sheet})
+
+        for altered in (lambda snapshot: snapshot.with_locations("home", {}), unreadable):
+            with self.subTest(altered=altered):
+                self.store.snapshot = self.store.snapshot.with_locations("home", {rules.ident(OLD): "Row 1"})
+                source = self.identity()
+                shown = activity_undo.undo_view(str(source))
+                original_apply = self.store.apply
+
+                def return_unconfirmed_snapshot(*args, **kwargs):
+                    saved, summary = original_apply(*args, **kwargs)
+                    return altered(saved), summary
+
+                with mock.patch.object(self.store, "apply", side_effect=return_unconfirmed_snapshot), \
+                        self.assertRaises(ApiError) as unconfirmed:
+                    self.post(source, expect=shown["expect"], reason=REASON, confirm_owned=True)
+                self.assertEqual(unconfirmed.exception.status, 503)
+                self.assertEqual(unconfirmed.exception.message, activity_collection_undo.UNCONFIRMED)
+                self.assertEqual(self.store.snapshot.locations_of("home"), {rules.ident(OLD): "Row 1"})
 
     def test_projector_refuses_omitted_targets_wrong_flags_or_invented_location_transfer(self):
         source = self.identity()

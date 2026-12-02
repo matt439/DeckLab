@@ -15,8 +15,19 @@ def controls(profile, snapshot=None):
 
 
 def view():
-    """GET /api/visibility: just this viewer's ready switches, never another owner's."""
-    return {"switches": controls(guard.viewer())}
+    """GET /api/visibility: this viewer's ready switches from the available state store."""
+    profile = guard.viewer()
+    if not controls(profile, {}):
+        return _view(profile, {})
+    # Owners use this read to check a save. The public-reader fallback can
+    # conservatively hide data during an outage without proving a switch changed.
+    with common.state_errors():
+        snapshot = state.store().visibility()
+    return _view(profile, snapshot)
+
+
+def _view(profile, snapshot=None):
+    return {"profile": profile["id"] if profile else None, "switches": controls(profile, snapshot)}
 
 
 def _message(owner, thing, public):
@@ -41,4 +52,4 @@ def change(body):
         snapshot = state.store().visibility_set(owner, thing, public, settings._web_actor(profile),
                                                 _message(owner, thing, public))
     visibility.replace(snapshot)
-    return {"switches": controls(profile, snapshot)}
+    return _view(profile, snapshot)

@@ -369,6 +369,8 @@ def run_review(output, browser, node, suite="all", smoke=False, timeout=180, *, 
             command.append("--counter-kit")
         if suite == "wishlist-checks":
             command.append("--wishlist-checks")
+        if suite == "families":
+            command.append("--sharing-review")
         worker = _spawn(command, runtime, "fixture")
         ready = _wait_ready(worker, runtime, run_id, deadline)
         for selected in ("capture", "editor") if suite == "all" else (suite,):

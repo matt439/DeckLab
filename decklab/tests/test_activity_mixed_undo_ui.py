@@ -58,9 +58,12 @@ class ActivityMixedUndoUiTests(unittest.TestCase):
 
     def test_save_sends_only_id_receipt_and_reviewed_reason_and_checks_the_answer(self):
         self.run_js(r'''
-          const {sheet,p}=await openMixed();const sent=[];apiWrite=async(path,body)=>{sent.push([path,body]);return mixedSaved(p);};
+          const {sheet,p}=await openMixed();const sent=[];let finish;
+          apiWrite=(path,body)=>{sent.push([path,body]);return new Promise(resolve=>finish=resolve);};
           giveReason(sheet,'  Imported\t the wrong file ');assert(sheet.body.textContent.includes('Reason to be saved: Imported the wrong file'));
-          save(sheet).click();await settle();
+          save(sheet).focus();save(sheet).click();
+          const close=sheet.dialog.querySelector('.sheet-close');close.focus();
+          finish(mixedSaved(p));await settle();assert.equal(document.activeElement,close);
           same(sent,[['/api/activity/mixed-undo',{id:42,expect:'a'.repeat(64),reason:'Imported the wrong file'}]]);
           assert(sheet.body.textContent.includes('Undo saved as a new change. '+mixedSaved(p).summary));
           assert(button(sheet.dialog,'Done'));

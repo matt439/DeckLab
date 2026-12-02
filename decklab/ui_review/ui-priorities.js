@@ -15,12 +15,14 @@ run('ui-priorities', async review => {
       page.setDefaultTimeout(10000);
       review.observe(page,result.page_errors,result.http_errors);
       await page.route('**/api/visibility',route=>route.request().method()==='GET'
-        ? route.fulfill({status:200,json:{switches:[{owner:'home',thing:'decks',public:false}]}})
+        ? route.fulfill({status:200,json:{profile:'matt',switches:[{owner:'home',thing:'decks',public:false}]}})
         : route.fallback());
       let failedPreview=false;
-      await page.route('**/api/visibility/preview?*',route=>route.fulfill({status:200,json:failedPreview
-        ? {available:false,message:'Synthetic preview unavailable.'}
-        : {available:true,counts:{decks:3},mentions:[{title:'Synthetic purchase notes'}]}}));
+      await page.route('**/api/visibility/preview?*',route=>route.fulfill({status:200,json:{
+        profile:'matt',owner:'home',thing:'decks', ...(failedPreview
+          ? {available:false,message:'Synthetic preview unavailable.'}
+          : {available:true,counts:{decks:3},mentions:[{title:'Synthetic purchase notes'}],more_mentions:0})
+      }}));
       const capture=async name=>{
         await page.evaluate(()=>document.fonts.ready);
         assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>document.documentElement.clientWidth),false,'Horizontal page overflow');
