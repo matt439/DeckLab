@@ -2,7 +2,7 @@
 
 **1 December 2026 · The four workflows and the review of further candidates are complete.**
 
-Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) describes the starting point.
+Deck Lab has two primary jobs. A player can manage a physical collection, including the decks and kit it is packed into. They can also find out how well a current or proposed deck works, even if they own none of its cards. Buying the missing cards and recording their arrival comes next. The [feature inventory](feature-inventory.md) ranks the current workflows.
 
 | Destination | What the player comes here to do |
 |---|---|
