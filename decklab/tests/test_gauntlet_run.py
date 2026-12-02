@@ -64,7 +64,7 @@ class GauntletCase(FieldTestCase):
                    (lists, "matchup_key", FakeField.key), (gauntlet, "RESULTS_DIR", self.gauntlet_dir),
                    (gauntlet, "_load_catalogue", lambda fmt: CATALOGUE if fmt == "constructed" else None),
                    (gauntlet, "_choose", lambda decks, size, **kw: [d for d in decks if d["playable"]][:size]),
-                   (gauntlet, "_sample_id", lambda sha, filters, size, seed, every=False:
+                   (gauntlet, "_sample_id", lambda sha, filters, size, seed, every=False, opponents=None:
                     f"sample:{'a' if every else ''}{size:0{11 if every else 12}d}"),
                    (gauntlet, "_save_sample", lambda fmt, found: self.samples.__setitem__(found["id"], found)),
                    (gauntlet, "_load_sample", lambda sample_id: self.samples.get(sample_id))]
@@ -339,7 +339,8 @@ class ViewTests(GauntletCase):
 
     def test_a_group_without_games_and_a_changed_catalogue(self):
         self.gfake.add_games(self.alpha, self.opponent(IDS[0]), 100, rate=0.6)
-        changed = dict(self.sample, catalogue_sha="b" * 64, decks=IDS + ["gauntlet:forge/duels/broken"])
+        changed = dict(self.sample, catalogue_sha="b" * 64, decks=IDS + ["gauntlet:forge/duels/broken"],
+                       opponent_card_shas={deck["id"]: deck["card_sha"] for deck in CATALOGUE["decks"]})
         found = gauntlet.view(self.alpha, changed)
         self.assertEqual(len(found["notes"]), 2)
         self.assertEqual(len(found["opponents"]), 4)

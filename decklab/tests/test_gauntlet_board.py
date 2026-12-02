@@ -317,14 +317,14 @@ class StampsTests(unittest.TestCase):
         return {"id": GRUUL, "version": "target", "title": "Gruul Test", "kind": "constructed", "card_sha": sha}
 
     def test_stamps_are_the_keys_field_reads(self):
-        cat = {"decks": [{"id": i, "title": t, "kind": "constructed", "cards": [], "playable": True}
-                         for i, t, *_ in POPULAR]}
+        cat = {"sha": "a" * 64, "decks": [{"id": i, "title": t, "kind": "constructed", "cards": [], "playable": True}
+                                          for i, t, *_ in POPULAR]}
         entries = {d["id"]: {"id": d["id"], "kind": "constructed", "card_sha": str(n) * 64}
                    for n, d in enumerate(cat["decks"], 1)}
         keys = {i: f"{n:064x}" for n, i in enumerate(IDS, 1)}
         with mock.patch.object(self.real, "_to_entry", side_effect=lambda d: entries[d["id"]]), \
                 mock.patch.object(self.real.lists, "matchup_key", side_effect=lambda a, b: keys[b["id"]]):
-            chosen = {"decks": IDS + ["gauntlet:gone"]}
+            chosen = {"catalogue_sha": cat["sha"], "decks": IDS + ["gauntlet:gone"]}
             first = self.real.stamps(self._entry(), chosen, cat)
             self.assertEqual([k for k, _ in first[:-1]], [keys[i] for i in IDS])     # the gone deck left out
             self.assertTrue(all(stat is None for _, stat in first))

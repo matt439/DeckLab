@@ -317,6 +317,7 @@ function ccResult(result, note) {
         return el("li", { text: `${title} · ${version}${reference}` });
       }))),
     result.current === false ? el("p", { class: "box box-warn", text: "A saved list has changed since this check. These results describe the earlier lists." }) : null,
+    result.current === null ? el("p", { class: "box box-warn", text: "Deck Lab could not verify whether the saved lists still match this check." }) : null,
     el("div", { class: "cc-table" }, el("table", { class: "data", role: "table" },
       el("caption", { text: "Each simulator’s score" }),
       el("thead", { role: "rowgroup" }, el("tr", { role: "row" },

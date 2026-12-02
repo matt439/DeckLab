@@ -738,7 +738,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.command == "POST":
                     self._no_query(query)
                     return self._send_json(201, api.create_deck(self._write_body()))
-                expected = self._query(query, ("profile",)).get("profile")
+                expected = self._query(query, ("profile",), profile_precondition=True).get("profile")
                 if expected is not None:
                     from decklab.lib.api import guard
                     viewer = guard.viewer()
@@ -927,8 +927,8 @@ class Handler(BaseHTTPRequestHandler):
         if query:
             raise api.ApiError(400, "This URL takes no query parameters")
 
-    def _query(self, query, allowed):
-        """{name: value} from the query string: only the allowed names, each once."""
+    def _query(self, query, allowed, *, profile_precondition=False):
+        """Parse allowed names once each. Preserve a profile precondition for comparison to the viewer."""
         try:
             pairs = urllib.parse.parse_qsl(query, keep_blank_values=True, errors="strict",
                                            max_num_fields=len(allowed) + 1)
@@ -942,7 +942,7 @@ class Handler(BaseHTTPRequestHandler):
             if name in params:
                 raise api.ApiError(400, f"Query parameter {name!r} is given twice")
             params[name] = value
-        if self.identity is not None and "profile" in allowed:
+        if self.identity is not None and "profile" in allowed and not profile_precondition:
             params["profile"] = self.identity["profile"]        # a visit through the tunnel is its login's
         self._home_only(params.get("profile"))
         return params

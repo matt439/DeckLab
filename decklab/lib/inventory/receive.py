@@ -312,11 +312,22 @@ def _edited(inv, component, rows, *, partial=False):
 def _recorded_token_facts(rows):
     facts = {(row[side], row["set"], row[f"{side}_collector_number"])
              for row in rows for side in ("front", "back") if row[side]}
-    return {name for name, _, _ in facts}, facts
+    return {name for name, _, _ in facts}, facts, {_shared_token_printing(row) for row in rows}
+
+
+def _shared_token_printing(row):
+    """The faces claimed for one Scryfall printing, when both sides name the same set and number."""
+    number = row.get("front_collector_number")
+    if row.get("set") and number and number == row.get("back_collector_number") and row.get("front") and row.get("back"):
+        return row["set"], number, row["front"], row["back"]
+    return None
 
 
 def _new_token_faces(row, recorded):
-    known_names, known_printings = recorded
+    known_names, known_printings, known_pairs = recorded
+    pair = _shared_token_printing(row)
+    if pair and pair not in known_pairs:
+        return ["front", "back"]
     changed = []
     for side in ("front", "back"):
         name, code, number = row.get(side), row.get("set"), row.get(f"{side}_collector_number")
@@ -331,7 +342,8 @@ def _token_names(row, recorded):
     if not changed:
         return row
     from .orders import check_token_names
-    # The other face may be older and unmatched in the current index. Only recheck new facts.
+    # A face on a separate printing may be older and unmatched. A new pair on one printing
+    # needs both faces visible to the printing check.
     review = {**row, **{side: "" for side in ("front", "back") if side not in changed}}
     try:
         checked = check_token_names([review])[0][0]

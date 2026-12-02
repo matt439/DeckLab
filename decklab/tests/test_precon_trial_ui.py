@@ -89,7 +89,7 @@ class PreconTrialUiTests(unittest.TestCase):
                   bookmark('#/library?open=precon');
                   await flush();
                   assert(!openDialog());
-                  finish({available: true, revision: 4, draft: origin === 'server'
+                  finish({profile: 'user2', space: 'user2', source: null, available: true, revision: 4, draft: origin === 'server'
                     ? {content: draft, device: 'iPad', saved_at: '2026-10-29T01:00:00Z'} : null});
                   await flush(); flushTimers(); await flush();
                   assert(!openDialog());

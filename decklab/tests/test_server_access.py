@@ -229,6 +229,18 @@ class TwoListenersTests(unittest.TestCase):
             self.request(self.home, "GET", "/api/matchup?key=" + "0" * 64 + "&profile=matt")
         self.assertEqual(seen, ["user1", "user1", "matt"])
 
+    def test_draft_recovery_requires_the_tunnel_login_to_match_the_open_profile(self):
+        with mock.patch.object(api, "decks_index", return_value={"decks": []}) as index:
+            for path in ("/api/decks", "/api/decks?profile=user1"):
+                status, _, _ = self.remote_request("GET", path, email="user1@example.com")
+                self.assertEqual(status, 200)
+            self.assertEqual(index.call_count, 2)
+            index.reset_mock()
+            status, _, body = self.remote_request("GET", "/api/decks?profile=user1", email="matt@example.com")
+            self.assertEqual(status, 403)
+            self.assertIn("Reopen Help", json.loads(body)["error"])
+            index.assert_not_called()
+
     def test_another_profiles_settings_and_wishlist_are_refused(self):
         body = json.dumps({"theme": "dark"}).encode()
         status, _, answer = self.remote_request("PUT", "/api/profiles/matt/settings", body, email="user1@example.com")

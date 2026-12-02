@@ -740,8 +740,9 @@ function rcptApplyDraft(view, draft) {
   }
   if (draft.date && /^\d{4}-\d{2}-\d{2}$/.test(draft.date.value || "") && ["today", "yesterday", "other"].includes(draft.date.mode)) {
     const today = view.data.today || rcptToday();
-    view.date = draft.date.mode === "today" ? { mode: "today", value: today }
-      : draft.date.mode === "yesterday" ? { mode: "yesterday", value: rcptDayBefore(today) } : { ...draft.date };
+    view.date = { ...draft.date };
+    if ((view.date.mode === "today" && view.date.value !== today) ||
+        (view.date.mode === "yesterday" && view.date.value !== rcptDayBefore(today))) view.date.mode = "other";
     view.dateSelect.value = view.date.mode;
     view.dateInput.hidden = view.date.mode !== "other";
     view.dateInput.value = view.date.value;

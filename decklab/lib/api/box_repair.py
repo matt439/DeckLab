@@ -8,10 +8,11 @@ Intended lists, the collection, kit and packed token cards are never changed her
 """
 from decklab.lib import cards, decks, inventory, tokens
 from decklab.lib.decks import assembled, boxcheck, boxrepair
+from decklab.lib.inventory.ops_decks import DeckRefused
 
 from . import assembly_takeapart, box_check
 from .box_check import SHA, checked, physical, recipe_sha256
-from .common import ApiError, _flag, _keys, _parse_body, _public
+from .common import ApiError, _flag, _keys, _parse_body, _public, state_errors
 from .library import _load_pool
 from .saving import _deck_refused, apply_op
 from .settings import _writer
@@ -87,7 +88,29 @@ def repair_box(body):
     if not changed:
         raise ApiError(400, "The box matches its recorded build: there is nothing to correct.")
     outcome = recipe_sha256(version, after)
+    if confirm:
+        if not isinstance(data.get("result_sha256"), str) or not SHA.fullmatch(data["result_sha256"]):
+            raise ApiError(400, "result_sha256 must be the corrected build hash from the preview")
+        if data["result_sha256"] != outcome:
+            raise ApiError(409, "The corrected build changed since its preview. Review it again before saving.")
+    try:
+        checked_on = box_check._box_check_today()
+        boxcheck.record_date(deck, checked_on)
+        text = decks.render_deck_file(deck)
+    except (ValueError, decks.DeckFileError) as error:
+        raise ApiError(400, _public(error)) from None
+    op = inventory.Op("deck.save", {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
+                                    "allow_assembled": True})
     if not confirm:
+        # Run the same save checks on an immutable snapshot before offering the correction.
+        with state_errors():
+            try:
+                op.run(inventory.current())
+            except DeckRefused as error:
+                detail = _public(error)
+                if error.reason == "printings":
+                    detail = detail.rstrip(".") + ". Review Printings in box on the deck page before correcting this box."
+                raise ApiError(error.code, detail) from None
         held_rows, unknown = _held(stored, held, after)
         return {"preview": True, "id": stored.id, "version": version, "recipe_sha256": recipe,
                 "result_sha256": outcome, "sections": after,
@@ -95,19 +118,6 @@ def repair_box(body):
                 "freed": _counts(freed), "held": held_rows, "pool_unknown": unknown,
                 **({"printings_to_check": printings_to_check} if printings_to_check else {}),
                 "tokens": _tokens(deck, logical_before, assembled.sections(deck)), **result}
-    if not isinstance(data.get("result_sha256"), str) or not SHA.fullmatch(data["result_sha256"]):
-        raise ApiError(400, "result_sha256 must be the corrected build hash from the preview")
-    if data["result_sha256"] != outcome:
-        raise ApiError(409, "The corrected build changed since its preview. Review it again before saving.")
-    try:
-        checked_on = box_check._box_check_today()
-        boxcheck.record_date(deck, checked_on)
-        text = decks.render_deck_file(deck)
-    except (ValueError, decks.DeckFileError) as error:
-        raise ApiError(400, _public(error)) from None
-    # The corrected build is this save's whole purpose, so it may change the physical recipe.
-    op = inventory.Op("deck.save", {"deck_id": stored.id, "text": text, "base_sha256": stored.sha256,
-                                    "allow_assembled": True})
     after_inv, _ = apply_op(op, profile, f"Correct the recorded box for {deck.title}",
                             _deck_refused(stored.id, deck.title, profile))
     held_record = after_inv.deck(stored.id)

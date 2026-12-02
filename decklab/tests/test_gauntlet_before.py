@@ -112,6 +112,30 @@ class CompareTests(EngineCase):
 
 class NotesTests(EngineCase):
 
+    def test_legacy_sample_rebuild_keeps_only_recorded_matchups_in_its_archive(self):
+        opponent_id = IDS[0]
+        sample = dict(self.sample, decks=[opponent_id], size=1)
+        self.samples[sample["id"]] = sample
+        original = self.games(self.alpha, opponent_id, 12, 0.5, eng=OLD)
+        field._append_note(self.alpha, self.gauntlet_dir,
+                           {"sample": sample["id"], "deck": {"id": self.alpha["id"], "version": "target"},
+                            "when": "2026-11-02", "played": 12, "per_opponent": {original["key"]: 12}})
+        changed = dict(CATALOGUE["decks"][0], card_sha="e" * 64, cards={"Main": [[20, "Mountain"]]})
+        rebuilt = dict(CATALOGUE, sha="b" * 64, decks=[changed, *CATALOGUE["decks"][1:]])
+        self.gfake.add_games(self.alpha, gauntlet._to_entry(changed), 40, rate=0.6)
+        current = gauntlet.view(self.alpha, sample, cat=CATALOGUE)
+        self.assertEqual((current["of"], current["games"]), (1, 12))
+        found = gauntlet.view(self.alpha, sample, cat=rebuilt)
+        self.assertEqual((found["of"], found["games"], found["opponents"]), (0, 0, []))
+        self.assertIn("could not be verified", found["notes"][0])
+        self.assertIsNone(gauntlet.older(self.alpha, sample, cat=rebuilt))
+        with mock.patch.object(inventory, "deck_lineage", return_value=(self.alpha["id"],)), \
+                mock.patch.object(inventory, "deck_revisions", return_value=[]):
+            archive = gauntlet_archive.view(gauntlet, self.alpha, "constructed", sample["id"], self.alpha["card_sha"])
+        row, = archive["opponents"]
+        self.assertEqual((row["title"], row["card_sha"], row["games"]),
+                         ("Red Burn", self.opponent(opponent_id)["card_sha"], 12))
+
     def test_custom_receipts_follow_the_recorded_deck_and_list_without_a_catalogue(self):
         sid = self.sample["id"]
         result = self.games(self.beta, IDS[1], 100, 0.4, eng=OLD)

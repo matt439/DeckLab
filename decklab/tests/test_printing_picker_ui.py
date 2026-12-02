@@ -68,3 +68,54 @@ class PrintingPickerUiTests(unittest.TestCase):
           const choice=await pending;assert.equal(choice.set,'m19');assert.equal(choice.finish,'foil');
           assert.equal(choice.owned,2);assert.equal(choice.aud,3);same(choice.finish_choices,['nonfoil','foil']);
         """)
+
+    def test_editor_can_select_an_unlisted_same_name_variant_and_view_its_details(self):
+        self.run_js(r"""
+          const name='Very Cryptic Command';
+          const printed=(number, words)=>({name, oracle_text:words, img:'/img/ust/'+number+'/normal',
+            scryfall_url:'https://scryfall.com/card/ust/'+number, type_line:'Instant'});
+          const line=newLine({qty:1,name,set:'ust',number:'49a',card:printed('49a','First text.')});
+          editor={lists:{Deck:[line]}};
+          moveTargets=()=>[];changed=()=>{};toast=()=>{};
+          const paths=[];
+          api=async path=>{
+            paths.push(path);
+            const number=new URL(path,'http://localhost').searchParams.get('number');
+            if(path.startsWith('/api/cards/printings')) return {name,printings:[row('ust',number || '49a')],total:1};
+            if(path.startsWith('/api/cards/lookup')) return {card:printed(number,'Different variant text.')};
+            if(path.startsWith('/api/cards/rulings')) return {available:true,rulings:[{text:'Ruling for '+number}]};
+            return {basic:true};
+          };
+          const pending=openPrintings(line.uid);await flush();
+          const input=dialog().querySelector('[aria-label="Set and collector number"]');
+          assert(input,'exact lookup must also be available for short lists');
+          input.value='UST 49d';input.closest('form').fire('submit');await flush();
+          const result=dialog().querySelectorAll('.card-tile-open').find(node=>node.getAttribute('aria-label').includes('49d'));
+          assert(result);result.click();await pending;
+          assert.equal(line.number,'49d');
+          assert.equal(line.card.img,'/img/ust/49d/normal');
+          openCardViewer([line.card]);await flush();
+          assert(viewerDom.text.textContent.includes('Different variant text.'));
+          assert(!viewerDom.text.textContent.includes('First text.'));
+          assert(viewerDom.text.textContent.includes('Ruling for 49d'));
+          assert.equal(viewerDom.text.querySelector('.viewer-reference').querySelector('a').getAttribute('href'),
+            'https://scryfall.com/card/ust/49d');
+        """)
+
+    def test_editor_printing_details_can_retry_and_a_cancelled_reply_cannot_select(self):
+        self.run_js(r"""
+          const name='Llanowar Elves'; let finish, request;
+          api=async (path,options)=>{
+            if(path.startsWith('/api/cards/printings'))return {name,printings:[row('fdn','227')],total:1};
+            if(!request){request=options;return {card:{name,scryfall_url:'https://scryfall.com/card/m19/314'}};}
+            request=options;return new Promise(done=>{finish=done;});
+          };
+          const pending=pickPrinting(name,{withCard:true});await flush();
+          dialog().querySelector('.card-tile-open').click();await flush();
+          assert(dialog().textContent.includes('different printing'));
+          button(dialog(),'Try again').click();await flush();
+          button(dialog(),'Cancel').click();
+          assert(request.signal.aborted);assert.equal(await pending,null);
+          finish({card:{name,scryfall_url:'https://scryfall.com/card/fdn/227'}});await flush();
+          assert.equal(dialog(),null);
+        """)

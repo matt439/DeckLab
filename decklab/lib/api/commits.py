@@ -13,8 +13,8 @@ from pathlib import Path
 from decklab.lib import config, decks, inventory, spaces
 
 from . import common, guard
-from .common import ApiError, _public, _strip_paths
-from .library import check_deck_id
+from .common import ApiError, _strip_paths
+from .library import _deck_read_message, check_deck_id
 
 
 def _deck_file(deck_id):
@@ -41,7 +41,7 @@ def _parse_file(data, kind, slug, path, deck_id):
     try:
         return decks.parse_deck(data, slug, kind, path)
     except decks.DeckFileError as e:
-        raise ApiError(500, f"{deck_id} can't be read: {_public(e)}") from None
+        raise ApiError(500, _deck_read_message(spaces.space_of(deck_id), e, f"{deck_id} can't be read")) from None
 
 
 def _title_of(data, fallback):
@@ -70,7 +70,7 @@ def _stored(deck_id, sha=None, viewer=False):
     if found is None:
         raise _conflict(deck_id, slug, deleted=True, viewer=viewer)
     if found.error is not None:
-        raise ApiError(500, f"{deck_id} can't be read: {_public(found.error)}")
+        raise ApiError(500, _deck_read_message(found.space, found.error, f"{deck_id} can't be read", profile=viewer))
     if sha is not None and found.sha256 != sha:
         raise _conflict(deck_id, _title_of(found.data, slug), viewer=viewer)
     return found

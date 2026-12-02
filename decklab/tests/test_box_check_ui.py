@@ -142,6 +142,26 @@ class BoxCheckUiTests(unittest.TestCase):
           assert(main.textContent.includes('your own collection'));
         ''')
 
+    def test_renamed_box_link_reviews_and_saves_the_current_deck(self):
+        self.run_js(r'''
+          reset();state.may=null;
+          const oldId='casual/old-name',data=boxPlan();
+          data.selections=[{id:'casual/a',version:'target'}];
+          load=(path,token,draw)=>{
+            assert.equal(path,'/api/assembly?deck=casual%2Fold-name&version=target');
+            draw(data);
+          };
+          const calls=[];
+          apiWrite=async(path,body)=>{calls.push([path,body.id]);return boxAnswer();};
+          location.hash=boxCheckAddress(oldId,true);
+          showBoxReview(oldId,routeToken);await settle();
+          const page={body:main.querySelector('.box-check-page')};
+          assert(page.body.querySelectorAll('.box-check-row').length);
+          allFound(page);button(page.body,'Review count').click();button(page.body,'Save check date').click();await settle();
+          same(calls,[['/api/deck/box-check','casual/a']]);
+          button(page.body,'Done').click();assert.equal(location.hash,deckHref('casual/a'));
+        ''')
+
     def test_box_scan_finds_card_in_wrong_section_and_saves_only_once_physical_box_is_fixed(self):
         self.run_js(r'''
           const page=await openBoxScan(),calls=[];
@@ -186,7 +206,7 @@ class BoxCheckUiTests(unittest.TestCase):
         self.run_js(r'''
           reset();state.may=null;
           const open=async id=>{
-            const data=boxPlan();data.decks[0].id=id;
+            const data=boxPlan();data.decks[0].id=id;data.selections=[{id,version:'target'}];
             load=(path,token,draw)=>{clear(main);draw(data);};
             location.hash=boxCheckAddress(id,true);showBoxReview(id,routeToken);await settle();
             return {body:main.querySelector('.box-check-page')};

@@ -139,7 +139,7 @@ class GauntletUiTests(unittest.TestCase):
 
     def test_the_empty_state_plays_the_standard_sample_with_the_saved_list(self):
         self.run_js("""
-          answers=[base()];
+          const a=base();a.sample.review_id='sample:aaaabbbbcccc';answers=[a];
           const node=await draw();
           assert(node.textContent.includes('No games against popular decks yet.'));
           assert(node.textContent.includes('3 opponents · 300 new games · about 3–5 minutes.'));
@@ -148,7 +148,7 @@ class GauntletUiTests(unittest.TestCase):
           play.click();await settle();
           assert.equal(writes.length,1);assert.equal(writes[0].path,'/api/gauntlet/run');
           same(writes[0].body,{id:'casual/test',version:'target',budget:'fixed:100',expected_card_sha:sha,
-            expected_sample:'sample:0123456789ab'});
+            expected_sample:'sample:aaaabbbbcccc'});
         """)
 
     def test_the_opponent_preview_lists_all_names_before_any_games(self):

@@ -412,6 +412,19 @@ class WishlistInteractionTests(unittest.TestCase):
           assert.equal(main.querySelector(".wishlist-mutate").disabled, false);
         """)
 
+    def test_navigation_may_wake_only_while_the_wishlist_and_profile_are_current(self):
+        self.run_js("""
+          let mayWake;
+          openWakeGate = async current => { mayWake = current; return current(); };
+          await showWishlist(routeToken);
+          assert.equal(mayWake(), true);
+          location.hash = "#/library";
+          assert.equal(mayWake(), false);
+          location.hash = "#/wishlist";
+          state.profile = state.profiles[1];
+          assert.equal(mayWake(), false);
+        """)
+
     def test_typing_invalidates_results_and_late_search_cannot_replace_new_query(self):
         self.run_js("""
           const view = show(); const pending = [];

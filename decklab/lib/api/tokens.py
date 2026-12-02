@@ -61,6 +61,7 @@ from .collection import scan_flag, space_param as _space
 from .commits import _when
 from .card_lookup import image_url
 from .common import ApiError, _keys, _parse_body, _public, _scrub, _unique
+from .library import _sees_deck_details
 from .settings import _web_actor, _writer
 
 MAX_SAVE_BODY = 16 * 1024           # bytes: a row and its base copy
@@ -259,6 +260,9 @@ def _tokens_view(space):
     packed = _packed_rows(holds, sees)
     missing = [_seen_gap(gap, sees) for gap in missing]
     warnings = [text for text in warnings if _seen_text(text, sees, records)]
+    if warnings and not _sees_deck_details(space):
+        # Diagnostics from a visible holder can quote a private line of the deck file.
+        warnings = ["Some decks' token requirements or packed token cards need checking."]
     from .inventory_views import named_holder
     for deck_id, hold in holds.items():
         if hold.get("unmatched") and named_holder(deck_id, sees, records):

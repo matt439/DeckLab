@@ -135,7 +135,7 @@ function coverageStock(d) {
 
 function coverageShortage(d) {
   if (d.missing) return `${plural(d.missing, "card")} to find${d.list_complete === false ? " in the readable list" : ""}`;
-  if (d.list_complete === false) return "Some cards on the published list couldn’t be read";
+  if (d.list_complete === false) return "The full published list couldn’t be verified";
   if (d.collection_incomplete || d.list_complete !== true) return "Counted copies covered · review the full list";
   return d.on_the_way ? "Covered when deliveries arrive" : "Recorded copies cover this list";
 }
@@ -249,7 +249,9 @@ function drawCoveragePrecon(ctx) {
     p.held_cards?.length ? el("details", {class: "more"}, el("summary", {text: "Matching copies held elsewhere"}),
       el("ul", {}, p.held_cards.map(row => el("li", {text: `${num(row.quantity)} × ${row.name}`})))) : null,
     missing.length ? el("p", { class: "sub pcov-rate", text: coverageRate(p) }) : null,
-    p.problems && p.problems.length ? el("p", { class: "box box-warn", text: `${plural(p.problems.length, "card")} of MTGJSON's list can't be read and isn't counted.` }) : null,
+    p.problems?.length ? el("details", { class: "box box-warn" },
+      el("summary", { text: `${plural(p.problems.length, "problem")} with the published list` }),
+      el("ul", {}, p.problems.map(problem => el("li", { text: problem })))) : null,
     canStart ? el("label", { class: "field precon-title", for: titleInput.id }, el("span", { text: "New deck's title" }), titleInput) : null,
     canStart ? ctx.titleNote : null,
     canStart ? el("p", { class: "sub", text: "Save an idea to edit the list or test it in Analysis." })

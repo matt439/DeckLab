@@ -499,6 +499,26 @@ class WebReceiptTests(FilesReceiptCase):
         token, = inventory.current().token_set().rows
         self.assertEqual((token.front_collector_number, token.back_collector_number, token.qty), ("10", "8", 2))
 
+    def test_a_new_pair_on_one_token_printing_checks_both_faces(self):
+        support.write_tokens(self, "orders/tokens/test.csv", back="", back_collector_number="", back_details="")
+        data = self.request_data(("tokens",))
+        row = data["components"][0]["rows"][0]
+        row.update(back=row["front"], back_collector_number=row["front_collector_number"])
+        before = inventory.current().revision
+        with (mock.patch.object(cards, "_get", side_effect=FileNotFoundError("fixture index")),
+              mock.patch.object(receipts.common, "_log"), self.assertRaises(ApiError) as caught):
+            self.prepare(data)
+        self.assertEqual(caught.exception.status, 503)
+        with (mock.patch.object(cards, "token_face", side_effect=lambda name: name),
+              mock.patch.object(cards, "token_faces_at", return_value=("fixture", ["Rabbit", "Spirit"]))):
+            with self.assertRaisesRegex(ApiError, "Record both printed faces once"):
+                self.prepare(data)
+            self.assertEqual(inventory.current().revision, before)
+            row["back"] = "Spirit"
+            self.record_web(self.prepare(data))
+        token, = inventory.current().token_set().rows
+        self.assertEqual((token.front, token.back, token.qty), ("Rabbit", "Spirit", 2))
+
     def test_a_preview_is_used_once_by_the_profile_that_made_it(self):
         preview = self.prepare()
         with self.assertRaises(ApiError) as caught:

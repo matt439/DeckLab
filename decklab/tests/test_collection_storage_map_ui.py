@@ -120,10 +120,29 @@ class StorageMapUiTests(unittest.TestCase):
           assert.equal(foilOnly.length, 1);
           assert(foilOnly[0].includes('FDN 1 · Foil'));
           assert.equal(find('FDN 1 · Foil').join(), foilOnly.join());
+          assert.equal(find('Alpha foil').join(), foilOnly.join());
+          assert.equal(find('foil').join(), foilOnly.join());
+          assert.equal(find('Alpha nonfoil').length, 2);
+          assert.equal(find('Row 1 non-foil').length, 2);
           assert.equal(find('FDN 1').join(), first.join());
           assert.equal(find('Row 1 #2').length, 1);
           assert.equal(find('TFDN #3 · Etched').length, 1);
           assert.equal(find('fdn #123').length, 0);
+        """)
+
+    def test_finish_words_in_card_and_location_names_remain_searchable(self):
+        self.run_js("""
+          render();
+          api = async () => detail({rows: [{...rows[0], name: 'Etched Champion', location: 'Foil binder'}, rows[1]]});
+          chooseSection('white').click(); await flush();
+          const cards = openDialog().querySelector('.col-map-contents'), search = cards.querySelector('input');
+          for (const query of ['Etched Champion', 'Etched Champion nonfoil', 'non-foil Etched Champion', 'Foil binder']) {
+            search.value = query; search.fire('input');
+            assert.equal(cards.querySelectorAll('li').length, 1);
+            assert(cards.querySelector('li').textContent.includes('Etched Champion'));
+          }
+          search.value = 'Etched Champion foil'; search.fire('input');
+          assert.equal(cards.querySelectorAll('li').length, 0);
         """)
 
     def test_capacity_uses_each_collections_current_container_counts(self):

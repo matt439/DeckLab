@@ -5,7 +5,7 @@ and visibility. A resumed test reuses its frozen standard sample.
 """
 from decklab.lib import decks, inventory, jobs, permissions, spaces
 
-from decklab.lib.gauntlet.sample import is_standard_sample
+from decklab.lib.gauntlet.sample import is_standard_sample, review_id
 from . import common, drafts, forge_runs
 from .commits import _deck_file
 from .common import MAX_BODY, _SHA_RE, ApiError, _keys, _parse_body, _public
@@ -91,7 +91,10 @@ def _gauntlet_sample(forge, base, value, save, reviewed_sample=None):
     if chosen.get("format") != fmt:
         return None, f"That popular-decks sample is for {chosen.get('format')} decks, not {fmt}."
     if reviewed_sample is not None:
-        if chosen["id"] != reviewed_sample:
+        # Older recovery journals kept the full sample ID. The manifest also
+        # verifies the frozen participants before a recovery can launch.
+        old_receipt = value != GAUNTLET and reviewed_sample == chosen["id"]
+        if not old_receipt and review_id(chosen, _exclude_ids(base)) != reviewed_sample:
             raise ApiError(409, SAMPLE_CHANGED)
         if value == GAUNTLET and save:
             chosen = g.standard(fmt, save=True, cat=cat)
@@ -335,7 +338,7 @@ def variant_estimate(deck_id, version="target", against=None):
     looks = forge.variants._ahead_looks(True)
     out = {"against": GAUNTLET,
            "available": opponents is not None,
-           "sample": chosen["id"] if opponents is not None else None,
+           "sample": review_id(chosen, _exclude_ids(base)) if opponents is not None else None,
            "problem": problem, "opponents": len(opponents or []), "distinct_matchups": len(work),
            "quick": None, "ahead": None,
            "max": {"quick": forge.variants.QUICK_GAMES, "ahead": looks[-1]},

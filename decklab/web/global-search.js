@@ -318,7 +318,8 @@ function gsItem(box, group, item, stale) {
     return el("a", { class: "gs-item gs-pick", href: deckHref(item.id), onclick: e => gsDone(box, e) },
       el("span", { class: "gs-name", text: item.title }), meta ? el("span", { class: "gs-meta", text: meta }) : null);
   }
-  const available = item.free != null ? `${num(item.free)} free${stale ? "" : " now"}` : null;
+  const freeLabel = item.free_estimated ? "estimated free" : stale ? "free" : "free now";
+  const available = item.free != null ? `${num(item.free)} ${freeLabel}` : null;
   const meta = group.id === "collection" ? gsCounts(item, available)
     : [item.card?.type_line, gsDeckCount(item), available].filter(Boolean).join(" · ");
   return el("button", { type: "button", class: "gs-item gs-pick gs-card", disabled: item.card ? null : true,

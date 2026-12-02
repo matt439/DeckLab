@@ -31,13 +31,13 @@ function closeWishlistSheets() {
 }
 
 async function showWishlist(token) {
-  const profile = state.profile;
+  const profile = state.profile, hash = location.hash;
   setTitle(`${profile.name}'s wishlist`);
   const main = clear($("#main"));
   main.append(loadingBox("Loading your wishlist…"));
-  const current = () => token === routeToken && state.profile === profile;
+  const current = () => token === routeToken && state.profile === profile && location.hash === hash;
   try {
-    const data = await readWishlist(profile);
+    const data = await readWishlist(profile, current);
     if (!current()) return;
     clear(main);
     drawWishlist(data, profile, token);
@@ -63,8 +63,8 @@ function validWishlist(profile, data) {
     data.entries.every(entry => typeof entry?.name === "string");
 }
 
-async function readWishlist(profile) {
-  const data = await api(wishlistPath(profile), { wakeHop: false, cache: "no-store" });
+async function readWishlist(profile, wakeHop = false) {
+  const data = await api(wishlistPath(profile), { wakeHop, cache: "no-store" });
   if (!validWishlist(profile, data)) throw new ApiError(0, "Deck Lab couldn't verify the wishlist for this profile.");
   return data;
 }

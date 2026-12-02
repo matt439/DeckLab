@@ -343,7 +343,7 @@ def _verdict(checks, *, complete=True):
     return True
 
 
-def _colour_check(main, library, sideboard, guidance, lands, kind, *, complete=True):
+def _colour_check(main, library, sideboard, guidance, lands, kind, *, commander_identity, complete=True):
     table = COLOUR_TABLES.get(guidance["size"])
     deck_colours = set()
     for e in main:
@@ -351,10 +351,8 @@ def _colour_check(main, library, sideboard, guidance, lands, kind, *, complete=T
             deck_colours.update(c for c in pips if pips[c])
             deck_colours.update(c for pair in hybrid for c in pair.split("/"))
     library_size = sum(e.qty for e in library)
-    identity = {colour for e in main if kind == "commander" and e.section == "Commander"
-                for colour in e.card.get("color_identity", [])}
     sources = _Sources(library, deck_colours, library_size, multiplayer=kind == "commander",
-                       commander_identity=identity)
+                       commander_identity=commander_identity)
     doubt = sources.in_doubt()
     sources.check_castable(table, doubt)
     groups = _colour_groups(main, sources, table, doubt)

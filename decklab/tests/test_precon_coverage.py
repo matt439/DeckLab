@@ -85,6 +85,9 @@ class RankingTests(CoverageTestCase):
             "ElfTheme_TST": {"cards": [["Llanowar Elves", 3]], "list_complete": True},
             "Unfinished_TST": {"cards": [["Llanowar Elves", 1]], "list_complete": False},
         }
+        build = coverage.cards.info()["built_at"]
+        for entry in entries.values():
+            entry["checked_build"] = build
         stock = pool.Pool(Counter({"Llanowar Elves": 1}), {}, [])
         with mock.patch.object(coverage, "_index", return_value={"decks": entries}):
             result = coverage.rank(stock, background=False)
@@ -92,6 +95,47 @@ class RankingTests(CoverageTestCase):
             ("TestDinos_TST", 1, 2), ("ElfTheme_TST", 1, 3), ("Unfinished_TST", 1, 1),
         ])
         self.assertFalse(result["decks"][-1]["list_complete"])
+
+    def test_ranking_checks_the_published_printing_and_rechecks_against_new_card_data(self):
+        file = "TestDinos_TST"
+        data = {"data": {"mainBoard": [card("Sol Ring", "FDN", "227")]}}
+        self.seed(f"decks/{file}.json", data)
+        self.opened.side_effect = lambda: io.BytesIO(archive({file: data, "ElfTheme_TST": ELVES}))
+        stock = pool.Pool(Counter({"Sol Ring": 1}), {}, [])
+        with self.as_("user2"), mock.patch.object(api, "_pool", return_value=stock):
+            ranking = self.ranked()
+            row = next(row for row in ranking["decks"] if row["file"] == file)
+            detail = api.coverage_deck(file, "user2")
+            self.assertEqual(row["share"], detail["share"])
+            self.assertFalse(detail["list_complete"])
+            self.assertIs(row["list_complete"], False)
+            self.assertEqual(ranking["decks"][0]["file"], "ElfTheme_TST")
+
+            info = dict(coverage.cards.info(), built_at="new build")
+            original = coverage.cards.printing
+
+            def corrected_printing(code, number):
+                printing = original(code, number)
+                return {**printing, "name": "Sol Ring"} if (code, number) == ("fdn", "227") else printing
+
+            with (mock.patch.object(coverage.cards, "info", return_value=info),
+                  mock.patch.object(coverage.cards, "printing", side_effect=corrected_printing)):
+                unchecked = coverage.rank(stock, background=False)
+                self.assertIsNone(next(row["list_complete"] for row in unchecked["decks"] if row["file"] == file))
+                checked = self.ranked()
+            self.assertIs(next(row["list_complete"] for row in checked["decks"] if row["file"] == file), True)
+            self.opened.assert_called_once()
+
+    def test_old_counts_remain_available_while_exact_printings_are_refreshed(self):
+        file = "TestDinos_TST"
+        legacy = {"version": 1, "archive_at": time.time(), "decks": {
+            file: {"at": time.time(), "cards": [["Llanowar Elves", 2]], "list_complete": True}}}
+        self.seed(coverage.INDEX, legacy)
+        with mock.patch.object(coverage, "_start") as start:
+            old = self.ranked()
+        start.assert_called_once()
+        self.assertEqual(self.files(old), [(file, 2, 2)])
+        self.assertIsNone(old["decks"][0]["list_complete"])
 
     def test_a_card_index_refresh_updates_names_for_an_unchanged_precon_entry(self):
         entry = {"at": 10, "cards": [["Older card name", 1]], "list_complete": True}

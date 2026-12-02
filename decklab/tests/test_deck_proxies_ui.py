@@ -196,6 +196,33 @@ class DeckProxiesUiTests(unittest.TestCase):
           back.fire('load'); await settle(); assert.equal(printed, 1);
         """)
 
+    def test_shared_image_prints_both_adventure_faces_on_one_text_proxy(self):
+        self.run_js("""
+          const page = makePage(), img = '/img/eld/115/normal';
+          const giant = {name: 'Bonecrusher Giant', mana_cost: '{2}{R}', type_line: 'Creature — Giant',
+            oracle_text: 'Whenever this creature becomes the target of a spell, it deals 2 damage to that spell’s controller.',
+            power: '4', toughness: '3', img};
+          const stomp = {name: 'Stomp', mana_cost: '{1}{R}', type_line: 'Instant — Adventure',
+            oracle_text: 'Damage can’t be prevented this turn. Stomp deals 2 damage to any target.', img};
+          const name = 'Bonecrusher Giant // Stomp';
+          page.sections = {Deck: [{qty: 1, name, card: {...giant, name, faces: [giant, stomp]}}]};
+          page.owned.rows = [row(name, 1, 1)];
+          page.owned.totals.missing = 1;
+          images.set('/img/eld/115/large', 'failed');
+          images.set(img, 'pending');
+          const pending = printProxies(page);
+          sheet().querySelector('img').fire('error');
+          await pending;
+          assert.equal(printed, 1);
+          const proxies = sheet().querySelectorAll('.proxy-card');
+          assert.equal(proxies.length, 1);
+          const words = selector => proxies[0].querySelectorAll(selector).map(node => node.textContent);
+          same(words('.proxy-name'), ['Bonecrusher Giant {2}{R}', 'Stomp {1}{R}']);
+          same(words('.proxy-type'), [giant.type_line, stomp.type_line]);
+          same(words('.proxy-rules'), [giant.oracle_text, stomp.oracle_text]);
+          same(words('.proxy-stats'), ['4/3']);
+        """)
+
     def test_print_waits_for_current_permission_and_error_cleanup_allows_retry(self):
         self.run_js("""
           const page = makePage(); page.owned.rows[1] = row('Bolt', 3, 1);

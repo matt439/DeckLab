@@ -498,10 +498,34 @@ function showUnconfirmedCollectionAdd(ctx, body, attempt, sha256) {
   const { cv, sheet, message } = ctx;
   attempt.uncertain = true;
   attempt.reviewing = true;
-  cv.rows = null;
+  if (cv.kind !== "rows") cv.rows = null;
   invalidateLibrary();
   const current = trigger => ctx.addSave === attempt && colAddHere(ctx, trigger);
-  const close = { text: "Close", value: "close", onclick: () => sheet.close() };
+  let checked = false;
+  async function refreshRows(here) {
+    const revision = cv.rowsRevision;
+    const data = await api(colPath("/api/collection/rows", cv.space), { wakeHop: false });
+    if (!here()) return false;
+    if (cv.rowsRevision !== revision || data?.space !== cv.space || data.inventory_stale || data.editable === false ||
+        !Array.isArray(data.rows) || !data.sha256) throw new Error("The current collection could not be checked.");
+    cv.sha256 = data.sha256;
+    colTakeRows(cv, data);
+    if (cv.kind === "rows") drawColRowList(cv);
+    checked = true;
+    return true;
+  }
+  sheet.beforeDismiss = () => {
+    if (ctx.busy || ctx.addSave?.pending) return false;
+    if (!checked && current() && cv.kind === "rows") {
+      const here = () => colActive(cv) && location.hash === ctx.addHash;
+      colSay(cv, "The addition could not be confirmed. Check the recorded copies before adding again.");
+      refreshRows(here).catch(() => {
+        if (here()) colSay(cv, "These are the last loaded copies. Reload the Card list to check the addition before adding again.");
+      });
+    }
+    return true;
+  };
+  const close = { text: "Close", value: "close", onclick: () => sheet.dismiss() };
   const openRows = { text: "Open Card list", kind: "primary", value: "open-rows", onclick: event => {
     if (!current(event.currentTarget)) return;
     sheet.close();
@@ -517,16 +541,10 @@ function showUnconfirmedCollectionAdd(ctx, body, attempt, sha256) {
     trigger.disabled = true;
     clear(message).append(loadingBox("Checking the current collection…"));
     try {
-      const data = await api(colPath("/api/collection/rows", cv.space), { wakeHop: false });
-      if (!current()) return;
-      if (data.space !== cv.space || data.inventory_stale || data.editable === false ||
-          !Array.isArray(data.rows) || !data.sha256) throw new Error("The current collection could not be checked. Try again when it is available.");
-      cv.sha256 = data.sha256;
-      colTakeRows(cv, data);
-      if (cv.kind === "rows") drawColRowList(cv);
+      if (!await refreshRows(current)) return;
       const listed = cv.rows.find(row => colKey(row) === colKey(body.row));
       clear(message).append(el("p", { text: `${plural(Number(listed?.quantity || 0), "copy", "copies")} recorded now for this printing and finish.` }));
-      if (data.sha256 !== sha256) {
+      if (cv.sha256 !== sha256) {
         message.append(el("p", { text: "The collection has changed. Review the recorded copies and recent changes before adding again." }));
         sheetActions(sheet, [close, openRows]);
       } else {

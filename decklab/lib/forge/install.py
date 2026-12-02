@@ -280,6 +280,21 @@ def _decision_log(settings):
     return list(names)
 
 
+def _launch_settings(settings):
+    """Validate the run options without preparing an installation."""
+    options = {}
+    for name, option in (("forge_workers", "workers"), ("forge_clock_s", "clock_s")):
+        try:
+            value = int(settings[name])
+        except (TypeError, ValueError):
+            value = 0
+        if value < 1:
+            raise ForgeError(f"config.json's {name} must be a whole number of 1 or more.")
+        options[option] = value
+    options["decision_log"] = _decision_log(settings)
+    return options
+
+
 def _setup(forge_dir=None, remember=True):
     """Everything a run needs to start Forge: paths, version and settings. Raises
     ForgeError (a plain sentence) when Forge or Java can't be found. Wave 3: "performance_mode"
@@ -302,21 +317,13 @@ def _setup(forge_dir=None, remember=True):
     java = find_java(settings.get("forge_java"))
     if java is None:
         raise ForgeError(no_java_problem(settings.get("forge_java")))
-    numbers = {}
-    for name in ("forge_workers", "forge_clock_s"):     # not forge_batch_games, which no longer counts
-        try:
-            numbers[name] = int(settings[name])
-        except (TypeError, ValueError):
-            numbers[name] = 0
-        if numbers[name] < 1:
-            raise ForgeError(f"config.json's {name} must be a whole number of 1 or more.")
+    launch_settings = _launch_settings(settings)
     performance_mode, game_patches = _knobs(settings)
     setup = {
         "forge_dir": forge_dir, "jar": jar, "version": version, "java": str(java),
-        "xmx": settings["forge_xmx"], "clock_s": numbers["forge_clock_s"],
-        "workers": numbers["forge_workers"], "decks_dir": _decks_dir(), "user_dir": _run_user_dir(performance_mode),
+        **launch_settings, "xmx": settings["forge_xmx"],
+        "decks_dir": _decks_dir(), "user_dir": _run_user_dir(performance_mode),
         "performance_mode": performance_mode, "engine_forge": engine_forge(forge_dir, jar),
-        "decision_log": _decision_log(settings),
     }
     if not game_patches:
         setup["game_patches"] = False

@@ -242,7 +242,7 @@ function shopOrderChangeSheet(order, view, title, form, values, options = {}) {
     try {
       const fresh = await api("/api/shopping", {wakeHop: false});
       if (!alive()) return;
-      if (!fresh?.queue_revision || !Array.isArray(fresh.orders)) throw new Error("The current orders are unavailable.");
+      if (fresh?.inventory_stale || !fresh?.queue_revision || !Array.isArray(fresh.orders)) throw new Error("The current orders are unavailable.");
       if (fresh.queue_revision === expect && fresh.orders.some(item => item.id === order.id)) {
         view.stale = false; refreshOnClose = false;
         problem("The order is unchanged. Preview the retained change again before saving.");

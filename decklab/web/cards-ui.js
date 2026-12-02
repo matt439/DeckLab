@@ -216,6 +216,7 @@ function tokenTile(token, opts = {}) {
  * {set, number, finish, set_name, img_small, img, aud, owned, on_the_way, finish_choices} (aud, owned and
  * on_the_way the finish picked's; finish_choices the printing's finishes) (a basic land's "Any printing" is
  * {set: null, number: null, finish: "nonfoil"}, hidden with opts.exact), or null when the sheet is closed.
+ * opts.withCard returns the selected printing's full card details for the editor's viewer.
  * opts.wakeHop can keep an unreachable server from leaving the page. opts.actions adds buttons to
  * the sheet's foot (an editor line's Move and Remove): [{text, value, kind}], resolving with {action: value}. */
 function pickPrinting(name, opts = {}) {
@@ -231,15 +232,41 @@ function pickPrinting(name, opts = {}) {
     if (opts.onOpen) opts.onOpen(sheet);
     const body = el("div", { class: "pp" });
     sheet.body.append(body);
+    const selection = opts.withCard ? el("div", { role: "status" }) : null;
+    if (selection) sheet.body.append(selection);
     sheet.heading.setAttribute("tabindex", "-1");
     sheetActions(sheet, [{ text: "Cancel", onclick: () => sheet.dismiss() },
       ...(opts.actions || []).map(action => ({ text: action.text, kind: action.kind || "", value: action.value,
         onclick: () => { if (here()) { chosen = { action: action.value }; sheet.close(); } } }))]);
-    const pick = (printing, finish) => {
+    const pick = async (printing, finish, cardName) => {
       if (!here()) return;
       const { finishes = [], ...fields } = printing;
       const row = finishes.find(option => option.finish === finish);
-      chosen = { ...fields, ...row, finish, finish_choices: finishes.map(option => option.finish) };
+      const choice = { ...fields, ...row, finish, finish_choices: finishes.map(option => option.finish) };
+      if (selection) {
+        request?.abort();
+        const controller = request = new AbortController();
+        const current = () => here() && request === controller && !controller.signal.aborted;
+        const query = new URLSearchParams({ name: cardName });
+        if (printing.set) { query.set("set", printing.set); query.set("number", printing.number); }
+        clear(selection).append(loadingBox("Getting this printing’s card details…"));
+        try {
+          const { card } = await api(`/api/cards/lookup?${query}`, { signal: controller.signal, wakeHop: false });
+          if (!current()) return;
+          if (card?.name !== cardName) throw new ApiError(0, "The server returned different card details.");
+          const shown = viewerCardQuery(card);
+          if (printing.set && (shown.get("set") !== printing.set || shown.get("number") !== printing.number)) {
+            throw new ApiError(0, "The server returned a different printing.");
+          }
+          choice.card = card;
+        } catch (error) {
+          if (!current()) return;
+          clear(selection).append(loadFailed("This printing’s card details", error, () => pick(printing, finish, cardName)));
+          selection.querySelector("button").focus();
+          return;
+        }
+      }
+      chosen = choice;
       sheet.close();
     };
     const find = () => {
@@ -252,6 +279,7 @@ function pickPrinting(name, opts = {}) {
         const key = /^([a-z0-9]+)\s+#?(\S+)$/i.exec(input.value.trim());
         if (!key) {
           request?.abort();
+          if (selection) clear(selection);
           clear(matches).append(el("p", { class: "note note-warn", text: "Enter a set code and collector number, such as FDN 227." }));
           input.focus();
           return;
@@ -263,6 +291,7 @@ function pickPrinting(name, opts = {}) {
     const load = async (target, exact = null) => {
       if (!here()) return;
       request?.abort();
+      if (selection) clear(selection);
       const controller = request = new AbortController();
       const { signal } = controller;
       const trigger = document.activeElement;
@@ -275,17 +304,18 @@ function pickPrinting(name, opts = {}) {
         const path = `/api/cards/printings?name=${encodeURIComponent(name)}${exact ? "&" + params : ""}`;
         const answer = await api(path, { wakeHop: opts.wakeHop ?? false, signal });
         if (!current()) return;
-        const tiles = printingChoices(answer, name, opts.current, pick);
+        const choose = (printing, finish) => pick(printing, finish, answer?.name || name);
+        const tiles = printingChoices(answer, name, opts.current, choose);
         if (exact && answer.printings.some(row => row.set !== exact.set || row.number.toLowerCase() !== exact.number.toLowerCase())) {
           throw new ApiError(0, "The server returned a different printing.");
         }
         const any = !exact && answer.basic && !opts.exact ? el("div", { class: "actions" },
           el("button", { type: "button", class: "btn", "aria-pressed": String(Boolean(opts.current && !opts.current.set)),
-            onclick: () => pick({ set: null, number: null }, "nonfoil") }, "Any printing")) : null;
+            onclick: () => choose({ set: null, number: null }, "nonfoil") }, "Any printing")) : null;
         add(clear(target), [
           answer.inventory_available === false ? el("p", { class: "note", text: "Collection counts are unavailable." }) : null,
           any,
-          !exact && answer.total > answer.printings.length ? find() : null,
+          !exact ? find() : null,
           tiles.length ? el("div", { class: "pp-grid" }, tiles) : emptyBox("No paper printings found."),
         ]);
         if (document.activeElement === focus || document.activeElement === document.body) {

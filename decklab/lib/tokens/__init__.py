@@ -417,7 +417,7 @@ def gaps(inv, incoming_rows, warnings, space=spaces.HOME):
     all_holds = reserve.holds(inv, space, warnings)
     for deck_id, title, version, sections, link in _holders(warnings, space):
         result = _held_tokens(deck_id, version, sections, inv, incoming_rows,
-                              reserve.held_elsewhere(all_holds, deck_id))
+                              reserve.held_elsewhere(all_holds, deck_id), warnings)
         for need in result["needs"]:
             if need["state"] not in ("none", "incoming"):
                 continue
@@ -451,11 +451,13 @@ def plan_token_cards(space=spaces.HOME, warnings=None):
     return optimise.plan(inv, found, space, warnings, products=product_plans)
 
 
-def _held_tokens(deck_id, version, sections, inv, incoming_rows, held):
-    """cached_deck_tokens, with held only when other decks hold something."""
-    if held:
-        return cached_deck_tokens(deck_id, version, sections, inv, incoming_rows, held)
-    return cached_deck_tokens(deck_id, version, sections, inv, incoming_rows)
+def _held_tokens(deck_id, version, sections, inv, incoming_rows, held, warnings):
+    """Return the known token needs and report any incomplete deck to the whole-space view."""
+    result = cached_deck_tokens(deck_id, version, sections, inv, incoming_rows, held)
+    # The counter estimate checks every nonbasic card in the same list and marks missing index entries.
+    if result["counters"].get("incomplete"):
+        warnings.append(f"{deck_id} has cards the index couldn't identify, so its token needs are incomplete.")
+    return result
 
 
 _STATE_OF = {"exact": "ready", "agrees": "ready", "check": "check", "differs": "differs"}
@@ -472,7 +474,7 @@ def row_uses(inv, incoming_rows, warnings, space=spaces.HOME):
     all_holds = reserve.holds(inv, space, warnings)
     for deck_id, title, version, sections, link in _holders(warnings, space):
         result = _held_tokens(deck_id, version, sections, inv, incoming_rows,
-                              reserve.held_elsewhere(all_holds, deck_id))
+                              reserve.held_elsewhere(all_holds, deck_id), warnings)
         for need in result["needs"]:
             for u in need.get("in_use", []):
                 out[u["row"]].append({"deck": deck_id, "title": title, "link": link, "token": need["name"],

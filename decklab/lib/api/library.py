@@ -126,16 +126,30 @@ def _load_pool(warnings, space=spaces.HOME):
     return p
 
 
-def visible_warnings(p, profile=False):
+def visible_warnings(p, profile=False, *, only=None):
     """The pool p's warnings this request (or profile) may see (E10-S29): one about a deck
     (pool.Pool.warning_decks) only when it may see that deck (guard.sees_deck), and the rest of
     home's pool, about its orders, products and status lines, only when it may see home's
-    records (guard.sees_home_records). Whether it sees the pool at all is the caller's
-    (guard.sees_inventory)."""
+    records (guard.sees_home_records). Outside a deck's collection its warning must not
+    quote the source text. only restricts the projection to a comparison's warnings."""
     sees = guard.deck_reader(profile)
     about = getattr(p, "warning_decks", None) or {}
-    records = getattr(p, "space", spaces.HOME) != spaces.HOME or guard.sees_home_records(profile)
-    return [text for text in p.warnings if (sees(about[text]) if text in about else records)]
+    space = getattr(p, "space", spaces.HOME)
+    records = space != spaces.HOME or guard.sees_home_records(profile)
+    shown = []
+    for text in p.warnings:
+        if only is not None and text not in only:
+            continue
+        if text in about:
+            deck_id = about[text]
+            if not sees(deck_id):
+                continue
+            if not _sees_deck_details(space, profile):
+                text = f"Card counts for {deck_id} need checking."
+        elif not records:
+            continue
+        shown.append(text)
+    return shown
 
 
 def visible_place(where, sees=None, records=None):
@@ -180,9 +194,15 @@ def visible_unresolved(unresolved, sees=None, records=None):
     return out
 
 
-def _deck_read_message(space, error, label=None):
+def _sees_deck_details(space, profile=False):
+    if profile is False:
+        profile = guard.viewer()
+    return permissions.sees_deck(profile, space, script=guard.script())
+
+
+def _deck_read_message(space, error, label=None, *, profile=False):
     """Parser details can include archived text. Keep those within the deck's collection."""
-    if not permissions.sees_deck(guard.viewer(), space, script=guard.script()):
+    if not _sees_deck_details(space, profile):
         return label or "The saved deck text can't be read."
     detail = _public(error)
     return f"{label}: {detail}" if label else detail

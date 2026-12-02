@@ -379,6 +379,17 @@ class ReceiptBoardTests(unittest.TestCase):
           assert(reopened.comps[0].rows.every(row=>!row.ticked));
         """, draw=False)
 
+    def test_a_date_only_draft_resumed_after_midnight_keeps_its_arrival_date(self):
+        self.run_js("""
+          view.dateSelect.value='yesterday'; view.dateSelect.fire('change');
+          clear(main); const next=delivery(); next.today='2026-10-09';
+          const reopened=drawReceipt(next,routeToken);
+          buttonIn(reopened.resume,'Resume your check').click();
+          assert.equal(reopened.dateSelect.value,'other'); assert(!reopened.dateInput.hidden);
+          assert.equal(reopened.dateInput.value,'2026-10-07');
+          assert.equal(rcptRequest(reopened).received_on,'2026-10-07');
+        """)
+
     def test_malformed_local_draft_leaves_the_receipt_available(self):
         self.run_js("""
           const key='decklab.'+rcptDraftKey(view);

@@ -6,7 +6,7 @@ exist in the starting deck, before putting the commander in the command zone.
 import math
 import re
 
-from .cardtext import subtypes, type_words
+from .cardtext import has_all_creature_types, subtypes, type_words
 from .constants import (ABILITY_WORD_RE, BANNED_AS_COMPANION, CARD_TYPES, COMMANDER_SIZE, LAND_TYPES,
                         OFF_BATTLEFIELD_CREATURE_RE, REMINDER_RE, SYMBOL_RE)
 
@@ -18,7 +18,8 @@ _KAHEERA_TYPES = frozenset(("beast", "cat", "dinosaur", "elemental", "nightmare"
 _ACTIVATED_KEYWORD = re.compile(
     r"^(?:(?:equip(?: [\w-]+)?|(?:[\w'-]+ )?[\w'-]*cycling|(?:commander )?ninjutsu|transmute|aura swap|fortify|"
     r"transfigure|reinforce|unearth|level up|scavenge|outlast|crew|embalm|eternalize|encore|reconfigure|"
-    r"craft with .+?|saddle) (?:\{|\d)|station$|forecast\s*[—–-])", re.IGNORECASE)
+    r"craft with .+?|saddle) (?:\{|\d)|equip(?: [\w-]+)?\s*[—–-]\s*\S|station$|forecast\s*[—–-])",
+    re.IGNORECASE)
 _ACTIVATED_KEYWORDS = frozenset(("aura swap", "craft", "crew", "cycling", "embalm", "encore", "equip", "eternalize",
                                  "forecast", "fortify", "level up", "ninjutsu", "outlast", "reconfigure", "reinforce",
                                  "saddle", "scavenge", "station", "transfigure", "transmute", "unearth"))
@@ -79,15 +80,10 @@ def _kaheera(card):
     text = _characteristic(card, "oracle_text")
     if not isinstance(text, str):
         return None
-    clean = REMINDER_RE.sub("", text).casefold()
-    abilities = [line.strip().rstrip(".").strip() for line in clean.splitlines()]
-    if any({"changeling"} & set(line.split(", ")) for line in abilities):
-        return True
-    names = (card.get("name", "").casefold(), "this card")
-    if any(f"{name} is every creature type" in abilities for name in names):
+    if has_all_creature_types(card.get("name", ""), text):
         return True
     line = _characteristic(card, "type_line")
-    special = OFF_BATTLEFIELD_CREATURE_RE.search(clean)
+    special = OFF_BATTLEFIELD_CREATURE_RE.search(REMINDER_RE.sub("", text).casefold())
     if special and "insect creature" not in special[0]:
         return None    # The type granted by the characteristic-defining ability is not modeled.
     return any(value.casefold() in _KAHEERA_TYPES for value in subtypes(line))
@@ -109,8 +105,9 @@ def _has_activated_ability(card):
     clean = _QUOTED_TEXT.sub("", REMINDER_RE.sub("", text))
     unclear = False
     for paragraph in clean.splitlines():
-        ability = ABILITY_WORD_RE.sub("", paragraph.strip())
-        if _ACTIVATED_KEYWORD.match(ability):
+        paragraph = paragraph.strip()
+        ability = ABILITY_WORD_RE.sub("", paragraph)
+        if _ACTIVATED_KEYWORD.match(paragraph) or (ability != paragraph and _ACTIVATED_KEYWORD.match(ability)):
             return True
         cost, colon, _ = ability.partition(":")
         if colon:

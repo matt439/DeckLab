@@ -78,6 +78,16 @@ def front_text(card):
     return card["oracle_text"]
 
 
+def has_all_creature_types(name, text):
+    """A characteristic-defining ability on this card, including changeling."""
+    statements = {f"{name.casefold()} is every creature type", "this card is every creature type"}
+    for line in REMINDER_RE.sub("", text).casefold().splitlines():
+        ability = line.strip().removesuffix(".").rstrip()
+        if ability in statements or any(word.strip() == "changeling" for word in ability.split(",")):
+            return True
+    return False
+
+
 def land_face(card):
     """The land face of a spell // land modal card, else None."""
     if card["layout"] != "modal_dfc" or is_land(card):

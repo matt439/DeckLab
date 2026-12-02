@@ -306,7 +306,8 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
     def run_js(self, scenario):
         panes.EditorPanesUiTests.run_js(self, r'''
           const requests=[],writes=[];
-          const estimate=(opponents,extra={})=>({against:'gauntlet',opponents,available:opponents>0,...extra});
+          const estimate=(opponents,extra={})=>({against:'gauntlet',opponents,available:opponents>0,
+            sample:opponents>0?'sample:0123456789ab':null,...extra});
           let read=async()=>estimate(2), launch=async()=>({test:{test:'a'.repeat(64)}});
           api=async path=>{
             if(!path.startsWith('/api/variant/estimate?'))return {};
@@ -359,7 +360,7 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
     def test_unavailable_standard_opponents_never_start_another_workflow(self):
         self.run_js(r'''
           for(const reply of [estimate(0,{problem:'Build the outside catalogue first.'}),
-              {available:true,opponents:3,against:'field'}]) {
+              {available:true,opponents:3,against:'field'}, estimate(3,{sample:null})]) {
             read=async()=>reply;
             const {ed,draft,dialog,start}=openTest();await drain();
             assert(dialog.textContent.includes(reply.problem || 'did not confirm'));
@@ -367,7 +368,7 @@ class VariantStandardSampleSheetTests(unittest.TestCase):
             assert.equal(editor,ed);assert.equal(JSON.stringify(draftBody()),draft);
             button(dialog,'Cancel').click();
           }
-          same(requests.map(r=>r[2]),['gauntlet','gauntlet']);same(writes,[]);
+          same(requests.map(r=>r[2]),['gauntlet','gauntlet','gauntlet']);same(writes,[]);
         ''')
 
     def test_policy_changes_while_the_estimate_is_loading_and_while_ready(self):

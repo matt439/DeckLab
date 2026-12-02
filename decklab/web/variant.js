@@ -1023,7 +1023,7 @@ function vtOpenTestSheet() {
       const answer = await api(`/api/variant/estimate?id=${encodeURIComponent(ed.id)}&version=${ed.version}&against=${VT_POPULAR}`);
       if (!current()) return;
       if (answer?.against !== VT_POPULAR || !Number.isSafeInteger(answer.opponents) || answer.opponents < 0
-          || (answer.sample != null && !/^sample:[a-f0-9]{12}$/.test(answer.sample))) {
+          || ((answer.available || answer.sample != null) && !/^sample:[a-f0-9]{12}$/.test(answer.sample || ""))) {
         throw new Error("The PC did not confirm the standard outside opponents.");
       }
       estimate = answer;
@@ -1061,7 +1061,7 @@ function vtOpenTestSheet() {
     try {
       const selected = estimate;
       const answer = await apiWrite("/api/variant/run", { id: ed.id, version: ed.version, list: proposal,
-        against: VT_POPULAR, expected_card_sha: baseline, ...(selected.sample ? { expected_sample: selected.sample } : {}),
+        against: VT_POPULAR, expected_card_sha: baseline, expected_sample: selected.sample,
         mode: mode || selected.default || (kind === "commander" ? "quick" : "ahead") });
       const id = answer?.test?.test;
       if (!/^[a-f0-9]{64}$/.test(id || "")) throw new ApiError(0, "Missing test receipt.");

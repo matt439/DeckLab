@@ -50,7 +50,7 @@ from urllib.parse import quote
 
 from decklab.lib import jobs, permissions
 from decklab.lib.gauntlet import is_gauntlet_id, trial_excluded, without
-from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample, is_standard_sample
+from decklab.lib.gauntlet.sample import NOT_SAVED, STANDARD, is_own_sample, is_standard_sample, review_id
 
 from . import common, field_page, forge_runs, gauntlet_before, guard
 from .common import MAX_BODY, MAX_EDIT_BODY, ApiError, _keys, _parse_body, _public, _SHA_RE
@@ -463,7 +463,8 @@ def _answer(forge, g, entry, choices, seen, summary=None, commanders=()):
     try:
         cat = g.catalogue(fmt)
         # A run's whole sample (a trial's run plays it without its precon): this deck's own exclusion.
-        chosen = without(_full(job) if playing else _draw(g, fmt, choices, save=False, cat=cat, own=commanders), exclude)
+        full = _full(job) if playing else _draw(g, fmt, choices, save=False, cat=cat, own=commanders)
+        chosen = without(full, exclude)
         standard = without(_standard(g, fmt, cat, chosen, choices, playing), exclude)
     except forge.ForgeError:
         return out                      # no catalogue yet: the page shows build_command (to an admin)
@@ -472,7 +473,8 @@ def _answer(forge, g, entry, choices, seen, summary=None, commanders=()):
     out["catalogue"] = _catalogue_json(cat)
     out["options"]["same_commander"] = _same_count(fmt, cat, commanders, exclude)
     # saved: the sample comes back by its id (the page's address keeps only such a one).
-    out["sample"] = {"id": chosen["id"], "size": chosen.get("size"), "filters": chosen.get("filters"),
+    out["sample"] = {"id": chosen["id"], "review_id": review_id(full, exclude),
+                     "size": chosen.get("size"), "filters": chosen.get("filters"),
                      "decks": len(chosen.get("decks") or []), "all": bool(chosen.get("all")),
                      "commander": list(chosen.get("commander") or []) or None,
                      "saved": bool(choices["sample"]) or job is not None or _is_saved(g, chosen["id"])}
@@ -709,7 +711,7 @@ def _visible_first(data, profile):
 
 
 def expected_sample(data):
-    """An optional reviewed standard sample ID. Older callers can start without one."""
+    """The optional draw receipt, including the trial's own precon exclusion when applicable."""
     if "expected_sample" not in data:
         return None
     value = data["expected_sample"]
@@ -748,15 +750,15 @@ def run_gauntlet(body, *, resume_saved=False):
     state = forge.status()
     if not state.get("ready"):
         raise ApiError(503, state.get("problem") or "Forge isn't ready to play games on the PC.")
+    exclude = trial_excluded(summary)
     try:
         if reviewed_sample is not None:
             reviewed = _draw(g, fmt, choices, save=False, cat=cat, own=_commanders(sections))
-            if reviewed["id"] != reviewed_sample:
+            if review_id(reviewed, exclude) != reviewed_sample:
                 raise ApiError(409, SAMPLE_CHANGED)
         drawn = _draw(g, fmt, choices, save=True, cat=cat, own=_commanders(sections))
         if resume_saved and not is_standard_sample(drawn):
             raise ApiError(409, "This custom opponent run is archived.")
-        exclude = trial_excluded(summary)
         chosen = without(drawn, exclude)
         if not chosen.get("decks"):
             raise ApiError(400, NO_DECKS)

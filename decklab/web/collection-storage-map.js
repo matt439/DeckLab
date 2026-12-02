@@ -279,6 +279,7 @@ function storageMapContents(rows) {
     placeholder: "Card name, printing or location", oninput: event => draw(event.currentTarget.value) }) : null;
   const entries = rows.map(row => ({
     words: tokFold([row.name, storageMapRowPrinting(row), row.location].filter(Boolean).join(" ")),
+    labels: [row.name, row.location].filter(Boolean).map(tokFold),
     set: tokFold(row.set),
     numbers: [row.collector_number, row.token?.back_collector_number].filter(Boolean).map(tokFold),
     finish: row.finish,
@@ -286,17 +287,25 @@ function storageMapContents(rows) {
   }));
   function draw(query = "") {
     const text = tokFold(query);
-    const words = text.split(/\s+/).filter(Boolean);
     const [, set, hash, number, tail] = /^([a-z0-9]+)(?:\s*(#)\s*|\s+)(\S+)(?:\s+(.+))?$/.exec(text) || [];
     const printing = set && entries.some(entry => entry.set === set &&
       (hash || /^\d/.test(number) || entry.numbers.includes(number)));
-    const qualifiers = tail?.split(/\s+/).filter(word => word !== "·") || [];
-    const matching = entries.filter(entry => printing
-      ? entry.set === set && entry.numbers.includes(number) && qualifiers.every(word => {
+    const terms = (printing ? tail || "" : text).split(/\s+/).filter(word => word && word !== "·");
+    const matching = entries.filter(entry => {
+      if (printing && (entry.set !== set || !entry.numbers.includes(number))) return false;
+      // A finish can also be part of a name or location, as in "Etched Champion foil".
+      let qualifiers = terms;
+      if (!printing && terms.length > 1) {
+        if (entry.labels.some(label => label.includes(text))) return true;
+        let remaining = ` ${text} `;
+        for (const label of entry.labels) remaining = remaining.replace(` ${label} `, " ");
+        qualifiers = remaining.trim().split(/\s+/).filter(word => word && word !== "·");
+      }
+      return qualifiers.every(word => {
         const finish = word.replace("-", "");
         return Object.hasOwn(COL_FINISH_WORDS, finish) ? entry.finish === finish : entry.words.includes(word);
-      })
-      : words.every(word => entry.words.includes(word)));
+      });
+    });
     clear(list).append(...matching.map(entry => entry.line));
     list.hidden = !matching.length;
     empty.textContent = matching.length ? "" : rows.length ? "No cards match that search." : "No cards are expected here.";

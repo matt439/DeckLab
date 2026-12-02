@@ -511,6 +511,20 @@ class WithIndexTests(TokensApiTestCase):
         self.assertTrue(missing[0]["image"].startswith("/img/"))
         self.assertNotIn(tokens.NAMES_UNCHECKED, view["info"])
 
+    def test_unrecognized_deck_card_leaves_token_uses_and_needs_incomplete(self):
+        known = "1 Hornet Queen\n1 Gisa, the Hellraiser\n"
+        self.write("decks/casual/queen.md", deck_md("Queen Deck", deck=known + "1 Hornett Queen\n"))
+        partial = self.view()
+        self.assertFalse(partial["uses_complete"])
+        self.assertFalse(partial["needs_complete"])
+        self.assertTrue(next(row for row in partial["rows"] if row["front"] == "Insect")["uses"])
+        self.assertIn("Zombie Rogue", [need["name"] for need in partial["missing"]])
+
+        self.write("decks/casual/queen.md", deck_md("Queen Deck", deck=known))
+        complete = self.view()
+        self.assertTrue(complete["uses_complete"])
+        self.assertTrue(complete["needs_complete"])
+
     def test_a_row_too_few_built_decks_can_share_is_named(self):
         self.assertEqual(self.row("Insect")["shared"], [])                 # Queen Deck is only being built
         self.write("decks/casual/queen.md", deck_md("Queen Deck", status="built"))

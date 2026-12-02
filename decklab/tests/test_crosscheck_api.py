@@ -207,7 +207,7 @@ Deck
             opened = page.check_view(BASE, opponent=OTHER, test=saved["id"])
         for answer in (listed, opened):
             self.assertEqual(answer["result"]["decks"]["baseline"]["version"], "owned")
-            self.assertFalse(answer["result"]["current"])
+            self.assertIs(answer["result"]["current"], False)
             self.assertTrue(all(row["version"] == "target" for row in answer["choices"]))
 
     def test_hidden_decks_are_missing_before_readiness_and_simulation_permissions(self):
@@ -279,13 +279,27 @@ Deck
         with page.inventory.pinned(snapshot), self.as_():
             shown = page.check_view(BASE, opponent=OTHER)
             self.assertEqual(shown["result"]["id"], saved["id"])
-            self.assertFalse(shown["result"]["current"])
+            self.assertIsNone(shown["result"]["current"])
             self.assertFalse(shown["may_start"])
             self.assertIn("saved", shown["why_not"])
             reads = self.core.status_reads
             self.assertEqual(self.error("matt", page.run_check, request).status, 503)
             self.assertEqual(self.core.status_reads, reads)
         self.assertFalse(self.runner.active())
+
+    def test_unreadable_opponent_keeps_the_receipt_with_unknown_list_freshness(self):
+        saved = self.saved()
+        original = page._entry
+
+        def read(deck_id, version):
+            if deck_id == OTHER:
+                raise api.ApiError(500, "The deck cannot be read.")
+            return original(deck_id, version)
+
+        with mock.patch.object(page, "_entry", side_effect=read), self.as_():
+            shown = page.check_view(BASE, test=saved["id"])
+        self.assertEqual(shown["result"]["id"], saved["id"])
+        self.assertIsNone(shown["result"]["current"])
 
     def test_hidden_deck_bookmark_is_refused_before_a_history_failure(self):
         with mock.patch.object(guard, "public_deck_spaces", return_value=frozenset({"user2"})):

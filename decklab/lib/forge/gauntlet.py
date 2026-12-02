@@ -88,9 +88,9 @@ def _choose(decks, size, **filters):
     return sample.choose(decks, size, **filters)
 
 
-def _sample_id(catalogue_sha, filters, size, seed, **every):
+def _sample_id(catalogue_sha, filters, size, seed, **options):
     from decklab.lib.gauntlet import sample
-    return sample.sample_id(catalogue_sha, filters, size, seed, **every)      # every= or commander=
+    return sample.sample_id(catalogue_sha, filters, size, seed, **options)
 
 
 def _save_sample(fmt, found):
@@ -235,11 +235,10 @@ def draw(fmt, size=None, colours=None, styles=None, tiers=None, seed="", save=Tr
     else:
         size = int(size) if size else _default_size(fmt)
         chosen = _choose(cat.get("decks") or [], size, seed=seed or "", **chosen_filters)
-    sid = _sample_id(cat.get("sha"), chosen_filters, size, seed or "", **({"every": True} if every else {}))
+    fingerprints = {d["id"]: d.get("card_sha") for d in chosen}
+    sid = _sample_id(cat.get("sha"), chosen_filters, size, seed or "", every=every, opponents=fingerprints)
     found = {"id": sid, "format": fmt, "catalogue_sha": cat.get("sha"), "filters": chosen_filters, "size": size,
-             "seed": seed or "",
-             "decks": [d["id"] for d in chosen],
-             "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
+             "seed": seed or "", "decks": list(fingerprints), "opponent_card_shas": fingerprints}
     if every:
         found["all"] = True
     if save:
@@ -262,10 +261,11 @@ def same_commander(fmt, commanders, save=True, cat=None):
     cat = cat if cat is not None else catalogue(fmt)
     chosen, key = _same_commander(cat.get("decks") or [], names)
     chosen_filters = {"colours": None, "styles": None, "tiers": None}
-    found = {"id": _sample_id(cat.get("sha"), chosen_filters, len(chosen), "", commander=key), "format": fmt,
+    fingerprints = {d["id"]: d.get("card_sha") for d in chosen}
+    sid = _sample_id(cat.get("sha"), chosen_filters, len(chosen), "", commander=key, opponents=fingerprints)
+    found = {"id": sid, "format": fmt,
              "catalogue_sha": cat.get("sha"), "filters": chosen_filters, "size": len(chosen), "seed": "",
-             "decks": [d["id"] for d in chosen], "commander": names,
-             "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
+             "decks": list(fingerprints), "commander": names, "opponent_card_shas": fingerprints}
     if save and chosen:
         _save_sample(fmt, found)
     return found
@@ -492,7 +492,8 @@ def view(deck_entry, chosen, keep=None, cat=None, exclude_ids=()):
     missing, members = _members(deck_entry, chosen, keep, cat)
     notes = []
     if missing:
-        notes.append(f"{len(missing)} of the sample's original lists aren't available in the catalogue now.")
+        notes.append(f"{len(missing)} of the sample's original lists could not be verified in the current catalogue. "
+                     "Open Earlier outside tests to see the matchups recorded by a saved run.")
     if chosen.get("catalogue_sha") != cat.get("sha"):
         notes.append("The catalogue was rebuilt after this sample was drawn.")
     rows = [row for _, row in members]
@@ -516,15 +517,29 @@ def _unmirrored(deck_entry, pairs):
     return [(deck, e) for deck, e in pairs if not (sha and e.get("card_sha") == sha)]
 
 
+def _sample_pairs(chosen, cat):
+    """Verify original membership before reading games by a current catalogue entry's key."""
+    ids = chosen.get("decks") or []
+    if cat.get("sha") and chosen.get("catalogue_sha") == cat["sha"]:
+        return _picked(cat, ids)
+    fingerprints = chosen.get("opponent_card_shas")
+    if not isinstance(fingerprints, dict):
+        return [], list(ids)
+    pairs, missing = _picked(cat, ids)
+    verified = []
+    for deck, entry in pairs:
+        if _matches_sample(deck, fingerprints):
+            verified.append((deck, entry))
+        else:
+            missing.append(deck["id"])
+    return verified, missing
+
+
 def _members(deck_entry, chosen, keep, cat):
     """([sample ids not playable in cat], [(catalogue entry, field._rows row)] in the sample's order),
     without a sample deck whose list is deck_entry's own (the same card_sha: a mirror, as
     field._opponents leaves out of a run)."""
-    pairs, missing = _picked(cat, chosen.get("decks") or [])
-    fingerprints = chosen.get("opponent_card_shas")
-    if chosen.get("catalogue_sha") != cat.get("sha") and isinstance(fingerprints, dict):
-        missing.extend(deck["id"] for deck, _ in pairs if not _matches_sample(deck, fingerprints))
-        pairs = [(deck, entry) for deck, entry in pairs if _matches_sample(deck, fingerprints)]
+    pairs, missing = _sample_pairs(chosen, cat)
     pairs = _unmirrored(deck_entry, pairs)
     rows = field._rows(deck_entry, [e for _, e in pairs], results_dir(), keep)
     # A run can save between reads of the same result. Attribute the same snapshot to every entry.
@@ -580,7 +595,7 @@ def stamps(deck_entry, chosen, cat, space="home"):
     (matchup key, (mtime_ns, size) or None) per playable sample opponent, in the sample's order,
     the keys field._pair_state reads (today's engine's: call it inside engine.held()), then
     ("notes", ...) of the list's run notes in the space. The same stamps mean the same view."""
-    pairs = _unmirrored(deck_entry, _picked(cat, chosen.get("decks") or [])[0])
+    pairs = _unmirrored(deck_entry, _sample_pairs(chosen, cat)[0])
     folder = results_dir()
     out = []
     for _, opponent in pairs:
@@ -710,7 +725,7 @@ def older(deck_entry, chosen, keep=None, cat=None, today_keys=(), space="home", 
     so left out too (None once every one is)."""
     _check(deck_entry, chosen)
     cat = cat if cat is not None else catalogue(chosen["format"])
-    pairs = _unmirrored(deck_entry, _picked(cat, chosen.get("decks") or [])[0])     # view's "of"
+    pairs = _unmirrored(deck_entry, _sample_pairs(chosen, cat)[0])     # view's "of"
     by_id = {deck["id"]: (deck, e) for deck, e in pairs}
     skip, replaced = set(today_keys or ()), set(played or ())
     by_id = {i: pair for i, pair in by_id.items() if i not in replaced}

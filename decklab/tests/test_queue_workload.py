@@ -176,7 +176,7 @@ class SerializationTests(unittest.TestCase):
         run = types.SimpleNamespace(by="User2", games=200, sides=[{"card_sha": "a"}, {"card_sha": "b"}],
                                     sample={"id": "sample"}, budget="quick", started=None)
         job = types.SimpleNamespace(key="matchup:key", fn=run)
-        seen = types.SimpleNamespace(can_stop=lambda _: False)
+        seen = types.SimpleNamespace(stop_controls=lambda job: {"may_stop": False})
         serializers = [lambda: forge_runs._job_json(job, snap, False),
                        lambda: forge_runs._pair_json(job, snap, "pair"),
                        lambda: gauntlet_page._progress(job, snap, seen),

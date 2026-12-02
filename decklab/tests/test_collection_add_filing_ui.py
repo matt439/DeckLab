@@ -207,6 +207,29 @@ class CollectionAddFilingUiTests(unittest.TestCase):
           retry.fire('click');await flush();assert.equal(calls.length,2);
         ''')
 
+    def test_dismissing_an_unchecked_addition_keeps_visible_rows_until_the_refresh_finishes(self):
+        self.run_js(r'''
+          for(const offline of [false,true]){
+            const {cv,ctx}=await openAdd();
+            apiWrite=async()=>{throw new ApiError(0,'Reply lost');};
+            await saveCollectionSheet(ctx);
+            let finish;
+            api=path=>{assert.equal(path,'/api/collection/rows');return new Promise((resolve,reject)=>{
+              finish=()=>offline ? reject(new ApiError(0,'Offline')) :
+                resolve({space:'home',sha256:'s2',rows:[{...original,quantity:6}]});
+            });};
+            if(offline)ctx.sheet.dismiss();else button(ctx.sheet.foot,'Close').click();
+            await flush();assert(ctx.sheet.closed);assert.equal(cv.rows[0].quantity,4);
+            cv.search='Elves';drawColRowList(cv);assert(!cv.count.hidden);
+            finish();await flush();
+            assert.equal(cv.rows[0].quantity,offline?4:6);assert.equal(cv.sha256,offline?'s1':'s2');
+            assert(!cv.count.hidden);assert.equal(cv.search,'Elves');
+            if(offline)assert(cv.message.textContent.includes('last loaded copies'));
+            api=async()=>({name:original.name,printings:[]});
+            colEditSelected(cv,colKey(original));await flush();assert(openDialog());colCloseSheets();
+          }
+        ''')
+
     def test_unknown_and_legacy_responses_preserve_success_without_guessing_storage(self):
         self.run_js(r'''
           for(const mode of ['unknown','legacy']){

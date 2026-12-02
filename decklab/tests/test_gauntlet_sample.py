@@ -157,7 +157,8 @@ class StandardTests(unittest.TestCase):
         self.assertEqual((found["format"], found["size"], found["seed"], found["catalogue_sha"]),
                          ("commander", 20, "", "5" * 64))
         self.assertEqual(found["filters"], {"colours": None, "styles": None, "tiers": ["core", "upgraded"]})
-        self.assertEqual(found["id"], sample.sample_id("5" * 64, found["filters"], 20, ""))
+        self.assertEqual(found["id"], sample.sample_id("5" * 64, found["filters"], 20, "",
+                                                      opponents=found["opponent_card_shas"]))
         self.assertEqual(found["id"], sample.standard_sample(standard_catalogue(), "commander")["id"])     # stable
         by_id = {d["id"]: d for d in standard_catalogue()["decks"]}
         self.assertTrue(all(by_id[i]["tier"] in ("core", "upgraded") and by_id[i]["playable"] for i in found["decks"]))
@@ -218,6 +219,30 @@ class SampleFileTests(unittest.TestCase):
         self.assertNotIn(":", path.name)
         self.assertEqual(sample.load_sample(made["id"]), made)
         self.assertEqual(list(path.parent.iterdir()), [path])       # no temporary file left behind
+
+    def test_rank_only_rebuild_preserves_saved_draws_and_their_legacy_bookmark(self):
+        from decklab.lib.forge import gauntlet as forge_gauntlet
+        from decklab.lib.gauntlet.catalogue import catalogue_sha
+
+        rows = [dict(entry(str(i), "W", rank=i), card_sha=f"{i:064x}") for i in range(21)]
+        cat = {"sha": catalogue_sha(rows), "decks": rows}
+        before = forge_gauntlet.standard("commander", save=True, cat=cat)
+        legacy = dict(before, id=sample.sample_id(cat["sha"], before["filters"], 20, ""))
+        del legacy["opponent_card_shas"]
+        sample.save_sample("commander", legacy)
+
+        rows[0]["source"]["rank"] = 22
+        self.assertEqual(catalogue_sha(rows), cat["sha"])
+        after = forge_gauntlet.standard("commander", save=True, cat=cat)
+        self.assertEqual(set(before["decks"]) - set(after["decks"]), {rows[0]["id"]})
+        self.assertEqual(set(after["decks"]) - set(before["decks"]), {rows[-1]["id"]})
+        self.assertEqual(len({before["id"], after["id"], legacy["id"]}), 3)
+        for drawn in (before, after, legacy):
+            self.assertEqual(forge_gauntlet.sample(drawn["id"]), drawn)
+        rows[-1]["card_sha"] = "f" * 64
+        changed = forge_gauntlet.standard("commander", cat=cat)
+        self.assertEqual(after["decks"], changed["decks"])
+        self.assertNotEqual(after["id"], changed["id"])
 
     def test_load_answers_none(self):
         self.assertIsNone(sample.load_sample("sample:000000000000"))

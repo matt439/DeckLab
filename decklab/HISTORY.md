@@ -1,5 +1,15 @@
 # Deck Lab: history
 
+## Branch review fixes (2026-12-03)
+
+A public deck reader gets a general warning when archived deck text cannot be read. The owning collection can still see the diagnostic. Draft recovery checks that the signed-in account matches the account that opened Help, and History can replace an unreadable device draft after the collector confirms.
+
+Receipt drafts keep the arrival date originally selected. An interrupted order edit needs a fresh order read before Deck Lab confirms its outcome. Box-review links follow deck renames, and a box correction checks for conflicting printing records during preview. Card search labels estimated availability, and the editor loads the selected printing’s rules and artwork together.
+
+New Forge benchmark and paired-test samples identify the opponents and exact lists reviewed before starting. After a catalogue rebuild, historical results count only opponents whose original lists can be verified. Commander mana-source checks use the commander's chosen colour, and casual deck analysis keeps confirmed rule failures visible when another card is unrecognised.
+
+The four guarded Windows fixture shards passed 13,303 tests and skipped 1,143. Eleven strict-console Chromium suites passed on the same application source using disposable fixtures.
+
 ## Review exports, printing and older records (2026-12-03)
 
 **Export & print** keeps the latest copy request and closes with its deck view. It keeps success and recovery messages alongside the controls. If the clipboard is unavailable, the selected fallback keeps the requested categories and printing marks. Failed downloads clean up temporary resources and leave the sheet available to try again.

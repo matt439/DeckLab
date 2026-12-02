@@ -72,7 +72,7 @@ class CommanderRulebreakerTests(unittest.TestCase):
         library = [card("Changeling card", "Creature — Shapeshifter", "R",
                         text="Flying, changeling (This card is every creature type.)"),
                    card("Mistform Ultimus", "Legendary Creature — Illusion", "U",
-                        text="Mistform Ultimus is every creature type."),
+                        text="Mistform Ultimus is every creature type (even if this card isn't on the battlefield)."),
                    card("Changeling granter", "Creature — Wizard", "B", text="Other creatures you control have changeling.")]
         self.assertEqual(commander_permissions([leader], library, {"W"}),
                          (False, {"Changeling card", "Mistform Ultimus"}, []))

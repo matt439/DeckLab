@@ -132,6 +132,27 @@ class BoxRepairApiTests(BoxRepairCase):
         self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
         self.assertEqual(printings.printings(self.parsed()), [])
 
+    def test_preview_identifies_a_stale_printing_that_blocks_the_correction(self):
+        deck = self.parsed()
+        elf = printings.PrintingLine(1, ELF, "fdn", "227")
+        stale = printings.PrintingLine(1, MYSTIC, "m14", "169")
+        printings.set_printings(deck, [elf, stale])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        error = self.refused_repair(400, body)
+        self.assertIn("M14 169", error.message)
+        self.assertIn("Review Printings in box", error.message)
+        self.assertEqual(printings.printings(self.parsed()), [elf, stale])
+        self.assertEqual(self.held()[ELF], 4)
+
+        printings.set_printings(deck, [elf])
+        self.write_parsed(deck)
+        body = self.found(self.payload(), "Deck", ELF, 3)
+        preview = self.repair(body)
+        saved = self.repair(body, confirm=True, result_sha256=preview["result_sha256"])
+        self.assertTrue(saved["saved"])
+        self.assertEqual(self.held()[ELF], 3)
+
     def test_missing_stand_in_marker_is_dropped_from_the_installed_recipe(self):
         deck = self.parsed()
         assembled.install(deck, "target", deck.target)

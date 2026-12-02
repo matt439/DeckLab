@@ -194,6 +194,23 @@ class PodApiTests(PermissionTestCase):
             error = self.error("matt", forge_pods.plan_pods, body(decks=seats()))
             self.assertEqual((error.status, error.message), (503, "Check Forge setup."))
 
+    def test_invalid_launch_settings_are_reported_before_starting_a_reviewed_pod(self):
+        key = self.plan()["key"]
+        with mock.patch.object(self.pods, "engine_identity", real_pods.engine_identity), \
+                mock.patch.object(real_pods.install, "_setup") as setup:
+            for name, value in (("forge_workers", 0), ("forge_clock_s", "invalid"), ("forge_decision_log", 7)):
+                settings = {"forge_workers": 1, "forge_clock_s": 120, name: value}
+                with self.subTest(setting=name), mock.patch.object(real_pods.common, "_settings", return_value=settings):
+                    readiness = self.call("matt", forge_pods.pods_view)["forge"]
+                    self.assertFalse(readiness["ready"])
+                    self.assertIn(name, readiness["problem"])
+                    review = self.error("matt", forge_pods.plan_pods, body(decks=seats()))
+                    start = self.error("matt", forge_pods.run_pods, body("matt", decks=seats(), expected_key=key))
+                    for error in (review, start):
+                        self.assertEqual((error.status, error.message), (503, readiness["problem"]))
+            setup.assert_not_called()
+        run_recovery.submit.assert_not_called()
+
     def test_checkpoint_captured_before_completion_cannot_produce_old_terminal_reply(self):
         self.pods.gate.clear()
         key = self.start()["key"]

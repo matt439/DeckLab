@@ -151,9 +151,7 @@ def _suggest(deck_id, deck, source, wanted=None):
         rows = [r for r in rows if r["name"] == exact]
         if not rows:
             raise ApiError(400, f"{str(wanted)[:100]} isn't missing from the list")
-    spares = [(name, spare, candidate) for name, spare in free.items()
-              if spare > 0 and (candidate := card_of(name)) is not None
-              and (kind != "commander" or candidate.get("commander_legality") != "banned")]
+    spares = _replacement_spares(free, kind)
     out = []
     for row in rows:
         missing_card = card_of(row["name"])

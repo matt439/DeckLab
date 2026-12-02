@@ -536,17 +536,19 @@ function showRevisionEditor(params, token) {
       }
       history.replaceState(history.state, "", editHref(id, version));
       clear($("#main"));
-      startEditor({mode: "edit", view: data.current, version, restoreDraft: false});
+      // This replacement covers exactly the local draft the reader just reviewed, even if it cannot be restored.
+      startEditor({mode: "edit", view: data.current, version, restoreDraft: false, deviceDrafts: new Map([[key, expected]])});
       editor.lists = copyList(data.sections);
       syncSections();
       editor.dirty = isDirty();
       recordHistory(editor);
       drawEditor();
-      saveDraft(editor);
+      const stored = saveDraft(editor);
       scheduleCheck(0);
-      toast("Historical list opened as a draft. Review the changes before saving.");
+      toast(stored ? "Historical list opened as a draft. Review the changes before saving."
+        : "The historical list is open, but this browser couldn't keep it. Save the deck before leaving.");
     };
-    if (expected) {
+    if (expected !== null) {
       add($("#main"), [crumb(`#/history?id=${encodeURIComponent(id)}&v=${version}`, "History"),
         el("h1", { text: "You already have a draft" }),
         el("p", { text: "Opening this revision replaces the unsaved draft for this list on this device." }),

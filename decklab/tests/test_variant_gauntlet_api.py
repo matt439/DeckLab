@@ -232,7 +232,11 @@ class RunTests(GauntletApiCase):
     def test_a_trial_leaves_its_own_precon_out(self):
         with mock.patch("decklab.lib.gauntlet.trial_excluded", lambda summary: ("gauntlet:forge/duels/red-burn",)):
             estimate = api.variant_estimate(GREEN_ID, "target", "gauntlet")
-            test = self.start_popular()["test"]["test"]
+            request = dict(profile="matt", id=GREEN_ID, version="target", list=editor_list(SWAPPED), against="gauntlet")
+            self.assertApiError(409, api.run_variant, body(**request, expected_sample=SAMPLE["id"]))
+            self.assertNotEqual(estimate["sample"], SAMPLE["id"])
+            self.assertEqual((self.saved, self.calls), ([], []))
+            test = api.run_variant(body(**request, expected_sample=estimate["sample"]))["test"]["test"]
             done = self.wait_done(test)
         self.assertEqual(estimate["opponents"], 1)
         self.assertEqual(self.calls[-1]["field_options"]["exclude_ids"], ("gauntlet:forge/duels/red-burn",))

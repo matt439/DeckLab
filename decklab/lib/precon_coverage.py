@@ -11,12 +11,13 @@ the display commander (the box's window card) doesn't.
 Ranking every precon needs every precon's list, and fetching MTGJSON's deck
 files one by one would be about 1,800 requests (and 0.2-0.7 MB each). So the
 lists are kept here in a compact index, INDEX in precons' cache folder
-(gitignored), with only each deck's card names and counts:
+(gitignored), with each deck's card counts and the published lines needed to recheck its printings:
 
-    {"version": 1, "archive_at": <when the archive was last read>,
+    {"version": 2, "archive_at": <when the archive was last read>,
      "failed_at": {<file>: <last failed individual read>},
      "decks": {<file>: {"at": <when read>, "cards": [[name, count], ...], "total": cards,
-                       "list_complete": <whether every deck line could be read>}}}
+                       "lines": [<LINE_FIELDS in order>, ...], "source_complete": <readable>,
+                       "checked_build": <card index build>, "list_complete": <editor-valid>}}}
 
 It's filled from MTGJSON's AllDeckFiles archive (ARCHIVE_URL, one download of
 about 150 MB, streamed and never saved), read again after ARCHIVE_TTL. A
@@ -52,7 +53,8 @@ from datetime import date, timedelta
 from decklab.lib import cards, config, decks, precons
 
 INDEX = "coverage.json"
-VERSION = 1
+VERSION = 2
+LINE_FIELDS = ("section", "name", "count", "set", "number", "finish", "full_art")
 ARCHIVE_URL = "https://mtgjson.com/api/v5/AllDeckFiles.tar.xz"
 ARCHIVE_TTL = 30 * 24 * 60 * 60     # seconds: published precon lists rarely change once complete
 MAX_ARCHIVE_BYTES = 512 * 1024 * 1024   # AllDeckFiles.tar.xz was 147.5 MB on 2026-10-28
@@ -99,9 +101,12 @@ def _index():
             return _empty()
         try:
             index = json.loads(path.read_text(encoding="utf-8"))
-            if not (isinstance(index, dict) and index.get("version") == VERSION
+            if not (isinstance(index, dict) and index.get("version") in (1, VERSION)
                     and isinstance(index.get("decks"), dict)):
                 raise ValueError("not an index")
+            if index["version"] == 1:
+                # Keep the previous counts available while refreshing the missing printing details.
+                index.update(version=VERSION, archive_at=None)
         except (OSError, ValueError):
             index = _empty()
         _kept[path] = (key, index)
@@ -131,7 +136,8 @@ def _entry(data, now):
     for line in read["lines"]:
         counts[line["name"]] += line["count"]
     return {"at": now, "cards": sorted([name, n] for name, n in counts.items()),
-            "total": sum(counts.values()), "list_complete": not read["problems"]}
+            "total": sum(counts.values()), "source_complete": not read["problems"],
+            "lines": [[line[field] for field in LINE_FIELDS] for line in read["lines"]]}
 
 
 def _recent(deck, today):
@@ -142,13 +148,32 @@ def _due(index, listed, now, today):
     """Missing and due recent decks, with previously failed reads behind work still to try."""
     have = index["decks"]
     failed = index.get("failed_at", {})
-    due = [d["file"] for d in listed if d["file"] not in have
+    due = [d["file"] for d in listed if "lines" not in have.get(d["file"], {})
            or (_recent(d, today) and now - have[d["file"]].get("at", 0) >= precons.TTL)]
     return sorted(due, key=lambda file: failed.get(file, 0))
 
 
 def _archive_due(index, now):
     return not index.get("archive_at") or now - index["archive_at"] >= ARCHIVE_TTL
+
+
+def _refresh_due(index, listed, now, today, card_build):
+    entries = (index["decks"].get(deck["file"], {}) for deck in listed)
+    return (_archive_due(index, now) or _due(index, listed, now, today)
+            or any(entry.get("source_complete") and entry.get("checked_build") != card_build for entry in entries))
+
+
+def _validate_lists(index, listed, card_build):
+    from decklab.lib.api.precons import _published_draft
+
+    for deck in listed:
+        entry = index["decks"].get(deck["file"])
+        if not entry or not entry.get("source_complete") or entry.get("checked_build") == card_build:
+            continue
+        lines = [dict(zip(LINE_FIELDS, row)) for row in entry["lines"]]
+        _, problems = _published_draft(deck, {"lines": lines, "problems": []})
+        # Readers can still hold the previous entry while the refresh runs.
+        index["decks"][deck["file"]] = {**entry, "checked_build": card_build, "list_complete": not problems}
 
 
 def _open_archive():
@@ -234,6 +259,7 @@ def refresh(listed=None, now=None, today=None):
     now = time.time() if now is None else now
     today = date.today() if today is None else today
     listed = precons.deck_list()["decks"] if listed is None else listed
+    card_build = cards.info()["built_at"]
     problems = []
     index = _index()
     files = {d["file"] for d in listed}
@@ -264,6 +290,7 @@ def refresh(listed=None, now=None, today=None):
         if n % SAVE_EVERY == SAVE_EVERY - 1:
             with _lock:
                 _save(dict(index, decks=dict(index["decks"]), failed_at=dict(failed)))
+    _validate_lists(index, listed, card_build)
     with _lock:
         _save(index)
     return problems
@@ -274,15 +301,16 @@ def _start(work):
     threading.Thread(target=work, name="precon-coverage", daemon=True).start()
 
 
-def ensure(listed, index=None, now=None, today=None):
+def ensure(listed, index=None, now=None, today=None, card_build=None):
     """Start a background refresh when the index needs one and none is running or resting
     after a failure. Returns whether one is running."""
     now = time.time() if now is None else now
     today = date.today() if today is None else today
     index = _index() if index is None else index
+    card_build = cards.info()["built_at"] if card_build is None else card_build
     with _lock:
         resting = _state["failed"] is not None and time.monotonic() - _state["failed"] < RETRY_AFTER
-        if _state["running"] or resting or not (_archive_due(index, now) or _due(index, listed, now, today)):
+        if _state["running"] or resting or not _refresh_due(index, listed, now, today, card_build):
             return _state["running"]
         _state["running"] = True
 
@@ -348,9 +376,9 @@ def rank(p, kind=None, deck_type=None, background=True):
     from decklab.lib import pool
 
     listed = precons.deck_list()
-    updating = ensure(listed["decks"]) if background else False
-    index = _index()
     card_build = cards.info()["built_at"]
+    updating = ensure(listed["decks"], card_build=card_build) if background else False
+    index = _index()
     free = pool.free_copies(p, separate_arrivals=True)
     physical = pool.physical_free_copies(p, free)
     rows, types = [], set()
@@ -364,9 +392,11 @@ def rank(p, kind=None, deck_type=None, background=True):
         total, covered = coverage(need, free)
         if total:
             _, free_now = coverage(need, physical)
+            complete = False if entry.get("source_complete") is False else None
+            if entry.get("checked_build") == card_build:
+                complete = entry.get("list_complete")
             rows.append({**d, "kind": kind_of(d), "cards": total, "covered": covered, "missing": total - covered,
-                         "free_now": free_now, "on_the_way": covered - free_now,
-                         "list_complete": entry.get("list_complete"),
+                         "free_now": free_now, "on_the_way": covered - free_now, "list_complete": complete,
                          "share": round(covered / total, 4)})
     rows.sort(key=lambda r: (r["released"], r["name"]), reverse=True)
     rows.sort(key=lambda r: (r["list_complete"] is not True, -r["covered"] / r["cards"], r["missing"]))
@@ -397,7 +427,7 @@ def main(argv=None):
         listed = precons.deck_list()["decks"]
         now = time.time()
         index = _index()
-        if _archive_due(index, now) or _due(index, listed, now, date.today()):
+        if _refresh_due(index, listed, now, date.today(), cards.info()["built_at"]):
             print("Reading MTGJSON's precon lists (the first time downloads about 150 MB)...", flush=True)
             for problem in refresh(listed):
                 print(f"  {problem}")

@@ -391,7 +391,8 @@ def _packed(summary, inv, holds, result, product=None):
             lines = decks.token_cards(parsed) if parsed is not None else []
             written = parsed is not None and decks.has_token_cards(parsed)
         except decks.DeckFileError as e:
-            return {**base, "written": True, "lines": [], "choices": [], "error": _scrub([str(e)])[0]}
+            message = _deck_read_message(stored.space, e, "This deck's packed token cards can't be read")
+            return {**base, "written": True, "lines": [], "choices": [], "error": message}
     hold = holds.get(holder, {"rows": {}, "unmatched": []})
     out = []
     for line, assigned in zip(lines, hold.get("lines", [{} for _ in lines])):

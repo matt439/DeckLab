@@ -488,7 +488,19 @@ def download_view(space=None):
 
 def _card_printings(exact):
     card = cards.card(exact)
-    return card["printings"] if card else []
+    if not card:
+        return []
+    found = list(card["printings"])
+    # Different rules under the same name (e.g. Very Cryptic Command) still
+    # make distinct physical printings when deciding whether a number is needed.
+    for variant in cards._get().data["variants"].values():
+        if variant["name"] == exact:
+            found.extend(variant["printings"])
+    return found
+
+
+def _set_name_matches(wanted, qualified, code, label):
+    return wanted == label or (qualified and qualified[2] == code and (not label or qualified[1] == label))
 
 
 def match(row, set_name=None):
@@ -499,27 +511,33 @@ def match(row, set_name=None):
     row = dict(row)
     exact = cards.resolve(row["name"]) if row["name"] else None
     number, set_code = row["collector_number"], row["set"]
-    if set_code and number:
-        p = cards.printing(set_code, number)
-        if p is not None and cards.printing_card(set_code, number) is not None:
+    wanted = (set_name or "").strip().casefold()
+    # TCGplayer appends the set code to some labels, e.g. "Magic 2011 (M11)".
+    qualified = re.fullmatch(r"(.+?)\s+\(([a-z0-9]{2,8})\)", wanted)
+    code = set_code or (qualified[2] if qualified else "")
+    if code and number:
+        p = cards.printing(code, number)
+        if p is not None and cards.printing_card(code, number) is not None:
             printed = cards.resolve(p["name"])
-            if printed == exact:
-                row["name"] = printed
+            if printed and printed == exact:
+                if qualified and not _set_name_matches(wanted, qualified, code, (p.get("set_name") or "").casefold()):
+                    return row, f"printing unknown: check the supplied set name for {exact}"
+                row["name"], row["set"] = printed, code
                 return row, _printing_problem(p, row)
     if exact is None:
         return row, f"Scryfall has no card named {row['name']!r}" if row["name"] else "No card name"
     row["name"] = exact
     found = _card_printings(exact)
-    if not set_code and set_name:
-        wanted = set_name.strip().lower()
-        named = [(s, n, ((cards.printing(s, n) or {}).get("set_name") or "").lower()) for s, n in found]
-        matches = [(s, n) for s, n, label in named if label == wanted]
+    if wanted and (not set_code or qualified):
+        named = [(s, n, ((cards.printing(s, n) or {}).get("set_name") or "").casefold())
+                 for s, n in found if not set_code or s == set_code]
+        matches = [(s, n) for s, n, label in named if _set_name_matches(wanted, qualified, s, label)]
         codes = _unique(s for s, _ in matches)
         if len(codes) > 1 and number:
             codes = _unique(s for s, n in matches if n == number)
         if len(codes) == 1:
             set_code = row["set"] = codes[0]
-        elif matches or any(n == number and label for _, n, label in named):
+        elif qualified or matches or any(n == number and label for _, n, label in named):
             # Only an older index with missing set names may fall back to the number.
             return row, f"printing unknown: check the supplied set name for {exact}"
     if not set_code and number:
@@ -531,9 +549,9 @@ def match(row, set_name=None):
         return row, (f"printing unknown: {set_code.upper()} {number} isn't a printing of {exact}"
                      if in_set or not found else
                      f"printing unknown: {exact} wasn't printed in {set_code.upper()} with number {number}")
-    if len(in_set) == 1:
-        row["collector_number"] = in_set[0]
-        return row, _printing_problem(cards.printing(set_code, in_set[0]), row)
+    if number in in_set or len(in_set) == 1:
+        row["collector_number"] = number or in_set[0]
+        return row, _printing_problem(cards.printing(set_code, row["collector_number"]), row)
     if in_set:
         return row, f"printing unknown: {set_code.upper()} has {len(in_set)} printings of {exact}; give its number"
     where = f"in {set_code.upper()}" if set_code else "without a set"

@@ -6,8 +6,7 @@ and https://magic.wizards.com/en/news/announcements/update-to-tolabow-loch-rasca
 """
 import re
 
-from .cardtext import front_text, subtypes, type_words
-from .constants import REMINDER_RE
+from .cardtext import front_text, has_all_creature_types, subtypes, type_words
 
 
 _LARGE_CREATURE = "Maular, the Next Evolution"
@@ -30,13 +29,6 @@ def _card_parts(card):
     return parts if card["layout"] == "split" else parts[:1]
 
 
-def _all_creature_types(card):
-    text = REMINDER_RE.sub("", front_text(card))
-    if f"{card['name']} is every creature type." in text.splitlines():
-        return True
-    return any(word.strip().casefold() == "changeling" for line in text.splitlines() for word in line.split(","))
-
-
 def _allows(card, rules):
     parts = _card_parts(card)
     types = type_words(" // ".join(parts))
@@ -50,7 +42,7 @@ def _allows(card, rules):
     needed = {subtype for name, subtype in _REQUIRED_SUBTYPES.items() if name in rules}
     if subs & needed:
         return True
-    return bool(needed & {"Angel", "Phyrexian"}) and _all_creature_types(card)
+    return bool(needed & {"Angel", "Phyrexian"}) and has_all_creature_types(card["name"], front_text(card))
 
 
 def commander_permissions(commanders, library, identity):

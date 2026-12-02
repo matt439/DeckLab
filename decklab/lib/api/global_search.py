@@ -193,6 +193,8 @@ def _deck_use(space, p, groups):
             item["decks"] = len(found["holds"]) + len(found["wants"])
             item["decks_complete"] = found["decks_complete"]
             item.setdefault("free", found["free"])
+            if found.get("free_estimated"):
+                item["free_estimated"] = True
 
 
 def _cards(q, skip, limit):

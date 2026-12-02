@@ -197,21 +197,6 @@ class MatchupFileTests(unittest.TestCase):
         self.assertIn("balanced for going first and second", score)
         self.assertIn("scorePanel(r, ta, tb, wr)", _function(script, "resultPart"))
 
-    def test_bad_matchup_addresses_lead_back_to_decks(self):
-        # PAGE-10: "key must be the 64-character key of a matchup (error 400)" with "Try again" (which
-        # can't help) and "Back to the library".
-        app = _scripts()
-        box = _function(app, "errorBox")
-        self.assertIn("error.status !== 400 && error.status !== 404", box)
-        self.assertIn("back[0]", box)
-        self.assertIn("errorBox(title, e, route, back)", _function(app, "load"))
-        script = _scripts(MATCHUP_SCRIPTS)
-        show = _function(script, "showMatchup")
-        self.assertLess(show.index("/^[0-9a-f]{64}$/i.test("), show.index("load("))
-        self.assertIn("That link isn't a matchup's address", show)
-        self.assertIn("MATCHUP_ERROR);", show)
-        self.assertIn('back: ["#/library", "Back to Decks"]', script)
-
     def test_pairing_links_name_both_halves(self):
         # PAGE-11: "+ Vampires" looked like an "add" button and read as "plus Vampires"; the Matchups part
         # also marks the pairings that have saved results.

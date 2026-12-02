@@ -187,9 +187,11 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
               if (reply instanceof Error) throw reply;
               return reply;
             };
+            let stale = true;
             api = async (path, options) => {
               assert.equal(path, "/api/shopping");
               assert.equal(options.wakeHop, false);
+              if (stale) return {...data, inventory_stale: "Database unavailable", queue_revision: "revision-1"};
               return {...data, queue_revision: changed ? "revision-2" : "revision-1"};
             };
             const sheet = openEdit(); type(sheet, "notes", "Keep my draft");
@@ -198,6 +200,10 @@ class ShoppingOrderEditInteractionTests(unittest.TestCase):
             assert(sheet.body.textContent.includes("save couldn't be confirmed"));
             assert(action(sheet, "Preview change").disabled);
             assert(main.querySelector(".shop-order-edit").disabled);
+            button(sheet.body, "Check current order").click(); await settle();
+            assert(action(sheet, "Preview change").disabled);
+            assert(sheet.body.textContent.includes("current order couldn't be checked"));
+            stale = false;
             button(sheet.body, "Check current order").click(); await settle();
             assert.equal(field(sheet, "notes").value, "Keep my draft");
             assert.equal(action(sheet, "Preview change").disabled, changed);

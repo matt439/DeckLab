@@ -80,10 +80,13 @@ class CommanderStartTests(unittest.TestCase):
           removeDraft(editor);
           const lookup = api;
           const kept = {...draftRecord(editor), fields:{...editor.fields, title:'A kept idea'}};
-          api = async path => path.startsWith('/api/deck/new-draft') ? {available:true, revision:1, draft:kept} : lookup(path);
+          api = async path => path.startsWith('/api/deck/new-draft') ? {
+            profile:'matt', space:'home', source:null, available:true, revision:1,
+            draft:{content:kept, device:'iPad', saved_at:'2026-10-29T01:00:00Z'},
+          } : lookup(path);
           await openLink();
           same(editor.lists.Commander || [], []);
-          assert.equal(editor.kept.draft.fields.title, 'A kept idea');
+          assert.equal(editor.kept.draft.content.fields.title, 'A kept idea');
           assert.equal(searched.length, 1);
         ''')
 

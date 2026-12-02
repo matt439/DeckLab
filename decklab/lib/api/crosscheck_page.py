@@ -125,13 +125,12 @@ def _counts(raw):
     return out
 
 
-def _result(raw, baseline, *, fresh):
+def _result(raw, baseline, opponent, *, fresh):
     """Only public simulation summaries leave the local result store; never raw logs or paths."""
     out = {key: raw.get(key) for key in ("id", "plan_id", "format", "mode", "games_per_arm", "has_variant",
                                         "created", "finished", "status")}
     out["decks"] = {role: _ref(side) for role, side in raw["decks"].items()}
-    out["current"] = fresh and all(_current(side, baseline if _same_reference(side, baseline) else None)
-                                 for role, side in raw["decks"].items() if role != "variant")
+    out["current"] = _lists_current(raw["decks"], baseline, opponent) if fresh else None
     out["engines"] = {}
     for name in ENGINES:
         item = (raw.get("engines") or {}).get(name) or {}
@@ -153,12 +152,24 @@ def _result(raw, baseline, *, fresh):
     return out
 
 
+def _lists_current(sides, baseline, opponent):
+    if opponent is not None and sides["opponent"].get("card_sha") != opponent.get("card_sha"):
+        return False
+    current = [_current(side, baseline if _same_reference(side, baseline) else None)
+               for role, side in sides.items() if role != "variant"]
+    if False in current:
+        return False
+    return None if None in current else True
+
+
 def _current(side, known=None):
     try:
         current = known if known is not None else _entry(inventory.resolve_deck_id(side["id"]), _version(side.get("version")))
         return _same_reference(side, current) and side.get("card_sha") == current.get("card_sha")
-    except (ApiError, OSError, ValueError):
-        return False
+    except ApiError as error:
+        return False if error.status == 404 else None
+    except (OSError, ValueError):
+        return None
 
 
 def _load_view(test):
@@ -276,9 +287,7 @@ def _answer(baseline, opponent, seen, test=None, job=None):
     result_problem = None
     if snap is not None:
         raw, result_problem = _job_result(job, snap, seen)
-    result = _result(raw, baseline, fresh=fresh) if raw is not None else None
-    if result and opponent is not None:
-        result["current"] = result["current"] and raw["decks"]["opponent"].get("card_sha") == opponent.get("card_sha")
+    result = _result(raw, baseline, opponent, fresh=fresh) if raw is not None else None
     job_json = _job_json(job, snap, seen) if snap is not None else None
     return {"deck": _ref(baseline), "opponent": _ref(opponent) if opponent else None,
         "format": "commander" if baseline["kind"] == "commander" else "casual", "mode": "one-on-one",

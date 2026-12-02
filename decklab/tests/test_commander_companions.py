@@ -96,6 +96,15 @@ class CommanderCompanionTests(unittest.TestCase):
         self.assertEqual(problems[0][1], ["Zirda, the Dawnwaker", grant.name, disguise.name, modal.name])
         self.assertFalse(unchecked)
 
+    def test_zirda_recognizes_equip_with_a_nonmana_cost_on_the_front_face(self):
+        ring = _card("My Precious // Allure of Power", layout="adventure", keywords=["Equip"], faces=[
+            {"type_line": "Legendary Artifact — Equipment",
+             "oracle_text": "Equipped creature has hexproof and can't be blocked.\nEquip—{2}, Pay 2 life."},
+            {"type_line": "Instant — Adventure", "oracle_text": "As an additional cost to cast this spell, "
+             "sacrifice a creature.\nDraw two cards."},
+        ])
+        self.assertEqual(self.review("Zirda, the Dawnwaker", ring), ([], []))
+
     def test_yorion_checks_the_actual_size_against_the_minimum_plus_twenty(self):
         land = _card("Island", kind="Basic Land — Island", cmc=0, qty=99)
         commander = _card("Commander", kind="Legendary Creature", section="Commander")

@@ -7,6 +7,7 @@ import json
 import subprocess
 import unittest
 
+from decklab.tests import test_quick_editor_ui as quick
 from decklab.tests.test_workspace_ui import NODE, RUNNER, WEB
 
 SCENARIO = r"""
@@ -224,6 +225,36 @@ class HistoryStripTests(unittest.TestCase):
           assert.equal(editor.lists.Deck[0].qty, 4);
           assert.equal(editor.history.length, 1);
           assert.equal(JSON.parse(editor.history[0]).lists.Deck[0].qty, 3);
+        """)
+
+    def test_explicit_historical_replacement_persists_over_an_unreadable_draft(self):
+        self.run_js(quick.SETUP + r"""
+          const current = view(), key = draftKey({mode:'edit', profile:'matt', id:current.id, version:'target'});
+          const broken = JSON.stringify({v:1, saved:1, fields:{}, base:{lists:{}, fields:{}},
+            lists:{Deck:[{qty:'2', name:elves.name}]}});
+          const old = {id:current.id, revision:4, version:'target', current, sections:{Deck:[{qty:2, name:elves.name}]}};
+          load = (_path, _token, draw) => draw(old);
+          const messages = []; toast = words => messages.push(words);
+          const store = local.set;
+          for (const writable of [true, false]) {
+            store(key, broken);
+            local.set = writable ? store : () => false;
+            clear(main);
+            location.hash = editHref(current.id, 'target') + '&revision=4';
+            showRevisionEditor(parseHash().params, routeToken);
+            assert(main.textContent.includes('You already have a draft'));
+            assert.equal(local.get(key), broken);
+            button(main, 'Replace draft with this revision').click();
+            assert.equal(editor.lists.Deck[0].qty, 2);
+            if (writable) {
+              assert.equal(readDraft(editor).lists.Deck[0].qty, 2);
+              assert(!editor.draftConflict);
+              assert(messages.at(-1).includes('opened as a draft'));
+            } else {
+              assert.equal(local.get(key), broken);
+              assert(messages.at(-1).includes("this browser couldn't keep it"));
+            }
+          }
         """)
 
 

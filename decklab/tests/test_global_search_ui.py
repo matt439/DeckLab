@@ -367,6 +367,22 @@ class GlobalSearchUiTests(unittest.TestCase):
           assert(!box().results.textContent.includes("free now"));
         ''')
 
+    def test_free_counts_label_provisional_reservations_in_both_card_groups(self):
+        self.run_js(r'''
+          start(); box().input.focus(); await type("elv");
+          const found = structuredClone(ANSWER);
+          for (const group of found.groups.filter(group => group.id !== "decks")) {
+            Object.assign(group.items[0], {free: 1, free_estimated: true});
+          }
+          await answer(found);
+          const results = box().results.querySelectorAll(".gs-card");
+          assert.equal(results.length, 2);
+          for (const card of results) {
+            assert(card.textContent.includes("1 estimated free"), card.textContent);
+            assert(!card.textContent.includes("free now"));
+          }
+        ''')
+
     def test_the_who_are_you_screen_hides_it(self):
         self.run_js(r'''
           start(); hideShell();

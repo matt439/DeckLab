@@ -145,6 +145,14 @@ class TrialGauntletTests(GauntletApiTestCase):
         self.assertEqual(len(job.fn.sample["decks"]), 3)
         self.assertIn(PRECON, self.g.saved[SAMPLE]["decks"])      # the saved sample is everyone's
 
+    def test_start_checks_the_trial_exclusion_from_the_review(self):
+        review = self.call("matt", gauntlet_page.gauntlet_view, TRIAL)["sample"]
+        self.assertNotEqual(review["review_id"], review["id"])
+        with mock.patch.object(gauntlet_page, "trial_excluded", return_value=()):
+            self.assertEqual(self.run_as("matt", TRIAL, expected_sample=review["review_id"]), 409)
+        self.assertFalse(self.g.saved)
+        self.assertFalse(self.g.runs)
+
     def test_a_deck_of_the_same_list_never_joins_the_trials_run(self):
         # casual/gruul-test has the trial's list (the bought precon): same card_sha, same space.
         self.assertEqual(self.set_mode("everyone")["mode"], "everyone")

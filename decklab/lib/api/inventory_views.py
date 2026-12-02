@@ -56,8 +56,7 @@ def owned(result, p):
                     row.pop(key, None)
     for conflict in result.get("conflicts", []):
         conflict["decks"] = names(conflict.get("decks", []))
-    allowed = set(visible_warnings(p))
-    result["warnings"] = [text for text in result.get("warnings", []) if text in allowed]
+    result["warnings"] = visible_warnings(p, only=set(result.get("warnings", [])))
     # A place is checked by its path (visible_place), then shown in the database's words (E11-S12).
     result["unresolved"] = [(name, place_words(where)) for name, where in result.get("unresolved", [])
                             if visible_place(where, sees, records)]

@@ -20,8 +20,13 @@ function showBoxReview(id, token) {
   }
   const query = new URLSearchParams({ deck: id, version: "target" });
   return load(`/api/assembly?${query}`, token, data => {
-    const deck = data.decks?.find(item => item.id === id);
-    const deckBack = [deckHref(id), deck?.title || "Deck"];
+    const selectedId = data.selections?.[0]?.id || id;
+    if (!ownBoxDeck(selectedId)) {
+      unavailable(back, "Box review is available for built decks in your own collection.");
+      return;
+    }
+    const deck = data.decks?.find(item => item.id === selectedId);
+    const deckBack = [deckHref(selectedId), deck?.title || "Deck"];
     if (deck?.completion?.status !== "built") {
       unavailable(deckBack, "This deck has no built box to review.");
       return;
@@ -30,13 +35,13 @@ function showBoxReview(id, token) {
     $("#main").append(root);
     add(root, pageHead({ crumb: deckBack, title: "Review box" }));
     const view = { token, hash: location.hash, profile: state.profile?.id, root, data,
-      selected: [{ id, version: "target" }] };
+      selected: [{ id: selectedId, version: "target" }] };
     const body = el("div"), progress = el("span"), bar = actionBar({ status: progress });
     bar.node.classList.add("box-check-bar");
     root.append(body, bar.node);
     packReviewBoxCheck(view, deck, { body, foot: bar.node.querySelector(".actions"), progress,
       scan: parseHash().params.get("scan") === "1", close: () => { location.hash = deckBack[0]; },
-      reload: () => { window.scrollTo(0, 0); showBoxReview(id, token); } });
+      reload: () => { window.scrollTo(0, 0); showBoxReview(selectedId, token); } });
   }, { title: "Couldn't load the box", back });
 }
 

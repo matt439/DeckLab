@@ -996,14 +996,16 @@ function openAddSheet() { openEditorSearchDock(); }
 /** A line's printing sheet (cards-ui.js pickPrinting: the printings as pictures), with Move and Remove at
  * the bottom. */
 async function openPrintings(uid) {
+  const ed = editor;
+  if (!ed) return;
   const found = findLine(uid);
   if (!found) return;
   const { line, section } = found;
   const actions = [...moveTargets(section).map((s) => ({ text: `Move to ${moveWords(s)}`, value: `move:${s}` })),
     { text: "Remove", kind: "danger", value: "remove" }];
-  const chosen = await pickPrinting(line.name, { title: line.name, actions,
+  const chosen = await pickPrinting(line.name, { title: line.name, actions, withCard: true,
     current: { set: line.set, number: line.number, finish: line.finish || "nonfoil" } });
-  if (!chosen || !findLine(uid) || editor === null) return;
+  if (!chosen || editor !== ed || findLine(uid)?.line !== line) return;
   if (chosen.action === "remove") removeLine(uid);
   else if (chosen.action && chosen.action.startsWith("move:")) moveLine(uid, chosen.action.slice(5));
   else if (!chosen.action) choosePrinting(uid, chosen);
@@ -1018,7 +1020,7 @@ function choosePrinting(uid, p) {
   line.set = p.set || null;
   line.number = p.number || null;
   line.finish = p.finish || "nonfoil";
-  if (line.card && p.img_small) line.card = { ...line.card, img_small: p.img_small, img: p.img || p.img_small.replace(/\/small$/, "/normal") };
+  line.card = p.card;
   // Two lines for one printing become one.
   const lines = editor.lists[section];
   const twin = lines.find((l) => l !== line && lineKey(l) === lineKey(line));

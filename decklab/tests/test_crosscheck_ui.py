@@ -127,6 +127,14 @@ class CrosscheckUiTests(unittest.TestCase):
           assert.equal(node.querySelector('tbody').children[1].children[2].querySelector('.cc-value').textContent,'—');
         """)
 
+    def test_unverified_lists_keep_the_saved_score_and_explain_the_unknown_status(self):
+        self.run_js("""
+          const node=await load(chosen({result:result({current:null}),status:'partial'}));
+          assert(node.textContent.includes('could not verify whether the saved lists still match'));
+          assert(!node.textContent.includes('A saved list has changed'));
+          assert(node.textContent.includes('50.0%'));
+        """)
+
     def test_cancelled_games_are_not_counted_twice_as_unfinished(self):
         self.run_js("""
           const saved=result();for(const engine of Object.values(saved.engines))

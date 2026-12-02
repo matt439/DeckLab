@@ -4,7 +4,7 @@ From code:
 
     from decklab.lib.gauntlet import sample
     chosen = sample.choose(catalogue["decks"], 20, tiers=["core"], seed="")
-    sid = sample.sample_id(catalogue["sha"], filters, 20, "")
+    sid = sample.sample_id(catalogue["sha"], filters, 20, "", opponents={d["id"]: d["card_sha"] for d in chosen})
     sample.save_sample("commander", drawn); sample.load_sample(drawn["id"])   # drawn: forge/gauntlet.draw's
     sample.standard_sample(catalogue, "commander")      # the standard sample (STANDARD), not saved
     sample.every(catalogue["decks"], tiers=["core"])    # "All": every playable deck of the filters
@@ -229,9 +229,10 @@ def standard_sample(catalogue, fmt):
     size = STANDARD[fmt]["size"]
     filters = normalise_filters(tiers=STANDARD[fmt]["tiers"])
     chosen = choose((catalogue or {}).get("decks") or [], size, seed="", **filters)
-    return {"id": sample_id((catalogue or {}).get("sha"), filters, size, ""), "format": fmt,
+    fingerprints = {d["id"]: d.get("card_sha") for d in chosen}
+    return {"id": sample_id((catalogue or {}).get("sha"), filters, size, "", opponents=fingerprints), "format": fmt,
             "catalogue_sha": (catalogue or {}).get("sha"), "filters": filters, "size": size, "seed": "",
-            "decks": [d["id"] for d in chosen], "opponent_card_shas": {d["id"]: d.get("card_sha") for d in chosen}}
+            "decks": list(fingerprints), "opponent_card_shas": fingerprints}
 
 
 def is_standard_sample(chosen):
@@ -249,10 +250,20 @@ def is_standard_sample(chosen):
             and all(tier in tiers for tier in defaults["tiers"]))
 
 
-def sample_id(catalogue_sha, filters, size, seed, every=False, commander=None):
-    """"sample:<12 hex>", a sha256 of the catalogue's version, the filters, the size and the seed
-    (and, for "All", every: True; for "Same commander", commander: its commander_key; a balanced
-    sample's id is as it always was)."""
+def review_id(chosen, exclude_ids):
+    """Bind a trial's review to the opponents left after excluding its own precon."""
+    excluded = sorted(set(exclude_ids).intersection(chosen["decks"]))
+    if not excluded:
+        return chosen["id"]
+    text = json.dumps([chosen["id"], excluded], separators=(",", ":"))
+    return "sample:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
+
+
+def sample_id(catalogue_sha, filters, size, seed, every=False, commander=None, *, opponents=None):
+    """Identify a draw by its options and ordered opponent IDs and card fingerprints.
+
+    Omitting opponents reproduces the addresses of older samples. Their saved files remain readable.
+    """
     if not isinstance(filters, dict):
         filters = {}
     normal = normalise_filters(filters.get("colours"), filters.get("styles"), filters.get("tiers"))
@@ -261,6 +272,8 @@ def sample_id(catalogue_sha, filters, size, seed, every=False, commander=None):
         named["every"] = True
     if commander:
         named["commander"] = str(commander)
+    if opponents is not None:
+        named["opponents"] = list(opponents.items())
     text = json.dumps(named, sort_keys=True, separators=(",", ":"))
     return "sample:" + hashlib.sha256(text.encode("utf-8")).hexdigest()[:12]
 

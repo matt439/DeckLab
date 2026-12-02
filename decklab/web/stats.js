@@ -183,8 +183,8 @@ function statsVerdict(st, summary, reviewFinding = null) {
     }
   } else if (problems) {
     const incomplete = Boolean(st.unresolved?.length);
-    items.unshift(verdictItem("Deck rules", incomplete ? "Partly checked" : problems.length ? "Broken" : "Followed",
-      ruleProblemShort(problems) || "local 60-card rules", problems.length && !incomplete ? status("crit", "Breaks a rule") : null,
+    items.unshift(verdictItem("Deck rules", problems.length ? "Broken" : incomplete ? "Partly checked" : "Followed",
+      ruleProblemShort(problems) || "local 60-card rules", problems.length ? status("crit", "Breaks a rule") : null,
       incomplete || problems.length ? review("h-casual-rules") : null));
   }
   if (!items.length) return null;

@@ -690,7 +690,8 @@ function gtPlayBox(ctx, a) {
   if (!a.is_standard) return a.notice || a.error ? box : null;
   const ready = !a.forge || a.forge.ready;
   const none = !a.sample?.decks;
-  const disabled = () => !ready || !state.profile || !a.deck?.card_sha || none || gtBudgetComplete(a, ctx.budget);
+  const disabled = () => !ready || !state.profile || !a.deck?.card_sha || !GT_SAMPLE_RE.test(a.sample?.review_id || a.sample?.id || "")
+    || none || gtBudgetComplete(a, ctx.budget);
   const start = el("button", { type: "button", class: "btn btn-primary", text: "Start benchmark",
     disabled: disabled(), "data-run": true, onclick: () => gtPlay(ctx) });
   const options = GT_BUDGETS.map(n => ({ id: `fixed:${n}`, title: String(n) }));
@@ -795,7 +796,9 @@ function gtPlay(ctx) {
   const a = ctx.answer;
   if (!gtHere(ctx) || ctx.busy || !state.profile || !runsAllowed() || !a?.is_standard || gtPlaying(a)
       || !a.sample?.decks || a.forge?.ready === false || !a.deck?.card_sha || gtBudgetComplete(a, ctx.budget)) return;
-  const body = { budget: ctx.budget, expected_card_sha: a.deck.card_sha, expected_sample: a.sample.id };
+  const expected = a.sample.review_id || a.sample.id;
+  if (!GT_SAMPLE_RE.test(expected || "")) return;
+  const body = { budget: ctx.budget, expected_card_sha: a.deck.card_sha, expected_sample: expected };
   return gtWrite(ctx, "/api/gauntlet/run", body);
 }
 

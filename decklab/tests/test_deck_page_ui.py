@@ -752,6 +752,13 @@ class DeckPageUiTests(unittest.TestCase):
           const rules = casualRulesPanel(st, data.summary);
           assert(rules.textContent.includes('Card-specific copy limits'));
           assert(!rules.textContent.includes('Meets the local 60-card rules'));
+          const broken = {...st, casual_problems: ['59 cards; a casual deck has at least 60.']};
+          const knownVerdict = statsVerdict(broken, data.summary);
+          assert(knownVerdict.textContent.includes('Deck rulesBroken'));
+          assert(knownVerdict.textContent.includes('Breaks a rule'));
+          const knownRules = casualRulesPanel(broken, data.summary);
+          assert(knownRules.textContent.includes('59 cards'));
+          assert(knownRules.textContent.includes('Card-specific copy limits'));
           assert(landPanel({...st, lands: {effective: 20, lands: 20}}).textContent.includes('from recognised cards only'));
           const colours = colourPanel({unresolved: rows, colours: {ok: null, colours: []}});
           assert(colours.textContent.includes('among the recognised cards'));

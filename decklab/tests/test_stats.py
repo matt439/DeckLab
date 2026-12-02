@@ -700,16 +700,21 @@ class TestCommander(unittest.TestCase):
     def test_commander_colour_choice_accounts_for_the_saved_list(self):
         name = "The Prismatic Piper"
         piper = {**cards.card("Finneas, Ace Archer"), "name": name, "oracle_id": "fixture-piper",
-                 "color_identity": [], "oracle_text": "If The Prismatic Piper is your commander, choose a color "
+                 "colors": [], "color_identity": [], "mana_cost": "{5}", "cmc": 5,
+                 "oracle_text": "If The Prismatic Piper is your commander, choose a color "
                  "before the game begins. The Prismatic Piper is the chosen color.\nPartner"}
         resolve, card_by_name = cards.resolve, cards.card
         with mock.patch.object(cards, "resolve", side_effect=lambda n: n if n == name else resolve(n)), \
                 mock.patch.object(cards, "card", side_effect=lambda n: piper if n == name else card_by_name(n)):
-            possible = run(f"Commander\n1 {name}\n\nDeck\n99 Swamp\n", "commander")["commander"]
+            result = run(f"Commander\n1 {name}\n\nDeck\n97 Swamp\n1 Command Tower\n1 Arcane Signet\n", "commander")
+            possible = result["commander"]
             impossible = run(f"Commander\n1 {name}\n\nDeck\n98 Swamp\n1 Mountain\n", "commander")["commander"]
         self.assertTrue(possible["ok"], possible["problems"])
         self.assertEqual(possible["colour_identity"], "B")
         self.assertEqual(possible["identity"]["chosen"], "B")
+        for source_name in ("Command Tower", "Arcane Signet"):
+            source = by(result["colours"]["sources"], "name", source_name)
+            self.assertEqual((source["colours"], source["counted"]), ("B", True))
         self.assertFalse(impossible["identity"]["ok"])
         self.assertTrue(any("choose only 1 more colour" in problem.lower() for problem in impossible["problems"]))
 
@@ -874,8 +879,8 @@ class TestDeckRules(unittest.TestCase):
         self.assertEqual(result["problems"], [
             "42 cards; a casual deck has at least 60.",
             "6 copies of Llanowar Elves (deck and sideboard together); a deck can have at most 4.",
-            "5 copies of Mystery Card (deck and sideboard together); a deck can have at most 4.",
             "8 copies of Seven Dwarves; a deck can have at most 7."])
+        self.assertIn("Card-specific copy limits require recognised names.", result["warnings"])
         self.assertEqual(stats.deck_stats(decks.parse_decklist(text), "constructed")["casual_problems"],
                          result["problems"])
 
@@ -922,7 +927,7 @@ class TestDeckRules(unittest.TestCase):
         self.assertEqual(result["commander"]["problem_cards"], result["problem_cards"])
         casual = self.rules("Deck\n3 Llanowar Elves\n8 Seven Dwarves\n30 Forest\n\nSideboard\n2 Llanowar Elves\n"
                             "5 Mystery Card\n")
-        self.assertEqual(casual["problem_cards"], [[], ["Llanowar Elves"], ["Mystery Card"], ["Seven Dwarves"]])
+        self.assertEqual(casual["problem_cards"], [[], ["Llanowar Elves"], ["Seven Dwarves"]])
         three = self.rules("Commander\n1 Akiri, Line-Slinger\n1 Grizzly Bears\n1 Mystery Commander\n\n"
                            "Deck\n2 Mystery Card\n1 mystery card\n97 Plains\n", "commander")
         self.assertEqual(three["problem_cards"], [

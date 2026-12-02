@@ -371,6 +371,36 @@ class AccessoriesUiTests(unittest.TestCase):
           assert(view.root.textContent.includes(added.name));
         """)
 
+    def test_first_accessory_can_be_retried_after_checking_an_empty_catalogue(self):
+        self.run_js(self.ACCESSORIES + """
+          clear(main);
+          const empty = {...data, sha256: null, exists: false, items: []};
+          const view = drawAccessories(empty, routeToken);
+          addAccessory(view);
+          const sheet = sheets()[0];
+          const name = sheet.querySelector('.acc-field-name').querySelector('input');
+          name.value = 'First sleeves';
+          sheet.querySelector('[type="number"]').value = '100';
+          const first = {...otterSleeves, id: 'first-sleeves', name: name.value, label: name.value};
+          const saved = {...empty, sha256: 'c'.repeat(64), exists: true, items: [first]};
+          let writes = 0;
+          apiWrite = async (_path, body) => {
+            assert.equal(body.sha256, null);
+            assert.equal(body.row.name, first.name);
+            if (++writes === 1) throw new ApiError(0, 'Connection lost');
+            return {saved: true, changed_id: first.id, data: saved, warnings: []};
+          };
+          api = async () => empty;
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          button(sheet, 'Check latest accessories').click(); await settle();
+          assert.equal(writes, 1);
+          assert.equal(name.value, first.name);
+          sheet.querySelector('[data-action="save"]').click(); await settle();
+          assert.equal(sheets().length, 0);
+          assert.equal(writes, 2);
+          assert(view.root.textContent.includes(first.name));
+        """)
+
     def test_add_from_one_kit_kind_keeps_the_kind_fixed(self):
         self.run_js(self.ACCESSORIES + """
           const sheet = openAccessorySheet({kind: 'deck_box', lockKind: true, sha256: data.sha256});

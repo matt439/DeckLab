@@ -121,6 +121,7 @@ def engine_identity(setup=None):
     try:
         if setup is None:
             settings = common._settings()
+            install._launch_settings(settings)
             folder = Path(settings["forge_dir"])
             jar, version = install._find_jar(folder)
             if jar is None or install.find_java(settings.get("forge_java")) is None:

@@ -775,9 +775,12 @@ function accCheckSave(ctx, body, retry) {
     if (ctx.busy || !accSheetHere(ctx)) return;
     accSaveBusy(ctx, true);
     try {
-      const latest = await api("/api/accessories", { wakeHop: false });
+      const latest = await api("/api/accessories", { wakeHop: false, cache: "no-store" });
       if (!accSheetHere(ctx)) return;
-      if (!latest?.sha256 || !Array.isArray(latest.items)) throw new Error("The accessories list could not be checked.");
+      if (!Array.isArray(latest?.items) || latest.inventory_stale ||
+          !(latest.sha256 === null || typeof latest.sha256 === "string" && /^[a-f0-9]{64}$/.test(latest.sha256))) {
+        throw new Error("The accessories list could not be checked.");
+      }
       if (latest.sha256 === body.sha256) {
         ctx.unconfirmed = false;
         warn("The accessories list still matches the version you started with. You can try saving again.");

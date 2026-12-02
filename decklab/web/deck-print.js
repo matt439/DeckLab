@@ -153,14 +153,18 @@ function proxyPiece(copy, pictures) {
 }
 
 function proxyText(copy) {
-  const card = (hasBackPicture(copy.card) ? copy.card.faces[copy.face] : copy.card) || {};
-  const stats = card.power != null && card.toughness != null ? `${card.power}/${card.toughness}`
-    : card.loyalty != null ? `Loyalty ${card.loyalty}` : card.defense != null ? `Defense ${card.defense}` : "";
-  return el("div", {class: "proxy-card proxy-text"},
-    el("p", {class: "proxy-name"}, el("strong", {text: card.name || copy.name}), card.mana_cost ? ` ${card.mana_cost}` : ""),
-    card.type_line ? el("p", {class: "proxy-type", text: card.type_line}) : null,
-    card.oracle_text ? el("p", {class: "proxy-rules", text: card.oracle_text}) : null,
-    stats ? el("p", {class: "proxy-stats", text: stats}) : null);
+  const card = copy.card || {};
+  const faces = card.faces?.length ? card.faces : [card];
+  // Split and Adventure faces share one physical side. Double-sided cards already have a proxy for each side.
+  const printed = hasBackPicture(card) ? [faces[copy.face]] : faces;
+  return el("div", {class: "proxy-card proxy-text"}, printed.map(face => {
+    const stats = face.power != null && face.toughness != null ? `${face.power}/${face.toughness}`
+      : face.loyalty != null ? `Loyalty ${face.loyalty}` : face.defense != null ? `Defense ${face.defense}` : "";
+    return [el("p", {class: "proxy-name"}, el("strong", {text: face.name || copy.name}), face.mana_cost ? ` ${face.mana_cost}` : ""),
+      face.type_line ? el("p", {class: "proxy-type", text: face.type_line}) : null,
+      face.oracle_text ? el("p", {class: "proxy-rules", text: face.oracle_text}) : null,
+      stats ? el("p", {class: "proxy-stats", text: stats}) : null];
+  }));
 }
 
 /** The sheet's first page: what it is, how to print it, and each proxy in print order with the stand-in it
