@@ -74,8 +74,10 @@ async function checkSelectedList(page, review, spec) {
     decks: decks.map((deck, index) => ({...deck, need: 3 - index})),
     estimate: {aud: 1.25, currency: 'AUD', set: 'sft', collector_number: '4', finish: 'nonfoil',
       price_date: '2026-12-01'}}];
+  let confirmed = true;
   await page.route('**/api/shopping/combined?*', route => route.fulfill({json: {
-    ready: true, decks, rows, totals: {copies: 2, on_the_way: 1}
+    ready: true, decks, rows, totals: {copies: 2, on_the_way: 1},
+    ...(confirmed ? {} : {counts_confirmed: false, warnings: ['A fixture box needs a physical check.']}),
   }}));
   const ids = decks.map(deck => deck.id).join(',');
   await page.goto(review.pageUrl('/#/shopping?decks=' + encodeURIComponent(ids), spec.theme));
@@ -87,6 +89,11 @@ async function checkSelectedList(page, review, spec) {
   const copy = page.getByRole('button', {name: 'Copy list', exact: true});
   assert.equal(await page.getByRole('menuitem', {name: 'Check copies at home…'}).isVisible(), false);
   const tasks = page.getByRole('navigation', {name: 'Shopping tasks'});
+  await quantity.fill('1');
+  const selectedAddress = new URL(page.url()).hash;
+  await tasks.getByRole('link', {name: 'What to buy'}).press('Enter');
+  assert.equal(new URL(page.url()).hash, selectedAddress, 'Activating the current task reloaded the selected list');
+  assert.equal(await quantity.inputValue(), '1', 'Activating the current task lost the reviewed quantity');
   await tasks.getByRole('link', {name: /^Orders & deliveries/}).click();
   await page.getByRole('heading', {name: 'On the way', exact: true}).waitFor();
   assert.equal(new URL(page.url()).hash, '#/shopping?view=orders&decks=' + encodeURIComponent(ids));
@@ -114,6 +121,21 @@ async function checkSelectedList(page, review, spec) {
   if (spec.width === 393 || spec.root200) {
     await row.scrollIntoViewIfNeeded();
     await page.screenshot({path: path.join(review.out, `purchase-list-${spec.width}-${spec.theme}${spec.root200 ? '-root200' : ''}.png`), animations: 'disabled'});
+  }
+  if (spec.width === 320 && spec.root200) {
+    confirmed = false;
+    await page.reload({waitUntil: 'domcontentloaded'});
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    const section = page.locator('section[aria-labelledby="shop-combined"]');
+    const check = section.getByRole('button', {name: 'Check copies at home…', exact: true});
+    await check.waitFor();
+    assert.equal(await copy.count(), 0, 'Unconfirmed quantities must go through a physical check before Copy list');
+    assert.equal(await row.isVisible(), true, 'Keep the combined reference rows available to check');
+    assert(await check.evaluate(node => Boolean(node.compareDocumentPosition(document.querySelector('[data-combined-card]'))
+      & Node.DOCUMENT_POSITION_FOLLOWING)), 'Offer the physical check before the reference rows');
+    await check.scrollIntoViewIfNeeded();
+    await page.screenshot({path: path.join(review.out, `purchase-reference-320-${spec.theme}-root200.png`), animations: 'disabled'});
+    bounds.reference_only = true;
   }
   return bounds;
 }

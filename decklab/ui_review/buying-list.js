@@ -225,8 +225,23 @@ run('buying-list', async review => {
     await checklist(home.page, 'matt', true);
     await moreBuying(home.page);
     await home.page.getByRole('button', {name: 'Review queue…'}).click();
+    const queueRefresh = home.page.waitForResponse(response =>
+      new URL(response.url()).pathname === '/api/shopping' && response.request().method() === 'GET');
     await request(home.page, '/api/shopping/queue', 'POST', () =>
       home.page.locator('dialog[open]').getByRole('button', {name: /^Queue 1 copy/}).click());
+    const queued = await (await queueRefresh).json();
+    assert(queued.to_buy.some(row => row.name === CARD && Number(row.quantity) === 1));
+    await home.page.locator('dialog[open]').waitFor({state: 'hidden'});
+    await home.page.locator('.shop-page .page-head-buttons').getByRole('button', {name: 'More', exact: true}).click();
+    await home.page.getByRole('menuitem', {name: 'Purchase queue', exact: true}).click();
+    const queue = home.page.locator('.shop-queue-panel[open]');
+    try {
+      assert.match(await queue.innerText(), new RegExp(CARD));
+    } catch (error) {
+      result.queue_stage = (await home.page.locator('#main').innerText()).slice(-2400);
+      throw error;
+    }
+    result.queueVisibleAfterAdding = true;
     const afterQueue = await inspectList(review, home.page, 'matt', 0);
     assert.equal(afterQueue.rows[0].missing, 1);
     await placeOrder(review, home.page, FIRST, 1, true);

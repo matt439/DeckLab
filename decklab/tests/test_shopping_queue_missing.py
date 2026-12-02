@@ -53,6 +53,9 @@ class QueueMissingTests(ApiTestCase):
         _write(box.magic / "decks" / "casual" / "elf-plan.md", PLAN)
         (box.magic / "decks" / "casual" / "broken.md").unlink()     # an unreadable deck stops every count
         _write(box.magic / "people" / "user2" / "decks" / "casual" / "their-elves.md", USER2_DECK)
+        # The intact Beginner Box holds its own copy; Elf Plan still needs two more.
+        collection = box.magic / "collection.csv"
+        _write(collection, collection.read_text(encoding="utf-8") + "Pick Your Poison,mkm,170,nonfoil,1,,,\n")
         patcher = mock.patch.object(config, "REPO", box.root)
         patcher.start()
         self.addCleanup(patcher.stop)

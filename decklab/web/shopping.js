@@ -774,11 +774,14 @@ function shopTaskHref(task, params) {
 }
 
 function shopTaskLinks(task, waiting, params) {
+  const keepCurrentTask = event => {
+    if (!(event.button > 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) event.preventDefault();
+  };
   return el("nav", { class: "segmented shop-tasks", "aria-label": "Shopping tasks" },
     el("a", { href: shopTaskHref("buy", params), "data-shop-task": "buy", "aria-current": task === "buy" ? "page" : null,
-      text: "What to buy" }),
+      onclick: task === "buy" ? keepCurrentTask : null, text: "What to buy" }),
     el("a", { href: shopTaskHref("orders", params), "data-shop-task": "orders", "aria-current": task === "orders" ? "page" : null,
-      "aria-label": waiting ? `Orders & deliveries, ${plural(waiting, "order")} on the way` : null },
+      onclick: task === "orders" ? keepCurrentTask : null, "aria-label": waiting ? `Orders & deliveries, ${plural(waiting, "order")} on the way` : null },
     "Orders & deliveries", waiting ? el("span", { class: "shop-task-count", "aria-hidden": "true", text: String(waiting) }) : null));
 }
 
@@ -804,6 +807,7 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
   view.matchSlot = el("div", {class: "shop-match-slot", role: "status", "aria-live": "polite"});
   view.redraw = () => {
     if (task !== "buy") return;
+    const restoreQuantity = view.root ? shopCombinedQuantityFocus(view) : null;
     shopReturnQueueAdd(view);
     view.queueControls = view.queueAddSlot = null;
     view.queuePresentations = [];
@@ -837,6 +841,7 @@ function drawShopping(data, home = ownSpace() === HOME_SPACE && seesHomeInventor
       shopApplyMatches(view);
       shopSyncQueueControls(view);
     }
+    restoreQuantity?.();
   };
 
   let pane;

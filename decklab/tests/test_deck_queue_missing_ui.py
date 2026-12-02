@@ -20,7 +20,8 @@ class BuyingQueueReviewTests(unittest.TestCase):
             calls.push([path,body]);
             if (path.endsWith("/combined")) return JSON.parse(JSON.stringify(review));
             if (conflict) throw new ApiError(409,"The collection changed.");
-            return {saved:true, cards:1, copies:2, for:review.for};
+            const selected = Object.values(body.selected);
+            return {saved:true, cards:selected.length, copies:selected.reduce((sum, count) => sum + count, 0), for:review.for};
           };
           toast = () => {};
           const root = el("div"); main.append(root);
@@ -67,4 +68,63 @@ class BuyingQueueReviewTests(unittest.TestCase):
           const button = action(ctx,"Queue 1 copy (Ready to buy)");
           state.profile = {id:"user2",space:"user2"}; button.click(); await settle();
           assert(calls.every(([path]) => path.endsWith("/combined")));
+        """)
+
+    def test_changing_queue_state_keeps_focus_and_updates_the_save_label(self):
+        self.run_js("""
+          const ctx = open({Bolt:3}); await settle();
+          const longTerm = action(ctx,"Long-term");
+          longTerm.focus(); longTerm.click();
+          assert(longTerm.isConnected, "Changing state should keep the focused control");
+          assert.equal(document.activeElement,longTerm);
+          assert.equal(longTerm.getAttribute("aria-pressed"),"true");
+          assert.equal(action(ctx,"Ready to buy").getAttribute("aria-pressed"),"false");
+          assert(action(ctx,"Queue 2 copies (Long-term)"));
+        """)
+
+    def test_pending_queue_save_keeps_the_sheet_open_for_its_result(self):
+        self.run_js("""
+          const read = apiWrite; let confirm;
+          apiWrite = (path, body) => path.endsWith("/combined") ? read(path, body) :
+            new Promise(resolve => {calls.push([path,body]); confirm = resolve;});
+          const ctx = open({Bolt:3}); await settle();
+          const submit = action(ctx,"Queue 2 copies (Ready to buy)");
+          submit.click();
+          ctx.sheet.dismiss();
+          assert(!ctx.sheet.closed,"Escape should keep the pending queue review open");
+          ctx.sheet.dialog.querySelector(".sheet-close").click();
+          action(ctx,"Cancel").click();
+          submit.click();
+          assert(!ctx.sheet.closed);
+          assert.equal(calls.length,2);
+          confirm({saved:true,cards:1,copies:2,for:review.for}); await settle();
+          assert.equal(saved.length,1); assert(ctx.sheet.closed);
+        """)
+
+    def test_uncertain_write_requires_a_fresh_review_before_another_save(self):
+        self.run_js("""
+          const read = apiWrite;
+          for (const failure of [new ApiError(0,"Connection lost"), new ApiError(502,"Gateway"),
+              new ApiError(200,"The reply was not JSON"), null]) {
+            review.revision = "one"; review.rows[0].queued = 1; review.rows[0].copies = 3;
+            apiWrite = async (path, body) => {
+              if (path.endsWith("/combined")) return read(path,body);
+              calls.push([path,body]);
+              if (failure) throw failure;
+              return {saved:true,cards:1,copies:7,for:review.for};
+            };
+            const ctx = open({Bolt:3}); await settle();
+            const submit = action(ctx,"Queue 2 copies (Ready to buy)");
+            submit.click(); await settle();
+            assert(!ctx.sheet.closed); assert.equal(saved.length,0);
+            assert(ctx.message.textContent.includes("could not be confirmed"));
+            assert.equal(action(ctx,"Queue 2 copies (Ready to buy)"),undefined);
+            const count = calls.length;
+            submit.click(); assert.equal(calls.length,count);
+            review.revision = "two"; review.rows[0].queued = 3; review.rows[0].copies = 1;
+            action(ctx,"Review again").click(); await settle();
+            assert(ctx.area.textContent.includes("no additional queue entries"));
+            assert.equal(calls.length,count+1);
+            ctx.sheet.close();
+          }
         """)

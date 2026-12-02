@@ -122,6 +122,8 @@ def needed_view(space=None):
                         "reason": "Your collection needs checking before missing cards can be counted."}
             rows = [{"name": r["name"], "quantity": r["missing"], "decks": r["decks"]}
                     for r in counted["rows"] if r["missing"]]
+            if counted.get("counts_confirmed") is False:
+                result.update(counts_confirmed=False, warnings=counted["warnings"])
             return {**result, "rows": sorted(rows, key=lambda r: r["name"].casefold())}
     except inventory.Unavailable:
         raise ApiError(503, DATABASE_DOWN, reason="database") from None

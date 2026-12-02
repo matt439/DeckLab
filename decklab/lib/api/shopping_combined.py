@@ -6,6 +6,7 @@ need and are shown separately from copies available to pack. Queued cards never
 enter the pool. Home's reviewed queue operation uses the same count.
 """
 import contextlib
+from collections import Counter
 
 from decklab.lib import decks, inventory, pool, spaces
 
@@ -33,7 +34,11 @@ def choices(space, summaries=None):
 
 
 def combined_view(decks=None):
-    """Offer deck choices or return outstanding purchases and deliveries for the selection."""
+    """Offer deck choices or return outstanding purchases and deliveries for the selection.
+
+    A counted list stays readable when box records need checking. Its estimates have
+    counts_confirmed=False until the reservations support the physical stock count.
+    """
     profile = guard.viewer()
     if not profile and not guard.script():
         raise ApiError(403, "Choose your profile to plan purchases for your collection.")
@@ -143,6 +148,15 @@ def _combined(ids, space=spaces.HOME):
     together = pool.compare(merged, supply, own, prices=False)
     if together["unresolved"]:
         return _unavailable(chosen, [{"message": "Some deck cards could not be recognized. Check the saved lists."}])
+    if together.get("provisional_box"):
+        warnings.append("Some copies are in boxes awaiting a physical count. Check those boxes before buying.")
+    held_totals = Counter()
+    for holder in supply.in_use:
+        held_totals.update(holder.cards)
+    # A pending copy can cover a purchase need, but cannot already be in a box.
+    if any(held_totals[row["name"]] > row["owned"] - row["on_the_way"] for row in together["rows"]):
+        warnings.append("The collection records fewer physical copies of some selected cards than their boxes reserve. "
+                        "Check the collection and boxes before buying.")
     sees = guard.deck_reader()
     rows = []
     for row in together["rows"]:
@@ -158,9 +172,7 @@ def _combined(ids, space=spaces.HOME):
                      "on_the_way": waiting, "held_elsewhere": held,
                      "decks": wanting, "card": None, "estimate": None})
     rows.sort(key=lambda r: (not r["missing"], -len(r["decks"]), -r["missing"], r["name"].casefold()))
-    if together.get("provisional_box"):
-        warnings.append("Some copies are in boxes awaiting a physical count. Check those boxes before buying.")
-    return {"ready": True, "decks": chosen, "rows": rows, "errors": [], "warnings": warnings,
+    return {"ready": True, "counts_confirmed": not warnings, "decks": chosen, "rows": rows, "errors": [], "warnings": warnings,
             "totals": {"cards": sum(r["missing"] > 0 for r in rows), "copies": sum(r["missing"] for r in rows),
                        "on_the_way": sum(item["copies"] for r in rows for item in r["on_the_way"])}}
 

@@ -1,5 +1,11 @@
 # Deck Lab: history
 
+## Review combined buying lists and the purchase queue (2026-12-03)
+
+Shopping keeps reviewed quantities when the same confirmed deck selection is submitted again or the active **What to buy** tab is selected. An older deck link keeps its renamed deck selected. Queue updates preserve focus on the active shopping quantity, and a new calculation updates the buying list in place. Copy operations use the list that was selected when the action began.
+
+Combined counts affected by provisional boxes or by reservations that exceed the recorded copies appear as estimates. **Check copies at home** comes before the reference rows so quantities can be checked before buying. Home's independently managed **Purchase queue** stays available. Reviewed queue additions follow deck IDs through renames and distinguish same-title decks. An unconfirmed save asks the collector to review the latest queue before trying again. [Shopping walkthrough](design/feature-inventory.md#walk-through-the-18-workflows)
+
 ## Review Forge benchmarks and paired change tests (2026-12-03)
 
 **Deck tests** restores the open section on return from the editor or a saved result. Benchmark and paired setup verify the reviewed opponent sample at Start, and queued work uses its verified opponent lists. The saved benchmark archive retains its original opponent labels. Polling keeps open result sections and keyboard focus in place. If a benchmark briefly loses contact with the server, it keeps the last progress visible and retries.
